@@ -21,9 +21,10 @@ adapters that run one:
   command channel and capabilities. The tests that need them live in
   `quantick-ui-egui`, where `#[cfg(test)]` cannot reach.
 - `hooks` — the captured hook values, the registry's rendering and the check
-  for a `QUANTICK_*` nothing declares. `HookSpec` and `declare_hooks!` live in
-  `quantick-operability` and are re-exported here for `quantick-ui-egui`,
-  whose `hooks` module keeps the `OWNERS` table.
+  for a `QUANTICK_*` nothing declares. It is also the window's surface for
+  declaring hooks (`HookSpec`, `declare_hooks!`, defined in
+  `quantick-operability`); `quantick-ui-egui`'s `hooks` module keeps the
+  `OWNERS` table.
 
 ## This is the level that owns runtimes
 

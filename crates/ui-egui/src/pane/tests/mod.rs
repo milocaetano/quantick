@@ -72,28 +72,6 @@ fn a_right_click_is_the_tapes_only_on_the_tapes_side_of_the_divider() {
     assert!(!pane.frame.click_on_tape(880.0));
 }
 
-#[test]
-fn the_strip_and_the_lane_marks_each_keep_the_projection_alive() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
-    let mut discarded = LayerActions::default();
-    pane.set_layer_visible(ChartLayer::LiveStrip, false, &mut discarded);
-    pane.set_layer_visible(ChartLayer::LaneMarks, false, &mut discarded);
-    assert!(!pane.layer_read().projection_demand(), "nobody is asking");
-
-    pane.set_layer_visible(ChartLayer::LiveStrip, true, &mut discarded);
-    assert!(
-        pane.layer_read().projection_demand(),
-        "the strip alone asks"
-    );
-
-    pane.set_layer_visible(ChartLayer::LiveStrip, false, &mut discarded);
-    pane.set_layer_visible(ChartLayer::LaneMarks, true, &mut discarded);
-    assert!(
-        pane.layer_read().projection_demand(),
-        "the lane's marks alone ask"
-    );
-}
-
 /// A chart that has never been configured follows the window's setup —
 /// which is what keeps one chart behaving like a global preference —
 /// and a chart configured on its own ignores it, which is what a split

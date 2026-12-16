@@ -1350,3 +1350,91 @@ fn alt_shows_no_extend_cursor_in_a_band() {
         }
     });
 }
+
+/// A click 11 px past a trend line's far anchor, straight along it, is
+/// inside the anchor's grab radius and outside the stroke's: it selects the
+/// line, and later frames with the pointer resting there leave it selected.
+#[test]
+fn grabbing_a_handle_off_the_stroke_selects_and_stays_selected() {
+    with_projection(|projection, bands| {
+        let mut store = Marks::default();
+        let line = crate::DrawingTool::by_id("trend-line").unwrap();
+        assert!(!store.place(line, crate::ChartPoint::at_time(0.0, 50.0, Some(1000))));
+        assert!(store.place(line, crate::ChartPoint::at_time(3.0, 50.0, Some(1300))));
+        store.select(None);
+        let scale = bands[0].scale.as_ref().unwrap();
+        let ends = projection.projected_drawing_points(&store.items()[0], 200.0, 1, scale);
+        let far = ends[0].x.max(ends[1].x);
+        let past_the_end = crate::pos2(far + 11.0, ends[0].y);
+        let mut gestures = PaneGestures::default();
+        let mut pointer = pointer_at(past_the_end, bands);
+        pointer.pressed = true;
+        owner_frame(&mut gestures, &mut store, projection, bands, &pointer);
+        (pointer.pressed, pointer.down, pointer.released) = (false, false, true);
+        owner_frame(&mut gestures, &mut store, projection, bands, &pointer);
+        assert_eq!(
+            store.selected(),
+            Some(0),
+            "grabbing the handle is clicking the object"
+        );
+        pointer.released = false;
+        for frame in 0..4 {
+            owner_frame(&mut gestures, &mut store, projection, bands, &pointer);
+            assert_eq!(
+                store.selected(),
+                Some(0),
+                "wiped {frame} frames after the grab"
+            );
+        }
+    });
+}
+
+/// A mark kept on all charts, dragged on the chart that owns it, carries its
+/// market time with the move and commits the whole drag as one undo step.
+#[test]
+fn a_local_drag_of_a_shared_mark_carries_time_and_commits_one_undo() {
+    with_projection(|projection, bands| {
+        let mut store = Marks::default();
+        let line = crate::DrawingTool::by_id("horizontal-line").unwrap();
+        assert!(store.place(line, crate::ChartPoint::at_time(0.5, 30.0, Some(1000))));
+        store.selected_mut().unwrap().scope = crate::DrawingScope::AllCharts;
+        store.select(None);
+        let before = store.items()[0].points[0];
+        let depth = store.undo_depth();
+        let scale = bands[0].scale.as_ref().unwrap();
+        let at = projection.projected_drawing_points(&store.items()[0], 200.0, 1, scale)[0];
+        let mut gestures = PaneGestures::default();
+        let mut pointer = pointer_at(at, bands);
+        pointer.pressed = true;
+        owner_frame(&mut gestures, &mut store, projection, bands, &pointer);
+        pointer.pressed = false;
+        for travel in [-20.0, -40.0] {
+            pointer.position = Some(at + crate::vec2(travel, travel));
+            owner_frame(&mut gestures, &mut store, projection, bands, &pointer);
+        }
+        (pointer.down, pointer.released) = (false, true);
+        owner_frame(&mut gestures, &mut store, projection, bands, &pointer);
+        let after = store.items()[0].points[0];
+        assert!(after.bar < before.bar, "the drag moved the mark");
+        assert_ne!(after.time_ms, before.time_ms, "the time followed the move");
+        assert_eq!(store.undo_depth(), depth + 1, "one undo for the whole drag");
+        assert_eq!(gestures.drag, DrawingDrag::None);
+    });
+}
+
+/// A finished toolbox ruler is an ordinary mark: a click that misses it
+/// elsewhere on the chart leaves it where it is.
+#[test]
+fn a_click_that_misses_a_finished_ruler_leaves_it_in_the_store() {
+    with_projection(|projection, bands| {
+        let mut store = Marks::default();
+        let ruler = crate::DrawingTool::by_id("measure").unwrap();
+        assert!(!store.place(ruler, crate::ChartPoint::at_time(0.5, 40.0, Some(1000))));
+        assert!(store.place(ruler, crate::ChartPoint::at_time(0.5, 80.0, Some(1000))));
+        store.select(None);
+        let away = crate::pos2(bands[0].rect.left() + 24.0, bands[0].rect.top() + 24.0);
+        missed_click(&mut store, projection, &bands[0], away);
+        assert_eq!(store.items().len(), 1, "the toolbox ruler is persistent");
+        assert_eq!(store.items()[0].tool.id(), "measure");
+    });
+}
