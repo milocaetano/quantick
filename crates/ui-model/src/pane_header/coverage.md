@@ -52,7 +52,7 @@ to an owner crate; 7 were deleted because the owner test named proves the same c
 | `the_gear_opens_a_panel_the_chart_shrinks_for_and_closes_it` | Kept as `the_gear_opens_the_panel_the_chart_shrinks_for`. |
 | `the_panel_key_opens_and_closes_it` | Folded into `the_gear_opens_the_panel_the_chart_shrinks_for`. |
 | `the_gears_right_click_offers_the_two_sections` | Folded into `the_gear_opens_the_panel_the_chart_shrinks_for`. |
-| `the_panel_is_operated_by_name_and_read_back_in_the_scene` | Header click folding: `the_panel_sections_fold_by_click_and_stand_in_the_scene`. The calls: `control-handlers` `orderflow_settings_tests::open_with_a_section_expands_it_requests_the_scroll_and_a_repeat_says_so`, `a_fold_names_its_section_and_its_value`, `an_unknown_section_keeps_nothing_and_a_tab_without_its_flow_pane_refuses` and `close_and_a_fold_read_back_and_retry_safely`. |
+| `the_panel_is_operated_by_name_and_read_back_in_the_scene` | Folded into `the_panel_sections_fold_by_click_and_stand_in_the_scene` (a click on a section header folds it). The calls: `control-handlers` `orderflow_settings_tests::open_with_a_section_expands_it_requests_the_scroll_and_a_repeat_says_so`, `a_fold_names_its_section_and_its_value`, `an_unknown_section_keeps_nothing_and_a_tab_without_its_flow_pane_refuses` and `close_and_a_fold_read_back_and_retry_safely`. |
 | `a_fold_follows_the_asset_and_open_follows_the_tab` | Deleted: `workspace` `orderflow_panel_tests::both_sections_open_by_default_and_a_fold_belongs_to_its_asset`; open is a field of each tab's own panel. |
 | `a_tab_without_its_flow_pane_has_no_gear_and_refuses_the_call` | Folded into `the_gear_opens_the_panel_the_chart_shrinks_for` (no gear, the key opens nothing). The call's refusal: `control-handlers` `orderflow_settings_tests::an_unknown_section_keeps_nothing_and_a_tab_without_its_flow_pane_refuses`. |
 | `an_old_l2_or_bubbles_dock_tab_restores_to_the_panel` | Moved to `workspace` `arrangement_document_tests::an_old_l2_or_bubbles_dock_tab_opens_the_panel_on_its_section`; no dock tab: `dock_tests::an_old_l2_or_bubbles_tab_opens_no_dock_tab`. |
@@ -65,13 +65,13 @@ to an owner crate; 7 were deleted because the owner test named proves the same c
 | `a_sections_state_stands_right_and_never_over_its_title` | Folded into `the_panel_sections_fold_by_click_and_stand_in_the_scene`. |
 | `the_tape_alone_prints_nothing_over_its_top` | Folded into `the_plates_and_keys_say_their_words_in_the_tooltip`. |
 | `the_scene_lists_both_sections_while_the_panel_is_open` | Folded into `the_panel_sections_fold_by_click_and_stand_in_the_scene`. |
-| `a_section_asked_for_lands_at_the_top_of_the_scroll` | Folded into `the_panel_sections_fold_by_click_and_stand_in_the_scene`; the landing's frames are `workspace`'s. |
+| `a_section_asked_for_lands_at_the_top_of_the_scroll` | Folded into `the_panel_sections_fold_by_click_and_stand_in_the_scene` (Bubbles landing on a panel opening from closed, and the bubbles, L2, bubbles round trip); the landing's frames are `workspace`'s. |
 | `each_gear_menu_entry_opens_its_section` | Folded into `the_gear_opens_the_panel_the_chart_shrinks_for`. |
 | `a_market_hold_refuses_both_segments_and_both_keys` | Folded into `a_market_hold_refuses_the_header_until_the_rail_is_clicked`. The refusal: `chart::pane_header::a_market_hold_turns_the_tape_segment_and_refuses_both`. |
 | `the_flow_pane_wears_its_band_frame_and_side_headers` | Kept as `the_headers_sit_on_the_band_grid_and_follow_the_divider`. The frame: `chart::flow_band::the_pane_carves_band_row_and_chart_inside_the_frame`. |
 | `the_side_headers_follow_a_dragged_divider` | Folded into `the_headers_sit_on_the_band_grid_and_follow_the_divider`. |
 | `a_closed_side_leaves_one_header_at_full_width` | Deleted: `chart::flow_band::the_headers_split_where_the_chart_does` and `the_view_decides_the_sides`. |
-| `a_tape_alone_shows_no_bars_and_no_indicators_button` | Folded into `the_scene_names_what_the_header_paints` (neither painted nor named tape alone). Where the row carries the bars: `chart::flow_band::the_row_carries_bars_with_the_trail`. |
+| `a_tape_alone_shows_no_bars_and_no_indicators_button` | Folded into `the_scene_names_what_the_header_paints` (neither painted nor named tape alone; the TAPE plate and the selector left of its capsule tape alone; back beside, the bars left of the `ƒx` left of the divider). Where the row carries the bars: `chart::flow_band::the_row_carries_bars_with_the_trail`. |
 | `the_flow_time_axis_stands_on_the_frame_tone` | Folded into `the_header_band_paints_bare_glyphs_in_both_themes`. |
 | `the_headers_paint_no_wrapper_behind_their_icons` | Folded into `the_header_band_paints_bare_glyphs_in_both_themes`. |
 | `the_band_keys_wear_a_dot_and_no_body` | Kept as `a_band_key_wears_a_dot_that_answers_the_hand`. |

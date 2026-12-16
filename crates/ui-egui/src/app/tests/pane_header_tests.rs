@@ -1094,6 +1094,7 @@ fn the_plates_and_keys_say_their_words_in_the_tooltip() {
         !texts.iter().any(|text| text.starts_with("TAPE")),
         "the plate left"
     );
+    assert!(texts.iter().any(|text| text == "TRAIL"), "{texts:?}");
     step_events(&mut h, vec![egui::Event::PointerMoved(trail)]);
     let refusal = "the last side showing stays";
     let texts = painted_within(&mut h, 90, |text| text == refusal);
@@ -1219,6 +1220,22 @@ fn the_scene_names_what_the_header_paints() {
     h.step();
     let drawn = ids.map(|id| h.ctx.data(|data| data.get_temp::<egui::Rect>(id)));
     assert_eq!(drawn, [None, None], "tape alone paints neither");
+    let selector = flow_control(h.state(), HeaderControl::TapeWindow);
+    let capsule = flow_control(h.state(), layer(LayerToggle::TapeBubbles));
+    assert!(
+        selector.right() <= capsule.left(),
+        "{selector:?} {capsule:?}"
+    );
+    let texts = painted_text(&frame(&mut h));
+    assert!(texts.iter().any(|text| text == "TAPE"), "{texts:?}");
+    set_view(&mut h, LaneView::Beside);
+    let (bars, fx) = (bars_of(&h, PaneSide::Flow), fx_of(&h, PaneSide::Flow));
+    let divider = h.state().active_tab().flow_pane.frame.lane_divider_x;
+    let divider = divider.expect("beside");
+    assert!(
+        bars.right() <= fx.left() && fx.right() < divider,
+        "{bars:?} {fx:?}"
+    );
 }
 
 /// Held by the market, the readback names the hold, the scene says why Tape
@@ -1599,6 +1616,17 @@ fn the_panel_sections_fold_by_click_and_stand_in_the_scene() {
     let reason = "the_control_is_off_screen_or_its_rectangle_unreportable";
     assert_eq!(above["bounds_availability"]["reason"], reason);
     assert_eq!(above["selected"], true, "open, wherever it has scrolled to");
+    let land = |h: &mut AppHarness, section: &str, control| {
+        let ask = json!({ "section": section });
+        settings_call(h.state_mut(), OPEN_CAPABILITY_ID, ask).unwrap();
+        h.run_steps(60);
+        let at = flow_control(h.state(), control).top();
+        assert!((at - top).abs() < 6.0, "{section} lands at {at}, top {top}");
+    };
+    land(&mut h, "l2", l2);
+    land(&mut h, "bubbles", bubbles);
+    let (mut fresh, _fresh_ends) = flow_harness();
+    land(&mut fresh, "bubbles", bubbles);
     let over = flow_control(h.state(), bubbles).center();
     wheel(&mut h, over, 120.0);
     h.run_steps(30);
