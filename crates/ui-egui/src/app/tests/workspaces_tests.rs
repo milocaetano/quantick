@@ -8,7 +8,7 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 /// trader saved is the cockpit on screen.
 ///
 /// Under test every store resolves to a per-process scratch home
-/// (`store_home::test_path`), so this touches no real documents folder.
+/// (`quantick_stores::home::test_path`), so this touches no real documents folder.
 #[test]
 fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
     let (mut app, _evt, _cmd, _book) = test_app();
