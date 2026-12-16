@@ -1,0 +1,6 @@
+# Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: every line of a test file
+# plus every `#[cfg(test)]` line of a production file, so it and app-lines-baseline.txt partition the crate.
+# It only falls; `--tighten` writes the cut. The `!budget` line plus the `*.d/` fragments give the effective numbers;
+# the rule is in crates/guards/src/ui_tests.rs.
+!budget 87570
+crates/ui-egui 87570
