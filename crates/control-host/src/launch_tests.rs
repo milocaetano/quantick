@@ -16,13 +16,11 @@ fn a_capture_reads_the_panel_scopes_and_a_bare_mark() {
     let mut launch = captured(&[
         ("QUANTICK_CONTROL_PANEL", "1"),
         ("QUANTICK_CONTROL_SCOPES", "observe"),
-        ("QUANTICK_CONTROL_ACCESS", "1"),
         ("QUANTICK_CONTROL_MARK", "1"),
         ("QUANTICK_CONTROL_NOTIFY", "  "),
     ]);
     assert!(launch.panel);
     assert_eq!(launch.scopes.as_deref(), Some("observe"));
-    assert!(launch.scenarios.take_enable());
     assert_eq!(launch.scenarios.take_mark().as_deref(), Some(""));
     assert!(
         launch.scenarios.notification().is_none(),
@@ -32,14 +30,12 @@ fn a_capture_reads_the_panel_scopes_and_a_bare_mark() {
     assert!(!quiet.panel && quiet.scopes.is_none());
 }
 
-/// The hook grammar, row by row: the panel and access switches take exactly
+/// The hook grammar, row by row: the panel switch takes exactly
 /// `1`, a blank text hook is unset, and every other text is kept raw.
 #[test]
 fn launch_hooks_parse_exactly() {
     let rows: &[(&str, &str, &str, Option<&str>)] = &[
         ("panel padded", "QUANTICK_CONTROL_PANEL", " 1 ", None),
-        ("access padded", "QUANTICK_CONTROL_ACCESS", " 1", None),
-        ("access word", "QUANTICK_CONTROL_ACCESS", "true", None),
         ("blank mark", "QUANTICK_CONTROL_MARK", "   ", None),
         ("padded mark", "QUANTICK_CONTROL_MARK", " 1 ", Some(" 1 ")),
         ("blank annotation", "QUANTICK_CONTROL_ANNOTATE", " ", None),
@@ -62,7 +58,6 @@ fn launch_hooks_parse_exactly() {
         let pending = launch.scenarios.pending();
         let read = match *hook {
             "QUANTICK_CONTROL_PANEL" => launch.panel.then_some(*raw),
-            "QUANTICK_CONTROL_ACCESS" => pending.enable.then_some(*raw),
             "QUANTICK_CONTROL_MARK" => pending.mark,
             "QUANTICK_CONTROL_ANNOTATE" => pending.annotation,
             _ => pending.evidence,
@@ -107,14 +102,11 @@ fn an_unknown_notification_channel_is_a_typed_refusal() {
 }
 
 #[test]
-fn enable_and_mark_are_consumed_once() {
+fn a_mark_is_consumed_once() {
     let mut launch = LaunchScenarios::new(LaunchRequests {
-        enable_access: true,
         mark: Some(" 1 ".to_owned()),
         ..LaunchRequests::default()
     });
-    assert!(launch.take_enable());
-    assert!(!launch.take_enable());
     assert_eq!(launch.take_mark().as_deref(), Some(" 1 "));
     assert_eq!(launch.take_mark(), None);
 }

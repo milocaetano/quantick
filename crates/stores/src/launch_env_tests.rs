@@ -37,6 +37,17 @@ fn absent_and_invalid_values_preserve_defaults() {
         assert_eq!(launch.log_format, LogFormat::Text, "{raw:?}");
         assert!(!launch.names_market(), "{raw:?}");
     }
+    for (raw, on) in [
+        ("1", true),
+        ("", false),
+        ("0", false),
+        (" 1", false),
+        ("true", false),
+    ] {
+        let launch =
+            LaunchEnv::capture(|name| (name == "QUANTICK_CONTROL_ACCESS").then(|| raw.into()));
+        assert_eq!(launch.control_access, on, "QUANTICK_CONTROL_ACCESS={raw:?}");
+    }
     for raw in ["JSON", "json", "JsOn"] {
         let launch = LaunchEnv::capture(|name| (name == "QUANTICK_LOG_FORMAT").then(|| raw.into()));
         assert_eq!(launch.log_format, LogFormat::Json, "{raw}");

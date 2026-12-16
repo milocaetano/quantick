@@ -225,6 +225,8 @@ pub(crate) struct AppLaunch {
     pub scenario: crate::hooks::ScenarioInputs,
     #[cfg(any(feature = "control-harness", test))]
     pub control: control_host::ControlLaunch,
+    /// `QUANTICK_CONTROL_ACCESS=1`: operator configuration, read in every build.
+    pub control_access: bool,
     #[cfg(any(feature = "scenario-harness", test))]
     pub window: crate::launch::window::WindowStartupState,
     #[cfg(any(feature = "drawing-harness", test))]
@@ -357,6 +359,7 @@ impl QuantickApp {
             config,
             control: control_host::ControlState {
                 control_access: ControlAccess::launch(launch.describe.available()),
+                enable_at_launch: launch.control_access,
                 #[cfg(any(feature = "control-harness", test))]
                 scenarios: Default::default(),
             },
