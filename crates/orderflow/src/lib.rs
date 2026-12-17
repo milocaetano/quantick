@@ -22,6 +22,7 @@ pub mod health_words;
 pub mod heat_profile;
 pub use heat_profile::{BandRanks, BandRanksError, HeatProfile};
 pub mod history;
+mod in_force;
 pub mod interaction;
 pub mod pane_tape;
 pub mod projection;
