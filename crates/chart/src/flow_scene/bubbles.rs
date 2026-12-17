@@ -24,7 +24,8 @@ use quantick_orderflow::config::painting::{
 };
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, finite_unit};
 use quantick_orderflow::projection::{
-    TapeBubbleDisplay, TapeDotFrame, TapeDotGeometry, TapeFrameInputs, TapeHorizontalGeometry,
+    PriceShift, TapeBubbleDisplay, TapeDotFrame, TapeDotGeometry, TapeFrameInputs,
+    TapeHorizontalGeometry,
 };
 use quantick_orderflow::{AggressionPrimitive, BubbleStyle, DotSizing};
 use rust_decimal::Decimal;
@@ -184,6 +185,9 @@ struct Placement<'a> {
     dots: bool,
     /// The factual-tape dots keep the native inset whatever the book shares.
     dot_layout: ProjectedLayout<'a>,
+    /// The projection's own marks onto the axis painted now, as its book is
+    /// ([`ProjectedLayout::on_frame`]); the tape's are placed there already.
+    mark_layout: ProjectedLayout<'a>,
     sizes: Option<DotSizes>,
     /// `(min, max)` radii of the lane, then of the candles.
     radii: [(f32, f32); 2],
@@ -203,10 +207,15 @@ impl<'a> Placement<'a> {
             tape_geometry: Some(resolved.tape_geometry),
             ..context.layout
         };
+        let axis = context.tape_prices.and_then(|axis| {
+            let (low, high) = (axis.low.to_f64()?, axis.high.to_f64()?);
+            PriceShift::between(context.projection, (low, high))
+        });
         let mut placement = Self {
             context,
             dots,
             dot_layout,
+            mark_layout: context.layout.with_price_shift(axis),
             sizes: None,
             // The live lane has room the compressed history does not, which is
             // the whole reason it gets a radius range of its own (volume dots
@@ -245,7 +254,11 @@ impl<'a> Placement<'a> {
             } else {
                 layout.x(trade.x)
             },
-            layout.y_unclamped(trade.y),
+            if self.resolved.merged.is_none() {
+                self.mark_layout.y_unclamped(trade.y)
+            } else {
+                layout.y_unclamped(trade.y)
+            },
         ]
     }
 

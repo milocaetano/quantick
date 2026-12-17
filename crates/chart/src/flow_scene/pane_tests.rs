@@ -146,6 +146,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
             tape_live,
             pointer: None,
             bbo_lines: true,
+            price_range: (0.0, 1.0),
             bubbles: None,
         }))
     };
@@ -192,6 +193,7 @@ fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
             tape_live: true,
             pointer: None,
             bbo_lines: false,
+            price_range: (0.0, 1.0),
             bubbles: None,
         });
         layers
@@ -354,6 +356,7 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
             tape_live: true,
             pointer: None,
             bbo_lines: false,
+            price_range: (0.0, 1.0),
             bubbles: None,
         });
         let cell_left = depth
