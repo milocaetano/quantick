@@ -172,13 +172,15 @@ proptest! {
         for (facts, dt, op) in steps {
             now += dt;
             let before = route.route();
-            if matches!(op, Op::HoldStart) && before != Route::Real {
-                // A press that is refused holds nothing; checked after.
-                pressed_at = Some(now);
-            }
             let outcome = apply(&mut route, &facts, now, op);
-            if matches!((op, &outcome), (Op::HoldStart, Outcome::Pressed(Err(_)))) {
-                pressed_at = None;
+            // A press the facts refuse holds nothing new and leaves an
+            // earlier press as it was.
+            if matches!(
+                (op, &outcome),
+                (Op::HoldStart, Outcome::Pressed(Ok(()))),
+            ) && before != Route::Real
+            {
+                pressed_at = Some(now);
             }
             if matches!(op, Op::HoldCancel) {
                 pressed_at = None;
