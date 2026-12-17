@@ -165,8 +165,10 @@ changing these rules is a protocol break.
 ## 4. Schema compatibility
 
 Every public input, result, event, error detail, and resource manifest has a
-JSON Schema committed under `schemas/control/` when its implementation lands.
-Tests generate the schema and compare it with the committed file.
+JSON Schema, served with its capability by `control.describe`. The core wire
+contracts and the schemas the MCP adapter embeds are committed under
+`schemas/control/`, and tests compare them with the generated schema; the rest
+are written there on demand.
 
 The compatibility rule is:
 

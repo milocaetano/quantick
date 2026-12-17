@@ -87,7 +87,7 @@ fn the_adapter_offers_exactly_the_ceilings_a_grant_can_reach() {
 /// against memory, per read-only ceiling: a permission added under one of
 /// them that the matching list forgets fails here, named.
 #[test]
-fn the_adapter_asks_for_every_scope_a_read_only_capability_needs() {
+fn the_adapter_asks_for_every_scope_in_its_read_only_ceiling() {
     let catalog = authority();
     // The analyst inherits the observer, so the scopes it asks for are
     // both lists — exactly as `serve` chains them.
