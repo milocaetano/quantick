@@ -1,6 +1,7 @@
 //! Window-level wiring for deal recorders.
 
 use quantick_control_handlers::deal_recorder::DealRecordingPort;
+use quantick_shell_runtime::operator_home::operator_paths;
 
 use quantick_replay::recorder::{self, DealRecorder};
 use quantick_stores::config::AppConfig;
@@ -24,7 +25,7 @@ fn recorder_for(
     let dir = match crate::store_home::SCRATCH {
         Some(scratch) => scratch(recorder::DEALS_DIR),
         None => recorder::resolve_dir(
-            crate::launch::operator_paths().deals_dir.as_deref(),
+            operator_paths().deals_dir.as_deref(),
             config.deals_dir(),
             crate::store_home::home,
         ),

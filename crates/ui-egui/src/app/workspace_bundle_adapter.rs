@@ -159,7 +159,10 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
                 let tabs = self.arrangement.tabs.iter_mut();
                 tabs.for_each(crate::shell::Tab::sync_asset_bubbles);
             }
-            ReloadStep::Layouts => self.layout_adapter().reload_layouts(imported),
+            ReloadStep::Layouts => {
+                let legacy = super::layout_wiring::legacy_indicator_state();
+                self.layout_adapter().reload_layouts(imported, &legacy);
+            }
         }
     }
     fn visit_recent(&mut self, path: &std::path::Path) {

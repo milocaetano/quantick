@@ -21,6 +21,7 @@ fn enlarged_populated_report_footer_is_reached_by_wheel_input() {
     crate::theme::sync(&ctx, &appearance);
     assert_eq!(crate::theme::get(&ctx).body_font(12.5).size, 25.0);
     let mut state = ReportState::default();
+    let mut window = ReportWindow::default();
     state.update(Intent::Open(String::new()));
     state.update(Intent::DatesOpen(true));
     state.update(Intent::LoadedReport(LoadedReport {
@@ -55,7 +56,7 @@ fn enlarged_populated_report_footer_is_reached_by_wheel_input() {
     let footnote = env.pnl.footnote();
     let mut initial = None;
     let mut final_footer = None;
-    state.arm_scroll_probe("report:-20,rows:-24");
+    window.arm_scroll_probe("report:-20,rows:-24");
     let mut saw_last_row = false;
     let mut report_wheels = 0;
     let mut row_wheels = 0;
@@ -68,7 +69,7 @@ fn enlarged_populated_report_footer_is_reached_by_wheel_input() {
             time: Some(f64::from(frame) / 60.0),
             ..Default::default()
         };
-        state.push_scroll_probe(&mut input);
+        window.push_scroll_probe(&state, &mut input);
         if input
             .events
             .iter()
@@ -87,10 +88,10 @@ fn enlarged_populated_report_footer_is_reached_by_wheel_input() {
             }
         }
         let output = ctx.test_pass(input, |ctx| {
-            state.draw_window(ctx, TzOffset::new(0), &env);
+            window.draw_window(&mut state, ctx, TzOffset::new(0), &env);
         });
         if frame == 100 {
-            initial = state.adapter.view.scroll_probe.1;
+            initial = window.native.scroll_probe.1;
         }
         saw_last_row |=
             text_rect(&output.shapes, "LAST").is_some_and(|(rect, clip)| clip.contains_rect(rect));
@@ -98,14 +99,13 @@ fn enlarged_populated_report_footer_is_reached_by_wheel_input() {
     }
     let (before, clip_before) = initial.expect("the layout emits its clipped footer");
     assert!(
-        state
-            .adapter
-            .view
+        window
+            .native
             .scroll_probe
             .1
             .is_some_and(|(rect, clip)| clip.contains_rect(rect)),
         "wheel path must expose footer: before={initial:?} after={:?}, outer={report_wheels}, rows={row_wheels}",
-        state.adapter.view.scroll_probe.1
+        window.native.scroll_probe.1
     );
     let (after, clip_after) = final_footer.expect("footer remains painted");
     assert!(

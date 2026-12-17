@@ -10,6 +10,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_control_handlers::bubble_pane::TickSpherePane;
+use quantick_shell_runtime::operator_home::operator_paths;
 
 use crate::panel_chrome;
 use quantick_stores::bubble_presets;
@@ -73,7 +74,7 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, spheres: bo
             .clicked()
         {
             panel.reload_presets(bubble_presets::load_operator(
-                crate::launch::operator_paths().bubbles.as_deref(),
+                operator_paths().bubbles.as_deref(),
             ));
         }
     });
@@ -375,5 +376,5 @@ fn draw_tick_bubbles(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, rule: TickSph
 fn save_presets(
     file: &bubble_presets::BubblePresetFile,
 ) -> Result<std::path::PathBuf, quantick_stores::StoreError> {
-    bubble_presets::save_operator(crate::launch::operator_paths().bubbles.as_deref(), file)
+    bubble_presets::save_operator(operator_paths().bubbles.as_deref(), file)
 }

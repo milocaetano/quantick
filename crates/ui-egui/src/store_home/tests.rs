@@ -31,7 +31,7 @@ fn every_cockpit_row_keeps_its_shim_scratch_path() {
             }
             "appearance" => assert_eq!(
                 resolved,
-                crate::launch::operator_paths()
+                quantick_shell_runtime::operator_home::operator_paths()
                     .theme
                     .clone()
                     .map_or_else(|| test_path(appearance::THEME_FILE), PathBuf::from),

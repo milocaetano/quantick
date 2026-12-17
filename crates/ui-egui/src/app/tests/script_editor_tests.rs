@@ -147,7 +147,7 @@ fn poll_external_reload(app: &mut QuantickApp) {
     let runtime = &mut app.runtime;
     quantick_ui_model::script_reload::reload_changed(
         &mut runtime.indicators,
-        &mut crate::app::layout_wiring::Tabs(&mut runtime.tabs),
+        &mut quantick_ui_model::tab_layout::Tabs(&mut runtime.tabs),
         runtime.workspace.files.layouts(),
         Instant::now(),
     );

@@ -47,7 +47,7 @@ impl AxisPane for ChartPane {
         self.live_centre(zoom_in)
     }
     fn framing(&self) -> ViewportSnapshot {
-        super::chart::viewport_snapshot(self)
+        quantick_control_handlers::chart::tab_pane::viewport_snapshot(self)
     }
     fn native_tape(&mut self) -> Option<&mut dyn NativeTape> {
         let tape = self.orderflow.as_deref_mut();

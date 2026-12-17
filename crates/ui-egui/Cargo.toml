@@ -31,6 +31,7 @@ scenario-harness = [
     "quantick-feed/harness",
     "quantick-ui-model/scenario-harness",
     "quantick-session/scenario-harness",
+    "quantick-shell-runtime/scenario-harness",
 ]
 
 [dependencies]
@@ -79,8 +80,6 @@ quantick-strategy = { path = "../strategy" }
 rust_decimal = { workspace = true }
 # Bounded non-blocking queues between gateway workers and the application thread.
 crossbeam-channel = { workspace = true }
-# Operating-system entropy for the layout's fresh identifiers.
-getrandom = { workspace = true }
 # The replay exporter reports progress as NDJSON, the same shape the MT5
 # bridge already speaks — read with the same parser rather than a second,
 # hand-rolled one.

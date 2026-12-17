@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::{ReportHarness as _, ReportTestControls as _};
 
 const WINDOW: egui::Vec2 = egui::vec2(2000.0, 1200.0);
 

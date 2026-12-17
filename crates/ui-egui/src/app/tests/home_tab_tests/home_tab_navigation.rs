@@ -1,4 +1,5 @@
 use super::*;
+use quantick_control_handlers::chart::tab_pane::viewport_snapshot;
 
 /// Under Dark and Light the strip, the active tab, its feed mark and the
 /// wordmark paint that theme's tokens: none is a fixed Dark constant.
@@ -226,7 +227,7 @@ fn home_runs_feeds_stands_chart_keys_down_and_restores_the_same_canvas() {
     assert!(!ids.iter().any(|id| id.starts_with("pane.")), "{ids:?}");
     assert!(ids.iter().any(|id| id == "tab_strip.home"));
     let tab = app.active_tab();
-    assert!(!crate::control::chart::viewport_snapshot(&tab.flow_pane).geometry_available);
+    assert!(!viewport_snapshot(&tab.flow_pane).geometry_available);
     assert_eq!(tab.canvas.split_fraction, 0.35, "Home writes no split");
     assert_eq!(tab.last_canvas_width(), width, "nor a canvas size");
 

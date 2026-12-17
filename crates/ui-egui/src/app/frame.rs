@@ -15,6 +15,7 @@
 //! paints through this module's own children, which never see the window.
 
 use super::control_host::ControlWindow;
+use super::layout_wiring::{draw_layout_delete_confirm as delete_confirm, draw_layout_strips};
 use super::{FrameCalls as _, GatewayPort as _, resolve_drawing_response};
 use crate::strategy_desk;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
@@ -233,7 +234,7 @@ impl QuantickApp {
                 maintain_indicators(&mut self.workspace_calls(), ctx)
             }
             FrameStage::StatusLine => self.draw_status_line(ui, scratch),
-            FrameStage::LayoutDialogs => self.layout_adapter().draw_layout_delete_confirm(ctx),
+            FrameStage::LayoutDialogs => delete_confirm(&mut self.layout_adapter(), ctx),
             FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ui),
             FrameStage::DrawingRail => self.draw_drawing_rail_stage(ui),
             FrameStage::Dock => self.draw_dock_stage(ui),
@@ -403,7 +404,7 @@ impl QuantickApp {
                 // Each visible pane published its own reserved footer during
                 // the canvas split. Draw the shared catalogue into every one
                 // now, while their exact same-frame rectangles are available.
-                self.layout_adapter().draw_layout_strips(ui);
+                draw_layout_strips(&mut self.layout_adapter(), ui);
                 // The grid, the indicator state and the price tag's progress
                 // belong to the window or the market, not to the pane whose
                 // menu switched them.

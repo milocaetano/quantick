@@ -23,5 +23,7 @@ fn disabled_settings_read_no_credential() {
         .expect("disabled settings are not an error");
     assert!(!worker.available());
 }
+#[path = "strategy_describe_tests/focused.rs"]
+mod focused;
 #[path = "strategy_describe_tests/http.rs"]
 mod http;
