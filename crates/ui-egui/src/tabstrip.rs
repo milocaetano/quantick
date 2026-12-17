@@ -9,7 +9,7 @@ use quantick_appearance::tab_strip::{home_glow_strength, tab_ink};
 use quantick_session::tab_chip::{self as face_layout, CloseSlot, FaceLayout, Squeeze};
 use quantick_ui_model::chrome_tab_strip::{scene, squeezed_faces};
 use quantick_workspace::arrangement::strip::{
-    StripRoom, StripSurface, TabFeed, chip_parts, fit_tabs, grow_to_fill, tab_hover,
+    StripRoom, StripSurface, TabFeed, chip_parts, fit_tabs, tab_hover,
 };
 use std::sync::Arc;
 
@@ -105,8 +105,7 @@ pub(crate) fn draw(
         gap,
         floor,
     };
-    let mut fit = fit_tabs(&natural, strip, drawn.reveal.unwrap_or(active));
-    grow_to_fill(&mut fit, &roomy, strip);
+    let fit = fit_tabs((&natural, &roomy), strip, drawn.reveal.unwrap_or(active));
     let shown = fit.home_labelled.then_some((label, labelled));
     let mut action = draw_home_tab(ui, &palette, surface.is_home(), shown, bare, drawn)
         .then_some(TabAction::Home);

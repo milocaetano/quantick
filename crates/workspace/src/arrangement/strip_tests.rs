@@ -16,7 +16,8 @@ fn uniform(markets: usize, (room, labelled): (f32, f32), chip: f32, active: usiz
         gap: 0.0,
         floor: 40.0,
     };
-    fit_tabs(&vec![chip; markets], strip, active)
+    let natural = vec![chip; markets];
+    fit_tabs((&natural, &natural), strip, active)
 }
 
 #[test]
@@ -38,19 +39,19 @@ fn a_shown_tab_keeps_its_natural_width_and_the_rest_overflow() {
         gap: 4.0,
         floor: 40.0,
     };
-    let fit = fit_tabs(&[100.0; 5], strip, 0);
+    let fit = fit_tabs((&[100.0; 5], &[100.0; 5]), strip, 0);
     assert_eq!((fit.visible, fit.widths), (0..4, vec![100.0; 4]));
     assert!(!fit.home_labelled);
     let mixed = [100.0, 100.0, 320.0, 100.0];
-    let fit = fit_tabs(&mixed, strip, 0);
+    let fit = fit_tabs((&mixed, &mixed), strip, 0);
     assert_eq!((fit.visible, fit.widths), (0..2, vec![100.0, 100.0]));
-    let fit = fit_tabs(&mixed, strip, 2);
+    let fit = fit_tabs((&mixed, &mixed), strip, 2);
     assert_eq!((fit.visible, fit.widths), (1..3, vec![100.0, 320.0]));
-    let fit = fit_tabs(&[100.0, 60.0], strip, 1);
+    let fit = fit_tabs((&[100.0, 60.0], &[100.0, 60.0]), strip, 1);
     assert_eq!((fit.visible, fit.widths), (0..2, vec![100.0, 60.0]));
     assert!(fit.home_labelled);
     // A lone tab wider than the whole strip takes the strip.
-    let fit = fit_tabs(&[600.0], strip, 0);
+    let fit = fit_tabs((&[600.0], &[600.0]), strip, 0);
     assert_eq!((fit.visible, fit.widths), (0..1, vec![496.0]));
     assert!(!fit.home_labelled);
 }
@@ -66,11 +67,7 @@ fn the_room_left_grows_the_tabs_up_to_their_one_line_width() {
         gap: 4.0,
         floor: 40.0,
     };
-    let grown = |natural: &[f32], roomy: &[f32]| {
-        let mut fit = fit_tabs(natural, strip, 0);
-        grow_to_fill(&mut fit, roomy, strip);
-        fit.widths
-    };
+    let grown = |natural: &[f32], roomy: &[f32]| fit_tabs((natural, roomy), strip, 0).widths;
     assert_eq!(
         grown(&[100.0, 100.0], &[300.0, 300.0]),
         vec![196.0, 196.0],
