@@ -168,7 +168,7 @@ pub(super) fn cluster_tier(
 pub(super) fn refine_tier(
     mut tier: TierClusters,
     config: &HeatmapConfig,
-    print_reference: Decimal,
+    prints: SizeScale<'_>,
     timeline: &BarTimeline,
     grouping: EffectiveGrouping,
     summarizing: bool,
@@ -211,14 +211,17 @@ pub(super) fn refine_tier(
     }
 
     // The reference is deliberately *not* recomputed: merging must not
-    // rescale bubbles that were already readable.
-    if let Some(dust) = config
-        .bubbles
-        .dust_quantity(print_reference)
-        .filter(|_| !dots)
-    {
-        tier.tape = merge_dust_clusters(tier.tape, dust, config.bubble_dust_merge_ms);
-        tier.slot = merge_dust_clusters(tier.slot, dust, config.bubble_dust_merge_ms);
+    // rescale bubbles that were already readable, and each cluster reads the
+    // one in force when it began, so a later scale never re-merges the past.
+    if !dots {
+        let dust_at = |time_ms: i64| {
+            config
+                .bubbles
+                .dust_quantity(prints.at(time_ms))
+                .unwrap_or_default()
+        };
+        tier.tape = merge_dust_clusters(tier.tape, dust_at, config.bubble_dust_merge_ms);
+        tier.slot = merge_dust_clusters(tier.slot, dust_at, config.bubble_dust_merge_ms);
     }
 
     // Grouping by bar, so a fold never credits one bar with a neighbour's volume.

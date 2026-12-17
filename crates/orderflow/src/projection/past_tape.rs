@@ -245,7 +245,7 @@ fn past_marks(
     let (mut marks, floored_quantity) = refine_tier(
         tier,
         config,
-        settled.aggression_reference,
+        SizeScale::of(history, true).0,
         &timeline,
         settled.effective_grouping,
         false,

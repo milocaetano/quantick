@@ -52,7 +52,7 @@ fn dual_collection_reference(
     let (refined, _) = refine_tier(
         collected,
         config,
-        dec("10"),
+        SizeScale::Fixed(dec("10")),
         timeline,
         grouping,
         false,

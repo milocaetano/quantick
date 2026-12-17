@@ -455,10 +455,11 @@ pub fn project_settled(
     correlate_tier(&mut events, &mut settled, config, summarizing);
     let dropped_liquidity_events = filter_events(&mut events, config, liquidity_reference);
 
+    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (settled_marks, floored_quantity) = refine_tier(
         settled,
         config,
-        aggression_reference,
+        prints_scale,
         timeline,
         effective_grouping,
         summarizing,
@@ -474,7 +475,6 @@ pub fn project_settled(
         aggression_reference
     };
 
-    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let mut aggressions = tier_primitives(
         settled_marks,
         timeline,
@@ -694,10 +694,11 @@ pub fn project_live_folded(
         }
     };
     let dropped_liquidity_events = filter_events(&mut events, config, settled.liquidity_reference);
+    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (mut marks, mut floored_quantity) = refine_tier(
         tier,
         config,
-        settled.aggression_reference,
+        prints_scale,
         timeline,
         settled.effective_grouping,
         summarizing,
@@ -744,7 +745,6 @@ pub fn project_live_folded(
             native.dots,
         )
     });
-    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (mut tape_marks, mut slot_marks): (Vec<_>, Vec<_>) =
         tier_primitives(marks, timeline, prices, (prints_scale, slots_scale), dots)
             .into_iter()

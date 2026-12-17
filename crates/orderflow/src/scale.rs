@@ -52,8 +52,8 @@ struct ReferenceLog {
 
 impl ReferenceLog {
     /// Put `measured` in force from `now_ms` when it left the reference in
-    /// force by [`REFERENCE_HYSTERESIS`]. A print older than the newest step
-    /// changes the reference from that step on, never before it.
+    /// force by [`REFERENCE_HYSTERESIS`]. A print at or before the newest step
+    /// changes the reference only after it, never before it.
     fn observe(&mut self, now_ms: i64, measured: Decimal) {
         if measured <= Decimal::ZERO {
             return;
@@ -66,11 +66,10 @@ impl ReferenceLog {
         if ratio < REFERENCE_HYSTERESIS && ratio > REFERENCE_HYSTERESIS.recip() {
             return;
         }
-        let from_ms = from_ms.max(now_ms);
-        match self.steps.last_mut() {
-            Some(last) if last.0 == from_ms => last.1 = measured,
-            _ => self.steps.push((from_ms, measured)),
-        }
+        // A logged step is never rewritten: a measurement in the same
+        // millisecond (or out of order) takes force from the next one.
+        self.steps
+            .push((now_ms.max(from_ms.saturating_add(1)), measured));
     }
 
     /// The reference in force at `time_ms`; before the first step, the first;

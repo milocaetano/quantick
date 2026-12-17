@@ -138,3 +138,31 @@ fn a_cold_scale_reads_live_and_a_warm_one_steps_only_past_the_hysteresis() {
     );
     assert_eq!(scale.p99_at(150), dec("10"));
 }
+
+#[test]
+fn a_same_millisecond_burst_never_rewrites_a_logged_reference() {
+    let mut scale = SessionScale::new(Decimal::ONE, 0);
+    for _ in 0..128 {
+        scale.record(1_000, dec("100"), dec("10"), Side::Buy);
+    }
+    assert_eq!(
+        scale.max_at(1_000),
+        dec("10"),
+        "logged at the burst's millisecond"
+    );
+    // The same millisecond brings a print ten times bigger.
+    for _ in 0..32 {
+        scale.record(1_000, dec("100"), dec("100"), Side::Buy);
+    }
+    assert_eq!(
+        scale.max_at(1_000),
+        dec("10"),
+        "a logged reference is never rewritten"
+    );
+    assert_eq!(scale.max_at(999), dec("10"), "nor the past before it");
+    assert_eq!(
+        scale.max_at(1_001),
+        dec("100"),
+        "the new one takes force after it"
+    );
+}
