@@ -267,6 +267,12 @@ fn moving_a_context_pane_tells_the_settings_dialog() {
 fn a_reload_closes_the_dialogs_and_reopens_every_pane() {
     let mut desk = Desk::new(1);
     let layout = desk.on(FLOW);
+    // The context pane leaves for a layout the disk book does not have, so
+    // the reload has something to put back.
+    let extra = desk.adapter().create_layout_at(TAB, TOP, Some("levels"));
+    let extra = extra.expect("a second layout");
+    assert_eq!((desk.on(FLOW), desk.on(TOP)), (layout, extra));
+    assert_eq!(desk.store.book().layouts().len(), 2);
     desk.adapter().begin_layout_rename(layout);
     assert!(desk.chrome.dialogs.rename().is_some());
     let legacy = desk._dir.join("indicators.toml");
