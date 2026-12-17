@@ -391,8 +391,8 @@ fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategie
         let pane = pane.core_mut();
         let tag = alarms.tag(*pane.series.state.spec());
         for trade in trades {
-            pane.ingest_live_trade_observed(trade, tag, &mut |pane, closed, slot| {
-                strategies.queue_closed(pane.id, &closed.bar, closed.poc, slot, to_strategies);
+            pane.ingest_live_trade_observed(trade, tag, &mut |pane, bar, poc, slot| {
+                strategies.queue_closed(pane.id, bar, poc, slot, to_strategies);
             });
         }
     }

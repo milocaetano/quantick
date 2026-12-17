@@ -4,7 +4,6 @@
 #![allow(clippy::unreachable)]
 
 use super::*;
-use quantick_chart::pane_switch::FLIP_ON_DRAG;
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
@@ -199,9 +198,10 @@ fn the_shown_recipe_is_the_saved_row_with_each_panes_layers() {
     let layers = |pane: &Pane| recipe_layers(pane.layer_read().states(&style));
     let context: Vec<_> = tab.context.iter().map(layers).collect();
     let all = [vec![layers(&tab.flow)], context].concat();
-    let footprint = Some(window.style.id().to_owned());
-    let saved = saved_tab_of(&tab);
-    let expected = capture_recipe(&saved, &layouts, &all, footprint);
+    let mut expected = capture_recipe(&saved_tab_of(&tab), &layouts, &all);
+    for index in 0..all.len() {
+        expected.set_setting(index, "footprint_style", None, window.style.id().into());
+    }
     assert_eq!(recipe, expected, "every pane on its default drag flip");
 }
 
@@ -241,9 +241,17 @@ fn the_shown_recipe_keeps_each_panes_drag_flip() {
     tab.context[0].price_view.set_flip_on_drag(false);
     let (style, window) = (ChartStyle::default(), FootprintConfig::default());
     let recipe = shown_recipe(&tab, &style, &window, &LayoutBook::default());
-    let flip = |index| recipe.switch(index, FLIP_ON_DRAG.id, (FLIP_ON_DRAG.default)(index));
-    let flips: Vec<bool> = (0..3).map(flip).collect();
-    assert_eq!(flips, [true, false, true]);
+    let flip = |index| {
+        recipe
+            .setting(index, "flip_on_drag")
+            .and_then(|on| on.as_bool())
+    };
+    let flips: Vec<_> = (0..3).map(flip).collect();
+    assert_eq!(
+        flips,
+        [Some(true), Some(false), None],
+        "the default left out"
+    );
 }
 
 #[test]

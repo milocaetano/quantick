@@ -76,37 +76,9 @@ An agent cannot:
 
 Every capability the app registers, 240 of them with 20 that need `trade`, is in the generated [capability inventory](docs/control-plane/capability-inventory.md). The [UI behaviour matrix](docs/control-plane/ui-behaviour-matrix.md) maps each of the 223 behaviours a trader can reach to its capability; 20 have none, each with a recorded reason (4 `authority`, 6 `ui_only_by_decision`, 10 pending in issue 401). Both files are generated and fail CI when they drift. The contract is [docs/control-plane/control-contract.md](docs/control-plane/control-contract.md).
 
-## Test
+## Contributing
 
-```sh
-cargo test -p quantick-engine           # one crate
-cargo test --workspace                  # everything
-cargo run -p quantick-guards            # the architecture and size rules
-```
-
-The full pre-commit list is in [CONTRIBUTING.md](CONTRIBUTING.md#checks).
-
-## The crates
-
-A Cargo workspace in `crates/`, each named `quantick-<folder>`. Dependencies point one way, and everything below the desktop shell is headless: no UI, network, async or wall clock.
-
-- **Core:** `engine` (bars), `orderbook`, `orderflow`, `indicators`, `pine`.
-- **Trading:** `trading`, `sim`, `paper`, `strategy`, `backtest`, `broker-mt5`.
-- **Chart and workspace:** `chart`, `chart-interaction`, `drawings`, `layers`, `workspace`, `appearance`.
-- **Feeds and replay:** `feed`, `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `replay`, `sources`.
-- **Agent control plane:** `control`, `control-host`, `control-handlers`, `control-local`, `mcp`.
-- **Shells:** `ui-egui` (the desktop app) and `cli` (headless, no UI or network).
-
-[docs/architecture.md](docs/architecture.md) has the full layer diagram and where a feature goes.
-
-## Where to go next
-
-1. [docs/START_HERE.md](docs/START_HERE.md): the short path for a new contributor, with the glossary.
-2. [docs/architecture.md](docs/architecture.md): the one-page map.
-3. [docs/handover.md](docs/handover.md): build, release, and the usual ways CI breaks.
-4. [CONTRIBUTING.md](CONTRIBUTING.md): branches, commits and checks.
-
-[docs/README.md](docs/README.md) indexes the rest. Most changes here are written by AI agents for one maintainer; [AGENTS.md](AGENTS.md) and [docs/agentic-development.md](docs/agentic-development.md) describe that process, [docs/why-this-much-process.md](docs/why-this-much-process.md) says why it exists, and you do not need it to send a pull request.
+Start at [CONTRIBUTING.md](CONTRIBUTING.md): build, checks, branches and commits. [docs/architecture.md](docs/architecture.md) is the one-page crate map, and [docs/README.md](docs/README.md) indexes the rest. Most changes here are written by AI agents for one maintainer; [AGENTS.md](AGENTS.md) and [docs/agentic-development.md](docs/agentic-development.md) describe that process, and you do not need them to send a PR.
 
 ## Paper by default, local only
 
