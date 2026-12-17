@@ -161,7 +161,8 @@ mod frame_calls;
 pub(crate) use drawing_controller::resolve_drawing_response;
 use frame_calls::FrameCalls;
 mod frame_tail;
-mod health;
+mod window_health;
+use quantick_shell_runtime::health;
 mod home_wiring;
 mod indicator_manager;
 mod indicator_owner;
@@ -367,7 +368,7 @@ impl QuantickApp {
                 alerts: Box::new(quantick_shell_runtime::audio::Speaker::default()),
                 alert_failure: None,
             },
-            health: health::HealthCounters::new(),
+            health: Default::default(),
         };
         app.surfaces.replay_browser.initialize(
             workspace.replay_folder.as_deref(),

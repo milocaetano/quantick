@@ -54,8 +54,10 @@ pub(super) trait FrameCalls: GatewayPort {
     /// The health line, from the counters over the bound workspace.
     fn emit_summary(&mut self, now: Instant, ctx: &egui::Context) {
         let calls = self.workspace_calls();
-        let (surface, view) = (calls.chrome.surface.as_ref(), &calls.presentation.binding);
-        (calls.health).maybe_emit_summary(now, ctx, calls.runtime.bound_mut(view), surface);
+        let surface = calls.chrome.surface.as_ref();
+        let window = super::window_health::WindowReads { ctx, surface };
+        let runtime = calls.runtime.bound_mut(&calls.presentation.binding);
+        (calls.health).maybe_emit_summary(now, &window, runtime);
     }
     fn window_housekeeping(&mut self, now: Instant, ctx: &egui::Context) {
         self.emit_summary(now, ctx);

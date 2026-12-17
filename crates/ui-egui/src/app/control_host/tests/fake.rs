@@ -35,7 +35,7 @@ pub(crate) struct FakeWindow {
     style: ChartStyle,
     tool_rail: ToolRail,
     drawing_chrome: crate::surfaces::drawing_chrome::DrawingChromeSurface,
-    health: super::super::super::health::HealthCounters,
+    health: quantick_shell_runtime::health::HealthCounters,
     history: quantick_session::HistorySettings,
     /// The assistant's popup lane, read back by the test.
     /// The popup and the acknowledgement toast, read back by the test.
@@ -84,7 +84,7 @@ impl FakeWindow {
             style: ChartStyle::default(),
             tool_rail: ToolRail::new_rail(),
             drawing_chrome: crate::surfaces::drawing_chrome::new_owner(),
-            health: super::super::super::health::HealthCounters::new(),
+            health: Default::default(),
             history: quantick_session::HistorySettings {
                 progressive_history: true,
                 history_reach: Default::default(),

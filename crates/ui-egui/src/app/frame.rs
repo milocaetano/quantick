@@ -330,8 +330,8 @@ impl QuantickApp {
             self.surfaces.feed_notice.model_state.open() == Some(self.runtime.tabs.active_id());
         let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
         let lead = statusbar::StatusLead::of(tab, stall, now_ms, open);
-        let model = (self.health)
-            .status_model(self.runtime.bound(&self.presentation.binding), &self.config);
+        let runtime = self.runtime.bound(&self.presentation.binding);
+        let model = super::window_health::status_model(&self.health, runtime, &self.config);
         scratch.status = statusbar::draw(ui, &model, self.runtime.tz, &lead);
         if scratch.status.open_display_settings {
             let display = SettingsSection::Display;
@@ -462,7 +462,8 @@ impl QuantickApp {
 impl QuantickApp {
     /// The status line's model, as the status stage reads it.
     pub(super) fn status_model(&self) -> crate::statusbar::StatusModel {
-        (self.health).status_model(self.runtime.bound(&self.presentation.binding), &self.config)
+        let runtime = self.runtime.bound(&self.presentation.binding);
+        super::window_health::status_model(&self.health, runtime, &self.config)
     }
 
     /// The health line, as the housekeeping stage emits it.
