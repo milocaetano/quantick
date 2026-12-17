@@ -144,7 +144,8 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
                     self.arrangement.config,
                     crate::pane::clamp_pane_fraction,
                 );
-                super::workspace_restore::restore_workspace(&mut self.arrangement, workspace);
+                let spawn = super::arrangement_adapter::spawn_feed;
+                self.arrangement.restore_workspace(workspace, spawn);
             }
             ReloadStep::ChartLayers => {
                 let (tabs, style) = (&mut *self.arrangement.tabs, &mut *self.arrangement.style);
