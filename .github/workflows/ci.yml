@@ -276,7 +276,7 @@ jobs:
         run: cargo install cargo-fuzz --locked
       - name: Fuzz smoke run
         run: |
-          for t in pine_parse feed_binance_decode feed_hyperliquid_decode feed_mt5_decode; do
+          for t in pine_parse feed_binance_decode feed_hyperliquid_decode feed_mt5_decode control_request_decode; do
             cargo +nightly fuzz run "$t" --fuzz-dir fuzz -- -max_total_time=20
           done
 
