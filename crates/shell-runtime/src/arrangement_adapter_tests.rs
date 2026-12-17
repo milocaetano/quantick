@@ -48,6 +48,8 @@ pub(crate) struct Chrome {
     pub(crate) inspector: Option<Option<[f32; 2]>>,
     pub(crate) favorites: Option<Vec<String>>,
     footprint: bool,
+    /// The flow band was off screen when last painted.
+    pub(crate) flow_band_hidden: bool,
     candle_width: Option<f32>,
     dialogs: layout_dialogs::State,
     pub(crate) rail_state: quantick_ui_model::tool_rail::State,
@@ -81,7 +83,7 @@ impl ArrangementChrome<TestShell> for Chrome {
         self.inspector = Some(position);
     }
     fn flow_band_drawn(&self, _tab: &TestTab) -> bool {
-        true
+        !self.flow_band_hidden
     }
     fn capture(&self) -> ChromeCapture<'_> {
         ChromeCapture {

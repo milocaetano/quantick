@@ -12,7 +12,10 @@ use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_control_handlers::TabDirectory as _;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner as _;
+use quantick_drawings::presets::PresetStore;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::Tab;
@@ -27,10 +30,12 @@ use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
 
 use super::WorkspaceRuntime;
+use crate::arrangement_adapter::arrangement_adapter_tests::Chrome as ArrangementChrome;
 use crate::health::HealthCounters;
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
 use crate::window_capture::WindowCapture;
 use crate::workspace_bundle::CockpitHome;
+use crate::workspace_owners::WorkspaceOwners;
 
 quantick_test_support::scratch!();
 
@@ -226,4 +231,29 @@ fn summary_cadence_and_counter_reset_survive_disabled_logging() {
         assert_eq!(health.trades_since_summary, 0);
         assert_eq!(window.0.get(), 1);
     });
+}
+
+/// The order-flow panel's owner resolves a tab among the workspace's own and
+/// opens its panel only while the chrome saw the flow band painted.
+#[test]
+fn the_panel_seat_opens_only_on_a_tab_showing_its_flow_band() {
+    let mut desk = Desk::new();
+    let presets = PresetStore::load_from(desk.dir.join("presets.toml"));
+    let tab = desk.runtime.tabs.active_id();
+    let mut owners = WorkspaceOwners {
+        runtime: &mut desk.runtime,
+        presets: &presets,
+        chrome: ArrangementChrome::default(),
+    };
+    assert_eq!(
+        (owners.tab_position(tab), owners.tab_id_at(0)),
+        (Some(0), tab)
+    );
+    assert!(owners.panel_seat(tab + 1).is_err(), "a tab not open");
+    let mut seat = owners.panel_seat(tab).unwrap();
+    assert!(seat.flow_shown);
+    assert!(seat.open(None).unwrap());
+    owners.chrome.flow_band_hidden = true;
+    let mut seat = owners.panel_seat(tab).unwrap();
+    assert!(seat.open(None).is_err(), "no flow pane on screen, no panel");
 }

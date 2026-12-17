@@ -44,20 +44,27 @@ macro_rules! arrangement_adapter {
             record_deals: &mut $app.chrome.record_deals,
             history: &mut $app.runtime.history,
             surface: &mut $app.chrome.title_bar.surface,
-            chrome: $crate::app::arrangement_adapter::ArrangementLender {
-                layout: $crate::app::layout_wiring::LayoutLender {
-                    drawing_chrome: &mut $app.surfaces.drawing_chrome,
-                    toast: &mut $app.surfaces.toast,
-                    dialogs: &mut $app.surfaces.layout_dialogs,
-                    indicator_settings: &mut $app.surfaces.indicator_settings,
-                },
-                toolrail: &mut $app.surfaces.toolrail,
-                dock: &mut $app.surfaces.dock,
-                #[cfg(any(feature = "scenario-harness", test))]
-                harness: &$app.chrome.harness,
-            },
+            chrome: arrangement_lender!($app.surfaces, $app.chrome.harness),
         }
     }};
+}
+
+/// The arrangement's chrome over the window's `$surfaces`, field by field.
+macro_rules! arrangement_lender {
+    ($surfaces:expr, $harness:expr) => {
+        $crate::app::arrangement_adapter::ArrangementLender {
+            layout: $crate::app::layout_wiring::LayoutLender {
+                drawing_chrome: &mut $surfaces.drawing_chrome,
+                toast: &mut $surfaces.toast,
+                dialogs: &mut $surfaces.layout_dialogs,
+                indicator_settings: &mut $surfaces.indicator_settings,
+            },
+            toolrail: &mut $surfaces.toolrail,
+            dock: &mut $surfaces.dock,
+            #[cfg(any(feature = "scenario-harness", test))]
+            harness: &$harness,
+        }
+    };
 }
 
 /// The workspace file owner over `$app`'s own fields.

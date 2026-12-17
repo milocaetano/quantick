@@ -8,11 +8,9 @@ use quantick_ui_model::layout_ops::LayoutPanes as _;
 use eframe::egui;
 use quantick_chart_interaction::pane::MenuIntent;
 use quantick_control::{error::ControlError, wire::WireU64};
-use quantick_control_handlers::annotate::{
-    AnnotateOwner, AnnotatedPane, PaneSide as AnnotatedSide, annotated_side, pane_side,
-};
+use quantick_control_handlers::annotate::AnnotateOwner;
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
-use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
+use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner;
 use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_control_handlers::pane_menu::{NO_OWNER, UNKNOWN_PANE};
 use quantick_control_handlers::tab_index;
@@ -27,10 +25,17 @@ use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
 use crate::toolrail::ToolRailExt as _;
-use quantick_drawings::{DrawingTool, NewDrawing};
 
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
+
+/// The surface-free owners over the window's workspace, lending its
+/// arrangement chrome; their owner is `shell-runtime`.
+pub(crate) type WorkspaceOwners<'a> = quantick_shell_runtime::workspace_owners::WorkspaceOwners<
+    'a,
+    crate::shell::EguiShell,
+    super::arrangement_adapter::ArrangementLender<'a>,
+>;
 
 /// The window's fields the workspace calls reach, borrowed apart.
 pub(crate) struct WorkspaceCalls<'a> {
@@ -87,6 +92,16 @@ impl<'a> WorkspaceCalls<'a> {
         let chart_settings = &mut self.surfaces.chart_settings.model_state;
         super::chart_layers_wiring::LayerWiring::of(self.runtime, chart_settings)
     }
+    /// The owners that paint nothing, over the same workspace.
+    pub(crate) fn owners(self) -> WorkspaceOwners<'a> {
+        let chrome = arrangement_lender!(self.surfaces, self.chrome.harness);
+        let (runtime, presets) = (self.runtime, &self.drawings.presets);
+        WorkspaceOwners {
+            runtime,
+            presets,
+            chrome,
+        }
+    }
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut quantick_drawings::presets::PresetStore {
         &mut self.drawings.presets
@@ -110,7 +125,7 @@ impl<'a> WorkspaceCalls<'a> {
 
     fn require_pane(&self, tab: u64, pane: u64) -> Result<(), ControlError> {
         let tabs = &self.runtime.tabs;
-        quantick_control_handlers::chart_settings::require_pane(self, tab, pane, |index, pane| {
+        quantick_control_handlers::chart_settings::require_pane(tabs, tab, pane, |index, pane| {
             (tabs.get(index)).is_some_and(|tab| tab.panes().any(|(held, _)| held.id == pane))
         })
     }
@@ -347,33 +362,15 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     }
 }
 
-/// The annotate tier's tabs and panes, and the preset bank new objects open with.
-impl AnnotateOwner for WorkspaceCalls<'_> {
-    fn tab_count(&self) -> usize {
-        self.runtime.tabs.len()
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn AnnotateOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
-    fn drawing_side(&self, index: usize) -> AnnotatedSide {
-        annotated_side(self.runtime.tabs[index].drawing_side())
-    }
-    fn time_pane_count(&self, index: usize) -> usize {
-        self.runtime.tabs[index].time_panes.len()
-    }
-    fn sides(&self, index: usize) -> Vec<AnnotatedSide> {
-        self.runtime.tabs[index]
-            .sides()
-            .map(annotated_side)
-            .collect()
-    }
-    fn new_drawing(&self, index: usize, side: AnnotatedSide, tool: DrawingTool) -> NewDrawing {
-        let pane = &self.runtime.tabs[index].pane(pane_side(side)).drawings;
-        pane.preset_context(&self.drawings.presets)
-            .new_drawing(tool)
-    }
-    fn pane_mut(&mut self, index: usize, side: AnnotatedSide) -> &mut dyn AnnotatedPane {
-        self.runtime
-            .tabs
-            .runtime_mut(index)
-            .pane_mut(pane_side(side))
+}
+
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn OrderflowSettingsOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
 }
 
@@ -386,30 +383,6 @@ impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost 
 impl quantick_control_wire::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {
         self.surfaces.toolrail.model_state.switch_rail_magnet(on)
-    }
-}
-
-/// The order-flow panel's calls resolve the tab among the workspace's own and
-/// read the lights from its theme.
-impl OrderflowSettingsOwner for WorkspaceCalls<'_> {
-    fn panel_seat(&mut self, tab: u64) -> Result<PanelSeat<'_>, ControlError> {
-        let index = tab_index(&*self, Some(WireU64::new(tab)))?;
-        let lights_offered = self.runtime.theme().has_lit_flow();
-        let (tab, folds) = (self.runtime.tabs.with_panel_folds(index))
-            .ok_or_else(|| ControlError::invalid_request("the tab closed while the call ran"))?;
-        let flow_shown = crate::orderflow_panel::flow_pane_shown(tab);
-        let view = tab
-            .flow_pane
-            .orderflow
-            .as_mut()
-            .ok_or_else(|| ControlError::invalid_request("the flow pane has no tape"))?;
-        Ok(PanelSeat {
-            panel: &mut view.settings_panel,
-            folds,
-            asset: &tab.core.symbol,
-            flow_shown,
-            lights_offered,
-        })
     }
 }
 
@@ -454,7 +427,7 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
         pane: u64,
         choice: MenuIntent,
     ) -> Result<(), ControlError> {
-        let index = tab_index(&*self, Some(WireU64::new(tab)))?;
+        let index = tab_index(&self.runtime.tabs, Some(WireU64::new(tab)))?;
         let (runtime, presets) = (&mut *self.runtime, &self.drawings.presets);
         let tab = runtime.tabs.runtime_mut(index);
         let mut panes = std::iter::once(&mut tab.flow_pane).chain(&mut tab.time_panes);
