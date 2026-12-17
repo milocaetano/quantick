@@ -247,7 +247,7 @@ fn gateway_client_reads_the_running_application() {
 /// `canvas_tests`'; the capsule and pane-menu controls are painted here.
 #[test]
 fn canvas_actions_drive_through_the_control_plane() {
-    use quantick_control_handlers::canvas as wire;
+    use quantick_control_wire::canvas as wire;
     use quantick_ui_model::{canvas_popovers::Intent as Popover, remove_chart::Intent as Menu};
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
