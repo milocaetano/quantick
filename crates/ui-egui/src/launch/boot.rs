@@ -98,7 +98,6 @@ pub(crate) fn run() -> eframe::Result {
         }),
         #[cfg(feature = "control-harness")]
         control: crate::app::control_host::ControlLaunch::capture(|name| std::env::var_os(name)),
-        control_access: startup.env.control_access,
         #[cfg(feature = "quick-range-harness")]
         quick_range: crate::surfaces::drawing_chrome::QuickRangeLaunch::capture(|name| {
             std::env::var_os(name)
@@ -197,6 +196,7 @@ pub(crate) fn run() -> eframe::Result {
     {
         launch.window = startup.window.into_window_state();
     }
+    let control_access = startup.env.control_access;
     let ran = eframe::run_native(
         "quantick",
         options,
@@ -219,6 +219,12 @@ pub(crate) fn run() -> eframe::Result {
             // measures its real client area through it (see
             // `quantick_platform::ClientProbe`).
             app.attach_surface(cc);
+            // Agent access the launch asked for. Enabling answers nothing:
+            // only the frame's gateway service serves requests.
+            if control_access && let Some(access) = crate::app::GatewayPort::gateway_slot(&mut app)
+            {
+                access.enable(&cc.egui_ctx);
+            }
             Ok(Box::new(app))
         }),
     );

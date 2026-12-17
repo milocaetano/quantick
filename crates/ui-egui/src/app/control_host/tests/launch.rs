@@ -14,7 +14,6 @@ fn launch(inputs: &[(&str, &str)]) -> ControlLaunch {
 fn state(launch: ControlLaunch, access: crate::control::ControlAccess) -> ControlState {
     let mut state = ControlState {
         control_access: None,
-        enable_at_launch: false,
         scenarios: LaunchScenarios::default(),
     };
     state.apply_launch(
@@ -114,7 +113,6 @@ fn screenshot_permission_is_checked_before_waiting() {
 fn local_launch_panel_requires_the_current_host_and_opens_before_scope_refusal() {
     let mut state = ControlState {
         control_access: None,
-        enable_at_launch: false,
         scenarios: LaunchScenarios::default(),
     };
     let mut surfaces = crate::surfaces::Surfaces::default();
