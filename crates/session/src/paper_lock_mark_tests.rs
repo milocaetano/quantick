@@ -56,7 +56,11 @@ fn tab(lots: u32) -> TabPaper {
     }))
     .expect("a day the store could have written");
     let lock = LockHandle::new(TradingLock::new(day.rules.clone(), Some(day)));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     let mut account = PaperAccount::with_trades_dir(PathBuf::new());
     account.set_trading_lock(lock);
     let mut paper = TabPaper::new(account);

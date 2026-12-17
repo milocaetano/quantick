@@ -33,7 +33,11 @@ fn print(count: u64, price: i64) -> Trade {
 /// A SIM account marked at `PRICE` that answers to a lock under `rules`.
 fn account_under(dir: &ScratchDir, rules: LockRules) -> PaperAccount {
     let lock = LockHandle::new(TradingLock::new(rules, None));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
     account.set_symbol("GATEX");
     account.set_trading_lock(lock);

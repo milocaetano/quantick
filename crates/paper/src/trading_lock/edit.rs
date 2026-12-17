@@ -120,16 +120,21 @@ impl Preset {
 }
 
 impl LockRules {
-    /// Whether any of the four rules is on.
+    /// Whether any of the rules is on.
     #[must_use]
     pub const fn any_on(&self) -> bool {
-        self.max_size.enabled || self.daily_loss.enabled || self.pause.enabled || self.stop.enabled
+        self.max_size.enabled
+            || self.daily_loss.enabled
+            || self.pause.enabled
+            || self.stop.enabled
+            || self.cutoff.enabled
     }
 
     /// Whether these rules relax any rule `today` has on: the mode to
     /// warn, a rule off, or a number that lets more through - a larger
     /// size or limit, a smaller contract margin, a later or shorter pause, a
-    /// wider stop or overshoot, or a loss basis that may count less than
+    /// wider stop or overshoot, a later cutoff or one of its conditions
+    /// off, or a loss basis that may count less than
     /// today's (net to gross or peak, and peak to gross, count at least as
     /// much). A rule off today relaxes nothing.
     #[must_use]
@@ -146,11 +151,17 @@ impl LockRules {
             LockRule::DailyLoss,
             LockRule::Pause,
             LockRule::Stop,
+            LockRule::Cutoff,
         ]
         .into_iter()
         .any(|rule| today.is_on(rule) && !self.is_on(rule));
+        let (cut, was) = (&self.cutoff, &today.cutoff);
+        let cutoff_drops = was.enabled
+            && ((was.when_day_negative && !cut.when_day_negative)
+                || (was.when_last_trade_lost && !cut.when_last_trade_lost));
         (self.mode == LockMode::Warn && today.mode == LockMode::Refuse)
             || switched_off
+            || cutoff_drops
             || (today.daily_loss.enabled && counts_less)
             || (flatten(today) && !flatten(self))
             || self.loosens_a_number(today)

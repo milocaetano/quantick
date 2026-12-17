@@ -1,0 +1,2 @@
+# feat/trading-lock-noon-cutoff: the Discipline window paints the cutoff row's condition checkboxes (egui input only; the form is ui-model's).
+crates/ui-egui +3

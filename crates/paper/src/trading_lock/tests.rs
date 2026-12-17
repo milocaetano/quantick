@@ -74,6 +74,7 @@ fn only(rule: LockRule) -> LockRules {
         LockRule::DailyLoss => rules.daily_loss.enabled = true,
         LockRule::Pause => rules.pause.enabled = true,
         LockRule::Stop => rules.stop.enabled = true,
+        LockRule::Cutoff => rules.cutoff.enabled = true,
         // Both act under the daily loss limit.
         LockRule::StopBudget | LockRule::AutoFlatten => rules.daily_loss.enabled = true,
     }
@@ -122,7 +123,7 @@ fn flat_entry(lots: i64, stop: Option<i64>) -> Entry {
 
 /// The REAL day's net after its -1455: a close that locks a 1200 limit.
 fn lose_the_day(lock: &mut TradingLock) {
-    lock.tell(at(45), today());
+    lock.tell(at(45), today(), ClockTime::hm(9, 0));
     lock.record_close(Route::Sim, &closed(at(40), 3, -1344));
 }
 
@@ -150,7 +151,7 @@ fn seen(verdict: &Verdict) -> Seen {
 /// A lock that started today under `rules`.
 fn lock_on(rules: LockRules) -> TradingLock {
     let mut lock = TradingLock::new(rules, None);
-    lock.tell(OPEN_MS, today());
+    lock.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     lock
 }
 
@@ -160,7 +161,7 @@ fn lock_on(rules: LockRules) -> TradingLock {
 fn walk(lock: &mut TradingLock, day: &[Position]) -> Vec<Verdict> {
     day.iter()
         .map(|position| {
-            lock.tell(at(position.at), today());
+            lock.tell(at(position.at), today(), ClockTime::hm(9, 0));
             let verdict = lock.judge(Route::Sim, Some(&entry(position)));
             let lots = Decimal::from(position.lots);
             let traded = match &verdict {
@@ -169,7 +170,7 @@ fn walk(lock: &mut TradingLock, day: &[Position]) -> Vec<Verdict> {
                 Verdict::Pass | Verdict::Warn(_) => Some(lots),
             };
             if let Some(traded) = traded {
-                lock.tell(at(position.at + 5), today());
+                lock.tell(at(position.at + 5), today(), ClockTime::hm(9, 0));
                 let mut trade = closed(at(position.at), position.lots, position.pnl);
                 trade.quantity = traded;
                 trade.pnl_points = trade.pnl_points * traded / lots;
@@ -317,7 +318,7 @@ fn each_loss_basis_counts_its_own_loss() {
             let mut lock = lock_on(loss_on(basis, 500));
             let mut locked_after = None;
             for (index, pnl) in (0_i64..).zip(closes) {
-                lock.tell(at(index * 10), today());
+                lock.tell(at(index * 10), today(), ClockTime::hm(9, 0));
                 lock.record_close(Route::Sim, &closed(at(index * 10), 1, *pnl));
                 let locked = matches!(lock.judge(Route::Sim, None), Verdict::Refuse(_));
                 if locked && locked_after.is_none() {
@@ -335,14 +336,14 @@ fn every_refusal_names_its_rule_and_number() {
     lose_the_day(&mut day);
     let mut paused = lock_on(only(Pause));
     walk(&mut paused, &REAL_DAY[..3]);
-    paused.tell(at(26), today());
+    paused.tell(at(26), today(), ClockTime::hm(9, 0));
     let mut exact = lock_on(loss_on(LossBasis::Net, 1200));
     exact.record_close(Route::Sim, &closed(at(0), 2, -1200));
     let (mut ending, mut ended) = (lock_on(only(Pause)), lock_on(only(Pause)));
     walk(&mut ending, &REAL_DAY[..3]);
     walk(&mut ended, &REAL_DAY[..3]);
-    ending.tell(at(35) - 1, today());
-    ended.tell(at(35), today());
+    ending.tell(at(35) - 1, today(), ClockTime::hm(9, 0));
+    ended.tell(at(35), today(), ClockTime::hm(9, 0));
     let sized = lock_on(profile());
     let cases: [(&str, &TradingLock, Option<Entry>, Option<&str>); 10] = [
         (
@@ -432,7 +433,7 @@ fn partial_exits_of_one_position_are_one_losing_close() {
         "the second losing position"
     );
     // A later partial of the position the pause answered starts nothing new.
-    lock.tell(at(30), today());
+    lock.tell(at(30), today(), ClockTime::hm(9, 0));
     lock.record_close(Route::Sim, &closed(at(10), 1, -10));
     lock.record_close(Route::Sim, &closed(at(20), 1, -10));
     assert_eq!(
@@ -442,7 +443,7 @@ fn partial_exits_of_one_position_are_one_losing_close() {
     );
     // A position that took profit on one part and was stopped on the rest
     // is a losing position.
-    lock.tell(at(60), today());
+    lock.tell(at(60), today(), ClockTime::hm(9, 0));
     lock.record_close(Route::Sim, &closed(at(40), 1, 50));
     lock.record_close(Route::Sim, &closed(at(40), 1, -200));
     assert_eq!(
@@ -491,13 +492,13 @@ fn a_loosening_restart_never_unlocks_today() {
     lose_the_day(&mut strict);
     let day = strict.take_changed().expect("the day moved");
     let mut loosened = TradingLock::new(LockRules::default(), Some(day));
-    loosened.tell(at(50), today());
+    loosened.tell(at(50), today(), ClockTime::hm(9, 0));
     assert_eq!(
         seen(&loosened.judge(Route::Sim, None)),
         Refuse(DailyLoss),
         "still today"
     );
-    loosened.tell(at(50), tomorrow());
+    loosened.tell(at(50), tomorrow(), ClockTime::hm(9, 0));
     assert_eq!(
         seen(&loosened.judge(Route::Sim, None)),
         Pass,
@@ -515,14 +516,14 @@ fn a_restart_resumes_the_locked_day_from_its_own_file() {
     std::fs::write(&rules_path, text).expect("rules written");
 
     let mut before = TradingLock::new(store::load_rules(&rules_path), None);
-    before.tell(OPEN_MS, today());
+    before.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     lose_the_day(&mut before);
     store::save_day(&day_path, &before.take_changed().expect("the day moved"));
     assert_eq!(before.take_changed(), None, "saved once per change");
 
     let mut after = TradingLock::new(store::load_rules(&rules_path), store::load_day(&day_path));
-    after.tell(at(46), today());
-    before.tell(at(46), today());
+    after.tell(at(46), today(), ClockTime::hm(9, 0));
+    before.tell(at(46), today(), ClockTime::hm(9, 0));
     assert_eq!(after.report(), before.report());
     assert_eq!(seen(&after.judge(Route::Sim, None)), Refuse(DailyLoss));
 }
@@ -548,3 +549,6 @@ mod rules_file_tests;
 
 #[path = "budget_tests.rs"]
 mod budget_tests;
+
+#[path = "cutoff_tests.rs"]
+mod cutoff_tests;

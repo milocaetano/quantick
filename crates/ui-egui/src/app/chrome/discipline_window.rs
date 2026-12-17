@@ -146,6 +146,9 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
                         ui.add(edit.desired_width(56.0));
                     }
                     Part::Basis => basis(ui, form),
+                    Part::Flag(key, words) => {
+                        _ = form.flag_mut(key).map(|on| ui.checkbox(on, words))
+                    }
                 }
             }
         });
