@@ -2,6 +2,8 @@
 
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
+use rust_decimal::Decimal;
+use rust_decimal::prelude::FromPrimitive as _;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
@@ -11,6 +13,7 @@ use crate::{
     error::ControlError,
     id::{
         CapabilityId, ConnectionId, IdempotencyKey, InstanceId, ModuleId, PrincipalId, RequestId,
+        static_id,
     },
     limits::{CONTROL_CLIENT_NAME_MAX_BYTES, CONTROL_REASON_MAX_BYTES},
 };
@@ -493,6 +496,71 @@ impl AuthorizedRequest {
         }
         Ok(())
     }
+}
+
+/// Whether something is there to be read or acted on, and the coded reason
+/// when it is not.
+///
+/// The reason is a stable identifier, never the sentence an interface shows a
+/// human: a client made to parse that sentence would break the day it is
+/// reworded, and translating the interface would break every such client at
+/// once.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AvailabilitySnapshot {
+    pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+pub fn available() -> AvailabilitySnapshot {
+    AvailabilitySnapshot {
+        available: true,
+        reason: None,
+    }
+}
+
+pub fn unavailable(reason: &str) -> AvailabilitySnapshot {
+    AvailabilitySnapshot {
+        available: false,
+        reason: Some(reason.to_owned()),
+    }
+}
+
+/// A scene control listed with no rectangle: it is on screen, and where is not
+/// recorded.
+pub fn bounds_not_recorded() -> AvailabilitySnapshot {
+    unavailable("bounds_are_not_recorded_for_this_control")
+}
+
+/// Decimal places every screen coordinate on the wire is rounded to.
+///
+/// One constant, because two scopes are meant to be comparable without either
+/// being rounded first: `interaction.cursor` reports where the pointer is and
+/// `scene.controls` reports where a control is, and a client that asks whether
+/// the first is inside the second must not lose the answer to a rounding
+/// difference. Raising it for one of them raises it for both.
+pub const SCREEN_DECIMAL_PLACES: u32 = 3;
+
+pub fn canonical_decimal(value: Decimal) -> CanonicalDecimal {
+    static_id(CanonicalDecimal::new(value.normalize().to_string()))
+}
+
+pub fn canonical_f64(value: f64, decimal_places: u32) -> Option<CanonicalDecimal> {
+    if !value.is_finite() {
+        return None;
+    }
+    let value = Decimal::from_f64(value)?
+        .round_dp(decimal_places)
+        .normalize();
+    Some(canonical_decimal(value))
+}
+
+pub fn canonical_f32(value: f32, decimal_places: u32) -> Option<CanonicalDecimal> {
+    canonical_f64(f64::from(value), decimal_places)
+}
+
+pub fn wire_usize(value: usize) -> WireU64 {
+    WireU64::new(u64::try_from(value).unwrap_or(u64::MAX))
 }
 
 #[cfg(test)]

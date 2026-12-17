@@ -127,9 +127,9 @@ where
     let Some(Some(outcome)) = lent else {
         return;
     };
-    match outcome
-        .map(|manifest| quantick_control_host::launch::EvidenceSummary::from_manifest(&manifest))
-    {
+    match outcome.map(|manifest| {
+        quantick_shell_runtime::control_hosting::launch::EvidenceSummary::from_manifest(&manifest)
+    }) {
         Ok(summary) => tracing::info!(
             target: "quantick::control",
             event_code = "CONTROL_EVIDENCE_CAPTURED",

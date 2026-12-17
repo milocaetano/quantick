@@ -11,11 +11,11 @@
 
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control::id::{EventKind, ModuleId};
-use quantick_control_host::{
-    journal::{EventJournal, NewEvent},
-    wire::PaneSideDto,
+use quantick_control::{
+    annotation::PaneSideDto,
+    id::{EventKind, ModuleId},
 };
+use quantick_control_host::journal::{EventJournal, NewEvent};
 use quantick_control_wire::interaction::SelectionSnapshot;
 use quantick_drawings::{Drawing, DrawingId, DrawingTool};
 use serde_json::{Value, json};

@@ -4,7 +4,7 @@
 //! simulator holds while they do. Both read state the application already
 //! maintains; neither recomputes anything inside a capture.
 
-use quantick_control_host::wire::{AvailabilitySnapshot, canonical_decimal};
+use quantick_control::wire::{AvailabilitySnapshot, canonical_decimal};
 
 use quantick_control::{
     limits::{CONTROL_SNAPSHOT_MAX_CLOSED_TRADES, CONTROL_SNAPSHOT_MAX_WORKING_ORDERS},

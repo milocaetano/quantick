@@ -17,16 +17,14 @@
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_control::{
+    annotation::PaneSideDto,
     cursor::PageCursor,
     error::ControlError,
     id::{InstanceId, ModuleId, SnapshotScopeId},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, canonical_decimal, wire_usize},
 };
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistryError},
-    wire::{PaneSideDto, canonical_decimal, wire_usize},
-};
+use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
 use quantick_control_wire::chart::{
     BarProgressSnapshot, BarProvenanceContext, BarSnapshot, BarStateDto, ChartCoverage,
     ChartPaneSnapshot, ChartSnapshot, ChartWindowPage, ChartWindowQuery, ChartWindowSelection,

@@ -34,6 +34,7 @@ use quantick_control::id::{
 };
 use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
 use quantick_control::registry::ControlRegistry;
+use quantick_control::system::BuildIdentity;
 use quantick_control::wire::{ActorContext, ActorKind, RequestEnvelope, WireU64};
 use quantick_control_handlers::local_invoke::UiActor;
 use quantick_control_handlers::observer::{
@@ -42,7 +43,6 @@ use quantick_control_handlers::observer::{
 use quantick_control_host::dispatch::DispatchState;
 use quantick_control_host::gateway_limits::GatewayLimits;
 use quantick_control_host::journal::JournalSignal;
-use quantick_control_host::system::BuildIdentity;
 use quantick_control_wire::evidence::SessionIdentity;
 use serde_json::Value;
 

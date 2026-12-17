@@ -686,9 +686,9 @@ impl GatewayPort for QuantickApp {
 }
 
 #[cfg(any(feature = "control-harness", test))]
-pub(crate) use quantick_control_host::launch::ControlLaunch;
+pub(crate) use quantick_shell_runtime::control_hosting::launch::ControlLaunch;
 #[cfg(any(feature = "control-harness", test))]
-pub(super) use quantick_control_host::launch::{
+pub(super) use quantick_shell_runtime::control_hosting::launch::{
     CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, LaunchScenarios, NotificationStep,
 };
 
@@ -740,7 +740,7 @@ impl ControlState {
     pub(super) fn prepare_evidence(
         &mut self,
         access: &crate::control::ControlAccess,
-    ) -> Option<quantick_control_host::launch::EvidenceCapture> {
+    ) -> Option<quantick_shell_runtime::control_hosting::launch::EvidenceCapture> {
         self.scenarios.prepare_evidence(
             || {
                 access
