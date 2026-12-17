@@ -98,6 +98,7 @@ impl OrderflowView {
             tape_live: self.tape_end().is_live(),
             pointer: painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]),
             bbo_lines: quantick_chart::orderflow_layers::bbo_lines_drawn(self.cached_config()),
+            price_range: bubbles.0,
             bubbles: placed.as_deref(),
         });
         paint_layers(painter, &layers);

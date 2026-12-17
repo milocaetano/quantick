@@ -12,7 +12,9 @@ use std::cell::RefCell;
 use quantick_appearance::scene::TextMeasure;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::projection::{LaneShift, PastTape, PastTapeMemory, TapeDotMemory};
+use quantick_orderflow::projection::{
+    LaneShift, PastTape, PastTapeMemory, PriceShift, TapeDotMemory,
+};
 use quantick_orderflow::{DotRungMemory, HeatmapProjection, LiveEdge};
 
 use super::bbo_lines::bbo_lines;
@@ -41,6 +43,9 @@ pub struct DepthPass<'a> {
     pub pointer: Option<[f32; 2]>,
     /// The best bid and ask lines are drawn.
     pub bbo_lines: bool,
+    /// The `(low, high)` price axis painted now, which the frame's rows are
+    /// moved onto ([`PriceShift`]) until the worker projects it.
+    pub price_range: (f64, f64),
     /// The frame's bubbles as the bubble pass paints them: the liquidity
     /// they ate is carved around them.
     pub bubbles: Option<&'a PaintedBubbles>,
@@ -62,7 +67,12 @@ pub fn depth_layers(pass: &DepthPass<'_>) -> Vec<SceneLayer> {
     );
     let book = RenderContext::new(
         &pass.frame.projection,
-        layout.with_lane_shift(shift),
+        layout
+            .with_lane_shift(shift)
+            .with_price_shift(PriceShift::between(
+                &pass.frame.projection,
+                pass.price_range,
+            )),
         pass.style,
     )
     .with_current_book_live(pass.frame.current_book_live)
