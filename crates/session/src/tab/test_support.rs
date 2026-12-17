@@ -1,11 +1,14 @@
-//! A tab on a test shell, for this crate's tests: a feed port the test
-//! queues events on and sets readings on, a pane and its order flow on the
-//! test host's threads, and a paper desk journaling under a scratch directory.
+//! A tab on a test shell: a feed port the test queues events on and sets
+//! readings on, a pane and its order flow on the test host's threads, and a
+//! paper desk journaling under a scratch directory. Other crates' tests reach
+//! the shell through the `test-support` feature; the ready-made tabs, which
+//! need this crate's scratch directory, stay in its own tests.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
@@ -26,6 +29,7 @@ use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 use quantick_sources::link_port::{LinkPort, Pull};
 use quantick_sources::link_request::{Delivery, LinkRequest};
 use quantick_sources::timing::FeedLatency;
+#[cfg(test)]
 use quantick_stores::bubble_asset_store::AssetBubblesStore;
 use quantick_stores::config::{AppConfig, FeedConfig};
 use rust_decimal::Decimal;
@@ -36,7 +40,7 @@ use crate::feed_state::{FeedHooks, FeedReading, ReplayView};
 use crate::pane_core::{Drawings, PaneCore, PaneFlow};
 use crate::pane_flow::OrderflowPane;
 use crate::pane_live_trade::PrintPaper;
-use crate::pane_stack::{StackPane, TabPane};
+use crate::pane_stack::{DrawnChart, StackPane, TabPane};
 use crate::paper::TabPaper;
 use crate::tab_core::source::RecordingNote;
 use crate::tab_shell::{OpenedFeed, TabDesk, TabShell};
@@ -46,15 +50,15 @@ use crate::tab_shell::{OpenedFeed, TabDesk, TabShell};
 /// reading left unset is a Binance feed with no latency split and no
 /// recording.
 #[derive(Default)]
-pub(crate) struct FakePort {
-    pub(crate) events: VecDeque<FeedEvent>,
-    pub(crate) events_closed: bool,
-    pub(crate) notices: VecDeque<FeedNotice>,
-    pub(crate) capabilities: Option<FeedCapabilities>,
-    pub(crate) latency: Option<FeedLatency>,
-    pub(crate) playback: Option<Playback>,
+pub struct FakePort {
+    pub events: VecDeque<FeedEvent>,
+    pub events_closed: bool,
+    pub notices: VecDeque<FeedNotice>,
+    pub capabilities: Option<FeedCapabilities>,
+    pub latency: Option<FeedLatency>,
+    pub playback: Option<Playback>,
     /// Every request the tab sent, oldest first.
-    pub(crate) requests: Vec<LinkRequest>,
+    pub requests: Vec<LinkRequest>,
 }
 
 impl LinkPort for FakePort {
@@ -79,7 +83,7 @@ impl LinkPort for FakePort {
 }
 
 /// The order-flow view a test pane hears its prints through.
-pub(crate) struct TestFlow(OrderflowPane<TestThreads>);
+pub struct TestFlow(OrderflowPane<TestThreads>);
 
 impl Deref for TestFlow {
     type Target = OrderflowPane<TestThreads>;
@@ -122,11 +126,11 @@ impl ConfigDoor for TestFlow {
 }
 
 /// A pane on the test host's threads, drawn only where a test says it landed.
-pub(crate) struct TestPane(PaneCore<TestThreads, TestFlow>, Option<PixelRect>);
+pub struct TestPane(PaneCore<TestThreads, TestFlow>, Option<PixelRect>);
 
 impl TestPane {
     /// Where the last frame painted this pane, as the window would publish it.
-    pub(crate) fn drawn_at(&mut self, area: PixelRect) {
+    pub fn drawn_at(&mut self, area: PixelRect) {
         self.1 = Some(area);
     }
 }
@@ -172,6 +176,9 @@ impl TabPane for TestPane {
     fn drawn_area(&self) -> Option<PixelRect> {
         self.1
     }
+    fn drawn_chart(&self) -> Option<DrawnChart> {
+        None
+    }
     fn forget_lane_divider(&mut self) {}
     fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
         quantick_layers::apply_states(&mut self.0.layer_write(), states);
@@ -191,7 +198,7 @@ fn open(id: u64, spec: BarConfiguration, flow: Option<TestFlow>) -> TestPane {
 }
 
 /// The paper desk a test tab trades on.
-pub(crate) struct TestDesk(TabPaper<PaperAccount>);
+pub struct TestDesk(TabPaper<PaperAccount>);
 
 impl Deref for TestDesk {
     type Target = TabPaper<PaperAccount>;
@@ -224,7 +231,7 @@ impl TabDesk for TestDesk {
 
 /// The test shell: every feed it opens is a [`FakePort`] on a Binance-capable
 /// feed, and it plays no recording.
-pub(crate) enum TestShell {}
+pub enum TestShell {}
 
 impl TabShell for TestShell {
     type Threads = TestThreads;
@@ -284,7 +291,7 @@ impl TabShell for TestShell {
 }
 
 /// A paper trade at `agg_id`, a tenth of a second apart from its neighbours.
-pub(crate) fn trade(agg_id: u64) -> Trade {
+pub fn trade(agg_id: u64) -> Trade {
     Trade {
         agg_id,
         timestamp_ms: 1_000 + agg_id as i64 * 100,
@@ -299,7 +306,7 @@ pub(crate) fn trade(agg_id: u64) -> Trade {
 }
 
 /// A sink that plays nothing, for a call that only needs somewhere to warm up.
-pub(crate) struct Silent;
+pub struct Silent;
 
 impl quantick_alerts::delivery::AlertSink for Silent {
     fn play(&mut self, _cues: &[quantick_alerts::sound::Cue]) -> Result<(), &'static str> {
@@ -308,7 +315,7 @@ impl quantick_alerts::delivery::AlertSink for Silent {
 }
 
 /// A one-feed config on `binance` with symbols `TESTUSDT` and `ETHUSDT`.
-pub(crate) fn test_config() -> AppConfig {
+pub fn test_config() -> AppConfig {
     AppConfig {
         default_feed: "binance".to_owned(),
         default_symbol: "TESTUSDT".to_owned(),
@@ -328,15 +335,17 @@ pub(crate) fn test_config() -> AppConfig {
 }
 
 /// A test tab.
-pub(crate) type TestTab = Tab<TestShell>;
+pub type TestTab = Tab<TestShell>;
 
+#[cfg(test)]
 /// A tab on `binance`/`BTCUSDT` showing 50-tick bars, its paper journaling
 /// under its own directory: two tabs pointed at one folder read each other's
 /// trades.
-pub(crate) fn tab() -> TestTab {
+pub fn tab() -> TestTab {
     open_tab("binance", "BTCUSDT")
 }
 
+#[cfg(test)]
 fn open_tab(feed_id: &str, symbol: &str) -> TestTab {
     static NEXT_DIR: AtomicU32 = AtomicU32::new(0);
     let dir = crate::scratch::thread_dir("tab-test");
@@ -352,18 +361,20 @@ fn open_tab(feed_id: &str, symbol: &str) -> TestTab {
     )
 }
 
+#[cfg(test)]
 /// A tab on `feed_id`/`symbol` with its asset's bubble settings applied as the
 /// window applies them when it opens: the look the feed declares, if any.
-pub(crate) fn tab_on(config: &AppConfig, feed_id: &str, symbol: &str) -> TestTab {
+pub fn tab_on(config: &AppConfig, feed_id: &str, symbol: &str) -> TestTab {
     let mut tab = open_tab(feed_id, symbol);
     let store = AssetBubblesStore::default().shared();
     tab.bind_asset_bubbles(config, &store);
     tab
 }
 
+#[cfg(test)]
 /// A tab holding `count` one-trade bars, as a feed's backfill leaves it:
 /// `Tick(1)` bars settled, the feed drained.
-pub(crate) fn tab_with_history(count: u64) -> TestTab {
+pub fn tab_with_history(count: u64) -> TestTab {
     let mut tab = tab();
     tab.flow_pane.spec.retain(BarSpec::Tick(1));
     tab.apply_spec_changes();
@@ -377,7 +388,7 @@ pub(crate) fn tab_with_history(count: u64) -> TestTab {
 
 /// Make `session` the tab's source with no worker behind it: the state plays
 /// the session, the port publishes the playhead of a fresh run over it.
-pub(crate) fn play_detached(tab: &mut TestTab, session: Session) {
+pub fn play_detached(tab: &mut TestTab, session: Session) {
     let playhead = Playhead::new(&session.trades, PlaybackConfig::default());
     let playback = Playback {
         position_ms: playhead.position_ms(),
@@ -400,7 +411,7 @@ pub(crate) fn play_detached(tab: &mut TestTab, session: Session) {
 
 /// Move the published playhead, as a worker's forward play would; the tab
 /// hears it at its next [`Tab::tell_feed`].
-pub(crate) fn set_position_ms(tab: &mut TestTab, position_ms: i64) {
+pub fn set_position_ms(tab: &mut TestTab, position_ms: i64) {
     if let Some(playback) = tab.port.playback.as_mut() {
         playback.position_ms = position_ms;
     }
