@@ -16,6 +16,7 @@
 pub mod alerts_host;
 pub mod arrangement_adapter;
 pub mod audio;
+pub mod health;
 pub mod indicator_worker;
 pub mod layout_adapter;
 pub mod metrics;
@@ -27,6 +28,7 @@ pub mod paper_report;
 pub mod replay_home;
 pub mod strategy_describe;
 pub mod threads;
+pub mod window_capture;
 pub mod workspace_bundle;
 pub mod workspace_picker;
 mod workspace_restore;

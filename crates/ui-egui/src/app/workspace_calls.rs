@@ -42,7 +42,7 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) added_symbols: &'a mut quantick_stores::symbols_file::AddedSymbols,
     pub(super) control: &'a mut super::control_host::ControlState,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
-    pub(super) health: &'a mut super::health::HealthCounters,
+    pub(super) health: &'a mut quantick_shell_runtime::health::HealthCounters,
     pub(super) drawings: &'a mut super::drawing_controller::DrawingController,
     pub(super) audio: &'a mut super::replay_and_history::AlertState,
 }

@@ -583,6 +583,11 @@ impl<S: TabShell> Tab<S> {
         self.link.tape_age_at(self.tape().last_event_ms(), now_ms)
     }
 
+    /// How many depth events wait on the feed's book channel.
+    pub fn book_queue_len(&self) -> usize {
+        self.port.book_queue_len()
+    }
+
     /// Data-honesty label for how each print is known, and its hover, on the
     /// running feed rather than the still-uncommitted selection
     /// ([`AppConfig::print_note`]).

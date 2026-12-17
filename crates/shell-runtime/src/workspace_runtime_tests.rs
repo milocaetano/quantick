@@ -1,10 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! The workspace runtime over session tabs on the test shell: a captured
 //! indicator target is refused once its workspace, tab, pane or slot is gone,
-//! whatever has focus, and a reordered context pane never retargets it.
+//! whatever has focus, and a reordered context pane never retargets it. Its
+//! health summary keeps its cadence and asks the window only when one is due.
 
-use std::time::Instant;
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
+use quantick_chart::health_summary::WindowGeometry;
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::state::BarSpec;
@@ -24,7 +27,9 @@ use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
 
 use super::WorkspaceRuntime;
+use crate::health::HealthCounters;
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
+use crate::window_capture::WindowCapture;
 use crate::workspace_bundle::CockpitHome;
 
 quantick_test_support::scratch!();
@@ -183,4 +188,42 @@ fn a_reordered_context_pane_never_retargets_a_captured_slot() {
     };
     assert_eq!(desk.runtime.validate_target(moved), Ok(()));
     assert!(desk.runtime.indicators.registry.contains(moved));
+}
+
+/// A window that counts how often its geometry was read.
+#[derive(Default)]
+struct Window(Cell<usize>);
+
+impl WindowCapture for Window {
+    fn geometry(&self) -> WindowGeometry {
+        self.0.set(self.0.get() + 1);
+        let (screen, client, scale, native_scale, zoom) = ([800.0, 600.0], None, 1.0, None, 1.0);
+        WindowGeometry {
+            screen,
+            client,
+            scale,
+            native_scale,
+            zoom,
+        }
+    }
+}
+
+#[test]
+fn summary_cadence_and_counter_reset_survive_disabled_logging() {
+    let mut desk = Desk::new();
+    let (mut health, window) = (HealthCounters::default(), Window::default());
+    let initial = health.last_summary;
+    health.trades_since_summary = 7;
+    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+        let early = initial + Duration::from_millis(1999);
+        health.maybe_emit_summary(early, &window, &mut desk.runtime);
+        assert_eq!(health.last_summary, initial);
+        assert_eq!(health.trades_since_summary, 7);
+        assert_eq!(window.0.get(), 0, "no summary due, no window read");
+        let due = initial + Duration::from_secs(2);
+        health.maybe_emit_summary(due, &window, &mut desk.runtime);
+        assert_eq!(health.last_summary, due);
+        assert_eq!(health.trades_since_summary, 0);
+        assert_eq!(window.0.get(), 1);
+    });
 }

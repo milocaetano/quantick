@@ -480,7 +480,7 @@ impl<'a> ChromeReads<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct HealthReads<'a> {
     save_on_exit: bool,
-    health: &'a super::health::HealthCounters,
+    health: &'a quantick_shell_runtime::health::HealthCounters,
     history: &'a quantick_session::HistorySettings,
 }
 
@@ -488,7 +488,7 @@ impl<'a> HealthReads<'a> {
     /// The view over the window's own roots, as [`TabReads::new`].
     pub(super) fn new(
         save_on_exit: bool,
-        health: &'a super::health::HealthCounters,
+        health: &'a quantick_shell_runtime::health::HealthCounters,
         history: &'a quantick_session::HistorySettings,
     ) -> Self {
         Self {

@@ -73,6 +73,9 @@ impl LinkPort for FakePort {
     fn next_depth(&mut self) -> Pull<DepthEvent> {
         Pull::Empty
     }
+    fn book_queue_len(&self) -> usize {
+        0
+    }
     fn next_notice(&mut self) -> Option<FeedNotice> {
         self.notices.pop_front()
     }

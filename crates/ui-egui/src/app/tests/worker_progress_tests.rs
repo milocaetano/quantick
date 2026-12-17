@@ -20,22 +20,6 @@ impl Write for LogWriter {
 }
 
 #[test]
-fn summary_cadence_and_counter_reset_survive_disabled_logging() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let initial = app.health.last_summary;
-    let ctx = egui::Context::default();
-    app.health.trades_since_summary = 7;
-    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-        app.maybe_emit_summary(initial + Duration::from_millis(1999), &ctx);
-        assert_eq!(app.health.last_summary, initial);
-        assert_eq!(app.health.trades_since_summary, 7);
-        app.maybe_emit_summary(initial + Duration::from_secs(2), &ctx);
-        assert_eq!(app.health.last_summary, initial + Duration::from_secs(2));
-        assert_eq!(app.health.trades_since_summary, 0);
-    });
-}
-
-#[test]
 fn existing_summary_entrypoint_emits_owned_normal_degraded_and_recovered_workers() {
     // Two tabs; tab 42 stays off-screen. Its flow indicator and book are held
     // with one in-flight command each, then one queued Flush. Explicit time

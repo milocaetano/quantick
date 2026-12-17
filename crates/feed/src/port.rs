@@ -77,12 +77,6 @@ impl FeedPort {
         self.replay.as_ref().map(|status| status.reading())
     }
 
-    /// How many depth events wait on the book channel.
-    #[must_use]
-    pub fn book_queue_len(&self) -> usize {
-        self.book_events.len()
-    }
-
     /// The recording stops being this port's source; its worker stops once
     /// the port is replaced.
     pub fn detach_recording(&mut self) {
@@ -99,6 +93,10 @@ impl LinkPort for FeedPort {
 
     fn next_depth(&mut self) -> Pull<DepthEvent> {
         pull(self.book_events.try_recv())
+    }
+
+    fn book_queue_len(&self) -> usize {
+        self.book_events.len()
     }
 
     fn next_notice(&mut self) -> Option<FeedNotice> {

@@ -93,7 +93,11 @@ impl LayerWiring<'_> {
         if let Some(style) = applied.style {
             pane?.presentation.candles.set(style);
             *self.style_revision = self.style_revision.saturating_add(1);
-            super::health::emit_style_changed(&style, *self.style_revision, applied.preset);
+            quantick_chart::health_summary::emit_style_changed(
+                &style,
+                *self.style_revision,
+                applied.preset,
+            );
         }
         Ok(applied.result)
     }
@@ -107,7 +111,11 @@ impl LayerWiring<'_> {
                 pane.presentation
                     .candles
                     .resolve_surface(self.style, theme, pane.surface());
-            super::health::emit_style_changed(&style, *self.style_revision, preset);
+            quantick_chart::health_summary::emit_style_changed(
+                &style,
+                *self.style_revision,
+                preset,
+            );
         }
     }
     pub(crate) fn open_target_settings(
