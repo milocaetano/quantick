@@ -42,14 +42,15 @@ document the code owes a reconciliation to. Nothing here may be read as a
 statement of what has shipped.
 
 That is not a promise to keep the documents current by hand — the same promise
-this section used to make, and did not keep. [Capability
-inventory](capability-inventory.md) and the [hook
-registry](../../.claude/skills/ui-harness/references/hook-registry.md) are
-**generated from the code**, and `cargo test -p quantick-guards` fails when a
-committed copy and the registry diverge. Do not hand-edit either file; change
-the code and regenerate. `crates/control/examples/export_schemas.rs` and
-`crates/control/tests/schema_snapshots.rs` are the pattern both follow, and the
-reason the read contracts have never drifted.
+this section used to make, and did not keep. The [capability
+inventory](capability-inventory.md) is **generated from the code**, and
+`cargo test -p quantick-guards` fails when the committed copy and the registry
+diverge. Do not hand-edit it; change the code and regenerate. The [hook
+document](../ui-harness/hook-prose.md) is written by hand, and the same guard
+fails when its names and the `declare_hooks!` lists differ.
+`crates/control/examples/export_schemas.rs` and
+`crates/control/tests/schema_snapshots.rs` are the pattern the inventory
+follows, and the reason the read contracts have never drifted.
 
 The [UI behaviour matrix](ui-behaviour-matrix.md) is generated the same way and
 guarded by `cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::`

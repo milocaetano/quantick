@@ -53,7 +53,6 @@ fn run_dump_subcommand(argument: &str) -> bool {
             emit(crate::control::inventory::capability_inventory_markdown());
         }
         "--dump-retry-matrix" => emit(crate::control::retry_matrix::retry_matrix_markdown()),
-        "--dump-hook-registry" => emit(crate::hooks::hook_registry_markdown()),
         "--dump-ui-behaviour-matrix" => emit(Ok::<_, std::convert::Infallible>(
             quantick_control_handlers::ui_behaviour_matrix::ui_behaviour_matrix_markdown(),
         )),
