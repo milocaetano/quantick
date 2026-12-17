@@ -737,6 +737,24 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     }
 }
 
+/// The pane as the indicator registry attaches to and removes from it.
+impl<T: WorkerThreads, F: PaneFlow> quantick_chart::indicator_registry::IndicatorHost
+    for PaneCore<T, F>
+{
+    fn pane_id(&self) -> u64 {
+        self.id
+    }
+    fn add(&mut self, source: IndicatorSource) -> SlotId {
+        self.add_indicator(source)
+    }
+    fn remove(&mut self, slot: SlotId) {
+        // Render-side removal precedes the worker command; in-flight events
+        // for a removed slot are discarded by the views.
+        self.indicators.remove(slot);
+        self.indicator_worker.send(IndicatorCommand::Remove(slot));
+    }
+}
+
 impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
     /// The layer answers — see [`PaneLayerRead`].
     pub fn layer_read(&self) -> PaneLayerRead<'_, F> {

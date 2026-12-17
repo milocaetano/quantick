@@ -8,15 +8,16 @@
 //! ordered effects.
 
 use crate::state::BarConfiguration;
-use quantick_drawings::{DrawingTool as Tool, PaneMarks, retarget_layout};
+use quantick_drawings::{DrawingTool as Tool, retarget_layout};
 use quantick_shell_runtime::metrics::instant_now;
-use quantick_ui_model::indicator_layout::{self, PaneAt};
+use quantick_ui_model::indicator_layout::PaneAt;
 use quantick_ui_model::layout_ops::{self, LayoutOps, LayoutPaneRead, LayoutPanes};
+use quantick_ui_model::tab_layout::{LayoutRead, PaneByAddress as _, layout_pane, marks_of};
 use quantick_workspace::drawing_identity::DurableDrawingRef as DurableIdentity;
 use quantick_workspace::pane_layout::PaneLayout;
 use std::time::Instant;
 
-use crate::pane::{ChartPane, PaneSide};
+use crate::pane::PaneSide;
 use quantick_stores::indicator_state::SavedIndicator;
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
 use quantick_workspace::market_settings::DrawingKey;
@@ -29,82 +30,8 @@ use quantick_workspace::layout_store::LayoutStore;
 mod bar_progress;
 mod desk;
 mod indicators;
-pub(super) use indicators::Tabs;
 pub(crate) use indicators::set_indicator_mouse_vertical_line;
 mod strip;
-
-/// A pane's side of the market store (see `quantick_drawings::PaneMarks`).
-fn marks_of(pane: &mut ChartPane) -> PaneMarks<'_, BarConfiguration> {
-    let now = *pane.core.series.state.spec();
-    let (drawings, layout) = (&mut pane.core.drawings, &mut pane.core.layout);
-    let rule = BarConfiguration::to_config_string;
-    PaneMarks {
-        drawings,
-        layout,
-        now,
-        rule,
-    }
-}
-
-/// The panes by address: the one listing and lookup every port over the
-/// tabs (indicators, drawings, layouts) lends.
-///
-/// Lookup through `Tab::pane_at`, never `Tab::pane`: the latter answers a
-/// context slot the stack does not have with the *flow* pane, so a bad
-/// address would silently retarget an indicator, a drawing set or a layout
-/// onto the wrong chart instead of being refused.
-pub(crate) trait PaneByAddress {
-    /// Every pane there is, tab by tab, flow first per tab.
-    fn addresses(&self) -> impl Iterator<Item = PaneAt> + '_;
-    fn pane_at(&self, at: PaneAt) -> Option<&ChartPane>;
-    fn pane_at_mut(&mut self, at: PaneAt) -> Option<&mut ChartPane>;
-}
-impl PaneByAddress for crate::app::arrangement_host::ArrangementHost {
-    fn addresses(&self) -> impl Iterator<Item = PaneAt> + '_ {
-        let tabs = self.iter_with_ids();
-        tabs.flat_map(|(id, tab)| tab.panes().map(move |(_, side)| (id, side)))
-    }
-    fn pane_at(&self, (tab, side): PaneAt) -> Option<&ChartPane> {
-        self.by_id(tab)?.pane_at(side.index())
-    }
-    fn pane_at_mut(&mut self, (tab, side): PaneAt) -> Option<&mut ChartPane> {
-        self.by_id_mut(tab)?.pane_at_mut(side.index())
-    }
-}
-
-/// Read-only layout projection over the actual session and current pane topology.
-pub(crate) struct LayoutRead<'a> {
-    pub(super) tabs: &'a crate::app::arrangement_host::ArrangementHost,
-    pub(super) store: &'a LayoutStore,
-}
-impl<'a> LayoutRead<'a> {
-    /// A drawing gesture in flight on a pane holding `from`'s or `to`'s marks.
-    pub(crate) fn drawing_gesture_on(&self, feed: &str, from: &str, to: &str) -> bool {
-        self.tabs.iter_with_ids().any(|(_, tab)| {
-            tab.panes().any(|(pane, _)| {
-                pane.drawings.in_gesture() && pane.layout.holds_marks_of(feed, [from, to])
-            })
-        })
-    }
-
-    pub(crate) fn layouts(&self) -> &'a LayoutBook {
-        self.store.book()
-    }
-    pub(crate) fn pane_layout(&self, tab: u64, side: PaneSide) -> LayoutId {
-        indicator_layout::strip_layout(&Tabs(self.tabs), self.store, (tab, side))
-    }
-    fn focused(&self) -> PaneAt {
-        let tab = &self.tabs[self.tabs.active_index()];
-        (self.tabs.active_id(), tab.focused_side())
-    }
-    pub(crate) fn focused_pane_layout(&self) -> LayoutId {
-        indicator_layout::strip_layout(&Tabs(self.tabs), self.store, self.focused())
-    }
-    /// See `indicator_layout::shown_count`, on the focused pane.
-    pub(crate) fn shown_count(&self, id: LayoutId) -> usize {
-        indicator_layout::shown_count(&Tabs(self.tabs), self.store, self.focused(), id)
-    }
-}
 
 /// Layout shell ports. No application root or unrelated workspace/surface state is reachable.
 pub(crate) struct LayoutAdapter<'a> {
@@ -132,7 +59,7 @@ pub(super) fn open_layout_store(config: &quantick_stores::config::AppConfig) -> 
 }
 
 impl LayoutAdapter<'_> {
-    pub(super) fn reads(&self) -> LayoutRead<'_> {
+    pub(super) fn reads(&self) -> LayoutRead<'_, crate::shell::EguiShell> {
         let (tabs, store) = (&*self.tabs, &*self.store);
         LayoutRead { tabs, store }
     }
@@ -227,13 +154,6 @@ impl LayoutAdapter<'_> {
         self.tabs.pane_at((tab, side)).is_some()
     }
 
-    /// The market a tab's panes are showing: see `market_settings::shown_market`.
-    fn market_of(tab: &crate::shell::Tab) -> (&str, &str) {
-        let recording = tab.link.replay.as_ref().map(|_| tab.core.symbol.as_str());
-        let live = (tab.core.active.0.as_str(), tab.core.active.1.as_str());
-        quantick_workspace::market_settings::shown_market(live, recording)
-    }
-
     /// The panes lent to `quantick_drawings::desk`, and the store beside them.
     fn desk(&mut self) -> (desk::DeskPort<'_>, &mut LayoutStore) {
         let (tabs, book) = (&mut *self.tabs, self.book);
@@ -267,15 +187,7 @@ impl LayoutPanes for LayoutAdapter<'_> {
         self.tabs.addresses()
     }
     fn layout_pane(&self, at: PaneAt) -> Option<LayoutPaneRead<'_, BarConfiguration>> {
-        let pane = self.tabs.pane_at(at)?;
-        let (id, layout, facts) = (pane.id, &pane.layout, pane.layout_facts());
-        let drawings = &pane.drawings;
-        Some(LayoutPaneRead {
-            id,
-            layout,
-            facts,
-            drawings,
-        })
+        self.tabs.pane_at(at).map(layout_pane)
     }
     fn layout_mut(&mut self, at: PaneAt) -> Option<&mut PaneLayout<BarConfiguration>> {
         Some(&mut self.tabs.pane_at_mut(at)?.layout)
