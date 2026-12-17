@@ -140,29 +140,27 @@ fn a_cold_scale_reads_live_and_a_warm_one_steps_only_past_the_hysteresis() {
 }
 
 #[test]
-fn a_same_millisecond_burst_never_rewrites_a_logged_reference() {
-    let mut scale = SessionScale::new(Decimal::ONE, 0);
-    for _ in 0..128 {
-        scale.record(1_000, dec("100"), dec("10"), Side::Buy);
+fn a_new_reference_reaches_only_marks_begun_after_the_newest_print() {
+    for (row, burst_ms) in [("same millisecond", 1_000), ("late print", 900)] {
+        let mut scale = SessionScale::new(Decimal::ONE, 0);
+        for _ in 0..128 {
+            scale.record(1_000, dec("100"), dec("10"), Side::Buy);
+        }
+        // A print ten times bigger, stamped at or before the newest print.
+        for _ in 0..32 {
+            scale.record(burst_ms, dec("100"), dec("100"), Side::Buy);
+        }
+        for time_ms in [burst_ms - 1, 1_000, 1_001] {
+            assert_eq!(
+                scale.max_at(time_ms),
+                dec("10"),
+                "{row}: {time_ms} keeps its reference"
+            );
+        }
+        assert_eq!(
+            scale.max_at(1_002),
+            dec("100"),
+            "{row}: the new one takes force later"
+        );
     }
-    assert_eq!(
-        scale.max_at(1_000),
-        dec("10"),
-        "logged at the burst's millisecond"
-    );
-    // The same millisecond brings a print ten times bigger.
-    for _ in 0..32 {
-        scale.record(1_000, dec("100"), dec("100"), Side::Buy);
-    }
-    assert_eq!(
-        scale.max_at(1_000),
-        dec("10"),
-        "a logged reference is never rewritten"
-    );
-    assert_eq!(scale.max_at(999), dec("10"), "nor the past before it");
-    assert_eq!(
-        scale.max_at(1_001),
-        dec("100"),
-        "the new one takes force after it"
-    );
 }

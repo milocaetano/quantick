@@ -51,25 +51,23 @@ struct ReferenceLog {
 }
 
 impl ReferenceLog {
-    /// Put `measured` in force from `now_ms` when it left the reference in
-    /// force by [`REFERENCE_HYSTERESIS`]. A print at or before the newest step
-    /// changes the reference only after it, never before it.
-    fn observe(&mut self, now_ms: i64, measured: Decimal) {
+    /// Put `measured` in force from `from_ms` when it left the reference in
+    /// force by [`REFERENCE_HYSTERESIS`]; never at or before the newest step.
+    fn observe(&mut self, from_ms: i64, measured: Decimal) {
         if measured <= Decimal::ZERO {
             return;
         }
-        let Some(&(from_ms, held)) = self.steps.last() else {
-            self.steps.push((now_ms, measured));
+        let Some(&(last_ms, held)) = self.steps.last() else {
+            self.steps.push((from_ms, measured));
             return;
         };
         let ratio = measured.to_f64().unwrap_or(0.0) / held.to_f64().unwrap_or(1.0);
         if ratio < REFERENCE_HYSTERESIS && ratio > REFERENCE_HYSTERESIS.recip() {
             return;
         }
-        // A logged step is never rewritten: a measurement in the same
-        // millisecond (or out of order) takes force from the next one.
+        // A logged step is never rewritten.
         self.steps
-            .push((now_ms.max(from_ms.saturating_add(1)), measured));
+            .push((from_ms.max(last_ms.saturating_add(1)), measured));
     }
 
     /// The reference in force at `time_ms`; before the first step, the first;
@@ -114,6 +112,9 @@ struct Distribution {
     max_log: ReferenceLog,
     /// Updates since the session began, for [`REFERENCE_EVERY`].
     updates: u64,
+    /// The newest print time seen: a new reference takes force after it, so
+    /// it reaches only marks not begun yet, whatever order prints arrive in.
+    newest_ms: i64,
 }
 
 impl Distribution {
@@ -133,17 +134,24 @@ impl Distribution {
         *self.counts.entry(grown).or_insert(0) += 1;
     }
 
-    /// Log the P99 and the max as they stand after the print at `now_ms`,
+    /// Log the P99 and the max as they stand after the print at `now_ms`, in
+    /// force after the newest print seen,
     /// once the scale is warm ([`REFERENCE_WARM_UP`]), every
     /// [`REFERENCE_EVERY`] updates.
     fn observe(&mut self, now_ms: i64) {
         self.updates += 1;
+        self.newest_ms = if self.updates == 1 {
+            now_ms
+        } else {
+            self.newest_ms.max(now_ms)
+        };
         if self.total < REFERENCE_WARM_UP || self.updates % REFERENCE_EVERY != 0 {
             return;
         }
         let (p99, max) = (self.p99(), self.max());
-        self.p99_log.observe(now_ms, p99);
-        self.max_log.observe(now_ms, max);
+        let from_ms = self.newest_ms.saturating_add(1);
+        self.p99_log.observe(from_ms, p99);
+        self.max_log.observe(from_ms, max);
     }
 
     /// The P99 in force at `time_ms`; the live one while the scale is cold.
