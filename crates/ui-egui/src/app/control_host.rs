@@ -94,11 +94,6 @@ pub(crate) trait GatewayPort {
     /// Where the gateway lives between calls: taken out for the length of
     /// one action, so the action can borrow the window.
     fn gateway_slot(&mut self) -> &mut Option<crate::control::ControlAccess>;
-    /// The gateway to enable at boot when the launch asked for agent access
-    /// (`QUANTICK_CONTROL_ACCESS=1`). Only the frame's gateway service answers.
-    fn launch_gateway(&mut self, wanted: bool) -> Option<&mut crate::control::ControlAccess> {
-        self.gateway_slot().as_mut().filter(|_| wanted)
-    }
     /// This window as the object the gateway dispatches over.
     fn as_window(&mut self) -> &mut ControlWindow;
     /// The workspace this window shows, to read: its layouts and its book.

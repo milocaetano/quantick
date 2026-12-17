@@ -220,7 +220,9 @@ pub(crate) fn run() -> eframe::Result {
             // measures its real client area through it (see
             // `quantick_platform::ClientProbe`).
             app.attach_surface(cc);
-            if let Some(access) = crate::app::GatewayPort::launch_gateway(&mut app, control_access)
+            // Agent access the launch asked for. Enabling answers nothing:
+            // only the frame's gateway service serves requests.
+            if control_access && let Some(access) = crate::app::GatewayPort::gateway_slot(&mut app)
             {
                 access.enable(&cc.egui_ctx);
             }

@@ -256,12 +256,13 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
             assert!(app.control.scenarios.pending().annotation.is_none());
         }
         "F01" => {
-            // The boot call with the launch flag; a scratch directory keeps the
-            // test's descriptor out of the machine's discovery directory.
-            let wanted = quantick_stores::launch_env::LaunchEnv::capture(fixed_env(env));
-            assert!(app.launch_gateway(false).is_none());
+            // What boot reads and enables: the flag, and the gateway slot the
+            // constructor filled. A scratch directory keeps the test's
+            // descriptor out of the machine's discovery directory.
+            let launch = quantick_stores::launch_env::LaunchEnv::capture(fixed_env(env));
+            assert!(launch.control_access);
             let directory = crate::scratch::thread_dir("launch-access");
-            let access = app.launch_gateway(wanted.control_access).unwrap();
+            let access = app.gateway_slot().as_mut().unwrap();
             access.enable_for_test(&ctx, directory, 4);
             assert!(!access.is_disabled_for_test());
         }
