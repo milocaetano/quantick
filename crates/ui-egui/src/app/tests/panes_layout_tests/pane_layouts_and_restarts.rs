@@ -359,37 +359,15 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
         "the time pane holds one registration after two switches, not two"
     );
 
-    // A footer's action needs no click first.
+    // A footer's action needs no click first; where each one lands is
+    // `quantick_shell_runtime`'s `a_footer_action_lands_on_its_pane_and_focuses_it`.
     h.state_mut().active_tab_mut().focus = PaneSide::Flow;
-    let act = |h: &mut AppHarness, action| {
-        (h.state_mut().layout_adapter()).apply_strip_action_at(tab, time, action);
-    };
-    act(&mut h, StripAction::Switch(second));
-    assert_eq!(h.state().active_tab().focused_side(), time);
-    assert_eq!(
-        (on(&h, time), on(&h, PaneSide::Flow)),
-        (second, first),
-        "the neighbouring pane is untouched"
-    );
-    act(&mut h, StripAction::Create);
+    (h.state_mut().layout_adapter()).apply_strip_action_at(tab, time, StripAction::Create);
     let third = h.state().runtime.layout_state().layouts().active_id();
-    assert!(third != first && third != second);
-    assert_eq!((on(&h, time), on(&h, PaneSide::Flow)), (third, first));
-    act(&mut h, StripAction::BeginRename(second));
-    let rename = (h.state().surfaces.layout_dialogs.model_state.rename()).expect("rename editor");
-    assert_eq!(
-        (rename.tab, rename.pane, rename.layout),
-        (tab, time, second)
-    );
-    act(
-        &mut h,
-        StripAction::CommitRename(second, "shared".to_owned()),
-    );
     let name = |h: &AppHarness, id| {
         let book = h.state().runtime.layout_state().layouts();
         book.get(id).expect("a layout").name.clone()
     };
-    assert_eq!(name(&h, second), "shared");
 
     // The rename box: typed text reaches the draft, and Enter or Escape
     // finishes, restores the footer it was opened from and is consumed.
@@ -533,12 +511,10 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
     let path = (h.state().runtime.workspace.files.layouts().path()).to_path_buf();
     let (mut reopened, _commands2) = reopen_on(path, Some(flow), Some(context));
     let again = reopened.state_mut();
-    // Wiring: the reload reaches the dialogs; that it clears both editors
-    // is `quantick_ui_model`'s `layout_reload_clears_both_transient_editors`.
-    let editing = again.runtime.layout_state().layouts().active_id();
-    again.layout_adapter().begin_layout_rename(editing);
-    again.layout_adapter().reload_layouts(&["market_settings"]);
-    assert!(again.surfaces.layout_dialogs.model_state.rename().is_none());
+    again.layout_adapter().reload_layouts(
+        &["market_settings"],
+        &crate::app::layout_wiring::legacy_indicator_state(),
+    );
     settle_indicators(again);
     let tab = again.runtime.tabs.active_id();
     assert_eq!(
@@ -598,7 +574,10 @@ fn layouts_come_back_after_a_restart_with_configuration_autosave() {
     // As a desk that names the tab's copy brings it back.
     let (mut reopened, _commands2) = reopen_on(path, None, Some(copy));
     let again = reopened.state_mut();
-    again.layout_adapter().reload_layouts(&["market_settings"]);
+    again.layout_adapter().reload_layouts(
+        &["market_settings"],
+        &crate::app::layout_wiring::legacy_indicator_state(),
+    );
     assert_eq!(again.runtime.layout_state().layouts().active().name, "open");
     settle_indicators(again);
     assert_eq!(
@@ -642,7 +621,9 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
         context.map(quantick_workspace::layout_document::LayoutId),
     );
     let again = reopened.state_mut();
-    again.layout_adapter().reload_layouts(&[]);
+    again
+        .layout_adapter()
+        .reload_layouts(&[], &crate::app::layout_wiring::legacy_indicator_state());
     settle_indicators(again);
     let tab = again.runtime.tabs.active_id();
     again

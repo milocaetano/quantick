@@ -3508,8 +3508,12 @@ dependencies = [
 name = "quantick-shell-runtime"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.3.4",
  "quantick-alerts",
  "quantick-chart",
+ "quantick-chart-interaction",
+ "quantick-control-handlers",
+ "quantick-control-wire",
  "quantick-drawings",
  "quantick-engine",
  "quantick-feed",
@@ -3623,7 +3627,6 @@ dependencies = [
  "egui",
  "egui-phosphor",
  "egui_kittest",
- "getrandom 0.3.4",
  "png",
  "quantick-alerts",
  "quantick-appearance",

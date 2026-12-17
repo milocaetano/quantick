@@ -12,10 +12,16 @@ default = []
 # redirect the shell's tests use. Named only from a `[dev-dependencies]` table; the graph guard
 # refuses it anywhere else, so a shipped build never carries it.
 test-support = ["quantick-workspace/test-support"]
+# The launch scenarios' hook that names the layout a pane opens on.
+scenario-harness = ["quantick-session/scenario-harness"]
 
 [dependencies]
 quantick-alerts = { path = "../alerts" }
 quantick-chart = { path = "../chart" }
+quantick-chart-interaction = { path = "../chart-interaction" }
+# The layout adapter answers the control plane's layout calls and alert targets.
+quantick-control-handlers = { path = "../control-handlers" }
+quantick-control-wire = { path = "../control-wire" }
 # The drawing ids and alert geometry a strategy save checks its region against.
 quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
@@ -31,6 +37,8 @@ quantick-stores = { path = "../stores" }
 quantick-strategy = { path = "../strategy" }
 quantick-ui-model = { path = "../ui-model" }
 quantick-workspace = { path = "../workspace" }
+# The OS entropy an alert target's new drawing identity is drawn from.
+getrandom = { workspace = true }
 # The strategy-describe provider's HTTP client, on its own worker thread.
 reqwest = { workspace = true }
 tokio = { workspace = true }
@@ -43,8 +51,9 @@ quantick-indicators = { path = "../indicators" }
 # `sound::decodes`, which the shipped-clip test runs over the library.
 quantick-platform = { path = "../platform", features = ["test-support"] }
 rust_decimal = { workspace = true }
-# The test tab shell the strategy-describe chart tests run a focused chart on.
+# The test tab shell the strategy-describe chart and layout adapter tests open their tabs on.
 quantick-session = { path = "../session", features = ["test-support"] }
+# Scratch folders the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The strategy-describe exchange tests read the body their fixture endpoint receives.
 serde_json = { workspace = true }

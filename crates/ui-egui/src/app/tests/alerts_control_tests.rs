@@ -425,8 +425,10 @@ fn alert_socket_target_binding_and_reopen() {
         "drawing-create",
     );
     // Reopen both owners from their committed documents, never copying live drawings.
-    app.layout_adapter()
-        .reload_layouts(&["layouts", "market_settings"]);
+    app.layout_adapter().reload_layouts(
+        &["layouts", "market_settings"],
+        &crate::app::layout_wiring::legacy_indicator_state(),
+    );
     app.runtime
         .alerts
         .core
