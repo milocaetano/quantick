@@ -306,6 +306,11 @@ impl<H: PaperHost + ?Sized> Call<H> for LockNowInput {
                 })?,
         };
         let asset = input.asset.as_deref().unwrap_or(here.asset);
+        if asset.trim().is_empty() || asset.contains(':') {
+            return Err(ControlError::invalid_request(format!(
+                "asset '{asset}' is not one trade.lock.read names"
+            )));
+        }
         lock.lock_now(RouteAsset { route, asset })
             .map_err(invalid)?;
         Ok(lock.edit_report())
@@ -517,10 +522,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         id: "trade.lock.lock_now",
         title: "Lock the chart's route and asset for the rest of the day",
         reach: "the day card's Lock now; the Discipline window's Lock now",
-        keys: &[(
-            Source::Authored,
-            "the day card's and the Discipline window's Lock now",
-        )],
+        keys: &[
+            (Source::ToolbarAction, "LockNow"),
+            (Source::Authored, "the Discipline window's Lock now"),
+        ],
         mapping: Mapping::Capabilities(&["trade.lock.lock_now"]),
     },
     UiBehaviour {

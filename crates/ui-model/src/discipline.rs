@@ -179,6 +179,8 @@ fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
     // that rule.
     let (tone, label) = match (view.rule, view.pause_left_ms) {
         (Some(LockRule::Pause), Some(left)) => (Tone::Pause, format!("PAUSE {}", clock(left))),
+        // The trader's own lock refuses in warn mode too.
+        (Some(LockRule::Manual), _) => (Tone::Locked, "LOCKED".to_owned()),
         (Some(_), _) if rules.mode == LockMode::Warn => (Tone::Locked, "WARNING".to_owned()),
         (Some(_), _) => (Tone::Locked, "LOCKED".to_owned()),
         (None, _) if share.is_some_and(|share| share >= NEAR_SHARE) => {

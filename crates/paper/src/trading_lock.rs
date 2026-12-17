@@ -651,9 +651,8 @@ impl TradingLock {
         let empty = RouteDay::default();
         let ledger = day.ledger(at).unwrap_or(&empty);
         let open = self.open_points(at);
-        let standing = ledger
-            .day_breach(rules, self.now_ms)
-            .or_else(|| budget::standing(rules, ledger, open));
+        let standing =
+            (day.breach(at, rules, self.now_ms)).or_else(|| budget::standing(rules, ledger, open));
         if let Some(refusal) = standing {
             // The trader's own lock refuses in warn mode too.
             return match refusal.rule {

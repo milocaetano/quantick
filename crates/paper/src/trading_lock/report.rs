@@ -7,8 +7,8 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Flattened, LockDay, LockRule, LockRules, LockRulesState, ROUTES, RouteAsset, RouteDay, budget,
-    fmt,
+    Flattened, LockDay, LockRefusal, LockRule, LockRules, LockRulesState, ROUTES, RouteAsset,
+    RouteDay, budget, fmt,
 };
 
 /// The rules in force, what they make of each route's day, and the rules
@@ -27,8 +27,8 @@ pub struct LockReport {
     /// When an edit made now takes effect; a set's answer names it for its
     /// own rules (an agent's loosening waits).
     pub edit_takes_effect: EditTakesEffect,
-    /// SIM, DEMO and REAL, in that order; each route's own row, then its
-    /// assets'.
+    /// SIM, DEMO and REAL, in that order: a row per asset traded or shown
+    /// there, a locked one first; the route's own row without one.
     pub routes: Vec<RouteLockView>,
     /// Whether the trader's rules file read; while `unreadable` every rule
     /// is off but a saved day's (see `rules`).
@@ -122,22 +122,34 @@ pub(super) fn of(
     let rules = day.map_or(wanted, |day| &day.rules);
     let empty = RouteDay::default();
     let keys = (day.into_iter().flat_map(|day| day.routes.keys())).chain(told.values());
-    let mut assets: BTreeSet<&str> = keys.map(|key| RouteAsset::asset_of(key)).collect();
-    assets.extend(rules.assets.keys().map(String::as_str));
-    let routes = ROUTES
-        .iter()
-        .flat_map(|route| {
-            let shown = assets.iter().filter(|asset| !asset.is_empty());
-            std::iter::once("").chain(shown.copied()).map(|asset| {
-                let at = RouteAsset {
-                    route: *route,
-                    asset,
-                };
+    let keys: BTreeSet<&str> = keys.map(String::as_str).collect();
+    let mut routes = Vec::new();
+    for route in ROUTES {
+        // The route's assets, then its own row while it keeps a day from
+        // before assets or has no asset yet.
+        let prefix = format!("{}:", route.id());
+        let assets = keys
+            .iter()
+            .filter_map(|key| key.strip_prefix(prefix.as_str()));
+        let mut rows: Vec<RouteLockView> = assets
+            .chain(Some("").filter(|_| keys.contains(route.id())))
+            .map(|asset| {
+                let at = RouteAsset { route, asset };
+                let rules = rules.for_asset(asset);
                 let ledger = day.and_then(|day| day.ledger(at)).unwrap_or(&empty);
-                route_view(at, rules.for_asset(asset), ledger, now_ms, open(at))
+                let breach = day.and_then(|day| day.breach(at, rules, now_ms));
+                route_view(at, rules, ledger, breach, now_ms, open(at))
             })
-        })
-        .collect();
+            .collect();
+        if rows.is_empty() {
+            let at = RouteAsset::from(route);
+            rows.push(route_view(at, rules, &empty, None, now_ms, open(at)));
+        }
+        // A locked row first: a reader taking the route's first row sees
+        // the lock if any asset of it stands under one.
+        rows.sort_by_key(|row| !row.locked);
+        routes.extend(rows);
+    }
     LockReport {
         session_date: day.map(|day| day.session_date.clone()),
         rules: rules.clone(),
@@ -156,14 +168,14 @@ fn route_view(
     at: RouteAsset<'_>,
     rules: &LockRules,
     ledger: &RouteDay,
+    breach: Option<LockRefusal>,
     now_ms: i64,
     open: Decimal,
 ) -> RouteLockView {
     let loss = &rules.daily_loss;
     let counted = ledger.loss_with_open(loss.basis, open);
     let left = budget::remaining(rules, ledger, open);
-    let breach =
-        (ledger.day_breach(rules, now_ms)).or_else(|| budget::standing(rules, ledger, open));
+    let breach = breach.or_else(|| budget::standing(rules, ledger, open));
     let why = breach.as_ref().map(|breach| breach.sentence.clone());
     let size_allowed_now = if why.is_some() {
         Some(fmt(Decimal::ZERO))

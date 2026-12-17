@@ -42,25 +42,28 @@ impl RouteAsset<'_> {
 }
 
 impl LockDay {
-    /// `at`'s ledger: its own, else the route's bare one - a day saved
-    /// before assets - which stands for every asset until one takes it.
+    /// `at`'s own ledger.
     #[must_use]
     pub fn ledger(&self, at: RouteAsset<'_>) -> Option<&RouteDay> {
-        (self.routes.get(&at.key()))
-            .or_else(|| (self.routes.get(at.route.id())).filter(|_| !at.asset.is_empty()))
+        self.routes.get(&at.key())
     }
 
-    /// `at`'s ledger to change. The first asset to act on a route takes its
-    /// bare ledger as its own: the asset that day was traded on.
+    /// `at`'s ledger to change.
     pub(super) fn ledger_mut(&mut self, at: RouteAsset<'_>) -> &mut RouteDay {
-        let key = at.key();
-        if !at.asset.is_empty()
-            && !self.routes.contains_key(&key)
-            && let Some(bare) = self.routes.remove(at.route.id())
-        {
-            self.routes.insert(key.clone(), bare);
-        }
-        self.routes.entry(key).or_default()
+        self.routes.entry(at.key()).or_default()
+    }
+
+    /// What stands against any entry on `at` now: its own ledger's lock,
+    /// else its route's bare ledger's - a day saved before assets, whose
+    /// trades name no asset - which stands for every asset that date.
+    pub(super) fn breach(
+        &self,
+        at: RouteAsset<'_>,
+        rules: &LockRules,
+        now_ms: i64,
+    ) -> Option<LockRefusal> {
+        let bare = (self.routes.get(at.route.id())).filter(|_| !at.asset.is_empty());
+        (self.ledger(at).into_iter().chain(bare)).find_map(|day| day.day_breach(rules, now_ms))
     }
 }
 

@@ -349,7 +349,11 @@ fn two_unreadable_numbers_name_the_first_in_the_locks_table_order() {
 
 #[test]
 fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
-    let mut rules = LockRules::default();
+    // Warn mode: the trader's own lock still refuses, so it reads LOCKED.
+    let mut rules = LockRules {
+        mode: LockMode::Warn,
+        ..LockRules::default()
+    };
     let mut btc = LockRules::default();
     btc.daily_loss.enabled = true;
     rules.assets.insert("BTC".to_owned(), btc);
@@ -359,6 +363,15 @@ fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
         asset: "WIN",
     })
     .expect("a date is told");
+    // A tab showing BTC holds a seat there.
+    let seat = lock.seat();
+    seat.tell_open(
+        quantick_paper::trading_lock::RouteAsset {
+            route: quantick_paper::route::Route::Sim,
+            asset: "BTC",
+        },
+        None,
+    );
     let report = lock.report();
     let btc = DayView::of(&report, "sim", "BTC").expect("BTC's rules are on");
     assert_eq!(btc.card.route, "SIM BTC");

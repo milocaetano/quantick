@@ -1,7 +1,7 @@
 //! Each asset keeps its own day and rules on a route: a WIN loss spends
 //! nothing of BTC's, an asset's section replaces the shared rules for it,
 //! and the trader's own lock stands on one route and asset for the day.
-//! A day file from before assets still stands until an asset takes it.
+//! A day file from before assets still stands for every asset that date.
 
 use super::*;
 
@@ -46,11 +46,8 @@ fn a_loss_on_one_asset_locks_that_asset_only() {
             .find(|view| view.route == "real" && view.asset.as_deref() == Some("WIN"))
             .unwrap_or_else(|| panic!("{name}: a REAL WIN row"));
         assert!(win.locked && win.why.is_some(), "{name}");
-        let real = report.routes.iter().find(|view| view.route == "real");
-        assert!(
-            real.is_some_and(|own| !own.locked),
-            "{name}: the route's own row"
-        );
+        let first = report.routes.iter().find(|view| view.route == "real");
+        assert_eq!(first, Some(win), "{name}: a route's locked row comes first");
     }
 }
 
@@ -157,7 +154,7 @@ fn lock_now_refuses_that_asset_in_any_mode_and_survives_a_restart() {
 }
 
 #[test]
-fn a_day_from_before_assets_stands_for_every_asset_until_one_trades() {
+fn a_day_from_before_assets_stands_for_every_asset_whichever_trades() {
     let old: LockDay = toml::from_str(
         "session_date = \"2026-12-03\"\n\
          [rules.daily_loss]\nenabled = true\nlimit_points = \"1200\"\n\
@@ -171,11 +168,16 @@ fn a_day_from_before_assets_stands_for_every_asset_until_one_trades() {
         let verdict = seen(&lock.judge(at_asset, None));
         assert_eq!(verdict, Refuse(DailyLoss), "{at_asset:?}");
     }
-    lock.record_close(WIN, &closed(at(6), 1, 10));
-    assert_eq!(
-        seen(&lock.judge(WIN, None)),
-        Refuse(DailyLoss),
-        "WIN took it"
-    );
-    assert_eq!(seen(&lock.judge(BTC, None)), Pass, "BTC lost nothing");
+    lock.record_close(BTC, &closed(at(6), 1, 10));
+    lock.record_close(WIN, &closed(at(7), 1, 10));
+    for at_asset in [WIN, BTC] {
+        let verdict = seen(&lock.judge(at_asset, None));
+        assert_eq!(verdict, Refuse(DailyLoss), "{at_asset:?} after closes");
+    }
+    let report = lock.report();
+    let real: Vec<_> = (report.routes.iter())
+        .filter(|view| view.route == "real")
+        .collect();
+    assert_eq!(real.len(), 3, "BTC, WIN and the route's own day");
+    assert!(real.iter().all(|view| view.locked));
 }
