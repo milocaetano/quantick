@@ -5,7 +5,9 @@
 //! rules, each switched on by the trader and all off as shipped: a largest
 //! position ([`SizeRule`]), a daily loss limit counted net, gross or as the
 //! fall from the day's best ([`LossRule`]), a pause after consecutive losing
-//! closes ([`PauseRule`]) and a stop every entry carries ([`StopRule`]).
+//! closes ([`PauseRule`]), a stop every entry carries ([`StopRule`]) and no
+//! entries from a local time on while the day is down or its last position
+//! lost ([`CutoffRule`]).
 //! While the daily loss limit is on, what is left of it — the open
 //! positions' result included — sizes every entry and bounds its stop, and
 //! [`FlattenRule`] flattens the route once the day passes the limit by its
@@ -33,8 +35,8 @@
 //!   and cancels never wait. A protective-leg edit on such an order asks
 //!   only when it loosens the stop, and only the stop rules; a position's
 //!   never asks (the account's doors, `account/lock.rs`).
-//! - Told the time and the session date ([`TradingLock::tell`]); reads no
-//!   clock. Only [`store`] touches a file.
+//! - Told the time, the session date and the local time of day
+//!   ([`TradingLock::tell`]); reads no clock. Only [`store`] touches a file.
 //! - The open result is told, never read: each account holds a [`LockSeat`]
 //!   and tells its open points on its route ([`LockSeat::tell_open`]); a
 //!   route's open result is the sum of its seats, and a seat leaves with its
@@ -52,7 +54,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use quantick_engine::civil::CivilDate;
+use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
@@ -167,10 +169,82 @@ pub struct StopRule {
     pub max_points_per_contract: Decimal,
 }
 
+/// From `at`, no entries for the day once a condition on holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CutoffRule {
+    pub enabled: bool,
+    #[schemars(with = "String")]
+    pub at: ClockTime,
+    pub when_day_negative: bool,
+    pub when_last_trade_lost: bool,
+}
+
+/// A time of day in the display timezone, written `HH:MM`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ClockTime(u16);
+
+impl ClockTime {
+    /// `hour:minute`, both within a day.
+    #[must_use]
+    pub const fn hm(hour: u16, minute: u16) -> Self {
+        Self(hour % 24 * 60 + minute % 60)
+    }
+
+    /// The time of day `timestamp_ms` falls on in `tz`.
+    #[must_use]
+    pub fn from_ms(timestamp_ms: i64, tz: TzOffset) -> Self {
+        let (_, _, _, hour, minute, _) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
+        // Both are below 60, so the casts cannot truncate.
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Self::hm(hour as u16, minute as u16)
+    }
+
+    /// Minutes since midnight.
+    #[must_use]
+    pub const fn minutes(self) -> u16 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for ClockTime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
+    }
+}
+
+impl std::str::FromStr for ClockTime {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (hour, minute) = text.trim().split_once(':').unwrap_or_default();
+        match (hour.parse::<u16>(), minute.parse::<u16>()) {
+            (Ok(hour), Ok(minute)) if hour < 24 && minute < 60 => Ok(Self::hm(hour, minute)),
+            _ => Err(format!("'{text}' is not a time of day like 12:00")),
+        }
+    }
+}
+
+impl TryFrom<String> for ClockTime {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<ClockTime> for String {
+    fn from(time: ClockTime) -> Self {
+        time.to_string()
+    }
+}
+
 /// The trader's rules. Every rule ships off; the values are where a rule
 /// starts when the trader switches it on.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(transform = rule_defaults_once)]
 pub struct LockRules {
     pub mode: LockMode,
     pub max_size: SizeRule,
@@ -178,6 +252,28 @@ pub struct LockRules {
     pub pause: PauseRule,
     pub stop: StopRule,
     pub auto_flatten: FlattenRule,
+    pub cutoff: CutoffRule,
+}
+
+/// Each rule's fields carry their own defaults, so the whole rule's default
+/// repeated on its property only inflates every call that carries the rules.
+fn rule_defaults_once(schema: &mut schemars::Schema) {
+    let properties = schema
+        .get_mut("properties")
+        .and_then(|value| value.as_object_mut());
+    for property in properties
+        .into_iter()
+        .flat_map(|properties| properties.values_mut())
+    {
+        if property
+            .get("default")
+            .is_some_and(|value| value.is_object())
+        {
+            property
+                .as_object_mut()
+                .map(|property| property.remove("default"));
+        }
+    }
 }
 
 impl Default for SizeRule {
@@ -220,6 +316,17 @@ impl Default for PauseRule {
     }
 }
 
+impl Default for CutoffRule {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            at: ClockTime::hm(12, 0),
+            when_day_negative: true,
+            when_last_trade_lost: true,
+        }
+    }
+}
+
 impl Default for StopRule {
     fn default() -> Self {
         Self {
@@ -241,6 +348,10 @@ pub enum LockRule {
     StopBudget,
     /// The day passed its limit by the overshoot and was flattened.
     AutoFlatten,
+    /// Left out of the published v1 schema, whose `LockRule` union may not
+    /// grow: its wire reads null where it stands ([`RouteLockView::rule`]).
+    #[schemars(skip)]
+    Cutoff,
 }
 
 impl LockRule {
@@ -254,6 +365,7 @@ impl LockRule {
             Self::Stop => "stop",
             Self::StopBudget => "stop_budget",
             Self::AutoFlatten => "auto_flatten",
+            Self::Cutoff => "cutoff",
         }
     }
 
@@ -267,6 +379,7 @@ impl LockRule {
             Self::Stop => "stop distance",
             Self::StopBudget => "stop within the day's budget",
             Self::AutoFlatten => "auto-flatten",
+            Self::Cutoff => "no entries after cutoff",
         }
     }
 }
@@ -339,6 +452,8 @@ pub struct TradingLock {
     wanted: LockRules,
     day: Option<LockDay>,
     now_ms: i64,
+    /// The local time of day told with `now_ms`.
+    time: ClockTime,
     /// The day moved since the host last saved it.
     changed: bool,
     /// The rules wanted changed since the host last saved them.
@@ -378,6 +493,7 @@ impl TradingLock {
             wanted,
             day,
             now_ms: 0,
+            time: ClockTime::default(),
             changed: false,
             rules_changed: false,
             wait: false,
@@ -420,19 +536,22 @@ impl TradingLock {
         }
     }
 
-    /// The host's time and session date. A later date starts a fresh day
-    /// under the rules wanted now; the same or an earlier one keeps the day.
-    /// A quiet day the store had takes the rules wanted here, once seats
-    /// exist and all told they are flat: before that, a position nobody
-    /// told of yet may be held.
-    pub fn tell(&mut self, now_ms: i64, date: CivilDate) {
+    /// The host's time, session date and local time of day. A later date
+    /// starts a fresh day under the rules wanted now; the same or an earlier
+    /// one keeps the day, and from the cutoff trips it on each route it
+    /// holds. A quiet day the store had takes the rules wanted here, once
+    /// seats exist and all told they are flat: before that, a position
+    /// nobody told of yet may be held.
+    pub fn tell(&mut self, now_ms: i64, date: CivilDate, time: ClockTime) {
         self.now_ms = now_ms;
+        self.time = time;
         self.dated = true;
         let iso = date.iso();
         if self.day.as_ref().is_some_and(|day| day.session_date >= iso) {
             if !self.live.is_empty() {
                 self.adopt_while_quiet();
             }
+            self.trip_cutoff();
             return;
         }
         self.day = Some(LockDay {
@@ -455,6 +574,17 @@ impl TradingLock {
         let route_day = day.routes.entry(route.id().to_owned()).or_default();
         route_day.record(&day.rules, trade, now_ms);
         self.changed = true;
+        self.trip_cutoff();
+    }
+
+    /// Keep the cutoff on every route whose day it holds now.
+    fn trip_cutoff(&mut self) {
+        let Some(day) = &mut self.day else {
+            return;
+        };
+        for route_day in day.routes.values_mut() {
+            self.changed |= route_day.trip_cutoff(&day.rules, self.time);
+        }
     }
 
     /// Judge an order that would open or grow exposure on `route`; `None`
@@ -693,8 +823,8 @@ impl LockHandle {
     }
 
     /// [`TradingLock::tell`].
-    pub fn tell(&self, now_ms: i64, date: CivilDate) {
-        self.0.borrow_mut().tell(now_ms, date);
+    pub fn tell(&self, now_ms: i64, date: CivilDate, time: ClockTime) {
+        self.0.borrow_mut().tell(now_ms, date, time);
     }
 
     /// [`TradingLock::record_close`].

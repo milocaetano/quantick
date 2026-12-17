@@ -121,7 +121,7 @@ fn addressed_context_pair_resize_is_discoverable_clamped_and_atomic() {
             "upper_pane_id": upper.to_string(), "lower_pane_id": lower.to_string(),
             "fraction": fraction
         });
-        let human = crate::control::ActionOrigin::Human;
+        let human = quantick_control_handlers::local_invoke::ActionOrigin::Human;
         app.control_action("layout.pane.resize_pair", 1, human, input)
     };
     let width = app.active_tab().canvas.split_fraction;
@@ -492,7 +492,7 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
         .control_action(
             "desk.save",
             1,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::json!({}),
         )
         .unwrap();

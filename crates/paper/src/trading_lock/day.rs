@@ -5,7 +5,7 @@ use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use super::{LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
+use super::{ClockTime, LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
 
 const MINUTE_MS: i64 = 60_000;
 
@@ -30,6 +30,10 @@ pub struct RouteDay {
     /// the session date, and it never fires again that date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flattened: Option<Flattened>,
+    /// The cutoff's sentence, once it tripped: entries stay locked for the
+    /// rest of the session date, whatever closes later.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cutoff: Option<String>,
     /// The position the last close belonged to, so a partial exit counts
     /// with the rest of its position, not as a losing close of its own.
     last: Option<PositionMark>,
@@ -113,6 +117,35 @@ impl RouteDay {
         };
     }
 
+    /// Trip the cutoff once `time` reached it while a switched-on condition
+    /// holds; whether it tripped now.
+    pub(super) fn trip_cutoff(&mut self, rules: &LockRules, time: ClockTime) -> bool {
+        let cutoff = &rules.cutoff;
+        if !cutoff.enabled || self.cutoff.is_some() || time < cutoff.at {
+            return false;
+        }
+        let last = self
+            .last
+            .as_ref()
+            .map_or(Decimal::ZERO, |last| last.pnl_points);
+        let mut why = Vec::new();
+        if cutoff.when_day_negative && self.net_points < Decimal::ZERO {
+            why.push(format!("the day is at {} pts", fmt(self.net_points)));
+        }
+        if cutoff.when_last_trade_lost && last < Decimal::ZERO {
+            why.push(format!("the last position lost {} pts", fmt(-last)));
+        }
+        if why.is_empty() {
+            return false;
+        }
+        self.cutoff = Some(format!(
+            "from {} {} - no entries until the next session",
+            cutoff.at,
+            why.join(" and "),
+        ));
+        true
+    }
+
     /// The day's loss as `basis` counts it, never negative.
     #[must_use]
     pub fn loss_points(&self, basis: LossBasis) -> Decimal {
@@ -137,7 +170,7 @@ impl RouteDay {
     }
 
     /// What stands against any entry now: the auto-flatten, the day's
-    /// limit, then a pause.
+    /// limit, the cutoff, then a pause.
     pub(super) fn day_breach(&self, rules: &LockRules, now_ms: i64) -> Option<LockRefusal> {
         if let Some(flattened) = &self.flattened {
             return Some(LockRefusal {
@@ -148,6 +181,12 @@ impl RouteDay {
         if let Some(sentence) = &self.locked {
             return Some(LockRefusal {
                 rule: LockRule::DailyLoss,
+                sentence: sentence.clone(),
+            });
+        }
+        if let Some(sentence) = &self.cutoff {
+            return Some(LockRefusal {
+                rule: LockRule::Cutoff,
                 sentence: sentence.clone(),
             });
         }

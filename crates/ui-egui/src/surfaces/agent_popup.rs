@@ -6,7 +6,7 @@ use eframe::egui;
 
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 #[cfg(any(feature = "scenario-harness", test))]
-use crate::control::AgentPopup;
+use quantick_control_wire::notify::AgentPopup;
 use crate::theme;
 use quantick_ui_model::agent_popup::{Intent, Model, State};
 

@@ -59,7 +59,7 @@ fn registered_contracts_are_inert() {
     ));
     let mut registry = ActionRegistry::<FakeWindow, ControlAccess>::new();
     quantick_control_handlers::strategy_describe::register(&mut registry, false).unwrap();
-    let mut access = ControlAccess::new();
+    let mut access = crate::control::new_access();
     let actor = FakeWindow::assistant();
     for (id, input) in [
         (wire::OPEN_CAPABILITY_ID, json!({})),

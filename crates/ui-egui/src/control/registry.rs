@@ -19,10 +19,6 @@ use super::gateway::ControlAccess;
 pub(crate) type ProjectionRegistry =
     quantick_control_host::projection::ProjectionRegistry<ControlWindow>;
 
-/// The action registry over this application, with the window as its host.
-pub(crate) type ActionRegistry =
-    quantick_control_host::actions::ActionRegistry<ControlWindow, ControlAccess>;
-
 /// The observer contract the gateway serves over this window.
 pub(crate) type ObserverContract =
     quantick_control_handlers::observer::ObserverContract<ControlWindow, ControlAccess>;

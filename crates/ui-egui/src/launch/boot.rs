@@ -223,7 +223,8 @@ pub(crate) fn run() -> eframe::Result {
             // only the frame's gateway service serves requests.
             if control_access && let Some(access) = crate::app::GatewayPort::gateway_slot(&mut app)
             {
-                access.enable(&cc.egui_ctx);
+                let ctx = cc.egui_ctx.clone();
+                access.enable(move || ctx.request_repaint());
             }
             Ok(Box::new(app))
         }),

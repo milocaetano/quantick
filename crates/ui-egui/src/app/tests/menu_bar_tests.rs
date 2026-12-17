@@ -469,7 +469,7 @@ fn list_door_opens_window_menu_below_itself() {
 fn local_agent_menu_opens_registered_panel_in_the_same_frame() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
-    app.control.control_access = Some(crate::control::ControlAccess::new());
+    app.control.control_access = Some(crate::control::new_access());
     let agent = SettingsSection::AgentAccess;
     let (menu, settings) = (
         &mut app.chrome.window_menu,

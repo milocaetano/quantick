@@ -166,7 +166,11 @@ pub(super) fn enable_test_gateway(
         .control_access
         .as_mut()
         .expect("control access is installed")
-        .enable_for_test(ctx, directory.to_path_buf(), queue_capacity);
+        .enable_for_test(
+            crate::control::repaint(ctx),
+            directory.to_path_buf(),
+            queue_capacity,
+        );
     wait_for_test_gateway_descriptor(app, ctx)
 }
 
@@ -183,7 +187,7 @@ pub(super) fn enable_test_gateway_with_limits(
         .as_mut()
         .expect("control access is installed")
         .enable_for_test_with_limits(
-            ctx,
+            crate::control::repaint(ctx),
             directory.to_path_buf(),
             queue_capacity,
             request_timeout,
@@ -295,7 +299,7 @@ pub(super) fn drain_gateway_requests(app: &mut QuantickApp, ctx: &egui::Context)
 /// The harness form of `enable_test_gateway`, at queue capacity 4.
 pub(super) fn gateway_on(h: &mut AppHarness, name: &str) -> std::path::PathBuf {
     let (directory, ctx) = (gateway_test_directory(name), h.ctx.clone());
-    access_of(h).enable_for_test(&ctx, directory.clone(), 4);
+    access_of(h).enable_for_test(crate::control::repaint(&ctx), directory.clone(), 4);
     let published = |access: &ControlAccess| access.descriptor_path_for_test().is_some();
     frames_until(h, "publish discovery", published);
     directory

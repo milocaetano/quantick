@@ -31,7 +31,7 @@ fn capture_fixture(
     access.publish_screenshot_for_test(app, image);
     // Serve before another draw overwrites the deliberately synthetic bounds.
     // This is the same production frame service that claims a real egui image.
-    access.begin_frame(app, ctx);
+    access.begin_frame(app, &|| ctx.request_repaint());
     app.control.control_access = Some(access);
     for _ in 0..REPLY_WAIT_FRAMES {
         run_frame(app, ctx);

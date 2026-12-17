@@ -20,7 +20,12 @@ use quantick_workspace::canvas_layout::recipe_canvas;
 pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     for input in settle_pane_asks(app.workspace_calls().bound()) {
         let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
-        let _ = app.control_action(id, 1, crate::control::ActionOrigin::Human, input);
+        let _ = app.control_action(
+            id,
+            1,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
+            input,
+        );
     }
     use quantick_ui_model::remove_chart::Effects;
     let runtime = app.runtime.bound(&app.presentation.binding);

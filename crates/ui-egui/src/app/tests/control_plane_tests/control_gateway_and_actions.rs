@@ -218,7 +218,7 @@ fn gateway_client_reads_the_running_application() {
         .unwrap();
     wait_for_queued_gateway_requests(&app, 1);
     let mut access = app.control.control_access.take().expect("installed");
-    access.begin_frame_over_budget_for_test(&mut app, &ctx);
+    access.begin_frame_over_budget_for_test(&mut app, &|| ctx.request_repaint());
     let leftover = access.queued_requests_for_test();
     app.control.control_access = Some(access);
     assert_eq!(leftover, 1, "a spent frame leaves the request for the next");
@@ -267,7 +267,7 @@ fn canvas_actions_drive_through_the_control_plane() {
         );
     };
     let call = |app: &mut QuantickApp, id: &str, input: serde_json::Value| {
-        let origin = crate::control::ActionOrigin::Human;
+        let origin = quantick_control_handlers::local_invoke::ActionOrigin::Human;
         let out = (app.control_action(id, 1, origin, input))
             .unwrap_or_else(|error| panic!("{id}: {error:?}"));
         settle(app);

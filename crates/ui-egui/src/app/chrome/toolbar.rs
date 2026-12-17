@@ -7,10 +7,10 @@
 //! what a toolbar looks like.
 
 use eframe::egui;
-use quantick_control_handlers::market_palette;
-use quantick_control_handlers::window_act::WindowOwner as _;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
+use quantick_shell_runtime::ui_commands::commands;
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 
 use crate::toolbar::{self, ToolbarAction};
 use quantick_chart::indicator_session::SlotId;
@@ -164,14 +164,14 @@ impl QuantickApp {
             return self.trade(command);
         }
         if let Some(act) = action.window_act() {
-            _ = self.workspace_calls().bound().act(act);
+            _ = commands(self.as_window()).send(UiCommand::Window(act));
             return;
         }
         match action {
             ToolbarAction::LoadHistory(reach) => self.tabs_mut().press_active_history(reach),
             ToolbarAction::CancelHistory => _ = self.active_tab_mut().cancel_history(),
             ToolbarAction::SwitchMarket => {
-                _ = market_palette::show(self as &mut super::super::ControlWindow, "", true);
+                _ = commands(self.as_window()).send(UiCommand::switch_market());
             }
             ToolbarAction::DealRecording(action) => {
                 self.workspace_calls().bound().apply_deal_recording(action);

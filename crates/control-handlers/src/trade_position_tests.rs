@@ -77,7 +77,11 @@ fn locked_day() -> LockHandle {
         routes: [("sim".to_owned(), past)].into(),
     };
     let lock = LockHandle::new(TradingLock::new(rules, Some(today)));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     lock
 }
 

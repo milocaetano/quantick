@@ -267,7 +267,7 @@ fn the_control_plane_sets_and_refuses_calendar_intervals() {
         .control_action(
             "layout.pane.set_bar_spec",
             1,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::json!({ "pane": "1", "spec": "time:1mo" }),
         )
         .unwrap();
@@ -281,7 +281,7 @@ fn the_control_plane_sets_and_refuses_calendar_intervals() {
         .control_action(
             "layout.pane.set_interval",
             2,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::json!({ "pane": "1", "interval_ms": WEEK_MS }),
         )
         .unwrap();
@@ -290,7 +290,7 @@ fn the_control_plane_sets_and_refuses_calendar_intervals() {
         .control_action(
             "layout.pane.set_bar_spec",
             1,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::json!({ "pane": "1", "spec": "time:13mo" }),
         )
         .expect_err("thirteen months is no chart");

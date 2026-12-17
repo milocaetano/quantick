@@ -29,6 +29,7 @@ pub mod paper_report;
 pub mod replay_home;
 pub mod strategy_describe;
 pub mod threads;
+pub mod ui_commands;
 pub mod window_capture;
 pub mod workspace_bundle;
 pub mod workspace_owners;

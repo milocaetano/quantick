@@ -3509,6 +3509,7 @@ dependencies = [
 name = "quantick-shell-runtime"
 version = "0.1.0"
 dependencies = [
+ "crossbeam-channel",
  "getrandom 0.3.4",
  "quantick-alerts",
  "quantick-appearance",

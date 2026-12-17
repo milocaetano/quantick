@@ -8,7 +8,7 @@ use quantick_paper::trading_lock::{LockRules, Preset};
 use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
 
 use crate::app::GatewayPort;
-use crate::control::ActionOrigin;
+use quantick_control_handlers::local_invoke::ActionOrigin;
 use quantick_control_wire::windows::DISCIPLINE;
 
 /// `QUANTICK_DISCIPLINE=card` and `QUANTICK_WINDOW`'s windows, before the
@@ -146,6 +146,9 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
                         ui.add(edit.desired_width(56.0));
                     }
                     Part::Basis => basis(ui, form),
+                    Part::Flag(key, words) => {
+                        _ = form.flag_mut(key).map(|on| ui.checkbox(on, words))
+                    }
                 }
             }
         });

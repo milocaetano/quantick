@@ -1,4 +1,5 @@
 //! Registered access presentation. The borrowed gateway remains the authority.
+use crate::control::AccessPanel as _;
 use super::{BorrowedSurfaceEnv, HostEffect, SurfaceResponse, ViewContext};
 use quantick_ui_model::access_panel::{Effects, Intent, Model};
 use quantick_ui_model::{Slot, UpdateSession};

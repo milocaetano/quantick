@@ -27,3 +27,7 @@ pub(crate) fn standard_contract() -> Result<ObserverContract, ContractError> {
         std::sync::Arc::new(quantick_shell_runtime::control_hosting::SystemClock),
     )
 }
+
+#[cfg(test)]
+#[path = "inventory_tests.rs"]
+mod inventory_tests;

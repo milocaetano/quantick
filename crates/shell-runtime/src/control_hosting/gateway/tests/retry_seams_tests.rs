@@ -4,9 +4,9 @@
 //! gets when it retries a dropped call and what it reads to reconcile one it
 //! cannot retry. The rows the composed window proves go through the real
 //! local gateway — a real socket, the real admission and idempotency store,
-//! the real `execute_on_ui` — in `crate::app::tests::retry_readback_tests`. Two
+//! the real `execute_on_ui` — in the UI crate's `retry_readback_tests`. Two
 //! things those tests need that the frame loop cannot give them live here,
-//! compiled into the test build only:
+//! compiled under `test-support` only:
 //!
 //! - **Serving the queue by hand, and seeing what it served.** "The retry acted
 //!   once" is a statement about how many requests reached the application
@@ -24,20 +24,24 @@
 //!   thread stuck inside a slow action looks like from the response worker.
 //!
 //! Nothing here is reachable from the binary: the module is declared under
-//! `#[cfg(test)]`.
+//! `test-support`, which the graph guard admits from a `[dev-dependencies]`
+//! table alone.
 
 use std::path::PathBuf;
 
 use crossbeam_channel::Sender;
 use quantick_control::error::ControlError;
 
-use crate::app::ControlWindow;
+use quantick_control::wire::WireU64;
+use quantick_gateway::Door;
 
-use super::{ControlAccess, GatewayLimits, GatewayOptions, UiReadExecution, UiRequest};
+use super::{
+    ControlAccess, GatewayLimits, GatewayOptions, GatewayWindow, UiReadExecution, UiRequest,
+};
 
 /// One request the application thread took off the queue through a seam.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ServedRequest {
+pub struct ServedRequest {
     pub capability_id: String,
     pub request_id: String,
     /// Whether it got past every pre-dispatch refusal — the moment after
@@ -61,7 +65,7 @@ impl ServedRequest {
 /// Holding one keeps the response worker's channel open, which is the whole
 /// point: the worker cannot tell a withheld answer from an application thread
 /// that is still inside the action.
-pub(crate) struct WithheldAnswer {
+pub struct WithheldAnswer {
     pub served: ServedRequest,
     response: Sender<Result<UiReadExecution, ControlError>>,
     result: Result<UiReadExecution, ControlError>,
@@ -70,15 +74,15 @@ pub(crate) struct WithheldAnswer {
 impl WithheldAnswer {
     /// Hand the answer back, late. `false` means nobody was listening any
     /// more — the response worker gave up and settled without it.
-    pub(crate) fn deliver(self) -> bool {
+    pub fn deliver(self) -> bool {
         self.response.try_send(self.result).is_ok()
     }
 }
 
-impl ControlAccess {
+impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// Serve everything queued, as the frame's drain would, and say what was
     /// served.
-    pub(crate) fn serve_queued_for_test(&mut self, app: &mut ControlWindow) -> Vec<ServedRequest> {
+    pub fn serve_queued_for_test(&mut self, app: &mut W) -> Vec<ServedRequest> {
         let mut served = Vec::new();
         while let Some(answer) = self.serve_one_withholding_answer_for_test(app) {
             served.push(answer.served.clone());
@@ -89,10 +93,7 @@ impl ControlAccess {
 
     /// Take the next queued request, run it through the production
     /// `execute_on_ui`, and keep its answer. `None` when nothing is queued.
-    pub(crate) fn serve_one_withholding_answer_for_test(
-        &mut self,
-        app: &mut ControlWindow,
-    ) -> Option<WithheldAnswer> {
+    pub fn serve_one_withholding_answer_for_test(&mut self, app: &mut W) -> Option<WithheldAnswer> {
         let requests = self.seat.runtime()?.requests.clone();
         let request = requests.try_recv().ok()?;
         let result = self.execute_on_ui(app, &request);
@@ -111,8 +112,8 @@ pub(super) struct ObservedCompletion {
     completed: bool,
 }
 
-impl ControlAccess {
-    pub(crate) fn arm_completion_for_test(&mut self, request_id: quantick_control::id::RequestId) {
+impl<W: ?Sized + 'static> ControlAccess<W> {
+    pub fn arm_completion_for_test(&mut self, request_id: quantick_control::id::RequestId) {
         self.observed_completion = Some(ObservedCompletion {
             request_id,
             completed: false,
@@ -130,7 +131,7 @@ impl ControlAccess {
         }
     }
 
-    pub(crate) fn completed_for_test(&self, request_id: &quantick_control::id::RequestId) -> bool {
+    pub fn completed_for_test(&self, request_id: &quantick_control::id::RequestId) -> bool {
         self.observed_completion
             .as_ref()
             .is_some_and(|observation| {
@@ -138,9 +139,9 @@ impl ControlAccess {
             })
     }
 
-    pub(crate) fn enable_before_write_for_test(
+    pub fn enable_before_write_for_test(
         &mut self,
-        ctx: &eframe::egui::Context,
+        repaint: impl Fn() + Send + Sync + 'static,
         descriptor_directory: PathBuf,
         before_write: quantick_gateway::AnswerBeforeWrite,
     ) {
@@ -153,6 +154,32 @@ impl ControlAccess {
             answer_before_write: Some(before_write),
             ..GatewayOptions::default()
         };
-        self.request_enable(ctx, options);
+        self.request_enable(repaint, options);
+    }
+}
+
+/// Every seat transition lands in `settle_door`; which ones close the door
+/// is `quantick-gateway`'s seat tests. A closed door bumps the evidence
+/// epoch, drops the held capture and forgets the semantic baseline. Run by
+/// the UI crate's test over the window's access: only that window has every
+/// standard family a gateway is built over.
+impl<W: ?Sized + 'static> ControlAccess<W> {
+    pub fn assert_a_closed_door_drops_what_came_through_it(mut self) {
+        let epoch = self.evidence.epoch();
+        self.captures.local_window = Some(WireU64::new(0));
+        self.settle_door(Door::Open);
+        assert_eq!(
+            self.evidence.epoch(),
+            epoch,
+            "an open door keeps the evidence"
+        );
+        assert!(self.captures.local_window.is_some());
+        self.settle_door(Door::Closed);
+        assert!(
+            self.evidence.epoch() > epoch,
+            "retained bundles are forgotten"
+        );
+        assert!(self.captures.local_window.is_none());
+        assert!(self.semantic_baseline.is_none());
     }
 }

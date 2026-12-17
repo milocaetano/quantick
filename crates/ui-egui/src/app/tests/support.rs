@@ -166,7 +166,11 @@ impl AgentCall for QuantickApp {
         capability_id: &str,
         input: serde_json::Value,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-        self.agent_action(capability_id, input, crate::control::ActionOrigin::Remote)
+        self.agent_action(
+            capability_id,
+            input,
+            quantick_control_handlers::local_invoke::ActionOrigin::Remote,
+        )
     }
 }
 
