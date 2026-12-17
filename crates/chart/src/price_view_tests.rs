@@ -264,11 +264,13 @@ fn keep_in_view_leaves_auto_fit_alone() {
     assert!(v.is_auto());
 }
 
+type Gesture = fn(&mut PriceView);
+
 /// A frame the trader sets, pans or zooms is theirs: it stops sliding until
 /// the next return to live.
 #[test]
 fn trader_framing_stops_the_slide() {
-    let gestures: [(&str, fn(&mut PriceView)); 3] = [
+    let gestures: [(&str, Gesture); 3] = [
         ("set", |v| assert!(v.set_manual_range(AUTO.0, AUTO.1))),
         ("pan", |v| v.pan(1.0, AUTO)),
         ("zoom", |v| v.zoom(2.0, AUTO)),
