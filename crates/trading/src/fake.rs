@@ -14,7 +14,8 @@
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
-use crate::events::{CancelReason, ExitReason, Fill, FillRole, RejectReason, VenueEvent};
+use crate::events::{CancelReason, RejectReason, VenueEvent};
+use crate::fill::{ExitReason, Fill, FillRole};
 use crate::intent::{BracketTarget, CloseAmount, OrderIntent};
 use crate::order::{Bracket, Order, OrderId, OrderRole};
 use crate::position::{Book, ClosedTrade};

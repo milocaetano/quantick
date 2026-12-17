@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 /// from the tape.
 pub const FALLBACK_REFERENCE_QUANTITY: f64 = 40.0;
 
+/// [`FALLBACK_REFERENCE_QUANTITY`] as the decimal [`TickBubbleStyle::reference`]
+/// answers with, so the answer is total.
+const FALLBACK_REFERENCE: Decimal = Decimal::from_parts(40, 0, 0, false, 0);
+
 /// Full-size radius of [`TickBubbleStyle::fixed`], in logical pixels.
 const FIXED_MAX_RADIUS: f32 = 32.0;
 /// Smallest labelled disc of [`TickBubbleStyle::fixed`], in logical pixels.
@@ -159,12 +163,7 @@ impl TickBubbleStyle {
     /// this is the fixed reference or visible-reference floor.
     #[must_use]
     pub fn reference(self) -> Decimal {
-        usable_reference(self.reference_quantity).unwrap_or_else(|| {
-            #[allow(clippy::expect_used, reason = "the constant 40.0 is always usable")]
-            let fallback = usable_reference(FALLBACK_REFERENCE_QUANTITY)
-                .expect("the fallback reference is a positive decimal");
-            fallback
-        })
+        usable_reference(self.reference_quantity).unwrap_or(FALLBACK_REFERENCE)
     }
 
     /// Whether each zoom region is divided at its peaks.
