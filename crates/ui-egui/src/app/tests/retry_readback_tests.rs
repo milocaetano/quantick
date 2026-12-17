@@ -38,6 +38,7 @@ use quantick_control::{
 };
 use quantick_control_local::client::{ConnectOptions, LocalClient};
 use quantick_control_wire::readback::{Expect, Replay, SampleFacts};
+use quantick_shell_runtime::control_hosting::docs;
 use serde_json::{Value, json};
 
 use super::*;
@@ -278,8 +279,7 @@ fn readback(
     client: &mut LocalClient,
     capability: &str,
 ) -> Vec<Value> {
-    let row = quantick_shell_runtime::control_hosting::docs::retry_readback(capability)
-        .expect("the matrix has a row");
+    let row = docs::retry_readback(capability).expect("the matrix has a row");
     if let Some(scope) = row.scope {
         let response = read_call(app, ctx, client, row.read, json!({ "scopes": [scope] }));
         let result = success_result(&response);
@@ -1013,7 +1013,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
             "cockpit.indicators",
         ],
     );
-    let reachable: Vec<_> = quantick_shell_runtime::control_hosting::docs::retry_readbacks()
+    let reachable: Vec<_> = docs::retry_readbacks()
         .iter()
         .filter(|row| row.policy == quantick_control::registry::IdempotencyPolicy::Optional)
         .filter(|row| retry_matrix::reachable_by_a_grant(row.capability))
@@ -1072,8 +1072,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
         // A connection per row: each call's records, rate and reservations
         // are its own, so one row cannot mask another.
         let mut client = connect(&directory, &cockpit);
-        let row = quantick_shell_runtime::control_hosting::docs::retry_readback(capability)
-            .expect("the matrix has a row");
+        let row = docs::retry_readback(capability).expect("the matrix has a row");
         let payload = match input {
             Input::Sample(text) => sample_facts(&app)
                 .fill(text)
