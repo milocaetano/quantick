@@ -77,11 +77,14 @@ impl Pane {
     }
 }
 
+/// What a reopened pane must show.
+type Shows = fn(&Pane) -> bool;
+
 /// Each row: the setting, the value set on the context pane, the word the
 /// close prompt names it by, and what the reopened pane must show.
 #[test]
 fn a_setting_registered_alone_docks_everywhere() {
-    let rows: [(&str, Value, &str, fn(&Pane) -> bool); 2] = [
+    let rows: [(&str, Value, &str, Shows); 2] = [
         ("upside_down", true.into(), "upside down", |pane| {
             pane.view.is_inverted()
         }),
