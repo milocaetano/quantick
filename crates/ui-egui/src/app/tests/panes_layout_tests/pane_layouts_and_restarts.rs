@@ -302,11 +302,8 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     );
 
     // A tab that opens takes the focused pane's layout.
-    (h.state_mut().arrangement_adapter()).open_tab(
-        "binance".to_owned(),
-        "ETHUSDT".to_owned(),
-        None,
-    );
+    h.state_mut()
+        .open_tab("binance".to_owned(), "ETHUSDT".to_owned(), None);
     h.step();
     let opened = h.state().runtime.tabs.active_id();
     assert_eq!(

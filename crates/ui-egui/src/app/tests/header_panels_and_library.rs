@@ -293,7 +293,7 @@ fn the_panel_survives_a_save_and_a_restore_only_where_flow_shows() {
     let restore =
         |app: &mut QuantickApp, tabs: &[ui_state::SavedTab], chrome: &ui_state::SavedChrome| {
             let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
-            app.arrangement_adapter().restore_workspace(file);
+            app.restore_workspace(file);
         };
     settings_call(app, OPEN_CAPABILITY_ID, json!({})).unwrap();
     let fold = |open| json!({ "section": "l2", "open": open });
@@ -342,8 +342,7 @@ fn the_window_list_closes_when_its_selector_goes() {
     h.state_mut().active_tab_mut().canvas.fold(true, false);
     open(&mut h);
     let app = h.state_mut();
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     app.runtime.tabs.select(app.runtime.tabs.len() - 1);
     h.step();
     assert!(!egui::Popup::is_any_open(&h.ctx), "another tab");

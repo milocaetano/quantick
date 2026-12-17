@@ -230,11 +230,8 @@ fn switching_tabs_closes_the_editor_and_leaves_the_note_on_its_own_tab() {
     assert!((h.state().surfaces.drawing_chrome.inline_text_editing()).is_some());
     let home = h.state().runtime.tabs.active_id();
 
-    (h.state_mut().arrangement_adapter()).open_tab(
-        "binance".to_owned(),
-        "TESTUSDT".to_owned(),
-        None,
-    );
+    h.state_mut()
+        .open_tab("binance".to_owned(), "TESTUSDT".to_owned(), None);
     h.step();
     assert_eq!(
         h.state().surfaces.drawing_chrome.inline_text_editing(),

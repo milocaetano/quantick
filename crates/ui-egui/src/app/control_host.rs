@@ -596,7 +596,7 @@ pub(super) fn close_widget(app: &mut QuantickApp, id: &str) {
 
 impl<'a> From<WorkspaceCalls<'a>> for HomeTab<'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
-        let shown = super::home_wiring::market_shown(&calls.runtime.tabs);
+        let shown = quantick_shell_runtime::arrangement_adapter::market_shown(&calls.runtime.tabs);
         HomeTab::new(&mut calls.chrome.title_bar.surface, shown)
     }
 }

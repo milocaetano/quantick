@@ -2,8 +2,8 @@
 //! read-only port.
 //!
 //! Contract: [`TabRecordRead`] and [`PaneRecordRead`] only read. The session
-//! tab implements the first here, the window's chart pane the second in
-//! `app`, and each keeps its state and every write; this module answers the saved row ([`saved_tab_of`]), the recipe a
+//! tab implements the first here, and every session pane the second
+//! through its core; each keeps its state and every write; this module answers the saved row ([`saved_tab_of`]), the recipe a
 //! tab shows ([`shown_recipe`]), the cheap signal that moves with it
 //! ([`recipe_signal`]), the bar rules a recipe puts on the panes
 //! ([`put_bar_rules`]) and the rest it puts on each pane through the pane's
@@ -43,6 +43,8 @@ use quantick_workspace::workspace_book::{WorkspaceBook, capture_recipe};
 use quantick_workspace::workspace_recipe::WorkspaceRecipe;
 
 use crate::pane_menu_apply::PaneMenuWrite;
+use quantick_backpressure::worker::WorkerThreads;
+use quantick_session::pane_core::{PaneCore, PaneFlow};
 use quantick_session::pane_layers::{FlowLayers, PaneLayerRead};
 
 /// One chart pane, as the record reads it.
@@ -58,6 +60,31 @@ pub trait PaneRecordRead {
     fn layer_read(&self) -> PaneLayerRead<'_, Self::Flow>;
     /// The price axis: which way up it is drawn, and whether its drag flips.
     fn price_view(&self) -> &PriceView;
+}
+
+/// Any session pane, read off the core it derefs to.
+impl<P, T, F> PaneRecordRead for P
+where
+    P: std::ops::Deref<Target = PaneCore<T, F>>,
+    T: WorkerThreads + 'static,
+    F: FlowLayers + PaneFlow + 'static,
+{
+    type Flow = F;
+    fn series(&self) -> &PaneSeries {
+        &self.series
+    }
+    fn layout_id(&self) -> Option<LayoutId> {
+        PaneCore::layout_id(self)
+    }
+    fn legend_collapsed(&self) -> bool {
+        self.legend_collapsed
+    }
+    fn layer_read(&self) -> PaneLayerRead<'_, F> {
+        PaneCore::layer_read(self)
+    }
+    fn price_view(&self) -> &PriceView {
+        &self.price_view
+    }
 }
 
 /// One market tab, as the record reads it: the market itself through

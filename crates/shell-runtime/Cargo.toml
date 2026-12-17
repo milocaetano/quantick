@@ -27,6 +27,8 @@ quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
 # The feed host: the wall clock, the OS worker threads and the lag threshold.
 quantick-feed = { path = "../feed" }
+# The layer states a new tab inherits from the tab beside it.
+quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
 quantick-paper = { path = "../paper" }
 # The OS exception: the documents and home folders, file dialogs and sound.

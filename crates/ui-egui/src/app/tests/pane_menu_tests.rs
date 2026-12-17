@@ -252,8 +252,7 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     let slot = slot_of(&app, PaneKind::Time);
     press(&mut app, &ctx, &format!("pane_menu.{slot}"));
     press(&mut app, &ctx, &format!("pane_menu.{slot}.remove"));
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     let second = app.runtime.tabs.active_id();
     frames(&mut app, &ctx, 6);
     quantick_control_handlers::workspace_book::set_tab_workspace(

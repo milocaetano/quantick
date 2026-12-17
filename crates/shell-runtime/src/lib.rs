@@ -13,6 +13,7 @@
 //! caller, never compiled in here, so no release build can point the
 //! trader's files at scratch.
 
+pub mod arrangement_adapter;
 pub mod audio;
 pub mod indicator_worker;
 pub mod layout_adapter;

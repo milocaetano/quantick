@@ -84,29 +84,27 @@ fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
 #[test]
 fn opening_a_workspace_replaces_the_tab_strip_instead_of_growing_it() {
     let (mut app, _evt, _cmd, _book) = test_app();
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     assert_eq!(app.runtime.tabs.len(), 2, "the trader has two markets open");
 
     // A saved workspace naming one market, and not the one on screen.
     let config = app.config.clone();
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::restore(
-            ui_state::Workspace::new(
-                true,
-                None,
-                0,
-                vec![ui_state::SavedTab::new(
-                    "binance",
-                    "TESTUSDT",
-                    quantick_stores::config::DeclaredLayout::Flow,
-                    "tick:50",
-                )],
-                None,
-            ),
-            &config,
-            crate::pane::clamp_pane_fraction,
-        ));
+    app.restore_workspace(ui_state::restore(
+        ui_state::Workspace::new(
+            true,
+            None,
+            0,
+            vec![ui_state::SavedTab::new(
+                "binance",
+                "TESTUSDT",
+                quantick_stores::config::DeclaredLayout::Flow,
+                "tick:50",
+            )],
+            None,
+        ),
+        &config,
+        crate::pane::clamp_pane_fraction,
+    ));
 
     assert_eq!(
         app.runtime.tabs.len(),
@@ -131,12 +129,11 @@ fn parked_tabs_are_announced_and_carried_into_the_next_capture() {
         "tick:50",
     );
     let config = app.config.clone();
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::restore(
-            ui_state::Workspace::new(true, None, 0, vec![waiting.clone()], None),
-            &config,
-            crate::pane::clamp_pane_fraction,
-        ));
+    app.restore_workspace(ui_state::restore(
+        ui_state::Workspace::new(true, None, 0, vec![waiting.clone()], None),
+        &config,
+        crate::pane::clamp_pane_fraction,
+    ));
     assert_eq!(
         app.surfaces.toast.model_state.message(),
         Some("1 tab waiting for absent-venue")
@@ -174,12 +171,11 @@ fn saved_workspace_restores_both_right_and_vertical_rails() {
     assert!(saved.tabs[0].flow_collapsed);
     assert_eq!(saved.tabs[0].context_panes_collapsed, vec![true, false]);
     let config = app.config.clone();
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::restore(
-            saved,
-            &config,
-            crate::pane::clamp_pane_fraction,
-        ));
+    app.restore_workspace(ui_state::restore(
+        saved,
+        &config,
+        crate::pane::clamp_pane_fraction,
+    ));
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(app.active_tab().canvas.folds().1);
@@ -411,35 +407,28 @@ fn grouping_restart_commits_only_after_command_is_queued() {
 fn a_restored_workspace_puts_the_window_back() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab {
-                split_fraction: Some(0.4),
-                focus: Some(ui_state::SavedFocus::Flow),
-                time_bars: Some("time:5m".to_owned()),
-                ..ui_state::SavedTab::new(
-                    "binance",
-                    "TESTUSDT",
-                    quantick_stores::config::DeclaredLayout::TimeAndFlow,
-                    "dollar:250000",
-                )
-            }],
-            Some(ui_state::SavedChrome {
-                dock_tab: Some(ui_state::SavedDockTab::Trades),
-                progressive_history: false,
-                inspector_position: Some([260.0, 480.0]),
-                ..ui_state::SavedChrome::new(
-                    330,
-                    false,
-                    false,
-                    ui_state::SavedRailDock::Bottom,
-                    false,
-                )
-            }),
-        ));
+    app.restore_workspace(ui_state::Workspace::new(
+        true,
+        None,
+        0,
+        vec![ui_state::SavedTab {
+            split_fraction: Some(0.4),
+            focus: Some(ui_state::SavedFocus::Flow),
+            time_bars: Some("time:5m".to_owned()),
+            ..ui_state::SavedTab::new(
+                "binance",
+                "TESTUSDT",
+                quantick_stores::config::DeclaredLayout::TimeAndFlow,
+                "dollar:250000",
+            )
+        }],
+        Some(ui_state::SavedChrome {
+            dock_tab: Some(ui_state::SavedDockTab::Trades),
+            progressive_history: false,
+            inspector_position: Some([260.0, 480.0]),
+            ..ui_state::SavedChrome::new(330, false, false, ui_state::SavedRailDock::Bottom, false)
+        }),
+    ));
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
 

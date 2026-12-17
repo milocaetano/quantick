@@ -19,10 +19,7 @@ pub(crate) struct WorkspaceBundleAdapter<'a> {
     pub(super) alerts: &'a mut quantick_stores::alerts::AlertRuntime,
     /// The tab strip and chrome ports an import restores, borrowed once.
     pub(super) arrangement: super::arrangement_adapter::ArrangementAdapter<'a>,
-    pub(super) indicator_settings:
-        &'a mut crate::surfaces::indicator_settings::IndicatorSettingsSurface,
     pub(super) replay_view: &'a crate::surfaces::replay_browser::ReplayBrowser,
-    pub(super) dialogs: &'a mut crate::surfaces::layout_dialogs::LayoutDialogsSurface,
     pub(super) added_symbols: &'a mut quantick_stores::symbols_file::AddedSymbols,
     pub(super) drawing_presets: &'a mut quantick_drawings::presets::PresetStore,
     pub(super) footprint_config: &'a mut quantick_stores::footprint_config::FootprintConfig,
@@ -31,12 +28,13 @@ pub(crate) struct WorkspaceBundleAdapter<'a> {
 
 impl WorkspaceBundleAdapter<'_> {
     fn layout_adapter(&mut self) -> super::layout_wiring::LayoutAdapter<'_> {
+        let lender = &mut self.arrangement.chrome.layout;
         layout_adapter!(
             self.arrangement,
-            self.arrangement.drawing_chrome,
-            self.arrangement.toast,
-            self.dialogs,
-            self.indicator_settings
+            lender.drawing_chrome,
+            lender.toast,
+            lender.dialogs,
+            lender.indicator_settings
         )
     }
     /// Route the file dialog's answer: a chosen path runs the intent the
@@ -46,7 +44,9 @@ impl WorkspaceBundleAdapter<'_> {
         use quantick_shell_runtime::workspace_picker::WorkspacePick;
         match self.arrangement.workspace.picker_mut().poll() {
             None | Some((_, DialogAnswer::Cancelled)) => {}
-            Some((_, DialogAnswer::Lost)) => report_picker_lost(self.arrangement.toast),
+            Some((_, DialogAnswer::Lost)) => {
+                report_picker_lost(self.arrangement.chrome.layout.toast)
+            }
             Some((WorkspacePick::Export, DialogAnswer::Chosen(path))) => {
                 self.export_workspace_to(&path)
             }
@@ -92,7 +92,7 @@ impl WorkspaceBundleAdapter<'_> {
 impl CockpitDesk for WorkspaceBundleAdapter<'_> {
     fn save_workspace(&mut self, reason: &'static str) {
         let save = quantick_workspace::workspace_commit::DeskWrite::Save(reason);
-        let _ = self.arrangement.commit_desk(self.replay_view, save);
+        let _ = super::live_desk::commit_desk(&mut self.arrangement, self.replay_view, save);
     }
     fn flush_layouts(&mut self) {
         self.layout_adapter().flush_layouts();
@@ -144,7 +144,7 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
                     self.arrangement.config,
                     crate::pane::clamp_pane_fraction,
                 );
-                self.arrangement.restore_workspace(workspace);
+                super::workspace_restore::restore_workspace(&mut self.arrangement, workspace);
             }
             ReloadStep::ChartLayers => {
                 let (tabs, style) = (&mut *self.arrangement.tabs, &mut *self.arrangement.style);
@@ -171,6 +171,6 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
         self.arrangement.refresh_recent_workspaces();
     }
     fn note(&mut self, message: String) {
-        crate::surfaces::toast::note(self.arrangement.toast, message, instant_now());
+        crate::surfaces::toast::note(self.arrangement.chrome.layout.toast, message, instant_now());
     }
 }

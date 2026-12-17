@@ -908,8 +908,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         ("tab.close", 1, Moves, |app, ctx| {
             // A second tab, so the one closed is not the window's last.
             let feed = app.active_tab().core.feed_id.clone();
-            app.arrangement_adapter()
-                .open_tab(feed, "CLOSEUSDT".to_owned(), None);
+            app.open_tab(feed, "CLOSEUSDT".to_owned(), None);
             run_frame(app, ctx);
             json!({ "save": false })
         }),

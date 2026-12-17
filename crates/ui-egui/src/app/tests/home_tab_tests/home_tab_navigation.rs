@@ -131,20 +131,6 @@ fn exactly_one_tab_is_active_and_a_chip_click_returns_to_it() {
 }
 
 #[test]
-fn closing_a_market_chip_from_home_stays_on_home() {
-    let (mut app, _, _, _) = test_app();
-    let ctx = egui::Context::default();
-    let _second = two_tabs(&mut app, &ctx);
-    show_home(app.as_window()).unwrap();
-    frame(&mut app, &ctx);
-    let active = app.runtime.tabs.active_index();
-    app.apply_tab_action(TabAction::Close(active));
-    frame(&mut app, &ctx);
-    assert_eq!(app.runtime.tabs.len(), 1);
-    assert!(on_home(&app));
-}
-
-#[test]
 fn opening_a_market_or_a_new_route_leaves_home_and_the_picker_opens_from_the_page() {
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();

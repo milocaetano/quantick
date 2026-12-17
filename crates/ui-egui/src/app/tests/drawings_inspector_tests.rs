@@ -416,14 +416,13 @@ fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file()
 
     // A workspace written on a much larger monitor.
     let parked = [2_400.0, 1_500.0];
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            Vec::new(),
-            Some(chrome_with_popup_at(Some(parked))),
-        ));
+    app.restore_workspace(ui_state::Workspace::new(
+        true,
+        None,
+        0,
+        Vec::new(),
+        Some(chrome_with_popup_at(Some(parked))),
+    ));
     app.surfaces.drawing_chrome.set_inspector_open(true);
     run_sized_frame(&mut app, &ctx, MIN_WINDOW, Vec::new());
     run_sized_frame(&mut app, &ctx, MIN_WINDOW, Vec::new());

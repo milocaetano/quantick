@@ -3518,6 +3518,7 @@ dependencies = [
  "quantick-engine",
  "quantick-feed",
  "quantick-indicators",
+ "quantick-layers",
  "quantick-orderflow",
  "quantick-paper",
  "quantick-platform",

@@ -31,8 +31,7 @@ fn a_background_tab_summary_reads_its_trades_time_not_a_stopped_clock() {
         "{on_screen:?}"
     );
 
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "SECOND".to_owned(), None);
+    app.open_tab("binance".to_owned(), "SECOND".to_owned(), None);
     assert_ne!(
         app.runtime.tabs.active_id(),
         first,

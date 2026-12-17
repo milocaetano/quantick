@@ -115,8 +115,12 @@ impl<'a> WorkspaceCalls<'a> {
     }
 
     /// Run one desk write over the live window; `true` once it reached the disk.
-    fn commit_desk(&mut self, write: DeskWrite) -> bool {
-        arrangement_adapter!(self).commit_desk(&self.surfaces.replay_browser, write)
+    pub(super) fn commit_desk(&mut self, write: DeskWrite) -> bool {
+        super::live_desk::commit_desk(
+            &mut arrangement_adapter!(self),
+            &self.surfaces.replay_browser,
+            write,
+        )
     }
 
     /// What the frame owes the book, once its panes are built and seeded; with
@@ -500,7 +504,7 @@ impl quantick_control_handlers::market_palette::MarketPaletteOwner for Workspace
     fn market_tabs(
         &mut self,
     ) -> Box<dyn quantick_control_handlers::market_palette::MarketTabs + '_> {
-        Box::new(arrangement_adapter!(self))
+        Box::new(self)
     }
     fn market_catalog(&mut self) -> quantick_stores::symbol_catalog::SymbolCatalog<'_> {
         quantick_stores::symbol_catalog::SymbolCatalog {
