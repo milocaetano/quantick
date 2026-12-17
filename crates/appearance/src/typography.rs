@@ -179,6 +179,15 @@ impl Typography {
     }
 }
 
+/// Glyphs in the widest price the axis writes, `999999.99`.
+const PRICE_LABEL_GLYPHS: f32 = 9.0;
+/// A monospace glyph's advance, in em.
+const MONO_ADVANCE_EM: f32 = 0.6;
+/// What the gutter keeps clear beside a label at reference size: the gap from
+/// the axis rule (`quantick_chart`'s `AXIS_LABEL_GAP_PX`, 6) and the price
+/// chip's right padding (`TAG_PAD_X_PX`, 3), so the chip ends at the pane edge.
+const PRICE_LABEL_CLEAR_PX: f32 = 9.0;
+
 /// Text-dependent reservations shared by chart input and painting.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AxisMetrics {
@@ -207,9 +216,11 @@ impl AxisMetrics {
             FontFamily::Monospace => 1.0,
             FontFamily::Proportional => 1.0 / 0.6,
         };
+        let label = PRICE_LABEL_GLYPHS * MONO_ADVANCE_EM * FontRole::ChartAxis.reference_size();
         Self {
             indicator_header: 18.0 * scale.max(typography.scale(FontRole::ChartLabel)).max(1.0),
-            gutter: 64.0 * scale * width,
+            // The widest label and its chip, flush to the pane's right edge.
+            gutter: (label * width + PRICE_LABEL_CLEAR_PX) * scale,
             strip: 24.0 * scale,
         }
     }

@@ -3,8 +3,9 @@
 //! canvas reads these and this reads nothing, so no two modules lean on
 //! each other for a number.
 
-/// Width of the draggable divider between two panes, in pixels.
-pub const CANVAS_DIVIDER_PX: f32 = 4.0;
+/// Width of the draggable divider between two panes, in pixels: a hairline
+/// that ranks below the data either side; the hand grabs a wider band.
+pub const CANVAS_DIVIDER_PX: f32 = 1.0;
 
 /// Width of a collapsed pane, in pixels.
 ///

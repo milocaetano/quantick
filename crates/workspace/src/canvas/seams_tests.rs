@@ -4,6 +4,8 @@
 use super::*;
 
 const AREA: CanvasRect = CanvasRect::new(0.0, 0.0, 1600.0, 900.0);
+/// The width the literal seam geometry below is written for; a fold that a
+/// drag performs is measured against the live [`CANVAS_DIVIDER_PX`].
 const DIVIDER: f32 = 4.0;
 const EPS: f32 = 1e-3;
 
@@ -331,7 +333,7 @@ fn every_seam_folds_and_comes_back(state: &CanvasState, case: &str) {
                 let step = (&seam.address, by / 16.0, false);
                 live.step_seam_drag(&mut held, step, AREA).unwrap();
             }
-            let rails = tree_rails(&live, AREA, DIVIDER);
+            let rails = tree_rails(&live, AREA, CANVAS_DIVIDER_PX);
             assert_eq!(rails.len(), 1, "{name} by {by}: one rail");
             let rail = rails[0];
             assert_eq!(rail.axis, seam.axis, "{name}");
@@ -399,7 +401,7 @@ fn a_folded_grid_is_one_rail_wide() {
     let mut state = canvas("grid4+flow");
     drag(&mut state, &root(0), -AREA.w);
     assert_eq!(state.railed().len(), 4, "every chart of the grid folded");
-    let rails = tree_rails(&state, AREA, DIVIDER);
+    let rails = tree_rails(&state, AREA, CANVAS_DIVIDER_PX);
     assert_eq!(rails.len(), 1);
     assert!(
         (rails[0].rect.w - COLLAPSED_PANE_WIDTH_PX).abs() < EPS,
@@ -407,12 +409,12 @@ fn a_folded_grid_is_one_rail_wide() {
         rails[0]
     );
     assert_eq!(rails[0].rect.h, AREA.h);
-    let seams = tree_seams(&state, AREA, DIVIDER);
+    let seams = tree_seams(&state, AREA, CANVAS_DIVIDER_PX);
     assert_eq!(seams.len(), 1, "no seam inside the rail");
     assert_eq!(seams[0].rail, Some(rails[0]));
     let flow = rect_of(&state, 4);
     assert!((flow.x + flow.w - AREA.w).abs() < EPS && flow.w > AREA.w - 16.0);
-    let bands = tree_bands(&state, &mut Seats::default(), AREA, DIVIDER);
+    let bands = tree_bands(&state, &mut Seats::default(), AREA, CANVAS_DIVIDER_PX);
     assert!(bands.iter().filter(|band| band.railed).count() == 4);
 }
 
