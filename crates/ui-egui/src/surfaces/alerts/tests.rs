@@ -2,6 +2,7 @@ use crate::panel_test_support::TestPass as _;
 use crate::panel_test_support::ShowInRoot as _;
 use super::super::Surface as _;
 use super::*;
+use quantick_ui_model::alerts::DrawingChoice;
 use quantick_alerts::{
     AlertBook, AlertCommand, AlertError, AlertId, AlertStatus, DurableDrawingRef, MarketRef,
     Operator, SourceContext, TargetKind, TargetRef,

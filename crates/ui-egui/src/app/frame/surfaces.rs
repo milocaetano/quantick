@@ -51,7 +51,7 @@ pub(super) fn open_requested_strategy_popups(
 /// What the surfaces' environment is read from.
 pub(super) struct SurfaceOwners<'a> {
     pub display_offset_minutes: i32,
-    pub alerts: &'a super::super::alerts_runtime::Runtime,
+    pub alerts: &'a quantick_shell_runtime::alerts_host::Runtime,
     pub indicators: &'a mut IndicatorManager,
     pub store: &'a quantick_workspace::layout_store::LayoutStore,
     pub alert_failure: Option<&'a str>,
@@ -113,7 +113,7 @@ pub(super) fn draw_surfaces(
     let (editor_pane, pinned) =
         settings::prepare(ctx, registry, tabs, focused_side, style, footprint_config);
     let alert_context = (staging || registry.alerts.is_open()).then(|| {
-        super::super::alerts_runtime::context(
+        quantick_shell_runtime::alerts_host::context(
             focused_tab,
             focused_pane,
             tabs.active_id(),

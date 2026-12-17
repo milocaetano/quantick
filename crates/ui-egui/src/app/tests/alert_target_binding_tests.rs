@@ -122,7 +122,7 @@ fn alert_target_binding_offers_every_straight_line() {
             .durable_identity
             .clone()
             .unwrap_or_else(|| panic!("{tool}: click promoted the target"));
-        let choices = super::super::alerts_runtime::context(
+        let choices = quantick_shell_runtime::alerts_host::context(
             app.active_tab(),
             pane,
             app.runtime.tabs.active_id(),

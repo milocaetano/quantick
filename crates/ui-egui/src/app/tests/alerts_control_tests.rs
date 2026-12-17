@@ -82,7 +82,7 @@ fn alert_socket_reads_report_storage_failure_and_recovery() {
 }
 
 fn draft(app: &QuantickApp) -> Value {
-    let context = super::super::alerts_runtime::context(
+    let context = quantick_shell_runtime::alerts_host::context(
         app.active_tab(),
         &app.active_tab().flow_pane,
         app.runtime.tabs.active_id(),

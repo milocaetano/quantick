@@ -55,6 +55,8 @@ quantick-platform = { path = "../platform", features = ["test-support"] }
 rust_decimal = { workspace = true }
 # The test tab shell the strategy-describe chart and layout adapter tests open their tabs on.
 quantick-session = { path = "../session", features = ["test-support"] }
+# The feed events and connection state the alert host tests drain a tab through.
+quantick-sources = { path = "../sources" }
 # Scratch folders the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The strategy-describe exchange tests read the body their fixture endpoint receives.

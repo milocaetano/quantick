@@ -195,3 +195,58 @@ fn an_unknown_feed_opens_nothing_and_starts_no_feed() {
     assert!(spawned.is_empty());
     assert_eq!(desk.tabs.len(), 1);
 }
+
+/// A plan the strip has moved on from opens nothing and starts no feed: the
+/// refusal comes before the spawn, so no feed is left running for a tab that
+/// never arrives.
+#[test]
+fn a_stale_plan_opens_nothing_and_spawns_nothing() {
+    let mut desk = Desk::new();
+    let plan = desk.tabs.plan_open();
+    desk.adopt("OTHERUSDT", None);
+    let before = desk.symbols().len();
+    let mut spawned = Spawned::new();
+    desk.adapter().open_market(
+        "binance".into(),
+        "ETHUSDT".into(),
+        None,
+        Some(plan),
+        spawn_into(&mut spawned),
+    );
+    assert!(
+        spawned.is_empty(),
+        "no feed for a refused plan: {spawned:?}"
+    );
+    assert_eq!(desk.symbols().len(), before, "no tab either");
+}
+
+/// Two tabs on one market are allowed - two views of one book - and each
+/// still gets its own tab id, its own pane and its own engine.
+#[test]
+fn the_same_market_can_be_open_twice_with_separate_engines() {
+    let mut desk = Desk::new();
+    let mut spawned = Spawned::new();
+    desk.adapter().open_market(
+        "binance".into(),
+        "TESTUSDT".into(),
+        None,
+        None,
+        spawn_into(&mut spawned),
+    );
+    assert_eq!(spawned, ["binance/TESTUSDT"]);
+    assert_eq!(desk.tabs.len(), 2);
+    assert_eq!(desk.tabs[0].core.symbol, desk.tabs[1].core.symbol);
+    assert_ne!(desk.tabs.id_at(0), desk.tabs.id_at(1));
+    assert_ne!(desk.tabs[0].flow_pane.id, desk.tabs[1].flow_pane.id);
+    // Separate engines: what one holds says nothing about the other.
+    let print = quantick_engine::Trade {
+        agg_id: 1,
+        timestamp_ms: 1_000,
+        price: rust_decimal::Decimal::ONE,
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    desk.tabs.runtime_mut(0).flow_pane.ingest_live_trade(&print);
+    assert!(desk.tabs[0].flow_pane.series.state.partial().is_some());
+    assert!(desk.tabs[1].flow_pane.series.state.partial().is_none());
+}

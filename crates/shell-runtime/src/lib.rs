@@ -13,6 +13,7 @@
 //! caller, never compiled in here, so no release build can point the
 //! trader's files at scratch.
 
+pub mod alerts_host;
 pub mod arrangement_adapter;
 pub mod audio;
 pub mod indicator_worker;
@@ -34,3 +35,10 @@ pub mod workspace_store;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod scratch;
+
+// The test binary counts heap work per thread (`work_meter`); production
+// builds keep the system allocator.
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOCATOR: quantick_engine::work_meter::Counting =
+    quantick_engine::work_meter::Counting;
