@@ -132,7 +132,7 @@ pub(super) fn of(
             .iter()
             .filter_map(|key| key.strip_prefix(prefix.as_str()));
         let mut rows: Vec<RouteLockView> = assets
-            .chain(Some("").filter(|_| keys.contains(route.id())))
+            .chain(keys.contains(route.id()).then_some(""))
             .map(|asset| {
                 let at = RouteAsset { route, asset };
                 let rules = rules.for_asset(asset);
