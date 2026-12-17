@@ -14,6 +14,7 @@ use quantick_control_wire::interaction::CursorSnapshot;
 use quantick_control_wire::layers::LayerSnapshot;
 use quantick_layers::ChartLayer;
 use quantick_session::pane_stack::TabPane;
+use quantick_shell_runtime::operator_home::operator_paths;
 
 use quantick_engine::Bar;
 
@@ -52,7 +53,7 @@ impl TabHooks for EguiShell {
         super::interaction::cursor_snapshot(tab, tab_id, config)
     }
     fn strategy_library() -> Option<&'static str> {
-        crate::launch::operator_paths().strategies_dir.as_deref()
+        operator_paths().strategies_dir.as_deref()
     }
 }
 

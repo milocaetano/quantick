@@ -13,6 +13,7 @@ use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookWorker;
 use quantick_session::pane_flow::OrderflowPane;
 pub(crate) use quantick_session::pane_flow::{LiveLane, VisibleBarTimeline};
+use quantick_shell_runtime::operator_home::operator_paths;
 use rust_decimal::Decimal;
 
 use crate::scene_painter::EguiRect;
@@ -80,7 +81,7 @@ impl OrderflowView {
         Self(OrderflowPane::new(
             symbol,
             worker,
-            bubble_presets::load_operator(crate::launch::operator_paths().bubbles.as_deref()),
+            bubble_presets::load_operator(operator_paths().bubbles.as_deref()),
         ))
     }
 

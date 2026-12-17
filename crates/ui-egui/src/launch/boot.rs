@@ -87,7 +87,7 @@ pub(crate) fn run() -> eframe::Result {
     // each harness family's scenario inputs exist only in a build with its
     // feature.
     let startup = super::LaunchConfig::capture(|name| std::env::var_os(name));
-    super::install(startup.env.paths.clone());
+    quantick_shell_runtime::operator_home::install(startup.env.paths.clone());
     // `describe` and `window` are set once the config and the native options
     // exist; a field no harness feature captured stays at its default.
     let mut launch = crate::app::AppLaunch {

@@ -21,7 +21,7 @@
 
 use std::ffi::OsString;
 
-use quantick_stores::launch_env::{LaunchEnv, OperatorPaths, restore_size};
+use quantick_stores::launch_env::{LaunchEnv, restore_size};
 
 // Gated inside the file (`#![cfg]`): the window hooks are harness.
 pub(super) mod boot;
@@ -117,20 +117,6 @@ pub(crate) fn persistence_refusal<'a>(
          harness hooks need a `--features harness` build"
     );
     Some(quantick_workspace::write_refusal::WritesRefused { hooks: unknown })
-}
-
-static OPERATOR_PATHS: std::sync::OnceLock<OperatorPaths> = std::sync::OnceLock::new();
-
-/// Hand the stores their folders. Called once by `main`, before any store is
-/// read; a second call is ignored.
-pub(crate) fn install(paths: OperatorPaths) {
-    let _ = OPERATOR_PATHS.set(paths);
-}
-
-/// The operator's folders for this run. Nothing installed — every test —
-/// means no override, so a test never reads the trader's own environment.
-pub(crate) fn operator_paths() -> &'static OperatorPaths {
-    OPERATOR_PATHS.get_or_init(OperatorPaths::default)
 }
 
 crate::hooks::declare_hooks![
