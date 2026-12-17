@@ -517,11 +517,11 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
     assert_eq!(app.runtime.validate_target(moved), Ok(()));
     let before = app.runtime.indicators.registry.slot_kinds().len();
     app.indicator_wiring().apply_indicator_edit(
-        super::super::indicator_manager::IndicatorEdit::Remove(target),
+        quantick_ui_model::indicator_layout::IndicatorEdit::Remove(target),
     );
     assert_eq!(app.runtime.indicators.registry.slot_kinds().len(), before);
     app.indicator_wiring().apply_indicator_edit(
-        super::super::indicator_manager::IndicatorEdit::Remove(moved),
+        quantick_ui_model::indicator_layout::IndicatorEdit::Remove(moved),
     );
     assert!(app.runtime.validate_target(moved).is_err());
 }

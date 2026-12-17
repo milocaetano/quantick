@@ -1,12 +1,13 @@
 //! Bind editor requests and its bounded validation worker to existing chart slots.
+use super::arrangement_host::ArrangementHost;
 use super::indicator_wiring::IndicatorWiring;
 use super::workspace_runtime::WorkspaceRuntime;
-use super::{arrangement_host::ArrangementHost, indicator_manager::IndicatorState};
 use crate::surfaces::Surfaces;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::script_editor::NumericValue;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptLibraryPort};
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::indicator_manager::IndicatorManager;
 use quantick_ui_model::script_editor::{Effect, Intent};
 use quantick_ui_model::script_editor_host::{self as host, EditorHost, FocusedPane};
 use quantick_ui_model::tab_layout::Tabs;
@@ -79,7 +80,7 @@ impl IndicatorWiring<'_> {
 /// The editor's host: its surface, the library and registry, the panes.
 pub(super) struct EditorWiring<'a> {
     pub(super) surfaces: &'a mut Surfaces,
-    pub(super) indicators: &'a mut IndicatorState,
+    pub(super) indicators: &'a mut IndicatorManager,
     pub(super) tabs: &'a mut ArrangementHost,
     pub(super) store: &'a LayoutStore,
 }
@@ -126,7 +127,7 @@ impl EditorHost for EditorWiring<'_> {
 
 pub(super) fn frame(
     surfaces: &mut Surfaces,
-    indicators: &mut IndicatorState,
+    indicators: &mut IndicatorManager,
     tabs: &mut ArrangementHost,
     store: &LayoutStore,
     actions: Vec<ScriptEditorAction>,

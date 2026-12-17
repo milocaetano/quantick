@@ -12,10 +12,10 @@ use quantick_control_handlers::window_act::WindowOwner as _;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
 
-use crate::app::indicator_manager::IndicatorEdit;
 use crate::toolbar::{self, ToolbarAction};
 use quantick_chart::indicator_session::SlotId;
 use quantick_session::tab::layout;
+use quantick_ui_model::indicator_layout::IndicatorEdit;
 
 use crate::app::{GatewayPort, QuantickApp};
 

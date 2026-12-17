@@ -1,8 +1,9 @@
 //! One addressed indicator editor. The host retains descriptor, preset and worker authority.
 use crate::indicator_layout::IndicatorEdit;
 use quantick_chart::indicator_registry::{TabSlot, remap_side};
-use quantick_chart::indicator_session::IndicatorCommand;
+use quantick_chart::indicator_session::{IndicatorCommand, SlotId};
 use quantick_chart::indicator_views::IndicatorView;
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_indicators::{InputSpec, InputValue};
 
 #[path = "indicator_settings/preset.rs"]
@@ -62,6 +63,14 @@ impl State {
 
     pub fn previewed(&self) -> bool {
         self.dialog().is_some_and(|dialog| dialog.previewed)
+    }
+
+    /// The slot whose unapplied draft the pane `side` of tab `tab` is showing,
+    /// which its legend marks; `None` when nothing is previewed there.
+    pub fn previewed_slot(&self, tab: u64, side: PaneSide) -> Option<SlotId> {
+        self.dialog()
+            .filter(|dialog| dialog.previewed && dialog.target.tab == tab && dialog.target.side == side)
+            .map(|dialog| dialog.target.slot)
     }
 }
 

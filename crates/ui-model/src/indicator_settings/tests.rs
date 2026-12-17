@@ -82,10 +82,15 @@ mod cases {
             inputs(20, false)
         );
         assert!(state.previewed());
+        let at = target();
+        assert_eq!(state.previewed_slot(at.tab, at.side), Some(at.slot));
+        assert_eq!(state.previewed_slot(at.tab, PaneSide::from_index(0)), None);
+        assert_eq!(state.previewed_slot(at.tab + 1, at.side), None);
         assert_eq!(state.target(), Some(target()));
         assert_eq!(state.dialog().unwrap().committed, vec![InputValue::Int(10)]);
         assert_eq!(Model::update(&mut state, Intent::Apply), inputs(20, true));
         assert!(!state.previewed());
+        assert_eq!(state.previewed_slot(at.tab, at.side), None);
         assert_eq!(state.dialog().unwrap().committed, vec![InputValue::Int(20)]);
         edit(&mut state, 30);
         assert_eq!(

@@ -296,7 +296,7 @@ fn script_library_end_to_end() {
             values: inputs.clone(),
         });
     app.indicator_wiring().apply_indicator_edit(
-        crate::app::indicator_manager::IndicatorEdit::Inputs(target, inputs),
+        quantick_ui_model::indicator_layout::IndicatorEdit::Inputs(target, inputs),
     );
     settle_indicators(&mut app);
     let output = values(&app);

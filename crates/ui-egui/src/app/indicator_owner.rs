@@ -3,7 +3,6 @@
 //! adapter the window lends ([`IndicatorControlHost`]).
 //!
 //! [`IndicatorControlHost`]: quantick_control_handlers::indicator_host::IndicatorControlHost
-use super::indicator_manager::IndicatorEdit;
 use super::indicator_wiring::IndicatorWiring;
 use super::script_editor_wiring;
 use quantick_chart::indicator_session::SlotId;
@@ -17,6 +16,7 @@ use quantick_control_wire::script_editor::{EditorResult, NumericValue};
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction};
+use quantick_ui_model::indicator_layout::IndicatorEdit;
 
 impl IndicatorPickerPort for IndicatorWiring<'_> {
     fn indicator_picker(&mut self, request: Request) -> (Picker, Vec<Entry>) {
