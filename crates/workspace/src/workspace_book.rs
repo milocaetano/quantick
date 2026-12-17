@@ -54,8 +54,9 @@ pub const DEFAULT_WORKSPACE: &str = "Default";
 pub const MAX_WORKSPACE_NAME: usize = 32;
 /// Bumped on breaking format changes; unknown versions are refused whole.
 /// Version 3 writes each recipe's panes as one `panes` list, which a build
-/// reading 2 would drop.
-pub const FORMAT_VERSION: u32 = 3;
+/// reading 2 would drop; version 4 keeps each pane's settings under
+/// `settings`, which a build reading 3 would drop.
+pub const FORMAT_VERSION: u32 = 4;
 
 /// Why a workspace call was refused. `code` is stable and `Display` is the
 /// sentence shown under the field.
@@ -492,7 +493,7 @@ where
 pub fn parse_book(text: &str) -> Result<WorkspaceBook, BookParseError> {
     let mut book: WorkspaceBook =
         toml::from_str(text).map_err(|error| BookParseError::Malformed(error.to_string()))?;
-    if !matches!(book.version, 1 | 2 | FORMAT_VERSION) {
+    if !matches!(book.version, 1..=3 | FORMAT_VERSION) {
         return Err(BookParseError::Version(book.version));
     }
     book.version = FORMAT_VERSION;
@@ -1011,10 +1012,13 @@ impl WorkspaceBook {
         })
     }
 
-    /// [`WorkspaceRecipe::drop_default_switches`] on every saved recipe.
-    pub fn drop_default_switches(&mut self, is_default: impl Fn(&str, usize, bool) -> bool) {
+    /// [`WorkspaceRecipe::drop_default_settings`] on every saved recipe.
+    pub fn drop_default_settings(
+        &mut self,
+        is_default: impl Fn(&str, usize, &toml::Value) -> bool,
+    ) {
         for recipe in self.recipes.values_mut() {
-            recipe.drop_default_switches(&is_default);
+            recipe.drop_default_settings(&is_default);
         }
     }
 
@@ -1435,14 +1439,13 @@ fn indicators_of(layouts: &LayoutBook, id: Option<u64>) -> Vec<SavedIndicator> {
 /// The recipe a saved tab amounts to: the canvas it carries, and copies of the
 /// indicators its panes' layout ids point at. The caller adds what the window
 /// keeps elsewhere: each pane's layer switches, in [`WorkspaceRecipe::panes`]
-/// order, and the footprint style; each pane's switches it puts on the
-/// result ([`WorkspaceRecipe::set_switch`]).
+/// order; each pane's settings it puts on the result
+/// ([`WorkspaceRecipe::set_setting`]).
 #[must_use]
 pub fn capture_recipe(
     tab: &SavedTab,
     layouts: &LayoutBook,
     layers: &[BTreeMap<String, bool>],
-    footprint_style: Option<String>,
 ) -> WorkspaceRecipe {
     let context_bars = if tab.context_bars.is_empty() {
         tab.time_bars.iter().cloned().collect()
@@ -1477,7 +1480,6 @@ pub fn capture_recipe(
                 ..PaneRecipe::default()
             })
             .collect(),
-        footprint_style,
         reset_presentation: false,
         candle_styles: (!tab.candle_styles.is_empty()).then(|| tab.candle_styles.clone()),
         legacy_context_bars: Vec::new(),

@@ -658,9 +658,10 @@ fn a_workspace_pick_that_would_drop_edits_is_refused_before_the_switch() {
     let mut host = Host::new();
     host.book.set_autosave(false);
     host.book.open_tab(5);
-    let edited = quantick_stores::workspaces::WorkspaceRecipe {
-        footprint_style: Some("heatmap".to_owned()),
-        ..Default::default()
+    let edited = {
+        let mut recipe = quantick_stores::workspaces::WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, "heatmap".into());
+        recipe
     };
     host.book.observe(5, &edited).unwrap();
     let picked = SwitchChoice {
@@ -705,9 +706,10 @@ fn a_workspace_pick_writes_a_pending_autosave_edit_first() {
     host.book.set_autosave(true);
     host.book.open_tab(5);
     host.book.save_as(5, "Shared").unwrap();
-    let edited = quantick_stores::workspaces::WorkspaceRecipe {
-        footprint_style: Some("heatmap".to_owned()),
-        ..Default::default()
+    let edited = {
+        let mut recipe = quantick_stores::workspaces::WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, "heatmap".into());
+        recipe
     };
     host.book.observe(5, &edited).unwrap();
     let picked = SwitchChoice {
@@ -717,7 +719,9 @@ fn a_workspace_pick_writes_a_pending_autosave_edit_first() {
     settle(&mut host, PaletteIntent::Switch(picked)).unwrap();
     let shared = host.book.recipe("Shared").unwrap();
     assert_eq!(
-        shared.footprint_style.as_deref(),
+        shared
+            .setting(0, "footprint_style")
+            .and_then(|style| style.as_str()),
         Some("heatmap"),
         "written"
     );

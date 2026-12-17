@@ -6,10 +6,9 @@
 #   sh tools/merge_main.sh --continue  after the hand-written conflicts are
 #                                      resolved and staged: regenerate, commit
 #
-# Generated files are produced from the code: the hook registry, the
-# capability inventory, the UI behaviour and retry matrices, and every
-# document under schemas/control (public contracts, observer schemas and the
-# observer capability catalog). When the branch and main each add a
+# Generated files are produced from the code: the capability inventory, the
+# UI behaviour and retry matrices, and every document under schemas/control
+# (public contracts, observer schemas and the observer capability catalog). When the branch and main each add a
 # capability, each side generated them from its own code, so even a clean
 # text merge differs from what the merged code generates and the drift tests
 # fail. So after every merge they are all regenerated from the merged
@@ -22,7 +21,6 @@ set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
-registry=.claude/skills/ui-harness/references/hook-registry.md
 inventory=docs/control-plane/capability-inventory.md
 behaviour=docs/control-plane/ui-behaviour-matrix.md
 retry=docs/control-plane/retry-matrix.md
@@ -31,7 +29,7 @@ marker="$(git rev-parse --absolute-git-dir)/merge-main-regenerate"
 
 generated() {
     case "$1" in
-    "$registry" | "$inventory" | "$behaviour" | "$retry" | "$schemas"/*) return 0 ;;
+    "$inventory" | "$behaviour" | "$retry" | "$schemas"/*) return 0 ;;
     *) return 1 ;;
     esac
 }
@@ -62,7 +60,6 @@ regenerate() {
         generated_public_contracts_match_committed_files
     env -u QUANTICK_BUBBLES cargo test -q -p quantick-control-handlers --lib -- \
         --ignored regenerate_observer_schemas
-    dump --dump-hook-registry "$registry"
     dump --dump-capability-inventory "$inventory"
     dump --dump-ui-behaviour-matrix "$behaviour"
     dump --dump-retry-matrix "$retry"
@@ -73,7 +70,7 @@ if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
     if [ -f "$marker" ]; then
         # The merge was committed by hand before regeneration.
         regenerate
-        if [ -n "$(git status --porcelain -- "$registry" "$inventory" "$behaviour" "$retry" "$schemas")" ]; then
+        if [ -n "$(git status --porcelain -- "$inventory" "$behaviour" "$retry" "$schemas")" ]; then
             echo "The merge was committed with stale generated files; they are regenerated now: commit them." >&2
             exit 1
         fi
@@ -117,5 +114,5 @@ if [ -n "$others" ]; then
 fi
 
 regenerate
-git add -A -- "$registry" "$inventory" "$behaviour" "$retry" "$schemas"
+git add -A -- "$inventory" "$behaviour" "$retry" "$schemas"
 git commit --no-edit
