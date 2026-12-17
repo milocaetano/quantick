@@ -15,7 +15,9 @@
 use crate::control::ControlAccess;
 #[cfg(any(feature = "drawing-harness", feature = "quick-range-harness", test))]
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
+#[cfg(test)]
 use std::time::Instant;
 
 use eframe::egui;
@@ -341,7 +343,7 @@ impl QuantickApp {
             spec,
             feed,
             trades_dir.clone(),
-            quantick_shell_runtime::metrics::now(Instant::now()),
+            quantick_shell_runtime::metrics::now(instant_now()),
         );
         // The ticket settings the trader left, unless a launch hook outranks them.
         tab.paper.restore_settings(&paper_state);
@@ -426,7 +428,7 @@ impl QuantickApp {
             app.runtime.tabs.runtime_mut(0).paper.show_toast(notice);
         }
         if let Some(notice) = set_aside_notices() {
-            crate::surfaces::toast::note(&mut app.surfaces.toast, notice, Instant::now());
+            crate::surfaces::toast::note(&mut app.surfaces.toast, notice, instant_now());
         }
         if let Some(summary) = consolidated
             && summary.imported() > 0
@@ -457,7 +459,7 @@ impl eframe::App for QuantickApp {
         if let Some(cpu) = frame.info().cpu_usage {
             self.health.cpu_frames.record(cpu * 1000.0);
         }
-        self.draw_frame(ui, Instant::now());
+        self.draw_frame(ui, instant_now());
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

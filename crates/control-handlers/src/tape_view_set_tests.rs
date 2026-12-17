@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::test_support::{FakeDoor, FlowPane, lane_starts};
-use crate::wire::tape_view_set::{TapeView, TapeViewSetResult};
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::tape_view_set::{TapeView, TapeViewSetResult};
 use serde_json::json;
 
 fn call(pane: &mut FlowPane, view: Value) -> Result<Value, ControlError> {

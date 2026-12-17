@@ -42,7 +42,8 @@ fn bar_switch_host_targets_stable_tab_and_pane_and_preserves_refusal_toast() {
         side: PaneSide::Time(0),
         config: BUILTIN_BARS.parse("time:5m").unwrap(),
     };
-    apply_bar_switch(&mut tabs, &mut toast, request);
+    let now = std::time::Instant::now();
+    apply_bar_switch(&mut tabs, &mut toast, request, now);
     assert_eq!(
         tabs.by_id(10).unwrap().time_panes[0].series.state.spec(),
         &crate::state::BarSpec::Time(300_000)
@@ -60,14 +61,11 @@ fn bar_switch_host_targets_stable_tab_and_pane_and_preserves_refusal_toast() {
     );
     assert_eq!(tabs.active_id(), active);
     assert_eq!(toast.model_state.message(), None);
-    apply_bar_switch(
-        &mut tabs,
-        &mut toast,
-        crate::surfaces::BarSwitchRequest {
-            config: BUILTIN_BARS.parse("volume:100").unwrap(),
-            ..request
-        },
-    );
+    let volume = crate::surfaces::BarSwitchRequest {
+        config: BUILTIN_BARS.parse("volume:100").unwrap(),
+        ..request
+    };
+    apply_bar_switch(&mut tabs, &mut toast, volume, now);
     assert_eq!(
         tabs.by_id(10).unwrap().time_panes[0].series.state.spec(),
         &crate::state::BarSpec::Time(300_000)
@@ -77,14 +75,11 @@ fn bar_switch_host_targets_stable_tab_and_pane_and_preserves_refusal_toast() {
         Some("Bars not changed: this source quotes prices but prints no traded volume")
     );
     toast.model_state = Default::default();
-    apply_bar_switch(
-        &mut tabs,
-        &mut toast,
-        crate::surfaces::BarSwitchRequest {
-            tab: u64::MAX,
-            ..request
-        },
-    );
+    let gone = crate::surfaces::BarSwitchRequest {
+        tab: u64::MAX,
+        ..request
+    };
+    apply_bar_switch(&mut tabs, &mut toast, gone, now);
     assert_eq!(toast.model_state.message(), None);
     assert_eq!(tabs.active_id(), active);
 }

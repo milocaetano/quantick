@@ -94,11 +94,11 @@ fn visible_floor_readback_distinguishes_the_configured_floor_from_actual_referen
     assert_eq!(floor_value["scale_basis"], "typed_reference");
     assert_eq!(floor_value["effective_reference"], "10");
     let old = serde_json::json!({ "reference_quantity": "1", "max_radius": "32", "label_min_radius": "8", "opacity": "0.9" });
-    let snapshot: crate::wire::tick_bubbles::TickBubblesSnapshot =
+    let snapshot: quantick_control_wire::tick_bubbles::TickBubblesSnapshot =
         serde_json::from_value(old).unwrap();
     assert_eq!(
         snapshot.reference_mode,
-        crate::wire::tick_bubbles::TickBubbleReferenceMode::Fixed
+        quantick_control_wire::tick_bubbles::TickBubbleReferenceMode::Fixed
     );
 }
 

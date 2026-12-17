@@ -41,10 +41,7 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
             .control_action(capability, version, origin, input)
             .map(drop)
     }
-    fn open_alert_target(
-        &mut self,
-        selector: quantick_control_handlers::wire::alerts::DrawingSelector,
-    ) {
+    fn open_alert_target(&mut self, selector: quantick_control_wire::alerts::DrawingSelector) {
         let wiring = self.0.workspace_calls().bound().into_wiring();
         crate::app::alerts_runtime::open_drawing_target(selector, wiring);
     }

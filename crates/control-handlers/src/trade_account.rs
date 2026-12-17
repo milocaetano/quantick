@@ -29,8 +29,8 @@ use serde_json::json;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::trade::{PaperHost, PaperOwner, RETRYABLE, TRADE_PERMISSION_ID};
-use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal};
 use IdempotencyPolicy::Optional;
+use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal};
 
 pub const READ_CAPABILITY_ID: &str = "trade.account.read";
 

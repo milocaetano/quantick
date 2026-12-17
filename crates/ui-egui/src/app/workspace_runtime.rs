@@ -64,7 +64,7 @@ impl WorkspaceRuntime {
                     ),
                 ),
                 &indicator_presets_path,
-                std::time::Instant::now(),
+                quantick_shell_runtime::metrics::instant_now(),
             ),
             footprint_config: quantick_stores::footprint_config::load(
                 &footprint_settings_path,

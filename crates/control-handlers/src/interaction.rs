@@ -10,7 +10,7 @@ use quantick_control_host::projection::{
     CaptureContext, ProjectionRegistry, ProjectionRegistryError,
 };
 
-use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
+use quantick_control_wire::interaction::{CursorSnapshot, SelectionSnapshot};
 
 pub const CURSOR_SCOPE_ID: &str = "interaction.cursor";
 pub const SELECTION_SCOPE_ID: &str = "interaction.selection";

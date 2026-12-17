@@ -8,12 +8,12 @@ use crate::app::arrangement_host::ArrangementHost;
 use crate::pane::ChartPane;
 use quantick_chart::indicator_session::{IndicatorCommand, SlotId};
 use quantick_chart::indicator_views::IndicatorViews;
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::indicator_layout::{
     IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,
 };
 use quantick_workspace::lifetime::WorkspaceId;
 use std::ops::{Deref, DerefMut};
-use std::time::Instant;
 
 /// The tabs, shared or exclusive, as the indicator layout sync reads them.
 pub(in crate::app) struct Tabs<H>(pub(in crate::app) H);
@@ -73,7 +73,7 @@ impl LayoutAdapter<'_> {
             registry: &mut self.indicators.registry,
             store: &mut *self.store,
             library: &self.indicators.script_library,
-            now: Instant::now(),
+            now: instant_now(),
         }
     }
 
@@ -102,6 +102,6 @@ impl LayoutAdapter<'_> {
         _tab: u64,
         _side: crate::pane::PaneSide,
     ) {
-        self.store.mark_changed(Instant::now());
+        self.store.mark_changed(instant_now());
     }
 }

@@ -41,8 +41,8 @@ use crate::JournalAccess;
 use crate::invalid;
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
-use crate::wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
+use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
+use quantick_control_wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const ARM_CAPABILITY_ID: &str = "strategy.script.arm";
 pub const LIST_CAPABILITY_ID: &str = "strategy.script.list";

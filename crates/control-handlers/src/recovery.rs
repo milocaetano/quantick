@@ -16,16 +16,16 @@
 //! choice at all.
 
 use crate::call::parse;
-use crate::wire::recovery::{
-    RECONNECT, RECONNECT_CAPABILITY_ID, RECOVERY_MODULE_ID, RELOAD, RELOAD_CAPABILITY_ID,
-    RELOAD_EVENT_KIND, RecoveryInput, RecoveryResult,
-};
 use quantick_control::{
     error::ControlError,
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::recovery::{
+    RECONNECT, RECONNECT_CAPABILITY_ID, RECOVERY_MODULE_ID, RELOAD, RELOAD_CAPABILITY_ID,
+    RELOAD_EVENT_KIND, RecoveryInput, RecoveryResult,
+};
 use quantick_sources::recovery::Recovery;
 use serde_json::{Value, json};
 

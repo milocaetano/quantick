@@ -6,17 +6,10 @@
 //! `visit_*` calls, so a capture builds nothing beyond the list it answers
 //! with. Every decision about those rows is made here; the window keeps only
 //! the reads of what it painted. The wire contract and the reasons behind its
-//! shape are [`crate::wire::scene`]'s.
+//! shape are [`quantick_control_wire::scene`]'s.
 
 use crate::feed_status::{FeedChip, FeedStatusView, feed_status_scene};
 use crate::orderflow_settings::SceneRow;
-use crate::wire::scene::{
-    ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
-    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto,
-    SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID, TOOL_RAIL_OWNER_ID,
-    pane_canvas_control_id, pane_header_controls, tab_control_id,
-};
-use crate::wire::settings_sections::SettingsSection;
 use crate::workspace_book::cell_menu::CellRow;
 use quantick_chart::pane_header::HeaderControl;
 use quantick_chart_interaction::{pane::PaneSide, quick_range::Action, tool_rail::RailControl};
@@ -33,6 +26,13 @@ use quantick_control_host::{
         canonical_f32, unavailable,
     },
 };
+use quantick_control_wire::scene::{
+    ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
+    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto,
+    SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID, TOOL_RAIL_OWNER_ID,
+    pane_canvas_control_id, pane_header_controls, tab_control_id,
+};
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_orderflow::{LaneSide, LaneView};
 use quantick_paper::route::{Sheet, dock_title};
 use quantick_sources::recovery::Recovery;
@@ -545,7 +545,7 @@ fn push_title_bar<S: SceneSource + ?Sized>(
     source: &S,
     title: TitleBar,
 ) {
-    use crate::wire::window_menu::{AGENT_PILL_CONTROL, KEBAB_CONTROL};
+    use quantick_control_wire::window_menu::{AGENT_PILL_CONTROL, KEBAB_CONTROL};
     let mut push = |id: &str, label: &str, rect: ScreenRect, capability: Option<&str>| {
         controls.push(SceneControlSnapshot {
             control_id: format!("tab_strip.{id}"),
@@ -575,10 +575,10 @@ fn push_title_bar<S: SceneSource + ?Sized>(
             _ => unreachable!("the title strip publishes registered controls"),
         };
         let capability = matches!(id, "minimize" | "maximize")
-            .then_some(crate::wire::native_window::WINDOW_STATE_CAPABILITY_ID);
+            .then_some(quantick_control_wire::native_window::WINDOW_STATE_CAPABILITY_ID);
         push(id, label, rect, capability);
     });
-    let home = Some(crate::wire::home_tab::HOME_SHOW_CAPABILITY_ID);
+    let home = Some(quantick_control_wire::home_tab::HOME_SHOW_CAPABILITY_ID);
     for (id, label, rect, capability) in [
         ("home", "Home", title.home, home),
         ("new", "Open another market", title.add, None),
@@ -648,7 +648,9 @@ fn push_pane_headers<S: SceneSource + ?Sized>(
                     "the_rail_is_off_screen_or_its_rectangle_unreportable",
                 ),
                 bounds: bounds.into_snapshot(),
-                capability_id: Some(crate::wire::tape_fold::TAPE_FOLD_CAPABILITY_ID.to_owned()),
+                capability_id: Some(
+                    quantick_control_wire::tape_fold::TAPE_FOLD_CAPABILITY_ID.to_owned(),
+                ),
             });
         }
     });
@@ -682,7 +684,7 @@ fn push_tool_rail<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapsh
             SceneRoleDto::Toggle,
             rail(),
             on,
-            Some(crate::wire::drawing_magnet::DRAWING_MAGNET_CAPABILITY_ID),
+            Some(quantick_control_wire::drawing_magnet::DRAWING_MAGNET_CAPABILITY_ID),
         ));
     }
 }
@@ -694,12 +696,12 @@ fn push_dock<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot>, 
     };
     let dock_owner = || owner(SceneOwnerKindDto::Dock, DOCK_OWNER_ID);
     controls.push(unbounded(
-        crate::wire::alerts::RAIL_CONTROL.to_owned(),
+        quantick_control_wire::alerts::RAIL_CONTROL.to_owned(),
         "Alerts",
         SceneRoleDto::Tab,
         dock_owner(),
         dock.alerts_open,
-        Some(crate::wire::alerts::OPEN),
+        Some(quantick_control_wire::alerts::OPEN),
     ));
     for tab in DockTab::ALL {
         controls.push(unbounded(

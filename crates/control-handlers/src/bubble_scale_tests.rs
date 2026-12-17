@@ -2,9 +2,9 @@
 //! rule decides before anything is set, and a refused call edits nothing.
 
 use super::*;
-use crate::wire::bubble_scale::BubbleScaleResult;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::bubble_scale::BubbleScaleResult;
 use serde_json::json;
 
 const T: bool = true;

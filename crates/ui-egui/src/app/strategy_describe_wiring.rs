@@ -158,7 +158,7 @@ pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost, effect:
         conversation::frame(state, worker, chart, command, effect)
     });
     if let Err(error) = result {
-        let now = std::time::Instant::now();
+        let now = quantick_shell_runtime::metrics::instant_now();
         crate::surfaces::toast::note(&mut surfaces.toast, error.message, now);
     }
 }

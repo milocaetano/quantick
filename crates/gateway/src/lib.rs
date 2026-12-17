@@ -39,11 +39,11 @@ use quantick_control_handlers::local_invoke::UiActor;
 use quantick_control_handlers::observer::{
     ObserverContract, PreparedRequest, UiReadExecution, WorkerReadPort,
 };
-use quantick_control_handlers::wire::evidence::SessionIdentity;
 use quantick_control_host::dispatch::DispatchState;
 use quantick_control_host::gateway_limits::GatewayLimits;
 use quantick_control_host::journal::JournalSignal;
 use quantick_control_host::system::BuildIdentity;
+use quantick_control_wire::evidence::SessionIdentity;
 use serde_json::Value;
 
 mod error;

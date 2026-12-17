@@ -761,7 +761,7 @@ impl ChartPane {
             paper: &mut **chrome.paper,
             presets: chrome.presets,
             repeat: chrome.toolrail.repeat(),
-            now: std::time::Instant::now(),
+            now: quantick_shell_runtime::metrics::instant_now(),
         };
         let outcome = apply_menu(self.menu_write(), window, choice);
         if outcome.arm_pointer {

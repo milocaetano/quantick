@@ -2,17 +2,17 @@
 //! `chart.settings.set`, which reaches the same owner the double click, the
 //! toolbar and the menus reach ([`crate::chart::ChartPort::apply_chart_settings`]).
 use crate::call::{journal_answer, parse};
-use crate::wire::chart::MODULE_ID;
-use crate::wire::chart_settings::{
-    CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
-    ChartSettingsTab, ChartSettingsTarget, style_wire,
-};
 use quantick_chart::pane_style::{StyleEditor, StyleSurface, StyleTarget};
 use quantick_chart::style::{CandlePreset, ChartStyle};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control::{id::ErrorCode, registry::RegistryError};
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::chart::MODULE_ID;
+use quantick_control_wire::chart_settings::{
+    CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
+    ChartSettingsTab, ChartSettingsTarget, style_wire,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 

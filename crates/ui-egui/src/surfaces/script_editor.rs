@@ -19,7 +19,7 @@ impl Default for View {
     fn default() -> Self {
         Self {
             compilation: None,
-            epoch: Instant::now(),
+            epoch: quantick_shell_runtime::metrics::instant_now(),
             source: String::new(),
             source_revision: None,
             keyboard: Vec::new(),

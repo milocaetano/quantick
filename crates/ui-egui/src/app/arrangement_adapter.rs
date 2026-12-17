@@ -151,7 +151,7 @@ impl ArrangementAdapter<'_> {
             inherit.spec,
             feed,
             trades_dir,
-            quantick_shell_runtime::metrics::now(std::time::Instant::now()),
+            quantick_shell_runtime::metrics::now(quantick_shell_runtime::metrics::instant_now()),
         );
         // The ticket settings are app-wide (`SharedSettings`): the new tab
         // starts with the ones the tab beside it carries.

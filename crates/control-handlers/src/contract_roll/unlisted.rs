@@ -15,11 +15,11 @@ use super::{RollRefusal, apply, resolve};
 use crate::JournalAccess;
 use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::{MarketTab as _, MarketTabHost, market};
-use crate::wire::contract_roll::{CONTRACT_ROLL_EVENT_KIND, ContractRollResult};
-use crate::wire::recovery::RECOVERY_MODULE_ID;
 use crate::workspace_book::Journal;
 use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::contract_roll::{CONTRACT_ROLL_EVENT_KIND, ContractRollResult};
+use quantick_control_wire::recovery::RECOVERY_MODULE_ID;
 use serde_json::{Value, json};
 
 /// The journal's `trigger` for a roll the notice's Roll button asked for.

@@ -5,8 +5,8 @@
 use std::cell::Cell;
 
 use super::*;
-use crate::wire::native_window::WINDOW_STATE_CAPABILITY_ID;
 use quantick_chart_interaction::tool_rail::RailControlKind;
+use quantick_control_wire::native_window::WINDOW_STATE_CAPABILITY_ID;
 
 const RECT: ScreenRect = ScreenRect {
     min_x: 10.0,
@@ -342,7 +342,7 @@ fn the_rail_lists_what_it_painted_under_its_registry_and_a_folded_one_nothing() 
         control(&scene, "tool_rail.toggle.magnet")
             .capability_id
             .as_deref(),
-        Some(crate::wire::drawing_magnet::DRAWING_MAGNET_CAPABILITY_ID)
+        Some(quantick_control_wire::drawing_magnet::DRAWING_MAGNET_CAPABILITY_ID)
     );
     assert!(ids(&scene_snapshot(&Fake::default())).is_empty());
 }
@@ -358,7 +358,7 @@ fn a_hidden_dock_lists_nothing_and_a_shown_one_its_alerts_door_and_tabs() {
     assert_eq!(scene.controls.len(), 1 + DockTab::ALL.len());
     assert_eq!(
         scene.controls[0].capability_id.as_deref(),
-        Some(crate::wire::alerts::OPEN)
+        Some(quantick_control_wire::alerts::OPEN)
     );
 }
 

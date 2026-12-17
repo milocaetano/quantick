@@ -43,6 +43,9 @@ fn every_forbidden_identifier_is_found() {
 use tokio::runtime;
 async fn go() {}
 fn t() { std::thread::spawn(|| {}); }
+fn t2() { let _ = std::thread::Builder::new(); }
+fn t3() { std::thread::scope(|_| {}); }
+fn t4() { std::thread::sleep(std::time::Duration::ZERO); }
 fn u() { let a = std::time::Instant::now(); }
 fn v() { let b = std::time::SystemTime::now(); }
 fn w(c: egui::Color32) {}
@@ -304,7 +307,9 @@ fn the_hook_reads_headless_sources_and_nothing_else() {
     assert!(!in_scope(
         "crates/orderflow/src/projection/lane_heat/tests.rs"
     ));
-    assert!(!in_scope("crates/ui-egui/src/app.rs"));
+    // The window, for its clock and threads only.
+    assert!(in_scope("crates/ui-egui/src/app.rs"));
+    assert!(!in_scope("crates/ui-egui/src/app_tests.rs"));
     assert!(!in_scope("crates/feed/src/lib.rs"));
     assert!(!in_scope("crates/feed-mt5/src/lib.rs"));
     assert!(!in_scope("crates/backtest/src/main.rs"));
@@ -530,4 +535,94 @@ fn the_shell_runtime_manifest_may_not_name_the_ui_toolkit_in_any_shape() {
         check_file(root.path(), "crates/shell-runtime/Cargo.toml").len(),
         5
     );
+}
+
+/// The window is told the time: in `ui-egui`'s production source a clock
+/// read and each way of starting or parking a thread is a finding that cites
+/// the feed's ownership, and its own UI toolkit and maps are not.
+#[test]
+fn the_window_may_own_the_toolkit_but_never_reads_the_clock() {
+    let source = "\
+fn t() { std::thread::spawn(|| {}); }
+fn t2() { let _ = std::thread::Builder::new(); }
+fn t3() { std::thread::scope(|_| {}); }
+fn t4() { std::thread::sleep(std::time::Duration::ZERO); }
+fn u() { let a = std::time::Instant::now(); }
+fn v() { let b = std::time::SystemTime::now(); }
+fn w(c: egui::Color32) {}
+fn y() { let e = std::collections::HashMap::<u8, u8>::new(); }
+async fn go() {}
+";
+    let root = workspace("headless-told-time", "crates/ui-egui/src/app.rs", source);
+    let findings = check(root.path());
+    assert_eq!(findings.len(), 6, "{:#?}", lines(&findings));
+    assert!(
+        findings.iter().all(|f| f.remedy == REMEDY_TOLD_TIME),
+        "{:#?}",
+        lines(&findings)
+    );
+    assert_eq!(
+        findings[4].line,
+        format!(
+            "crates/ui-egui/src/app.rs:5: reaches `Instant::now` — the wall clock in the window, \
+             which is told the time — {RULE_TOLD_TIME}"
+        )
+    );
+    assert_eq!(
+        check_file(root.path(), "crates/ui-egui/src/app.rs").len(),
+        6,
+        "the hook agrees"
+    );
+}
+
+/// Tests may read the clock: a `*_tests.rs` file, a `tests/` directory and
+/// an inline `#[cfg(test)]` module in `ui-egui` are no findings.
+#[test]
+fn the_window_s_tests_may_read_the_clock() {
+    let clock = "fn u() { let a = std::time::Instant::now(); }\n";
+    let root = workspace(
+        "headless-told-time-tests",
+        "crates/ui-egui/src/app_tests.rs",
+        clock,
+    );
+    for path in [
+        "crates/ui-egui/src/app/tests/mod.rs",
+        "crates/ui-egui/src/tests.rs",
+    ] {
+        fs::create_dir_all(root.join(path).parent().expect("a directory"))
+            .expect("scratch dirs are creatable");
+        fs::write(root.join(path), clock).expect("the source is writable");
+    }
+    fs::write(
+        root.join("crates/ui-egui/src/app.rs"),
+        "fn a() {}\n#[cfg(test)]\nmod t {\n    fn u() { let a = std::time::Instant::now(); }\n}\n",
+    )
+    .expect("the source is writable");
+    assert_eq!(check(root.path()), Vec::new());
+    assert!(check_file(root.path(), "crates/ui-egui/src/app_tests.rs").is_empty());
+}
+
+/// A window site that cannot move is signed like any other: the entry
+/// silences its own hit, and once the hit is gone the entry is stale.
+#[test]
+fn a_signed_window_site_is_silenced_and_then_goes_stale() {
+    let root = workspace(
+        "headless-told-time-signed",
+        "crates/ui-egui/src/app.rs",
+        "fn u() { let a = std::time::Instant::now(); }\n",
+    );
+    fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
+    fs::write(
+        root.join(ALLOWLIST_FILE),
+        "crates/ui-egui/src/app.rs Instant::now a reason the reviewer can read\n",
+    )
+    .expect("the allowlist is writable");
+    assert_eq!(check(root.path()), Vec::new());
+    assert!(check_file(root.path(), "crates/ui-egui/src/app.rs").is_empty());
+
+    fs::write(root.join("crates/ui-egui/src/app.rs"), "fn u() {}\n")
+        .expect("the source is writable");
+    let findings = check(root.path());
+    assert_eq!(findings.len(), 1, "{:#?}", lines(&findings));
+    assert_eq!(findings[0].remedy, REMEDY_STALE);
 }

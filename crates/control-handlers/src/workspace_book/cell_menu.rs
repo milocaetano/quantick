@@ -12,13 +12,13 @@
 //! and this is the highest headless crate that sees both the session's
 //! commands and the control plane's words and scene.
 
-use crate::wire::scene::{
-    SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto, SceneOwnerSnapshot, SceneRoleDto,
-};
-use crate::wire::window_menu::{RowId, row_of};
-use crate::wire::workspace_colour::WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID;
 use crate::workspace_book as calls;
 use quantick_control_host::wire::{available, unavailable};
+use quantick_control_wire::scene::{
+    SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto, SceneOwnerSnapshot, SceneRoleDto,
+};
+use quantick_control_wire::window_menu::{RowId, row_of};
+use quantick_control_wire::workspace_colour::WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID;
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::workspace_menu::{CHIP_MENU_FILTER_FROM, WorkspaceCommand, filter_matches};
 use quantick_stores::workspaces::palette::said;

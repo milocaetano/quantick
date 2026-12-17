@@ -9,9 +9,9 @@ pub(crate) use quantick_control_handlers::chart::chart_window_prevalidated;
 use quantick_control_handlers::chart::{ChartPaneSource, ChartPort, ChartTabPane};
 use quantick_control_handlers::chart_layer::{LayerBlocked, LayerRead};
 use quantick_control_handlers::tab_doors::{TabHooks, pane_side_dto};
-pub(crate) use quantick_control_handlers::wire::chart::*;
-use quantick_control_handlers::wire::interaction::CursorSnapshot;
-use quantick_control_handlers::wire::layers::LayerSnapshot;
+pub(crate) use quantick_control_wire::chart::*;
+use quantick_control_wire::interaction::CursorSnapshot;
+use quantick_control_wire::layers::LayerSnapshot;
 use quantick_layers::ChartLayer;
 use quantick_session::pane_stack::TabPane;
 

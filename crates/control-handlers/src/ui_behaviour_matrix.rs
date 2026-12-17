@@ -18,7 +18,7 @@ macro_rules! docked_rows {
     };
 }
 
-crate::control_families!(docked_rows);
+quantick_control_wire::control_families!(docked_rows);
 
 const TOTAL: usize = total(DOCKED);
 // A static: the joined rows outgrew what a const array may copy.

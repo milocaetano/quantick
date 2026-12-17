@@ -55,9 +55,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::orderflow_settings::{SETTINGS_SCOPE_ID, SettingsSnapshot, TabSettingsSnapshot};
 use crate::tabs::OpenTabs;
-use crate::wire::bubble_preset::BubbleAssetSnapshot;
-use crate::wire::tape_view::{LaneWindowSnapshot, SETTING_DECIMAL_PLACES, lane_window};
 use quantick_control_host::projection::ProjectionRegistry;
+use quantick_control_wire::bubble_preset::BubbleAssetSnapshot;
+use quantick_control_wire::tape_view::{LaneWindowSnapshot, SETTING_DECIMAL_PLACES, lane_window};
 
 pub const TAPE_SCOPE_ID: &str = "orderflow.tape";
 
@@ -357,7 +357,7 @@ pub struct BubblesStateSnapshot {
     #[serde(default)]
     pub preset: String,
     #[serde(default)]
-    pub tick_bubbles: Option<crate::wire::tick_bubbles::TickBubblesSnapshot>,
+    pub tick_bubbles: Option<quantick_control_wire::tick_bubbles::TickBubblesSnapshot>,
     /// Chart-only presets available for this asset.
     #[serde(default)]
     pub tick_presets: Vec<String>,
@@ -417,7 +417,8 @@ pub struct BubblesStateSnapshot {
     pub tape_display_full_quantity: Option<CanonicalDecimal>,
     /// Visible-relative native Tape presentation, independent of grouping.
     #[serde(default)]
-    pub tape_viewport_scale: Option<crate::wire::tick_bubbles::ViewportBubbleScaleSnapshot>,
+    pub tape_viewport_scale:
+        Option<quantick_control_wire::tick_bubbles::ViewportBubbleScaleSnapshot>,
     /// The pane shows the tape alone, Bookmap style: the native tape takes
     /// the whole canvas, no candle or candle mark is drawn and time runs
     /// across the full width on the tape's own window. The lane setting
@@ -428,7 +429,7 @@ pub struct BubblesStateSnapshot {
     /// or `tape` (the candles alone). A reading of `tape_view`, the one state:
     /// dragging the divider to an edge and `orderflow.tape.fold.set` write that.
     #[serde(default)]
-    pub tape_fold: crate::wire::tape_fold::TapeFold,
+    pub tape_fold: quantick_control_wire::tape_fold::TapeFold,
     /// The tape goes away by itself while the market is closed: the asset's
     /// setting, set by `orderflow.tape.market_fold.set`. It never writes `tape_view`.
     #[serde(default = "market_fold_default")]
@@ -442,7 +443,7 @@ pub struct BubblesStateSnapshot {
     /// Ctrl+Shift+R, Ctrl+Shift+T or `orderflow.tape.view.set`, and by dragging the
     /// divider to an edge.
     #[serde(default)]
-    pub tape_view: crate::wire::tape_view_set::TapeView,
+    pub tape_view: quantick_control_wire::tape_view_set::TapeView,
     /// Exclude the first recorded 100 ms burst from automatic tape-only
     /// sizing; its factual volume is retained and its drawn radius capped.
     #[serde(default)]

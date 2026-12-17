@@ -5,8 +5,8 @@
 //! [`SettingsOwner::settle`], so a named call and a click cannot disagree.
 //! Rate class: a human or an agent changing a setting. Never per trade.
 
-use crate::wire::settings_sections::SettingsSection;
 use quantick_control::error::ControlError;
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::appearance::Builtin;

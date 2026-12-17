@@ -5,13 +5,13 @@
 //! ([`AddressedPanePort::addressed_pane`]).
 
 use crate::call::{answer, parse};
-pub use crate::wire::drawing_magnet::*;
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+pub use quantick_control_wire::drawing_magnet::*;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use serde_json::Value;
 
