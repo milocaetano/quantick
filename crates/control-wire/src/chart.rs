@@ -1,16 +1,15 @@
 //! Chart summary and append-only paginated bar-window projections.
 
 use crate::held::Invariant as _;
-use quantick_control_host::wire::{
-    BarSpecDto, DecimalRange, PaneSideDto, canonical_decimal, wire_usize,
-};
+use quantick_control_host::wire::{BarSpecDto, DecimalRange};
 
 use quantick_control::{
+    annotation::PaneSideDto,
     cursor::{PageContext, PageCursor, PaginationConsistency},
     error::ControlError,
     id::{InstanceId, ModuleId, SnapshotScopeId},
     limits::CONTROL_CHART_WINDOW_MAX_PAGE_ITEMS,
-    wire::{CanonicalDecimal, WireU64},
+    wire::{CanonicalDecimal, WireU64, canonical_decimal, wire_usize},
 };
 
 use schemars::JsonSchema;

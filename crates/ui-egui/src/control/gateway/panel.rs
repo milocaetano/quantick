@@ -12,34 +12,26 @@ use quantick_control::limits::CONTROL_UI_BUDGET_US;
 use std::collections::BTreeSet;
 
 use quantick_control::id::PermissionId;
+use quantick_control::registry::PermissionDescriptor;
+use quantick_shell_runtime::control_hosting::gateway::PermissionTier;
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::access_panel::{Effects, Facts, Intent, LocalOperation, Model, Phase};
 
 use super::{ControlAccess, MARK_SHORTCUT};
-use crate::control::registry::ObserverContract;
-use quantick_control_host::authority::{
-    is_annotate_permission, is_cockpit_permission, is_private_read as is_analyst_permission,
-    is_trade_permission,
-};
-use quantick_gateway::AccessState;
 
 /// The gap between the panel's sections.
 const CONTROL_PANEL_SECTION_SPACING_PX: f32 = 6.0;
 
 /// Paint one borrowed permission section and return only changed checkbox requests.
 /// The caller releases these borrows before executing each request.
-fn draw_scope_section(
+fn draw_scope_section<'a>(
     ui: &mut eframe::egui::Ui,
-    contract: &ObserverContract,
+    permissions: impl Iterator<Item = &'a PermissionDescriptor>,
     configured_scopes: &BTreeSet<PermissionId>,
     can_edit: bool,
-    admits: impl Fn(&PermissionId) -> bool,
 ) -> Vec<Intent> {
     let mut requests = Vec::new();
-    for descriptor in contract
-        .selectable_permissions()
-        .filter(|descriptor| admits(&descriptor.id))
-    {
+    for descriptor in permissions {
         let mut selected = configured_scopes.contains(&descriptor.id);
         // The description is the label — a first-week user reads "Chart
         // framing, viewport, and bars", not `observe.chart` — and the ID
@@ -87,7 +79,7 @@ pub(crate) trait AccessPanel {
         &mut self,
         ui: &mut eframe::egui::Ui,
         session: &mut UpdateSession<'_, Model>,
-        admits: impl Fn(&PermissionId) -> bool,
+        tier: PermissionTier,
     );
     fn start_error(&self) -> Option<&str>;
     fn status_note(&self) -> Option<&str>;
@@ -101,19 +93,7 @@ pub(crate) trait AccessPanel {
 
 impl AccessPanel for ControlAccess {
     fn panel_facts(&self) -> Facts {
-        let seat = self.seat();
-        Facts {
-            phase: match seat.state() {
-                AccessState::Disabled => Phase::Disabled,
-                AccessState::Enabling => Phase::Enabling,
-                AccessState::Enabled(_) => Phase::Enabled,
-                AccessState::Disabling(_) => Phase::Disabling,
-            },
-            identity_available: seat.identity().is_some(),
-            cockpit: seat.grants_cockpit(),
-            annotate: seat.grants_annotate(),
-            analyst: seat.grants_analyst(),
-        }
+        ControlAccess::panel_facts(self)
     }
 
     fn panel_request(
@@ -145,14 +125,13 @@ impl AccessPanel for ControlAccess {
         &mut self,
         ui: &mut eframe::egui::Ui,
         session: &mut UpdateSession<'_, Model>,
-        admits: impl Fn(&PermissionId) -> bool,
+        tier: PermissionTier,
     ) {
         let requests = draw_scope_section(
             ui,
-            self.contract(),
+            self.selectable_permissions(tier),
             self.seat().scopes(),
             session.state().facts.phase == Phase::Disabled,
-            admits,
         );
         for request in requests {
             self.panel_request(ui.ctx(), session, request);
@@ -173,14 +152,8 @@ impl AccessPanel for ControlAccess {
     /// The same two acts as the panel's own buttons; the scopes stay the ones
     /// the panel shows.
     fn set_switch(&mut self, ctx: &eframe::egui::Context, on: bool) {
-        match (on, self.seat().state()) {
-            (true, AccessState::Disabled) if self.seat().identity().is_some() => {
-                let ctx = ctx.clone();
-                self.enable(move || ctx.request_repaint());
-            }
-            (false, AccessState::Enabling | AccessState::Enabled(_)) => self.request_disable(),
-            _ => {}
-        }
+        let ctx = ctx.clone();
+        self.set_enabled(on, move || ctx.request_repaint());
     }
 
     fn draw_panel_body(
@@ -231,26 +204,7 @@ impl AccessPanel for ControlAccess {
                 "Current grants are read-only. Disable access before changing scopes.",
             );
         }
-        self.scope_section(ui, session, |permission| {
-            !is_annotate_permission(permission)
-                && !is_cockpit_permission(permission)
-                // The private reads have their own section below, for the
-                // reason the write tiers do: this heading promises the
-                // ordinary reading of a chart, and the paper account is not
-                // that.
-                && !is_analyst_permission(permission)
-                // The trade tier is not offered here at all. It is not a
-                // read scope — this heading promises reading only, and the
-                // cockpit section exists because that same mistake was made
-                // once already — and it is not offered anywhere else either,
-                // because nothing can currently grant it: no profile the
-                // handshake reaches holds it, so a checkbox would take the
-                // trader's tick and change nothing. An honest absence beats
-                // a control that lies about what it does. The section that
-                // grants it belongs to the change that decides some
-                // connection may trade.
-                && !is_trade_permission(permission)
-        });
+        self.scope_section(ui, session, PermissionTier::Read);
         // The analyst tier: still reading, and a different decision. Every
         // scope here is private in a way the ones above are not — what the
         // trader wrote, what their account is doing, what the window looked
@@ -263,7 +217,7 @@ impl AccessPanel for ControlAccess {
             ui,
             "Still reading only: nothing here places an object, changes a chart or touches a position. What it adds is the material the rest of the reading leaves out — your paper account, the words you wrote on the chart, redacted diagnostic logs, evidence bundles and pictures of the window. A client asks for this tier by name, and the connected-clients list below says which one it holds.",
         );
-        self.scope_section(ui, session, is_analyst_permission);
+        self.scope_section(ui, session, PermissionTier::Analyst);
         // The tier that writes is a separate decision, said in the words a
         // trader would use: everything above lets an assistant *read* the
         // window; everything here lets it put something in it.
@@ -273,7 +227,7 @@ impl AccessPanel for ControlAccess {
             ui,
             "Objects an assistant places are labelled with its name wherever you see them, and \"Remove objects placed for you\" in the object manager takes them all back at once. Nothing here can delete your own drawings or touch a position. Rearranging your charts is the separate grant below.",
         );
-        self.scope_section(ui, session, is_annotate_permission);
+        self.scope_section(ui, session, PermissionTier::Annotate);
         // The cockpit tier, in its own section for the reason it is its own
         // tier: it is a *write* grant, and it was rendering under "Read
         // scopes" — a checkbox that rearranges the trader's window, presented
@@ -284,7 +238,7 @@ impl AccessPanel for ControlAccess {
             ui,
             "Changes which charts are on screen, where they sit and how wide they are — the same things the layout picker does. Nothing here places or removes an object, and nothing here touches a position. A chart put away keeps its drawings, its indicators and its bars, and comes back with them.",
         );
-        self.scope_section(ui, session, is_cockpit_permission);
+        self.scope_section(ui, session, PermissionTier::Cockpit);
         if !can_edit {
             crate::theme::supporting_label(
                 ui,

@@ -187,7 +187,7 @@ impl LaunchScenarios {
     pub fn annotation_at(&mut self, anchor: Option<(i64, Decimal)>) -> Option<Value> {
         let (time_unix_ms, close) = anchor?;
         let text = self.pending_control_annotation.take()?;
-        let price = crate::wire::canonical_decimal(close);
+        let price = quantick_control::wire::canonical_decimal(close);
         let anchor = json!({ "time_unix_ms": time_unix_ms, "price": price });
         Some(json!({ "anchors": [anchor], "text": text }))
     }

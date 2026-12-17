@@ -40,12 +40,13 @@
 //! snapshot.
 
 use crate::scene::{CONTROLS_SCOPE_ID as SCENE_CONTROLS_SCOPE_ID, SceneSnapshot};
+use quantick_control::wire::wire_usize;
 use quantick_control_host::authority::EVIDENCE_PERMISSION_ID;
 use quantick_control_host::events::read_page;
 use quantick_control_host::journal::{EventJournal, EventPage};
 use quantick_control_host::projection::{SerializedSnapshotCapture, SnapshotCapture};
 use quantick_control_host::system::SystemSnapshot;
-use quantick_control_host::wire::{known_error, wire_usize};
+use quantick_control_host::wire::known_error;
 use quantick_stores::config::{
     AppConfig, DeclaredLayout, FeedConfig, Mt5SideSource, ProviderKind, split_host_port,
 };

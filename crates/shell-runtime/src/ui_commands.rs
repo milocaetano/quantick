@@ -14,11 +14,16 @@ use quantick_control_handlers::{
     annotate,
     canvas::CanvasHost,
     contract_roll::{self, Settled},
+    desk::{self, DeskHost},
+    layout::LayoutHost,
     market_palette,
     market_switch::SwitchHost,
     notify::{AttentionHost, NotifyAccess},
+    orderflow_settings::OrderflowSettingsHost,
     recovery, script_alarms,
+    strategy_describe::StrategyDescribeHost,
     strategy_desk::{self, StrategyDeskHost},
+    trade::PaperHost,
     window_act::WindowHost,
     workspace_book::{self, Journal},
 };
@@ -39,12 +44,33 @@ use quantick_ui_model::{
 
 /// Any host capable of executing UI commands through `control-handlers`.
 pub trait UiCommandHost:
-    WindowHost + SwitchHost + CanvasHost + StrategyDeskHost + AttentionHost + AlertsHost
+    WindowHost
+    + SwitchHost
+    + CanvasHost
+    + StrategyDeskHost
+    + AttentionHost
+    + AlertsHost
+    + LayoutHost
+    + DeskHost
+    + PaperHost
+    + OrderflowSettingsHost
+    + StrategyDescribeHost
 {
 }
 
 impl<
-    T: WindowHost + SwitchHost + CanvasHost + StrategyDeskHost + AttentionHost + AlertsHost + ?Sized,
+    T: WindowHost
+        + SwitchHost
+        + CanvasHost
+        + StrategyDeskHost
+        + AttentionHost
+        + AlertsHost
+        + LayoutHost
+        + DeskHost
+        + PaperHost
+        + OrderflowSettingsHost
+        + StrategyDescribeHost
+        + ?Sized,
 > UiCommandHost for T
 {
 }
@@ -71,11 +97,50 @@ pub fn execute<H: UiCommandHost + ?Sized>(
         UiCommand::OpenAlerts => {
             host.alerts()
                 .alert_open()
-                .map_err(|error| ControlError::invalid_request(format!("{error:?}")))?;
+                .map_err(|error| ControlError::invalid_request(error.words()))?;
             Ok(true)
         }
         UiCommand::ShowToast(note) => {
             host.attention().show_toast(note);
+            Ok(true)
+        }
+        UiCommand::ApplyLayoutPreset(id) => {
+            let preset = quantick_workspace::canvas::preset(id).ok_or_else(|| {
+                ControlError::invalid_request(format!("unknown layout preset: {id}"))
+            })?;
+            let index = host.active_tab_index();
+            let changed = host
+                .layout()
+                .layout_tab(index)
+                .is_some_and(|tab| tab.pick_preset(preset));
+            Ok(changed)
+        }
+        UiCommand::MoveContextChart { from, to } => {
+            let tab = host.tab_id_at(host.active_tab_index());
+            Ok(host.layout().move_context_pane(tab, from, to))
+        }
+        UiCommand::Desk(act) => {
+            let mut desk = host.desk().ok_or_else(desk::unavailable)?;
+            Ok(desk.act(act))
+        }
+        UiCommand::Trade(command) => {
+            let mut paper = host.paper();
+            let Some(desk) = paper.active_desk_mut() else {
+                return Ok(false);
+            };
+            Ok(!desk.execute(command).events.is_empty())
+        }
+        UiCommand::OpenOrderFlowPanel(section) => {
+            let tab = host.tab_id_at(host.active_tab_index());
+            host.panel_owner().panel_seat(tab)?.open(Some(section))
+        }
+        UiCommand::DescribeStrategy(command) => {
+            host.describe(command)?;
+            Ok(true)
+        }
+        UiCommand::Settings(act) => {
+            let mut desk = host.desk().ok_or_else(desk::unavailable)?;
+            desk.settle(act)?;
             Ok(true)
         }
     }

@@ -75,38 +75,10 @@ pub enum Squeeze {
     IconOverVenue,
 }
 
-/// The least strip room per tab each stage needs, in points: a strip with
-/// less per tab squeezes one stage further. Set from the faces the mock's
-/// symbols take beside the open tab and the labelled Home, closed tabs
-/// reserving no room for a close target ([`CloseTarget`]): at a 1,918-point
-/// window a stage is named only for counts whose faces fit: 6 on one line,
-/// 10 stacked, 14 without a price, 26 icon over venue (`quantick-ui-model`'s
-/// `the_mocks_stages_fit_a_1918_point_window`). [`Squeeze::fitting`]
-/// covers longer faces.
-pub const ONE_LINE_ROOM_PT: f32 = 250.0;
-pub const STACKED_ROOM_PT: f32 = 150.0;
-pub const NO_PRICE_ROOM_PT: f32 = 110.0;
-
 impl Squeeze {
-    /// The stage `tabs` market tabs take on a strip `strip_width` points wide.
-    #[must_use]
-    pub fn of_strip(tabs: usize, strip_width: f32) -> Self {
-        let room = strip_width / tabs.max(1) as f32;
-        if room >= ONE_LINE_ROOM_PT {
-            Self::OneLine
-        } else if room >= STACKED_ROOM_PT {
-            Self::Stacked
-        } else if room >= NO_PRICE_ROOM_PT {
-            Self::NoPrice
-        } else {
-            Self::IconOverVenue
-        }
-    }
-
     /// The first stage from this one on at which the tabs' faces fit `room`:
     /// `needed(stage)` is the width they take at a stage, as measured. The
-    /// count's guess can be short for long symbols or prices; the last
-    /// squeeze stands when none fits, and the overflow takes the rest.
+    /// last squeeze stands when none fits, and the overflow takes the rest.
     #[must_use]
     pub fn fitting(self, room: f32, mut needed: impl FnMut(Self) -> f32) -> Self {
         let mut stage = self;

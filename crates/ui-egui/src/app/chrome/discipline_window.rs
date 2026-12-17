@@ -37,7 +37,14 @@ pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context)
         calls.chrome.discipline = Some(RulesForm::open(&calls.runtime.lock.handle));
     }
     unreadable(window, ctx);
-    let Some(rules) = draw(&mut window.workspace_calls().chrome.discipline, ctx) else {
+    let rules = draw(&mut window.workspace_calls().chrome.discipline, ctx);
+    let form = window.workspace_calls().chrome.discipline.as_mut();
+    if form.is_some_and(|form| std::mem::take(&mut form.lock_now)) {
+        let tab = window.workspace_calls().runtime.active_tab_mut();
+        tab.paper
+            .send(quantick_session::paper::TradeCommand::LockNow);
+    }
+    let Some(rules) = rules else {
         return;
     };
     let id = quantick_control_wire::trade_lock::SET_CAPABILITY_ID;
@@ -172,8 +179,11 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
         let [r, g, b] = Tone::Near.rgb(palette.resolved.dark).unwrap_or_default();
         ui.colored_label(egui::Color32::from_rgb(r, g, b), error);
     }
+    // The footer on its own line: a button beside it covers its end.
+    ui.label(faint(&format!("{} {}", icons::LOCK, discipline::FOOTER)));
     ui.horizontal(|ui| {
-        ui.label(faint(&format!("{} {}", icons::LOCK, discipline::FOOTER)));
+        let lock = ui.button(discipline::LOCK_NOW);
+        form.lock_now |= lock.on_hover_text(discipline::LOCK_NOW_HOVER).clicked();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.button("Save").clicked()
         })

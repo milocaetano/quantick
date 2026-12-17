@@ -13,14 +13,12 @@ use quantick_chart::{
     loading::{LoadingTask, LoadingTracker},
 };
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, wire_usize},
 };
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistryError},
-    wire::{PaneSideDto, wire_usize},
-};
+use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
 use quantick_control_wire::health::{
     DrainTimeSnapshot, FeedIntegritySnapshot, FrameHealthSnapshot, HealthSnapshot,
     IndicatorHealthRead, LoadingTaskSnapshot, MODULE_ID, PaneHealthSnapshot, SCHEMA_VERSION,

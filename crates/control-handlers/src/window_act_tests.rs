@@ -1,28 +1,5 @@
 use super::*;
 
-#[test]
-fn each_surface_row_maps_to_its_act_and_the_rest_to_none() {
-    let rows = [
-        (
-            RowId::DockTrades,
-            Some(WindowAct::OpenDockTab(DockTab::Trades)),
-        ),
-        (
-            RowId::ToolbarBottom,
-            Some(WindowAct::SetToolboxDock(ToolboxDock::Bottom)),
-        ),
-        (RowId::ToolbarHidden, Some(WindowAct::ToggleToolbox)),
-        (RowId::TogglePanels, Some(WindowAct::ToggleDock)),
-        (RowId::CloseReplay, Some(WindowAct::CloseReplay)),
-        (RowId::ResetStartupDesk, Some(WindowAct::ResetStartupDesk)),
-        (RowId::Settings, None),
-        (RowId::SaveDesk, None),
-    ];
-    for (row, act) in rows {
-        assert_eq!(of_row(row), act, "row {row:?}");
-    }
-}
-
 /// A window added to the table in test code only opens through `window.open`
 /// with no other edit, and an unknown id is refused naming the ones there are.
 #[test]

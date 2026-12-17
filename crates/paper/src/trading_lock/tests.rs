@@ -77,6 +77,8 @@ fn only(rule: LockRule) -> LockRules {
         LockRule::Cutoff => rules.cutoff.enabled = true,
         // Both act under the daily loss limit.
         LockRule::StopBudget | LockRule::AutoFlatten => rules.daily_loss.enabled = true,
+        // No switch: the trader's lock stands whatever is on.
+        LockRule::Manual => {}
     }
     rules
 }
@@ -552,3 +554,6 @@ mod budget_tests;
 
 #[path = "cutoff_tests.rs"]
 mod cutoff_tests;
+
+#[path = "asset_tests.rs"]
+mod asset_tests;

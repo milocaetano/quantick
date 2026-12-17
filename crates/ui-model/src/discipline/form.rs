@@ -40,6 +40,9 @@ pub struct RuleRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RulesForm {
     draft: LockRules,
+    /// Lock now was pressed: the window sends `TradeCommand::LockNow` to
+    /// the active chart, then clears it.
+    pub lock_now: bool,
     /// Each of [`RULE_FIELDS`]' numbers as typed, by key.
     texts: BTreeMap<&'static str, String>,
     /// Why the last save was refused, until the next edit.
@@ -69,12 +72,18 @@ impl RulesForm {
                 .collect(),
             draft: wanted.clone(),
             error: None,
+            lock_now: false,
         }
     }
 
-    /// Replace the rules with `preset`'s, keeping the mode.
+    /// Replace the rules with `preset`'s, keeping the mode and the assets' own.
     pub fn apply(&mut self, preset: Preset) {
-        *self = Self::new(&preset.rules(self.draft.mode));
+        // The assets' own rule sets are not the preset's to change.
+        let assets = std::mem::take(&mut self.draft.assets);
+        *self = Self::new(&LockRules {
+            assets,
+            ..preset.rules(self.draft.mode)
+        });
     }
 
     /// The preset the draft is, `None` for a custom set (or a number that

@@ -2,9 +2,9 @@
 # The rule is in crates/guards/src/graph.rs.
 
 # `feed`, `platform` and `ui-model` left it when `shell-runtime` began
-# linking them beside `ui-egui`; `gateway` left it when the control plane's
-# evidence capture moved there and named its secure identifiers.
+# linking them beside `ui-egui`.
 shell-runtime consumed by `ui-egui` only; the shell layer's non-egui runtime (worker spawns, sound, the wall clock, OS file dialogs, the journal and replay homes). Its second consumer is the next shell.
+gateway consumed by `shell-runtime` only; the loopback control listener and threads the shell runtime hosts behind `ControlAccess`, restricted to `SHELL_LAYER` by `CONSUMED_ONLY_BY`. One consumer is the design: only the shell runtime opens sockets.
 # `drawings` left the list when the annotate handlers in `control-handlers`
 # began folding through its update.
 # `session` left it when `control-handlers` began driving the History press

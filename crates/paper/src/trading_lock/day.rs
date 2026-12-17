@@ -1,11 +1,71 @@
-//! One route's day: the result, the losing run and what they lock.
+//! One route and asset's day: the result, the losing run and what they lock.
 
 use quantick_engine::Side;
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use super::{ClockTime, LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
+use super::{ClockTime, LockDay, LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
+use crate::route::Route;
+
+/// A route and the asset traded on it: one day ledger, judged by that
+/// asset's rules ([`LockRules::for_asset`]). The asset is the market key
+/// market settings use (`WIN` for every WIN contract). An empty asset is the
+/// route's own ledger, what an account told no asset trades on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RouteAsset<'a> {
+    pub route: Route,
+    pub asset: &'a str,
+}
+
+impl From<Route> for RouteAsset<'static> {
+    fn from(route: Route) -> Self {
+        Self { route, asset: "" }
+    }
+}
+
+impl RouteAsset<'_> {
+    /// The day's key for this ledger: `real:WIN`, or the bare route id.
+    #[must_use]
+    pub fn key(self) -> String {
+        match self.asset {
+            "" => self.route.id().to_owned(),
+            asset => format!("{}:{asset}", self.route.id()),
+        }
+    }
+
+    /// The asset a day's key names; empty for a bare route id.
+    #[must_use]
+    pub fn asset_of(key: &str) -> &str {
+        key.split_once(':').map_or("", |(_, asset)| asset)
+    }
+}
+
+impl LockDay {
+    /// `at`'s own ledger.
+    #[must_use]
+    pub fn ledger(&self, at: RouteAsset<'_>) -> Option<&RouteDay> {
+        self.routes.get(&at.key())
+    }
+
+    /// `at`'s ledger to change.
+    pub(super) fn ledger_mut(&mut self, at: RouteAsset<'_>) -> &mut RouteDay {
+        self.routes.entry(at.key()).or_default()
+    }
+
+    /// What stands against any entry on `at` now: its own ledger's lock,
+    /// else its route's bare ledger's - a day saved before assets, whose
+    /// trades name no asset - which stands for every asset that date.
+    pub(super) fn breach(
+        &self,
+        at: RouteAsset<'_>,
+        rules: &LockRules,
+        now_ms: i64,
+    ) -> Option<LockRefusal> {
+        let bare = (self.routes.get(at.route.id())).filter(|_| !at.asset.is_empty());
+        (self.ledger(at).into_iter().chain(bare)).find_map(|day| day.day_breach(rules, now_ms))
+    }
+}
 
 const MINUTE_MS: i64 = 60_000;
 
@@ -34,6 +94,10 @@ pub struct RouteDay {
     /// rest of the session date, whatever closes later.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cutoff: Option<String>,
+    /// The trader locked entries for the rest of the session date
+    /// ([`super::TradingLock::lock_now`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
     /// The position the last close belonged to, so a partial exit counts
     /// with the rest of its position, not as a losing close of its own.
     last: Option<PositionMark>,
@@ -169,9 +233,15 @@ impl RouteDay {
         }
     }
 
-    /// What stands against any entry now: the auto-flatten, the day's
-    /// limit, the cutoff, then a pause.
+    /// What stands against any entry now: the trader's lock, the
+    /// auto-flatten, the day's limit, the cutoff, then a pause.
     pub(super) fn day_breach(&self, rules: &LockRules, now_ms: i64) -> Option<LockRefusal> {
+        if self.manual {
+            return Some(LockRefusal {
+                rule: LockRule::Manual,
+                sentence: MANUAL_SENTENCE.to_owned(),
+            });
+        }
         if let Some(flattened) = &self.flattened {
             return Some(LockRefusal {
                 rule: LockRule::AutoFlatten,
@@ -213,6 +283,10 @@ impl RouteDay {
             .filter(|left| *left > 0)
     }
 }
+
+/// What a trader's own lock says.
+const MANUAL_SENTENCE: &str =
+    "you locked entries here for the rest of the day - no entries until the next session";
 
 /// The auto-flatten's sentence, e.g. `day loss -1104 with open positions
 /// passed your limit of -1000 by more than 100 pts - the lock flattened ...`.

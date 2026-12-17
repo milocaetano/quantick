@@ -2,7 +2,7 @@
 //! commit are turned into data. `quantick_control_host::system` shapes and
 //! docks the scope; `env!` must expand here.
 
-use quantick_control_host::system::{BuildIdentity, BuiltBy};
+use quantick_control::system::{BuildIdentity, BuiltBy};
 
 /// This build, read at compile time.
 pub(crate) const BUILD: BuildIdentity = BuildIdentity {

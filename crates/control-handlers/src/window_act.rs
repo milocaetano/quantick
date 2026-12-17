@@ -1,36 +1,11 @@
-//! Which [`WindowAct`] a `⋮` menu row or a pane's ask stands for, and the
-//! owner that carries the acts out: the windows are those of
+//! The owner that carries out [`WindowAct`]s: the windows are those of
 //! [`quantick_control_wire::windows::WINDOWS`].
 //!
-//! One owner executes them, lent by the window as `DeskHost` is. The menu
-//! reaches it through `MenuCall::Window`, so a click, a shortcut and a call
-//! land on the same method. Each act answers whether it changed anything.
+//! One owner executes them, lent by the window as `DeskHost` is. Each act
+//! answers whether it changed anything.
 
 use crate::lend::lent_host;
-use quantick_chart_interaction::tool_rail::ToolboxDock;
-use quantick_control_wire::window_menu::RowId;
 use quantick_session::window_act::WindowAct;
-use quantick_workspace::dock::DockTab;
-
-/// The act a `⋮` menu row stands for, if it is one of these.
-#[must_use]
-pub const fn of_row(row: RowId) -> Option<WindowAct> {
-    Some(match row {
-        RowId::DockSession => WindowAct::OpenDockTab(DockTab::Session),
-        RowId::DockPaperTrading => WindowAct::OpenDockTab(DockTab::Trading),
-        RowId::DockTrades => WindowAct::OpenDockTab(DockTab::Trades),
-        RowId::DockStrategies => WindowAct::OpenDockTab(DockTab::Strategies),
-        RowId::ToolbarLeft => WindowAct::SetToolboxDock(ToolboxDock::Left),
-        RowId::ToolbarTop => WindowAct::SetToolboxDock(ToolboxDock::Top),
-        RowId::ToolbarBottom => WindowAct::SetToolboxDock(ToolboxDock::Bottom),
-        RowId::ToolbarHidden => WindowAct::ToggleToolbox,
-        RowId::TogglePanels => WindowAct::ToggleDock,
-        RowId::CloseReplay => WindowAct::CloseReplay,
-        RowId::RevealDesk => WindowAct::RevealDesk,
-        RowId::ResetStartupDesk => WindowAct::ResetStartupDesk,
-        _ => return None,
-    })
-}
 
 /// The window's surfaces, lent for one call.
 pub trait WindowOwner {

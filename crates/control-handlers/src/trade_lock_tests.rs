@@ -607,3 +607,73 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
         "the rules file reads - there is nothing to restore"
     );
 }
+
+#[test]
+fn lock_now_is_the_traders_and_locks_the_active_charts_asset_or_the_one_named() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let lock_now = registry
+        .lookup(LOCK_NOW_CAPABILITY_ID, CAPABILITY_VERSION)
+        .expect("docked with the trade calls");
+    let required: Vec<_> = (lock_now.descriptor.required_permissions.iter())
+        .map(|permission| permission.as_str())
+        .collect();
+    assert_eq!(required, ["trade"], "the trader's grant");
+
+    let mut window = desk_under(LockRules::default());
+    window.desk.paper.account.set_lock_asset("WIN");
+    let (trader, mut access) = (FakeWindow::trader(), FakeAccess::with_budget(0));
+    let paper = json!({ "route": "paper" });
+    let refused = (lock_now.handler)(&mut window, &mut access, &trader, &paper).unwrap_err();
+    assert_eq!(
+        refused.code.as_str(),
+        quantick_control::error::codes::INVALID_REQUEST
+    );
+    let real_btc = json!({ "route": "real", "asset": "BTC" });
+    (lock_now.handler)(&mut window, &mut access, &trader, &real_btc).expect("REAL BTC");
+    let answer = (lock_now.handler)(&mut window, &mut access, &trader, &json!({})).expect("here");
+    lock_now.output.validate(&answer).expect("its result");
+    let row = |route: &str, asset: &str| {
+        let rows = answer["routes"].as_array().expect("rows");
+        rows.iter()
+            .find(|row| row["route"] == route && row["asset"] == asset)
+            .cloned()
+            .unwrap_or_else(|| panic!("a {route} {asset} row"))
+    };
+    for (route, asset) in [("sim", "WIN"), ("real", "BTC")] {
+        let row = row(route, asset);
+        assert_eq!((&row["manual"], &row["rule"]), (&json!(true), &Value::Null));
+    }
+    let place = registry
+        .lookup(PLACE_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let one = json!({ "side": "buy", "kind": "market", "quantity": "1" });
+    let refused = (place.handler)(&mut window, &mut access, &trader, &one).unwrap_err();
+    assert_eq!(
+        refused.context.details.expect("named")["trading_lock"],
+        "manual"
+    );
+}
+
+#[test]
+fn a_preset_keeps_each_assets_own_rules() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let set = registry
+        .lookup(SET_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut rules = LockRules::default();
+    rules.assets.insert(
+        "BTC".to_owned(),
+        LockRules {
+            enabled: false,
+            ..LockRules::default()
+        },
+    );
+    let mut window = desk_under(rules);
+    let (trader, mut access) = (FakeWindow::trader(), FakeAccess::with_budget(0));
+    let standard = json!({ "preset": "standard" });
+    let answer = (set.handler)(&mut window, &mut access, &trader, &standard).expect("the edit");
+    assert_eq!(answer["rules"]["assets"]["BTC"]["enabled"], false);
+    assert_eq!(answer["rules"]["daily_loss"]["enabled"], true);
+}

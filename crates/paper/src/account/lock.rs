@@ -25,7 +25,8 @@ use super::{PaperAccount, RiskRefusal};
 use crate::format::fmt_decimal;
 use crate::route::Route;
 use crate::trading_lock::{
-    Entry, LockHandle, LockMarks, LockRefusal, MarkBasis, MarkDisplay, Verdict,
+    Entry, LockHandle, LockMarks, LockRefusal, LockSeat, MarkBasis, MarkDisplay, RouteAsset,
+    Verdict,
 };
 
 /// Why an armed strategy's entry is refused while the trading lock stands.
@@ -84,6 +85,27 @@ impl PaperAccount {
         }
     }
 
+    /// The asset this account trades, as market settings key it (`WIN`
+    /// for every WIN contract): its day and rules at the lock are that
+    /// asset's on its route. Told after the lock, whose seat keeps it.
+    pub fn set_lock_asset(&mut self, asset: &str) {
+        if let Some(seat) = &mut self.lock
+            && seat.asset() != asset
+        {
+            seat.set_asset(asset);
+            let _ = self.told_lock();
+        }
+    }
+
+    /// Where this account stands at the lock: its route and asset.
+    #[must_use]
+    pub fn lock_at(&self) -> RouteAsset<'_> {
+        RouteAsset {
+            route: self.route_kind(),
+            asset: self.lock.as_ref().map_or("", LockSeat::asset),
+        }
+    }
+
     /// The lock this account answers to, once the host handed one.
     #[must_use]
     pub fn trading_lock(&self) -> Option<&LockHandle> {
@@ -110,7 +132,7 @@ impl PaperAccount {
     /// back the lock to judge by.
     pub(super) fn told_lock(&self) -> Option<&LockHandle> {
         let seat = self.lock.as_ref()?;
-        seat.tell_open(self.route_kind(), self.open_points());
+        seat.tell_open(self.lock_at(), self.open_points());
         Some(seat.handle())
     }
 
@@ -118,7 +140,7 @@ impl PaperAccount {
     /// route now, before an order is in view: what the entry buttons show.
     #[must_use]
     pub fn lock_standing(&self) -> Verdict {
-        (self.told_lock()).map_or(Verdict::Pass, |lock| lock.judge(self.route_kind(), None))
+        (self.told_lock()).map_or(Verdict::Pass, |lock| lock.judge(self.lock_at(), None))
     }
 
     /// Where the lock's price-axis marks stand on this account's route
@@ -144,7 +166,7 @@ impl PaperAccount {
         let tick = (self.price_tick)
             .filter(|_| self.route_kind() != Route::Sim)
             .unwrap_or_else(|| self.tick());
-        lock.marks(self.route_kind(), &basis, tick)
+        lock.marks(self.lock_at(), &basis, tick)
     }
 
     /// How the trader wants the marks drawn.
@@ -240,7 +262,7 @@ impl PaperAccount {
         else {
             return Ok(Admit::whole(order.quantity));
         };
-        gate(order.quantity, lock.judge_stop(self.route_kind(), &entry))
+        gate(order.quantity, lock.judge_stop(self.lock_at(), &entry))
     }
 
     /// The lock's word on giving the open position the stop `stop_loss`:
@@ -274,7 +296,7 @@ impl PaperAccount {
             exposure: quantity,
             stop_points: stop_points(&to, away),
         };
-        gate(quantity, lock.judge_stop(self.route_kind(), &entry))
+        gate(quantity, lock.judge_stop(self.lock_at(), &entry))
     }
 
     fn judge_entry(
@@ -287,7 +309,7 @@ impl PaperAccount {
         let Some((lock, entry)) = self.growing_entry(side, quantity, except, stop_points) else {
             return Ok(Admit::whole(quantity));
         };
-        gate(quantity, lock.judge(self.route_kind(), Some(&entry)))
+        gate(quantity, lock.judge(self.lock_at(), Some(&entry)))
     }
 
     /// The lock to ask and what an order of `quantity` on `side` would do,
@@ -326,7 +348,9 @@ impl PaperAccount {
     /// Count a journaled close on the route it closed on.
     pub(super) fn count_close(&self, trade: &ClosedTrade, broker_account: Option<TradeMode>) {
         if let Some(lock) = self.trading_lock() {
-            lock.record_close(broker_account.map_or(Route::Sim, Route::of_mode), trade);
+            let route = broker_account.map_or(Route::Sim, Route::of_mode);
+            let asset = self.lock_at().asset;
+            lock.record_close(RouteAsset { route, asset }, trade);
         }
     }
 
