@@ -132,7 +132,7 @@ fn dust_folds_into_one_bubble_and_conserves_quantity_ids_and_span() {
     let clusters = raw_clusters(&prints);
     assert_eq!(clusters.len(), 3);
 
-    let merged = merge_dust_clusters(clusters, dec("10"), 1_000);
+    let merged = merge_dust_clusters(clusters, |_| dec("10"), 1_000);
     assert_eq!(merged.len(), 1);
     assert_eq!(merged[0].quantity, dec("4"));
     assert_eq!(merged[0].agg_ids, [1, 2, 3]);
@@ -151,7 +151,7 @@ fn a_dust_merge_never_spans_more_than_its_window() {
         aggression(2, 200, "100", "1", Side::Buy, Some(3)),
         aggression(3, 900, "100", "1", Side::Buy, Some(3)),
     ];
-    let merged = merge_dust_clusters(raw_clusters(&prints), dec("10"), 500);
+    let merged = merge_dust_clusters(raw_clusters(&prints), |_| dec("10"), 500);
     assert_eq!(merged.len(), 2);
     assert_eq!(merged[0].agg_ids, [1, 2]);
     assert_eq!(merged[1].agg_ids, [3]);
@@ -164,7 +164,7 @@ fn a_readable_print_passes_through_untouched_and_splits_the_merge() {
         aggression(2, 100, "100", "50", Side::Buy, Some(3)),
         aggression(3, 200, "100", "1", Side::Buy, Some(3)),
     ];
-    let merged = merge_dust_clusters(raw_clusters(&prints), dec("10"), 5_000);
+    let merged = merge_dust_clusters(raw_clusters(&prints), |_| dec("10"), 5_000);
     assert_eq!(merged.len(), 3);
     assert_eq!(merged[1].agg_ids, [2]);
     assert_eq!(merged[1].quantity, dec("50"));
@@ -177,7 +177,7 @@ fn dust_never_merges_across_side_or_price_range() {
         aggression(2, 10, "100", "1", Side::Sell, Some(3)),
         aggression(3, 20, "110", "1", Side::Buy, Some(3)),
     ];
-    let merged = merge_dust_clusters(raw_clusters(&prints), dec("10"), 5_000);
+    let merged = merge_dust_clusters(raw_clusters(&prints), |_| dec("10"), 5_000);
     assert_eq!(merged.len(), 3);
 }
 
@@ -188,8 +188,14 @@ fn a_zero_window_or_threshold_draws_every_print() {
         aggression(2, 10, "100", "1", Side::Buy, Some(3)),
     ];
     let clusters = raw_clusters(&prints);
-    assert_eq!(merge_dust_clusters(clusters.clone(), dec("10"), 0).len(), 2);
-    assert_eq!(merge_dust_clusters(clusters, Decimal::ZERO, 5_000).len(), 2);
+    assert_eq!(
+        merge_dust_clusters(clusters.clone(), |_| dec("10"), 0).len(),
+        2
+    );
+    assert_eq!(
+        merge_dust_clusters(clusters, |_| Decimal::ZERO, 5_000).len(),
+        2
+    );
 }
 
 /// Every unit fold here happens inside one bar; the bar-boundary rule has
@@ -430,7 +436,7 @@ fn merging_dust_carries_its_matched_evidence_along() {
     clusters[1].matched_quantity = dec("1");
     clusters[1].liquidity_event_ids = vec![7, 9];
 
-    let merged = merge_dust_clusters(clusters, dec("10"), 5_000);
+    let merged = merge_dust_clusters(clusters, |_| dec("10"), 5_000);
     assert_eq!(merged.len(), 1);
     assert_eq!(merged[0].matched_quantity, dec("1.5"));
     assert_eq!(merged[0].liquidity_event_ids, [7, 9]);

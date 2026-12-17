@@ -6,7 +6,7 @@
 //! Rate class: a human or an agent changing a setting. Never per trade.
 
 use quantick_control::error::ControlError;
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings, SettingsSection};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::appearance::Builtin;
@@ -59,20 +59,6 @@ pub struct SettingsResult {
     pub record_deals: bool,
 }
 
-/// What a Settings row asks the window to do, for the rows a connection may
-/// settle too. The Agent access rows widen a connection's own authority, so
-/// they are not acts here: only the window's own draw carries them out.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SettingsAct {
-    OpenAppearance,
-    Theme(Builtin),
-    Timezone(TzOffset),
-    PerfReadings(bool),
-    ProgressiveHistory(bool),
-    VenueLeadIn(bool),
-    RecordDeals(bool),
-}
-
 /// Why an act did not land.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettleError {
@@ -86,18 +72,6 @@ impl From<SettleError> for ControlError {
             SettleError::Theme(message) => Self::invalid_request(message),
         }
     }
-}
-
-/// The values the rows show, read from their owners.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SettingsReadings {
-    pub timezone: TzOffset,
-    /// The bundled theme in use; `None` when a custom one is.
-    pub theme: Option<Builtin>,
-    pub show_perf: bool,
-    pub progressive_history: bool,
-    pub venue_lead_in: bool,
-    pub record_deals: bool,
 }
 
 /// The owner of every value a Settings row shows.

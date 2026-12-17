@@ -65,7 +65,7 @@ pub fn dispatch(
         if matches!(intent, Intent::Command(Command::Read)) {
             return Ok(state.status.clone());
         }
-        return Err(quantick_control_handlers::strategy_describe::unavailable_error());
+        return Err(quantick_control_wire::strategy_describe::unavailable_error());
     }
     let opened = match &intent {
         Intent::Command(Command::Open) => {

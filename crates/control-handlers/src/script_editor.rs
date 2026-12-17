@@ -1,14 +1,15 @@
 //! Source editor dispatch over the indicator owner, with no app dependency.
 use crate::call::{answer, parse};
-use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, ScriptEditorPort};
-use crate::script_editor_wire::{
-    EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
-};
+use crate::indicator_host::{IndicatorControlHost, ScriptEditorPort};
 use crate::tabs::JournalAccess;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::script_editor::{
+    EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
 

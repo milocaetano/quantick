@@ -212,8 +212,10 @@ fn check_placement(epoch: i64, mode: Option<bool>, lane: bool, now_offset: i64) 
         },
         &timeline,
         prices,
-        print_reference,
-        summary_reference,
+        (
+            SizeScale::Fixed(print_reference),
+            SizeScale::Fixed(summary_reference),
+        ),
         dots.as_ref(),
     );
     if mode == Some(true) {

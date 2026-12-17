@@ -736,6 +736,16 @@ impl WorkspaceBook {
         })
     }
 
+    /// The workspace `tab` is on, `Default` for a tab the book never saw,
+    /// and whether it holds edits.
+    #[must_use]
+    pub fn state_of(&self, tab: u64) -> (&str, bool) {
+        self.tab_state(tab)
+            .map_or((DEFAULT_WORKSPACE, false), |state| {
+                (state.workspace, state.modified)
+            })
+    }
+
     /// The frame's reading of a tab: the drawing sets its panes hold, and how
     /// many of their drawings wait for Save.
     pub fn note_drawings(&mut self, tab: u64, keys: Vec<DrawingKey>, held: usize) {

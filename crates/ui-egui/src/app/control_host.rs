@@ -29,8 +29,8 @@ use quantick_control_handlers::home_tab::HomeTab;
 use quantick_control_handlers::indicator_host::IndicatorOwner;
 use quantick_control_handlers::market_tab;
 use quantick_control_handlers::widgets::WidgetOwner;
-use quantick_control_handlers::workspace_book::cell_menu::CellRow;
 use quantick_shell_runtime::metrics::instant_now;
+use quantick_ui_model::cell_menu::CellRow;
 
 use crate::shell::Tab;
 use crate::style::ChartStyle;
@@ -685,7 +685,6 @@ pub(super) use quantick_control_host::launch::{
 /// The ordinary local gateway and its opt-in launch scenarios.
 pub(super) struct ControlState {
     pub(super) control_access: Option<crate::control::ControlAccess>,
-    pub(super) enable_at_launch: bool,
     #[cfg(any(feature = "control-harness", test))]
     pub(super) scenarios: LaunchScenarios,
 }

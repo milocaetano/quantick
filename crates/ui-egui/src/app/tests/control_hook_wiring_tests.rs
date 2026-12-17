@@ -94,8 +94,6 @@ type Env = &'static [(&'static str, &'static str)];
 fn captured_control_launch(env: Env) -> super::super::AppLaunch {
     super::super::AppLaunch {
         control: super::super::control_host::ControlLaunch::capture(fixed_env(env)),
-        control_access: quantick_stores::launch_env::LaunchEnv::capture(fixed_env(env))
-            .control_access,
         ..Default::default()
     }
 }
@@ -196,7 +194,6 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
     let (mut app, _commands) = app_with_history_and_launch(8, captured_control_launch(env));
     match case {
         "F15-refusal" => {
-            assert!(!app.control.enable_at_launch);
             run_frame(&mut app, &ctx);
             assert_combined_actions(&app);
             assert_eq!(recorded.named("CONTROL_EVIDENCE_HOOK_REFUSED").len(), 1);
@@ -259,19 +256,15 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
             assert!(app.control.scenarios.pending().annotation.is_none());
         }
         "F01" => {
-            assert!(app.control.enable_at_launch);
-            let access = app.control.control_access.take().unwrap();
-            run_frame(&mut app, &ctx);
-            assert!(!app.control.enable_at_launch);
-            app.control.control_access = Some(access);
-            run_frame(&mut app, &ctx);
-            assert!(
-                !app.control
-                    .control_access
-                    .as_ref()
-                    .unwrap()
-                    .needs_frame_service()
-            );
+            // What boot reads and enables: the flag, and the gateway slot the
+            // constructor filled. A scratch directory keeps the test's
+            // descriptor out of the machine's discovery directory.
+            let launch = quantick_stores::launch_env::LaunchEnv::capture(fixed_env(env));
+            assert!(launch.control_access);
+            let directory = crate::scratch::thread_dir("launch-access");
+            let access = app.gateway_slot().as_mut().unwrap();
+            access.enable_for_test(&ctx, directory, 4);
+            assert!(!access.is_disabled_for_test());
         }
         "F03-empty" | "F03-padded" => {
             run_frame(&mut app, &ctx);

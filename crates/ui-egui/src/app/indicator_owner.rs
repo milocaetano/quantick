@@ -8,11 +8,12 @@ use super::indicator_wiring::IndicatorWiring;
 use super::script_editor_wiring;
 use quantick_chart::indicator_session::SlotId;
 use quantick_control_handlers::indicator_host::{
-    AttachedScript, IndicatorGuidePort, IndicatorPickerPort, IndicatorRefusal, NativePort,
-    ScriptEditorPort, ScriptsPort,
+    AttachedScript, IndicatorGuidePort, IndicatorPickerPort, NativePort, ScriptEditorPort,
+    ScriptsPort,
 };
-use quantick_control_handlers::native_indicator_wire as wire;
-use quantick_control_handlers::script_editor_wire::{EditorResult, NumericValue};
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::native_indicator as wire;
+use quantick_control_wire::script_editor::{EditorResult, NumericValue};
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction};

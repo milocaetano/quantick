@@ -1,8 +1,9 @@
 //! Feed the Settings model its owners' values and carry out what its rows ask.
 use eframe::egui;
+use quantick_control_handlers::settings::SettingsOwner;
 use quantick_control_handlers::settings::SettleError;
-use quantick_control_handlers::settings::{SettingsAct, SettingsOwner, SettingsReadings};
 use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings};
 use quantick_ui_model::settings_window::{Action, AgentNote, Effects, Facts, Intent, Model};
 use quantick_ui_model::{HostEffect, Slot};
 

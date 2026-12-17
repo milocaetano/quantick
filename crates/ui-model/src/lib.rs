@@ -4,6 +4,7 @@
 pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;
+pub mod cell_menu;
 pub mod colour_palette;
 pub mod discipline;
 pub mod error;

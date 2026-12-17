@@ -387,7 +387,7 @@ impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost 
     }
 }
 
-impl quantick_control_handlers::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
+impl quantick_control_wire::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {
         self.surfaces.toolrail.model_state.switch_rail_magnet(on)
     }

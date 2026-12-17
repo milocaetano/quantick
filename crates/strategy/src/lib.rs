@@ -77,6 +77,8 @@ pub mod runner;
 mod scratch;
 pub mod script;
 mod signal_action;
+#[cfg(test)]
+mod signal_action_tests;
 pub mod sound;
 mod trigger;
 
@@ -88,5 +90,5 @@ pub use armed::{
 pub use force::{BarVerdict, ForceBar, ForceParams, ForceWindow};
 pub use placement::{Anywhere, CrossDirection, FixedRange, LineCross, Placement, Reach};
 pub use region::{BodyCut, Region};
-pub use signal_action::{OrderQuantity, PriceBracket, SignalAction, SignalOrder};
+pub use signal_action::{OrderQuantity, OrderWordsError, PriceBracket, SignalAction, SignalOrder};
 pub use trigger::{ForceTrigger, Signal, Trigger, TriggerContext};

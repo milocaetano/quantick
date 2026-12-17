@@ -123,7 +123,7 @@ lends!(
     crate::canvas::owner::CanvasOwner,
     crate::chart_settings::ChartStyleOwner,
     crate::desk::DeskOwner,
-    crate::drawing_magnet::RailMagnetPort,
+    quantick_control_wire::drawing_magnet::RailMagnetPort,
     crate::indicator_host::IndicatorOwner,
     crate::layout::LayoutOwner,
     crate::market_palette::MarketPaletteOwner,
@@ -151,8 +151,8 @@ impl From<Unreached> for &mut dyn PresetHost {
 impl crate::strategy_describe::DescribeOwner for Unreached {
     fn describe(
         &mut self,
-        _: crate::strategy_describe::Command,
-    ) -> Result<crate::strategy_describe::Status, ControlError> {
+        _: quantick_control_wire::strategy_describe::Command,
+    ) -> Result<quantick_control_wire::strategy_describe::Status, ControlError> {
         match *self {}
     }
 }

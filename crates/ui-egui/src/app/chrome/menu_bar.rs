@@ -4,9 +4,10 @@ use crate::app::{
     menu_bar::{MenuCall, MenuCommand, MenuDoor},
 };
 use eframe::egui;
-use quantick_control_handlers::strategy_describe::{Command, StrategyDescribeHost};
+use quantick_control_handlers::strategy_describe::StrategyDescribeHost;
 use quantick_control_handlers::window_act::WindowAct;
 use quantick_control_handlers::{desk::DeskAct, notify::AttentionHost};
+use quantick_control_wire::strategy_describe::Command;
 use quantick_control_wire::window_menu::{self as menu, RowId};
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
