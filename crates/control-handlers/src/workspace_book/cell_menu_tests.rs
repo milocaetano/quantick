@@ -72,9 +72,10 @@ fn names(rows: &[CellRow]) -> Vec<&str> {
 fn desk(autosave: bool) -> WorkspaceBook {
     let mut book = book(false);
     book.open_tab(2);
-    let solo = WorkspaceRecipe {
-        footprint_style: Some("heatmap".to_owned()),
-        ..recipe(DeclaredLayout::Flow, 0)
+    let solo = {
+        let mut recipe = recipe(DeclaredLayout::Flow, 0);
+        recipe.set_setting(0, "footprint_style", None, "heatmap".into());
+        recipe
     };
     save(&mut book, 2, "Solo", &solo);
     save(
