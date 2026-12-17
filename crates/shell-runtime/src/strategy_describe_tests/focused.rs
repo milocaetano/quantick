@@ -195,6 +195,7 @@ fn renko_poc_flip_chat_to_alarm() {
         ORACLE
     );
     let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 3);
     for request in &requests {
         assert!(request.to_string().contains(SENTENCE));
         assert_eq!(request["messages"][1], requests[0]["messages"][1]);

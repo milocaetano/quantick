@@ -41,11 +41,12 @@ quantick_test_support::scratch!();
 
 /// What the adapter asked of the window's chrome, and the hooks it answers.
 #[derive(Default)]
-struct Chrome {
-    notes: Vec<String>,
-    dock: Option<(bool, Option<DockTab>)>,
+pub(crate) struct Chrome {
+    pub(crate) notes: Vec<String>,
+    pub(crate) dock: Option<(bool, Option<DockTab>)>,
     rail: Option<(ToolboxDock, bool)>,
-    inspector: Option<Option<[f32; 2]>>,
+    pub(crate) inspector: Option<Option<[f32; 2]>>,
+    pub(crate) favorites: Option<Vec<String>>,
     footprint: bool,
     candle_width: Option<f32>,
     dialogs: layout_dialogs::State,
@@ -70,7 +71,8 @@ impl ArrangementChrome<TestShell> for &mut Chrome {
         self.rail = Some((dock, visible));
     }
     fn set_favorites(&mut self, tools: &[String]) -> Vec<String> {
-        tools.to_vec()
+        self.favorites = Some(tools.to_vec());
+        Vec::new()
     }
     fn restore_inspector(&mut self, position: Option<[f32; 2]>) {
         self.inspector = Some(position);
@@ -88,20 +90,20 @@ impl ArrangementChrome<TestShell> for &mut Chrome {
 
 /// One `binance`/`TESTUSDT` tab on 50-tick bars, and every owner the
 /// adapter lends beside it.
-struct Desk {
+pub(crate) struct Desk {
     _dir: ScratchDir,
-    tabs: Arrangement<TestTab>,
-    config: AppConfig,
+    pub(crate) tabs: Arrangement<TestTab>,
+    pub(crate) config: AppConfig,
     style: ChartStyle,
     pane_ids: PaneIdAllocator,
-    workspace: WorkspaceStore,
+    pub(crate) workspace: WorkspaceStore,
     indicators: IndicatorManager,
-    tz: TzOffset,
+    pub(crate) tz: TzOffset,
     show_perf: bool,
     record_deals: Option<bool>,
     history: HistorySettings,
     surface: StripSurface,
-    chrome: Chrome,
+    pub(crate) chrome: Chrome,
 }
 
 fn now() -> Now {
@@ -112,7 +114,7 @@ fn now() -> Now {
 }
 
 impl Desk {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = ScratchDir::new("arrangement-adapter");
         let mut pane_ids = PaneIdAllocator::new();
         let (feed, symbol, trades) = ("binance".into(), "TESTUSDT".into(), dir.join("trades"));
@@ -168,7 +170,7 @@ impl Desk {
         }
     }
 
-    fn adapter(&mut self) -> ArrangementAdapter<'_, TestShell, &mut Chrome> {
+    pub(crate) fn adapter(&mut self) -> ArrangementAdapter<'_, TestShell, &mut Chrome> {
         ArrangementAdapter {
             tabs: &mut self.tabs,
             config: &self.config,
@@ -186,7 +188,7 @@ impl Desk {
     }
 
     /// Adopt `symbol` on `binance` as a new tab, on `bar` if asked.
-    fn adopt(&mut self, symbol: &str, bar: Option<BarConfiguration>) {
+    pub(crate) fn adopt(&mut self, symbol: &str, bar: Option<BarConfiguration>) {
         let symbol = symbol.to_owned();
         (self.adapter()).adopt_tab("binance".into(), symbol, FakePort::default(), bar);
     }

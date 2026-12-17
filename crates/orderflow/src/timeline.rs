@@ -97,6 +97,20 @@ pub struct LiveEdge {
     pub on_newest_bar: bool,
 }
 
+impl LiveEdge {
+    /// An edge at `now_ms` showing `window_ms`, resolved against itself and on
+    /// the newest bar: the common case, which callers vary with `..`.
+    #[must_use]
+    pub const fn new(now_ms: i64, window_ms: i64) -> Self {
+        Self {
+            now_ms,
+            window_ms,
+            reference_ms: window_ms,
+            on_newest_bar: true,
+        }
+    }
+}
+
 /// Mapping from exchange timestamps to the chart's equal-width bar slots, plus
 /// the live lane past the last of them.
 ///

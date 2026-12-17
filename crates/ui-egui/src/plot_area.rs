@@ -16,11 +16,7 @@
 
 use eframe::egui;
 
-/// Room right of the price gutter, for labels wider than it. The canvas meets
-/// its header, its rail and the pane bottom: a border there only eats room.
-const PLOT_RIGHT_PAD_PX: f32 = 16.0;
-
-/// Split the padded plot area into the candle chart, the indicator panes, the
+/// Split the plot area into the candle chart, the indicator panes, the
 /// optional live strip, the right price gutter and the bottom time strip, so
 /// the input handler and the renderer agree on the boundaries.
 /// `live_strip_width` of zero means the strip is off and the chart runs
@@ -41,13 +37,13 @@ pub fn plot_split(
 }
 
 pub fn plot_split_with_metrics(
-    area: egui::Rect,
+    plot: egui::Rect,
     live_strip_width: f32,
     pane_sizing: &[quantick_chart::indicator_views::PaneSizing],
     metrics: quantick_appearance::AxisMetrics,
 ) -> PlotAreas {
-    let plot = area.with_max_x(area.right() - PLOT_RIGHT_PAD_PX);
     let strip_width = live_strip_width.max(0.0);
+    // The gutter fits the widest label (`AxisMetrics`) and ends at the pane's edge.
     let gutter_x = (plot.right() - metrics.gutter).max(plot.left() + 20.0);
     let split_x = (gutter_x - strip_width).max(plot.left() + 20.0);
     let split_y = (plot.bottom() - metrics.strip).max(plot.top() + 20.0);

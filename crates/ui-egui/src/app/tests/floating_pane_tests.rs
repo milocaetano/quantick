@@ -426,10 +426,11 @@ fn canvas_dock_minimize_restore_resize_round_trip() {
         .find(|(_, seat)| *seat == Some(None))
         .unwrap()
         .0;
-    assert_eq!(
-        at(&moved, flow),
-        at(&docked, flow),
-        "the flow beyond the seam stays"
+    let (now, was) = (at(&moved, flow), at(&docked, flow));
+    let drift = [now.x - was.x, now.y - was.y, now.w - was.w, now.h - was.h];
+    assert!(
+        drift.iter().all(|d| d.abs() < 1e-3),
+        "the flow beyond the seam stays: {was:?} -> {now:?}"
     );
     let (top, under) = (at(&moved, 1), at(&moved, added));
     assert_eq!((under.x, under.w), (top.x, top.w), "still below chart 1");

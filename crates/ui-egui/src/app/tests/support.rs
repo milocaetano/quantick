@@ -27,8 +27,9 @@ impl WorkspaceState<'_> {
 impl QuantickApp {
     /// Put `workspace`'s tabs and chrome on the window, as a launch does.
     pub(crate) fn restore_workspace(&mut self, workspace: ui_state::Workspace) {
-        let mut adapter = self.arrangement_adapter();
-        workspace_restore::restore_workspace(&mut adapter, workspace);
+        let spawn = arrangement_adapter::spawn_feed;
+        self.arrangement_adapter()
+            .restore_workspace(workspace, spawn);
     }
     /// Open `feed_id`/`symbol` in a new tab, as the palette does.
     pub(crate) fn open_tab(
@@ -37,7 +38,8 @@ impl QuantickApp {
         symbol: String,
         spec: Option<crate::state::BarConfiguration>,
     ) {
-        arrangement_adapter::open_tab(&mut self.arrangement_adapter(), feed_id, symbol, spec);
+        let spawn = arrangement_adapter::spawn_feed;
+        (self.arrangement_adapter()).open_market(feed_id, symbol, spec, None, spawn);
     }
     pub(crate) fn workspace_state(&self) -> WorkspaceState<'_> {
         let arrangement = arrangement_adapter::ArrangementRead {
@@ -101,10 +103,10 @@ pub(super) fn with_config<R>(
 
 /// A minimal one-feed, two-symbol config for the app tests.
 pub(super) fn test_config() -> AppConfig {
-    AppConfig {
-        default_feed: "binance".to_string(),
-        default_symbol: "TESTUSDT".to_string(),
-        feeds: vec![FeedConfig {
+    AppConfig::with_feeds(
+        "binance",
+        "TESTUSDT",
+        vec![FeedConfig {
             // The fixtures' fake feeds never say they connected and drain on
             // made-up clocks (`|| 0`): no connect or tape age limit, so only
             // an offline link and the latency pause entries here.
@@ -120,13 +122,7 @@ pub(super) fn test_config() -> AppConfig {
                 &["TESTUSDT", "ETHUSDT"],
             )
         }],
-        broker: Default::default(),
-        metatrader: Default::default(),
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-        heat_profiles: Default::default(),
-    }
+    )
 }
 
 /// A launch-hook lookup over a fixed table instead of the process

@@ -570,3 +570,28 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
         .collect();
     assert_eq!(colors, [*pane]);
 }
+
+/// The shapes one aggression pass paints of `frame` over one bar filling
+/// `rect`, its lane the whole width, prices `prices` on a tick chart.
+pub(super) fn aggression_shapes(
+    view: &OrderflowView,
+    frame: &quantick_orderflow::engine::VisibleOrderflow,
+    rect: egui::Rect,
+    prices: (f64, f64),
+) -> Vec<egui::epaint::ClippedShape> {
+    let ctx = egui::Context::default();
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        view.draw_aggressions(
+            &ctx.layer_painter(egui::LayerId::background()),
+            rect,
+            &Viewport::new(),
+            1,
+            frame,
+            egui::Color32::BLACK,
+            rect.width(),
+            false,
+            (prices, true),
+        );
+    });
+    output.shapes
+}

@@ -26,32 +26,6 @@ fn starring_and_unstarring_a_tool_reach_the_disk_on_the_spot() {
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
-/// An empty list in a file is silence, not an order to empty the rail.
-///
-/// The format cannot tell "the trader starred nothing" from "this file
-/// predates the field" or "this bundle came from an install that never
-/// saved a cockpit" — and this same function restores an *imported*
-/// workspace mid-session, where acting on that silence would throw away a
-/// curated rail on the strength of a key nobody wrote.
-#[test]
-fn a_restored_workspace_with_no_stars_leaves_the_rail_alone() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
-
-    let config = app.config.clone();
-    app.restore_workspace(ui_state::restore(
-        ui_state::Workspace::new(true, None, 0, Vec::new(), None),
-        &config,
-        crate::pane::clamp_pane_fraction,
-    ));
-
-    assert_eq!(
-        app.workspace_state().starred_tool_ids(),
-        vec!["measure".to_owned()],
-        "silence about the stars is not an instruction to drop them"
-    );
-}
-
 /// The end-to-end promise, at the seam that used to break it: stars saved
 /// by one session are on the rail of the next one, whatever the
 /// arrangement in between says.

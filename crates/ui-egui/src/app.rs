@@ -176,7 +176,6 @@ mod strategy_describe_wiring;
 mod tab_workspaces;
 pub(crate) mod title_bar;
 mod workspace_bundle_adapter;
-mod workspace_restore;
 
 fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64> {
     let default = crate::time_header::DEFAULT_INTERVAL_MS;
@@ -404,7 +403,7 @@ impl QuantickApp {
         // chrome around them. After the config defaults (a saved cockpit is
         // the user's own answer to what a feed declares) and before the
         // autostart hooks, which are explicit requests for this one run.
-        workspace_restore::restore_workspace(&mut app.arrangement_adapter(), workspace);
+        (app.arrangement_adapter()).restore_workspace(workspace, arrangement_adapter::spawn_feed);
         // Install staged drawing inputs before applying the remaining legacy
         // hooks and the captured rail inputs. `launch_hooks` owns their
         // construction-phase order after workspace restoration.

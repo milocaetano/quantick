@@ -8,7 +8,7 @@ use quantick_appearance::{FontRole, Token};
 use quantick_orderflow::LaneView;
 
 use crate::day_turn::{self, DayTurn};
-use crate::flow_band::{DIVIDER_WIDTH_PX, GRIP_DOT_PX, grip_dots, side_headers};
+use crate::flow_band::{DIVIDER_WIDTH_PX, side_headers};
 use crate::flow_geometry::FlowRect;
 use crate::viewport::Viewport;
 
@@ -143,9 +143,9 @@ pub fn side_row_fill_prim(row: FlowRect) -> ScenePrim {
     )
 }
 
-/// The bar between two open sides of a flow pane, from their headers to the
-/// chart's bottom, with its three grip dots and its faint trace through any
-/// indicator panes below (`trace_bottom`).
+/// The hairline between two open sides of a flow pane, from their headers to
+/// the chart's bottom, in the pane borders' ink, and its faint trace through
+/// any indicator panes below (`trace_bottom`).
 #[must_use]
 pub fn flow_divider_prims(
     shown: Option<LaneView>,
@@ -159,27 +159,18 @@ pub fn flow_divider_prims(
     let [_, Some((_, x, _))] = headers else {
         return Vec::new();
     };
-    let mut prims = Vec::with_capacity(5);
     let half = DIVIDER_WIDTH_PX / 2.0;
-    prims.push(ScenePrim::Rect(
+    let mut prims = vec![ScenePrim::Rect(
         [x - half, top, x + half, chart_bottom],
         0.0,
-        Ink::from(Token::FlowDivider),
-    ));
-    let dot = GRIP_DOT_PX / 2.0;
-    for y in grip_dots(top, chart_bottom) {
-        prims.push(ScenePrim::Rect(
-            [x - dot, y, x + dot, y + GRIP_DOT_PX],
-            0.0,
-            Ink::from(Token::TextPrimary),
-        ));
-    }
+        Ink::from(Token::Border),
+    )];
     if let Some(bottom) = trace_bottom {
         prims.push(ScenePrim::Segment(
             [[x, chart_bottom], [x, bottom]],
             Stroke {
                 width: 1.0,
-                ink: Ink::Token(Token::FlowDivider, FAINT_TRACE),
+                ink: Ink::Token(Token::Border, FAINT_TRACE),
             },
         ));
     }

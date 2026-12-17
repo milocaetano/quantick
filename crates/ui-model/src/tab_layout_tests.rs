@@ -96,6 +96,14 @@ impl Desk {
         let attached = (self.registry).attach_script(pane, at, name, text, false);
         let target = attached.target;
         self.layout().apply(IndicatorEdit::Attached(attached));
+        // As `IndicatorManager::watch_attachment` does, after the mirroring:
+        // the peers have registered their watches, now the origin does.
+        let index = (self.library.entries().iter()).position(|entry| entry.name == SCRIPT);
+        if let Some(index) = index
+            && let Some((_, mtime)) = self.library.file_info(index)
+        {
+            self.registry.watch_script(target, index, mtime);
+        }
         target
     }
 
@@ -183,9 +191,11 @@ fn a_native_add_mirrors_two_panes_and_a_remove_from_the_other_takes_both() {
         desk.layout().apply(IndicatorEdit::Attached(attached));
         desk.settle();
         desk.assert_one_save();
+        assert!(desk.registry.operator_slots().is_empty());
         let targets = desk.registry.slot_kinds().to_vec();
         assert_eq!(targets.len(), 2);
         for (target, kind) in &targets {
+            assert_eq!(target.tab, TAB);
             assert_eq!(*kind, SavedKind::Native { id: id.into() });
             let views = desk.views((target.tab, target.side)).all();
             assert_eq!(views.len(), 1);
@@ -219,6 +229,7 @@ fn a_script_add_mirrors_two_panes_under_colliding_slot_numbers() {
         let views = desk.views(at).all();
         assert_eq!(views.len(), 1);
         assert!(views[0].error.is_none());
+        assert!(views[0].label().contains("overlay"));
     }
     let active = desk.store.book().active_id();
     let entries = &desk.store.book().get(active).unwrap().indicators;
@@ -229,8 +240,18 @@ fn a_script_add_mirrors_two_panes_under_colliding_slot_numbers() {
             name: SCRIPT.into()
         }
     );
-    desk.layout().apply(IndicatorEdit::Remove(origin));
+    // Removed from the pane the trader did not add it on: the legend captures
+    // that address, and mirroring must not reinterpret it.
+    let other = targets.iter().find(|target| target.side == CONTEXT.1);
+    let other = *other.expect("the context pane's slot");
+    assert_ne!(other.side, origin.side);
+    desk.layout().apply(IndicatorEdit::Remove(other));
+    desk.settle();
+    desk.assert_one_save();
     assert!(desk.registry.slot_kinds().is_empty());
+    assert!(desk.views(FLOW).all().is_empty());
+    assert!(desk.views(CONTEXT).all().is_empty());
+    assert_eq!(desk.reads().shown_count(active), 0);
 }
 
 /// A script that does not parse still takes a slot on both panes, as an
@@ -241,7 +262,20 @@ fn a_broken_script_keeps_an_error_slot_on_both_panes() {
     desk.attach(FLOW, "//@version=5\nindicator(\"broken\")\nplot(\n");
     desk.settle();
     desk.assert_one_save();
+    assert_eq!(
+        desk.registry.script_files().len(),
+        2,
+        "both follow the file"
+    );
     assert_eq!(desk.registry.slot_kinds().len(), 2);
+    let active = desk.store.book().active_id();
+    let entries = &desk.store.book().get(active).unwrap().indicators;
+    assert_eq!(
+        entries[0].kind,
+        SavedKind::Script {
+            name: SCRIPT.into()
+        }
+    );
     for at in [FLOW, CONTEXT] {
         let views = desk.views(at).all();
         assert_eq!(views.len(), 1);

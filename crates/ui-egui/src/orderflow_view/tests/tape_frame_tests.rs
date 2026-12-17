@@ -1,6 +1,5 @@
 //! Cached tape placement and the tape memory under tick-style edits.
 use super::*;
-use crate::panel_test_support::TestPass as _;
 use quantick_engine::Side;
 use quantick_orderflow::projection::PaneGeometry;
 
@@ -41,25 +40,9 @@ fn zooming_the_tape_repositions_the_cached_frame_before_the_worker_answers() {
     );
     view.flush_for_test();
     let frame = view.published.frame.clone().expect("the tape projected");
-    let viewport = Viewport::new();
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
     let ink = |view: &OrderflowView| {
-        let ctx = egui::Context::default();
-        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            view.draw_aggressions(
-                &ctx.layer_painter(egui::LayerId::background()),
-                rect,
-                &viewport,
-                1,
-                &frame,
-                egui::Color32::BLACK,
-                rect.width(),
-                false,
-                ((90.0, 110.0), true),
-            );
-        });
-        output
-            .shapes
+        super::tests::aggression_shapes(view, &frame, rect, (90.0, 110.0))
             .iter()
             .filter(|shape| matches!(shape.shape, egui::Shape::Circle(_) | egui::Shape::Mesh(_)))
             .count()
@@ -125,24 +108,10 @@ fn tick_style_edits_keep_retained_tape_membership_and_paint_unchanged() {
     );
     view.flush_for_test();
     let frame = view.published.frame.clone().unwrap();
-    let viewport = Viewport::new();
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
     let ink = |view: &OrderflowView| {
-        let ctx = egui::Context::default();
-        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            view.draw_aggressions(
-                &ctx.layer_painter(egui::LayerId::background()),
-                rect,
-                &viewport,
-                1,
-                &frame,
-                egui::Color32::BLACK,
-                rect.width(),
-                false,
-                ((90.0, 110.0), true),
-            );
-        });
-        format!("{:?}", output.shapes)
+        let shapes = super::tests::aggression_shapes(view, &frame, rect, (90.0, 110.0));
+        format!("{shapes:?}")
     };
     let expected_ink = ink(&view);
     assert_eq!(ink(&view), expected_ink, "the unchanged tape is warm");

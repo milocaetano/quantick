@@ -535,7 +535,7 @@ fn role_hierarchy_uses_fixed_units_and_configuration_controls_all_sizes() {
         base,
         AxisMetrics {
             indicator_header: 18.0,
-            gutter: 64.0,
+            gutter: 9.0 * 0.6 * 11.0 + 9.0,
             strip: 24.0
         }
     );
@@ -547,7 +547,7 @@ fn role_hierarchy_uses_fixed_units_and_configuration_controls_all_sizes() {
         AxisMetrics::new(&large.typography),
         AxisMetrics {
             indicator_header: 36.0,
-            gutter: 128.0,
+            gutter: (9.0 * 0.6 * 11.0 + 9.0) * 2.0,
             strip: 48.0
         }
     );

@@ -335,22 +335,16 @@ impl quantick_alerts::delivery::AlertSink for Silent {
 
 /// A one-feed config on `binance` with symbols `TESTUSDT` and `ETHUSDT`.
 pub fn test_config() -> AppConfig {
-    AppConfig {
-        default_feed: "binance".to_owned(),
-        default_symbol: "TESTUSDT".to_owned(),
-        feeds: vec![FeedConfig::new(
+    AppConfig::with_feeds(
+        "binance",
+        "TESTUSDT",
+        vec![FeedConfig::new(
             "binance",
             "Binance",
             ProviderKind::Binance,
             &["TESTUSDT", "ETHUSDT"],
         )],
-        broker: Default::default(),
-        metatrader: Default::default(),
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-        heat_profiles: Default::default(),
-    }
+    )
 }
 
 /// A test tab.
