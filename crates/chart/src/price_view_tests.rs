@@ -221,8 +221,96 @@ fn centre_on_refuses_what_it_cannot_frame() {
     assert!(!v.centre_on(f64::NAN, AUTO));
     assert!(!v.centre_on(105.0, (f64::NAN, 110.0)));
     assert!(!v.centre_on(105.0, (105.0, 105.0)), "no span to hold");
-    assert!(!v.centre_on_close(None, AUTO), "no bar, no last price");
     assert!(v.is_auto(), "a refused centre leaves the frame alone");
+}
+
+/// A manual view slides, span unchanged, only as far as keeps the price
+/// one edge margin (10% of span) inside; inside the margins nothing moves.
+#[test]
+fn keep_in_view_slides_a_manual_range_to_the_edge_margin() {
+    for (name, price, expected, moved) in [
+        ("above the top margin", 115.0, (106.0, 116.0), true),
+        ("below the bottom margin", 95.0, (94.0, 104.0), true),
+        ("inside the margins", 105.0, AUTO, false),
+        ("on the top margin", 109.0, AUTO, false),
+        ("not finite", f64::NAN, AUTO, false),
+    ] {
+        for inverted in [false, true] {
+            let mut v = PriceView::new();
+            v.set_inverted(inverted);
+            assert!(v.set_manual_range(AUTO.0, AUTO.1));
+            assert_eq!(v.keep_in_view(price), moved, "{name} {inverted}");
+            let (lo, hi) = v.resolve(AUTO);
+            assert!(
+                (lo - expected.0).abs() < 1e-9 && (hi - expected.1).abs() < 1e-9,
+                "{name} {inverted}: {lo}..{hi}"
+            );
+            assert_eq!(v.is_inverted(), inverted, "{name}: orientation kept");
+        }
+    }
+}
+
+/// Auto-fit already holds the last bar: it never turns into a manual frame.
+#[test]
+fn keep_in_view_leaves_auto_fit_alone() {
+    let mut v = PriceView::new();
+    assert!(!v.keep_in_view(500.0));
+    assert!(v.is_auto());
+}
+
+fn closing_at(close: i64) -> Bar {
+    let close = rust_decimal::Decimal::from(close);
+    Bar {
+        open_time: 0,
+        close_time: 0,
+        open: close,
+        high: close,
+        low: close,
+        close,
+        buy_volume: rust_decimal::Decimal::ONE,
+        sell_volume: rust_decimal::Decimal::ONE,
+        trade_count: 1,
+    }
+}
+
+/// A return to live centres the close; otherwise only a view that follows
+/// live keeps it on screen; no bar frames nothing.
+#[test]
+fn follow_centres_on_a_return_and_keeps_in_view_only_while_live() {
+    let mut away = Viewport::new();
+    away.pan_pixels(100.0, 500);
+    assert!(!away.follows_live());
+    let live = Viewport::new();
+    for (name, centre, viewport, close, moved, expected) in [
+        (
+            "return to live centres",
+            true,
+            &live,
+            Some(108),
+            true,
+            (100.0, 116.0),
+        ),
+        (
+            "live keeps in view",
+            false,
+            &live,
+            Some(115),
+            true,
+            (106.0, 116.0),
+        ),
+        ("away from live holds", false, &away, Some(115), false, AUTO),
+        ("no bar", true, &live, None, false, AUTO),
+    ] {
+        let mut v = PriceView::new();
+        assert!(v.set_manual_range(AUTO.0, AUTO.1));
+        let newest = close.map(closing_at);
+        assert_eq!(
+            v.follow(centre, viewport, newest.as_ref(), AUTO),
+            moved,
+            "{name}"
+        );
+        assert_eq!(v.resolve(AUTO), expected, "{name}");
+    }
 }
 
 /// Each resolved gesture reaches its view operation: a flip span routes a

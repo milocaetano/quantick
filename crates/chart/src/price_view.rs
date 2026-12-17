@@ -7,9 +7,10 @@
 //! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
 //! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
-pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
+pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, LIVE_EDGE_FRACTION};
 use crate::geometry::PriceScale;
 use quantick_chart_interaction::pane_axis::ScaleAction;
+use quantick_chart_interaction::viewport::Viewport;
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -89,12 +90,43 @@ impl PriceView {
         finite && half > 0.0 && self.set_manual_range(price - half, price + half)
     }
 
-    /// [`Self::centre_on`] the close of `newest`, the series' last price;
-    /// `false` without a bar.
-    pub fn centre_on_close(&mut self, newest: Option<&Bar>, auto: (f64, f64)) -> bool {
-        newest
-            .and_then(|bar| bar.close.to_f64())
-            .is_some_and(|price| self.centre_on(price, auto))
+    /// Slide a manual range, span unchanged, just far enough that `price`
+    /// sits at least [`LIVE_EDGE_FRACTION`] of the span inside either edge:
+    /// a live view keeps its last price on screen without recentring it.
+    /// Auto-fit already holds every visible bar, so it is left alone.
+    /// Answers whether the range moved; a non-finite price moves nothing.
+    pub fn keep_in_view(&mut self, price: f64) -> bool {
+        let Some((lo, hi)) = self.manual.filter(|_| price.is_finite()) else {
+            return false;
+        };
+        let edge = (hi - lo) * LIVE_EDGE_FRACTION;
+        let shift = if price > hi - edge {
+            price - (hi - edge)
+        } else if price < lo + edge {
+            price - (lo + edge)
+        } else {
+            return false;
+        };
+        self.manual = Some((lo + shift, hi + shift));
+        true
+    }
+
+    /// The frame's live framing of `newest`'s close, the series' last price:
+    /// [`Self::centre_on`] it when a return to live asked (`centre`), else
+    /// [`Self::keep_in_view`] while `viewport` follows live. Answers whether
+    /// the range moved; `false` without a bar.
+    pub fn follow(
+        &mut self,
+        centre: bool,
+        viewport: &Viewport,
+        newest: Option<&Bar>,
+        auto: (f64, f64),
+    ) -> bool {
+        let Some(price) = newest.and_then(|bar| bar.close.to_f64()) else {
+            return false;
+        };
+        (centre && self.centre_on(price, auto))
+            || (viewport.follows_live() && self.keep_in_view(price))
     }
 
     #[must_use]
