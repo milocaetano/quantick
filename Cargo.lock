@@ -3200,6 +3200,7 @@ dependencies = [
  "quantick-pine",
  "quantick-stores",
  "quantick-trading",
+ "quantick-workspace",
  "rust_decimal",
  "schemars",
  "serde",

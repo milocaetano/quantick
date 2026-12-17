@@ -191,7 +191,7 @@ fn remove_cancel_and_escape_clear_pending_without_mutation() {
             assert_eq!(control.label, choice.label());
             assert_eq!(
                 control.capability,
-                quantick_control_handlers::canvas::answer_capability(choice)
+                quantick_control_wire::canvas::answer_capability(choice)
             );
         }
         if escape {

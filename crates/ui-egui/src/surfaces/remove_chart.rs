@@ -4,7 +4,7 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_control_handlers::canvas::answer_capability;
+use quantick_control_wire::canvas::answer_capability;
 use quantick_workspace::canvas::{RemoveAnswer, RemovePrompt};
 
 use crate::pane_menu::{PaneMenus, danger_ink};

@@ -20,6 +20,8 @@ quantick-pine = { path = "../pine" }
 quantick-stores = { path = "../stores" }
 # The closed trades a session report row is projected from.
 quantick-trading = { path = "../trading" }
+# The canvas menu, drop target and remove answers mapped to capability ids.
+quantick-workspace = { path = "../workspace" }
 # PNG encoding for the evidence screenshot: a raster no viewer accepts would
 # make an evidence image useless to the human reading the bundle.
 png = { workspace = true }

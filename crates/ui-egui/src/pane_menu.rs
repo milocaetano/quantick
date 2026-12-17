@@ -1,11 +1,11 @@
 //! Paints a chart's ⋯ at its header's right end, the menu it hangs, and the
 //! strip a minimized chart folds to. What the rows say and do is
-//! `quantick_workspace::canvas::menu`'s and `quantick_control_handlers::canvas`'s;
+//! `quantick_workspace::canvas::menu`'s and `quantick_control_wire::canvas`'s;
 //! a press is only recorded here, for the window to carry out.
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, vec2};
 use egui_phosphor::regular as icons;
-use quantick_control_handlers::canvas::item_capability;
+use quantick_control_wire::canvas::item_capability;
 use quantick_workspace::canvas::{CanvasState, Edge, PANE_MENU_BUTTON_PX, PaneMenuItem as Item};
 use quantick_workspace::canvas::{PaneSlot, pane_menu};
 
@@ -43,7 +43,7 @@ impl PaneMenus {
         slot: PaneSlot,
         state: &CanvasState,
     ) {
-        use quantick_control_handlers::canvas::{FLOAT_CAPABILITY_ID, POP_OUT_CAPABILITY_ID};
+        use quantick_control_wire::canvas::{FLOAT_CAPABILITY_ID, POP_OUT_CAPABILITY_ID};
         use quantick_workspace::canvas::{PaneMode, RESIZE_GRIP_PX};
         let windowed = state.mode(slot) == Some(PaneMode::OsWindow);
         let hit = if state.mode(slot) == Some(PaneMode::Floating) {
