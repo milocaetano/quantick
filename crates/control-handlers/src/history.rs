@@ -4,16 +4,16 @@
 //! [`run_history`], the toolbar press's own path, and the tab's own cancel.
 
 use crate::call::{answer, parse};
-use crate::wire::history::{
-    CANCEL, HistoryCancelInput, HistoryCancelResult, HistoryLoadInput, HistoryLoadResult,
-    HistoryLoadSnapshot, LOAD,
-};
 use quantick_control::{
     error::ControlError,
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::history::{
+    CANCEL, HistoryCancelInput, HistoryCancelResult, HistoryLoadInput, HistoryLoadResult,
+    HistoryLoadSnapshot, LOAD,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::{HistoryAct, HistoryOutcome, HistoryReply};
 use quantick_sources::history_reach::{HistoryReach, MAX_REACH_HOURS, MAX_REACH_SESSIONS};

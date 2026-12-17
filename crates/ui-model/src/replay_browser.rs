@@ -4,7 +4,7 @@ use crate::error::ModelError;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use quantick_control_handlers::wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
+use quantick_control_wire::windows::{REPLAY_BROWSER, REPLAY_FORMAT_HELP};
 
 use quantick_replay::{Library, SessionEntry};
 

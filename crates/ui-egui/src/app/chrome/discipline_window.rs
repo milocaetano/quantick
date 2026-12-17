@@ -9,7 +9,7 @@ use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
 
 use crate::app::GatewayPort;
 use crate::control::ActionOrigin;
-use quantick_control_handlers::wire::windows::DISCIPLINE;
+use quantick_control_wire::windows::DISCIPLINE;
 
 /// `QUANTICK_DISCIPLINE=card` and `QUANTICK_WINDOW`'s windows, before the
 /// toolbar draws so the card paints this frame.

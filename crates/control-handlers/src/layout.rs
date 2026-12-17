@@ -20,8 +20,6 @@ use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
 use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use crate::owner_fault::OwnerFault;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
-use crate::wire::{chart, workspace};
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
 use quantick_chart::state::{BarConfiguration, BarKind, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
@@ -33,16 +31,20 @@ use quantick_control::{
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};
+use quantick_control_wire::readback::{
+    EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
+};
+use quantick_control_wire::{chart, workspace};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use crate::wire::workspace::{
+use quantick_control_host::authority::LAYOUT_MODULE_ID;
+pub use quantick_control_wire::workspace::{
     BAR_SPEC_CAPABILITY_ID, LayoutTabSnapshot, TAB_CREATE_CAPABILITY_ID, TAB_SWITCH_CAPABILITY_ID,
 };
-use quantick_control_host::authority::LAYOUT_MODULE_ID;
 
 mod stack;
 pub(crate) mod v2;
@@ -897,12 +899,12 @@ pub const READBACK: Readback = Readback {
     capability: RESIZE_PAIR_CAPABILITY_ID,
     policy: IdempotencyPolicy::Optional,
     read: SNAPSHOT_CAPABILITY_ID,
-    scope: Some(crate::wire::scene::CONTROLS_SCOPE_ID),
+    scope: Some(quantick_control_wire::scene::CONTROLS_SCOPE_ID),
     event: None,
     field: "controls[].bounds",
     applied_when: "the addressed context divider's bounds reflect the applied vertical position",
     proven_by: &["every_reachable_optional_row_replays_a_dropped_answer_and_begins_once"],
-    replay: Some(crate::wire::readback::Replay::Stateful),
+    replay: Some(quantick_control_wire::readback::Replay::Stateful),
 };
 
 /// Version 2 of the layout calls answers the share exactly, and v1 stays.

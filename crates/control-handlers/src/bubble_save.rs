@@ -3,10 +3,10 @@
 use crate::addressed_pane::AddressedPanePort;
 use crate::bubble_pane::BubblePane;
 use crate::call::{answer, parse};
-use crate::wire::bubble_save::{SAVE_CHANGES, SaveChangesInput, SaveChangesResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::bubble_save::{SAVE_CHANGES, SaveChangesInput, SaveChangesResult};
 use serde_json::Value;
 
 pub fn register<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(

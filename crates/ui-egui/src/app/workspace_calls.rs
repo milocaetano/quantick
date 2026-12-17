@@ -433,9 +433,9 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
     }
     fn apply_chart_settings(
         &mut self,
-        input: quantick_control_handlers::wire::chart_settings::ChartSettingsInput,
+        input: quantick_control_wire::chart_settings::ChartSettingsInput,
     ) -> Result<
-        quantick_control_handlers::wire::chart_settings::ChartSettingsResult,
+        quantick_control_wire::chart_settings::ChartSettingsResult,
         quantick_stores::candle_presets::PresetError,
     > {
         self.layer_wiring().chart_settings(input)

@@ -127,7 +127,7 @@ fn a_secondary_drag_is_temporary_until_it_is_dismissed_or_converted() {
     );
     assert_eq!(
         channel.role,
-        quantick_control_handlers::wire::scene::SceneRoleDto::Tool
+        quantick_control_wire::scene::SceneRoleDto::Tool
     );
     assert!(channel.availability.available);
     assert!(

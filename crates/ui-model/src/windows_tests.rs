@@ -4,7 +4,7 @@ use crate::chrome_menu_bar::{Action, Node, window_rows};
 use crate::harness::window_hook;
 use quantick_control_handlers::window_act::WindowAct;
 use quantick_control_handlers::window_surface::open_act;
-use quantick_control_handlers::wire::windows::{MenuSection, Window};
+use quantick_control_wire::windows::{MenuSection, Window};
 
 /// A window added in test code only.
 static TABLE: &[Window] = &[Window {
@@ -44,7 +44,7 @@ fn a_new_row_reaches_the_menu_the_act_the_call_and_the_hook() {
 
 #[test]
 fn the_discipline_alias_still_opens_its_window() {
-    let table = quantick_control_handlers::wire::windows::WINDOWS;
+    let table = quantick_control_wire::windows::WINDOWS;
     let opened = window_hook(None, Some("window"), table);
     assert_eq!(opened, [WindowAct::Open("discipline")]);
     assert!(

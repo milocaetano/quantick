@@ -17,7 +17,7 @@ fn a_market_hold_refuses_the_header_until_the_rail_is_clicked() {
         &**h.state().active_tab().tape(),
     );
     assert!(read.tape_fold_held_by_market && read.fold_market_closed);
-    let open = quantick_control_handlers::wire::tape_fold::TapeFold::Open;
+    let open = quantick_control_wire::tape_fold::TapeFold::Open;
     assert_eq!(read.tape_fold, open, "the stored view stays beside");
     let id = format!(
         "pane.{}.header.side.tape",

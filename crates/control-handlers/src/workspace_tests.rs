@@ -4,7 +4,7 @@
 use super::*;
 use crate::scratch::ScratchDir;
 use crate::tabs::TabDirectory;
-use crate::wire::workspace::MarketWindowSnapshot;
+use quantick_control_wire::workspace::MarketWindowSnapshot;
 use quantick_stores::config::AppConfig;
 
 /// One tab's canvas as plain fields a test sets; its panes are the flow

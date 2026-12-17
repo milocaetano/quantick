@@ -9,13 +9,13 @@
 
 use crate::call::CallSpec;
 use crate::layout::REARRANGE_STALE;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
-use crate::wire::workspace::{CanvasDimension, CanvasPaneDto};
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::authority::{
     CANVAS_MODULE_ID, DURABLE, LAYOUT_PERMISSIONS, Posture, Spec,
 };
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
+use quantick_control_wire::workspace::{CanvasDimension, CanvasPaneDto};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -329,7 +329,7 @@ pub const READBACKS: &[Readback] = &[
     snapshot(
         OPEN_WINDOW_MENU_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
-        crate::wire::scene::CONTROLS_SCOPE_ID,
+        quantick_control_wire::scene::CONTROLS_SCOPE_ID,
         "controls[].selected",
         "the toolbar.window_menu control is listed and selected",
         &[EVERY_OPTIONAL_TEST],
@@ -370,7 +370,7 @@ const fn edit(capability: &'static str, applied: &'static str) -> Readback {
     snapshot(
         capability,
         IdempotencyPolicy::Optional,
-        crate::wire::workspace::SCOPE_ID,
+        quantick_control_wire::workspace::SCOPE_ID,
         "tabs[].canvas",
         applied,
         &[EVERY_OPTIONAL_TEST],

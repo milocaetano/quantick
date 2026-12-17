@@ -582,7 +582,7 @@ fn market_windows_physical_placement_uses_child_scale_after_a_higher_dpi_source(
 fn market_window_control_placement_reports_acceptance_separately_from_native_observation() {
     use quantick_control::wire::WireU64;
     use quantick_control_handlers::market_windows::{NativeWindowHost, PlacementInput};
-    use quantick_control_handlers::wire::{
+    use quantick_control_wire::{
         native_window::{WindowInput, WindowState},
         workspace::PhysicalPlacement,
     };

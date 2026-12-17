@@ -47,7 +47,7 @@ fn registered_contracts_are_inert() {
         .iter()
         .find_map(|node| match node {
             menu::Node::Submenu {
-                id: quantick_control_handlers::wire::window_menu::SubmenuId::Panels,
+                id: quantick_control_wire::window_menu::SubmenuId::Panels,
                 nodes,
                 ..
             } => Some(nodes),

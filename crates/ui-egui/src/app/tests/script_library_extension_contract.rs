@@ -162,9 +162,9 @@ fn actor() -> ActorContext {
 fn script_library_extension_contract() {
     let mut registry: ActionRegistry<FakeEditor, ()> = ActionRegistry::new();
     let mut descriptor = spec_descriptor::<
-        quantick_control_handlers::wire::indicator_picker::PickerInput,
-        quantick_control_handlers::wire::indicator_picker::PickerResult,
-    >(&quantick_control_handlers::wire::indicator_picker::PICKER);
+        quantick_control_wire::indicator_picker::PickerInput,
+        quantick_control_wire::indicator_picker::PickerResult,
+    >(&quantick_control_wire::indicator_picker::PICKER);
     descriptor.id = quantick_control::id::CapabilityId::new("indicator.fake_editor").unwrap();
     descriptor.input_schema = quantick_control::schema::generated_schema::<Value>();
     descriptor.output_schema = quantick_control::schema::generated_schema::<Value>();

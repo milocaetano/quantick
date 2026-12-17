@@ -12,11 +12,11 @@
 //! `changed: false` and journals nothing, bar a delete, which is refused with
 //! `workspace.unknown`.
 
-use crate::wire::workspace::{BOOK_WRITE, MODULE_ID, TAB_CHANGE};
 use quantick_control_host::authority::{
     DESK_PERMISSIONS, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, Spec, TAB_MODULE_ID,
     spec_descriptor,
 };
+use quantick_control_wire::workspace::{BOOK_WRITE, MODULE_ID, TAB_CHANGE};
 use std::marker::PhantomData;
 
 use quantick_control::error::ControlError;
@@ -41,8 +41,8 @@ use super::{
 };
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use crate::wire::workspace_colour::{
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use quantick_control_wire::workspace_colour::{
     ColourWarningDto, WORKSPACE_COLOUR_PALETTE, WORKSPACE_COLOUR_POPOVER,
     WorkspaceColourPaletteInput, WorkspaceColourPaletteResult, WorkspaceColourPopoverInput,
     WorkspaceColourPopoverResult,

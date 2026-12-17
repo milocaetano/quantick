@@ -3,7 +3,7 @@ use super::*;
 use crate::panel_test_support::TestPass as _;
 use quantick_chart::indicator_session::IndicatorCommand;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
-use quantick_control_handlers::wire::script::validate_script;
+use quantick_control_wire::script::validate_script;
 use quantick_stores::script_library::{
     ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
 };

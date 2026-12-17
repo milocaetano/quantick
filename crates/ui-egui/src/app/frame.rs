@@ -22,7 +22,7 @@ use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
 use quantick_control_handlers::market_palette::MarketPaletteOwner;
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_sources::recovery::Stall;
 use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
 use quantick_ui_model::market_palette::Intent as PaletteUiIntent;

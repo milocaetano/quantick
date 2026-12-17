@@ -7,7 +7,7 @@ use crate::surfaces::{ChartSettingsTab, HostIntent, Surfaces};
 use eframe::egui;
 use quantick_chart::pane_style::{ChartSurface, StyleSurface, StyleTarget};
 use quantick_control_handlers::chart_settings as settings;
-use quantick_control_handlers::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
+use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_stores::candle_presets::PresetError;
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::{candle_settings::CandleSettings, footprint_presets::PresetStore};

@@ -203,9 +203,7 @@ fn a_colour_set_by_call_reads_alike_on_every_surface() {
         let said = said(id).unwrap_or_else(|| panic!("{id}"));
         assert!(said.ends_with("Custom #3A7BD5"), "{id}: {said}");
     }
-    let corner = said(&quantick_control_handlers::wire::scene::tab_control_id(
-        first,
-    ));
+    let corner = said(&quantick_control_wire::scene::tab_control_id(first));
     let corner = corner.expect("the tab's words");
     assert!(
         corner.starts_with("Workspace corner #3A7BD5; price "),

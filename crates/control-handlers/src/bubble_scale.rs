@@ -4,15 +4,15 @@
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
 use crate::ids::Invariant as _;
-use crate::wire::bubble_scale::{
-    BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
-    DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
-};
 use quantick_control::{
     error::ControlError, id::PreconditionId, registry::RegistryError, wire::ActorContext,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::bubble_scale::{
+    BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
+    DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
+};
 use serde_json::Value;
 
 /// What the bubble size rule reads about a pane.

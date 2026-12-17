@@ -13,9 +13,6 @@
 
 use crate::call::parse;
 use crate::ids::Invariant as _;
-use crate::wire::deal_recording::{
-    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
-};
 use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
@@ -23,6 +20,9 @@ use quantick_control::{
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::deal_recording::{
+    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 

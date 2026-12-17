@@ -41,9 +41,9 @@ use crate::owner_fault::OwnerFault;
 use crate::script_strategy::ScriptTab;
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
-use crate::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
-use crate::wire::interaction::CursorSnapshot;
 use crate::workspace::{WorkspacePaneRead, WorkspaceScopeTab, WorkspaceTabReading};
+use quantick_control_wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
+use quantick_control_wire::interaction::CursorSnapshot;
 
 /// The reads a tab's control scopes need from the shell it runs in: what
 /// its last paint laid out, and where the launch keeps its files.

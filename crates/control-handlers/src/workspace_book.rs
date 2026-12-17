@@ -7,14 +7,14 @@
 //!
 //! Rate class: a human or an agent acting on the window. Never per trade.
 
-use crate::wire::window_menu as text;
-use crate::wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceColourRow};
 use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::window_menu as text;
+use quantick_control_wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceColourRow};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::close_queue::{

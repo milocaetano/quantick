@@ -53,6 +53,7 @@ quantick-gateway = { path = "../gateway" }
 # The headless host machinery: projection registry, admission, idempotency, journal.
 quantick-control-host = { path = "../control-host" }
 quantick-control-handlers = { path = "../control-handlers" }
+quantick-control-wire = { path = "../control-wire" }
 quantick-engine = { path = "../engine" }
 # The feed host: the FeedCommand port and the venue adapters that run it.
 quantick-feed = { path = "../feed" }
@@ -117,9 +118,6 @@ tracing-subscriber = { workspace = true }
 # Test-only reach: the operability drift tests, the venue types the feed and
 # status-bar tests build.
 quantick-operability = { path = "../operability" }
-quantick-feed-binance = { path = "../feed-binance" }
-quantick-feed-hyperliquid = { path = "../feed-hyperliquid" }
-quantick-feed-mt5 = { path = "../feed-mt5" }
 quantick-paper = { path = "../paper", features = ["test-support"] }
 quantick-ui-model = { path = "../ui-model", features = ["test-support", "scenario-harness", "drawing-harness"] }
 # The gate clock the worker tests park a real worker on, and the ledger

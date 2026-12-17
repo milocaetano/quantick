@@ -191,7 +191,7 @@ fn an_act_that_changed_nothing_says_so_and_journals_nothing() {
 #[test]
 fn every_window_menu_row_names_a_behaviour_of_the_joined_table() {
     use crate::ui_behaviour_matrix::UI_BEHAVIOURS;
-    use crate::wire::{window_menu::ROWS, windows::WINDOWS};
+    use quantick_control_wire::{window_menu::ROWS, windows::WINDOWS};
     for row in ROWS {
         assert!(
             UI_BEHAVIOURS.iter().any(|known| known.id == row.behaviour),

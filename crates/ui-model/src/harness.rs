@@ -38,7 +38,7 @@
 use quantick_chart::geometry::PixelRect;
 use quantick_chart_interaction::scripted_menu::ScriptedMenu;
 use quantick_control_handlers::window_act::WindowAct;
-use quantick_control_handlers::wire::windows::{self, WINDOWS, Window};
+use quantick_control_wire::windows::{self, WINDOWS, Window};
 use quantick_operability::hooks::{Budgeted, CapturedInputs, HookFrame, flag, spend};
 use quantick_replay::recorder::RecordingHook;
 use quantick_sources::history_reach::CampaignEnd;

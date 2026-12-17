@@ -1,6 +1,6 @@
 //! What a client does when a call that changes something did not answer: the
 //! app's door onto the retry matrix. Why the rows exist is
-//! `quantick_control_handlers::wire::retry_matrix`; their join, the check and
+//! `quantick_control_wire::retry_matrix`; their join, the check and
 //! the renderer are `quantick_control_handlers::retry_matrix`, checked against
 //! the committed document in `quantick_control_handlers::standard`. This module
 //! renders `docs/control-plane/retry-matrix.md` from `main`'s dump path.
@@ -8,7 +8,7 @@
 #[cfg(test)]
 pub(crate) use quantick_control_handlers::retry_matrix::*;
 #[cfg(test)]
-pub(crate) use quantick_control_handlers::wire::retry_matrix::*;
+pub(crate) use quantick_control_wire::retry_matrix::*;
 
 use super::inventory::standard_contract;
 use quantick_control_handlers::standard::ContractError;

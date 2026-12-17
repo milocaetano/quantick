@@ -5,23 +5,6 @@ use crate::feed_source::FeedSnapshot;
 use crate::orderflow::{
     BubblesSnapshot, FootprintSnapshot, HeatmapSnapshot, L2Snapshot, TapeSnapshot,
 };
-use crate::wire::analysis::{DrawingsSnapshot, IndicatorsSnapshot};
-use crate::wire::chart::{ChartSnapshot, ChartWindowInput, ChartWindowPage, ChartWindowQuery};
-use crate::wire::drawing_magnet::{
-    DrawingMagnetInput, DrawingMagnetResult, ObjectMagnetInput, ObjectMagnetResult,
-};
-use crate::wire::drawing_scope::{DrawingScopeInput, DrawingScopeResult};
-use crate::wire::evidence::{
-    EvidenceCaptureInput, EvidenceChunkPage, EvidenceDocument, EvidenceManifest, EvidenceReadInput,
-};
-use crate::wire::health::HealthSnapshot;
-use crate::wire::indicator_guide::{IndicatorGuideInput, IndicatorGuideResult};
-use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
-use crate::wire::layers::LayersSnapshot;
-use crate::wire::notify::{NotifyInput, NotifyResult};
-use crate::wire::scene::SceneSnapshot;
-use crate::wire::script::{AttachInput, AttachResult, DetachInput, DetachResult, ScriptDiagnostic};
-use crate::wire::workspace::WorkspaceSnapshot;
 use quantick_control::annotation::{AnnotationInput, AnnotationResult, RemoveInput, RemoveResult};
 use quantick_control::schema::generated_schema;
 use quantick_control_host::authority::{DescribeResult, EmptyInput, SnapshotReadInput};
@@ -30,6 +13,27 @@ use quantick_control_host::events::{EventsReadInput, EventsWaitInput};
 use quantick_control_host::journal::EventPage;
 use quantick_control_host::projection::SerializedSnapshotCapture;
 use quantick_control_host::system::SystemSnapshot;
+use quantick_control_wire::analysis::{DrawingsSnapshot, IndicatorsSnapshot};
+use quantick_control_wire::chart::{
+    ChartSnapshot, ChartWindowInput, ChartWindowPage, ChartWindowQuery,
+};
+use quantick_control_wire::drawing_magnet::{
+    DrawingMagnetInput, DrawingMagnetResult, ObjectMagnetInput, ObjectMagnetResult,
+};
+use quantick_control_wire::drawing_scope::{DrawingScopeInput, DrawingScopeResult};
+use quantick_control_wire::evidence::{
+    EvidenceCaptureInput, EvidenceChunkPage, EvidenceDocument, EvidenceManifest, EvidenceReadInput,
+};
+use quantick_control_wire::health::HealthSnapshot;
+use quantick_control_wire::indicator_guide::{IndicatorGuideInput, IndicatorGuideResult};
+use quantick_control_wire::interaction::{CursorSnapshot, SelectionSnapshot};
+use quantick_control_wire::layers::LayersSnapshot;
+use quantick_control_wire::notify::{NotifyInput, NotifyResult};
+use quantick_control_wire::scene::SceneSnapshot;
+use quantick_control_wire::script::{
+    AttachInput, AttachResult, DetachInput, DetachResult, ScriptDiagnostic,
+};
+use quantick_control_wire::workspace::WorkspaceSnapshot;
 use serde_json::Value;
 
 use crate::attention::{MarkInput, MarkResult};
@@ -51,7 +55,7 @@ macro_rules! family_documents {
         documents
     }};
     (@family $documents:ident $family:ident [catalog $(, readbacks)?]) => {
-        $documents.extend(crate::wire::$family::documents());
+        $documents.extend(quantick_control_wire::$family::documents());
     };
     (@family $documents:ident $family:ident [handler_catalog_readbacks: $($path:ident)::+]) => {
         $documents.extend(crate::$($path)::+::documents());
@@ -130,7 +134,7 @@ pub fn documents() -> Vec<SchemaDocument> {
         document::<LayersSnapshot>("observer-layers-visibility-v1.schema.json"),
     ];
     documents.extend(
-        crate::control_families!(family_documents)
+        quantick_control_wire::control_families!(family_documents)
             .into_iter()
             .map(|(file_name, schema)| SchemaDocument { file_name, schema }),
     );
