@@ -19,6 +19,27 @@ fn past_sizes(history: &LiquidityHistory, closed: &[Bar], before_ms: i64) -> Vec
     sizes
 }
 
+/// One print, buyers on even ids and sellers on odd.
+fn record(
+    history: &mut LiquidityHistory,
+    agg_id: u64,
+    timestamp_ms: i64,
+    price: &str,
+    quantity: &str,
+) {
+    history.record_aggression(&Trade {
+        agg_id,
+        timestamp_ms,
+        price: dec(price),
+        quantity: dec(quantity),
+        side: if agg_id.is_multiple_of(2) {
+            Side::Buy
+        } else {
+            Side::Sell
+        },
+    });
+}
+
 #[test]
 fn later_prints_never_resize_a_drawn_bubble() {
     // The shipped `default` look (crates/ui-egui/config/bubbles.toml): the
@@ -66,28 +87,20 @@ fn later_prints_never_resize_a_drawn_bubble() {
         ("prints, max", bare(false, BubbleSizeReference::VisibleMax)),
     ] {
         let mut history = LiquidityHistory::new(config);
-        let mut record = |agg_id: u64, timestamp_ms: i64, price: &str, quantity: &str| {
-            history.record_aggression(&Trade {
-                agg_id,
-                timestamp_ms,
-                price: dec(price),
-                quantity: dec(quantity),
-                side: if agg_id % 2 == 0 {
-                    Side::Buy
-                } else {
-                    Side::Sell
-                },
-            });
-        };
         // Three quiet minutes of small prints over forty levels, four in a row
         // on each (dust the default look may merge), enough clusters and
         // level-minutes for both scales to warm up.
         for index in 0..600_u64 {
             let quantity = ["1", "2", "3"][(index % 3) as usize];
             let price = (80 + (index / 4) % 40).to_string();
-            record(index + 1, 100 + index as i64 * 300, &price, quantity);
+            record(
+                &mut history,
+                index + 1,
+                100 + index as i64 * 300,
+                &price,
+                quantity,
+            );
         }
-        drop(record);
         let early: Vec<Bar> = (0..3)
             .map(|i| bar(i * 60_000, i * 60_000 + 59_999))
             .collect();
@@ -95,30 +108,17 @@ fn later_prints_never_resize_a_drawn_bubble() {
         assert!(!before.is_empty(), "{row}: the quiet bars draw bubbles");
 
         // A much busier stretch later moves the session's p99 and max.
-        let mut record = |agg_id: u64, timestamp_ms: i64, price: &str, quantity: &str| {
-            history.record_aggression(&Trade {
-                agg_id,
-                timestamp_ms,
-                price: dec(price),
-                quantity: dec(quantity),
-                side: if agg_id % 2 == 0 {
-                    Side::Buy
-                } else {
-                    Side::Sell
-                },
-            });
-        };
         for index in 0..600_u64 {
             let quantity = ["20", "40", "80"][(index % 3) as usize];
             let price = (80 + index % 40).to_string();
             record(
+                &mut history,
                 1_000 + index,
                 240_100 + index as i64 * 300,
                 &price,
                 quantity,
             );
         }
-        drop(record);
         let later: Vec<Bar> = (0..8)
             .map(|i| bar(i * 60_000, i * 60_000 + 59_999))
             .collect();

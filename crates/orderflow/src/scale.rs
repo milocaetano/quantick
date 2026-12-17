@@ -145,7 +145,7 @@ impl Distribution {
         } else {
             self.newest_ms.max(now_ms)
         };
-        if self.total < REFERENCE_WARM_UP || self.updates % REFERENCE_EVERY != 0 {
+        if self.total < REFERENCE_WARM_UP || !self.updates.is_multiple_of(REFERENCE_EVERY) {
             return;
         }
         let (p99, max) = (self.p99(), self.max());
