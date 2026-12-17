@@ -44,14 +44,15 @@ macro_rules! arrangement_adapter {
             record_deals: &mut $app.chrome.record_deals,
             history: &mut $app.runtime.history,
             surface: &mut $app.chrome.title_bar.surface,
-            chrome: arrangement_lender!($app.surfaces, $app.chrome.harness),
+            chrome: arrangement_lender!($app.surfaces, $app.chrome),
         }
     }};
 }
 
-/// The arrangement's chrome over the window's `$surfaces`, field by field.
+/// The arrangement's chrome over the window's `$surfaces` and `$chrome`,
+/// field by field.
 macro_rules! arrangement_lender {
-    ($surfaces:expr, $harness:expr) => {
+    ($surfaces:expr, $chrome:expr) => {
         $crate::app::arrangement_adapter::ArrangementLender {
             layout: $crate::app::layout_wiring::LayoutLender {
                 drawing_chrome: &mut $surfaces.drawing_chrome,
@@ -61,8 +62,10 @@ macro_rules! arrangement_lender {
             },
             toolrail: &mut $surfaces.toolrail,
             dock: &mut $surfaces.dock,
+            palette: &mut $surfaces.market_palette,
+            workspace_menu: &mut $chrome.window_menu.tab_workspace,
             #[cfg(any(feature = "scenario-harness", test))]
-            harness: &$harness,
+            harness: &$chrome.harness,
         }
     };
 }

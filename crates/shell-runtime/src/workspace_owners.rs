@@ -1,10 +1,12 @@
 //! The owners over the workspace runtime that paint nothing: the tab
-//! directory, the annotate tier's tabs and panes, the order-flow panel's
-//! seat, and the book's upkeep reading a tab into a recipe and putting one
-//! back. They reach the window only through its chrome ports
-//! ([`LayoutChrome`], [`ArrangementChrome`]); the window lends them and
-//! converts its calls into these owners.
+//! directory, the workspace book's calls, the annotate tier's tabs and panes,
+//! the order-flow panel's seat, and the book's upkeep reading a tab into a
+//! recipe and putting one back. They reach the window only through its chrome
+//! ports ([`LayoutChrome`], [`ArrangementChrome`]); the window lends them,
+//! with the few fields of its own a desk write records, and converts its
+//! calls into these owners.
 
+use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::pane::PaneSide as ChartSide;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
@@ -12,6 +14,8 @@ use quantick_control_handlers::annotate::{
     AnnotateOwner, AnnotatedPane, PaneSide, annotated_side, pane_side,
 };
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
+use quantick_control_handlers::owner_fault::OwnerFault;
+use quantick_control_handlers::workspace_book::{PersistError, WorkspaceOwner};
 use quantick_control_handlers::{TabDirectory, tab_index};
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{DrawingTool, NewDrawing};
@@ -19,27 +23,73 @@ use quantick_layers::LayerRegistry;
 use quantick_orderflow::ConfigDoor;
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
+use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_stores::config::AppConfig;
-use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe};
+use quantick_stores::workspaces::{
+    TabRecipeSync, WorkspaceBook, WorkspaceBookStore, WorkspaceRecipe,
+};
+use quantick_ui_model::chrome_tab_strip::Action;
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::layout_ops::LayoutPanes as _;
 use quantick_ui_model::pane_menu_apply::PaneMenuWrite;
+use quantick_ui_model::replay_browser::State as ReplayState;
 use quantick_ui_model::tab_record::{self, saved_tab_of, shown_recipe};
-use quantick_workspace::book_upkeep::TabRecipeHost;
+use quantick_workspace::arrangement::strip::StripSurface;
+use quantick_workspace::book_upkeep::{self, TabRecipeHost};
+use quantick_workspace::canvas_layout::PaneIdAllocator;
 use quantick_workspace::canvas_layout::{CanvasLayout, lay_recipe_canvas};
+use quantick_workspace::workspace_commit::DeskWrite;
 
-use crate::arrangement_adapter::ArrangementChrome;
+use crate::arrangement_adapter::{ArrangementAdapter, ArrangementChrome};
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
+use crate::metrics::instant_now;
 use crate::workspace_runtime::WorkspaceRuntime;
 
 /// The workspace's surface-free owners for one call: the runtime, the
 /// config, the preset bank new objects open with, the chart layers this
-/// build registers, and the window's chrome.
+/// build registers, the window's own fields a desk write records, and the
+/// window's chrome.
 pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub runtime: &'a mut WorkspaceRuntime<S>,
     pub config: &'a AppConfig,
     pub presets: &'a PresetStore,
     pub layers: fn() -> LayerRegistry,
+    pub pane_ids: &'a mut PaneIdAllocator,
+    pub show_perf: &'a mut bool,
+    pub record_deals: &'a mut Option<bool>,
+    pub strip: &'a mut StripSurface,
+    pub replay: &'a ReplayState,
     pub chrome: C,
+}
+
+impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
+    /// The arrangement adapter over the same workspace, lending the chrome.
+    pub fn arrangement(&mut self) -> ArrangementAdapter<'_, S, &mut C> {
+        let runtime = &mut *self.runtime;
+        ArrangementAdapter {
+            tabs: &mut runtime.tabs,
+            config: self.config,
+            style: &mut runtime.style,
+            pane_ids: &mut *self.pane_ids,
+            workspace: &mut runtime.workspace,
+            indicators: &mut runtime.indicators,
+            tz: &mut runtime.tz,
+            show_perf: &mut *self.show_perf,
+            record_deals: &mut *self.record_deals,
+            history: &mut runtime.history,
+            surface: &mut *self.strip,
+            chrome: &mut self.chrome,
+        }
+    }
+
+    /// Run one desk write; `true` once it reached the disk.
+    pub fn commit_desk(&mut self, write: DeskWrite) -> bool
+    where
+        S::Flow: ConfigDoor,
+    {
+        let replay = self.replay;
+        self.arrangement().commit_desk(replay, write)
+    }
 }
 
 impl<S: TabShell + 'static, C: LayoutChrome<S>> WorkspaceOwners<'_, S, C> {
@@ -67,6 +117,70 @@ impl<S: TabShell + 'static, C> TabDirectory for WorkspaceOwners<'_, S, C> {
     }
     fn tab_id_at(&self, index: usize) -> u64 {
         self.runtime.tabs.id_at(index)
+    }
+}
+
+/// The workspace book's calls: the book and its file, the recipes the tabs
+/// show, and the desk's autosave, tab close and workspace menu.
+impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwner for WorkspaceOwners<'_, S, C>
+where
+    S::Flow: ConfigDoor,
+{
+    fn persist_workspace_layouts(&mut self) -> Result<bool, PersistError> {
+        let layouts = self.runtime.workspace.files.layouts_mut();
+        quantick_stores::market_settings::commit_layouts(layouts)
+            .map_err(|error| PersistError::failed(error.to_string()))
+    }
+    fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
+        let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
+        Some(*pane.series.state.spec())
+    }
+    fn creation_layout(&mut self, tab: u64, apply: bool) -> Result<(), OwnerFault> {
+        self.layout()
+            .workspace_starter(tab, apply)
+            .map_err(|error| OwnerFault::new(error.to_string()))?;
+        if !apply {
+            book_upkeep::observe_tab(self, tab);
+        }
+        Ok(())
+    }
+    fn workspace_store(&mut self) -> Option<&mut WorkspaceBookStore> {
+        Some(self.runtime.workspace.files.book_mut())
+    }
+    fn workspace_store_ref(&self) -> Option<&WorkspaceBookStore> {
+        Some(self.runtime.book())
+    }
+    fn show_tab_recipe(&mut self, tab: u64, recipe: &WorkspaceRecipe) {
+        book_upkeep::show_recipe(self, tab, recipe);
+        self.layout().follow_market_changes(instant_now());
+    }
+    fn follow_workspace_owner(&mut self, _tab: u64) {
+        self.layout().follow_market_changes(instant_now());
+    }
+    fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), PersistError> {
+        (self.commit_desk(DeskWrite::AutoSave(on)))
+            .then_some(())
+            .ok_or_else(|| PersistError::failed("the desk file was not written"))
+    }
+    fn close_market_tab(&mut self, tab: u64, close: bool) -> bool {
+        // Without asking; with `close` false it only answers whether it would.
+        let Some(index) = self.runtime.tabs.position(tab) else {
+            return false;
+        };
+        if !close {
+            return self.runtime.tabs.plan_close(index).is_ok();
+        }
+        let asked = self.arrangement().apply_tab_action(Action::Close(index));
+        let closed = asked.1.is_some();
+        self.chrome.settle_strip(asked, self.runtime.tz);
+        closed
+    }
+    fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
+        let dark = self.runtime.theme().dark;
+        Some((self.chrome.workspace_menu(), dark))
+    }
+    fn tab_symbols(&self, tabs: &[u64]) -> Vec<String> {
+        tab_record::symbols_of(&self.runtime.tabs, tabs)
     }
 }
 

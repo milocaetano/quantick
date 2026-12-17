@@ -37,7 +37,7 @@ fn a_first_run_on_a_two_context_desk_seeds_after_every_pane_stands() {
 fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     let (mut app, first, second, _layouts) = scratch_desk("workspace-no-leak-all");
     app.book_mut().save_as(first, "Shared").unwrap();
-    set_tab_workspace(&mut app.workspace_calls(), second, "Shared").unwrap();
+    set_tab_workspace(&mut app.workspace_calls().owners(), second, "Shared").unwrap();
     frames(&mut app, 3);
     let edited = app.runtime.tabs.active_id();
     let other = if edited == first { second } else { first };
@@ -74,7 +74,7 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     assert!(!store.tab_row(other).1, "and no other");
     assert_eq!(live_recipe(&app.runtime, other).as_ref(), Some(&before));
 
-    let saved = save_tab_to(&mut app.workspace_calls(), edited).expect("saved");
+    let saved = save_tab_to(&mut app.workspace_calls().owners(), edited).expect("saved");
     assert_eq!(saved.tabs_changed, [other]);
     frames(&mut app, 3);
     let followed = live_recipe(&app.runtime, other).expect("an open tab");
@@ -103,7 +103,7 @@ fn an_indicator_added_on_a_flow_pane_reaches_every_pane_of_its_layout_in_both_ta
     observe_tab(&mut app, a);
     let book = app.book_mut();
     book.save_as(a, "Pair").expect("a free name");
-    set_tab_workspace(&mut app.workspace_calls(), b, "Pair").expect("a known workspace");
+    set_tab_workspace(&mut app.workspace_calls().owners(), b, "Pair").expect("a known workspace");
     frames(&mut app, 5);
     assert_eq!(app.runtime.book().tab_row(b), ("Pair".to_owned(), false));
     let panes = [PaneSide::Flow, PaneSide::Time(0), PaneSide::Time(1)];
@@ -191,14 +191,14 @@ fn a_new_workspace_reads_clean_after_real_frames() {
         );
     }
     frames(&mut app, 3);
-    save_tab_to(&mut app.workspace_calls(), first).unwrap();
+    save_tab_to(&mut app.workspace_calls().owners(), first).unwrap();
     let styled = live_recipe(&app.runtime, first).unwrap();
     assert_ne!(styled.panes[0].settings, before.panes[0].settings);
     assert_ne!(
         styled.panes[0].layers.get(layer.id()),
         before.panes[0].layers.get(layer.id())
     );
-    set_tab_workspace(&mut app.workspace_calls(), first, "Blank").unwrap();
+    set_tab_workspace(&mut app.workspace_calls().owners(), first, "Blank").unwrap();
     frames(&mut app, 3);
     let returned = live_recipe(&app.runtime, first).unwrap();
     assert_eq!(returned.panes[0].layers, before.panes[0].layers);
@@ -297,7 +297,8 @@ fn an_old_folded_recipe_lands_and_reads_clean() {
         book.observe(first, &old).expect("held");
         book.save_as(first, &name).expect("a free name");
 
-        set_tab_workspace(&mut app.workspace_calls(), second, &name).expect("a known workspace");
+        set_tab_workspace(&mut app.workspace_calls().owners(), second, &name)
+            .expect("a known workspace");
         frames(&mut app, 5);
         let tab = app.runtime.tabs.by_id(second).expect("an open tab");
         assert_eq!(tab.canvas.folds(), folds, "{case}");
@@ -341,9 +342,9 @@ fn a_folded_stacked_chart_survives_a_workspace_switch() {
     book.observe(first, &stacked).expect("held");
     book.save_as(first, "Stacked").expect("a free name");
 
-    set_tab_workspace(&mut app.workspace_calls(), first, &own).expect("its own workspace");
+    set_tab_workspace(&mut app.workspace_calls().owners(), first, &own).expect("its own workspace");
     frames(&mut app, 3);
-    set_tab_workspace(&mut app.workspace_calls(), first, "Stacked").expect("back");
+    set_tab_workspace(&mut app.workspace_calls().owners(), first, "Stacked").expect("back");
     frames(&mut app, 3);
     let tab = app.runtime.tabs.by_id(first).expect("an open tab");
     let canvas = &tab.canvas;
@@ -473,7 +474,7 @@ fn a_switch_lands_every_chart_s_rule_and_layers_and_reads_clean() {
     let book = app.book_mut();
     book.observe(first, &two).expect("held");
     book.save_as(first, "Two").expect("a free name");
-    set_tab_workspace(&mut app.workspace_calls(), first, &own).expect("its own workspace");
+    set_tab_workspace(&mut app.workspace_calls().owners(), first, &own).expect("its own workspace");
     frames(&mut app, 4);
     let reads = |app: &QuantickApp, tab: u64, name: &str| {
         let live = live_recipe(&app.runtime, tab).expect("an open tab");
@@ -486,7 +487,7 @@ fn a_switch_lands_every_chart_s_rule_and_layers_and_reads_clean() {
     reads(&app, first, &own);
 
     for (tab, to) in [(second, "Two"), (first, "Two"), (second, other.as_str())] {
-        set_tab_workspace(&mut app.workspace_calls(), tab, to).expect("a known workspace");
+        set_tab_workspace(&mut app.workspace_calls().owners(), tab, to).expect("a known workspace");
         frames(&mut app, 5);
         reads(&app, tab, to);
     }
@@ -577,7 +578,7 @@ fn a_workspace_switch_restores_the_timeframes_it_saved() {
     put(&mut app, "tick:2000", "time:300000");
     let a = shown(&app);
     quantick_control_handlers::workspace_book::save_tab_as(
-        &mut app.workspace_calls(),
+        &mut app.workspace_calls().owners(),
         tab,
         ("A", None),
     )
@@ -590,7 +591,7 @@ fn a_workspace_switch_restores_the_timeframes_it_saved() {
     );
     let b = shown(&app);
     quantick_control_handlers::workspace_book::save_tab_as(
-        &mut app.workspace_calls(),
+        &mut app.workspace_calls().owners(),
         tab,
         ("B", None),
     )
@@ -598,12 +599,12 @@ fn a_workspace_switch_restores_the_timeframes_it_saved() {
     assert_ne!(a, b);
     app.store_mut().reload();
     frames(&mut app, 2);
-    set_tab_workspace(&mut app.workspace_calls(), tab, "A").expect("a known workspace");
+    set_tab_workspace(&mut app.workspace_calls().owners(), tab, "A").expect("a known workspace");
     frames(&mut app, 4);
     assert_eq!(shown(&app), a, "A reopens on its own timeframes");
     let state = app.book().tab_state(tab);
     assert!(!state.expect("adopted").modified, "and reads clean");
-    set_tab_workspace(&mut app.workspace_calls(), tab, "B").expect("a known workspace");
+    set_tab_workspace(&mut app.workspace_calls().owners(), tab, "B").expect("a known workspace");
     frames(&mut app, 4);
     assert_eq!(shown(&app), b, "and B on its");
 }

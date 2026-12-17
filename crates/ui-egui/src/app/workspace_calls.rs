@@ -11,15 +11,12 @@ use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_handlers::annotate::AnnotateOwner;
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner;
-use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_control_handlers::pane_menu::{NO_OWNER, UNKNOWN_PANE};
 use quantick_control_handlers::tab_index;
 use quantick_control_handlers::window_act::WindowOwner;
-use quantick_control_handlers::workspace_book::{self as ops, PersistError, WorkspaceOwner};
-use quantick_engine::bar_registry::BarConfiguration;
+use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_session::window_act::WindowAct;
-use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
-use quantick_stores::workspaces::WorkspaceBookStore;
+use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_ui_model::pane_menu_apply::{MenuWindow, apply_menu};
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
@@ -36,6 +33,25 @@ pub(crate) type WorkspaceOwners<'a> = quantick_shell_runtime::workspace_owners::
     crate::shell::EguiShell,
     super::arrangement_adapter::ArrangementLender<'a>,
 >;
+
+/// The surface-free owners over `$calls`' workspace, bound, lending its
+/// arrangement chrome and the window fields a desk write records.
+macro_rules! workspace_owners {
+    ($calls:ident) => {
+        WorkspaceOwners {
+            runtime: $calls.runtime.bound_mut(&$calls.presentation.binding),
+            config: &*$calls.config,
+            presets: &$calls.drawings.presets,
+            layers: crate::pane::registered_layers,
+            pane_ids: &mut *$calls.pane_ids,
+            show_perf: &mut $calls.health.show_perf,
+            record_deals: &mut $calls.chrome.record_deals,
+            strip: &mut $calls.chrome.title_bar.surface,
+            replay: &$calls.surfaces.replay_browser.model_state,
+            chrome: arrangement_lender!($calls.surfaces, $calls.chrome),
+        }
+    };
+}
 
 /// The window's fields the workspace calls reach, borrowed apart.
 pub(crate) struct WorkspaceCalls<'a> {
@@ -94,23 +110,11 @@ impl<'a> WorkspaceCalls<'a> {
     }
     /// The owners that paint nothing, over the same workspace, bound.
     pub(crate) fn owners(self) -> WorkspaceOwners<'a> {
-        WorkspaceOwners {
-            runtime: self.runtime.bound_mut(&self.presentation.binding),
-            config: &*self.config,
-            presets: &self.drawings.presets,
-            layers: crate::pane::registered_layers,
-            chrome: arrangement_lender!(self.surfaces, self.chrome.harness),
-        }
+        workspace_owners!(self)
     }
     /// The same owners reborrowed, for a call that keeps the lent calls.
     pub(crate) fn owners_mut(&mut self) -> WorkspaceOwners<'_> {
-        WorkspaceOwners {
-            runtime: self.runtime.bound_mut(&self.presentation.binding),
-            config: &*self.config,
-            presets: &self.drawings.presets,
-            layers: crate::pane::registered_layers,
-            chrome: arrangement_lender!(self.surfaces, self.chrome.harness),
-        }
+        workspace_owners!(self)
     }
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut quantick_drawings::presets::PresetStore {
@@ -142,8 +146,7 @@ impl<'a> WorkspaceCalls<'a> {
 
     /// Run one desk write over the live window; `true` once it reached the disk.
     pub(super) fn commit_desk(&mut self, write: DeskWrite) -> bool {
-        let replay = &self.surfaces.replay_browser.model_state;
-        arrangement_adapter!(self).commit_desk(replay, write)
+        self.owners_mut().commit_desk(write)
     }
 
     /// What the frame owes the book, once its panes are built and seeded; with
@@ -154,7 +157,7 @@ impl<'a> WorkspaceCalls<'a> {
         self.runtime.workspace.files.book().save_upkeep(upkeep.save);
         let due = upkeep.write_through;
         if !due.is_empty() {
-            self.as_hand(|calls, to| ops::write_through(calls, to, &due));
+            self.as_hand(|calls, to| ops::write_through(&mut calls.owners_mut(), to, &due));
         }
     }
 
@@ -180,18 +183,10 @@ impl<'a> WorkspaceCalls<'a> {
         let symbol = self.runtime.active_tab().core.symbol.clone();
         let mut menu = std::mem::take(&mut self.chrome.window_menu.tab_workspace);
         self.as_hand(|calls, to| {
-            ops::apply_row_command(calls, to, &mut menu, tab, &symbol, command)
+            let owners = &mut calls.owners_mut();
+            ops::apply_row_command(owners, to, &mut menu, tab, &symbol, command)
         });
         self.chrome.window_menu.tab_workspace = menu;
-    }
-
-    /// Close the market tab at `index` without asking.
-    fn close_tab_at(&mut self, index: usize) -> bool {
-        let close = crate::tabstrip::TabAction::Close(index);
-        let asked = arrangement_adapter!(self).apply_tab_action(close);
-        let closed = asked.1.is_some();
-        super::menu_bar::settle_strip(&mut self.surfaces.market_palette, self.runtime.tz, asked);
-        closed
     }
 }
 
@@ -276,72 +271,6 @@ impl WindowOwner for WorkspaceCalls<'_> {
     }
 }
 
-impl WorkspaceOwner for WorkspaceCalls<'_> {
-    fn persist_workspace_layouts(&mut self) -> Result<bool, PersistError> {
-        quantick_stores::market_settings::commit_layouts(self.runtime.workspace.files.layouts_mut())
-            .map_err(|error| PersistError::failed(error.to_string()))
-    }
-    fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
-        let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
-        Some(*pane.series.state.spec())
-    }
-    fn creation_layout(&mut self, tab: u64, apply: bool) -> Result<(), OwnerFault> {
-        self.layout()
-            .workspace_starter(tab, apply)
-            .map_err(|error| OwnerFault::new(error.to_string()))?;
-        if !apply {
-            book_upkeep::observe_tab(&mut self.owners_mut(), tab);
-        }
-        Ok(())
-    }
-    fn workspace_store(&mut self) -> Option<&mut WorkspaceBookStore> {
-        Some(self.runtime.workspace.files.book_mut())
-    }
-    fn workspace_store_ref(&self) -> Option<&WorkspaceBookStore> {
-        Some(self.runtime.workspace.files.book())
-    }
-    fn show_tab_recipe(&mut self, tab: u64, recipe: &quantick_stores::workspaces::WorkspaceRecipe) {
-        book_upkeep::show_recipe(&mut self.owners_mut(), tab, recipe);
-        self.layout().follow_market_changes(instant_now());
-    }
-    fn follow_workspace_owner(&mut self, _tab: u64) {
-        self.layout().follow_market_changes(instant_now());
-    }
-    fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), PersistError> {
-        (self.commit_desk(DeskWrite::AutoSave(on)))
-            .then_some(())
-            .ok_or_else(|| PersistError::failed("the desk file was not written"))
-    }
-    fn close_market_tab(&mut self, tab: u64, close: bool) -> bool {
-        let index = self.runtime.tabs.position(tab);
-        // Without asking; with `close` false it only answers whether it would.
-        let Some(index) = index else { return false };
-        if !close {
-            return self.runtime.tabs.plan_close(index).is_ok();
-        }
-        self.close_tab_at(index)
-    }
-    fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
-        let dark = self.runtime.appearance.resolved().dark;
-        Some((&mut self.chrome.window_menu.tab_workspace, dark))
-    }
-    fn tab_symbols(&self, tabs: &[u64]) -> Vec<String> {
-        quantick_ui_model::tab_record::symbols_of(&self.runtime.tabs, tabs)
-    }
-}
-
-impl quantick_control_handlers::TabDirectory for WorkspaceCalls<'_> {
-    fn active_tab_index(&self) -> usize {
-        self.runtime.tabs.active_index()
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        self.runtime.tabs.position(tab_id)
-    }
-    fn tab_id_at(&self, index: usize) -> u64 {
-        self.runtime.tabs.id_at(index)
-    }
-}
-
 impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     fn switch_market(&mut self) -> bool {
         let tab = self.runtime.active_tab_mut();
@@ -369,6 +298,12 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     }
     fn maintain_workspaces(&mut self) {
         self.maintain();
+    }
+}
+
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WorkspaceOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
 }
 

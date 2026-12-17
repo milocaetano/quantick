@@ -212,7 +212,7 @@ fn alert_target_binding_end_to_end() {
     let app = h.state_mut();
     let focused = app.runtime.tabs.active_id();
     quantick_control_handlers::workspace_book::set_tab_workspace(
-        &mut app.workspace_calls(),
+        &mut app.workspace_calls().owners(),
         focused,
         &workspace,
     )

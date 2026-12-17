@@ -12,6 +12,7 @@ use quantick_session::HistorySettings;
 use quantick_session::pane_layers::FlowLayers;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
+use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_stores::config::AppConfig;
 use quantick_stores::ui_state;
 use quantick_ui_model::chrome_tab_strip::{self as tab_strip, Action, Step};
@@ -49,6 +50,12 @@ pub trait ArrangementChrome<S: TabShell>: LayoutChrome<S> {
     fn flow_band_drawn(&self, tab: &Tab<S>) -> bool;
     /// The painted chrome a desk write records, read when a write asks.
     fn capture(&self) -> ChromeCapture<'_>;
+    /// The strip let a tab go or asked for the market palette: the palette
+    /// remembers the closed market and opens when asked; `tz` stamps it.
+    fn settle_strip(&mut self, asked: StripAsk<S>, tz: TzOffset);
+    /// The window's workspace menu, which a colour popover's call opens and
+    /// acts on as a hand does.
+    fn workspace_menu(&mut self) -> &mut WorkspaceMenuState;
     /// The scripted footprint hook: new tabs open with the footprint on.
     #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
     fn harness_footprint(&self) -> bool {
@@ -88,6 +95,12 @@ impl<S: TabShell, T: ArrangementChrome<S> + ?Sized> ArrangementChrome<S> for &mu
     }
     fn capture(&self) -> ChromeCapture<'_> {
         (**self).capture()
+    }
+    fn settle_strip(&mut self, asked: StripAsk<S>, tz: TzOffset) {
+        (**self).settle_strip(asked, tz);
+    }
+    fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {
+        (**self).workspace_menu()
     }
     #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
     fn harness_footprint(&self) -> bool {
