@@ -15,10 +15,10 @@ use std::collections::BTreeMap;
 use std::mem::size_of;
 
 use quantick_engine::Side;
-
-use crate::in_force::InForce;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
+
+use crate::in_force::InForce;
 
 /// Tape time behind one summary-scale total, per price bucket.
 ///
