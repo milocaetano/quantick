@@ -26,3 +26,7 @@ pub mod strategy_describe;
 pub mod threads;
 pub mod workspace_picker;
 pub mod workspace_store;
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod scratch;
