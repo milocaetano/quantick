@@ -16,7 +16,7 @@
 //! choice at all.
 
 use crate::call::parse;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::recovery::{
     RECONNECT, RECONNECT_CAPABILITY_ID, RECOVERY_MODULE_ID, RELOAD, RELOAD_CAPABILITY_ID,

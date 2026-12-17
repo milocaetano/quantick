@@ -4,7 +4,7 @@
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::window_act::WindowOwner;
-use quantick_control::wire::ActorContext;
+use quantick_control::envelope::ActorContext;
 use serde_json::{Value, json};
 
 /// The acts a fake window was asked for.

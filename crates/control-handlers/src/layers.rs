@@ -9,10 +9,11 @@
 //! what the journal keeps are decided here.
 use crate::call::{answer, parse};
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::{ErrorCode, ModuleId, SnapshotScopeId},
     registry::{ModuleDescriptor, RegistryError},
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{

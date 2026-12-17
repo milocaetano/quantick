@@ -1063,7 +1063,7 @@ fn draw_context_dividers(tab: &mut Tab, tab_id: u64, ui: &egui::Ui, dividers: &[
                     lower_pane_id: tab.time_panes[index + 1].id,
                     wanted_y,
                 },
-                quantick_control::wire::ActorKind::HumanUi,
+                quantick_control::envelope::ActorKind::HumanUi,
                 &tab.time_panes,
             );
         }

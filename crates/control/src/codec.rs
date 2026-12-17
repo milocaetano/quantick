@@ -6,12 +6,12 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
+    envelope::{RESERVED_ACTOR_FIELDS, RequestEnvelope, ResponseEnvelope},
     handshake::{HandshakeReply, HandshakeRequest, HandshakeResponse, ProtocolLimits},
     limits::{
         CONTROL_HANDSHAKE_MAX_BYTES, CONTROL_MAX_JSON_DEPTH, CONTROL_MAX_REQUEST_BYTES,
         CONTROL_MAX_RESPONSE_BYTES, CONTROL_MAX_STRING_BYTES, CONTROL_PROTOCOL_MAX_FRAME_BYTES,
     },
-    wire::{RESERVED_ACTOR_FIELDS, RequestEnvelope, ResponseEnvelope},
 };
 
 const FRAME_HEADER_BYTES: usize = size_of::<u32>();

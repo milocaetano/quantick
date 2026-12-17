@@ -10,7 +10,7 @@ use crate::notify::NotifyAccess;
 use crate::owner_fault::OwnerFault;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
-use quantick_control::{registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;

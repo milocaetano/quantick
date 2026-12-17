@@ -14,10 +14,11 @@
 use crate::call::parse;
 use crate::ids::Invariant as _;
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
     registry::RegistryError,
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::deal_recording::{

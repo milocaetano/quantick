@@ -14,8 +14,8 @@
 //! sidecar is rare and off the frame path.
 
 use quantick_control::{
+    envelope::{ActorContext, ActorKind},
     error::ControlError,
-    wire::{ActorContext, ActorKind},
 };
 use serde_json::Value;
 

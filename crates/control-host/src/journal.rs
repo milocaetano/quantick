@@ -27,11 +27,12 @@ use std::{
 use crossbeam_channel::{Receiver, Sender, bounded};
 use quantick_control::{
     cursor::{EventCursor, EventJournalBounds},
+    envelope::{ActorContext, ActorKind},
     id::{EventKind, InstanceId, ModuleId},
     limits::{
         CONTROL_EVENT_JOURNAL_CAPACITY, CONTROL_EVENT_JOURNAL_MAX_BYTES, CONTROL_EVENT_MAX_BYTES,
     },
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::WireU64,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

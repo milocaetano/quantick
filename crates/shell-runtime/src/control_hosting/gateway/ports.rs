@@ -10,7 +10,8 @@
 
 use std::time::Duration;
 
-use quantick_control::wire::{ActorContext, ActorKind, WireU64};
+use quantick_control::envelope::{ActorContext, ActorKind};
+use quantick_control::wire::WireU64;
 use quantick_control_handlers::{JournalAccess, notify::NotifyAccess};
 use quantick_control_host::journal::NewEvent;
 

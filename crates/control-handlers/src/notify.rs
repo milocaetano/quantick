@@ -21,10 +21,10 @@ use quantick_control_host::authority::{ANNOTATE_PERMISSION_ID, spec_descriptor};
 use std::time::Duration;
 
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     limits::{CONTROL_NOTIFICATION_BURST, CONTROL_NOTIFICATION_RATE_PER_MINUTE},
     registry::RegistryError,
-    wire::ActorContext,
 };
 use quantick_control_host::{
     admission::known_error,

@@ -10,9 +10,10 @@ use crate::call::parse;
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
 use quantick_control::{
+    envelope::{ActorContext, ActorKind},
     error::ControlError,
     registry::RegistryError,
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;

@@ -3,10 +3,7 @@ use std::path::PathBuf;
 use quantick_alerts::AlertError;
 use quantick_chart::state::SpecSelector;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control::{
-    error::ControlError,
-    wire::{ActorKind, WireU64},
-};
+use quantick_control::{envelope::ActorKind, error::ControlError, wire::WireU64};
 use quantick_control_handlers::{
     OpenTabs, TabDirectory,
     alerts::{AlertDefinitionsPort, AlertsHost},

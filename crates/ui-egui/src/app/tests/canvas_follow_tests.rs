@@ -205,7 +205,7 @@ fn a_stacked_fold_is_the_models_and_restores_by_name() {
     let tab_id = app.runtime.tabs.active_id();
     let tab = app.active_tab_mut();
     let pair = (tab.time_panes[0].id, tab.time_panes[1].id);
-    let agent = quantick_control::wire::ActorKind::Agent;
+    let agent = quantick_control::envelope::ActorKind::Agent;
     let folded = tab.resize_context_pair(tab_id, pair, 1.0, agent);
     assert!(matches!(folded, Some(Ok((_, true)))), "{folded:?}");
     frames(&mut app, &ctx, 2);
@@ -236,7 +236,7 @@ fn an_expand_reads_the_inner_fold_the_window_draws() {
     let tab_id = app.runtime.tabs.active_id();
     let tab = app.active_tab_mut();
     let pair = (tab.time_panes[0].id, tab.time_panes[1].id);
-    let agent = quantick_control::wire::ActorKind::Agent;
+    let agent = quantick_control::envelope::ActorKind::Agent;
     tab.resize_context_pair(tab_id, pair, 1.0, agent);
     frames(&mut app, &ctx, 2);
     assert!(app.active_tab_mut().set_context_collapsed(true));

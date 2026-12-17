@@ -6,9 +6,9 @@ use quantick_control::id::{
     SnapshotScopeId,
 };
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::codes,
     schema::{generated_schema, validate_instance},
-    wire::RequestEnvelope,
 };
 use serde_json::json;
 

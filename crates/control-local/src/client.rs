@@ -20,13 +20,13 @@ use std::{
 use quantick_control::{
     codec::{BoundedCodec, FrameRole},
     descriptor::InstanceDescriptor,
+    envelope::{RequestEnvelope, ResponseEnvelope},
     error::{ControlError, codes},
     handshake::{
         CURRENT_PROTOCOL_VERSION, HandshakeRequest, HandshakeResponse, ProtocolVersionRange,
     },
     id::{CapabilityId, ErrorCode, IdempotencyKey, InstanceId, PermissionId, ProfileId, RequestId},
     limits::{CONTROL_HANDSHAKE_TIMEOUT_MS, CONTROL_REQUEST_ID_MAX_BYTES},
-    wire::{RequestEnvelope, ResponseEnvelope},
 };
 use serde_json::Value;
 

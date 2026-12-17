@@ -8,7 +8,7 @@
 //! signature names only the implemented families runs against it; one that
 //! names more does not compile against it, which is the port's point.
 
-use quantick_control::wire::{ActorContext, ActorKind};
+use quantick_control::envelope::{ActorContext, ActorKind};
 use quantick_feed as feed;
 use tokio::sync::mpsc;
 

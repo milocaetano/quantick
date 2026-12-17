@@ -6,9 +6,8 @@ use quantick_control::annotation::{
     ANNOTATION_PRICE_DECIMALS, AnnotationAuthor, ChartResolvedAnchor, ResolvedAnchor,
     canonical_bar_position,
 };
-use quantick_control::wire::{
-    ActorContext, CanonicalDecimal, canonical_decimal, canonical_f64, wire_usize,
-};
+use quantick_control::envelope::ActorContext;
+use quantick_control::wire::{CanonicalDecimal, canonical_decimal, canonical_f64, wire_usize};
 use quantick_engine::bar_registry::BarConfiguration;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -56,11 +55,11 @@ pub use crate::admission::known_error;
 
 /// The wire name of an actor kind — the same text `ActorKind` serializes to,
 /// for the places that carry it as plain text (a drawing's author).
-pub fn actor_kind_name(kind: quantick_control::wire::ActorKind) -> &'static str {
+pub fn actor_kind_name(kind: quantick_control::envelope::ActorKind) -> &'static str {
     match kind {
-        quantick_control::wire::ActorKind::HumanUi => "human_ui",
-        quantick_control::wire::ActorKind::Automation => "automation",
-        quantick_control::wire::ActorKind::Agent => "agent",
+        quantick_control::envelope::ActorKind::HumanUi => "human_ui",
+        quantick_control::envelope::ActorKind::Automation => "automation",
+        quantick_control::envelope::ActorKind::Agent => "agent",
     }
 }
 

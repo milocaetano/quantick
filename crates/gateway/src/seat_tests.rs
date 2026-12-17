@@ -10,12 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded};
+use quantick_control::envelope::RequestEnvelope;
 use quantick_control::error::codes;
 use quantick_control::id::{
     CapabilityId, ConnectionId, InstanceId, PermissionId, ProfileId, RequestId,
 };
 use quantick_control::system::BuildIdentity;
-use quantick_control::wire::RequestEnvelope;
 use quantick_control_handlers::observer::{PreparedAction, PreparedDispatch, PreparedRequest};
 use quantick_control_host::journal::EventJournal;
 use quantick_control_host::rate::TokenBucket;

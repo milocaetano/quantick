@@ -7,9 +7,10 @@ use schemars::JsonSchema;
 use crate::analysis::DRAWINGS_SCOPE_ID;
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::registry::IdempotencyPolicy::Optional;
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
 use serde::{Deserialize, Serialize};
 

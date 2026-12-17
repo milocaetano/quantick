@@ -43,9 +43,9 @@ pub use quantick_control_host::authority::CAPABILITY_VERSION;
 pub use quantick_control_host::authority::{TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
-    wire::ActorContext,
 };
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::admission::known_error;

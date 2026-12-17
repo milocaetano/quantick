@@ -13,10 +13,10 @@
 //! is the docking, the refusals' codes and the journal; the family's posture
 //! and permission are `crate::trade`'s.
 
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use quantick_control::registry::RegistryError;
-use quantick_control::wire::ActorContext;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID};

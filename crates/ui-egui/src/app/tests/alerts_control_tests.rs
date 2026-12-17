@@ -1,6 +1,9 @@
 //! Actual loopback admission, persistence and retry/readback proofs.
 use super::*;
-use quantick_control::error::codes;
+use quantick_control::{
+    envelope::{ActorKind, ResponseOutcome},
+    error::codes,
+};
 use quantick_control_local::client::{LocalClient, discover_in};
 use quantick_control_wire::alerts as schema;
 use serde_json::{Value, json};
@@ -170,10 +173,7 @@ fn alert_socket_crud_retry_and_readback() {
         schema::CREATE,
         json!({"spec":spec}),
     );
-    assert!(matches!(
-        no_key.outcome,
-        quantick_control::wire::ResponseOutcome::Failure { .. }
-    ));
+    assert!(matches!(no_key.outcome, ResponseOutcome::Failure { .. }));
     let valid = remote_call(
         &mut app,
         &ctx,
@@ -527,7 +527,7 @@ fn a_hand_call_is_journaled_like_the_agents() {
     assert_eq!(by_hand.payload["operation"], by_agent.payload["operation"]);
     let kind =
         |event: &quantick_control_host::journal::SemanticEvent| event.actor.as_ref().unwrap().kind;
-    assert_eq!(kind(by_hand), quantick_control::wire::ActorKind::HumanUi);
+    assert_eq!(kind(by_hand), ActorKind::HumanUi);
     assert_ne!(kind(by_agent), kind(by_hand));
     assert_eq!(app.runtime.alerts.core.book.views().unwrap().len(), 2);
     assert_eq!(app.surfaces.alerts.model_state.error(), None);

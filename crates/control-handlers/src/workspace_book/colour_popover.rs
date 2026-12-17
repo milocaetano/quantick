@@ -5,8 +5,8 @@
 //! the palette, the question's words and the warnings are
 //! `quantick_stores::workspaces::palette`'s.
 
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
-use quantick_control::wire::ActorContext;
 use quantick_control_wire::workspace_colour::{
     ColourWarningDto, POPOVER_CLOSED_CODE, WorkspaceColourPaletteInput,
     WorkspaceColourPaletteResult, WorkspaceColourPopoverInput, WorkspaceColourPopoverResult,

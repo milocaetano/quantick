@@ -1,9 +1,6 @@
 //! Which tab a call names: the one port every tab-scoped family shares.
 
-use quantick_control::{
-    error::ControlError,
-    wire::{ActorKind, WireU64},
-};
+use quantick_control::{envelope::ActorKind, error::ControlError, wire::WireU64};
 use quantick_control_host::journal::NewEvent;
 
 /// The window's tabs as a call addresses them: by stable id, by position,
