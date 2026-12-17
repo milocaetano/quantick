@@ -66,8 +66,8 @@ pub struct RouteLockView {
     /// mode, warned in `warn` mode.
     pub locked: bool,
     /// The rule that stands, while one does: the day loss limit outranks a
-    /// pause running beside it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// pause running beside it. Null for the cutoff, which `why` names.
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "v1_rule")]
     pub rule: Option<LockRule>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
@@ -80,6 +80,12 @@ pub struct RouteLockView {
     /// The auto-flatten, once it fired this session date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_flattened: Option<Flattened>,
+}
+
+/// The rule as the v1 wire names it: the cutoff is not in its union.
+fn v1_rule<S: serde::Serializer>(rule: &Option<LockRule>, wire: S) -> Result<S::Ok, S::Error> {
+    rule.filter(|rule| *rule != LockRule::Cutoff)
+        .serialize(wire)
 }
 
 /// When an edit of the rules takes effect.

@@ -14,7 +14,7 @@ fn day_of(rules: LockRules, pnls: &[i64]) -> TradingLock {
     let mut lock = lock_on(rules);
     for (index, pnl) in pnls.iter().enumerate() {
         let opened = at(i64::try_from(index).unwrap() * 10);
-        lock.tell(opened, today());
+        lock.tell(opened, today(), ClockTime::hm(9, 0));
         lock.record_close(Route::Sim, &closed(opened, 1, *pnl));
     }
     lock

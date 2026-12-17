@@ -3,7 +3,7 @@
 
 use quantick_engine::civil::CivilDate;
 use quantick_paper::trading_lock::{
-    LockDay, LockHandle, LockMode, LockRule, LockRules, Preset, TradingLock,
+    ClockTime, LockDay, LockHandle, LockMode, LockRule, LockRules, Preset, TradingLock,
 };
 
 use super::*;
@@ -24,7 +24,11 @@ fn lock(rules: &LockRules, sim: &str) -> LockHandle {
         .into(),
     };
     let lock = LockHandle::new(TradingLock::new(rules.clone(), Some(day)));
-    lock.tell(OPEN_MS, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        OPEN_MS,
+        CivilDate::from_ymd(2026, 12, 3),
+        ClockTime::hm(9, 0),
+    );
     lock
 }
 
@@ -216,7 +220,13 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
 
     form.apply(Preset::Standard);
     assert_eq!(form.preset(), Some(Preset::Standard));
-    assert!(form.rows().iter().all(|row| row.enabled));
+    use LockRule::{AutoFlatten, DailyLoss, MaxSize, Pause, Stop};
+    let rows = form.rows();
+    let on = rows.iter().filter(|row| row.enabled).map(|row| row.rule);
+    assert!(
+        on.eq([DailyLoss, AutoFlatten, MaxSize, Stop, Pause]),
+        "no preset sets the cutoff"
+    );
     *form.text_mut("max_size.contracts") = "3".to_owned();
     assert_eq!(form.preset(), None, "an edited number is custom");
 
@@ -244,6 +254,19 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     form.set_enabled(LockRule::Stop, false);
     form.set_enabled(LockRule::AutoFlatten, false);
     form.set_mode(LockMode::Warn);
+    *form.text_mut("cutoff.at") = "12h".to_owned();
+    assert!(!form.save(&lock));
+    let typed = form.error.as_deref();
+    assert_eq!(
+        typed,
+        Some("the cutoff time must be a time like 12:00: '12h'")
+    );
+    *form.text_mut("cutoff.at") = "11:30".to_owned();
+    form.set_enabled(LockRule::Cutoff, true);
+    *form
+        .flag_mut("cutoff.when_last_trade_lost")
+        .expect("a flag") = false;
+    assert_eq!(form.flag_mut("pause.minutes"), None, "not a flag");
     assert!(form.save(&lock), "{:?}", form.error);
     let mut wanted = Preset::Standard.rules(LockMode::Warn);
     wanted.max_size.contracts = 3.into();
@@ -252,6 +275,9 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     wanted.daily_loss.final_contract_points = 50.into();
     wanted.auto_flatten.enabled = false;
     wanted.auto_flatten.overshoot_points = 0.into();
+    wanted.cutoff.enabled = true;
+    wanted.cutoff.at = ClockTime::hm(11, 30);
+    wanted.cutoff.when_last_trade_lost = false;
     let report = lock.report();
     assert_eq!(report.rules, wanted, "a quiet day takes the edit today");
     assert_eq!(report.next_rules, None);
