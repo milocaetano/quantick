@@ -8,31 +8,8 @@
 
 use crate::lend::lent_host;
 use quantick_chart_interaction::pane_ask::PaneAsk;
-use quantick_chart_interaction::tool_rail::ToolboxDock;
-use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
 use quantick_session::window_act::WindowAct;
-use quantick_workspace::dock::DockTab;
-
-/// The act a `⋮` menu row stands for, if it is one of these.
-#[must_use]
-pub const fn of_row(row: RowId) -> Option<WindowAct> {
-    Some(match row {
-        RowId::DockSession => WindowAct::OpenDockTab(DockTab::Session),
-        RowId::DockPaperTrading => WindowAct::OpenDockTab(DockTab::Trading),
-        RowId::DockTrades => WindowAct::OpenDockTab(DockTab::Trades),
-        RowId::DockStrategies => WindowAct::OpenDockTab(DockTab::Strategies),
-        RowId::ToolbarLeft => WindowAct::SetToolboxDock(ToolboxDock::Left),
-        RowId::ToolbarTop => WindowAct::SetToolboxDock(ToolboxDock::Top),
-        RowId::ToolbarBottom => WindowAct::SetToolboxDock(ToolboxDock::Bottom),
-        RowId::ToolbarHidden => WindowAct::ToggleToolbox,
-        RowId::TogglePanels => WindowAct::ToggleDock,
-        RowId::CloseReplay => WindowAct::CloseReplay,
-        RowId::RevealDesk => WindowAct::RevealDesk,
-        RowId::ResetStartupDesk => WindowAct::ResetStartupDesk,
-        _ => return None,
-    })
-}
 
 /// The act a pane's ask stands for, if it is one of these. The settings
 /// act opens on the focused pane, so a slot asked from another pane

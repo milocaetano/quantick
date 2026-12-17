@@ -5,10 +5,10 @@ use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
 use crate::flow_door::{self, FlowConfigPane};
 use quantick_control::wire::CanonicalDecimal;
+use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::wire::canonical_f32;
 use quantick_control_wire::heatmap_look_set::{
     HEATMAP_LOOK_SET, HeatmapLookSetInput, HeatmapLookSetResult,
 };

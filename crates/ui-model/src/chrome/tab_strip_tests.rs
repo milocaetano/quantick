@@ -27,10 +27,9 @@ fn a_chip_measures_its_face_from_its_symbol_and_quote() {
         (Some("172455"), Some("+0.41%"))
     );
 }
-/// Long faces squeeze the strip past the stage its tab count names.
-#[test]
-fn the_strip_squeezes_past_the_count_when_the_faces_do_not_fit() {
-    let chip = |id| Chip {
+/// A BTCUSDT chip quoted at 76200.00, as the squeeze tests open it.
+fn quoted_chip(id: u64) -> Chip {
+    Chip {
         id,
         label: "BTCUSDT \u{b7} Binance".into(),
         feed: TabFeed::Live,
@@ -43,22 +42,46 @@ fn the_strip_squeezes_past_the_count_when_the_faces_do_not_fit() {
             change: None,
         },
         look: None,
-    };
-    let chips = [chip(1), chip(2), chip(3)];
+    }
+}
+
+fn tab_width((face, target): &(FaceLayout, CloseTarget)) -> f32 {
+    face.width + target.reserve()
+}
+
+/// Long faces squeeze the strip, and each chip still names its one-line
+/// width as the most room it can use.
+#[test]
+fn the_strip_squeezes_when_the_faces_do_not_fit() {
+    let chips = [quoted_chip(1), quoted_chip(2), quoted_chip(3)];
     let width = |text: &str, pt: f32| text.len() as f32 * pt;
     let mut cache = FaceCache::default();
-    let mut fit = |tabs_room| {
-        let rooms = (3_000.0, tabs_room, 4.0);
-        squeezed_faces(&chips, Some(0), rooms, 1.0, &mut cache, width)
-    };
-    let (roomy, wide) = fit(3_000.0);
+    let mut fit =
+        |tabs_room| squeezed_faces(&chips, Some(0), (tabs_room, 4.0), 1.0, &mut cache, width);
+    let (roomy, wide, one_line_widths) = fit(3_000.0);
     assert_eq!((roomy, wide.len()), (Squeeze::OneLine, 3));
-    let tab = |(face, target): &(FaceLayout, CloseTarget)| face.width + target.reserve();
-    let one_line: f32 = wide.iter().map(|face| tab(face) + 4.0).sum();
-    let (tight, faces) = fit(one_line - 1.0);
+    let one_line: f32 = wide.iter().map(|face| tab_width(face) + 4.0).sum();
+    let (tight, faces, caps) = fit(one_line - 1.0);
     assert_ne!(tight, Squeeze::OneLine);
     assert_eq!(faces[0], wide[0], "the open tab stays on one line");
     assert!(faces[1].0.width < wide[1].0.width);
+    assert_eq!(caps, one_line_widths, "one-line widths whatever the stage");
+    assert_eq!(caps, wide.iter().map(tab_width).collect::<Vec<_>>());
+}
+
+/// Nine short tabs whose one-line faces fit keep one line, however many
+/// they are: the stage is measured, never guessed from the count (the
+/// trader's 3,839-pixel window stacked nine tabs beside 1,000 empty points).
+#[test]
+fn many_tabs_keep_one_line_while_their_faces_fit() {
+    let chips: Vec<Chip> = (1..=9).map(quoted_chip).collect();
+    let width = |text: &str, pt: f32| text.len() as f32 * pt * 0.5;
+    let mut cache = FaceCache::default();
+    let (_, wide, _) = squeezed_faces(&chips, Some(0), (f32::MAX, 4.0), 1.5, &mut cache, width);
+    let one_line: f32 = wide.iter().map(|face| tab_width(face) + 4.0).sum();
+    assert!(one_line / 9.0 < 250.0, "a count guess would stack these");
+    let (worn, ..) = squeezed_faces(&chips, Some(0), (one_line, 4.0), 1.5, &mut cache, width);
+    assert_eq!(worn, Squeeze::OneLine);
 }
 
 /// The mock's tabs (`docs/label/tabs-final`), the fifth open, measured
@@ -144,8 +167,8 @@ fn the_mocks_stages_fit_a_1918_point_window() {
         ] {
             let chips: Vec<Chip> = (0..count).map(chip).collect();
             let mut cache = FaceCache::default();
-            let rooms = (room, tabs_room, 4.0);
-            let (worn, faces) = squeezed_faces(&chips, Some(4), rooms, 1.5, &mut cache, width);
+            let rooms = (tabs_room, 4.0);
+            let (worn, faces, _) = squeezed_faces(&chips, Some(4), rooms, 1.5, &mut cache, width);
             assert_eq!(worn, stage, "{count} tabs on {room}");
             let taken: f32 = (faces.iter())
                 .map(|(face, target)| face.width + target.reserve() + 4.0)

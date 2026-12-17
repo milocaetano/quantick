@@ -6,8 +6,8 @@
 //! own context; the runtime holds it as `&dyn WindowCapture`.
 
 use quantick_chart::health_summary::WindowGeometry;
-use quantick_control::wire::WireU64;
-use quantick_control_host::window_capture::WindowFrames;
+use quantick_control::{limits::CONTROL_SCREENSHOT_MAX_PIXELS, wire::WireU64};
+use quantick_control_host::window_capture::{CaptureTicket, WindowFrames};
 use quantick_control_wire::{evidence::RawScreenshot, scene::SceneSnapshot};
 
 /// The window's readings the runtime cannot take itself.
@@ -33,6 +33,58 @@ pub struct CaptureTarget<'a> {
     pub delivery: &'a crossbeam_channel::Sender<RenderedFrame>,
 }
 
+impl CaptureTarget<'_> {
+    /// Arm the root window's capture with its painted scene and scale.
+    pub fn arm_root(self, painted: PaintedScene) {
+        let _ = self.frames.arm(self.window, painted);
+    }
+
+    /// Arm a child window's capture and return the mailbox its final paint
+    /// delivers pixels through.
+    pub fn arm_child(self, painted: PaintedScene) -> ChildCapture {
+        let ticket = self.frames.arm(self.window, painted);
+        ChildCapture {
+            window: self.window,
+            ticket,
+            sender: self.delivery.clone(),
+        }
+    }
+}
+
+/// The bounded, revocable mailbox a child viewport's final paint delivers its
+/// readback into.
+pub struct ChildCapture {
+    window: WireU64,
+    ticket: CaptureTicket,
+    sender: crossbeam_channel::Sender<RenderedFrame>,
+}
+
+impl ChildCapture {
+    /// Run `read` only when this capture is still active, the mailbox has
+    /// room, and `size` is non-empty and within the screenshot pixel limit.
+    /// Sends the resulting frame if `read` produces one while still active.
+    pub fn publish(&self, size: [u32; 2], read: impl FnOnce() -> Option<RawScreenshot>) {
+        if !self.ticket.is_active()
+            || self.sender.is_full()
+            || size.contains(&0)
+            || u64::from(size[0]).saturating_mul(u64::from(size[1])) > CONTROL_SCREENSHOT_MAX_PIXELS
+        {
+            return;
+        }
+        let Some(raw) = read() else {
+            return;
+        };
+        if !self.ticket.is_active() {
+            return;
+        }
+        let _ = self.sender.try_send(RenderedFrame {
+            window: self.window,
+            generation: self.ticket.generation(),
+            raw,
+        });
+    }
+}
+
 /// The frames a capture waits on, keyed by window.
 pub type CaptureFrames = WindowFrames<PaintedScene, RawScreenshot>;
 
@@ -49,3 +101,7 @@ pub struct RenderedFrame {
     pub generation: u64,
     pub raw: RawScreenshot,
 }
+
+#[cfg(test)]
+#[path = "window_capture_tests.rs"]
+mod tests;

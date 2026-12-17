@@ -1,6 +1,7 @@
 //! Frame, loading, indicator, and order-flow health projection.
 
-use quantick_control_host::wire::{PaneSideDto, canonical_decimal, canonical_f32, wire_usize};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::{canonical_decimal, canonical_f32, wire_usize};
 
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 

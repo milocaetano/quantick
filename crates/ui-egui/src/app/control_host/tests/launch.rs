@@ -24,7 +24,9 @@ fn state(launch: ControlLaunch, access: crate::control::ControlAccess) -> Contro
     state
 }
 
-fn prepare(state: &mut ControlState) -> Option<quantick_control_host::launch::EvidenceCapture> {
+fn prepare(
+    state: &mut ControlState,
+) -> Option<quantick_shell_runtime::control_hosting::launch::EvidenceCapture> {
     let access = state
         .control_access
         .take()

@@ -427,7 +427,7 @@ fn waiter_manager(
 
 struct ConnectionAuthority {
     identity: ProcessIdentity,
-    build: quantick_control_host::system::BuildIdentity,
+    build: quantick_control::system::BuildIdentity,
     bearer_token: BearerToken,
     profile_ceiling: ProfileId,
     granted_scopes: BTreeSet<PermissionId>,

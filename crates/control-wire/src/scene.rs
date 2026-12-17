@@ -53,7 +53,8 @@
 //! and the first that would benefit from the journal-driven change counters
 //! that replace it.
 
-use quantick_control_host::wire::{AvailabilitySnapshot, PaneSideDto, available, unavailable};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::{AvailabilitySnapshot, available, unavailable};
 
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 
@@ -327,7 +328,7 @@ pub fn pane_header_controls(
             id: tab_owner_id.clone(),
         },
         selected: false,
-        availability: quantick_control_host::wire::available(),
+        availability: quantick_control::wire::available(),
         bounds: None,
         bounds_availability: no_bounds.clone(),
         capability_id: Some(capability_id.to_owned()),

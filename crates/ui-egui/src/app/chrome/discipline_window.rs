@@ -40,7 +40,7 @@ pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context)
     let Some(rules) = draw(&mut window.workspace_calls().chrome.discipline, ctx) else {
         return;
     };
-    let id = quantick_control_handlers::trade_lock::SET_CAPABILITY_ID;
+    let id = quantick_control_wire::trade_lock::SET_CAPABILITY_ID;
     let (human, input) = (ActionOrigin::Human, serde_json::json!({ "rules": rules }));
     let called = window.control_action(id, 1, human, input).is_ok();
     let calls = window.workspace_calls();
@@ -59,7 +59,7 @@ fn unreadable(window: &mut impl GatewayPort, ctx: &egui::Context) {
     let area = egui::Area::new(egui::Id::unique("lock-unreadable"));
     let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, 96.0]);
     let [restore, settings] = area.show(ctx, |ui| banner_body(ui, &banner)).inner;
-    let id = quantick_control_handlers::trade_lock::RESTORE_CAPABILITY_ID;
+    let id = quantick_control_wire::trade_lock::RESTORE_CAPABILITY_ID;
     let (human, input) = (ActionOrigin::Human, serde_json::json!({}));
     let called = restore && window.control_action(id, 1, human, input).is_ok();
     if restore && !called {

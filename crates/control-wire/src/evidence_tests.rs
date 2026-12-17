@@ -165,12 +165,10 @@ fn bundle_naming(named: &str) -> EvidenceManifest {
         },
         snapshot,
         events: recent_events(&journal, &instance(), None).unwrap(),
-        system: quantick_control_host::system::snapshot(
-            quantick_control_host::system::BuildIdentity {
-                application_version: "test",
-                git_commit: None,
-            },
-        ),
+        system: quantick_control_host::system::snapshot(quantick_control::system::BuildIdentity {
+            application_version: "test",
+            git_commit: None,
+        }),
         configuration,
         screenshot: None,
         pending_gaps,

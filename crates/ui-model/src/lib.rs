@@ -1,11 +1,13 @@
 //! Intent-driven UI state. Domain decisions remain in their owning crates.
 //! Time, snapshots and completion results arrive as intents; no clock is read.
 
+pub mod canvas_capabilities;
 pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;
 pub mod cell_menu;
 pub mod colour_palette;
+pub mod command;
 pub mod discipline;
 pub mod error;
 pub mod frame_settlement;

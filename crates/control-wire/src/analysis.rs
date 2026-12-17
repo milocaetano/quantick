@@ -28,7 +28,8 @@
 //! drawing half, and now captures this module's enumerating scope alongside
 //! the pointer scopes it already covered.
 
-use quantick_control_host::wire::{PaneSideDto, canonical_f64, wire_usize};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::{canonical_f64, wire_usize};
 
 use quantick_control::{
     limits::{CONTROL_SNAPSHOT_MAX_DRAWINGS_PER_PANE, CONTROL_SNAPSHOT_MAX_INDICATORS_PER_PANE},

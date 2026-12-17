@@ -8,9 +8,9 @@ use crate::call::{journal_answer, parse};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
+use quantick_control::wire::canonical_f64;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::wire::canonical_f64;
 use quantick_control_wire::chart::PRICE_DECIMAL_PLACES;
 pub use quantick_control_wire::drawing_position::*;
 use quantick_drawings::position_edit::{

@@ -2,6 +2,7 @@ use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use eframe::egui;
+use quantick_gateway::AccessState;
 
 fn native_frame(
     access: &mut ControlAccess,
@@ -429,10 +430,9 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 egui::CentralPanel::default().show_in_root(ctx, |ui| {
                     draw_scope_section(
                         ui,
-                        access.contract(),
+                        access.contract().selectable_permissions(),
                         access.seat().scopes(),
                         false,
-                        |_| true,
                     );
                 });
             });

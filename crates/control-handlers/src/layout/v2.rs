@@ -36,12 +36,12 @@ use std::marker::PhantomData;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec};
+use quantick_control::wire::canonical_f64;
 use quantick_control::{
     error::ControlError,
     registry::CapabilityDescriptor,
     wire::{CanonicalDecimal, WireU64},
 };
-use quantick_control_host::wire::canonical_f64;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

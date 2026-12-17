@@ -3,7 +3,7 @@ use crate::indicator_host::{
     ScriptsPort,
 };
 use quantick_chart::indicator_session::{IndicatorEvent, SlotId};
-use quantick_control_host::wire::PaneSideDto;
+use quantick_control::annotation::PaneSideDto;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator as wire;
 use quantick_control_wire::script_editor::{

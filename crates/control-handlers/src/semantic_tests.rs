@@ -2,7 +2,8 @@
 //! and every later frame records only what changed, in the journal's words.
 
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_control_host::wire::{PaneSideDto, available};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::available;
 use quantick_control_wire::interaction::SelectionSnapshot;
 use quantick_drawings::{DrawingTool, Drawings};
 use serde_json::{Value, json};

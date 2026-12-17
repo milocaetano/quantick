@@ -14,11 +14,12 @@ use quantick_control::{
     error::{ControlError, codes},
     id::{ConnectionId, PermissionId},
     limits::CONTROL_UI_MAX_REQUESTS_PER_FRAME,
-    registry::RegistryError,
+    registry::{PermissionDescriptor, RegistryError},
+    system::BuildIdentity,
     wire::WireU64,
 };
 use quantick_gateway::{
-    AccessSeat, Door, DrainObservation, GatewayOptions, UiRequest, drain_bounded_since,
+    AccessSeat, AccessState, Door, DrainObservation, GatewayOptions, UiRequest, drain_bounded_since,
 };
 
 use crate::metrics;
@@ -36,14 +37,17 @@ use quantick_control_handlers::standard::StandardHost;
 use quantick_control_host::gateway_limits::GatewayLimits;
 use quantick_control_host::{
     actions::ActionRegistry,
+    authority::{
+        is_annotate_permission, is_cockpit_permission, is_private_read, is_trade_permission,
+    },
     evidence::EvidenceStore,
     journal::{EventJournal, NewEvent},
     projection::ProjectionRegistry,
-    system::BuildIdentity,
     wire::known_error,
 };
 use quantick_control_wire::scene::SceneSnapshot;
 use quantick_session::{tab::Tab, tab_shell::TabShell};
+use quantick_ui_model::access_panel::{Facts, Phase};
 use quantick_workspace::arrangement::Arrangement;
 #[cfg(feature = "test-support")]
 use std::{path::PathBuf, time::Duration};
@@ -142,21 +146,95 @@ pub struct ControlAccess<W: ?Sized + 'static> {
     build: BuildIdentity,
 }
 
+/// The four permission groups the access panel presents separately.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PermissionTier {
+    /// Ordinary observation of charts and workspace state.
+    Read,
+    /// Private session reads (paper account, notes, logs, evidence, screenshots).
+    Analyst,
+    /// Chart annotation writes.
+    Annotate,
+    /// Workspace and layout writes.
+    Cockpit,
+}
+
+impl PermissionTier {
+    fn admits(self, permission: &PermissionId) -> bool {
+        match self {
+            Self::Read => {
+                !is_annotate_permission(permission)
+                    && !is_cockpit_permission(permission)
+                    && !is_private_read(permission)
+                    && !is_trade_permission(permission)
+            }
+            Self::Analyst => is_private_read(permission),
+            Self::Annotate => is_annotate_permission(permission),
+            Self::Cockpit => is_cockpit_permission(permission),
+        }
+    }
+}
+
 impl<W: StandardHost + ?Sized> ControlAccess<W> {
-    /// The control plane over `projections` and every standard action; an
-    /// error means a built-in registry is invalid, and the caller runs the app
-    /// without the control plane.
-    pub fn standard(
-        projections: ProjectionRegistry<W>,
+    /// The control plane over every standard projection (through lens `L`,
+    /// stamped by [`SystemClock`](super::SystemClock)) and every standard
+    /// action; an error means a built-in registry is invalid, and the caller
+    /// runs the app without the control plane.
+    pub fn standard<L>(
         strategy_describe: bool,
         build: BuildIdentity,
-    ) -> Result<Self, RegistryError> {
+    ) -> Result<Self, Box<dyn std::error::Error>>
+    where
+        L: quantick_control_handlers::standard::WindowLens<W>,
+    {
+        let projections = quantick_control_handlers::standard::standard_projections::<W, L>(
+            Arc::new(super::SystemClock),
+        )?;
         let actions = quantick_control_handlers::standard::standard_actions(strategy_describe)?;
-        Self::with_registries(projections, actions, build)
+        Ok(Self::with_registries(projections, actions, build)?)
     }
 }
 
 impl<W: ?Sized + 'static> ControlAccess<W> {
+    /// The access panel's reading of the current gateway state and grants.
+    pub fn panel_facts(&self) -> Facts {
+        let seat = self.seat();
+        Facts {
+            phase: match seat.state() {
+                AccessState::Disabled => Phase::Disabled,
+                AccessState::Enabling => Phase::Enabling,
+                AccessState::Enabled(_) => Phase::Enabled,
+                AccessState::Disabling(_) => Phase::Disabling,
+            },
+            identity_available: seat.identity().is_some(),
+            cockpit: seat.grants_cockpit(),
+            annotate: seat.grants_annotate(),
+            analyst: seat.grants_analyst(),
+        }
+    }
+
+    /// Flip the access switch on or off; turning it on starts the gateway
+    /// with `wake` as its repaint callback.
+    pub fn set_enabled(&mut self, on: bool, wake: impl Fn() + Send + Sync + 'static) {
+        match (on, self.seat().state()) {
+            (true, AccessState::Disabled) if self.seat().identity().is_some() => {
+                self.enable(wake);
+            }
+            (false, AccessState::Enabling | AccessState::Enabled(_)) => self.request_disable(),
+            _ => {}
+        }
+    }
+
+    /// Selectable permissions belonging to `tier`, in contract order.
+    pub fn selectable_permissions(
+        &self,
+        tier: PermissionTier,
+    ) -> impl Iterator<Item = &PermissionDescriptor> {
+        self.contract
+            .selectable_permissions()
+            .filter(move |descriptor| tier.admits(&descriptor.id))
+    }
+
     /// The control plane over these registries, stamping bundles with `build`.
     pub fn with_registries(
         projections: ProjectionRegistry<W>,
