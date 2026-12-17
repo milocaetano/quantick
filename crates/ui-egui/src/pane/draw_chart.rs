@@ -123,9 +123,10 @@ impl ChartPane {
             return;
         };
         let chart_rect = frame.chart_rect;
-        // A return to live centres the last price; while live it stays on screen.
-        let view = &mut self.core.price_view;
-        if view.follow(centre, &self.core.model.viewport, newest, auto_range) {
+        // Centred on a return to live; kept on screen while candles and tape show live.
+        let past = self.orderflow.as_ref().map(|t| t.tape_end().is_live()) == Some(false);
+        let (shown, view) = (self.shown_viewport(), &mut self.core.price_view);
+        if view.follow(centre, shown.follows_live() && !past, newest, auto_range) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
         }
 

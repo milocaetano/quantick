@@ -10,7 +10,6 @@
 pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, LIVE_EDGE_FRACTION};
 use crate::geometry::PriceScale;
 use quantick_chart_interaction::pane_axis::ScaleAction;
-use quantick_chart_interaction::viewport::Viewport;
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -113,20 +112,19 @@ impl PriceView {
 
     /// The frame's live framing of `newest`'s close, the series' last price:
     /// [`Self::centre_on`] it when a return to live asked (`centre`), else
-    /// [`Self::keep_in_view`] while `viewport` follows live. Answers whether
-    /// the range moved; `false` without a bar.
+    /// [`Self::keep_in_view`] while the pane shows live (`live`). Answers
+    /// whether the range moved; `false` without a bar.
     pub fn follow(
         &mut self,
         centre: bool,
-        viewport: &Viewport,
+        live: bool,
         newest: Option<&Bar>,
         auto: (f64, f64),
     ) -> bool {
         let Some(price) = newest.and_then(|bar| bar.close.to_f64()) else {
             return false;
         };
-        (centre && self.centre_on(price, auto))
-            || (viewport.follows_live() && self.keep_in_view(price))
+        (centre && self.centre_on(price, auto)) || (live && self.keep_in_view(price))
     }
 
     #[must_use]

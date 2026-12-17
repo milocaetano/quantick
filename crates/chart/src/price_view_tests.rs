@@ -273,19 +273,15 @@ fn closing_at(close: i64) -> Bar {
     }
 }
 
-/// A return to live centres the close; otherwise only a view that follows
-/// live keeps it on screen; no bar frames nothing.
+/// A return to live centres the close; otherwise only a pane showing live
+/// keeps it on screen; no bar frames nothing.
 #[test]
 fn follow_centres_on_a_return_and_keeps_in_view_only_while_live() {
-    let mut away = Viewport::new();
-    away.pan_pixels(100.0, 500);
-    assert!(!away.follows_live());
-    let live = Viewport::new();
-    for (name, centre, viewport, close, moved, expected) in [
+    for (name, centre, live, close, moved, expected) in [
         (
-            "return to live centres",
+            "return centres",
             true,
-            &live,
+            false,
             Some(108),
             true,
             (100.0, 116.0),
@@ -293,22 +289,19 @@ fn follow_centres_on_a_return_and_keeps_in_view_only_while_live() {
         (
             "live keeps in view",
             false,
-            &live,
+            true,
             Some(115),
             true,
             (106.0, 116.0),
         ),
-        ("away from live holds", false, &away, Some(115), false, AUTO),
-        ("no bar", true, &live, None, false, AUTO),
+        ("away from live holds", false, false, Some(115), false, AUTO),
+        ("no bar", true, true, None, false, AUTO),
     ] {
         let mut v = PriceView::new();
         assert!(v.set_manual_range(AUTO.0, AUTO.1));
         let newest = close.map(closing_at);
-        assert_eq!(
-            v.follow(centre, viewport, newest.as_ref(), AUTO),
-            moved,
-            "{name}"
-        );
+        let moves = v.follow(centre, live, newest.as_ref(), AUTO);
+        assert_eq!(moves, moved, "{name}");
         assert_eq!(v.resolve(AUTO), expected, "{name}");
     }
 }
