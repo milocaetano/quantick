@@ -179,11 +179,11 @@ where
     Ok(registry)
 }
 
-/// Render `docs/control-plane/capability-inventory.md` from `contract`.
+/// Render the capability inventory document from `contract`.
 ///
 /// Deterministic by construction: the registry stores capabilities in a
 /// `BTreeMap` keyed by `(id, version)`, so the row order is the identifier
-/// order and the committed copy can be compared byte for byte.
+/// order and two runs cannot disagree.
 pub fn capability_inventory_markdown<H: ?Sized + 'static, A>(
     contract: &ObserverContract<H, A>,
 ) -> String {
@@ -191,7 +191,7 @@ pub fn capability_inventory_markdown<H: ?Sized + 'static, A>(
     quantick_control_host::inventory::render(&capabilities)
 }
 
-/// Render `docs/control-plane/retry-matrix.md` from `contract`, or say why
+/// Render the retry matrix document from `contract`, or say why
 /// the rows and the registry disagree.
 pub fn retry_matrix_markdown<H: ?Sized + 'static, A>(
     contract: &ObserverContract<H, A>,

@@ -31,7 +31,7 @@ static JOINED: [UiBehaviour; TOTAL] = flatten(DOCKED);
 /// question this answers.
 pub const UI_BEHAVIOURS: &[UiBehaviour] = &JOINED;
 
-/// The committed contents of `docs/control-plane/ui-behaviour-matrix.md`.
+/// The UI behaviour matrix document, rendered on demand.
 pub fn ui_behaviour_matrix_markdown() -> String {
     quantick_operability::matrix::ui_behaviour_matrix_markdown(UI_BEHAVIOURS)
 }

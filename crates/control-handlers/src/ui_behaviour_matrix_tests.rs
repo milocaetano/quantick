@@ -3,36 +3,9 @@ use quantick_operability::matrix::GENERATED_MARKER;
 
 use super::{UI_BEHAVIOURS, ui_behaviour_matrix_markdown};
 
-fn committed_path() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("crates/control-handlers sits two levels below the workspace root")
-        .join("docs/control-plane/ui-behaviour-matrix.md")
-}
-
-/// The authoritative check on the document: the committed file is what the
-/// generator emits today, byte for byte.
-#[test]
-fn the_committed_matrix_is_what_the_generator_emits() {
-    let path = committed_path();
-    let committed = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-    assert_eq!(
-        committed,
-        ui_behaviour_matrix_markdown(),
-        "the committed UI behaviour matrix is stale. Regenerate it:\n  \
-             cargo run -p quantick-ui-egui -- --dump-ui-behaviour-matrix > \
-             docs/control-plane/ui-behaviour-matrix.md"
-    );
-}
-
 /// Every row is legible on its own: an identifier that reads like a
 /// capability id, a title, a reach, and — where it is excluded — a reason
 /// long enough to argue with.
-///
-/// A generator that dropped a column would still pass the byte comparison
-/// above, because that test regenerates the file it compares against.
 #[test]
 fn every_row_carries_an_identifier_a_title_a_reach_and_a_reason() {
     for behaviour in UI_BEHAVIOURS {

@@ -1,5 +1,5 @@
-//! Generated observer contracts committed under `schemas/control`: the list of
-//! documents whose types live below the app.
+//! Generated observer contracts, written to `schemas/control` on demand: the
+//! list of documents whose types live below the app.
 
 use crate::feed_source::FeedSnapshot;
 use crate::orderflow::{
@@ -39,7 +39,7 @@ use serde_json::Value;
 use crate::attention::{MarkInput, MarkResult};
 use crate::layout::v2::{LayoutResultV2, ResizeInputV2};
 
-/// One file under `schemas/control`.
+/// One schema document, named as its file under `schemas/control`.
 pub struct SchemaDocument {
     pub file_name: &'static str,
     pub schema: Value,
@@ -167,8 +167,7 @@ pub enum FoldError {
 
 /// Replaces every capability schema in `catalog` with
 /// `{"$ref": "<file_name>"}`, so the catalog inlines none. The reference is a
-/// bare file name: callers write the files beside the catalog, as
-/// `schemas/control` holds both.
+/// bare file name: callers write the files beside the catalog.
 ///
 /// A schema equal to a published document references it. When several
 /// documents carry the same schema, the lowest file name is referenced, so the
