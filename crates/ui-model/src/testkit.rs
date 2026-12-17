@@ -116,6 +116,14 @@ impl DrawingHost for Desk {
         self.calls.push((capability.to_owned(), input));
         Ok(())
     }
+    /// The desk records which pane a range was placed on, not its wire input.
+    fn quick_range_input(
+        request: &quantick_chart_interaction::quick_range::PlaceRequest,
+        side: PaneSide,
+    ) -> Option<Value> {
+        let owner = request.context.owner;
+        Some(serde_json::json!({"tab": owner.tab, "pane": owner.pane, "side": side.index()}))
+    }
     fn open_alert_target(&mut self, _selector: quantick_control_wire::alerts::DrawingSelector) {}
     fn dismiss_quick_range(&mut self) {
         let dismiss = drawing_chrome::Intent::QuickRange(quick_range::Intent::Dismiss);

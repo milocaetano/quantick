@@ -37,10 +37,10 @@
 
 use quantick_chart::geometry::PixelRect;
 use quantick_chart_interaction::scripted_menu::ScriptedMenu;
-use quantick_control_handlers::window_act::WindowAct;
 use quantick_control_wire::windows::{self, WINDOWS, Window};
 use quantick_operability::hooks::{Budgeted, CapturedInputs, HookFrame, flag, spend};
 use quantick_replay::recorder::RecordingHook;
+use quantick_session::window_act::WindowAct;
 use quantick_sources::history_reach::CampaignEnd;
 
 use crate::indicator_settings::SettingsTab;
@@ -825,7 +825,7 @@ pub fn window_hook(
     let ids = window.unwrap_or_default();
     let named = ids.split(',').map(str::trim).filter(|id| !id.is_empty());
     let open = |id: &str| {
-        let act = WindowAct::open(id, windows);
+        let act = windows::find(id, windows).map(|window| WindowAct::Open(window.id));
         if act.is_none() {
             tracing::warn!(
                 target: "quantick",

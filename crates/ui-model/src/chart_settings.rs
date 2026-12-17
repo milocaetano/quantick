@@ -6,10 +6,9 @@ use quantick_chart::{
     pane_style::StyleTarget,
     style::{CandlePreset, ChartStyle},
 };
-use quantick_control_handlers::chart_settings::ChartSettingsSession;
-pub use quantick_control_wire::chart_settings::ChartSettingsTab;
 use quantick_stores::{
-    candle_settings::CandleSettings, footprint_config::FootprintConfig,
+    candle_settings::{CandleSettings, ChartSettingsSession, ChartSettingsTab},
+    footprint_config::FootprintConfig,
     footprint_presets::PresetStore,
 };
 

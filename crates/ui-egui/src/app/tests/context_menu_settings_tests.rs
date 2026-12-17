@@ -5,7 +5,7 @@ use crate::panel_test_support::TestPass as _;
 
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
-use crate::surfaces::chart_settings::ChartSettingsTab;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_stores::ui_state::PanelSection;
 
 const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 700.0));

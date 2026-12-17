@@ -28,16 +28,6 @@ pub struct BubbleScalePane {
     pub tape_bubbles: bool,
 }
 
-/// What a header sample sizes.
-#[must_use]
-pub fn sample_target(sample: quantick_chart::pane_header::BubbleSample) -> BubbleScaleTarget {
-    use quantick_chart::pane_header::BubbleSample;
-    match sample {
-        BubbleSample::Candle => BubbleScaleTarget::Candle,
-        BubbleSample::Tape => BubbleScaleTarget::Tape,
-    }
-}
-
 impl BubbleScalePane {
     /// The facts this config gives a pane; `tick_chart` says its bars are ticks.
     #[must_use]

@@ -196,7 +196,7 @@ fn a_dock_tab_naming_a_panel_section_opens_it_through_the_panel_call() {
     };
     assert_eq!(
         *id,
-        quantick_control_handlers::orderflow_settings::OPEN_CAPABILITY_ID
+        quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID
     );
     assert_eq!(input["tab_id"], "13");
     assert_eq!(input["section"], "bubbles");

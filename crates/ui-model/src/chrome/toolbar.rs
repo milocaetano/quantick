@@ -1,5 +1,5 @@
 //! Toolbar state and availability, independent of painting and host effects.
-use quantick_control_handlers::window_act::WindowAct;
+use quantick_session::window_act::WindowAct;
 use quantick_engine::Side;
 use quantick_session::paper::TradeCommand;
 use quantick_session::workspace_menu::WorkspaceCommand;
