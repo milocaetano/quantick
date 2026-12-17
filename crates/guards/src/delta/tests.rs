@@ -215,7 +215,6 @@ fn downward_rewrite_cannot_hide_an_existing_fragment_edit() {
 fn delta_keeps_the_absolute_file_ceiling() {
     let base = tree(1500);
     let head = tree(1500);
-    fs::write(head.join(crate::size::BASELINE_FILE), "!budget 0\n").unwrap();
     let size_guard = crate::GUARDS.iter().find(|g| g.name == "size").unwrap();
     assert!(check(head.path(), base.path(), size_guard).is_empty());
     fs::write(

@@ -61,6 +61,7 @@ pub mod tab_shell;
 pub mod trade_scene;
 mod venue;
 mod view;
+pub mod window_act;
 pub mod workspace_menu;
 
 use std::collections::VecDeque;

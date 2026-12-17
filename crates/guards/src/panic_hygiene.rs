@@ -1,8 +1,9 @@
-//! Stringly errors in production code, rationed per file.
+//! Stringly errors in production code, banned.
 //!
 //! A `Result<_, String>` hands its caller prose to branch on; the target shape
 //! is a typed error the caller can match. Clippy has no lint for it, so this
-//! ratchet keeps the count from growing while the files drain. Panics are no
+//! guard refuses every one; the files drained to zero, so no exception list
+//! remains. Panics are no
 //! longer counted here: `unwrap_used`, `expect_used`, `panic` and `unreachable`
 //! deny in `[workspace.lints.clippy]`, with `clippy.toml` letting tests use
 //! them. A true invariant keeps one under `#[expect(.., reason = "..")]`.
@@ -17,23 +18,15 @@
 //! blanked. The scan is lexical, so the count is a floor: an alias
 //! (`type Fallible<T> = Result<T, String>`) counts once where it is written,
 //! not where it is used.
-//!
-//! Each file's count must stay at its own entry in [`BASELINE_FILE`], on the
-//! shared [`Policy`], with the slack at zero: a count that falls is a finding
-//! until `--tighten` writes the new ceiling.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
-use crate::error::GuardError;
-use crate::ratchet::{Policy, Unmeasured, complete_total};
+use crate::ratchet::Unmeasured;
 use crate::size;
 use crate::type_size::lex;
 use crate::window_reach::{self, skip_space, words};
-
-/// One ceiling per file and the budget over them.
-pub const BASELINE_FILE: &str = "crates/guards/panic-hygiene-baseline.txt";
 
 /// The tree the sites are counted in.
 const SOURCE: &str = "crates";
@@ -50,43 +43,20 @@ const DEV_ONLY_MODULE: &str = "test_support";
 pub const DEV_ONLY_GATE: &str = "#[cfg(any(test,feature=\"test-support\"))]";
 
 /// What the guard asks for when a file gains a string error.
-pub const REMEDY: &str = "A production file gained a `Result<_, String>` past its signed ceiling. Return a typed \
-    error the caller can match (an enum with `Display` and `std::error::Error`, as \
-    crates/engine/src/bar_registry/parameters.rs does with BarConfigurationError). A deliberate \
-    raise is a new file in crates/guards/panic-hygiene-baseline.d/ named for the branch, `<path> +N` and \
-    `!budget +N` with a comment saying why, never an edit to the baseline. A count that fell \
-    needs no argument: `cargo run -p quantick-guards -- --tighten` writes the new ceiling.";
+pub const REMEDY: &str = "A production file returns a `Result<_, String>`, and none may. Return a \
+    typed error the caller can match (an enum with `Display` and `std::error::Error`, as \
+    crates/engine/src/bar_registry/parameters.rs does with BarConfigurationError). There is no \
+    exception list to add the file to.";
 
-/// What the guard asks for when the budget sits above the ceilings.
-pub const BUDGET_SLACK_REMEDY: &str = "The panic-hygiene ceilings fell and the !budget has not \
-    caught up. Nothing has to be argued: `cargo run -p quantick-guards -- --tighten` writes the \
-    new total, and only ever downward.";
-
-/// What the guard asks for when the baseline itself cannot be read as data.
-pub const BASELINE_REMEDY: &str = "crates/guards/panic-hygiene-baseline.txt could not be read as \
-    data, so string errors were not checked. Every line is blank, a `#` comment, the one \
-    `!budget <count>` directive, or `<path> <count>`. Fix the line the finding names.";
+/// The one verdict, shared by the scan and the edit-time hook.
+fn verdict(path: &str, count: usize) -> Option<Finding> {
+    Finding::over_cap(path, count, 0, "string errors", REMEDY)
+}
 
 /// What the guard asks for when the tree could not be scanned whole.
 pub const UNMEASURED_REMEDY: &str = "String errors could not be counted: a path under crates/ \
     could not be listed, read or decoded. Fix the path the finding names. Until then the guard \
     is not reporting a clean tree; it is reporting that it could not look.";
-
-/// This guard's ratchet: the shared mechanism, with this guard's wording.
-pub const POLICY: Policy = Policy {
-    baseline_file: BASELINE_FILE,
-    // Zero: a file with no entry may not return a string error.
-    threshold: 0,
-    // Zero both ways: a site removed and then restored is a precedent.
-    slack: 0,
-    budget_slack: 0,
-    budget_headroom: 0,
-    unit: "string errors",
-    remedy: REMEDY,
-    budget_remedy: REMEDY,
-    budget_slack_remedy: BUDGET_SLACK_REMEDY,
-    baseline_remedy: BASELINE_REMEDY,
-};
 
 /// Whether a workspace-relative path is a file this guard counts: production
 /// code under a crate's `src/`, outside the exempt crates and dev-only modules.
@@ -218,59 +188,31 @@ pub fn counts(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     }
 }
 
-/// Every string error under `crates/`, summed.
-pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
-    complete_total(&counts(root)?, &[])
-}
-
-/// Every way the tree and the recorded ceilings disagree.
+/// Every counted file over the ban.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let recorded = match POLICY.baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
-    let counts = match counts(root) {
-        Ok(counts) => counts,
-        Err(unmeasured) => {
-            return vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)];
-        }
-    };
-    let seen = |path: &str| counts.iter().any(|(counted, _)| counted == path);
-    POLICY.against(&recorded, &counts, 0, &seen)
+    match counts(root) {
+        Ok(counts) => counts
+            .iter()
+            .filter_map(|(path, count)| verdict(path, *count))
+            .collect(),
+        Err(unmeasured) => vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)],
+    }
 }
 
-/// The edit-time question: one counted file against its own ceiling, or the
-/// whole check for an edit to the baseline or its raises.
+/// The edit-time question: one counted file against the ban.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if POLICY.owns(relative) {
-        return check(root);
-    }
     if !counted(root, relative) {
         return Vec::new();
     }
-    let recorded = match POLICY.baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
     match fs::read(root.join(relative)).map(String::from_utf8) {
-        Ok(Ok(source)) => POLICY
-            .verdict(recorded.entry(relative), relative, sites_of(&source))
-            .into_iter()
-            .collect(),
-        // A deleted file's entry is the whole check's to call stale.
+        Ok(Ok(source)) => verdict(relative, sites_of(&source)).into_iter().collect(),
+        // A deleted file holds nothing.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         _ => vec![Finding::new(
             format!("  {relative}: could not be read as UTF-8"),
             UNMEASURED_REMEDY,
         )],
     }
-}
-
-/// Lower each ceiling to its file's count, and the budget with them.
-pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    let counts =
-        counts(root).map_err(|unmeasured| GuardError::unmeasured("panic-hygiene", unmeasured))?;
-    POLICY.tighten(root, &counts, 0)
 }
 
 #[cfg(test)]

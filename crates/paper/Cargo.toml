@@ -29,6 +29,8 @@ tracing = { workspace = true }
 [dev-dependencies]
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
+# The order gate's properties: any sequence of orders and prints, one verdict.
+proptest = { workspace = true }
 serde_json = { workspace = true }
 
 [features]

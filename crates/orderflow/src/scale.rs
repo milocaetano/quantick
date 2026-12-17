@@ -18,6 +18,8 @@ use quantick_engine::Side;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
+use crate::in_force::InForce;
+
 /// Tape time behind one summary-scale total, per price bucket.
 ///
 /// Fixed, not the bar duration: the full-size pie must mean the same quantity
@@ -47,7 +49,7 @@ const REFERENCE_EVERY: u64 = 32;
 #[derive(Debug, Clone, Default)]
 struct ReferenceLog {
     /// Each reference and the instant it came into force, oldest first.
-    steps: Vec<(i64, Decimal)>,
+    steps: InForce<(i64, Decimal)>,
 }
 
 impl ReferenceLog {
@@ -57,30 +59,24 @@ impl ReferenceLog {
         if measured <= Decimal::ZERO {
             return;
         }
-        let Some(&(last_ms, held)) = self.steps.last() else {
-            self.steps.push((from_ms, measured));
-            return;
-        };
-        let ratio = measured.to_f64().unwrap_or(0.0) / held.to_f64().unwrap_or(1.0);
-        if ratio < REFERENCE_HYSTERESIS && ratio > REFERENCE_HYSTERESIS.recip() {
-            return;
-        }
         // A logged step is never rewritten.
-        self.steps
-            .push((from_ms.max(last_ms.saturating_add(1)), measured));
+        let from_ms = self.steps.last().map_or(from_ms, |&(last_ms, _)| {
+            from_ms.max(last_ms.saturating_add(1))
+        });
+        self.steps.observe((from_ms, measured), |&(_, held)| {
+            let ratio = measured.to_f64().unwrap_or(0.0) / held.to_f64().unwrap_or(1.0);
+            ratio >= REFERENCE_HYSTERESIS || ratio <= REFERENCE_HYSTERESIS.recip()
+        });
     }
 
     /// The reference in force at `time_ms`; before the first step, the first;
     /// `None` while nothing was logged.
     fn at(&self, time_ms: i64) -> Option<Decimal> {
-        let after = self
-            .steps
-            .partition_point(|(from_ms, _)| *from_ms <= time_ms);
-        self.steps.get(after.saturating_sub(1)).map(|step| step.1)
+        self.steps.at_or_first(time_ms).map(|step| step.1)
     }
 
     fn approximate_bytes(&self) -> usize {
-        self.steps.len() * size_of::<(i64, Decimal)>()
+        self.steps.approximate_bytes()
     }
 }
 

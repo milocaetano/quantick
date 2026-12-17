@@ -1,7 +1,0 @@
-# Not new spread: this branch adds no impl file. orderflow crossed the
-# guard's 20,000 production-line qualifying size with the Cedro tape and
-# heat work, so the spread it already had on main became visible:
-# BookEngine spans 8 files (engine*.rs) and LiquidityHistory 6 (history/).
-# Folding those pre-existing files back is its own refactor, out of scope.
-impl-spread +4
-!budget +4

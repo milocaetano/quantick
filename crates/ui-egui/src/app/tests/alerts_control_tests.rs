@@ -506,14 +506,13 @@ fn alerts_right_rail_entry() {
 fn a_hand_call_is_journaled_like_the_agents() {
     let (mut app, _commands) = app_with_history(20);
     let input = json!({"spec":draft(&app)});
-    let agent = app.run_agent_action(schema::CREATE, input.clone()).unwrap();
-    let call = quantick_ui_model::HandCall {
-        capability: schema::CREATE,
-        version: 1,
-        input,
-        reply: quantick_ui_model::CallReply::AlertEditor,
-    };
-    let calls = vec![call];
+    let agent = app.run_agent_action(schema::CREATE, input).unwrap();
+    let mut spec = app.runtime.alerts.core.book.views().unwrap()[0]
+        .spec
+        .clone();
+    spec.id = quantick_alerts::AlertId(0);
+    let create = quantick_alerts::AlertCommand::Create(spec);
+    let calls = vec![quantick_ui_model::HandCall::Alert(Box::new(create))];
     app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
         calls,
         ..Default::default()
@@ -532,13 +531,11 @@ fn a_hand_call_is_journaled_like_the_agents() {
     assert_ne!(kind(by_agent), kind(by_hand));
     assert_eq!(app.runtime.alerts.core.book.views().unwrap().len(), 2);
     assert_eq!(app.surfaces.alerts.model_state.error(), None);
-    let call = quantick_ui_model::HandCall {
-        capability: schema::DELETE,
-        version: 1,
-        input: json!({"id":999,"expected_revision":0}),
-        reply: quantick_ui_model::CallReply::AlertEditor,
+    let delete = quantick_alerts::AlertCommand::Delete {
+        id: quantick_alerts::AlertId(999),
+        expected_revision: 0,
     };
-    let calls = vec![call];
+    let calls = vec![quantick_ui_model::HandCall::Alert(Box::new(delete))];
     app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
         calls,
         ..Default::default()

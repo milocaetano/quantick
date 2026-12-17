@@ -95,16 +95,11 @@ fn delete_and_save_ask_the_host_and_wait() {
         draft.spec.id = AlertId(7);
     });
     let effects = Model::update(&mut state, Intent::ConfirmDelete);
-    let call = effects.call.unwrap();
-    assert_eq!(call.capability, "alerts.delete");
-    assert_eq!(
-        call.input,
-        serde_json::json!({"id":7,"expected_revision":3})
-    );
-    assert_eq!(
-        (call.version, call.reply),
-        (1, crate::CallReply::AlertEditor)
-    );
+    let delete = AlertCommand::Delete {
+        id: AlertId(7),
+        expected_revision: 3,
+    };
+    assert_eq!(effects.call, Some(HandCall::Alert(Box::new(delete))));
     assert!(
         effects.request.is_none(),
         "a command asks the host nothing else"
@@ -112,16 +107,24 @@ fn delete_and_save_ask_the_host_and_wait() {
     assert!(state.draft().unwrap().waiting);
     Model::update(&mut state, Intent::SettleCommand(Err("busy".into())));
     assert!(!state.draft().unwrap().waiting);
-    let call = Model::update(&mut state, Intent::Submit).call.unwrap();
-    assert_eq!(call.capability, "alerts.edit");
-    assert_eq!(call.input["expected_revision"], 3);
-    assert_eq!(call.input["spec"]["id"], 7);
+    let call = Model::update(&mut state, Intent::Submit).call;
+    let Some(HandCall::Alert(edit)) = call else {
+        panic!("a submit on a saved draft edits it: {call:?}");
+    };
+    let AlertCommand::Edit {
+        spec,
+        expected_revision: 3,
+    } = *edit
+    else {
+        panic!("an edit at the draft's revision: {edit:?}");
+    };
+    assert_eq!(spec.id, AlertId(7));
     let pause = AlertCommand::Pause {
         id: AlertId(7),
         expected_revision: 3,
     };
-    let call = Model::update(&mut state, Intent::Command(Box::new(pause))).call;
-    assert_eq!(call.unwrap().capability, "alerts.pause");
+    let call = Model::update(&mut state, Intent::Command(Box::new(pause.clone()))).call;
+    assert_eq!(call, Some(HandCall::Alert(Box::new(pause))));
 }
 
 #[test]

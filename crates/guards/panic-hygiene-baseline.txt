@@ -1,3 +1,0 @@
-# String errors (`Result<_, String>`) per production file; empty because none is left.
-# The rule is in crates/guards/src/panic_hygiene.rs.
-!budget 0

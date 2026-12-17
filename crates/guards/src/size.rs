@@ -1,4 +1,4 @@
-//! Ratchet guard for the size of the trunk.
+//! The size of the trunk: no production file passes 1,500 lines.
 //!
 //! `CLAUDE.md`'s docking rule asks whether a new capability can dock as a new
 //! file plus one registration line, and recent features answered yes
@@ -35,176 +35,41 @@
 //! guard restores. When a surface moves out to its own module, its tests move
 //! with it — one extraction, both halves.
 //!
-//! # The ratchet has teeth in both directions
+//! # A ban, not a ratchet
 //!
-//! A tracked file may not grow past its recorded ceiling, and may not sit far
-//! *below* it either: slack left unclaimed is only headroom for the next
-//! feature to refill silently, which is how the debt was run up the first
-//! time. Shrinking a file is therefore expected to tighten its entry in the
-//! same commit — and because that direction is always good news with the
-//! right number already computed, [`tighten`] applies it for you.
-//!
-//! # Raising a ceiling is allowed — it just has to be signed
-//!
-//! This guard does not forbid growth; it forbids *invisible* growth. There
-//! are two honest ways past a failure. The first, which the failure message
-//! asks for, is to put the new code in its own module behind a port, as
-//! `new-extension` describes. The second is to raise the number in
-//! `size-baseline.txt` on purpose, with a comment saying why. That stays
-//! legitimate: a reviewer sees a one-line diff saying "this file is allowed
-//! to be bigger now" and can argue with it, which is precisely what a silent
-//! +400 lines inside a 36,000-line file never let anyone do.
-//!
-//! Campaign #367 left the baseline with no entry and a budget of 0, so every
-//! production file is at or under [`THRESHOLD`] and an exception is now two
-//! edits in one change: the signed entry, and the budget raise that pays for
-//! it. The mechanism below is unchanged; only its data went to zero.
-//!
-//! # And the total is capped, because signed raises still lose ground
-//!
-//! A signed raise is arguable, and it was still not enough. One branch raised
-//! `app.rs` from 9,775 to 9,890 with a comment explaining why, extracted
-//! nothing in return, and every check in the repository stayed green — as it
-//! should have, by the rule above. Eighteen entries each raised "for this
-//! branch" read as eighteen reasonable decisions and one lost trunk, and no
-//! per-file rule can see that, because the question is about the sum.
-//!
-//! So [`BUDGET_DIRECTIVE`](crate::ratchet::BUDGET_DIRECTIVE) caps the total of
-//! every recorded ceiling. Raising one now means lowering another in the same
-//! change: growth is pay-as-you-go, and an extraction lowers both numbers on
-//! its own. Nothing is blocked — raising the budget line is still allowed, and
-//! is the escape hatch on purpose, since it is one number in one place that a
-//! reviewer watches move.
-//!
-//! Three properties keep that hatch from becoming a bypass, and each has a
-//! test. [`tighten`] follows the ceilings down and never up, or the command
-//! the failure message recommends would sign the raise a person was supposed
-//! to sign. A missing directive is a finding naming the uncapped total, since
-//! defaulting to "no budget" would make deletion the cheapest way past. And a
-//! stale entry keeps spending its ceiling, so a deleted file cannot finance
-//! the next raise.
+//! It began as a ratchet: one signed ceiling per large file and a `!budget`
+//! capping their sum, so a raise had to be paid for by an extraction. Campaign
+//! #367 drained every entry and the budget to zero, and a zero budget with no
+//! entry is a ban that still advertised a raise path. So the raise path went:
+//! no production file passes [`THRESHOLD`], and the only fix is the one the
+//! failure asks for, a module behind a port.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
-use crate::error::GuardError;
-use crate::ratchet::{self, Baseline, Policy};
+use crate::ratchet;
 
-/// Production lines above which a file must carry a baseline entry. Files
-/// below it are not the problem this guard exists for, and tracking them
-/// would turn every ordinary edit into a baseline update — the reliable way
-/// to get a guard disabled.
+/// Production lines a file may hold. Above it a file is absorbing a crate,
+/// and no baseline signs an exception.
 pub const THRESHOLD: usize = 1_500;
 
-/// How far below its ceiling a tracked file may sit before the entry must be
-/// tightened. Generous enough that ordinary churn stays quiet, small enough
-/// that a real extraction cannot leave room for a whole feature behind it.
-pub const SLACK: usize = 200;
+/// What the guard asks for when a file passes [`THRESHOLD`].
+pub const REMEDY: &str = "A production file passed 1,500 lines: a capability docked by editing the \
+                          trunk instead of by adding a module. Give the capability its own file \
+                          and a port to dock into, as the new-extension skill describes, so the \
+                          edit here is a registration line rather than a body. There is no \
+                          exception list to add the file to.";
 
-/// The recorded ceilings, as a workspace-relative path.
-pub const BASELINE_FILE: &str = "crates/guards/size-baseline.txt";
+/// What the guard asks for when the tree could not be scanned whole.
+pub const UNMEASURED_REMEDY: &str = "A path under crates/ could not be listed or read, so file \
+                                     sizes were not checked there. Fix the path the finding names. \
+                                     Until then the guard is not reporting a clean tree; it is \
+                                     reporting that it could not look.";
 
-/// How far below the budget the recorded total may sit before the budget
-/// itself has to come down.
-///
-/// Wider than [`SLACK`] on purpose. This number tracks every entry at once, so
-/// ordinary tightening moves it constantly, and a budget needing a rewrite on
-/// every extraction is a budget people delete.
-///
-/// # What this does not bound
-///
-/// It is tempting to read this as all the headroom the mechanism hides, and it
-/// is not. [`Baseline::recorded`] sums *ceilings*, not measured counts, so
-/// every tracked file may also sit up to [`SLACK`] under its own entry without
-/// moving the total at all. The real hidden headroom is therefore
-/// `BUDGET_SLACK + entries × SLACK` — eighteen entries once made that about
-/// 4,100 production lines rather than 500. With the baseline empty and the
-/// budget at 0 it is nothing, and each exception signed in later adds back
-/// its own [`SLACK`].
-///
-/// That is stated rather than fixed, because the alternative is worse. Summing
-/// measured counts would move the budget on every ordinary edit, so a branch
-/// would go over for touching a file it never grew, and the number would stop
-/// meaning "what this repository has signed for". The per-file ratchet bounds
-/// the per-file gap; this bounds the sum of the *permissions*. A guard whose
-/// whole purpose is answering "is this getting better or worse" has no
-/// business overstating its own guarantee.
-pub const BUDGET_SLACK: usize = 500;
-
-/// What the guard asks for when the recorded total is over budget. Quoted by
-/// the test and the binary alike, for the same reason as [`REMEDY`].
-pub const BUDGET_REMEDY: &str = "The debt budget is the sum of every recorded ceiling — the one \
-                                 number that says whether this repository's largest files are \
-                                 getting better or worse. Individually signed raises cannot \
-                                 answer that: eighteen entries each raised `for this branch` read \
-                                 as eighteen reasonable decisions and one lost repository. So \
-                                 growth is pay-as-you-go. A branch needing a ceiling raised moves \
-                                 comparable code out of some debt file in the same change, and \
-                                 the total does not move; extract, and both numbers fall on their \
-                                 own. Raising the budget line itself stays available and is the \
-                                 escape hatch on purpose — it is one number, in one place, that a \
-                                 reviewer watches move, which a +115 buried among eighteen \
-                                 entries never was.";
-
-/// What the guard asks for beyond the list of violations, quoted by both the
-/// test and the binary so a reader sees the same instruction either way.
-pub const REMEDY: &str = "A file over its ceiling means a capability docked by editing the trunk \
-                          instead of by adding a module. The fix asked for is the one in the \
-                          new-extension skill: give the capability its own file and a port to \
-                          dock into, so the edit here is a registration line rather than a body. \
-                          An exception on purpose is still allowed — write a new file in \
-                          crates/guards/size-baseline.d/ named for the branch, `<path> +N` and \
-                          `!budget +N` with a comment saying why, so a \
-                          reviewer argues with a visible decision instead of missing an \
-                          invisible one. A \
-                          file that shrank needs no argument at all: `cargo run -p \
-                          quantick-guards -- --tighten` writes the new number.";
-
-/// What the guard asks for when the recorded total has fallen *below* its
-/// budget. Good news with the number already computed, so it is one command
-/// rather than an argument — the same shape as the per-file tightening, and
-/// deliberately not [`BUDGET_REMEDY`], which would tell an author to pay for a
-/// raise they never made.
-pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceilings now total less than the budget caps \
-                                       them at, which means code left a debt file and the cap has \
-                                       not caught up. Nothing has to be argued: `cargo run -p \
-                                       quantick-guards -- --tighten` writes the new total, and \
-                                       only ever downward.";
-
-/// What the guard asks for when the baseline itself cannot be read as data — a
-/// malformed count, a duplicated directive, an unreadable file. Neither of the
-/// others applies: nothing docked in the trunk and no raise was made, so both
-/// would send an author to restructure code over a typo in a data file.
-pub const BASELINE_REMEDY: &str = "The baseline could not be read as data, so no ceiling was \
-                                   checked at all — this is a syntax finding, not a size one. \
-                                   Every line in crates/guards/size-baseline.txt is blank, a `#` \
-                                   comment, the one `!budget <count>` directive, or a `<path> \
-                                   <count>` pair. Fix the line the finding names and the guard \
-                                   resumes. Until then it is not reporting a clean repository, it \
-                                   is reporting that it could not look.";
-
-/// This guard's ratchet: the numbers and wordings above, handed to the
-/// mechanism that [`context`](crate::context) shares with it.
-pub const POLICY: Policy = Policy {
-    baseline_file: BASELINE_FILE,
-    threshold: THRESHOLD,
-    slack: SLACK,
-    budget_slack: BUDGET_SLACK,
-    // Zero: this budget sums signed permissions, and a raise is an act.
-    budget_headroom: 0,
-    unit: "production lines",
-    remedy: REMEDY,
-    budget_remedy: BUDGET_REMEDY,
-    budget_slack_remedy: BUDGET_SLACK_REMEDY,
-    baseline_remedy: BASELINE_REMEDY,
-};
-
-/// The recorded ceilings and the budget, from the file [`BASELINE_FILE`]
-/// names. A thin name for [`Policy::baseline`], kept because the tests below
-/// read the parsed baseline directly.
-fn baseline(root: &Path) -> Result<Baseline, GuardError> {
-    POLICY.baseline(root)
+/// The one verdict, shared by the scan and the edit-time hook.
+fn verdict(path: &str, lines: usize) -> Option<Finding> {
+    Finding::over_cap(path, lines, THRESHOLD, "production lines", REMEDY)
 }
 
 /// Lines of a source file that ship in the binary: every line that is not part
@@ -332,30 +197,17 @@ pub struct Measured {
     /// skipped: a file the guard cannot open is not a file it has cleared,
     /// and silence there is indistinguishable from a clean result.
     pub unreadable: Vec<String>,
-    /// Tracked paths that were read but do not decode as UTF-8. Counted as
-    /// *seen* even though they carry no line count, because the alternative
-    /// is worse than useless: a file missing from [`Measured::counts`] looks
-    /// to the stale-entry check like a file that no longer exists, and the
-    /// remedy that check prints is "drop the stale entry" — which deletes the
-    /// ceiling, after which the file is re-added at whatever size it has since
-    /// grown to. The ratchet would have laundered a raise through its own
-    /// instructions. The encoding guard reports what is actually wrong with
-    /// these; this guard only has to avoid lying about them.
+    /// Tracked paths that were read but do not decode as UTF-8: seen, with
+    /// no count. [`measure_under`] reports them as missed, so a ratchet over a
+    /// slice never sums a smaller tree; the encoding guard says what is wrong.
     pub undecodable: Vec<String>,
-    /// Directory prefixes the walk could not list, with a trailing slash.
-    ///
-    /// The failure message names the directory; the entries at risk name
-    /// files inside it, and no substring of one is the other. Without this,
-    /// an unlistable `crates/ui-egui/src/drawings/` reported every ceiling under
-    /// it stale — and the stated remedy for a stale entry is to drop it,
-    /// after which the file is re-added at whatever size it has grown to.
-    /// [`crate::context::Measured::blind`] is the same field for the same
-    /// reason.
+    /// Directory prefixes the walk could not list, with a trailing slash, so
+    /// [`measure_under`] can tell an ancestor that hid its whole prefix.
     pub blind: Vec<String>,
 }
 
 /// Every tracked `.rs` file under `crates`, as workspace-relative paths with
-/// forward slashes so baseline entries read the same on every platform.
+/// forward slashes so paths read the same on every platform.
 fn scan(dir: &Path, root: &Path, found: &mut Measured) {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -412,25 +264,6 @@ fn scan(dir: &Path, root: &Path, found: &mut Measured) {
                 .push(format!("  {relative}: could not be read: {e}")),
         }
     }
-}
-
-/// What every tracked path measures today, summed, for
-/// [`crate::report`]. The *how* is [`ratchet::total`]; this only names the
-/// walk it sums, which is the one thing that differs per guard.
-///
-/// An error rather than a smaller total when the walk missed anything: an
-/// unlistable directory (a missing `crates/` included), an unreadable file,
-/// or one that does not decode and so carries no count.
-pub fn measured(root: &Path) -> Result<usize, ratchet::Unmeasured> {
-    let found = measure(root);
-    let mut missed = found.unreadable;
-    missed.extend(
-        found
-            .undecodable
-            .iter()
-            .map(|path| format!("  {path}: does not decode as UTF-8")),
-    );
-    ratchet::complete_total(&found.counts, &missed)
 }
 
 /// Production-line counts for every file under one workspace-relative
@@ -496,74 +329,41 @@ pub fn measure(root: &Path) -> Measured {
     found
 }
 
-/// Every way the recorded baseline and the files on disk disagree.
+/// Every tracked file over [`THRESHOLD`], and every path the walk could not read.
 pub fn check(root: &Path) -> Vec<Finding> {
-    // Checked before anything is measured, because an unreadable `crates/`
-    // measures as *empty* — and an empty measurement makes every baseline
-    // entry look stale. The guard would then print eighteen findings whose
-    // stated remedy is to delete the entries, which is the one edit that
-    // switches the ratchet off on every large file in the repo.
     let sources = root.join("crates");
     if !sources.is_dir() {
         return vec![Finding::new(
             format!(
-                "  {} is not a readable directory — there is nothing to measure, and every \
-                 baseline entry would otherwise be reported stale",
+                "  {} is not a readable directory — there is nothing to measure",
                 sources.display()
             ),
-            BASELINE_REMEDY,
+            UNMEASURED_REMEDY,
         )];
     }
-    let recorded = match baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
     let found = measure(root);
-    // The walker reports unreadable paths as bare strings. Each is a file the
-    // guard could not clear, which is REMEDY territory like any other.
     let mut violations: Vec<Finding> = found
         .unreadable
         .iter()
-        .map(|line| Finding::new(line.clone(), REMEDY))
+        .map(|line| Finding::new(line.clone(), UNMEASURED_REMEDY))
         .collect();
-
-    // `0`: this ratchet keeps the budget a pure statement of signed
-    // permissions. A `.rs` file under the threshold is not a piece some
-    // larger file was split into to dodge a ceiling — the module boundary is
-    // load-bearing here, and `new-extension` asks for exactly that split.
-    violations.extend(POLICY.against(&recorded, &found.counts, 0, &|path| {
-        found.counts.iter().any(|(scanned, _)| scanned == path)
-            || found.undecodable.iter().any(|scanned| scanned == path)
-            || found
-                .unreadable
-                .iter()
-                .any(|line| line.starts_with(&format!("  {path}: ")))
-            || found.blind.iter().any(|dir| path.starts_with(dir.as_str()))
-    }));
-
+    violations.extend(
+        found
+            .counts
+            .iter()
+            .filter_map(|(path, lines)| verdict(path, *lines)),
+    );
     violations
 }
 
 /// The same verdict for one file, without walking the repo. This is what the
-/// edit-time hook calls: it reads one source file and the baseline, so it
-/// answers in milliseconds rather than in the seconds a full scan takes.
+/// edit-time hook calls, so it answers in milliseconds.
 ///
 /// A path [`tracked`] rejects reports nothing — the same silence [`check`]
 /// gives it. A tracked path that cannot be read reports *that*, rather than
 /// nothing: the hook prints whatever comes back, and an empty result is what
 /// an author reads as an all-clear.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    // The baseline is not a source file, so [`tracked`] rejects it — but it is
-    // the file a raise is actually written into, and the edit-time hook seeing
-    // every `.rs` change while missing the one edit that spends the budget
-    // would report the symptom and never the act. Answered from the baseline
-    // alone, with no file walk.
-    if POLICY.owns(relative) {
-        return match baseline(root) {
-            Ok(recorded) => POLICY.budget_verdict(&recorded, 0).into_iter().collect(),
-            Err(problem) => vec![POLICY.unparsed(&problem)],
-        };
-    }
     if !tracked(relative) {
         return Vec::new();
     }
@@ -572,7 +372,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
         Err(e) => {
             return vec![Finding::new(
                 format!("  {relative}: could not be read: {e}"),
-                REMEDY,
+                UNMEASURED_REMEDY,
             )];
         }
     };
@@ -581,27 +381,9 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     let Ok(source) = String::from_utf8(bytes) else {
         return Vec::new();
     };
-    let recorded = match baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
-    POLICY
-        .verdict(
-            recorded.entry(relative),
-            relative,
-            production_lines(&source),
-        )
+    verdict(relative, production_lines(&source))
         .into_iter()
         .collect()
-}
-
-/// Apply the one direction that never needs an argument: a file that shrank
-/// more than [`SLACK`] below its ceiling has its entry rewritten to the size
-/// it actually is. Growth is untouched — that is the decision a human signs.
-///
-/// Returns one line per entry rewritten.
-pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    POLICY.tighten(root, &measure(root).counts, 0)
 }
 
 #[cfg(test)]

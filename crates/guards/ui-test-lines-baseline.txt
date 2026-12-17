@@ -1,6 +1,5 @@
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
-# It only falls; `--tighten` writes the cut. The `!budget` line plus the `*.d/` fragments give the effective numbers;
+# It only falls; `--tighten` writes the cut. The entry is its own budget; the `*.d/` fragments add to it;
 # the rule is in crates/guards/src/ui_tests.rs.
-!budget 81798
-crates/ui-egui 81798
+crates/ui-egui 80622

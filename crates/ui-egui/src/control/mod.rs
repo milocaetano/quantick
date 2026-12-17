@@ -52,8 +52,6 @@ pub(crate) use quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILIT
 pub(crate) use scene::scene_snapshot;
 
 #[cfg(test)]
-pub(crate) use annotate::annotated_side;
-#[cfg(test)]
 pub(crate) use gateway::RecordedActor;
 #[cfg(test)]
 pub(crate) use gateway::ServedRequest;

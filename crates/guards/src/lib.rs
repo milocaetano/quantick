@@ -1,7 +1,7 @@
 //! Repository guards for the things the compiler cannot see.
 //!
 //! [`GUARDS`] is the list, and deliberately the only one: a file may not
-//! silently absorb a crate ([`size`]), code that never names the UI library
+//! pass 1,500 production lines ([`size`]), code that never names the UI library
 //! may not pile up in the UI crate ([`ui_free`]), the instructions a session
 //! loads may not either and their links resolve ([`context`]), a crate's
 //! modules may not weld themselves into a cycle ([`cycle`]), everything
@@ -13,9 +13,9 @@
 //! over more files than the signed ceiling ([`type_size`]), the window may not
 //! reach further into the UI crate than its signed ceiling ([`window_reach`]),
 //! no file in the UI crate may paint through egui more directly than its
-//! signed count ([`direct_paint`]), no production file may gain a
-//! `Result<_, String>` past its signed count ([`panic_hygiene`]), no file may
-//! gain an inline test module past its signed count ([`test_modules`]), the
+//! signed count ([`direct_paint`]), no production file may return a
+//! `Result<_, String>` ([`panic_hygiene`]), no file may carry an inline test
+//! module ([`test_modules`]), the
 //! UI crate's test code may not grow in total nor any of its test files pass
 //! a thousand lines unsigned ([`ui_tests`]), a
 //! test's temporary directory is minted by its crate's scratch module rather
@@ -38,8 +38,8 @@
 //! the cheapest question in the repo meant building the largest crate in it:
 //! four minutes of link for five seconds of work, on a warm `target/`.
 //!
-//! That cost was not paid once. The size ratchet is *designed* to fire while
-//! you work — that is what a ratchet is for — and each firing sent the author
+//! That cost was not paid once. A ratchet is *designed* to fire while you
+//! work — that is what a ratchet is for — and each firing sent the author
 //! back through a full build to read one number. A guard that expensive to
 //! consult is one that gets consulted late, which is exactly when its finding
 //! costs the most to act on.
@@ -143,6 +143,26 @@ impl Finding {
         }
     }
 
+    /// A ban's finding: `actual` past a fixed `cap` that no baseline can
+    /// raise, or nothing at or under it. Worded once for every ban.
+    pub fn over_cap(
+        path: &str,
+        actual: usize,
+        cap: usize,
+        unit: &str,
+        remedy: &'static str,
+    ) -> Option<Self> {
+        (actual > cap).then(|| {
+            Self::new(
+                format!(
+                    "  {path}: {actual} {unit}, over the {cap} cap (+{})",
+                    actual - cap
+                ),
+                remedy,
+            )
+        })
+    }
+
     pub(crate) fn cleanup(mut self) -> Self {
         self.cleanup = true;
         self
@@ -244,12 +264,8 @@ pub const GUARDS: &[Guard] = &[
         name: "size",
         check: size::check,
         check_file: size::check_file,
-        ratchets: &[Ratchet {
-            name: "size",
-            tighten: size::tighten,
-            policy: &size::POLICY,
-            measured: size::measured,
-        }],
+        // A ban: no baseline, nothing to raise or tighten.
+        ratchets: &[],
     },
     Guard {
         name: "app-ui-free",
@@ -337,23 +353,15 @@ pub const GUARDS: &[Guard] = &[
         name: "panic-hygiene",
         check: panic_hygiene::check,
         check_file: panic_hygiene::check_file,
-        ratchets: &[Ratchet {
-            name: "panic-hygiene",
-            tighten: panic_hygiene::tighten,
-            policy: &panic_hygiene::POLICY,
-            measured: panic_hygiene::measured,
-        }],
+        // A ban: no baseline, nothing to raise or tighten.
+        ratchets: &[],
     },
     Guard {
         name: "test-modules",
         check: test_modules::check,
         check_file: test_modules::check_file,
-        ratchets: &[Ratchet {
-            name: "test-modules",
-            tighten: test_modules::tighten,
-            policy: &test_modules::POLICY,
-            measured: test_modules::measured,
-        }],
+        // A ban: no baseline, nothing to raise or tighten.
+        ratchets: &[],
     },
     Guard {
         name: "context",

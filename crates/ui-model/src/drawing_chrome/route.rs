@@ -9,6 +9,8 @@
 use super::execute::{self, DrawingDesk, DrawingOutcome};
 use super::{DrawingChromeAsk, State, quick_range};
 use quantick_alerts::delivery::AlertSink;
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_chart_interaction::quick_range::PlaceRequest;
 use quantick_chart_interaction::quick_range::conversion_plan::PlacementOutcome;
 use quantick_control::error::ControlError;
 use quantick_control_wire::alerts::DrawingSelector;
@@ -69,6 +71,9 @@ pub trait DrawingHost {
         version: u32,
         input: serde_json::Value,
     ) -> Result<(), ControlError>;
+    /// A quick-range operation as its capability's input, or `None` when its
+    /// coordinates cannot be serialized. The host owns the wire conversion.
+    fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<serde_json::Value>;
     /// The context bar's Create alert: open the editor on this drawing.
     fn open_alert_target(&mut self, selector: DrawingSelector);
     /// The temporary range stands down, view geometry included.
@@ -126,9 +131,7 @@ fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChrome
     };
     let operation = request.conversion.request();
     let action = operation.action;
-    let side = quantick_control_handlers::annotate::annotated_side(request.side);
-    let Some(input) = quantick_control_handlers::annotate::quick_range_input(operation, side)
-    else {
+    let Some(input) = H::quick_range_input(operation, request.side) else {
         host.parts()
             .state
             .quick_range

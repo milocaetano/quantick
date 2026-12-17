@@ -244,7 +244,7 @@ fn quick_range_serialization_failure_keeps_range_without_refusal_toast() {
     assert!(
         quantick_control_handlers::annotate::quick_range_input(
             placement.conversion.request(),
-            crate::control::annotated_side(placement.side),
+            quantick_control_handlers::annotate::annotated_side(placement.side),
         )
         .is_none()
     );

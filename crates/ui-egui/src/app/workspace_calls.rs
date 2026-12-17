@@ -16,9 +16,10 @@ use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, Pane
 use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_control_handlers::pane_menu::{NO_OWNER, UNKNOWN_PANE};
 use quantick_control_handlers::tab_index;
-use quantick_control_handlers::window_act::{WindowAct, WindowOwner};
+use quantick_control_handlers::window_act::WindowOwner;
 use quantick_control_handlers::workspace_book::{self as ops, PersistError, WorkspaceOwner};
 use quantick_engine::bar_registry::BarConfiguration;
+use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::pane_menu_apply::{MenuWindow, apply_menu};

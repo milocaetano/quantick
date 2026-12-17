@@ -3,8 +3,8 @@
 //! points, and the named call — all landing on the one window.
 use super::*;
 use crate::style::{CandlePreset, ChartStyle};
-use crate::surfaces::ChartSettingsTab;
 use quantick_layers::OrderflowSwitch;
+use quantick_stores::candle_settings::ChartSettingsTab;
 
 const CAPABILITY: &str = "chart.settings.set";
 

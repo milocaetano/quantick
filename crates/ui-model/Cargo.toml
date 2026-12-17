@@ -33,10 +33,6 @@ toml.workspace = true
 # The provider's chat exchange (`strategy_describe::protocol`).
 serde.workspace = true
 serde_json.workspace = true
-# The six calls still lent by the handlers: the alert command's call, the
-# annotate sides and quick-range input, the window acts, the chart settings
-# session, the bubble sample's target and the order-flow panel's launch open.
-quantick-control-handlers = { path = "../control-handlers" }
 # The wire shapes, for the surfaces that speak only them.
 quantick-control-wire = { path = "../control-wire" }
 quantick-chart-interaction = { path = "../chart-interaction" }

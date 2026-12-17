@@ -34,7 +34,8 @@ fn prepare(root: &Path, policy: &Policy) -> Result<(String, String, Vec<String>)
     let budget = baseline
         .budget
         .as_ref()
-        .ok_or_else(|| GuardError::located(policy.baseline_file, "missing !budget"))?;
+        .ok_or_else(|| GuardError::located(policy.baseline_file, "missing !budget"))?
+        .allowed;
     let original = fs::read_to_string(root.join(policy.baseline_file))
         .map_err(|error| GuardError::io(policy.baseline_file, error))?;
     let mut text = String::new();
@@ -44,7 +45,12 @@ fn prepare(root: &Path, policy: &Policy) -> Result<(String, String, Vec<String>)
     {
         text.push_str(&format!("{line}\n"));
     }
-    text.push_str(&format!("!budget {}\n", budget.allowed));
+    // One entry is its own budget, so a fold drops the line that repeats it
+    // (or caps it with headroom); a budget below the entry is kept, to fail.
+    let own_budget = matches!(baseline.entries.as_slice(), [only] if only.ceiling <= budget);
+    if !own_budget {
+        text.push_str(&format!("!budget {budget}\n"));
+    }
     baseline.entries.sort_by(|a, b| a.path.cmp(&b.path));
     for entry in &baseline.entries {
         text.push_str(&format!("{} {}\n", entry.path, entry.ceiling));
