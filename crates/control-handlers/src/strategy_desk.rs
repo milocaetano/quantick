@@ -44,6 +44,7 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
 use crate::market_tab::MarketTabHost;
+use crate::notify::AttentionHost;
 use crate::script_strategy::{
     DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptPane,
     ScriptStrategyHost, ScriptTab, action_words, footprint_warmup, placement, signal_action,
@@ -746,6 +747,31 @@ const fn capability(command: &Command) -> &'static str {
         StrategyDeskCommand::SaveAs { .. } => SAVE_AS_CAPABILITY_ID,
         StrategyDeskCommand::Duplicate(_) => DUPLICATE_CAPABILITY_ID,
         StrategyDeskCommand::SetAction { .. } => ACTION_SET_CAPABILITY_ID,
+    }
+}
+
+/// Send `sent` as the trader's hand sends it, and post what the trader must
+/// read: the session's refusal or the library file a save wrote.
+pub fn send_by_hand<H: StrategyDeskHost + AttentionHost + ?Sized>(host: &mut H, sent: Sent) {
+    let (tab_id, command) = sent;
+    let answer = send(host, tab_id, command, TRADER_MAY_START_ORDERS);
+    if let Some(toast) = hand_toast(answer) {
+        host.attention().show_toast(toast);
+    }
+}
+
+/// The trader may start a drawn instance's paper orders again; an agent
+/// through `strategy.desk.*` may not.
+const TRADER_MAY_START_ORDERS: bool = true;
+
+/// What the trader reads after a send answered `answer`; `None` when nothing
+/// needs saying.
+fn hand_toast(answer: Result<CommandResult, ControlError>) -> Option<String> {
+    match answer {
+        Ok(result) => result
+            .saved_as
+            .map(|file| format!("saved to the library as {file}")),
+        Err(refused) => Some(refused.message),
     }
 }
 

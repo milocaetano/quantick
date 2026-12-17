@@ -3,7 +3,7 @@
 //! egui's view memory.
 
 use eframe::egui;
-use quantick_control_handlers::strategy_desk::StrategyDeskHost;
+use quantick_control_handlers::strategy_desk::{self as desk, StrategyDeskHost};
 use quantick_ui_model::strategy_desk::{NO_CODE, Page, Sent, StrategyWindow};
 
 use crate::theme;
@@ -25,7 +25,8 @@ where
     #[cfg(any(feature = "scenario-harness", test))]
     hooked(host, ctx);
     let mut window: StrategyWindow = ctx.data(|data| data.get_temp(key()))?;
-    window.read(host);
+    let groups = desk::groups(host);
+    window.read(&groups, |tab, id| desk::instance_detail(host, tab, id));
     let (mut keep, mut sent) = (true, None);
     egui::Window::new(window.title().to_owned())
         .id(key())
@@ -109,7 +110,7 @@ fn hooked<H: StrategyDeskHost + ?Sized>(host: &mut H, ctx: &egui::Context) {
     let done = egui::Id::unique("strategy_window_hooked");
     if let Some(page) = crate::hooks::captured::var("QUANTICK_STRATEGY_WINDOW")
         && ctx.data(|data| data.get_temp::<bool>(done)).is_none()
-        && let Some(window) = StrategyWindow::first(host, Page::parse(&page))
+        && let Some(window) = StrategyWindow::first(&desk::groups(host), Page::parse(&page))
     {
         ctx.data_mut(|data| data.insert_temp(done, true));
         open(ctx, window);
