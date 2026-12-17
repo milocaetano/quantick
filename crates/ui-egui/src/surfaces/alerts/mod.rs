@@ -4,7 +4,7 @@ use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
 use quantick_alerts::{AlertBook, AlertError};
 use quantick_ui_model::UpdateSession;
-pub(crate) use quantick_ui_model::alerts::{Context, DrawingChoice, Request};
+pub(crate) use quantick_ui_model::alerts::{Context, Request};
 use quantick_ui_model::alerts::{Draft, Effects, Intent, Model, State, Subview};
 mod editor;
 mod manager;

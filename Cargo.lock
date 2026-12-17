@@ -3522,6 +3522,7 @@ dependencies = [
  "quantick-platform",
  "quantick-replay",
  "quantick-session",
+ "quantick-sources",
  "quantick-stores",
  "quantick-strategy",
  "quantick-test-support",
