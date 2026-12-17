@@ -26,6 +26,7 @@ pub mod paper_report;
 pub mod replay_home;
 pub mod strategy_describe;
 pub mod threads;
+pub mod workspace_bundle;
 pub mod workspace_picker;
 mod workspace_restore;
 pub mod workspace_store;

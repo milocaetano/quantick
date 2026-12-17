@@ -33,7 +33,7 @@ use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::WorkspaceId;
 
-use super::{ArrangementAdapter, ArrangementChrome, show_home};
+use super::{ArrangementAdapter, ArrangementChrome, ChromeCapture, show_home};
 use crate::layout_adapter::LayoutChrome;
 use crate::workspace_store::WorkspaceStore;
 
@@ -50,9 +50,12 @@ pub(crate) struct Chrome {
     footprint: bool,
     candle_width: Option<f32>,
     dialogs: layout_dialogs::State,
+    pub(crate) rail_state: quantick_ui_model::tool_rail::State,
+    dock_state: quantick_ui_model::dock::State,
+    inspector_state: quantick_ui_model::drawing_chrome::inspector::State,
 }
 
-impl LayoutChrome<TestShell> for &mut Chrome {
+impl LayoutChrome<TestShell> for Chrome {
     fn note(&mut self, message: String, _now: Instant) {
         self.notes.push(message);
     }
@@ -63,7 +66,7 @@ impl LayoutChrome<TestShell> for &mut Chrome {
     }
 }
 
-impl ArrangementChrome<TestShell> for &mut Chrome {
+impl ArrangementChrome<TestShell> for Chrome {
     fn restore_dock(&mut self, visible: bool, tab: Option<DockTab>) {
         self.dock = Some((visible, tab));
     }
@@ -79,6 +82,13 @@ impl ArrangementChrome<TestShell> for &mut Chrome {
     }
     fn flow_band_drawn(&self, _tab: &TestTab) -> bool {
         true
+    }
+    fn capture(&self) -> ChromeCapture<'_> {
+        ChromeCapture {
+            toolrail: &self.rail_state,
+            dock: &self.dock_state,
+            inspector: &self.inspector_state,
+        }
     }
     fn harness_footprint(&self) -> bool {
         self.footprint

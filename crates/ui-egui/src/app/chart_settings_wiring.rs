@@ -9,9 +9,9 @@ use quantick_chart::pane_style::{ChartSurface, StyleSurface, StyleTarget};
 use quantick_control_handlers::chart_settings as settings;
 use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_stores::candle_presets::PresetError;
+use quantick_stores::candle_settings::CandleSettings;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_stores::footprint_config::FootprintConfig;
-use quantick_stores::{candle_settings::CandleSettings, footprint_presets::PresetStore};
 use quantick_ui_model::Model as _;
 use quantick_ui_model::chart_settings::{Intent, Model, Persistence, State};
 use quantick_ui_model::error::ModelError;
@@ -223,26 +223,9 @@ pub(crate) fn initialize(state: &mut State) {
         reload(state);
     }
 }
-pub(crate) fn reload(state: &mut State) {
-    if let Some(candles) = &mut state.candles {
-        candles.reload_presets();
-        state.footprint_presets = PresetStore::load(&crate::store_home::path(
-            quantick_stores::footprint_presets::PRESETS_FILE,
-        ));
-        Model::update(state, Intent::StoresChanged);
-    } else {
-        Model::update(
-            state,
-            Intent::Loaded {
-                candles: CandleSettings::open(crate::store_home::path(
-                    quantick_stores::candle_presets::PRESETS_FILE,
-                )),
-                footprint: PresetStore::load(&crate::store_home::path(
-                    quantick_stores::footprint_presets::PRESETS_FILE,
-                )),
-            },
-        );
-    }
+fn reload(state: &mut State) {
+    let path = crate::store_home::path;
+    quantick_shell_runtime::workspace_bundle::reload_chart_settings(state, path);
 }
 /// One candle-preset write, its answer as the model reads it.
 fn on_candles<T>(

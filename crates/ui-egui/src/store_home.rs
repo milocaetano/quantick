@@ -3,6 +3,7 @@
 //! this injects the documents shelf, the captured hooks, the operator's theme
 //! and a test build's scratch.
 use quantick_shell_runtime::operator_home::operator_paths;
+use quantick_shell_runtime::workspace_bundle::CockpitHome;
 use quantick_stores::home::CockpitStore;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::store_home::{StoreHome, cockpit_stores, store_path};
@@ -10,6 +11,13 @@ use std::path::{Path, PathBuf};
 
 static HOME: StoreHome = StoreHome::new();
 pub(crate) const COCKPIT_STORES: &[CockpitStore] = &cockpit_stores(path);
+/// This run's cockpit, as the workspace file owner reads and writes it.
+pub(crate) const COCKPIT_HOME: CockpitHome = CockpitHome {
+    stores: COCKPIT_STORES,
+    path,
+    home,
+    footprint_preset,
+};
 
 fn captured(name: &str) -> Option<std::ffi::OsString> {
     #[cfg(any(feature = "scenario-harness", test))]

@@ -117,11 +117,8 @@ impl<'a> WorkspaceCalls<'a> {
 
     /// Run one desk write over the live window; `true` once it reached the disk.
     pub(super) fn commit_desk(&mut self, write: DeskWrite) -> bool {
-        super::live_desk::commit_desk(
-            &mut arrangement_adapter!(self),
-            &self.surfaces.replay_browser,
-            write,
-        )
+        let replay = &self.surfaces.replay_browser.model_state;
+        arrangement_adapter!(self).commit_desk(replay, write)
     }
 
     /// What the frame owes the book, once its panes are built and seeded; with

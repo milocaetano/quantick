@@ -63,14 +63,17 @@ macro_rules! arrangement_adapter {
 /// The workspace file owner over `$app`'s own fields.
 macro_rules! bundle_adapter {
     ($app:expr) => {
-        $crate::app::workspace_bundle_adapter::WorkspaceBundleAdapter {
+        $crate::app::arrangement_adapter::WorkspaceBundleAdapter {
             arrangement: arrangement_adapter!($app),
             alerts: &mut $app.runtime.alerts.core,
-            replay_view: &$app.surfaces.replay_browser,
+            replay: &$app.surfaces.replay_browser.model_state,
             added_symbols: &mut $app.added_symbols,
             drawing_presets: &mut $app.drawings.presets,
             footprint_config: &mut $app.runtime.footprint_config,
             chart_settings: &mut $app.surfaces.chart_settings.model_state,
+            home: $crate::store_home::COCKPIT_HOME,
+            spawn: $crate::app::arrangement_adapter::spawn_feed,
+            layers: $crate::pane::registered_layers,
         }
     };
 }
@@ -175,7 +178,6 @@ mod script_editor_wiring;
 mod strategy_describe_wiring;
 mod tab_workspaces;
 pub(crate) mod title_bar;
-mod workspace_bundle_adapter;
 
 fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64> {
     let default = crate::time_header::DEFAULT_INTERVAL_MS;
@@ -245,7 +247,7 @@ pub(crate) struct AppLaunch {
 impl QuantickApp {
     pub(crate) fn workspace_bundle_adapter(
         &mut self,
-    ) -> workspace_bundle_adapter::WorkspaceBundleAdapter<'_> {
+    ) -> arrangement_adapter::WorkspaceBundleAdapter<'_> {
         bundle_adapter!(self)
     }
     pub(crate) fn arrangement_adapter(&mut self) -> arrangement_adapter::ArrangementAdapter<'_> {

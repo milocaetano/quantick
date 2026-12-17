@@ -12,11 +12,10 @@ use crate::toolrail::ToolRailExt as _;
 use quantick_control_handlers::market_palette::{MarketTabs, TabOpening};
 use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_feed::FeedHandle;
-use quantick_shell_runtime::arrangement_adapter::ArrangementChrome;
+use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture};
 use quantick_shell_runtime::layout_adapter::LayoutChrome;
 use quantick_stores::config::{AppConfig, ProviderKind};
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
-use quantick_ui_model::tab_record;
 use quantick_ui_model::tool_rail::ToolboxDock;
 use quantick_workspace::dock::DockTab;
 use quantick_workspace::market_list::OpenChoice;
@@ -30,8 +29,13 @@ pub(crate) type ArrangementAdapter<'a> =
         ArrangementLender<'a>,
     >;
 
-/// The arrangement's read half over the window's tabs.
-pub(crate) type ArrangementRead<'a> = tab_record::ArrangementRead<'a, Tab>;
+/// The workspace file owner over the window's tabs, lending the same surfaces.
+pub(crate) type WorkspaceBundleAdapter<'a> =
+    quantick_shell_runtime::workspace_bundle::WorkspaceBundleAdapter<
+        'a,
+        EguiShell,
+        ArrangementLender<'a>,
+    >;
 
 /// The painted surfaces a tab or chrome gesture reaches, borrowed for one adapter.
 pub(crate) struct ArrangementLender<'a> {
@@ -73,6 +77,13 @@ impl ArrangementChrome<EguiShell> for ArrangementLender<'_> {
     }
     fn flow_band_drawn(&self, tab: &Tab) -> bool {
         crate::orderflow_panel::flow_pane_shown(tab)
+    }
+    fn capture(&self) -> ChromeCapture<'_> {
+        ChromeCapture {
+            toolrail: &self.toolrail.model_state,
+            dock: &self.dock.model_state,
+            inspector: &self.layout.drawing_chrome.model_state.inspector,
+        }
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn harness_footprint(&self) -> bool {

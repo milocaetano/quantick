@@ -128,26 +128,6 @@ fn saved_workspace_restores_both_right_and_vertical_rails() {
     assert!(app.active_tab().flow_pane.frame.area.is_none());
 }
 
-/// The all-or-nothing rule where the trader actually meets it: a bad file
-/// leaves the screen exactly as it was, and says so.
-#[test]
-fn opening_a_file_that_is_not_a_workspace_changes_nothing_on_screen() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
-    let before = app.workspace_state().starred_tool_ids();
-
-    let file = crate::scratch::ScratchFile::new("app-bad-bundle", "workspace.qws.toml");
-    std::fs::write(&file, "version = 99\nname = \"from tomorrow\"\n").unwrap();
-    app.workspace_bundle_adapter().import_workspace_from(&file);
-
-    assert_eq!(
-        app.workspace_state().starred_tool_ids(),
-        before,
-        "the cockpit is untouched"
-    );
-    let _ = std::fs::remove_file(&file);
-}
-
 /// A workspace save must carry the trader's *pick* and nothing else.
 ///
 /// The failure this guards is quiet and expensive: a validation run under
@@ -618,65 +598,4 @@ fn an_idle_or_pending_picker_allocates_nothing() {
         assert!(app.runtime.workspace.files.session().recent().is_empty());
         assert!(!app.runtime.workspace.files.ui_state_path().exists());
     }
-}
-
-#[test]
-fn a_lost_picker_clears_and_reports_once() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let sender = pending_picker(&mut app, WorkspacePick::Import);
-    drop(sender);
-    app.workspace_bundle_adapter().poll_picker();
-    assert!(!app.runtime.workspace.picker_open());
-    assert_eq!(
-        app.surfaces.toast.model_state.message(),
-        Some("The file chooser could not open — see the log. Try again.")
-    );
-    app.surfaces.toast.model_state = Default::default();
-    app.workspace_bundle_adapter().poll_picker();
-    assert_eq!(app.surfaces.toast.model_state.message(), None);
-}
-
-#[test]
-fn a_chosen_export_writes_and_visits() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let output = crate::scratch::ScratchFile::new("bundle-picker-export", "chosen.qws.toml");
-    let sender = pending_picker(&mut app, WorkspacePick::Export);
-    sender.send(Some(output.to_path_buf())).unwrap();
-    app.workspace_bundle_adapter().poll_picker();
-    assert!(!app.runtime.workspace.picker_open());
-    assert!(output.is_file());
-    assert_eq!(
-        app.runtime.workspace.files.session().recent(),
-        [output.to_string_lossy().into_owned()]
-    );
-    assert_eq!(
-        app.runtime.workspace.files.recent_on_disk(),
-        [output.to_path_buf()]
-    );
-    assert!(
-        app.surfaces
-            .toast
-            .model_state
-            .message()
-            .unwrap()
-            .starts_with("Workspace exported to ")
-    );
-}
-
-#[test]
-fn a_failed_export_does_not_visit() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let output = crate::scratch::ScratchDir::new("bundle-export-directory");
-    app.workspace_bundle_adapter().export_workspace_to(&output);
-    assert!(app.runtime.workspace.files.session().recent().is_empty());
-    assert!(app.runtime.workspace.files.recent_on_disk().is_empty());
-    assert!(output.is_dir());
-    assert!(
-        app.surfaces
-            .toast
-            .model_state
-            .message()
-            .unwrap()
-            .starts_with("Workspace not exported — ")
-    );
 }
