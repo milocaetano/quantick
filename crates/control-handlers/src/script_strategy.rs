@@ -162,7 +162,7 @@ pub struct ScriptStrategy {
 }
 
 /// The word [`ScriptStrategy::quantity`] uses for the ticket's quantity.
-pub const TICKET_QUANTITY: &str = "ticket";
+pub const TICKET_QUANTITY: &str = OrderQuantity::TICKET_WORD;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -523,26 +523,9 @@ pub fn signal_action(
             )),
         };
     }
-    let quantity = quantity.ok_or_else(|| {
-        invalid(format!(
-            "an order needs a quantity: a size or `{TICKET_QUANTITY}`"
-        ))
-    })?;
-    let quantity = if quantity.trim().eq_ignore_ascii_case(TICKET_QUANTITY) {
-        OrderQuantity::Ticket
-    } else {
-        OrderQuantity::Fixed(quantity.trim().parse().map_err(|_| {
-            invalid(format!(
-                "`quantity` must be a size or `{TICKET_QUANTITY}`, got `{quantity}`"
-            ))
-        })?)
-    };
-    let distance = |field, text: Option<&str>| text.map_or(Ok(Decimal::ZERO), |t| price(field, t));
-    Ok(SignalAction::Order(SignalOrder {
-        quantity,
-        stop: distance("stop", stop)?,
-        gain: distance("gain", gain)?,
-    }))
+    SignalOrder::parse(quantity, stop, gain)
+        .map(SignalAction::Order)
+        .map_err(invalid)
 }
 
 /// `action` as the wire words it: what fires, then an order's quantity,
