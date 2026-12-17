@@ -46,8 +46,9 @@ fn a_market_hold_refuses_the_header_until_the_rail_is_clicked() {
 }
 
 /// Hiding the candles keeps their place through every door out and back: the
-/// frame and a snapshot read the live edge while the stored view waits,
-/// unclamped, both back into history and forward into the projection margin.
+/// frame reads the live edge while the stored view waits, unclamped, both back
+/// into history and forward into the projection margin. The control read of
+/// it is `tab_pane_tests`' `a_tape_only_pane_reads_the_live_edge_while_the_stored_view_waits`.
 #[test]
 fn the_candles_keep_their_place_while_the_tape_shows_alone() {
     for pan in [400.0, -120.0] {
@@ -71,9 +72,8 @@ fn the_candles_keep_their_place_while_the_tape_shows_alone() {
         let flow = &h.state().active_tab().flow_pane;
         assert!(flow.shown_viewport().follows_live(), "the frame reads live");
         assert!(!flow.model.viewport.follows_live(), "the view waits");
-        let snapshot = crate::control::chart::viewport_snapshot(flow);
-        assert!(snapshot.follows_live, "pan {pan}");
-        assert_eq!(snapshot.visible_end_slot_exclusive.0, total, "pan {pan}");
+        let end = flow.visible_slots().map(|(_, end)| end as u64);
+        assert_eq!(end, Some(total), "pan {pan}: the live edge's slots");
         assert_eq!(candle_viewport(h.state()), placed, "pan {pan}: hidden");
         chord(&mut h, egui::Key::T, VIEW_KEYS);
         assert_eq!(candle_viewport(h.state()), placed, "pan {pan}: the key");

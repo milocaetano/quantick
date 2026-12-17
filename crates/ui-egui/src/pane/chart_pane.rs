@@ -124,8 +124,10 @@ impl TabPane for ChartPane {
         Some(DrawnChart {
             area: self.frame.chart_area?,
             candles_right: self.frame.candles_right,
-            auto_range: self.frame.auto_range,
         })
+    }
+    fn auto_range(&self) -> Option<(f64, f64)> {
+        self.frame.auto_range
     }
     fn forget_lane_divider(&mut self) {
         self.frame.lane_divider_x = None;

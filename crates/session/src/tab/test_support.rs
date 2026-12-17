@@ -126,12 +126,28 @@ impl ConfigDoor for TestFlow {
 }
 
 /// A pane on the test host's threads, drawn only where a test says it landed.
-pub struct TestPane(PaneCore<TestThreads, TestFlow>, Option<PixelRect>);
+pub struct TestPane(PaneCore<TestThreads, TestFlow>, Drawn);
+
+/// What a test says the last frame laid out.
+#[derive(Default)]
+struct Drawn {
+    area: Option<PixelRect>,
+    chart: Option<DrawnChart>,
+    auto_range: Option<(f64, f64)>,
+}
 
 impl TestPane {
     /// Where the last frame painted this pane, as the window would publish it.
     pub fn drawn_at(&mut self, area: PixelRect) {
-        self.1 = Some(area);
+        self.1.area = Some(area);
+    }
+    /// Where the last frame drew the chart inside the pane.
+    pub fn chart_drawn_at(&mut self, chart: DrawnChart) {
+        self.1.chart = Some(chart);
+    }
+    /// The price range the last auto fit chose.
+    pub fn fitted(&mut self, low: f64, high: f64) {
+        self.1.auto_range = Some((low, high));
     }
 }
 
@@ -174,10 +190,13 @@ impl TabPane for TestPane {
         None
     }
     fn drawn_area(&self) -> Option<PixelRect> {
-        self.1
+        self.1.area
     }
     fn drawn_chart(&self) -> Option<DrawnChart> {
-        None
+        self.1.chart
+    }
+    fn auto_range(&self) -> Option<(f64, f64)> {
+        self.1.auto_range
     }
     fn forget_lane_divider(&mut self) {}
     fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
@@ -193,7 +212,7 @@ fn open(id: u64, spec: BarConfiguration, flow: Option<TestFlow>) -> TestPane {
     let drawings = Drawings::default();
     TestPane(
         PaneCore::new(id, spec, flow, worker, drawings, Default::default()),
-        None,
+        Drawn::default(),
     )
 }
 
