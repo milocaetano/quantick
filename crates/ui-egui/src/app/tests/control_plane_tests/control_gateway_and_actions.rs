@@ -267,7 +267,7 @@ fn canvas_actions_drive_through_the_control_plane() {
         );
     };
     let call = |app: &mut QuantickApp, id: &str, input: serde_json::Value| {
-        let origin = quantick_control_handlers::local_invoke::ActionOrigin::Human;
+        let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
         let out = (app.control_action(id, 1, origin, input))
             .unwrap_or_else(|error| panic!("{id}: {error:?}"));
         settle(app);

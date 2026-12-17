@@ -158,7 +158,7 @@ where
 /// local agent: traced on a replay, never through remote-grant admission.
 #[cfg(any(feature = "control-harness", test))]
 pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) {
-    let remote = quantick_control_handlers::local_invoke::ActionOrigin::Remote;
+    let remote = quantick_control_wire::local_invoke::ActionOrigin::Remote;
     let owners = desk.workspace_calls().bound();
     if owners.control.scenarios.has_annotation() {
         let pane = owners.runtime.active_tab().drawing_pane();

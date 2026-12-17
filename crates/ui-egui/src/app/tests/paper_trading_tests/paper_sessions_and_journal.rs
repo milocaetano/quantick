@@ -275,7 +275,7 @@ fn a_trade_action_reaches_the_active_desk_and_the_journal() {
         .control_action(
             quantick_control_handlers::trade::PLACE_CAPABILITY_ID,
             quantick_control_handlers::trade::CAPABILITY_VERSION,
-            quantick_control_handlers::local_invoke::ActionOrigin::Human,
+            quantick_control_wire::local_invoke::ActionOrigin::Human,
             serde_json::json!({
                 "side": "buy",
                 "kind": "limit",
@@ -315,7 +315,7 @@ fn a_trade_action_reaches_the_active_desk_and_the_journal() {
     app.control_action(
         quantick_control_handlers::trade::FLATTEN_CAPABILITY_ID,
         quantick_control_handlers::trade::CAPABILITY_VERSION,
-        quantick_control_handlers::local_invoke::ActionOrigin::Human,
+        quantick_control_wire::local_invoke::ActionOrigin::Human,
         serde_json::json!({}),
     )
     .expect("the flatten dispatches");

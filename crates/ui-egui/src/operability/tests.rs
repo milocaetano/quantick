@@ -12,12 +12,15 @@ use super::sources;
 /// fail, so it prints every finding rather than the first.
 #[test]
 fn the_matrix_covers_every_registered_behaviour() {
-    let capabilities = crate::control::inventory::standard_contract()
-        .expect("the control registry builds")
-        .registry()
-        .capabilities()
-        .map(|descriptor| descriptor.id.as_str().to_owned())
-        .collect();
+    let capabilities = quantick_shell_runtime::control_hosting::docs::standard_contract::<
+        crate::app::ControlWindow,
+        crate::control::registry::Lens,
+    >()
+    .expect("the control registry builds")
+    .registry()
+    .capabilities()
+    .map(|descriptor| descriptor.id.as_str().to_owned())
+    .collect();
     let findings = drift(
         UI_BEHAVIOURS,
         &sources::registered(),

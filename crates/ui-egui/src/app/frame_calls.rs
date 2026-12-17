@@ -10,7 +10,7 @@ use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
-use quantick_control_handlers::local_invoke::ActionOrigin;
+use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::ui_commands::{
     HandJournal, commands, hand_call, record_hand_event, settle_auto_rolls, settle_market_palette,
@@ -45,7 +45,7 @@ pub(super) trait FrameCalls: GatewayPort {
             let _ = self.control_action(
                 id,
                 1,
-                quantick_control_handlers::local_invoke::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input,
             );
         }

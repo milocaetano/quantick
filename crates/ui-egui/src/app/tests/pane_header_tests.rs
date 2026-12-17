@@ -234,7 +234,7 @@ fn settings_call(
     app.control_action(
         capability,
         1,
-        quantick_control_handlers::local_invoke::ActionOrigin::Human,
+        quantick_control_wire::local_invoke::ActionOrigin::Human,
         input,
     )
 }

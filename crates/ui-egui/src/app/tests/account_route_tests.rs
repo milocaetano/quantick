@@ -34,7 +34,7 @@ fn the_toolbar_notice_opens_the_account_list_and_builds_the_venue() {
 fn a_named_route_call_reaches_the_route() {
     let (mut app, _commands) = app_with_history(4);
     with_broker_routes(&mut app);
-    let origin = quantick_control_handlers::local_invoke::ActionOrigin::Human;
+    let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
     let read = app
         .control_action("trade.account.read", 1, origin, json!({}))
         .expect("the read dispatches");

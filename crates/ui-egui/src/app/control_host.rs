@@ -122,7 +122,7 @@ pub(crate) trait GatewayPort {
         &mut self,
         capability_id: &str,
         capability_version: u32,
-        origin: quantick_control_handlers::local_invoke::ActionOrigin,
+        origin: quantick_control_wire::local_invoke::ActionOrigin,
         input: serde_json::Value,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
         lend_gateway(self, |access, desk| {
@@ -142,7 +142,7 @@ pub(crate) trait GatewayPort {
         input: serde_json::Value,
         origin: fn(
             Box<quantick_control::envelope::ActorContext>,
-        ) -> quantick_control_handlers::local_invoke::ActionOrigin,
+        ) -> quantick_control_wire::local_invoke::ActionOrigin,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
         lend_gateway(self, |access, desk| {
             // No identity, no actor to sign with: the same structured refusal
@@ -167,7 +167,7 @@ pub(crate) trait GatewayPort {
         input: serde_json::Value,
         origin: fn(
             Box<quantick_control::envelope::ActorContext>,
-        ) -> quantick_control_handlers::local_invoke::ActionOrigin,
+        ) -> quantick_control_wire::local_invoke::ActionOrigin,
     ) {
         if let Err(error) = self.agent_action(capability_id, input, origin) {
             tracing::warn!(
@@ -194,7 +194,7 @@ pub(crate) trait GatewayPort {
         match self.control_action(
             quantick_control_wire::attention::MARK_CAPABILITY_ID,
             quantick_control_wire::attention::MARK_CAPABILITY_VERSION,
-            quantick_control_handlers::local_invoke::ActionOrigin::Human,
+            quantick_control_wire::local_invoke::ActionOrigin::Human,
             serde_json::Value::Object(input),
         ) {
             Ok(result) => tracing::info!(
@@ -594,7 +594,7 @@ pub(super) fn close_widget(app: &mut QuantickApp, id: &str) {
         .control_action(
             close,
             1,
-            quantick_control_handlers::local_invoke::ActionOrigin::Human,
+            quantick_control_wire::local_invoke::ActionOrigin::Human,
             input,
         )
         .is_err()

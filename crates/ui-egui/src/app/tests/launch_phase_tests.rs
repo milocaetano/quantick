@@ -127,13 +127,13 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
     let capability = quantick_control_wire::price_axis::PRICE_AXIS_CAPABILITY_ID;
     let traced = || std::fs::read_to_string(&sidecar).unwrap_or_default();
 
-    let launch = quantick_control_handlers::local_invoke::ActionOrigin::LaunchHook;
+    let launch = quantick_control_wire::local_invoke::ActionOrigin::LaunchHook;
     app.run_hook_action(capability, input.clone(), launch);
     let pane = &app.active_tab().flow_pane;
     assert_eq!(pane.price_view.manual_range(), Some((90.0, 110.0)));
     assert!(!traced().contains(capability), "{}", traced());
 
-    let frame_hook = quantick_control_handlers::local_invoke::ActionOrigin::Remote;
+    let frame_hook = quantick_control_wire::local_invoke::ActionOrigin::Remote;
     app.run_hook_action(capability, input, frame_hook);
     assert!(
         traced().contains(capability),

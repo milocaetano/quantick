@@ -396,7 +396,7 @@ fn preset(index: u8) -> quantick_stores::workspaces::WorkspaceColour {
 /// The active tab's canvas as the trader sees it: the preset it draws, the
 /// panes it holds, and what `canvas.layout.picker` reads.
 fn canvas_read(app: &mut QuantickApp) -> (Option<&'static str>, usize, Option<String>) {
-    use quantick_control_handlers::local_invoke::ActionOrigin;
+    use quantick_control_wire::local_invoke::ActionOrigin;
     let canvas = &app.active_tab().canvas.state;
     let (preset, panes) = (
         canvas.preset().map(|preset| preset.id),

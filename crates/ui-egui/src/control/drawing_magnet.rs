@@ -13,7 +13,7 @@ use quantick_drawings::DrawingId;
 /// journals alike. Without control access it lands directly.
 pub(crate) fn flip_rail_magnet<P: GatewayPort + ?Sized>(app: &mut P, on: bool) {
     let input = serde_json::json!({ "enabled": on });
-    let human = quantick_control_handlers::local_invoke::ActionOrigin::Human;
+    let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
     if app
         .control_action(DRAWING_MAGNET_CAPABILITY_ID, 1, human, input)
         .is_err()

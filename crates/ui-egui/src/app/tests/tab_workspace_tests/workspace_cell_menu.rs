@@ -35,7 +35,7 @@ fn chip_and_snapshot_read_one_state() {
 /// `a_menu_set_and_delete_journal_the_rows_the_calls_do`.
 #[test]
 fn a_menu_switch_journals_what_the_control_call_does() {
-    use quantick_control_handlers::local_invoke::ActionOrigin;
+    use quantick_control_wire::local_invoke::ActionOrigin;
     use quantick_session::workspace_menu::WorkspaceCommand;
     use serde_json::json;
     let (mut app, _, _, _layouts) = scratch_desk("workspace-menu-journal");

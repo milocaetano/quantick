@@ -28,7 +28,7 @@ fn the_menu_row_opens_the_window_and_its_save_is_the_hands_named_call() {
     // A frame hands every tab's account the lock.
     app.runtime.drain_tabs(&app.config);
     let standard = Preset::Standard.rules(LockMode::Refuse);
-    let origin = quantick_control_handlers::local_invoke::ActionOrigin::Human;
+    let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
     let answer = app
         .control_action("trade.lock.set", 1, origin, json!({ "rules": standard }))
         .expect("the hand holds the trader's grant");
