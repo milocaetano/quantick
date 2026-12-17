@@ -47,8 +47,8 @@ const MOJIBAKE: &[&str] = &["Â", "Ã", "â€", "âœ", "â†", "Ð"];
 /// folder-wide rewrite mangles a script and its byte-identical corpus copy
 /// together, so the pin test that compares the two stays green while the
 /// dialog fills with `Ã—`.
-/// `.txt` earns its place for one file: `crates/guards/size-baseline.txt`,
-/// which `--tighten` rewrites by machine. A rewrite is precisely how a
+/// `.txt` earns its place for the guard baselines under `crates/guards/`,
+/// which `--tighten` writes by machine. A rewrite is precisely how a
 /// codepage round-trip enters a file, and the em dashes in its rationale are
 /// precisely what such a round-trip mangles.
 const SCANNED: &[&str] = &["rs", "pine", "txt"];

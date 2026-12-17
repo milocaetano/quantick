@@ -9,8 +9,8 @@ use std::process::Command;
 
 use quantick_guards::type_size::{fields, spread};
 use quantick_guards::{
-    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, panic_hygiene,
-    test_modules, ui_free, ui_tests, window_reach,
+    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, ui_free, ui_tests,
+    window_reach,
 };
 use scratch_dir::ScratchDir;
 
@@ -82,7 +82,6 @@ fn fixture() -> ScratchDir {
     ] {
         fs::write(root.join(file), "# Fixture instructions\n").unwrap();
     }
-    fs::write(root.join("crates/guards/size-baseline.txt"), "!budget 0\n").unwrap();
     fs::write(root.join("crates/guards/cycle-baseline.txt"), "!budget 0\n").unwrap();
     // The UI-free ratchet runs beside this one in the CLI. A ceiling equal to
     // its own slack admits any fixture total from zero to that many lines, so
@@ -117,9 +116,6 @@ crates/ui-egui {ceiling}
 ",
     )
     .unwrap();
-    // The fixture source neither panics nor returns a string error.
-    fs::write(root.join(panic_hygiene::BASELINE_FILE), "!budget 0\n").unwrap();
-    fs::write(root.join(test_modules::BASELINE_FILE), "!budget 0\n").unwrap();
     // The UI test total: the same ceiling-equals-slack trick. No fixture
     // file reaches the per-file cap, so none needs an exception.
     let ceiling = ui_tests::SLACK;

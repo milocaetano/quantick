@@ -1,4 +1,3 @@
 # One ceiling: the production items that reach the window type in crates/ui-egui/src.
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/window_reach.rs.
-!budget 67
+# The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/window_reach.rs.
 window-reach 67

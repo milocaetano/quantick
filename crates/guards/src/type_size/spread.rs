@@ -96,7 +96,7 @@ pub const REMEDY: &str = "A type whose inherent impl blocks span more files than
     the new behaviour an owner type of its own, or a trait the type implements at a port in the \
     module that needs it, or fold the new impl into a file that already holds one. A deliberate \
     raise is a new file in crates/guards/impl-spread-baseline.d/ named for the branch, \
-    `impl-spread +N` and `!budget +N` with a comment saying why, never an edit to the baseline. \
+    `impl-spread +N` with a comment saying why, never an edit to the baseline. \
     A spread that fell needs no argument: `cargo run -p quantick-guards -- --tighten` writes the \
     new ceiling.";
 

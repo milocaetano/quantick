@@ -1,4 +1,0 @@
-# The operability drift test builds the registered capability IDs from the real
-# registry instead of parsing the capability inventory, which is no longer committed.
-crates/ui-egui +5
-!budget +5

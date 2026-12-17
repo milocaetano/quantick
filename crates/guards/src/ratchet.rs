@@ -25,9 +25,10 @@
 //!
 //! A raise is written as a file of its own, never as an edit to the baseline.
 //! Beside every baseline sits a raises directory ([`Policy::raises_dir`]):
-//! each file in it holds signed deltas, `crates/ui-egui +239` and `!budget +239`,
+//! each file in it holds signed deltas, `path +239` and `!budget +239`,
 //! with the comment saying why, and the parser adds them to the numbers the
-//! baseline records. A baseline of one total used to take an edit to the same
+//! baseline records. A baseline of one entry has no `!budget` line: the
+//! entry is its own budget, so a raise is the entry's line alone. A baseline of one total used to take an edit to the same
 //! two lines from every branch that grew `app` — nine of fifteen merged pull
 //! requests in a row — so any two open at once conflicted. A new file per
 //! branch cannot conflict with another branch's new file. `--tighten` writes
@@ -152,8 +153,9 @@ pub struct Entry {
 pub struct Budget {
     /// The signed total.
     pub allowed: usize,
-    /// Index into the baseline file's lines.
-    pub line: usize,
+    /// Index into the baseline file's lines; `None` when the baseline holds
+    /// one entry and no `!budget` line, so the entry is the budget.
+    pub line: Option<usize>,
 }
 
 /// Everything a baseline file states: the per-file ceilings, and the cap on
@@ -266,11 +268,14 @@ impl Policy {
                         format!(
                             "a second `{BUDGET_DIRECTIVE}` — the first is on line {}, and only \
                              one of them could ever be the cap",
-                            first.line + 1
+                            first.line.map_or(0, |at| at + 1)
                         ),
                     ));
                 }
-                budget = Some(Budget { allowed, line });
+                budget = Some(Budget {
+                    allowed,
+                    line: Some(line),
+                });
                 continue;
             }
             let (path, ceiling) = content.rsplit_once(char::is_whitespace).ok_or_else(|| {
@@ -306,6 +311,19 @@ impl Policy {
             });
         }
         let raise_files = self.apply_raises(root, &mut entries, &mut budget)?;
+        // One entry written in the baseline is its own budget: a `!budget`
+        // line would repeat its number, and every raise would edit both.
+        // An entry only a raise file names does not count, so a fragment
+        // can never mint a budget the baseline lacks.
+        if budget.is_none()
+            && let [only] = entries.as_slice()
+            && only.line.is_some()
+        {
+            budget = Some(Budget {
+                allowed: only.ceiling,
+                line: None,
+            });
+        }
         Ok(Baseline {
             entries,
             budget,
@@ -337,7 +355,8 @@ impl Policy {
     /// name order so the result never depends on how the directory lists.
     /// Returns the files applied. A missing directory is no raises.
     ///
-    /// Each line is `path +N`, `path -N` or `!budget +N`. The sign is
+    /// Each line is `path +N`, `path -N` or `!budget +N` (never for a
+    /// baseline of one entry, whose entry is its budget). The sign is
     /// required: a bare number would read as a ceiling, and a ceiling written
     /// in a raise file would be added to the one it meant to replace.
     fn apply_raises(
@@ -412,7 +431,8 @@ impl Policy {
                             &at,
                             format!(
                                 "a `{BUDGET_DIRECTIVE}` change, but {} has no \
-                                 `{BUDGET_DIRECTIVE}` line to change",
+                                 `{BUDGET_DIRECTIVE}` line to change; a baseline of one entry \
+                                 is its own budget, so drop this line",
                                 self.baseline_file
                             ),
                         ));
@@ -672,7 +692,9 @@ impl Policy {
         // And only once the gap is wide enough to *be* a finding — the same
         // test `budget_verdict` applies. Lowering on any gap at all would
         // revoke headroom somebody deliberately signed for.
+        // An entry that is its own budget follows its cut with no line of its own.
         if let Some(budget) = &recorded.budget
+            && budget.line.is_some()
             && budget.allowed.saturating_sub(tightened_total) > self.budget_slack
         {
             applied.push(format!(
@@ -713,7 +735,10 @@ impl Policy {
     /// every raise file that moved it, so an author who opens that line and
     /// reads a different number knows where the rest is.
     fn budget_source(&self, recorded: &Baseline, budget: &Budget) -> String {
-        let at = format!("{}:{}", self.baseline_file, budget.line + 1);
+        let at = match budget.line {
+            Some(line) => format!("{}:{}", self.baseline_file, line + 1),
+            None => self.baseline_file.to_owned(),
+        };
         match recorded.raise_files.len() {
             0 => at,
             raised => format!("{at} plus {raised} raise file(s) in {}/", self.raises_dir()),

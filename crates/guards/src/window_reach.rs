@@ -61,7 +61,7 @@ pub const REMEDY: &str = "The window reaches further into crates/ui-egui than it
     methods: no new impl block for QuantickApp or ControlWindow, no new function taking either by \
     reference, no new struct holding either. Give the behaviour its owner instead. A deliberate \
     raise is a new file in crates/guards/window-reach-baseline.d/ named for the branch, \
-    `window-reach +N` and `!budget +N` with a comment saying why, never an edit to the baseline. \
+    `window-reach +N` with a comment saying why, never an edit to the baseline. \
     A reach that fell needs no argument: `cargo run -p quantick-guards -- --tighten` writes the \
     new ceiling.";
 
