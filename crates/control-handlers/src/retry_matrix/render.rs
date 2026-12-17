@@ -8,10 +8,10 @@
 use super::drift::read_needs;
 
 use super::readback;
-use crate::wire::readback::Readback;
-use crate::wire::retry_matrix::{GENERATED_MARKER, Holder, holder};
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
 use quantick_control_host::contract::CapabilityContract;
+use quantick_control_wire::readback::Readback;
+use quantick_control_wire::retry_matrix::{GENERATED_MARKER, Holder, holder};
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

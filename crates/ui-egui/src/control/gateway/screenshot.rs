@@ -16,9 +16,10 @@ use quantick_control::{
     },
     wire::WireU64,
 };
-use quantick_control_handlers::wire::scene::SceneSnapshot;
 use quantick_control_host::window_capture::CaptureTicket;
+use quantick_control_wire::scene::SceneSnapshot;
 use quantick_gateway::elapsed_us_since;
+use quantick_shell_runtime::metrics::instant_now;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -168,7 +169,7 @@ impl ControlAccess {
         let mut waiting = std::mem::take(&mut self.captures.awaiting);
         while let Some(request) = waiting.pop_front() {
             let invalid = self.seat.admit(&request).is_err()
-                || request.deadline <= Instant::now()
+                || request.deadline <= instant_now()
                 || request
                     .window_id
                     .is_some_and(|window| app.pin_capture_window(Some(window)).is_err());
@@ -177,7 +178,7 @@ impl ControlAccess {
                     .window_id
                     .is_some_and(|window| self.captures.frames.has_image(window));
             let due = request.prepared.dispatch.needs_screenshot()
-                && Instant::now() >= Self::give_up_at(&request);
+                && instant_now() >= Self::give_up_at(&request);
             if !(invalid || image || due)
                 || served >= CONTROL_UI_MAX_REQUESTS_PER_FRAME
                 || (!invalid && !image && elapsed_us_since(frame_started) > CONTROL_UI_BUDGET_US)
@@ -229,14 +230,15 @@ impl ControlAccess {
         if !self.seat.is_enabled() {
             return;
         }
-        let started = Instant::now();
+        // Fresh: this pass's request budget starts here, not at the frame's top.
+        let started = instant_now();
         let mut waiting = std::mem::take(&mut self.captures.awaiting);
         while let Some(request) = waiting.pop_front() {
             let matching = request.window_id == Some(window);
             let image = self.captures.frames.has_image(window);
             let ready = !request.prepared.dispatch.needs_screenshot()
                 || image
-                || Instant::now() >= Self::give_up_at(&request);
+                || instant_now() >= Self::give_up_at(&request);
             let budget = self.captures.served < CONTROL_UI_MAX_REQUESTS_PER_FRAME
                 && (image
                     || self

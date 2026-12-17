@@ -9,7 +9,7 @@ use super::*;
 use crate::attention::{MARK, MARK_CAPABILITY_ID, MarkInput, MarkResult, create_mark, register};
 use crate::scratch::ScratchDir;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
-use crate::wire::trace_replay::{PlayingTab, ReplayPosition};
+use quantick_control_wire::trace_replay::{PlayingTab, ReplayPosition};
 
 /// A mark that acts outside every replay, for the trace's refusal.
 const JOURNAL_ONLY: &str = "attention.mark.journal_only";

@@ -13,13 +13,13 @@ use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_control_handlers::wire::windows::REPLAY_BROWSER;
+use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
-use std::time::Instant;
 
 use super::{ControlWindow, QuantickApp};
 pub(super) use commands::{MenuCall, MenuCommand};
@@ -303,7 +303,7 @@ impl QuantickApp {
 pub(in crate::app) fn menu_shortcuts(
     ctx: &egui::Context,
 ) -> Vec<(quantick_ui_model::chrome_menu_bar::Shortcut, String)> {
-    use quantick_control_handlers::wire::window_menu::RowId;
+    use quantick_control_wire::window_menu::RowId;
     use quantick_ui_model::chrome_menu_bar::Shortcut;
     [
         RowId::SaveToWorkspace,
@@ -326,7 +326,7 @@ pub(crate) fn menu_shortcut(
     ctx: &egui::Context,
     shortcut: quantick_ui_model::chrome_menu_bar::Shortcut,
 ) -> Option<String> {
-    use quantick_control_handlers::wire::window_menu::RowId;
+    use quantick_control_wire::window_menu::RowId;
     use quantick_ui_model::chrome_menu_bar::Shortcut;
     let binding = match shortcut {
         Shortcut::Row(RowId::SaveToWorkspace) => SAVE_TO_WORKSPACE_SHORTCUT,
@@ -392,7 +392,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     match ask {
         MenuCommand::Call(call) => {
             if let Err(error) = call.run(app as &mut ControlWindow) {
-                toast::note(&mut app.surfaces.toast, error.to_string(), Instant::now());
+                toast::note(&mut app.surfaces.toast, error.to_string(), instant_now());
             }
         }
         MenuCommand::Workspace(command) => app.workspace_calls().apply_workspace_command(command),

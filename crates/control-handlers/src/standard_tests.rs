@@ -1,6 +1,6 @@
 use super::*;
-use crate::wire::attention::MARK_CAPABILITY_ID;
 use quantick_control_host::authority::{ANNOTATE_EFFECT_ID, CAPABILITY_VERSION, TRADE_EFFECT_ID};
+use quantick_control_wire::attention::MARK_CAPABILITY_ID;
 use unreached::Unreached;
 
 #[path = "standard/contract_tests.rs"]

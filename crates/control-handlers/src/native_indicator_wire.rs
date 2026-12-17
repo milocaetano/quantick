@@ -351,8 +351,8 @@ pub const LIST: Spec = Spec {
     posture: READ,
     pagination: None,
 };
-pub const READBACKS: &[crate::wire::readback::Readback] = &[
-    crate::wire::readback::journal(
+pub const READBACKS: &[quantick_control_wire::readback::Readback] = &[
+    quantick_control_wire::readback::journal(
         EDIT_CAPABILITY_ID,
         IdempotencyPolicy::Required,
         EVENT,
@@ -360,7 +360,7 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
         "the event names the created or edited slot; indicator.native.list reads committed settings",
         &["an_edit_is_validated_before_it_is_applied_and_journaled_once"],
     ),
-    crate::wire::readback::journal(
+    quantick_control_wire::readback::journal(
         SLOT_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
         SLOT_EVENT,

@@ -44,7 +44,7 @@ use quantick_control_host::{
 };
 use serde_json::Value;
 
-use crate::wire::trace_replay::TraceWalks;
+use quantick_control_wire::trace_replay::TraceWalks;
 
 /// What the journal records as the author of a human action taken in the
 /// window. Self-declared like every client name, and honest.

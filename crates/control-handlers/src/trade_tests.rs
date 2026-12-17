@@ -371,7 +371,7 @@ fn a_closed_trade_reads_back_whose_order_opened_it() {
     );
     let trades = window.desk.account.session_trades().iter();
     let origins: Vec<_> = (trades.chain([&unstamped]))
-        .map(crate::wire::session::closed_trade_origin)
+        .map(quantick_control_wire::session::closed_trade_origin)
         .map(|origin| origin.map(|origin| serde_json::to_value(origin).expect("encodes")))
         .collect();
     assert_eq!(

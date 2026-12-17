@@ -236,7 +236,7 @@ fn open_workspace_submenu(
     app: &mut QuantickApp,
     ctx: &egui::Context,
 ) -> (egui::Rect, egui::Rect, egui::FullOutput) {
-    use quantick_control_handlers::wire::window_menu::KEBAB_CONTROL;
+    use quantick_control_wire::window_menu::KEBAB_CONTROL;
     run_frame(app, ctx);
     let kebab = app.chrome.title_bar.control_rect(KEBAB_CONTROL).unwrap();
     click_sized(app, ctx, TEST_WINDOW, kebab.center());

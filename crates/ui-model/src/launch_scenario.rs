@@ -2,11 +2,11 @@
 //! Commands are transient. In particular, scripted indicators are excluded from
 //! the persisted layout and layer changes precede the saved-layer snapshot.
 use crate::remove_chart::Intent as ChartMenu;
-use quantick_control_handlers::wire::{
+use quantick_control_handlers::{desk, layout};
+use quantick_control_wire::{
     launch_calls::{self, LaunchCall},
     launch_values as values,
 };
-use quantick_control_handlers::{desk, layout};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
 use quantick_paper::report::{

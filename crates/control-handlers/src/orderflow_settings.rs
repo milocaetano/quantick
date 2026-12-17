@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use crate::wire::scene::SceneRoleDto;
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use quantick_control_wire::scene::SceneRoleDto;
 
 pub const OPEN_CAPABILITY_ID: &str = "orderflow.settings.open";
 pub const CLOSE_CAPABILITY_ID: &str = "orderflow.settings.close";
@@ -41,7 +41,7 @@ pub enum SettingsSection {
 pub fn launch_open(
     tab_id: u64,
     section: PanelSection,
-) -> Option<crate::wire::launch_calls::LaunchCall> {
+) -> Option<quantick_control_wire::launch_calls::LaunchCall> {
     let input = SettingsOpenInput {
         tab_id: WireU64::new(tab_id),
         section: Some(section.into()),

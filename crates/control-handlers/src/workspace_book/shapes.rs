@@ -7,7 +7,7 @@ use quantick_control::wire::WireU64;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::workspace::WorkspaceColourDto;
+use quantick_control_wire::workspace::WorkspaceColourDto;
 
 pub const TAB_WORKSPACE_SET_CAPABILITY_ID: &str = "tab.workspace.set";
 pub const WORKSPACE_SAVE_TO_CAPABILITY_ID: &str = "workspace.save_to";
@@ -38,7 +38,7 @@ pub const WORKSPACE_RENAMED_EVENT_KIND: &str = "workspace.renamed";
 pub const WORKSPACE_DELETED_EVENT_KIND: &str = "workspace.deleted";
 /// Journaled when autosave turns on or off.
 pub const WORKSPACE_AUTOSAVE_SET_EVENT_KIND: &str = "workspace.autosave_set";
-pub use crate::wire::workspace::WORKSPACE_COLOUR_SET_EVENT_KIND;
+pub use quantick_control_wire::workspace::WORKSPACE_COLOUR_SET_EVENT_KIND;
 /// Journaled when `tab.close` closes a tab.
 pub const TAB_CLOSED_EVENT_KIND: &str = "workspace.tab_closed";
 /// `tab.close` without `save` on a tab holding edits, autosave off: nothing
@@ -258,7 +258,7 @@ pub struct WorkspaceColourSetResult {
     pub holder_colour: Option<WorkspaceColourDto>,
     /// What the colour warns; none blocks. Additive.
     #[serde(default)]
-    pub warnings: Vec<crate::wire::workspace_colour::ColourWarningDto>,
+    pub warnings: Vec<quantick_control_wire::workspace_colour::ColourWarningDto>,
 }
 
 /// Takes nothing: every workspace is listed.

@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, write_failed};
 use crate::trade::{PaperHost, no_chart_open};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
-use crate::wire::session::MODULE_ID;
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use quantick_control_wire::session::MODULE_ID;
 
 pub const EXPORT_CAPABILITY_ID: &str = "session.journal.export";
 

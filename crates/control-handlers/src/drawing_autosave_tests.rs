@@ -3,8 +3,8 @@
 use super::*;
 use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
 use crate::test_support::{FakeAccess, FakeWindow};
-use crate::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_stores::{
     candle_presets::PresetError,
     market_settings::{DrawingKey, MarketSettings, MarketSettingsStore},

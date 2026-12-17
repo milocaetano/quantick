@@ -133,7 +133,7 @@ fn price_range_and_absent_scenarios_target_only_the_requested_pane() {
     };
     assert_eq!(
         *id,
-        quantick_control_handlers::wire::price_axis::PRICE_AXIS_CAPABILITY_ID
+        quantick_control_wire::price_axis::PRICE_AXIS_CAPABILITY_ID
     );
     assert_eq!(input["tab_id"], "13");
     assert_eq!(input["pane_id"], "72");
@@ -168,8 +168,7 @@ fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
             .iter()
             .map(|op| match op {
                 Op::Call((id, input)) => {
-                    let layers =
-                        quantick_control_handlers::wire::layers::SET_VISIBILITY_CAPABILITY_ID;
+                    let layers = quantick_control_wire::layers::SET_VISIBILITY_CAPABILITY_ID;
                     assert_eq!(*id, layers, "{pairs:?}");
                     assert_eq!(
                         (&input["tab_id"], &input["pane_id"]),

@@ -14,8 +14,8 @@ use quantick_control_host::authority::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
-use crate::wire::workspace::{BOOK_WRITE, MODULE_ID, WorkspaceColourDto};
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use quantick_control_wire::workspace::{BOOK_WRITE, MODULE_ID, WorkspaceColourDto};
 
 pub const WORKSPACE_DIALOG_OPEN_CAPABILITY_ID: &str = "workspace.dialog.open";
 pub const WORKSPACE_DELETE_UNDO_CAPABILITY_ID: &str = "workspace.delete.undo";

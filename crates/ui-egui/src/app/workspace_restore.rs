@@ -2,6 +2,7 @@
 use super::arrangement_adapter::ArrangementAdapter;
 use super::saved_context_intervals;
 use quantick_session::tab::LegendFold;
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_stores::ui_state;
 use quantick_ui_model::tab_record::SavedFocusExt;
 use quantick_workspace::arrangement::{RestoreEffect, RestoreMode};
@@ -132,12 +133,12 @@ impl ArrangementAdapter<'_> {
                 break;
             }
         }
-        let now = std::time::Instant::now();
+        let now = instant_now();
         self.workspace.files.prune_after_restore(documents, now);
     }
     fn adopt_workspace_settings(&mut self, workspace: &ui_state::Workspace) {
         if let Some(note) = self.workspace.files.adopt_saved_settings(workspace) {
-            crate::surfaces::toast::note(self.toast, note, std::time::Instant::now());
+            crate::surfaces::toast::note(self.toast, note, instant_now());
         }
         self.refresh_recent_workspaces();
         // Outside the chrome block deliberately: the stars belong to the file,

@@ -74,10 +74,7 @@ impl PaperAccount {
         // The one wall-clock read on this path, and it names a file rather
         // than deciding anything: no venue time says when the trader pressed
         // the button, and the headless account may not ask a clock.
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
-            .unwrap_or(0);
+        let stamp = quantick_shell_runtime::metrics::wall_clock_ms();
         journal_export(rows, &self.pnl_book(), stamp)
     }
 

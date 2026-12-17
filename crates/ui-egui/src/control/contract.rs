@@ -16,14 +16,14 @@ use quantick_control_handlers::observer::UiReadPort;
 pub(crate) use quantick_control_handlers::observer::{
     DeferredActionResult, PreparedDispatch, UiReadExecution,
 };
-use quantick_control_handlers::wire::{
-    chart::{ChartWindowInput, ChartWindowPage},
-    evidence::{EvidenceCapture, EvidenceCaptureInput},
-};
 use quantick_control_host::{
     events::{EventsReadInput, read_page},
     journal::EventPage,
     projection::SnapshotCapture,
+};
+use quantick_control_wire::{
+    chart::{ChartWindowInput, ChartWindowPage},
+    evidence::{EvidenceCapture, EvidenceCaptureInput},
 };
 use std::collections::BTreeSet;
 pub(crate) type ObserverContract = quantick_control_handlers::observer::ObserverContract<

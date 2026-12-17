@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::wire::session::MODULE_ID;
+use quantick_control_wire::session::MODULE_ID;
 
 pub const SET_ASIDE_FILES_CAPABILITY_ID: &str = "session.set_aside_files.read";
 

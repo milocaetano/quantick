@@ -10,9 +10,9 @@ use super::manage_wire::{
     WorkspaceDeleteUndoResult, WorkspaceDialog, WorkspaceDialogOpenInput,
     WorkspaceDialogOpenResult,
 };
-use crate::wire::window_menu as text;
 use quantick_control::error::ControlError;
 use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control_wire::window_menu as text;
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::manage_workspaces::{ManageIntent, UndoRow};
 use quantick_session::workspace_menu::{NameDialog, NameDialogMode, WorkspaceMenuState, chosen};

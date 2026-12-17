@@ -73,6 +73,16 @@ impl<S: TabShell> Tab<S> {
         self.stack_beside_core().1
     }
 
+    /// Hand every context chart the grid the flow pane's tape captures at now,
+    /// collapsed panes and hidden footprint layers included: one market, one
+    /// price grid ([`PaneStackMut::follow_footprint_group`]).
+    pub fn follow_market_footprint_group(&mut self) {
+        if let Some(tape) = self.flow_pane.orderflow.as_mut() {
+            let base = tape.capture_grouping_now();
+            self.stack_mut().follow_footprint_group(base);
+        }
+    }
+
     /// The pane stack and the tab's core, borrowed apart.
     fn stack_beside_core(&mut self) -> (&mut TabCore<DrawingId>, PaneStackMut<'_, S::Pane>) {
         let (flow, context) = (&mut self.flow_pane, &mut self.time_panes);

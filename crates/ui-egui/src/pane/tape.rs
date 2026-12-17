@@ -6,9 +6,7 @@ use quantick_control::error::ControlError;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, BubbleScalePort};
 use quantick_control_handlers::flow_door::{FlowConfigPane, no_view};
 use quantick_control_handlers::opening_scale::OpeningScalePort;
-use quantick_control_handlers::wire::{
-    bubble_scale::BubbleScaleTarget, opening_scale::OpeningScaleTarget,
-};
+use quantick_control_wire::{bubble_scale::BubbleScaleTarget, opening_scale::OpeningScaleTarget};
 use quantick_feed::worker_threads::OsThreads;
 use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_session::pane_flow::OrderflowPane;

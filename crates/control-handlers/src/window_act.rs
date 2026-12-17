@@ -1,5 +1,5 @@
 //! The window-surface acts the `⋮` menu and its shortcuts ask for: the panels
-//! dock, the toolbox, the windows of [`crate::wire::windows::WINDOWS`], the context
+//! dock, the toolbox, the windows of [`quantick_control_wire::windows::WINDOWS`], the context
 //! column, the indicator legend and the desk's files, and the pane asks that
 //! stand for one.
 //!
@@ -8,10 +8,10 @@
 //! land on the same method. Each act answers whether it changed anything.
 
 use crate::lend::lent_host;
-use crate::wire::window_menu::RowId;
-use crate::wire::windows::{self, Window};
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
+use quantick_control_wire::window_menu::RowId;
+use quantick_control_wire::windows::{self, Window};
 use quantick_workspace::dock::DockTab;
 use std::path::PathBuf;
 

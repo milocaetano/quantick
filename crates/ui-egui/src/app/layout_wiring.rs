@@ -9,6 +9,7 @@
 
 use crate::state::BarConfiguration;
 use quantick_drawings::{DrawingTool as Tool, PaneMarks, retarget_layout};
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::indicator_layout::{self, PaneAt};
 use quantick_ui_model::layout_ops::{self, LayoutOps, LayoutPaneRead, LayoutPanes};
 use quantick_workspace::drawing_identity::DurableDrawingRef as DurableIdentity;
@@ -149,20 +150,20 @@ impl LayoutAdapter<'_> {
             )
         })?;
         self.book
-            .drawing_autosave(self.store, &key, on, Instant::now())
+            .drawing_autosave(self.store, &key, on, instant_now())
     }
     /// See [`layout_ops::resolve_alert_target`]; the OS lends the entropy.
     pub(crate) fn resolve_alert_target(
         &mut self,
-        selector: quantick_control_handlers::wire::alerts::DrawingSelector,
-    ) -> Result<DurableIdentity, quantick_control_handlers::wire::alerts::TargetResolveError> {
+        selector: quantick_control_wire::alerts::DrawingSelector,
+    ) -> Result<DurableIdentity, quantick_control_wire::alerts::TargetResolveError> {
         let entropy = |bytes: &mut [u8]| getrandom::fill(bytes).map_err(|_| ());
         let book = self.book;
-        layout_ops::resolve_alert_target(self, book, selector, entropy, Instant::now())
+        layout_ops::resolve_alert_target(self, book, selector, entropy, instant_now())
     }
 
     fn note_workspace(&mut self, message: String) {
-        crate::surfaces::toast::note(self.toast, message, Instant::now());
+        crate::surfaces::toast::note(self.toast, message, instant_now());
     }
 
     /// See [`LayoutOps::maintain`].
@@ -179,7 +180,7 @@ impl LayoutAdapter<'_> {
 
     /// The panes lent to [`quantick_ui_model::layout_ops`] at this instant.
     pub(super) fn ops(&mut self) -> LayoutOps<'_, Self> {
-        let now = Instant::now();
+        let now = instant_now();
         LayoutOps { panes: self, now }
     }
 
@@ -203,7 +204,7 @@ impl LayoutAdapter<'_> {
         let panes = self.tabs.iter_mut().flat_map(|tab| tab.panes_mut());
         let settings = self.store.market_mut().settings_mut();
         if retarget_layout(settings, id, to, panes.map(marks_of)) {
-            self.store.market_mut().mark_changed(Instant::now());
+            self.store.market_mut().mark_changed(instant_now());
         }
         Ok(())
     }
@@ -248,7 +249,7 @@ impl LayoutAdapter<'_> {
     /// See `quantick_drawings::desk::carry_roll`.
     pub(crate) fn carry_market_drawings(&mut self, feed: &str, from: &str, to: &str) -> usize {
         let (mut panes, store) = self.desk();
-        quantick_drawings::desk::carry_roll(&mut panes, store, feed, from, to, Instant::now())
+        quantick_drawings::desk::carry_roll(&mut panes, store, feed, from, to, instant_now())
     }
 }
 

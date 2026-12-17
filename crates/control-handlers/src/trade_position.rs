@@ -31,8 +31,8 @@ use serde_json::{Value, json};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::trade::{PaperHost, PaperOwner, RISK_REDUCING, TRADE, no_chart_open};
-use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, snapshot};
-use crate::wire::session::PAPER_SCOPE_ID;
+use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, snapshot};
+use quantick_control_wire::session::PAPER_SCOPE_ID;
 
 pub const CLOSE_CAPABILITY_ID: &str = "trade.position.close";
 

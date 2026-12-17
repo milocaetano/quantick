@@ -2,6 +2,7 @@
 //! [`bundle_desk`]. The headless sequence owns the order of every save,
 //! flush, reload and note; this adapter executes each step over the app's
 //! stores and ports.
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_stores::bundle_desk::{self, CockpitDesk, ReloadStep};
 use quantick_stores::symbols_file;
 use quantick_stores::ui_state;
@@ -11,7 +12,7 @@ pub(super) fn report_picker_lost(toast: &mut crate::surfaces::ToastSurface) {
         event_code = "WORKSPACE_PICKER_LOST", action = "picker_reset",
         "the file dialog closed without an answer");
     let note = quantick_stores::bundle::PICKER_LOST_NOTE;
-    crate::surfaces::toast::note(toast, note, std::time::Instant::now());
+    crate::surfaces::toast::note(toast, note, instant_now());
 }
 
 pub(crate) struct WorkspaceBundleAdapter<'a> {
@@ -146,10 +147,9 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
                 self.arrangement.restore_workspace(workspace);
             }
             ReloadStep::ChartLayers => {
-                let active = self.arrangement.tabs.active_index();
-                let arrangement = &mut self.arrangement;
-                let (workspace, tabs) = (&mut *arrangement.workspace, &mut *arrangement.tabs);
-                crate::chart_layers::restore(workspace, tabs, active, arrangement.style);
+                let (tabs, style) = (&mut *self.arrangement.tabs, &mut *self.arrangement.style);
+                let (active, registry) = (tabs.active_index(), crate::pane::registered_layers());
+                quantick_session::tab_layers::restore(files, tabs, active, style, &registry);
             }
             // Every open tab wears the imported settings of its asset, so its
             // next edit files over them rather than over what it showed before.
@@ -168,6 +168,6 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
         self.arrangement.refresh_recent_workspaces();
     }
     fn note(&mut self, message: String) {
-        crate::surfaces::toast::note(self.arrangement.toast, message, std::time::Instant::now());
+        crate::surfaces::toast::note(self.arrangement.toast, message, instant_now());
     }
 }

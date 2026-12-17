@@ -1,8 +1,9 @@
 //! Native shell adapter for the workspace's headless alert owner.
 use super::workspace_calls::WorkspaceCalls;
 use quantick_alerts::{AlertError, DurableDrawingRef};
-use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
+use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_session::pane_alerts::{Facts, Observer};
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::metrics::wall_clock_ms;
 use quantick_stores::alerts::{Observation, Source};
 use quantick_ui_model::alerts::requests;
@@ -18,7 +19,7 @@ impl Runtime {
     pub(super) fn new(path: std::path::PathBuf, utc_ms: i64) -> Self {
         Self {
             core: quantick_stores::alerts::AlertRuntime::open(path, utc_ms),
-            clock_origin: std::time::Instant::now(),
+            clock_origin: instant_now(),
             cache: quantick_stores::alerts::Cache::default(),
         }
     }
@@ -98,9 +99,7 @@ pub(super) fn notify(
     use quantick_stores::alerts::Notice;
     for notice in notices {
         match notice {
-            Notice::Toast(text) => {
-                crate::surfaces::toast::note(toast, text, std::time::Instant::now())
-            }
+            Notice::Toast(text) => crate::surfaces::toast::note(toast, text, instant_now()),
             Notice::Popup { title, message } => {
                 let author = "Local alert".to_owned();
                 let shown = crate::control::AgentPopup {
@@ -220,7 +219,7 @@ impl requests::RequestHost for RequestAdapter<'_> {
         }
     }
     fn note(&mut self, message: String) {
-        crate::surfaces::toast::note(self.layout.toast, message, std::time::Instant::now());
+        crate::surfaces::toast::note(self.layout.toast, message, instant_now());
     }
 }
 

@@ -181,7 +181,7 @@ fn keeps_edits(host: &mut dyn WorkspaceOwner, tab: u64, name: &str) -> Result<()
     }
     let asked = ask_unjournaled(host, tab, name).map_err(MarketError::control)?;
     asked.map_or(Ok(()), |asked| {
-        let text = crate::wire::window_menu::switch_keeps_edits;
+        let text = quantick_control_wire::window_menu::switch_keeps_edits;
         Err(MarketError::KeepsEdits(text(
             &asked.workspace,
             &asked.target,

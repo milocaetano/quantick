@@ -9,7 +9,7 @@
 //! while a recording is linked — the replay as a [`ReplayReading`]. Everything the
 //! two scopes decide from those is here.
 
-pub use crate::wire::session::*;
+pub use quantick_control_wire::session::*;
 
 use quantick_control::{
     id::{ModuleId, SnapshotScopeId},

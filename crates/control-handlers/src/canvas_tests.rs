@@ -5,11 +5,11 @@
 use crate::canvas::{CANVAS_CAPABILITY_IDS, CanvasResult};
 use crate::canvas::{CanvasHost, refused, register};
 use crate::test_support::FakeAccess;
-use crate::wire::workspace::{CanvasPaneDto, CanvasPaneKind, CanvasPaneMode};
 use quantick_control::error::ControlError;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::CAPABILITY_VERSION;
+use quantick_control_wire::workspace::{CanvasPaneDto, CanvasPaneKind, CanvasPaneMode};
 use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasState, Drawn, SplitAxis};
 use serde_json::{Value, json};
 
@@ -698,7 +698,7 @@ fn a_seam_drag_call_folds_past_the_threshold_and_reopens_back() {
 /// leaves none.
 #[test]
 fn the_readback_lists_each_seam_with_its_address_and_rail() {
-    use crate::wire::workspace::{CanvasDimension, CanvasSeamDto};
+    use quantick_control_wire::workspace::{CanvasDimension, CanvasSeamDto};
     use quantick_workspace::canvas;
     let drawn = Drawn {
         area: CanvasRect::new(0.0, 0.0, 1600.0, 900.0),

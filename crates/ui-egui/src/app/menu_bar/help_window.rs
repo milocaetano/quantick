@@ -1,8 +1,8 @@
 //! The Help pages the `⋮` menu opens, and which window Settings and Help are on.
 
 use eframe::egui;
-use quantick_control_handlers::wire::window_menu as menu;
-use quantick_control_handlers::wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
+use quantick_control_wire::window_menu as menu;
+use quantick_control_wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
 
 use super::super::QuantickApp;
 use super::{

@@ -17,8 +17,8 @@ use crate::bubble_pane::{AssetSave, BubbleLook};
 use crate::bubble_preset::snapshot;
 use crate::orderflow::{BubblesStateSnapshot, FlowExecutionSnapshot, OrderflowEngine};
 use crate::owner_fault::OwnerFault;
-use crate::wire::bubble_preset::{ListInput, ListResult, page};
-use crate::wire::tape_view::TapeViewSnapshot;
+use quantick_control_wire::bubble_preset::{ListInput, ListResult, page};
+use quantick_control_wire::tape_view::TapeViewSnapshot;
 
 /// Snapshot only published tape state; capturing never wakes the worker.
 fn bubbles<T: WorkerThreads>(pane: &OrderflowPane<T>) -> BubblesStateSnapshot {

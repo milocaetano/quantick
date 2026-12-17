@@ -2,9 +2,6 @@
 use crate::call::{answer, parse};
 use crate::lend::lent_host;
 use crate::tabs::OpenTabs;
-use crate::wire::appearance::{
-    APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
-};
 use quantick_control::{
     error::ControlError,
     id::{ModuleId, SnapshotScopeId},
@@ -14,6 +11,9 @@ use quantick_control::{
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
 use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
+use quantick_control_wire::appearance::{
+    APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::appearance::{AppearanceError, AppearanceStore};
 use serde_json::{Value, json};

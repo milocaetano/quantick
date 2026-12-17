@@ -30,6 +30,7 @@ use quantick_control_handlers::indicator_host::IndicatorOwner;
 use quantick_control_handlers::market_tab;
 use quantick_control_handlers::widgets::WidgetOwner;
 use quantick_control_handlers::workspace_book::cell_menu::CellRow;
+use quantick_shell_runtime::metrics::instant_now;
 
 use crate::shell::Tab;
 use crate::style::ChartStyle;
@@ -342,7 +343,7 @@ pub(crate) struct ChromeReads<'a> {
     drawn: ChromeDrawn,
     title_bar: Option<&'a super::title_bar::TitleBarState>,
     window_menu: Option<&'a super::menu_bar::WindowMenuState>,
-    settings: Option<quantick_control_handlers::wire::settings_sections::SettingsSection>,
+    settings: Option<quantick_control_wire::settings_sections::SettingsSection>,
     /// The toolbar's list door, capsule and layout popover, as drawn.
     pub(crate) toolbar: &'a [crate::toolbar::DrawnControl],
     /// The Trading panel's route block, while broker routes are offered.
@@ -368,7 +369,7 @@ impl<'a> ChromeReads<'a> {
     /// The section Settings is showing, while it is up.
     pub(crate) fn settings_section(
         self,
-    ) -> Option<quantick_control_handlers::wire::settings_sections::SettingsSection> {
+    ) -> Option<quantick_control_wire::settings_sections::SettingsSection> {
         self.settings
     }
 
@@ -551,7 +552,7 @@ impl quantick_control_handlers::notify::Attention for Alerts<'_> {
     /// channel a delete or a workspace save uses, with no Undo: there is
     /// nothing to take back from having been told something.
     fn show_toast(&mut self, message: String) {
-        crate::surfaces::toast::note(&mut self.surfaces.toast, message, std::time::Instant::now());
+        crate::surfaces::toast::note(&mut self.surfaces.toast, message, instant_now());
     }
 
     /// Ask for the platform's attention sound, through the same sink the
@@ -583,7 +584,7 @@ impl TabsPort for QuantickApp {
 /// A pane's close button closes it through `widget.close`, so the journal
 /// hears the trader's close as it hears an agent's; directly without a gateway.
 pub(super) fn close_widget(app: &mut QuantickApp, id: &str) {
-    let close = quantick_control_handlers::wire::widget::WIDGET_CLOSE_CAPABILITY_ID;
+    let close = quantick_control_wire::widget::WIDGET_CLOSE_CAPABILITY_ID;
     let input = serde_json::json!({ "id": id });
     if app
         .control_action(close, 1, crate::control::ActionOrigin::Human, input)

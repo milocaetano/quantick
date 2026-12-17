@@ -6,7 +6,7 @@ use super::*;
 use crate::bubble_pane::TickSpherePane;
 use crate::owner_fault::OwnerFault;
 use crate::test_support::{FakeBubbles, FakePane, FakeTab, FakeWindow};
-use crate::wire::bubble_preset::ListResult;
+use quantick_control_wire::bubble_preset::ListResult;
 use serde_json::json;
 
 /// One tab (id 1) whose pane (id 2) has these facts and an order-flow view.
@@ -82,7 +82,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
     };
     assert_eq!(
         violated(refused.unwrap_err()).as_deref(),
-        Some(crate::wire::bubble_scale::TICK_CHART_PRECONDITION)
+        Some(quantick_control_wire::bubble_scale::TICK_CHART_PRECONDITION)
     );
     assert_eq!(look(&volume_chart).worn, None, "refused before any edit");
     let mut no_mode = window(TickSpherePane {
@@ -97,7 +97,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
     );
     assert_eq!(
         violated(refused.unwrap_err()).as_deref(),
-        Some(crate::wire::tick_bubbles::ASSET_MODE_PRECONDITION)
+        Some(quantick_control_wire::tick_bubbles::ASSET_MODE_PRECONDITION)
     );
     assert_eq!(look(&no_mode).worn, None, "refused before any edit");
     let mut plain_asset = window(TickSpherePane {

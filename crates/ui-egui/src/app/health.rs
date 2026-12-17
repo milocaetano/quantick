@@ -55,7 +55,7 @@ impl HealthCounters {
             cpu_frames: FrameStats::new(120),
             trades_since_summary: 0,
             envelope: LiveEnvelope::default(),
-            last_summary: Instant::now(),
+            last_summary: quantick_shell_runtime::metrics::instant_now(),
         }
     }
 

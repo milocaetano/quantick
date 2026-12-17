@@ -20,18 +20,20 @@ use crate::call::{answer, parse};
 use crate::chart::ChartPort;
 use crate::chart_settings::ChartStyleHost;
 use crate::tabs::OpenTabs;
-use crate::wire::chart::{MODULE_ID, SCOPE_ID};
-use crate::wire::price_axis_flip::{PRICE_AXIS_FLIP, PriceAxisFlipInput, PriceAxisFlipResult};
-use crate::wire::price_tag_progress::{
-    PRICE_TAG_PROGRESS, PriceTagProgressInput, PriceTagProgressResult,
-};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 use quantick_chart_interaction::pane::MenuIntent;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
+use quantick_control_wire::chart::{MODULE_ID, SCOPE_ID};
+use quantick_control_wire::price_axis_flip::{
+    PRICE_AXIS_FLIP, PriceAxisFlipInput, PriceAxisFlipResult,
+};
+use quantick_control_wire::price_tag_progress::{
+    PRICE_TAG_PROGRESS, PriceTagProgressInput, PriceTagProgressResult,
+};
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 use quantick_stores::pane_setting::FLIP_ON_DRAG;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

@@ -25,7 +25,7 @@ use serde_json::json;
 
 use super::*;
 use crate::observer::ObserverContract;
-use crate::wire::readback::{Expect, journal, snapshot};
+use quantick_control_wire::readback::{Expect, journal, snapshot};
 
 /// Optional, under the cockpit, read back by snapshot and replayed from state.
 const RENAME: &str = "fixture.tab.rename";

@@ -19,8 +19,6 @@ use crate::settings::{
     SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsAct, SettingsOpenInput,
     SettingsOpenResult, SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
 };
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
-use crate::wire::settings_sections::SettingsSection;
 use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
@@ -33,6 +31,8 @@ use quantick_control_host::authority::{
     TRANSIENT,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -410,7 +410,7 @@ pub const READBACKS: &[Readback] = &[
     snapshot(
         SETTINGS_OPEN_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
-        crate::wire::scene::CONTROLS_SCOPE_ID,
+        quantick_control_wire::scene::CONTROLS_SCOPE_ID,
         "controls[].selected",
         "the asked section's settings.section control is listed and selected",
         &[EVERY_OPTIONAL_TEST],
@@ -418,7 +418,7 @@ pub const READBACKS: &[Readback] = &[
     snapshot(
         SETTINGS_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
-        crate::wire::workspace::SCOPE_ID,
+        quantick_control_wire::workspace::SCOPE_ID,
         "timezone_offset_minutes, performance_readings_visible, progressive_venue_history, venue_lead_in",
         "each asked value is the one read",
         &[EVERY_OPTIONAL_TEST],

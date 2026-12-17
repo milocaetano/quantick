@@ -17,7 +17,7 @@ impl crate::app::chart_layers_wiring::LayerWiring<'_> {
     /// The one writer, for the named call and the axis menu's drained wish.
     pub(crate) fn set_bar_progress(&mut self, tab: u64, on: bool) -> Option<bool> {
         let (venue, symbol) = LayoutAdapter::market_of(self.tabs.by_id(tab)?);
-        let now = std::time::Instant::now();
+        let now = quantick_shell_runtime::metrics::instant_now();
         let market = self.workspace.files.layouts_mut().market_mut();
         Some(market.set_bar_progress(venue, symbol, on, now))
     }

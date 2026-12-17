@@ -27,11 +27,11 @@ use quantick_control_handlers::chart::{
 };
 use quantick_control_handlers::chart_layer::LayerRead;
 use quantick_control_handlers::feed_source::{SideOrigin, market_data_provenance};
-use quantick_control_handlers::wire::chart::{BarProvenanceContext, ViewportSnapshot};
-use quantick_control_handlers::wire::layers::LayerSnapshot;
 use quantick_control_host::clock::HostClock;
 use quantick_control_host::projection::ProjectionRegistry;
 use quantick_control_host::wire::{PaneSideDto, canonical_decimal};
+use quantick_control_wire::chart::{BarProvenanceContext, ViewportSnapshot};
+use quantick_control_wire::layers::LayerSnapshot;
 use quantick_stores::config::AppConfig;
 use rust_decimal::Decimal;
 
