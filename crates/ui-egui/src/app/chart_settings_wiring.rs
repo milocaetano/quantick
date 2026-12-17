@@ -16,18 +16,12 @@ use quantick_ui_model::Model as _;
 use quantick_ui_model::chart_settings::{Intent, Model, Persistence, State};
 use quantick_ui_model::error::ModelError;
 
-fn pane_side(tab: &crate::shell::Tab, target: StyleTarget) -> Option<PaneSide> {
-    tab.panes()
-        .find(|(pane, _)| pane.id == target.pane_id)
-        .map(|(_, side)| side)
-}
-
 fn target_pane(
     tabs: &mut ArrangementHost,
     target: StyleTarget,
 ) -> Result<&mut ChartPane, PresetError> {
     tabs.by_id_mut(target.tab_id)
-        .and_then(|tab| pane_side(tab, target).map(|side| tab.pane_mut(side)))
+        .and_then(|tab| Some(tab.pane_mut(tab.stack().side_of(target.pane_id)?)))
         .ok_or(PresetError::Refused(
             "the addressed chart pane no longer exists; open settings on a live pane",
         ))
@@ -163,7 +157,7 @@ pub(crate) fn prepare<'a>(
     let target_tab = pinned.and_then(|target| tabs.by_id(target.tab_id));
     let target_pane = target_tab
         .zip(pinned)
-        .and_then(|(tab, target)| pane_side(tab, target).map(|side| tab.pane(side)));
+        .and_then(|(tab, target)| Some(tab.pane(tab.stack().side_of(target.pane_id)?)));
     let context = target_pane.map(|pane| pane.presentation.candles.context());
     if let Some(target) = pinned {
         state.editor.observe(target, context);
@@ -250,33 +244,26 @@ pub(crate) fn reload(state: &mut State) {
         );
     }
 }
+/// One candle-preset write, its answer as the model reads it.
+fn on_candles<T>(
+    state: &mut State,
+    write: impl FnOnce(&mut CandleSettings) -> Result<T, PresetError>,
+) -> Result<(), ModelError> {
+    let candles = state.candles.as_mut();
+    let candles = candles.ok_or_else(|| ModelError::host("Settings presets are not loaded"))?;
+    write(candles)
+        .map(drop)
+        .map_err(|error| ModelError::host(error.message()))
+}
 pub(crate) fn persist(state: &mut State, requests: Vec<Persistence>) {
     for request in requests {
         match request {
             Persistence::SaveCandle { name, style } => {
-                let result = state
-                    .candles
-                    .as_mut()
-                    .ok_or_else(|| ModelError::host("Settings presets are not loaded"))
-                    .and_then(|candles| {
-                        candles
-                            .save(&name, style)
-                            .map(|_| ())
-                            .map_err(|error| ModelError::host(error.message()))
-                    });
+                let result = on_candles(state, |candles| candles.save(&name, style));
                 Model::update(state, Intent::CandleSaved { name, result });
             }
             Persistence::DeleteCandle(name) => {
-                let result = state
-                    .candles
-                    .as_mut()
-                    .ok_or_else(|| ModelError::host("Settings presets are not loaded"))
-                    .and_then(|candles| {
-                        candles
-                            .delete(&name)
-                            .map(|_| ())
-                            .map_err(|error| ModelError::host(error.message()))
-                    });
+                let result = on_candles(state, |candles| candles.delete(&name));
                 Model::update(state, Intent::CandleDeleted(result));
             }
             Persistence::SaveFootprint => state.footprint_presets.save(&crate::store_home::path(

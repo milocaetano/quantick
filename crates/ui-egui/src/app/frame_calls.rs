@@ -152,8 +152,7 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// Each hand call through its capability, answered to the surface that asked.
     fn hand_calls(&mut self, calls: Vec<quantick_ui_model::HandCall>) {
-        for call in calls {
-            let quantick_ui_model::HandCall::Alert(command) = call;
+        for quantick_ui_model::HandCall::Alert(command) in calls {
             let (id, input) = quantick_control_handlers::alerts::call(&command);
             let answer = self.control_action(id, 1, ActionOrigin::Human, input);
             self.workspace_calls().surfaces.alerts.settle_call(answer);
