@@ -1,7 +1,7 @@
 //! `chart.context.read` through the fake window.
 use super::*;
-use quantick_control_wire::indicator_host::IndicatorRefusal;
 use crate::test_support::{FakePane, FakeTab, FakeWindow};
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_drawings::{
     ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing, PaneKey,
 };

@@ -2,7 +2,6 @@
 #![allow(clippy::unreachable)]
 use super::*;
 use crate::contract_roll::AutoRoll;
-use quantick_control_wire::market_palette::default_bar_size;
 use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
@@ -10,6 +9,7 @@ use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::PersistError;
 use quantick_control::error::codes;
+use quantick_control_wire::market_palette::default_bar_size;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;

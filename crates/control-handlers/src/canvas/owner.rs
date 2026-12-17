@@ -1,7 +1,7 @@
 //! Canvas transactions over the tab and workspace owners, independent of painting.
 use super::{CanvasHost, CanvasResult, ControlError, refused};
-use quantick_control_wire::workspace::LayoutPickerResult;
 use crate::widgets::WidgetError;
+use quantick_control_wire::workspace::LayoutPickerResult;
 use quantick_workspace::canvas::{self, CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
 use quantick_workspace::canvas::{Drawn, LayoutPreset};
 

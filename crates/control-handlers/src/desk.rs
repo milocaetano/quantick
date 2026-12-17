@@ -15,8 +15,10 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::deal_recorder::DealRecordingPort;
 use crate::lend::lent_host;
-use crate::settings::{SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsOpenInput, SettingsOpenResult, SettingsOwner, SettingsResult, SettingsSetInput, offered_zone};
-use quantick_control_wire::settings_sections::SettingsAct;
+use crate::settings::{
+    SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsOpenInput, SettingsOpenResult,
+    SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
+};
 use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
@@ -30,6 +32,7 @@ use quantick_control_host::authority::{
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
+use quantick_control_wire::settings_sections::SettingsAct;
 use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::workspace::DESK_SAVE_CAPABILITY_ID;
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};

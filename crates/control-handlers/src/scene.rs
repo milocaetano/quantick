@@ -9,7 +9,6 @@
 //! shape are [`quantick_control_wire::scene`]'s.
 
 use crate::feed_status::{FeedChip, FeedStatusView, feed_status_scene};
-use quantick_control_wire::scene::SceneRow;
 use quantick_chart::pane_header::HeaderControl;
 use quantick_chart_interaction::{pane::PaneSide, quick_range::Action, tool_rail::RailControl};
 use quantick_control::{
@@ -25,11 +24,12 @@ use quantick_control_host::{
         canonical_f32, unavailable,
     },
 };
+use quantick_control_wire::scene::SceneRow;
 use quantick_control_wire::scene::{
     ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
-    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto,
-    SceneControlSource, SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID, TOOL_RAIL_OWNER_ID,
-    pane_canvas_control_id, pane_header_controls, tab_control_id,
+    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneControlSource,
+    SceneOwnerKindDto, SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID,
+    TOOL_RAIL_OWNER_ID, pane_canvas_control_id, pane_header_controls, tab_control_id,
 };
 use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_orderflow::{LaneSide, LaneView};
