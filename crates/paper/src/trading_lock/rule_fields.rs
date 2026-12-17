@@ -165,6 +165,8 @@ impl LockRules {
             LockRule::Stop => &mut self.stop.enabled,
             LockRule::AutoFlatten => &mut self.auto_flatten.enabled,
             LockRule::Cutoff => &mut self.cutoff.enabled,
+            // The trader's lock has no switch: the rules' own stands in.
+            LockRule::Manual => &mut self.enabled,
         }
     }
 
@@ -197,6 +199,14 @@ impl LockRules {
         }
         for field in above_zero(false) {
             field.check_floor(self)?;
+        }
+        for (asset, rules) in &self.assets {
+            if asset.trim().is_empty() || asset.contains(':') || !rules.assets.is_empty() {
+                return Err(PaperError::invalid(format!(
+                    "assets.{asset}: an asset is named, without ':', and holds no assets of its own"
+                )));
+            }
+            rules.validate()?;
         }
         Ok(())
     }

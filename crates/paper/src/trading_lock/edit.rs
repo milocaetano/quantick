@@ -113,21 +113,27 @@ impl Preset {
     /// The preset `rules` are, mode aside; `None` is a custom set.
     #[must_use]
     pub fn of(rules: &LockRules) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|preset| preset.rules(rules.mode) == *rules)
+        Self::ALL.into_iter().find(|preset| {
+            let preset = preset.rules(rules.mode);
+            LockRules {
+                assets: rules.assets.clone(),
+                ..preset
+            } == *rules
+        })
     }
 }
 
 impl LockRules {
-    /// Whether any of the rules is on.
+    /// Whether any of the rules is on, for any asset.
     #[must_use]
-    pub const fn any_on(&self) -> bool {
-        self.max_size.enabled
-            || self.daily_loss.enabled
-            || self.pause.enabled
-            || self.stop.enabled
-            || self.cutoff.enabled
+    pub fn any_on(&self) -> bool {
+        (self.enabled
+            && (self.max_size.enabled
+                || self.daily_loss.enabled
+                || self.pause.enabled
+                || self.stop.enabled
+                || self.cutoff.enabled))
+            || self.assets.values().any(Self::any_on)
     }
 
     /// Whether these rules relax any rule `today` has on: the mode to
@@ -136,9 +142,18 @@ impl LockRules {
     /// wider stop or overshoot, a later cutoff or one of its conditions
     /// off, or a loss basis that may count less than
     /// today's (net to gross or peak, and peak to gross, count at least as
-    /// much). A rule off today relaxes nothing.
+    /// much). A rule off today relaxes nothing. Each asset is weighed by
+    /// the rules that judge it, its own section's or these.
     #[must_use]
     pub fn loosens(&self, today: &Self) -> bool {
+        let named = (self.assets.keys()).chain(today.assets.keys());
+        self.for_asset("").loosens_alone(today.for_asset(""))
+            || named
+                .into_iter()
+                .any(|asset| (self.for_asset(asset)).loosens_alone(today.for_asset(asset)))
+    }
+
+    fn loosens_alone(&self, today: &Self) -> bool {
         let flatten = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
         // Gross counts at least what peak does, and both what net does.
         let counts_less = match (today.daily_loss.basis, self.daily_loss.basis) {

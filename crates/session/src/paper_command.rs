@@ -86,6 +86,9 @@ pub enum TradeCommand {
     Reverse,
     /// Exit the open position and remove every working order.
     Flatten,
+    /// The trader's Lock now: no entries on this account's route and asset
+    /// for the rest of the session date (`trade.lock.lock_now`).
+    LockNow,
 }
 
 impl TradeCommand {
@@ -212,6 +215,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::Close => TradeOutcome::sent(self.core_mut().close_position()),
             TradeCommand::Reverse => self.reverse(),
             TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten()),
+            TradeCommand::LockNow => {
+                let account = self.core();
+                let locked = (account.trading_lock()).map(|lock| lock.lock_now(account.lock_at()));
+                match locked {
+                    Some(Err(refused)) => self.refused_aloud(refused.to_string()),
+                    _ => TradeOutcome::default(),
+                }
+            }
         }
     }
 

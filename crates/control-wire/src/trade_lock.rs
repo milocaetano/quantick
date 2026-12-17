@@ -11,12 +11,15 @@ use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, TRADE_UNREACHABLE_T
 pub const READ_CAPABILITY_ID: &str = "trade.lock.read";
 pub const SET_CAPABILITY_ID: &str = "trade.lock.set";
 pub const RESTORE_CAPABILITY_ID: &str = "trade.lock.restore_last_good";
+pub const LOCK_NOW_CAPABILITY_ID: &str = "trade.lock.lock_now";
 pub const MARK_READ_CAPABILITY_ID: &str = "trade.lock.mark.read";
 pub const MARK_SET_CAPABILITY_ID: &str = "session.lock_mark.set";
 /// What an edit journals under, with the caller's input as `asked`.
 pub const CHANGED_EVENT_KIND: &str = "trade.lock.changed";
 /// What a restore journals, with the caller's input as `asked`.
 pub const RESTORED_EVENT_KIND: &str = "trade.lock.restored";
+/// What a lock now journals, with the caller's input as `asked`.
+pub const LOCKED_EVENT_KIND: &str = "trade.lock.locked";
 /// What a mark display set journals.
 pub const MARK_EVENT_KIND: &str = "session.lock_mark.changed";
 
@@ -34,6 +37,14 @@ pub const READBACKS: &[Readback] = &[
         RESTORE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
         RESTORED_EVENT_KIND,
+        "payload.asked",
+        "an event after the pre-call cursor carries the caller's input as `asked`",
+        &[TRADE_UNREACHABLE_TEST],
+    ),
+    journal(
+        LOCK_NOW_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        LOCKED_EVENT_KIND,
         "payload.asked",
         "an event after the pre-call cursor carries the caller's input as `asked`",
         &[TRADE_UNREACHABLE_TEST],
