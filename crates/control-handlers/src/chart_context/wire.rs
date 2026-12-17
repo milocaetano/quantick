@@ -1,9 +1,9 @@
 //! The wire shapes of [`super`]'s document. Each list is capped; its total says how many there were.
-use crate::native_indicator_wire::Value;
 use quantick_control::annotation::AnnotationBand;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_control_host::authority::{READ, Spec};
 use quantick_control_host::wire::BarSpecDto;
+use quantick_control_wire::native_indicator::Value;
 use quantick_stores::indicator_state::{SavedIndicator, SavedInputExt, SavedKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

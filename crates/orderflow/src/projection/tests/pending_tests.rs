@@ -143,8 +143,7 @@ impl Scene {
             },
             &self.timeline,
             self.prices,
-            reference,
-            reference,
+            (SizeScale::Fixed(reference), SizeScale::Fixed(reference)),
             Some(&self.dots),
         ));
         expected.aggressions.sort_by_key(|mark| mark.quantity);

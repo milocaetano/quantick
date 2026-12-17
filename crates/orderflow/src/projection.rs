@@ -102,7 +102,9 @@ pub use tape_seal::{TapeLineage, TapeOverlay, TapeSeal, draws_bubble};
 use dots::DotHorizon;
 use fold::{FoldOrder, fold_to_budget, pane_budgets};
 use model::event_cap_key;
-use tiers::{TierClusters, TierCut, TierGrouping, cluster_tier, refine_tier, tier_primitives};
+use tiers::{
+    SizeScale, TierClusters, TierCut, TierGrouping, cluster_tier, refine_tier, tier_primitives,
+};
 
 pub use crate::history::HeatScale;
 #[cfg(test)]
@@ -453,10 +455,11 @@ pub fn project_settled(
     correlate_tier(&mut events, &mut settled, config, summarizing);
     let dropped_liquidity_events = filter_events(&mut events, config, liquidity_reference);
 
+    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (settled_marks, floored_quantity) = refine_tier(
         settled,
         config,
-        aggression_reference,
+        prints_scale,
         timeline,
         effective_grouping,
         summarizing,
@@ -476,8 +479,7 @@ pub fn project_settled(
         settled_marks,
         timeline,
         prices,
-        aggression_reference,
-        summary_reference,
+        (prints_scale, slots_scale),
         dots,
     );
     let (chart_budget, _) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
@@ -491,7 +493,7 @@ pub fn project_settled(
             FoldOrder::SmallestFirst,
             // The scale the marks were drawn on: summary pies folded against the print
             // scale would all peg at the largest radius.
-            summary_reference,
+            slots_scale,
             Some(timeline),
         );
     }
@@ -692,10 +694,11 @@ pub fn project_live_folded(
         }
     };
     let dropped_liquidity_events = filter_events(&mut events, config, settled.liquidity_reference);
+    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (mut marks, mut floored_quantity) = refine_tier(
         tier,
         config,
-        settled.aggression_reference,
+        prints_scale,
         timeline,
         settled.effective_grouping,
         summarizing,
@@ -742,16 +745,10 @@ pub fn project_live_folded(
             native.dots,
         )
     });
-    let (mut tape_marks, mut slot_marks): (Vec<_>, Vec<_>) = tier_primitives(
-        marks,
-        timeline,
-        prices,
-        settled.aggression_reference,
-        settled.summary_reference,
-        dots,
-    )
-    .into_iter()
-    .partition(|mark| mark.live);
+    let (mut tape_marks, mut slot_marks): (Vec<_>, Vec<_>) =
+        tier_primitives(marks, timeline, prices, (prints_scale, slots_scale), dots)
+            .into_iter()
+            .partition(|mark| mark.live);
     let before = tape_marks.len() + slot_marks.len();
     let (chart_budget, lane_budget) =
         pane_budgets(config.max_aggression_primitives, &config.live_lane);
@@ -761,7 +758,7 @@ pub fn project_live_folded(
             &mut tape_marks,
             lane_budget,
             FoldOrder::OldestFirst,
-            settled.aggression_reference,
+            prints_scale,
             None,
         );
     }
@@ -773,7 +770,7 @@ pub fn project_live_folded(
             &mut slot_marks,
             chart_budget,
             FoldOrder::SmallestFirst,
-            settled.summary_reference,
+            slots_scale,
             Some(timeline),
         );
     }

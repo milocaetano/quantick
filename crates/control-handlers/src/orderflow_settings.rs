@@ -19,7 +19,7 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use quantick_control_wire::scene::SceneRoleDto;
+use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 
 pub const OPEN_CAPABILITY_ID: &str = "orderflow.settings.open";
 pub const CLOSE_CAPABILITY_ID: &str = "orderflow.settings.close";
@@ -187,18 +187,6 @@ impl TabSettingsSnapshot {
         }
     }
 }
-
-/// One control's row in the scene: its label, role, whether it is selected,
-/// why it cannot be operated, the call that operates it, and what its tooltip
-/// says where it says more than its label.
-pub type SceneRow = (
-    &'static str,
-    SceneRoleDto,
-    bool,
-    Option<&'static str>,
-    &'static str,
-    Option<&'static str>,
-);
 
 /// One panel control in the scene, as a [`SceneRow`].
 #[must_use]

@@ -1,7 +1,7 @@
 use crate::app::control_host::tests::fake::FakeWindow;
 use crate::control::ControlAccess;
-use quantick_control_handlers::strategy_describe as wire;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::strategy_describe as wire;
 use quantick_ui_model::Slot;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 use serde_json::json;
@@ -58,7 +58,7 @@ fn registered_contracts_are_inert() {
         |node| matches!(node, menu::Node::Row(row) if row.action == menu::Action::DescribeStrategy)
     ));
     let mut registry = ActionRegistry::<FakeWindow, ControlAccess>::new();
-    wire::register(&mut registry, false).unwrap();
+    quantick_control_handlers::strategy_describe::register(&mut registry, false).unwrap();
     let mut access = ControlAccess::new();
     let actor = FakeWindow::assistant();
     for (id, input) in [

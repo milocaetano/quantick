@@ -3203,6 +3203,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3656,7 +3657,6 @@ dependencies = [
  "rust_decimal",
  "serde_json",
  "smallvec",
- "thiserror 2.0.19",
  "tokio",
  "toml 0.8.20",
  "tracing",

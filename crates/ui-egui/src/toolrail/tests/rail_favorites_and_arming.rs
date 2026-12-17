@@ -1,5 +1,5 @@
 use super::*;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
+use quantick_control_wire::drawing_magnet::RailMagnetPort as _;
 
 /// egui's held modifiers reach the model's chord: `Shift+F` is *flatten* and
 /// arms nothing, `Shift+T` arms the ray, and a held command keeps letters out.

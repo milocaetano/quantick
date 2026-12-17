@@ -21,7 +21,7 @@ fn the_files_a_session_loads_are_the_files_in_scope() {
     assert!(tracked("AGENTS.md"));
     assert!(tracked(".claude/skills/implement/SKILL.md"));
     assert!(tracked(
-        ".claude/skills/ui-harness/references/hook-registry.md"
+        ".claude/skills/ui-harness/references/control-plane.md"
     ));
     assert!(tracked(".agents/skills/implement/SKILL.md"));
     assert!(tracked(".agents/references/codex-compatibility.md"));
@@ -139,7 +139,7 @@ fn an_entry_inside_a_directory_the_walk_could_not_list_is_not_stale() {
         blind: vec![".claude/skills/ui-harness/".to_owned()],
     };
     assert!(found.seen(".claude/skills/ui-harness/SKILL.md"));
-    assert!(found.seen(".claude/skills/ui-harness/references/hook-registry.md"));
+    assert!(found.seen(".claude/skills/ui-harness/references/control-plane.md"));
     assert!(!found.seen(".claude/skills/implement/SKILL.md"));
 }
 

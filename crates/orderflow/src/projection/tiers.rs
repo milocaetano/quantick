@@ -168,7 +168,7 @@ pub(super) fn cluster_tier(
 pub(super) fn refine_tier(
     mut tier: TierClusters,
     config: &HeatmapConfig,
-    print_reference: Decimal,
+    prints: SizeScale<'_>,
     timeline: &BarTimeline,
     grouping: EffectiveGrouping,
     summarizing: bool,
@@ -211,14 +211,17 @@ pub(super) fn refine_tier(
     }
 
     // The reference is deliberately *not* recomputed: merging must not
-    // rescale bubbles that were already readable.
-    if let Some(dust) = config
-        .bubbles
-        .dust_quantity(print_reference)
-        .filter(|_| !dots)
-    {
-        tier.tape = merge_dust_clusters(tier.tape, dust, config.bubble_dust_merge_ms);
-        tier.slot = merge_dust_clusters(tier.slot, dust, config.bubble_dust_merge_ms);
+    // rescale bubbles that were already readable, and each cluster reads the
+    // one in force when it began, so a later scale never re-merges the past.
+    if !dots {
+        let dust_at = |time_ms: i64| {
+            config
+                .bubbles
+                .dust_quantity(prints.at(time_ms))
+                .unwrap_or_default()
+        };
+        tier.tape = merge_dust_clusters(tier.tape, dust_at, config.bubble_dust_merge_ms);
+        tier.slot = merge_dust_clusters(tier.slot, dust_at, config.bubble_dust_merge_ms);
     }
 
     // Grouping by bar, so a fold never credits one bar with a neighbour's volume.
@@ -252,6 +255,45 @@ pub(super) fn refine_tier(
     (tier, floored)
 }
 
+/// What a tier's marks are sized against: a fixed quantity, or the session
+/// scale in force when each mark began
+/// ([`LiquidityHistory::bubble_size_reference_at`]), so later prints never
+/// resize a bubble already drawn.
+#[derive(Clone, Copy)]
+pub(super) enum SizeScale<'a> {
+    Fixed(Decimal),
+    Prints(&'a LiquidityHistory),
+    Summaries(&'a LiquidityHistory),
+}
+
+impl SizeScale<'_> {
+    /// The `(prints, slots)` scales of `history`'s marks: volume dots read
+    /// their own full quantity; slots read the summary scale while summarizing.
+    pub(super) fn of(history: &LiquidityHistory, dots: bool) -> (SizeScale<'_>, SizeScale<'_>) {
+        let config = history.config();
+        let prints = if dots {
+            SizeScale::Fixed(super::dot_full_quantity(config))
+        } else {
+            SizeScale::Prints(history)
+        };
+        let slots = if config.bubble_candle_summary && !dots {
+            SizeScale::Summaries(history)
+        } else {
+            prints
+        };
+        (prints, slots)
+    }
+
+    /// The full-size quantity of a mark begun at `time_ms`.
+    pub(super) fn at(self, time_ms: i64) -> Decimal {
+        match self {
+            Self::Fixed(quantity) => quantity,
+            Self::Prints(history) => history.bubble_size_reference_at(time_ms),
+            Self::Summaries(history) => history.bubble_summary_reference_at(time_ms),
+        }
+    }
+}
+
 /// Place one tier's marks on the chart, each on the scale its view reads on.
 ///
 /// A native tape volume dot uses its quantity-weighted time and price, with
@@ -262,14 +304,13 @@ pub(super) fn tier_primitives(
     marks: TierClusters,
     timeline: &BarTimeline,
     prices: PriceWindow,
-    print_reference: Decimal,
-    summary_reference: Decimal,
+    (prints, slots): (SizeScale<'_>, SizeScale<'_>),
     dots: Option<&VolumeDots>,
 ) -> Vec<AggressionPrimitive> {
     if let Some(dots) = dots.filter(|dots| dots.native_tape)
         && marks.slot.is_empty()
     {
-        return native_tape_primitives(marks.tape, timeline, prices, print_reference, dots);
+        return native_tape_primitives(marks.tape, timeline, prices, prints, dots);
     }
     let tape_geometry = dots
         .filter(|dots| dots.native_tape)
@@ -277,12 +318,12 @@ pub(super) fn tier_primitives(
     marks
         .tape
         .into_iter()
-        .map(|cluster| (cluster, true, print_reference))
+        .map(|cluster| (cluster, true, prints))
         .chain(
             marks
                 .slot
                 .into_iter()
-                .map(|cluster| (cluster, false, summary_reference)),
+                .map(|cluster| (cluster, false, slots)),
         )
         .filter_map(|(cluster, live, reference)| {
             // `locate` places by the live edge, so a settled mark asks for
@@ -312,7 +353,8 @@ pub(super) fn tier_primitives(
                 (true, true) => prices.y_unclamped(level_centre(&cluster))?,
                 (false, true) => prices.y(level_centre(&cluster))?,
             };
-            let size = normalized_area_size(cluster.quantity, reference);
+            let size =
+                normalized_area_size(cluster.quantity, reference.at(cluster.first_timestamp_ms));
             Some(aggression_primitive(cluster, x, y, size, live))
         })
         .collect()
@@ -346,7 +388,7 @@ pub(super) fn native_tape_primitives(
     clusters: impl IntoIterator<Item = AggressionCluster>,
     timeline: &BarTimeline,
     prices: PriceWindow,
-    reference: Decimal,
+    reference: SizeScale<'_>,
     dots: &VolumeDots,
 ) -> Vec<AggressionPrimitive> {
     let Some(geometry) = TapeExecutionGeometry::resolve(timeline, dots, prices) else {
@@ -363,7 +405,7 @@ pub(super) fn native_tape_primitives(
         let Some(y) = geometry.y(cluster.price) else {
             continue;
         };
-        let size = normalized_area_size(cluster.quantity, reference);
+        let size = normalized_area_size(cluster.quantity, reference.at(cluster.first_timestamp_ms));
         if primitives.is_empty() {
             primitives.reserve(capacity);
         }

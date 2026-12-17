@@ -3,6 +3,8 @@
 //! The app paints this
 //! table and carries out what a row asks; nothing here knows a pixel.
 
+use quantick_engine::civil::TzOffset;
+use quantick_stores::appearance::Builtin;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +116,32 @@ impl SettingRow {
             Self::ManageClients => "Who is connected, what each may do, and how to revoke it",
         }
     }
+}
+
+/// What a Settings row asks the window to do, for the rows a connection may
+/// settle too. The Agent access rows widen a connection's own authority, so
+/// they are not acts here: only the window's own draw carries them out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SettingsAct {
+    OpenAppearance,
+    Theme(Builtin),
+    Timezone(TzOffset),
+    PerfReadings(bool),
+    ProgressiveHistory(bool),
+    VenueLeadIn(bool),
+    RecordDeals(bool),
+}
+
+/// The values the rows show, read from their owners.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SettingsReadings {
+    pub timezone: TzOffset,
+    /// The bundled theme in use; `None` when a custom one is.
+    pub theme: Option<Builtin>,
+    pub show_perf: bool,
+    pub progressive_history: bool,
+    pub venue_lead_in: bool,
+    pub record_deals: bool,
 }
 
 #[cfg(test)]

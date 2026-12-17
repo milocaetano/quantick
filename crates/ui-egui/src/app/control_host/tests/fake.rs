@@ -137,7 +137,7 @@ impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for Fake
         &mut self,
         command: quantick_ui_model::strategy_describe::Command,
     ) -> Result<
-        quantick_control_handlers::strategy_describe::Status,
+        quantick_control_wire::strategy_describe::Status,
         quantick_control::error::ControlError,
     > {
         let intent = quantick_ui_model::strategy_describe::Intent::Command(command);

@@ -57,3 +57,13 @@ impl ActionSide {
         }
     }
 }
+
+/// The engine's side, as an action names it.
+impl From<Side> for ActionSide {
+    fn from(side: Side) -> Self {
+        match side {
+            Side::Buy => Self::Buy,
+            Side::Sell => Self::Sell,
+        }
+    }
+}

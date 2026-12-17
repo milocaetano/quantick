@@ -53,8 +53,8 @@ fn a_layout_tab_switches_to_a_persisted_name_and_creates_a_missing_one() {
     let mut window = Window::default();
     let existing = window.layouts.active().name.clone();
     for (name, id) in [
-        (existing.as_str(), layout::TAB_SWITCH_CAPABILITY_ID),
-        ("Scalp", layout::TAB_CREATE_CAPABILITY_ID),
+        (existing.as_str(), workspace::TAB_SWITCH_CAPABILITY_ID),
+        ("Scalp", workspace::TAB_CREATE_CAPABILITY_ID),
     ] {
         Scenario(&captured(&[("QUANTICK_LAYOUT_TAB", name)])).layout(&mut window);
         let [Op::Call((actual, input))] = window.ops.as_slice() else {

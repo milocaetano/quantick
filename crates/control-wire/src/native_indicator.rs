@@ -351,8 +351,8 @@ pub const LIST: Spec = Spec {
     posture: READ,
     pagination: None,
 };
-pub const READBACKS: &[quantick_control_wire::readback::Readback] = &[
-    quantick_control_wire::readback::journal(
+pub const READBACKS: &[crate::readback::Readback] = &[
+    crate::readback::journal(
         EDIT_CAPABILITY_ID,
         IdempotencyPolicy::Required,
         EVENT,
@@ -360,7 +360,7 @@ pub const READBACKS: &[quantick_control_wire::readback::Readback] = &[
         "the event names the created or edited slot; indicator.native.list reads committed settings",
         &["an_edit_is_validated_before_it_is_applied_and_journaled_once"],
     ),
-    quantick_control_wire::readback::journal(
+    crate::readback::journal(
         SLOT_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
         SLOT_EVENT,
@@ -509,5 +509,5 @@ fn slot_effect(op: SlotOp, loaded: bool) -> Result<Prepared, WireError> {
 }
 
 #[cfg(test)]
-#[path = "native_indicator_wire_tests.rs"]
+#[path = "native_indicator_tests.rs"]
 mod wire_tests;
