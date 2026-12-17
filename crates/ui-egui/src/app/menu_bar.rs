@@ -12,7 +12,7 @@ use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
@@ -24,7 +24,6 @@ use quantick_ui_model::tab_record;
 use super::{ControlWindow, QuantickApp};
 pub(super) use commands::{MenuCall, MenuCommand};
 pub(in crate::app) use menus::{MenuDoor, WindowMenuState};
-use quantick_control_handlers::desk::DeskAct;
 
 mod commands;
 mod help_window;
@@ -392,7 +391,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     match ask {
         MenuCommand::Call(call) => {
             if let Err(error) = call.run(app as &mut ControlWindow) {
-                toast::note(&mut app.surfaces.toast, error.to_string(), instant_now());
+                toast::note(&mut app.surfaces.toast, error.message, instant_now());
             }
         }
         MenuCommand::Workspace(command) => app.workspace_calls().apply_workspace_command(command),

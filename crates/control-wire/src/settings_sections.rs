@@ -132,6 +132,27 @@ pub enum SettingsAct {
     RecordDeals(bool),
 }
 
+/// One desk-level act asked of the window (Settings window, startup desk,
+/// export/import dialogs, reopen-on-launch choice).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeskAct {
+    /// Bring Settings up on this section.
+    OpenSettings(SettingsSection),
+    /// Write the desk as what the app opens on; the reason is what the save
+    /// event records.
+    Save(&'static str),
+    /// Forget the saved desk.
+    Forget,
+    /// Raise the export dialog.
+    PickExport,
+    /// Raise the import dialog.
+    PickImport,
+    /// Read whether the next launch reopens the last tabs.
+    ReadReopen,
+    /// Change that choice.
+    SetReopen(bool),
+}
+
 /// The values the rows show, read from their owners.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SettingsReadings {

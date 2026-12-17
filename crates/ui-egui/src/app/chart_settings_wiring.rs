@@ -7,13 +7,13 @@ use crate::surfaces::{HostIntent, Surfaces};
 use eframe::egui;
 use quantick_chart::health_summary::emit_style_changed;
 use quantick_chart::pane_style::{ChartSurface, StyleSurface, StyleTarget};
-use quantick_control_handlers::chart_settings as settings;
 use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_stores::candle_presets::PresetError;
 use quantick_stores::candle_settings::CandleSettings;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_ui_model::Model as _;
+use quantick_ui_model::chart_settings as settings;
 use quantick_ui_model::chart_settings::{Intent, Model, Persistence, State};
 use quantick_ui_model::error::ModelError;
 

@@ -41,7 +41,7 @@ impl SettingsOwner for FakeDesk<'_> {
 }
 
 impl crate::desk::DeskOwner for FakeDesk<'_> {
-    fn act(&mut self, _act: crate::desk::DeskAct) -> bool {
+    fn act(&mut self, _act: quantick_control_wire::settings_sections::DeskAct) -> bool {
         false
     }
 }
