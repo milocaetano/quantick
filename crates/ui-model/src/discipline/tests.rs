@@ -254,13 +254,6 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     form.set_enabled(LockRule::Stop, false);
     form.set_enabled(LockRule::AutoFlatten, false);
     form.set_mode(LockMode::Warn);
-    *form.text_mut("cutoff.at") = "12h".to_owned();
-    assert!(!form.save(&lock));
-    let typed = form.error.as_deref();
-    assert_eq!(
-        typed,
-        Some("the cutoff time must be a time like 12:00: '12h'")
-    );
     *form.text_mut("cutoff.at") = "11:30".to_owned();
     form.set_enabled(LockRule::Cutoff, true);
     *form

@@ -26,6 +26,9 @@ fn day_at(rules: LockRules, closes: &[(i64, i64)], time: ClockTime) -> TradingLo
     lock
 }
 
+/// A row: its name, the rules, the day's closes, the time told and the verdict.
+type Case<'a> = (&'a str, LockRules, &'a [(i64, i64)], ClockTime, Seen);
+
 #[test]
 fn the_cutoff_stops_entries_from_its_time_by_each_condition() {
     let mut warn = cutoff(true, true);
@@ -37,7 +40,7 @@ fn the_cutoff_stops_entries_from_its_time_by_each_condition() {
     let down_last_won: &[(i64, i64)] = &[(0, -300), (20, 100)];
     // Two partial exits of one position: +200 and -150 sum to a gain.
     let partials: &[(i64, i64)] = &[(0, 200), (0, -150)];
-    let cases: [(&str, LockRules, &[(i64, i64)], ClockTime, Seen); 12] = [
+    let cases: [Case<'_>; 12] = [
         (
             "before 12:00, a day down",
             cutoff(true, true),

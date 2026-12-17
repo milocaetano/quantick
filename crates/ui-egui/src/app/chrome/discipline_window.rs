@@ -147,9 +147,7 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
                     }
                     Part::Basis => basis(ui, form),
                     Part::Flag(key, words) => {
-                        if let Some(on) = form.flag_mut(key) {
-                            ui.checkbox(on, words);
-                        }
+                        _ = form.flag_mut(key).map(|on| ui.checkbox(on, words))
                     }
                 }
             }
