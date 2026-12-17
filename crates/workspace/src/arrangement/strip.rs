@@ -64,6 +64,33 @@ pub fn fit_tabs(natural: &[f32], strip: StripRoom, active: usize) -> TabFit {
     }
 }
 
+/// Hand the room a fit leaves beside its tabs to the shown ones, evenly, each
+/// up to its `roomy` width (indexed like `natural`: the most it can use, its
+/// one-line face), so a squeezed tab gets room before the strip shows empty
+/// space. Nothing grows while tabs overflow: their room is the menu's.
+pub fn grow_to_fill(fit: &mut TabFit, roomy: &[f32], strip: StripRoom) {
+    if !fit.home_labelled {
+        return;
+    }
+    let taken: f32 = fit.widths.iter().map(|w| w + strip.gap).sum();
+    let mut slack = strip.room - strip.home.0 - taken;
+    let caps = &roomy[fit.visible.clone()];
+    while slack > 0.5 {
+        let short = (fit.widths.iter().zip(caps))
+            .filter(|(w, cap)| w < cap)
+            .count();
+        if short == 0 {
+            break;
+        }
+        let share = slack / short as f32;
+        for (width, cap) in fit.widths.iter_mut().zip(caps) {
+            let add = share.min(cap - *width).max(0.0);
+            *width += add;
+            slack -= add;
+        }
+    }
+}
+
 /// A market tab's hover: `Scalp · WINZ26 · MetaTrader 5 — B3`, plus
 /// ` (replay)` on a recording.
 #[must_use]

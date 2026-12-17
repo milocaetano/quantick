@@ -55,6 +55,49 @@ fn a_shown_tab_keeps_its_natural_width_and_the_rest_overflow() {
     assert!(!fit.home_labelled);
 }
 
+/// The room a fit leaves goes to the shown tabs evenly, none past its
+/// one-line width; a tab already there gives its share to the rest, and
+/// nothing grows while tabs overflow.
+#[test]
+fn the_room_left_grows_the_tabs_up_to_their_one_line_width() {
+    let strip = StripRoom {
+        room: 500.0,
+        home: (100.0, 30.0),
+        gap: 4.0,
+        floor: 40.0,
+    };
+    let grown = |natural: &[f32], roomy: &[f32]| {
+        let mut fit = fit_tabs(natural, strip, 0);
+        grow_to_fill(&mut fit, roomy, strip);
+        fit.widths
+    };
+    assert_eq!(
+        grown(&[100.0, 100.0], &[300.0, 300.0]),
+        vec![196.0, 196.0],
+        "fills the room"
+    );
+    assert_eq!(
+        grown(&[100.0, 100.0], &[150.0, 300.0]),
+        vec![150.0, 242.0],
+        "a capped tab passes its share on"
+    );
+    assert_eq!(
+        grown(&[100.0, 100.0], &[120.0, 110.0]),
+        vec![120.0, 110.0],
+        "never past one line"
+    );
+    assert_eq!(
+        grown(&[100.0, 100.0], &[100.0, 100.0]),
+        vec![100.0, 100.0],
+        "one-line tabs stay"
+    );
+    assert_eq!(
+        grown(&[150.0; 3], &[300.0; 3]),
+        vec![150.0; 2],
+        "overflow: no growth"
+    );
+}
+
 #[test]
 fn the_window_opens_on_a_market_and_home_is_idempotent() {
     let mut surface = StripSurface::default();
