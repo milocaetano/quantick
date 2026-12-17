@@ -11,9 +11,10 @@
 //! This guard caps it. The quantity is the production lines `crates/ui-egui/src`
 //! charges as UI-free (below), summed, minus the files [`BASELINE_FILE`]
 //! signs for with `!exempt <path> <reason>` lines. It is recorded once, as
-//! the `crates/ui-egui` entry of that file, on the same [`Policy`] the size
-//! and cycle ratchets run on: over the ceiling fails, more than [`SLACK`] below it asks for
-//! `--tighten`, and a raise is two signed edits a reviewer can argue with.
+//! the `crates/ui-egui` entry of that file, on the same [`Policy`] the context
+//! and cycle ratchets run on: over the ceiling fails, more than [`SLACK`] below
+//! it asks for `--tighten`, and a raise is one signed fragment a reviewer can
+//! argue with.
 //!
 //! # What is charged
 //!
@@ -88,9 +89,8 @@ pub const ENTRY: &str = "crates/ui-egui";
 const SOURCE: &str = "crates/ui-egui/src/";
 
 /// How far below its ceiling the total may sit before the entry must be
-/// tightened: a
-/// ceiling that must move on every deleted line is a ceiling that turns
-/// every unrelated change into a baseline conflict.
+/// tightened: a ceiling that must move on every deleted line is a ceiling
+/// that turns every unrelated change into a baseline conflict.
 pub const SLACK: usize = 200;
 
 /// The density cut: a file with a UI line is charged per item while
