@@ -21,7 +21,7 @@ mod tab_scopes;
 pub(crate) use interaction::drawing_band_name;
 #[cfg(test)]
 pub(crate) use interaction::flow_cell_snapshot;
-mod registry;
+pub(crate) mod registry;
 pub(crate) mod retry_matrix;
 mod scene;
 mod system;
@@ -61,22 +61,16 @@ pub(crate) fn invoke_action(
     id: &str,
     input: serde_json::Value,
 ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-    let actions = quantick_control_handlers::standard::standard_actions(false)
-        .expect("built-in action registry must be valid");
-    let action = actions
-        .lookup(id, quantick_control_host::authority::CAPABILITY_VERSION)
-        .expect("the action is registered");
-    (action.handler)(window, access, actor, &input)
+    quantick_shell_runtime::control_hosting::docs::invoke_action(window, access, actor, id, input)
 }
 
 /// Every registered action as its id and version.
 #[cfg(test)]
 pub(crate) fn registered_action_versions() -> Vec<(String, u32)> {
-    quantick_control_handlers::standard::standard_actions::<crate::app::ControlWindow, ControlAccess>(false)
-        .expect("built-in action registry must be valid")
-        .descriptors()
-        .map(|descriptor| (descriptor.id.as_str().to_owned(), descriptor.version))
-        .collect()
+    quantick_shell_runtime::control_hosting::docs::registered_action_versions::<
+        crate::app::ControlWindow,
+    >()
+    .expect("built-in action registry must be valid")
 }
 
 /// The control plane for a launch, or none when a built-in registry is
@@ -107,7 +101,5 @@ pub(crate) fn new_access() -> ControlAccess {
 /// stamped by the process clock.
 #[cfg(test)]
 pub(crate) fn standard_registry() -> Result<ProjectionRegistry, ProjectionRegistryError> {
-    quantick_control_handlers::standard::standard_projections::<_, registry::Lens>(
-        std::sync::Arc::new(quantick_shell_runtime::control_hosting::SystemClock),
-    )
+    quantick_shell_runtime::control_hosting::docs::standard_projections::<_, registry::Lens>()
 }

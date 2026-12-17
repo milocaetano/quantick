@@ -32,11 +32,12 @@ use super::{ControlAccess, GatewayWindow};
 use crate::control_hosting::contract::UiReadContext;
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control::{error::codes, handshake::ProtocolLimits};
-use quantick_control_handlers::local_invoke::{self, ActionOrigin, LocalCall, RecordedActor};
+use quantick_control_handlers::local_invoke::{self, LocalCall};
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_handlers::observer::PreparedDispatch;
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_host::wire::known_error;
+use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
 
 impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// Each frame: every recording a tab is playing with a control trace

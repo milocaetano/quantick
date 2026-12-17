@@ -119,7 +119,7 @@ fn an_exit_with_held_edits_asks_and_esc_keeps_the_app() {
 /// and a row; the open menu shows no "Colour of" section.
 #[test]
 fn a_colour_set_by_call_reads_alike_on_every_surface() {
-    use quantick_control_handlers::local_invoke::ActionOrigin;
+    use quantick_control_wire::local_invoke::ActionOrigin;
     use quantick_stores::workspaces::WorkspaceColour;
     use serde_json::json;
     let (mut app, first, _, _layouts) = desk_of("workspace-colour-surfaces", 0);
@@ -234,7 +234,7 @@ fn a_colour_set_by_call_reads_alike_on_every_surface() {
 /// and with its menu open: the hover fill never paints over it.
 #[test]
 fn the_capsule_keeps_its_bar_at_rest_hovered_and_open() {
-    use quantick_control_handlers::local_invoke::ActionOrigin;
+    use quantick_control_wire::local_invoke::ActionOrigin;
     use serde_json::json;
     let (mut app, first, _, _layouts) = desk_of("workspace-capsule-bar", 0);
     for (id, input) in [
@@ -312,7 +312,7 @@ fn swap_reaches_the_colour_handler_and_the_toast_names_the_holder() {
 /// popover on the active tab, and Custom fills its field in the window's theme.
 #[test]
 fn the_popover_call_opens_the_window_s_menu_and_reads_its_theme() {
-    use quantick_control_handlers::local_invoke::ActionOrigin;
+    use quantick_control_wire::local_invoke::ActionOrigin;
     use serde_json::json;
     let (mut app, _ctx, _layouts) = popover_on("cell");
     app.chrome.window_menu.tab_workspace = Default::default();

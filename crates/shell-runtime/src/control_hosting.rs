@@ -11,6 +11,7 @@
 //! names a painted surface.
 
 pub mod contract;
+pub mod docs;
 pub mod evidence;
 pub mod gateway;
 #[cfg(any(feature = "control-harness", feature = "test-support", test))]

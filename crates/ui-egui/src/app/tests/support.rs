@@ -169,7 +169,7 @@ impl AgentCall for QuantickApp {
         self.agent_action(
             capability_id,
             input,
-            quantick_control_handlers::local_invoke::ActionOrigin::Remote,
+            quantick_control_wire::local_invoke::ActionOrigin::Remote,
         )
     }
 }
