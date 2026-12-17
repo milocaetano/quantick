@@ -152,9 +152,10 @@ impl Desk {
             false,
         );
         let book = dir.join("workspaces.toml");
-        let workspace = WorkspaceStore::new(paths, layouts, trades, |_| {
-            WorkspaceBookStore::open_at(book)
-        });
+        let workspace =
+            WorkspaceStore::new(paths, layouts, trades, dir.join("paper-state.toml"), |_| {
+                WorkspaceBookStore::open_at(book)
+            });
         let presets = dir.join("indicator-presets.toml");
         let indicators =
             IndicatorManager::new(WorkspaceId(1), ScriptLibrary::default(), &presets, now().at);

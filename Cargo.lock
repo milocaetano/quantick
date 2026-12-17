@@ -3510,6 +3510,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "quantick-alerts",
+ "quantick-appearance",
  "quantick-chart",
  "quantick-chart-interaction",
  "quantick-control-handlers",

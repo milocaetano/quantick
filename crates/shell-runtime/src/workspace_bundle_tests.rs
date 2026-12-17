@@ -79,7 +79,8 @@ impl Cockpit {
         let layouts = LayoutStore::new(LayoutBook::starter(Vec::new()), layouts, false);
         let book = path(quantick_stores::workspaces::WORKSPACES_FILE);
         let trades = desk.workspace.files.trades_dir().to_path_buf();
-        desk.workspace = WorkspaceStore::new(paths, layouts, trades, |_| {
+        let state = path(quantick_paper::state::STATE_FILE);
+        desk.workspace = WorkspaceStore::new(paths, layouts, trades, state, |_| {
             WorkspaceBookStore::open_at(book)
         });
         Self {

@@ -170,12 +170,6 @@ impl<'a> WorkspaceCalls<'a> {
     }
 }
 
-impl quantick_control_handlers::appearance::AppearanceRead for WorkspaceRuntime {
-    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
-        &self.appearance
-    }
-}
-
 /// `appearance.apply` stores the theme and publishes it to every painter.
 impl quantick_control_handlers::appearance::AppearancePort for WorkspaceCalls<'_> {
     fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
@@ -208,7 +202,7 @@ impl DeskOwner for WorkspaceCalls<'_> {
             DeskAct::Forget => self.commit_desk(DeskWrite::ForgetSavedDesk),
             DeskAct::PickExport => {
                 let free = !self.runtime.workspace.picker_mut().is_open();
-                self.runtime.open_export();
+                self.runtime.open_export(crate::store_home::home);
                 free
             }
             DeskAct::PickImport => {
@@ -483,12 +477,6 @@ impl<'a> quantick_control_handlers::market_tab::MarketTabOwner<'a> for Workspace
     }
     fn carry_market_drawings(&mut self, feed_id: &str, from: &str, to: &str) -> usize {
         self.layout().carry_market_drawings(feed_id, from, to)
-    }
-}
-
-impl quantick_control_handlers::market_tab::DrawingGestures for WorkspaceRuntime {
-    fn drawing_gesture_on(&self, feed_id: &str, from: &str, to: &str) -> bool {
-        self.layout_state().drawing_gesture_on(feed_id, from, to)
     }
 }
 

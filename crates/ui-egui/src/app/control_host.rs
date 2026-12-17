@@ -603,11 +603,12 @@ impl<'a> From<WorkspaceCalls<'a>> for HomeTab<'a> {
 
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WidgetOwner + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(
-            calls
-                .runtime
-                .widget_desk(&mut calls.surfaces.widgets, calls.config),
-        )
+        let surfaces = &mut calls.surfaces.widgets;
+        Box::new(super::workspace_runtime::widget_desk(
+            calls.runtime,
+            surfaces,
+            calls.config,
+        ))
     }
 }
 

@@ -164,7 +164,7 @@ fn add_script(desk: &mut impl GatewayPort, name: String) {
     {
         let runtime = desk.workspace_calls().bound().runtime;
         let pane = runtime.tabs.by_id(tab).expect("launch tab").pane(side).id;
-        let slot = crate::app::TabSlot {
+        let slot = quantick_chart::indicator_registry::TabSlot {
             workspace: runtime.id(),
             pane,
             tab,

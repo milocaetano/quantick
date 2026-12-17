@@ -54,6 +54,13 @@ pub trait TabHooks: TabShell + Sized {
     fn cursor_snapshot(tab: &Tab<Self>, tab_id: u64, config: &AppConfig) -> CursorSnapshot;
     /// The strategy library folder the launch named, if it named one.
     fn strategy_library() -> Option<&'static str>;
+    /// Hand `visit` `tab`'s panes in its order, each read against the
+    /// window's footprint setup `window`.
+    fn visit_orderflow_panes(
+        tab: &Tab<Self>,
+        window: &quantick_stores::footprint_config::FootprintConfig,
+        visit: &mut dyn FnMut(&[crate::orderflow::OrderflowPaneEntry<'_>]),
+    );
 }
 
 /// The wire's word for `side`.

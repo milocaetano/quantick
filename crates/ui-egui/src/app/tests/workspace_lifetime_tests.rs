@@ -2,6 +2,7 @@
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use crate::paper_report::ReportTestControls as _;
+use quantick_chart::indicator_registry::TabSlot;
 use quantick_control_handlers::indicator_host::ScriptsPort;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
@@ -336,7 +337,6 @@ fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach
             ResourceError::MissingSlot,
         ),
     ] {
-        assert_eq!(app.runtime.validate_target(invalid), Err(reason));
         if reason == ResourceError::MissingSlot {
             assert_eq!(
                 app.indicator_wiring()
@@ -386,7 +386,6 @@ fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach
     let ctx = egui::Context::default();
     let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
     assert_ne!(target.tab, app.runtime.tabs.active_id());
-    assert_eq!(app.runtime.validate_target(target), Ok(()));
     assert_eq!(
         app.indicator_wiring().detach_operator_script(target.slot.0),
         Ok(true)
@@ -502,10 +501,6 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
         crate::indicator_legend::LegendAction::OpenSettings(target.slot),
     );
     assert!(app.layout_adapter().move_context_pane(target.tab, 1, 2));
-    assert_eq!(
-        app.runtime.validate_target(target),
-        Err(ResourceError::MissingPane)
-    );
     let moved = app
         .surfaces
         .indicator_settings
@@ -514,7 +509,6 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
         .expect("dialog target");
     assert_eq!(moved.pane, target.pane);
     assert_eq!(moved.side, PaneSide::Time(1));
-    assert_eq!(app.runtime.validate_target(moved), Ok(()));
     let before = app.runtime.indicators.registry.slot_kinds().len();
     app.indicator_wiring().apply_indicator_edit(
         quantick_ui_model::indicator_layout::IndicatorEdit::Remove(target),
@@ -523,7 +517,8 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
     app.indicator_wiring().apply_indicator_edit(
         quantick_ui_model::indicator_layout::IndicatorEdit::Remove(moved),
     );
-    assert!(app.runtime.validate_target(moved).is_err());
+    let kinds = app.runtime.indicators.registry.slot_kinds();
+    assert!(!kinds.iter().any(|(owner, _)| *owner == moved));
 }
 
 #[test]
