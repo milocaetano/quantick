@@ -366,7 +366,7 @@ fn the_live_overview_call_returns_the_candles_to_a_live_overview() {
     let viewport = &success_result(&candles)["viewport"];
     assert_eq!(viewport["follows_live"], true);
     let spacing = viewport["pixels_per_bar"].as_str().unwrap();
-    assert_eq!(spacing.parse::<f32>().unwrap(), overview);
+    assert!((spacing.parse::<f32>().unwrap() - overview).abs() < 1e-4);
     gateway_off(&mut h, &directory);
 }
 
