@@ -14,6 +14,7 @@ use rust_decimal::prelude::ToPrimitive as _;
 
 use super::{LiquidityHistory, LiquidityRun, PRESENCE_INTENSITY};
 use crate::heat_profile::BandRanks;
+use crate::in_force::InForce;
 
 /// Sizes are compared in sixteenths of an octave (about 4%): a size is
 /// `2^(index / 16)`. Snapping there keeps a cut still while the book breathes.
@@ -268,7 +269,7 @@ where
 #[derive(Debug, Clone, Default)]
 pub(super) struct HeatScaleLog {
     /// Each scale and the instant it came into force, oldest first.
-    steps: Vec<(i64, HeatScale)>,
+    steps: InForce<(i64, HeatScale)>,
     /// When the book was last measured.
     measured_ms: Option<i64>,
 }
@@ -285,7 +286,7 @@ impl HeatScaleLog {
     /// scale in force by [`SCALE_HYSTERESIS`].
     pub(super) fn record(&mut self, now_ms: i64, measured: HeatScale) {
         self.measured_ms = Some(now_ms);
-        let moved = self.steps.last().is_none_or(|(_, held)| {
+        self.steps.observe((now_ms, measured), |(_, held)| {
             (measured.wall - held.wall).abs() >= SCALE_HYSTERESIS
                 || measured
                     .cuts
@@ -293,25 +294,16 @@ impl HeatScaleLog {
                     .zip(held.cuts)
                     .any(|(cut, held)| (cut - held).abs() >= SCALE_HYSTERESIS)
         });
-        if moved {
-            self.steps.push((now_ms, measured));
-        }
     }
 
     /// The scale in force at `time_ms`; before the first one, the first.
     pub(super) fn at(&self, time_ms: i64) -> Option<HeatScale> {
-        let after = self
-            .steps
-            .partition_point(|(from_ms, _)| *from_ms <= time_ms);
-        self.steps.get(after.saturating_sub(1)).map(|step| step.1)
+        self.steps.at_or_first(time_ms).map(|step| step.1)
     }
 
     /// Drop the steps no instant at or after `cutoff_ms` reads.
     pub(super) fn prune(&mut self, cutoff_ms: i64) {
-        let in_force = self
-            .steps
-            .partition_point(|(from_ms, _)| *from_ms <= cutoff_ms);
-        self.steps.drain(..in_force.saturating_sub(1));
+        self.steps.prune(cutoff_ms);
     }
 
     pub(super) fn clear(&mut self) {

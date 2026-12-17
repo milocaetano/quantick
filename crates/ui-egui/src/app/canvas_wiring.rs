@@ -4,13 +4,13 @@ use super::indicator_wiring::guide_input;
 use super::workspace_calls::WorkspaceCalls;
 use super::{GatewayPort as _, QuantickApp};
 use crate::indicator_legend::LegendAction;
-use crate::surfaces::ChartSettingsTab;
 use eframe::egui;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_handlers::canvas::CanvasHost;
-use quantick_control_handlers::window_act::{WindowAct, WindowOwner as _};
+use quantick_control_handlers::window_act::{WindowOwner as _, of_pane_ask};
+use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_workspace::canvas::{WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
@@ -163,7 +163,7 @@ pub(super) fn settle_pane_asks(mut calls: WorkspaceCalls<'_>) -> Vec<serde_json:
         .collect();
     let mut guides = Vec::new();
     for (side, pane_id, ask) in asks {
-        if let Some(act) = WindowAct::of_pane_ask(ask, side == focused) {
+        if let Some(act) = of_pane_ask(ask, side == focused) {
             calls.act(act);
             continue;
         }

@@ -2,7 +2,7 @@
 //! `chart.settings.set`, which reaches the same owner the double click, the
 //! toolbar and the menus reach ([`crate::chart::ChartPort::apply_chart_settings`]).
 use crate::call::{journal_answer, parse};
-use quantick_chart::pane_style::{StyleEditor, StyleSurface, StyleTarget};
+use quantick_chart::pane_style::{StyleSurface, StyleTarget};
 use quantick_chart::style::{CandlePreset, ChartStyle};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::wire::{ActorContext, WireU64};
@@ -11,7 +11,7 @@ use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::chart::MODULE_ID;
 use quantick_control_wire::chart_settings::{
     CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
-    ChartSettingsTab, ChartSettingsTarget, style_wire,
+    ChartSettingsTarget, style_wire,
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
@@ -20,38 +20,8 @@ use crate::JournalAccess;
 use crate::lend::lent_host;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::candle_presets::PresetError;
-use quantick_stores::candle_settings::CandleSettings;
+use quantick_stores::candle_settings::{CandleSettings, ChartSettingsSession};
 use quantick_stores::chart_style::StyleFile;
-
-#[derive(Default)]
-pub struct ChartSettingsSession {
-    pub open: bool,
-    pub tab: ChartSettingsTab,
-    pub editor: StyleEditor,
-}
-impl ChartSettingsSession {
-    pub fn open(
-        &mut self,
-        tab: ChartSettingsTab,
-        target: Option<StyleTarget>,
-        style: ChartStyle,
-        candles: &mut CandleSettings,
-    ) {
-        if target.is_some_and(|target| self.editor.pin(target)) {
-            candles.end();
-        }
-        self.open = true;
-        self.tab = tab;
-        candles.begin(style);
-    }
-    pub fn close(&mut self, candles: &mut CandleSettings) {
-        self.open = false;
-        self.editor.last_target = self.editor.target.or(self.editor.last_target);
-        self.editor.target = None;
-        self.editor.stale = false;
-        candles.end();
-    }
-}
 
 pub fn requested(input: &ChartSettingsInput) -> Option<StyleTarget> {
     match input {

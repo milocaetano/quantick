@@ -2,11 +2,7 @@
 //! it, and fold or open a section for the asset on screen. The gear, its menu, the
 //! key and the headers reach the same state, through the panel's narrow port.
 
-use quantick_control::{
-    error::ControlError,
-    registry::{IdempotencyPolicy, RegistryError},
-    wire::WireU64,
-};
+use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID, Spec};
 use quantick_stores::ui_state::{
@@ -18,85 +14,11 @@ use serde::{Deserialize, Serialize};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use quantick_control_wire::orderflow_settings::{
+    CLOSE_CAPABILITY_ID, LIGHTS_CAPABILITY_ID, OPEN_CAPABILITY_ID, SECTION_CAPABILITY_ID,
+    SettingsCloseInput, SettingsLightsInput, SettingsOpenInput, SettingsSectionInput,
+};
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
-
-pub const OPEN_CAPABILITY_ID: &str = "orderflow.settings.open";
-pub const CLOSE_CAPABILITY_ID: &str = "orderflow.settings.close";
-pub const SECTION_CAPABILITY_ID: &str = "orderflow.settings.section.set";
-pub const LIGHTS_CAPABILITY_ID: &str = "orderflow.settings.lights.set";
-/// The panel's state, read off the tab: no paint needed, unlike the scene's controls.
-pub const SETTINGS_SCOPE_ID: &str = "orderflow.settings";
-
-/// A section of the panel, as a call names it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SettingsSection {
-    L2,
-    Bubbles,
-}
-
-/// A launch's open of the panel on `section`, as the window menu opens it.
-#[must_use]
-pub fn launch_open(
-    tab_id: u64,
-    section: PanelSection,
-) -> Option<quantick_control_wire::launch_calls::LaunchCall> {
-    let input = SettingsOpenInput {
-        tab_id: WireU64::new(tab_id),
-        section: Some(section.into()),
-    };
-    Some((OPEN_CAPABILITY_ID, serde_json::to_value(input).ok()?))
-}
-
-impl From<PanelSection> for SettingsSection {
-    fn from(section: PanelSection) -> Self {
-        match section {
-            PanelSection::L2 => Self::L2,
-            PanelSection::Bubbles => Self::Bubbles,
-        }
-    }
-}
-
-impl From<SettingsSection> for PanelSection {
-    fn from(section: SettingsSection) -> Self {
-        match section {
-            SettingsSection::L2 => Self::L2,
-            SettingsSection::Bubbles => Self::Bubbles,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsOpenInput {
-    pub tab_id: WireU64,
-    /// Expand this section and scroll it into view.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub section: Option<SettingsSection>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsCloseInput {
-    pub tab_id: WireU64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsSectionInput {
-    pub tab_id: WireU64,
-    pub section: SettingsSection,
-    pub open: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsLightsInput {
-    pub tab_id: WireU64,
-    /// On paints the flow pane on the theme's lit surface; off, its dark island.
-    pub on: bool,
-}
 
 /// The panel after a call, whichever one it was.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -415,48 +337,6 @@ where
     dock_call::<SettingsSectionInput, _, _>(registry)?;
     dock_call::<SettingsLightsInput, _, _>(registry)
 }
-
-const fn readback(
-    capability: &'static str,
-    field: &'static str,
-    applied_when: &'static str,
-) -> Readback {
-    snapshot(
-        capability,
-        IdempotencyPolicy::Optional,
-        SETTINGS_SCOPE_ID,
-        field,
-        applied_when,
-        &[EVERY_OPTIONAL_TEST],
-    )
-}
-
-pub const READBACKS: &[Readback] = &[
-    readback(
-        OPEN_CAPABILITY_ID,
-        "tabs[].open",
-        "the tab's row reads open, and the section asked for reads open too",
-    )
-    .replays_stateful(),
-    readback(
-        CLOSE_CAPABILITY_ID,
-        "tabs[].open",
-        "the tab's row no longer reads open",
-    )
-    .replays_stateful(),
-    readback(
-        LIGHTS_CAPABILITY_ID,
-        "tabs[].lights_on",
-        "the tab's row reads the value asked for",
-    )
-    .replays_stateful(),
-    readback(
-        SECTION_CAPABILITY_ID,
-        "tabs[].l2_open",
-        "the tab's row reads the value asked for in l2_open or bubbles_open",
-    )
-    .replays_stateful(),
-];
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[

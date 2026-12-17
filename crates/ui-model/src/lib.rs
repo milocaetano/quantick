@@ -53,20 +53,14 @@ mod windows_tests;
 pub mod workspace_menu;
 pub mod workspace_menu_scene;
 
-/// A surface's act that is a registered capability. The host runs it as the
-/// trader's hand, through the door an agent's call takes, and hands the
-/// answer to [`Self::reply`]; the next such act needs no host arm.
+/// A surface's act that is a registered capability, in its owner's words.
+/// The host turns it into its capability's input, runs it as the trader's
+/// hand through the door an agent's call takes, and hands the answer back to
+/// the surface that asked; the next such act needs no host arm.
 #[derive(Debug, Clone, PartialEq)]
-pub struct HandCall {
-    pub capability: &'static str,
-    pub version: u32,
-    pub input: serde_json::Value,
-    pub reply: CallReply,
-}
-/// The surface a [`HandCall`]'s answer settles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallReply {
-    AlertEditor,
+pub enum HandCall {
+    /// An alert definition change; its answer settles the alert editor.
+    Alert(Box<quantick_alerts::AlertCommand>),
 }
 
 /// A deterministic transition over cached presentation state.

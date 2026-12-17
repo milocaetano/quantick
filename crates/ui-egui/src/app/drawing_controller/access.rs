@@ -30,17 +30,14 @@ impl<'a> DrawingReadAccess<'a> {
     ) -> Option<crate::surfaces::drawing_chrome::QuickRangeOwner> {
         let requested = requested?;
         let tab = &self.tabs[self.tabs.active_index()];
-        tab.sides().find_map(|side| {
-            let pane = tab.pane(side);
-            (pane.id == requested.pane).then_some(
-                crate::surfaces::drawing_chrome::QuickRangeOwner {
-                    tab: self.tabs.active_id(),
-                    side,
-                    pane: pane.id,
-                    revision: pane.pagination_revision(),
-                    layout: pane.layout_id().map(|id| id.0),
-                },
-            )
+        let side = tab.stack().side_of(requested.pane)?;
+        let pane = tab.pane(side);
+        Some(crate::surfaces::drawing_chrome::QuickRangeOwner {
+            tab: self.tabs.active_id(),
+            side,
+            pane: pane.id,
+            revision: pane.pagination_revision(),
+            layout: pane.layout_id().map(|id| id.0),
         })
     }
     pub(crate) fn authored_count(&self) -> usize {

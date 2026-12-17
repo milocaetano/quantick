@@ -3,7 +3,7 @@ pub(crate) mod candles;
 pub(crate) mod footprint;
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
-pub(crate) use quantick_ui_model::chart_settings::ChartSettingsTab;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::chart_settings::{Effects, Intent, Model};
 use std::time::Instant;
 #[derive(Default)]

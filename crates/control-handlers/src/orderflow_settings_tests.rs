@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::FakeAccess;
+use quantick_control_wire::orderflow_settings::SettingsSection;
 use serde_json::{Value, json};
 
 const BTC: &str = "BTCUSDT";

@@ -140,9 +140,7 @@ mod confirmation {
             id: AlertId(7),
             expected_revision: 3,
         };
-        let (capability, input) = quantick_control_handlers::alerts::call(&delete);
-        assert_eq!(calls.len(), 1);
-        assert_eq!((calls[0].capability, &calls[0].input), (capability, &input));
+        assert_eq!(calls, [quantick_ui_model::HandCall::Alert(Box::new(delete))]);
     }
 }
 fn context() -> Context {
