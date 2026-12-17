@@ -5,7 +5,7 @@ use crate::invariant::Invariant;
 use crate::error::ModelError;
 use std::sync::Arc;
 
-use quantick_control_handlers::market_palette::default_bar_size;
+use quantick_control_wire::market_palette::default_bar_size;
 use quantick_workspace::market_list::{
     ClosedMarket, MarketListing, MarketPalette, MarketSnapshot, PaletteFocus, PaletteIntent,
     PaletteKey, RecentMarkets, SwitchTarget,

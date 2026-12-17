@@ -1,8 +1,9 @@
 //! Native binding exercises over the actual workspace, feeds and frame adapters.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, ScriptsPort};
+use quantick_control_handlers::indicator_host::ScriptsPort;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
 
 fn native_frame(

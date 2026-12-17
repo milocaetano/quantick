@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{FAKE_DEFAULT_REACH, FakeIndicators, FakePane, FakeTab, fake_config};
 use crate::bubble_pane::BubbleTheme;
-use crate::drawing_magnet::{RailMagnetHost, RailMagnetPort};
+use crate::drawing_magnet::RailMagnetHost;
 use crate::indicator_host::{IndicatorControlHost, IndicatorOwner};
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::notify::{Attention, AttentionHost};
@@ -11,6 +11,7 @@ use quantick_control::error::ControlError;
 use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
 use quantick_control::wire::{ActorContext, ActorKind, WireU64};
 use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
+use quantick_control_wire::drawing_magnet::RailMagnetPort;
 use quantick_control_wire::notify::AgentPopup;
 use quantick_sources::history_reach::HistoryReach;
 use quantick_stores::candle_presets::PresetError;

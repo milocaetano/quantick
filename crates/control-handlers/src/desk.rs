@@ -16,8 +16,8 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::deal_recorder::DealRecordingPort;
 use crate::lend::lent_host;
 use crate::settings::{
-    SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsAct, SettingsOpenInput,
-    SettingsOpenResult, SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
+    SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsOpenInput, SettingsOpenResult,
+    SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
 };
 use quantick_control::{
     error::{ControlError, codes},
@@ -32,7 +32,9 @@ use quantick_control_host::authority::{
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
+use quantick_control_wire::settings_sections::SettingsAct;
 use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::workspace::DESK_SAVE_CAPABILITY_ID;
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -86,7 +88,6 @@ fn desk_act<H: DeskHost + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, Con
     Ok(app.desk().ok_or_else(unavailable)?.act(act))
 }
 
-pub const DESK_SAVE_CAPABILITY_ID: &str = "desk.save";
 pub const DESK_EXPORT_CAPABILITY_ID: &str = "desk.export";
 pub const DESK_IMPORT_CAPABILITY_ID: &str = "desk.import";
 pub const DESK_FORGET_CAPABILITY_ID: &str = "desk.forget";

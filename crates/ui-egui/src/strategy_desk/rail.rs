@@ -3,8 +3,9 @@
 use eframe::egui;
 use egui::RichText;
 use egui_phosphor::regular as icons;
+use quantick_session::strategy_desk::DeskSent as Sent;
 use quantick_ui_model::error::ModelError;
-use quantick_ui_model::strategy_desk::{ActionDraft, EMPTY, Group, Header, Ink, Line, Page, Sent};
+use quantick_ui_model::strategy_desk::{ActionDraft, EMPTY, Group, Header, Ink, Line, Page};
 use quantick_ui_model::strategy_desk::{StrategyWindow, Toggle, verb};
 
 use crate::theme;

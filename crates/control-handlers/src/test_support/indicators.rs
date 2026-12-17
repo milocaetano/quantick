@@ -1,11 +1,14 @@
 use crate::indicator_host::{
-    AttachedScript, IndicatorGuidePort, IndicatorPickerPort, IndicatorRefusal, NativePort,
-    ScriptEditorPort, ScriptsPort,
+    AttachedScript, IndicatorGuidePort, IndicatorPickerPort, NativePort, ScriptEditorPort,
+    ScriptsPort,
 };
-use crate::native_indicator_wire as wire;
-use crate::script_editor_wire::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
 use quantick_chart::indicator_session::{IndicatorEvent, SlotId};
 use quantick_control_host::wire::PaneSideDto;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::native_indicator as wire;
+use quantick_control_wire::script_editor::{
+    EditorResult, NumericValue, ScriptDocument, ScriptEditorAction,
+};
 use quantick_indicators::IndicatorDescriptor;
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;

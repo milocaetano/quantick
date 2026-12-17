@@ -6,18 +6,14 @@
 //! scene reads the whole menu. Its size, scroll, filter and focus are
 //! `quantick_session::workspace_menu`'s.
 //!
-//! A row view-model sits among the handler families because what a row does
-//! is the workspace calls' own business: each row names the call that does
-//! the same, under `workspace_book`, which carries the rows' commands out,
-//! and this is the highest headless crate that sees both the session's
-//! commands and the control plane's words and scene.
+//! Each row names the call that does what a press does
+//! ([`quantick_control_wire::workspace_calls`]) and lists itself in the scene
+//! through [`SceneControlSource`], so the handlers read the rows without
+//! owning them.
 
-use crate::workspace_book as calls;
-use quantick_control_host::wire::{available, unavailable};
-use quantick_control_wire::scene::{
-    SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto, SceneOwnerSnapshot, SceneRoleDto,
-};
+use quantick_control_wire::scene::{SceneControlSource, SceneParts};
 use quantick_control_wire::window_menu::{RowId, row_of};
+use quantick_control_wire::workspace_calls as calls;
 use quantick_control_wire::workspace_colour::WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID;
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::workspace_menu::{CHIP_MENU_FILTER_FROM, WorkspaceCommand, filter_matches};
@@ -208,40 +204,24 @@ impl CellRow {
         let tip = self.tip.as_deref().or(self.hover);
         tip.or_else(|| cut.then_some(self.label.as_str()))
     }
+}
 
-    /// The row as the scene lists it under the toolbar owner `owner`, at
-    /// `bounds` when its rectangle is reportable: its summary as its
-    /// description, unavailable with its reason while a press would do
-    /// nothing.
-    #[must_use]
-    pub fn scene_control(
-        &self,
-        owner: &str,
-        bounds: Option<SceneBoundsSnapshot>,
-    ) -> SceneControlSnapshot {
+impl SceneControlSource for CellRow {
+    /// The row under the toolbar owner: its summary as its description,
+    /// unavailable with its reason while a press would do nothing.
+    fn scene_parts(&self) -> SceneParts<'_> {
         let marked = self.kind == RowKind::Current && self.dot;
         let summary = Some(self.summary.as_str()).filter(|said| !said.is_empty());
         let unsaved = marked.then_some(UNSAVED);
         let colour = self.colour.as_ref().map(|colour| colour.words.as_str());
         let parts: Vec<&str> = [summary, unsaved, colour].into_iter().flatten().collect();
-        let description = (!parts.is_empty()).then(|| parts.join(SEPARATOR));
-        SceneControlSnapshot {
-            control_id: format!("{owner}.{}", self.scene_id()),
-            label: self.label.clone(),
-            description,
-            role: SceneRoleDto::Action,
-            owner: SceneOwnerSnapshot {
-                kind: SceneOwnerKindDto::Toolbar,
-                id: owner.to_owned(),
-            },
+        SceneParts {
+            id: self.scene_id(),
+            label: &self.label,
+            description: (!parts.is_empty()).then(|| parts.join(SEPARATOR)),
             selected: self.on,
-            availability: self.unavailable.map_or_else(available, unavailable),
-            bounds_availability: match bounds {
-                Some(_) => available(),
-                None => unavailable("the_control_rectangle_is_not_reportable"),
-            },
-            bounds,
-            capability_id: self.capability.map(str::to_owned),
+            unavailable: self.unavailable,
+            capability: self.capability,
         }
     }
 }
@@ -300,15 +280,6 @@ impl CellMenu {
     }
 }
 
-/// The workspace `tab` is on, and whether it holds edits.
-#[must_use]
-pub fn state_of(book: &WorkspaceBook, tab: u64) -> (&str, bool) {
-    book.tab_state(tab)
-        .map_or((DEFAULT_WORKSPACE, false), |state| {
-            (state.workspace, state.modified)
-        })
-}
-
 /// The layout workspace `name` restores and its summary, as `workspace.list`
 /// says it.
 #[must_use]
@@ -340,7 +311,7 @@ fn held_in(
     label: &dyn Fn(u64) -> String,
 ) -> Option<String> {
     let holders: Vec<u64> = (row.tabs.iter().copied())
-        .filter(|&other| state_of(book, other).1)
+        .filter(|&other| book.state_of(other).1)
         .collect();
     let mut labels: Vec<String> = holders.iter().map(|&holder| label(holder)).collect();
     labels.sort();
@@ -367,7 +338,7 @@ pub fn cell_menu(
     dark: bool,
     label: impl Fn(u64) -> String,
 ) -> CellMenu {
-    let (workspace, modified) = state_of(book, tab);
+    let (workspace, modified) = book.state_of(tab);
     let auto = book.autosave();
     let list = (book.list().into_iter())
         .map(|row| {

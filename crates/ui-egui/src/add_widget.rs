@@ -8,7 +8,7 @@ use eframe::egui::{self, Align2, Rect, Sense, Stroke, vec2};
 use egui_phosphor::regular as icons;
 use quantick_appearance::chrome_widgets;
 use quantick_appearance::scene::{Ink, Stroke as SceneStroke};
-use quantick_control_handlers::canvas::add_act;
+use quantick_control_handlers::canvas::ADD_WIDGET_CAPABILITY_ID;
 use quantick_workspace::canvas::{AddMenuRefusal, AddRow, WidgetSpec};
 
 use crate::scene_painter::{self, boxed, premultiplied};
@@ -119,13 +119,12 @@ fn row(
         response.hovered(),
     );
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-    let (capability, _) = add_act(widget);
     menu.drawn.push(DrawnControl {
         id: format!("add_widget.{}", widget.id),
         label: widget.title.to_owned(),
         rect,
         selected: false,
-        capability: Some(capability),
+        capability: Some(ADD_WIDGET_CAPABILITY_ID),
         description: None,
     });
     ready && response.clicked()

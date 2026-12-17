@@ -19,13 +19,12 @@ use quantick_control_host::authority::{
 use quantick_control_host::wire::canonical_f32;
 use quantick_control_wire::workspace::{
     CanvasDimension, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto,
-    CanvasView,
+    CanvasView, LayoutPickerResult,
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::canvas::{
     self, CanvasCommand, CanvasRect, CanvasRefusal, CanvasState, Corner, DockTarget, Drawn,
     DropTarget, Edge, FloatHost, PaneKind, PaneMenuItem, PaneMode, RemoveAnswer, SplitAxis,
-    WidgetSpec,
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::de::DeserializeOwned;
@@ -510,16 +509,6 @@ pub const fn target_capability(target: DropTarget) -> &'static str {
         DropTarget::Park(_) => PARK_CAPABILITY_ID,
         DropTarget::Dock(_) | DropTarget::Float => DOCK_CAPABILITY_ID,
     }
-}
-
-/// The add menu's capability, and the command its row `widget` takes.
-#[must_use]
-pub fn add_act(widget: &WidgetSpec) -> (&'static str, CanvasCommand) {
-    let widget_id = widget.id.to_owned();
-    (
-        ADD_WIDGET_CAPABILITY_ID,
-        CanvasCommand::AddWidget { widget_id },
-    )
 }
 
 /// The capability a dialog answer runs; Cancel runs none.

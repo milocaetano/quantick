@@ -73,6 +73,15 @@ pub enum CanvasCommand {
     },
 }
 
+impl CanvasCommand {
+    /// The add menu's row `widget`, as `canvas.widget.add` takes it.
+    #[must_use]
+    pub fn add_widget(widget: &WidgetSpec) -> Self {
+        let widget_id = widget.id.to_owned();
+        Self::AddWidget { widget_id }
+    }
+}
+
 /// A tab's canvas as the window draws it: its area, and whether the column
 /// painter draws it. The tree's row share is the column painter's split, so
 /// a width resize moves it; the stacked charts' heights are the painter's own.
