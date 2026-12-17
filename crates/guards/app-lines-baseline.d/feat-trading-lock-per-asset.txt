@@ -1,0 +1,2 @@
+# feat/trading-lock-per-asset: the day card and the Discipline window paint a Lock now button (egui input only; the command is session's, the lock paper's).
+crates/ui-egui +16

@@ -2,6 +2,8 @@
 //! and the trader's edit of its rules, and its refusal as a coded error;
 //! `trade.lock.restore_last_good`: the last rules that read, put back while
 //! the rules file does not;
+//! `trade.lock.lock_now`: the trader's own lock of a route and asset for
+//! the rest of the day;
 //! `trade.lock.mark.read` and `session.lock_mark.set`: its price-axis marks,
 //! and how they draw.
 //!
@@ -31,7 +33,8 @@ use quantick_control_host::authority::{
 use quantick_control_host::journal::NewEvent;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::trading_lock::{
-    LockHandle, LockMarks, LockRefusal, LockReport, LockRules, MarkDisplay, Preset,
+    LockHandle, LockMarks, LockRefusal, LockReport, LockRules, MarkDisplay, Preset, ROUTES,
+    RouteAsset,
 };
 use quantick_session::paper::SharedChange;
 use schemars::JsonSchema;
@@ -49,12 +52,15 @@ use quantick_control_wire::readback::{
 pub const READ_CAPABILITY_ID: &str = "trade.lock.read";
 pub const SET_CAPABILITY_ID: &str = "trade.lock.set";
 pub const RESTORE_CAPABILITY_ID: &str = "trade.lock.restore_last_good";
+pub const LOCK_NOW_CAPABILITY_ID: &str = "trade.lock.lock_now";
 pub const MARK_READ_CAPABILITY_ID: &str = "trade.lock.mark.read";
 pub const MARK_SET_CAPABILITY_ID: &str = "session.lock_mark.set";
 /// What an edit journals under, with the caller's input as `asked`.
 pub const CHANGED_EVENT_KIND: &str = "trade.lock.changed";
 /// What a restore journals, with the caller's input as `asked`.
 pub const RESTORED_EVENT_KIND: &str = "trade.lock.restored";
+/// What a lock now journals, with the caller's input as `asked`.
+pub const LOCKED_EVENT_KIND: &str = "trade.lock.locked";
 /// What a mark display set journals.
 pub const MARK_EVENT_KIND: &str = "session.lock_mark.changed";
 
@@ -148,10 +154,10 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
             id: SET_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Edit the trading lock's rules",
-            description: "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. While today has no activity (no close on any route, no fired auto-flatten, no losing run) and no position is held, the edit takes effect today; otherwise it takes effect at the next session date and today's rules never change, so loosening never unlocks today. An agent may tighten today, but its set that loosens any rule on today (warn mode, a rule off, a larger size, limit, overshoot or stop, a smaller margin, a later or shorter pause, a later cutoff or one of its conditions off, a loss basis that may count less) waits for the next session date even on a quiet day, and before any date is told it is refused. Answers as trade.lock.read does; edit_takes_effect and next_rules say when the edit applies. Only a caller holding the trader's grant reaches it.",
+            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; otherwise at the next session date, so loosening never unlocks today. An agent's set that loosens any rule for any asset waits for the next session date even on a quiet day, and before any date is told is refused. Answers as trade.lock.read does; edit_takes_effect says which date, and an edit that waits shows under next_rules. Trader's grant only.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
-                "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were; today's rules change too only while the day has no activity (no close, no fired auto-flatten, no losing run), no position is held and it is not an agent's loosening, and edit_takes_effect says which.",
+                "The rules it names replace the rules wanted, whatever they were; edit_takes_effect says whether today's changed too.",
             ),
             posture: EDIT,
             pagination: None,
@@ -168,9 +174,16 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
         let lock = active_lock(host)?;
         let report = lock.report();
         let rules = match (input.preset, input.rules) {
-            // An agent's waiting mode is never a preset's.
-            (Some(preset), None) if lock.agent_loosening_waits() => preset.rules(report.rules.mode),
-            (Some(preset), None) => preset.rules(report.wanted().mode),
+            // A preset sets the rules every asset shares; the assets' own
+            // stay. An agent's waiting mode is never a preset's.
+            (Some(preset), None) => LockRules {
+                assets: report.wanted().assets.clone(),
+                ..preset.rules(if lock.agent_loosening_waits() {
+                    report.rules.mode
+                } else {
+                    report.wanted().mode
+                })
+            },
             (None, Some(rules)) => rules,
             _ => {
                 return Err(ControlError::invalid_request(
@@ -231,6 +244,71 @@ impl<H: PaperHost + ?Sized> Call<H> for LockRestoreInput {
 
     fn entry(asked: Value, answer: &Value) -> Value {
         json!({ "asked": asked, "rules": answer["rules"] })
+    }
+}
+
+/// Lock entries on a route and asset for the rest of the session date.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LockNowInput {
+    /// `sim`, `demo` or `real`; the active chart's route when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    /// The asset as trade.lock.read names it (`WIN`); the active chart's
+    /// when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+}
+
+impl<H: PaperHost + ?Sized> Call<H> for LockNowInput {
+    type Input = Self;
+    type Answer = LockReport;
+
+    const SPEC: CallSpec = CallSpec {
+        spec: Spec {
+            id: LOCK_NOW_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Lock a route and asset for the rest of the day",
+            description: "The trader's own lock: from now until the next session date every entry that opens or grows a position on that route and asset is refused, in warn mode too; closes, reductions and cancels still go, and other assets and routes are untouched. It is kept with the day, so a restart keeps it, and nothing lifts it before the next session date, no rule edit included. Locking again changes nothing. Route and asset default to the active chart's. Refused before the host told a session date. Answers the lock as trade.lock.read does: the row with that route and asset has manual true and why says so. It only tightens, so an agent holding the trader's grant may call it too.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The call names the state it wants: that route and asset locked for the day; repeating it leaves the same lock.",
+            ),
+            posture: EDIT,
+            pagination: None,
+        },
+        event: Some(LOCKED_EVENT_KIND),
+        replay: ReplayTrace::Recorded,
+    };
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _cx: &mut CallCx<'_, A>,
+    ) -> Result<LockReport, ControlError> {
+        let owner = host.paper();
+        let account = owner.active_desk().ok_or_else(no_chart_open)?.account();
+        let lock = account.trading_lock().cloned().ok_or_else(|| {
+            known_error(
+                codes::CAPABILITY_UNAVAILABLE,
+                "this window keeps no trading lock",
+                false,
+            )
+        })?;
+        let here = account.lock_at();
+        let route = match input.route.as_deref() {
+            None => here.route,
+            Some(id) => *ROUTES
+                .iter()
+                .find(|route| route.id() == id)
+                .ok_or_else(|| {
+                    ControlError::invalid_request(format!("route '{id}' is not sim, demo or real"))
+                })?,
+        };
+        let asset = input.asset.as_deref().unwrap_or(here.asset);
+        lock.lock_now(RouteAsset { route, asset })
+            .map_err(invalid)?;
+        Ok(lock.edit_report())
     }
 }
 
@@ -376,6 +454,14 @@ pub const READBACKS: &[Readback] = &[
         &[TRADE_UNREACHABLE_TEST],
     ),
     journal(
+        LOCK_NOW_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        LOCKED_EVENT_KIND,
+        "payload.asked",
+        "an event after the pre-call cursor carries the caller's input as `asked`",
+        &[TRADE_UNREACHABLE_TEST],
+    ),
+    journal(
         MARK_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
         MARK_EVENT_KIND,
@@ -398,6 +484,7 @@ where
     dock_call::<LockReadInput, _, _>(registry)?;
     dock_call::<LockSetInput, _, _>(registry)?;
     dock_call::<LockRestoreInput, _, _>(registry)?;
+    dock_call::<LockNowInput, _, _>(registry)?;
     dock_call::<LockMarkRead, _, _>(registry)?;
     dock_call::<SetLockMarkInput, _, _>(registry)
 }
@@ -425,6 +512,16 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             (Source::MenuEntry, "Discipline rules…"),
         ],
         mapping: Mapping::Capabilities(&["trade.lock.set"]),
+    },
+    UiBehaviour {
+        id: "trade.lock.lock_now",
+        title: "Lock the chart's route and asset for the rest of the day",
+        reach: "the day card's Lock now; the Discipline window's Lock now",
+        keys: &[(
+            Source::Authored,
+            "the day card's and the Discipline window's Lock now",
+        )],
+        mapping: Mapping::Capabilities(&["trade.lock.lock_now"]),
     },
     UiBehaviour {
         id: "trade.lock.rules.restore",

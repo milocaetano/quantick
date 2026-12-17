@@ -151,8 +151,11 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             quantick_paper::trading_lock::ClockTime::from_ms(now, self.tz),
         );
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
-            let account = tab.paper.account_mut();
-            BorrowMut::<PaperAccount>::borrow_mut(account).set_trading_lock(lock.clone());
+            let (venue, symbol) = quantick_ui_model::tab_layout::market_of(tab);
+            let asset = config.market_asset(venue, symbol);
+            let account = BorrowMut::<PaperAccount>::borrow_mut(tab.paper.account_mut());
+            account.set_trading_lock(lock.clone());
+            account.set_lock_asset(&asset);
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the

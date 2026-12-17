@@ -18,6 +18,7 @@
 use quantick_trading::{BrokerVenue, LinkState, OrderId};
 
 use super::PaperAccount;
+use crate::trading_lock::RouteAsset;
 
 impl PaperAccount {
     /// Tell the lock this account's open result, and flatten once when its
@@ -27,7 +28,12 @@ impl PaperAccount {
         let Some(lock) = self.told_lock().cloned() else {
             return;
         };
-        if let Some(sentence) = lock.check_flatten(route) {
+        let asset = self.lock_at().asset.to_owned();
+        let at = RouteAsset {
+            route,
+            asset: &asset,
+        };
+        if let Some(sentence) = lock.check_flatten(at) {
             tracing::warn!(
                 target: "quantick::trading_lock",
                 schema_version = 1_u8,
@@ -37,13 +43,13 @@ impl PaperAccount {
             );
             self.set_toast(format!("{}: {sentence}", route.word()));
         }
-        let Some(fired) = lock.flatten_due(route) else {
+        let Some(fired) = lock.flatten_due(at) else {
             return;
         };
         if self.flattened_for == Some(fired) || self.is_flat() || self.cannot_write() {
             return;
         }
-        if route.is_broker() && !lock.claim_flatten(route) {
+        if route.is_broker() && !lock.claim_flatten(at) {
             return;
         }
         self.flattened_for = Some(fired);

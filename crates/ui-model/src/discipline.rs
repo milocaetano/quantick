@@ -36,6 +36,11 @@ pub const FOOTER: &str = "Changes apply now while you are flat and before the da
 /// The routes the lock judges; the window shows them, and no switch turns
 /// one off.
 pub const ROUTES_NOTE: &str = "The lock judges SIM, DEMO and REAL alike.";
+/// The trader's own lock, on the day card and in the Discipline window.
+pub const LOCK_NOW: &str = "Lock now";
+/// What it does, on hover.
+pub const LOCK_NOW_HOVER: &str = "No more entries on this chart's route and asset until the next \
+     session; closes still go. It cannot be undone today.";
 /// The two modes, in the window's words.
 pub const MODES: [(LockMode, &str); 2] = [
     (LockMode::Refuse, "refuse the order"),
@@ -134,26 +139,31 @@ pub struct DayView {
 }
 
 impl DayView {
-    /// The day on the route `account` trades, by the lock it answers to;
-    /// `None` without a lock or while every rule is off.
+    /// The day on the route and asset `account` trades, by the lock it
+    /// answers to; `None` without a lock or while every rule is off.
     #[must_use]
     pub fn of_account(account: &PaperAccount) -> Option<Self> {
         let lock = account.trading_lock()?;
-        Self::of(&lock.report(), account.route_kind().id())
+        let at = account.lock_at();
+        Self::of(&lock.report(), at.route.id(), at.asset)
     }
 
-    /// The day on `route` (`sim`, `demo`, `real`); `None` hides the signal:
-    /// every rule is off today and for the next session.
+    /// The day on `route` (`sim`, `demo`, `real`) and `asset` (empty for the
+    /// route's own row); `None` hides the signal: every rule is off today
+    /// and for the next session, and the trader did not lock it.
     #[must_use]
-    pub fn of(report: &LockReport, route: &str) -> Option<Self> {
+    pub fn of(report: &LockReport, route: &str, asset: &str) -> Option<Self> {
+        let view = (report.routes.iter()).find(|view| {
+            view.route == route && view.asset.as_deref().unwrap_or_default() == asset
+        })?;
         let next_on = report.next_rules.as_ref().is_some_and(LockRules::any_on);
-        if !report.rules.any_on() && !next_on {
+        if !report.rules.any_on() && !next_on && !view.manual {
             return None;
         }
-        let view = report.routes.iter().find(|view| view.route == route)?;
+        let rules = report.rules.for_asset(asset);
         Some(Self {
-            signal: signal(&report.rules, view),
-            card: card(report, view),
+            signal: signal(rules, view),
+            card: card(report, rules, view),
         })
     }
 }
@@ -196,8 +206,7 @@ fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
     }
 }
 
-fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
-    let rules = &report.rules;
+fn card(report: &LockReport, rules: &LockRules, view: &RouteLockView) -> DayCard {
     let off = || ("off".to_owned(), "this rule is off today".to_owned());
     let refused = match rules.mode {
         LockMode::Refuse => "refused",
@@ -268,7 +277,7 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
         LockMode::Warn => ("warn only", "a breach lets the order go and says so"),
     };
     DayCard {
-        route: view.route.to_uppercase(),
+        route: label(view),
         rows: vec![
             row(
                 "Result",
@@ -303,6 +312,15 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
     }
 }
 
+/// `REAL WIN`, or `SIM` for a route's own row.
+fn label(view: &RouteLockView) -> String {
+    let route = view.route.to_uppercase();
+    match &view.asset {
+        Some(asset) => format!("{route} {asset}"),
+        None => route,
+    }
+}
+
 /// `SIM  day -340 - locked`.
 fn route_line(view: &RouteLockView) -> String {
     let state = match (view.rule, view.pause_left_ms) {
@@ -312,7 +330,7 @@ fn route_line(view: &RouteLockView) -> String {
     };
     format!(
         "{}  day {}{state}",
-        view.route.to_uppercase(),
+        label(view),
         signed(&view.result_points)
     )
 }

@@ -215,6 +215,34 @@ fn from_the_cutoff_on_a_losing_day_an_entry_is_refused_and_a_reduction_goes() {
 }
 
 #[test]
+fn lock_now_refuses_the_accounts_asset_only_and_a_reduction_goes() {
+    let dir = ScratchDir::new("account-lock-now");
+    let (mut win, lock) = account_under(&dir, LockRules::default());
+    win.set_lock_asset("WIN");
+    win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(2));
+    win.on_trade(&print(1, 100));
+    lock.lock_now(win.lock_at()).expect("a date is told");
+    assert!(!win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    let toast = win.take_toast().unwrap_or_default();
+    assert!(toast.contains("you locked entries here"), "{toast}");
+    assert!(win.market(Side::Sell, Decimal::from(100), Bracket::none(), &env(1)));
+    win.on_trade(&print(2, 90));
+    let report = lock.report();
+    let row = (report.routes.iter()).find(|view| view.asset.as_deref() == Some("WIN"));
+    assert_eq!(
+        row.map(|view| view.result_points.as_str()),
+        Some("-10"),
+        "the close is WIN's"
+    );
+
+    let mut btc = PaperAccount::with_trades_dir(dir.path().join("btc"));
+    btc.set_trading_lock(lock.clone());
+    btc.set_lock_asset("BTC");
+    btc.seed(&print(0, 100));
+    assert!(btc.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+}
+
+#[test]
 fn the_size_counts_every_order_already_working_or_in_flight() {
     let mut rules = LockRules::default();
     rules.max_size.enabled = true;
