@@ -6,9 +6,8 @@ use crate::indicator_legend::LegendAction;
 use crate::pane::PaneSide;
 use eframe::egui;
 use quantick_chart::indicator_session::SlotId;
-use quantick_ui_model::indicator_layout::IndicatorEdit;
-use quantick_ui_model::indicator_manager::LegendOutcome;
 use quantick_ui_model::indicator_settings::Change;
+use quantick_ui_model::{indicator_layout::IndicatorEdit, indicator_manager::LegendOutcome};
 use smallvec::SmallVec;
 
 /// The ports an indicator edit lands on: the workspace, the library, and the

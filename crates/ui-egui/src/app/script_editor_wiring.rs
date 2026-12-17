@@ -6,11 +6,10 @@ use crate::surfaces::Surfaces;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::script_editor::NumericValue;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptLibraryPort};
-use quantick_ui_model::error::ModelError;
-use quantick_ui_model::indicator_manager::IndicatorManager;
 use quantick_ui_model::script_editor::{Effect, Intent};
 use quantick_ui_model::script_editor_host::{self as host, EditorHost, FocusedPane};
 use quantick_ui_model::tab_layout::Tabs;
+use quantick_ui_model::{error::ModelError, indicator_manager::IndicatorManager};
 use quantick_workspace::layout_store::LayoutStore;
 use std::time::Instant;
 
