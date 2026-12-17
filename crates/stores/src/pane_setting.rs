@@ -3,14 +3,13 @@
 //! Contract: each setting is one static [`PaneSetting`] row of
 //! [`PANE_SETTINGS`]: its stable id (the recipe key, and for an on/off
 //! setting the wire's `set_pane_switch` id), its price-axis menu row if it
-//! has one, its default by pane place, and its read and write on the owners
+//! has one (a check for an on/off setting, a radio submenu for a choice), its default by pane place, and its read and write on the owners
 //! the pane lends ([`PaneRead`], [`PaneWrite`]); a row whose owner the caller
 //! does not lend reads nothing and refuses writes. Values are recipe values:
 //! a boolean for an on/off setting, a word for a choice. The recipe's capture
 //! and apply, the recipe signal, the close-prompt diff and the tab sync are
 //! generic over the registry, so a setting on a lent owner is a new row plus
-//! the behaviour it sets. Only on/off settings get a menu row and a wire
-//! choice; a setting on an owner not lent here adds that owner to both lent
+//! the behaviour it sets. Only on/off settings get a wire choice; a setting on an owner not lent here adds that owner to both lent
 //! views. Owner: this crate, beside the price view and footprint it writes.
 use std::hash::{Hash, Hasher};
 
@@ -38,11 +37,30 @@ pub struct PaneWrite<'a> {
     pub footprint: Option<(&'a mut ChartFootprint, &'a FootprintConfig)>,
 }
 
-/// An on/off setting's check row on the price-axis menu.
+/// A setting's row on the price-axis menu.
 #[derive(Debug)]
 pub struct MenuRow {
     pub label: &'static str,
     pub hint: &'static str,
+    /// A choice setting's values in menu order; empty for an on/off setting.
+    pub choices: &'static [MenuChoice],
+}
+
+/// One value a choice setting's menu row offers.
+#[derive(Debug)]
+pub struct MenuChoice {
+    /// The recipe word the setting's write takes.
+    pub value: &'static str,
+    pub label: &'static str,
+}
+
+/// What a setting's menu row shows.
+#[derive(Debug, PartialEq)]
+pub enum RowState {
+    /// An on/off setting, checked while on.
+    On(bool),
+    /// A choice setting: the word in force.
+    Picked(String),
 }
 
 /// One per-pane setting.
@@ -69,6 +87,7 @@ pub const FLIP_ON_DRAG: PaneSetting = PaneSetting {
     menu: Some(MenuRow {
         label: "Flip on drag",
         hint: "Dragging this axis until the bars flatten turns the chart upside down. Off: the drag only squeezes the scale, so you can zoom far out (e.g. to see resting liquidity) without flipping.",
+        choices: &[],
     }),
     default: |index| {
         Some(
@@ -151,15 +170,21 @@ pub fn hash_into(pane: PaneRead<'_>, settings: &[PaneSetting], state: &mut impl 
     }
 }
 
-/// The price-axis menu's check rows: each on/off setting with a row, as
-/// `(id, row, on)`, in registry order.
+/// The price-axis menu's rows: each setting with a row whose owner the
+/// caller lent, as `(id, row, state)`, in registry order. A row whose value
+/// is not of its kind (a word on a check, a boolean on a choice) is left out.
 pub fn menu_rows<'a>(
     pane: PaneRead<'a>,
     settings: &'a [PaneSetting],
-) -> impl Iterator<Item = (&'static str, &'a MenuRow, bool)> + 'a {
+) -> impl Iterator<Item = (&'static str, &'a MenuRow, RowState)> + 'a {
     settings.iter().filter_map(move |setting| {
-        let on = (setting.read)(pane)?.as_bool()?;
-        Some((setting.id, setting.menu.as_ref()?, on))
+        let row = setting.menu.as_ref()?;
+        let state = match (setting.read)(pane)? {
+            Value::Boolean(on) if row.choices.is_empty() => RowState::On(on),
+            Value::String(word) if !row.choices.is_empty() => RowState::Picked(word),
+            _ => return None,
+        };
+        Some((setting.id, row, state))
     })
 }
 

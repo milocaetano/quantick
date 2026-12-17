@@ -188,6 +188,42 @@ fn descriptors_pin_empty_sections_utf8_and_captured_tape_order() {
         );
     }
 }
+/// A choice row is a radio submenu: the value in force is selected and asks
+/// nothing; every other value asks the one generic choice intent.
+#[test]
+fn a_pane_choice_is_a_radio_submenu_of_its_values() {
+    let choices = [("upright", "Upright"), ("inverted", "Upside down")];
+    let row = pane_choice_entry("orientation", "Orientation", "why", choices, "inverted");
+    assert_eq!(
+        (row.label.as_str(), row.hint.as_deref()),
+        ("Orientation", Some("why"))
+    );
+    let Kind::Submenu(rows) = row.kind else {
+        panic!("a submenu: {row:?}")
+    };
+    let picks: Vec<_> = rows
+        .iter()
+        .map(|row| match &row.kind {
+            Kind::Select {
+                selected,
+                choice,
+                weak: false,
+            } => (row.label.as_str(), *selected, choice.clone()),
+            other => panic!("a radio row: {other:?}"),
+        })
+        .collect();
+    let upright = MenuIntent::SetPaneChoice {
+        id: "orientation".into(),
+        value: "upright".into(),
+    };
+    assert_eq!(
+        picks,
+        [
+            ("Upright", false, Some(upright)),
+            ("Upside down", true, None)
+        ]
+    );
+}
 /// A region already carrying bots still offers another — instances stack —
 /// and offers Disarm and Re-arm together when one watches and one ended.
 #[test]
