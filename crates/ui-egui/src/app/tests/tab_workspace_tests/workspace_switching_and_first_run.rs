@@ -297,8 +297,7 @@ fn an_old_folded_recipe_lands_and_reads_clean() {
         book.observe(first, &old).expect("held");
         book.save_as(first, &name).expect("a free name");
 
-        set_tab_workspace(&mut app.workspace_calls().owners(), second, &name)
-            .expect("a known workspace");
+        set_tab_workspace(&mut app.workspace_calls().owners(), second, &name).unwrap();
         frames(&mut app, 5);
         let tab = app.runtime.tabs.by_id(second).expect("an open tab");
         assert_eq!(tab.canvas.folds(), folds, "{case}");
