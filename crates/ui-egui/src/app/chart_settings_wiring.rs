@@ -5,6 +5,7 @@ use crate::pane::{ChartPane, PaneSide};
 use crate::style::ChartStyle;
 use crate::surfaces::{HostIntent, Surfaces};
 use eframe::egui;
+use quantick_chart::health_summary::emit_style_changed;
 use quantick_chart::pane_style::{ChartSurface, StyleSurface, StyleTarget};
 use quantick_control_handlers::chart_settings as settings;
 use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
@@ -93,11 +94,7 @@ impl LayerWiring<'_> {
         if let Some(style) = applied.style {
             pane?.presentation.candles.set(style);
             *self.style_revision = self.style_revision.saturating_add(1);
-            quantick_chart::health_summary::emit_style_changed(
-                &style,
-                *self.style_revision,
-                applied.preset,
-            );
+            emit_style_changed(&style, *self.style_revision, applied.preset);
         }
         Ok(applied.result)
     }
@@ -111,11 +108,7 @@ impl LayerWiring<'_> {
                 pane.presentation
                     .candles
                     .resolve_surface(self.style, theme, pane.surface());
-            quantick_chart::health_summary::emit_style_changed(
-                &style,
-                *self.style_revision,
-                preset,
-            );
+            emit_style_changed(&style, *self.style_revision, preset);
         }
     }
     pub(crate) fn open_target_settings(
