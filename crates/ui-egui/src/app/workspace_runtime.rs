@@ -16,7 +16,7 @@ pub(crate) struct WorkspaceRuntime {
     pub(super) appearance: quantick_stores::appearance::AppearanceStore,
     pub(super) lifetime: WorkspaceLifetime,
     pub(super) tabs: super::ArrangementHost,
-    pub(super) indicators: super::indicator_manager::IndicatorState,
+    pub(super) indicators: quantick_ui_model::indicator_manager::IndicatorManager,
     pub(super) footprint_config: quantick_stores::footprint_config::FootprintConfig,
     pub(crate) style: crate::style::ChartStyle,
     pub(super) style_revision: u64,
@@ -58,7 +58,7 @@ impl WorkspaceRuntime {
                 quantick_workspace::arrangement::TabId(super::FIRST_TAB_ID),
                 tab,
             ),
-            indicators: super::indicator_manager::IndicatorState::new(
+            indicators: quantick_ui_model::indicator_manager::IndicatorManager::new(
                 super::WORKSPACE_ID,
                 quantick_stores::script_library::ScriptLibrary::open(
                     &quantick_stores::script_library::operator_dir(
