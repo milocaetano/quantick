@@ -2,7 +2,7 @@ use super::*;
 use crate::indicator_document::SavedIndicator;
 use crate::layout_document::{LayoutBook, LayoutId};
 use crate::session::{LayoutSession, OwnedCopies, PaneFacts};
-use crate::workspace_recipe::PaneRecipe;
+use crate::workspace_recipe::{FLOW_PANE, PaneRecipe};
 
 fn with_layer(on: bool) -> WorkspaceRecipe {
     WorkspaceRecipe {
@@ -103,10 +103,8 @@ fn a_change_after_settling_is_an_edit_once() {
 fn what_a_recipe_leaves_open_stays_open_until_it_moves() {
     let mut sync = TabRecipeSync::default();
     let copy = WorkspaceRecipe::default();
-    let live = WorkspaceRecipe {
-        footprint_style: Some("cluster".to_owned()),
-        ..with_layer(true)
-    };
+    let mut live = with_layer(true);
+    live.set_setting(FLOW_PANE, "footprint_style", None, "cluster".into());
     sync.settle(1, live.clone());
     let moved_elsewhere = WorkspaceRecipe {
         split_fraction: Some(0.5),
@@ -114,7 +112,7 @@ fn what_a_recipe_leaves_open_stays_open_until_it_moves() {
     };
     let edit = sync.observe(1, moved_elsewhere, &copy).expect("an edit");
     assert!(edit.panes[0].layers.is_empty());
-    assert_eq!(edit.footprint_style, None);
+    assert_eq!(edit.setting(FLOW_PANE, "footprint_style"), None);
     let layer_moved = WorkspaceRecipe {
         panes: with_layer(false).panes,
         ..live

@@ -1,7 +1,7 @@
 //! The workspaces file: validation and guarded disk persistence, beside the
 //! layouts file. The book itself is [`quantick_workspace::workspace_book`].
 use crate::StoreError;
-use quantick_chart::pane_switch;
+use crate::pane_setting;
 use quantick_workspace::book_upkeep::UpkeepSave;
 use quantick_workspace::write_refusal::guard_write;
 use std::cell::Cell;
@@ -47,8 +47,8 @@ pub fn validate(text: &str) -> Result<(), StoreError> {
 pub fn load(path: &Path) -> (WorkspaceBook, bool) {
     let parse = |text: &str| {
         let settled = parse_book(text).map(|mut book| {
-            book.drop_default_switches(|id, index, on| {
-                pane_switch::holds_default(id, index, on, pane_switch::PANE_SWITCHES)
+            book.drop_default_settings(|id, index, value| {
+                pane_setting::holds_default(id, index, value, pane_setting::PANE_SETTINGS)
             });
             book
         });
