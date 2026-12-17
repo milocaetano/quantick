@@ -453,9 +453,11 @@ fn one_grid_chart_folded_keeps_the_other_legends() {
     assert!(tab.shows_context_charts());
     assert!(!tab.reading().collapsed, "the context is not collapsed");
     assert_eq!(tab.canvas.folds(), (false, false));
-    let recipe =
-        crate::app::tab_workspaces::live_recipe(&app.runtime, app.runtime.tabs.active_id())
-            .expect("an open tab");
+    let recipe = quantick_shell_runtime::workspace_owners::live_recipe(
+        &app.runtime,
+        app.runtime.tabs.active_id(),
+    )
+    .expect("an open tab");
     assert!(!recipe.context_collapsed, "a save writes no column fold");
 }
 

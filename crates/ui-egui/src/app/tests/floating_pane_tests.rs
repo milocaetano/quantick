@@ -55,7 +55,7 @@ fn reload(h: &mut AppHarness) {
     let book = app.runtime.workspace.files.book();
     let saved = book.book().recipe(&book.tab_row(id).0).cloned();
     let recipe = saved.expect("the tab's workspace is saved");
-    quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls(), id, &recipe);
+    quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls().owners(), id, &recipe);
     h.run_steps(6);
 }
 

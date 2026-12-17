@@ -16,14 +16,17 @@ use quantick_control_handlers::TabDirectory as _;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner as _;
 use quantick_drawings::presets::PresetStore;
+use quantick_layers::LayerRegistry;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab, test_config};
 use quantick_session::tab_core::Now;
+use quantick_stores::config::AppConfig;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::layout_dialogs::{self, Effects, Intent, Model};
 use quantick_workspace::arrangement::Arrangement;
+use quantick_workspace::book_upkeep::TabRecipeHost as _;
 use quantick_workspace::canvas_layout::CanvasLayout;
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
@@ -125,6 +128,21 @@ impl Desk {
         pane.indicator_worker.flush();
         pane.apply_indicator_events();
         attached.target
+    }
+
+    /// The surface-free owners over this workspace, with a recording chrome.
+    fn owners<'a>(
+        &'a mut self,
+        config: &'a AppConfig,
+        presets: &'a PresetStore,
+    ) -> WorkspaceOwners<'a, TestShell, ArrangementChrome> {
+        WorkspaceOwners {
+            runtime: &mut self.runtime,
+            config,
+            presets,
+            layers: LayerRegistry::default,
+            chrome: ArrangementChrome::default(),
+        }
     }
 
     fn adapter(&mut self) -> LayoutAdapter<'_, TestShell, &mut Chrome> {
@@ -239,12 +257,8 @@ fn summary_cadence_and_counter_reset_survive_disabled_logging() {
 fn the_panel_seat_opens_only_on_a_tab_showing_its_flow_band() {
     let mut desk = Desk::new();
     let presets = PresetStore::load_from(desk.dir.join("presets.toml"));
-    let tab = desk.runtime.tabs.active_id();
-    let mut owners = WorkspaceOwners {
-        runtime: &mut desk.runtime,
-        presets: &presets,
-        chrome: ArrangementChrome::default(),
-    };
+    let (tab, config) = (desk.runtime.tabs.active_id(), test_config());
+    let mut owners = desk.owners(&config, &presets);
     assert_eq!(
         (owners.tab_position(tab), owners.tab_id_at(0)),
         (Some(0), tab)
@@ -256,4 +270,23 @@ fn the_panel_seat_opens_only_on_a_tab_showing_its_flow_band() {
     owners.chrome.flow_band_hidden = true;
     let mut seat = owners.panel_seat(tab).unwrap();
     assert!(seat.open(None).is_err(), "no flow pane on screen, no panel");
+}
+
+/// The book's upkeep reads the tab into a recipe and puts a recipe back:
+/// a fold the recipe names reaches the tab's canvas and reads back from it.
+#[test]
+fn a_recipe_put_on_a_tab_reads_back_from_it() {
+    let mut desk = Desk::new();
+    let presets = PresetStore::load_from(desk.dir.join("presets.toml"));
+    let (tab, config) = (desk.runtime.tabs.active_id(), test_config());
+    let mut owners = desk.owners(&config, &presets);
+    assert_eq!(owners.recipe_tabs(), [tab]);
+    assert_eq!(owners.recipe_tab_symbol(tab).as_deref(), Some("TESTUSDT"));
+    let mut recipe = owners.live_recipe(tab).expect("an open tab");
+    assert!(!recipe.context_collapsed);
+    recipe.context_collapsed = true;
+    owners.apply_recipe_canvas(tab, &recipe);
+    let shown = owners.live_recipe(tab).expect("an open tab");
+    assert!(shown.context_collapsed, "the fold reached the canvas");
+    assert_eq!(owners.live_recipe(tab + 1), None, "a tab not open");
 }

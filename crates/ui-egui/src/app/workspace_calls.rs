@@ -92,14 +92,24 @@ impl<'a> WorkspaceCalls<'a> {
         let chart_settings = &mut self.surfaces.chart_settings.model_state;
         super::chart_layers_wiring::LayerWiring::of(self.runtime, chart_settings)
     }
-    /// The owners that paint nothing, over the same workspace.
+    /// The owners that paint nothing, over the same workspace, bound.
     pub(crate) fn owners(self) -> WorkspaceOwners<'a> {
-        let chrome = arrangement_lender!(self.surfaces, self.chrome.harness);
-        let (runtime, presets) = (self.runtime, &self.drawings.presets);
         WorkspaceOwners {
-            runtime,
-            presets,
-            chrome,
+            runtime: self.runtime.bound_mut(&self.presentation.binding),
+            config: &*self.config,
+            presets: &self.drawings.presets,
+            layers: crate::pane::registered_layers,
+            chrome: arrangement_lender!(self.surfaces, self.chrome.harness),
+        }
+    }
+    /// The same owners reborrowed, for a call that keeps the lent calls.
+    pub(crate) fn owners_mut(&mut self) -> WorkspaceOwners<'_> {
+        WorkspaceOwners {
+            runtime: self.runtime.bound_mut(&self.presentation.binding),
+            config: &*self.config,
+            presets: &self.drawings.presets,
+            layers: crate::pane::registered_layers,
+            chrome: arrangement_lender!(self.surfaces, self.chrome.harness),
         }
     }
     /// The bank of saved drawing defaults and named presets.
@@ -140,7 +150,7 @@ impl<'a> WorkspaceCalls<'a> {
     /// autosave on, the quiet edits are written through.
     pub(super) fn maintain(&mut self) {
         self.layout().ops().own_copies();
-        let upkeep = book_upkeep::maintain(self, instant_now());
+        let upkeep = book_upkeep::maintain(&mut self.owners_mut(), instant_now());
         self.runtime.workspace.files.book().save_upkeep(upkeep.save);
         let due = upkeep.write_through;
         if !due.is_empty() {
@@ -166,7 +176,7 @@ impl<'a> WorkspaceCalls<'a> {
     /// active tab shows now, journaled as the trader's hand.
     pub(super) fn apply_workspace_command(&mut self, command: WorkspaceCommand) {
         let tab = self.runtime.tabs.active_id();
-        book_upkeep::watch_tab(self, tab, instant_now());
+        book_upkeep::watch_tab(&mut self.owners_mut(), tab, instant_now());
         let symbol = self.runtime.active_tab().core.symbol.clone();
         let mut menu = std::mem::take(&mut self.chrome.window_menu.tab_workspace);
         self.as_hand(|calls, to| {
@@ -280,7 +290,7 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
             .workspace_starter(tab, apply)
             .map_err(|error| OwnerFault::new(error.to_string()))?;
         if !apply {
-            book_upkeep::observe_tab(self, tab);
+            book_upkeep::observe_tab(&mut self.owners_mut(), tab);
         }
         Ok(())
     }
@@ -291,7 +301,7 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
         Some(self.runtime.workspace.files.book())
     }
     fn show_tab_recipe(&mut self, tab: u64, recipe: &quantick_stores::workspaces::WorkspaceRecipe) {
-        book_upkeep::show_recipe(self, tab, recipe);
+        book_upkeep::show_recipe(&mut self.owners_mut(), tab, recipe);
         self.layout().follow_market_changes(instant_now());
     }
     fn follow_workspace_owner(&mut self, _tab: u64) {

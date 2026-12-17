@@ -183,7 +183,6 @@ pub(crate) mod paper_wiring;
 mod replay_and_history;
 mod script_editor_wiring;
 mod strategy_describe_wiring;
-mod tab_workspaces;
 pub(crate) mod title_bar;
 
 fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64> {

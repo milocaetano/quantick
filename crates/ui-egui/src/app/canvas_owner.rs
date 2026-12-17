@@ -24,11 +24,10 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     }
     fn unsaved(&self) -> bool {
         let tab = self.runtime.tabs.active_id();
-        self.runtime
-            .workspace
-            .files
-            .book()
-            .unsaved(tab, super::tab_workspaces::live_recipe(self.runtime, tab))
+        self.runtime.workspace.files.book().unsaved(
+            tab,
+            quantick_shell_runtime::workspace_owners::live_recipe(self.runtime, tab),
+        )
     }
     fn origin(&self) -> (f32, f32) {
         self.runtime.active_tab().ui.floats.origin
