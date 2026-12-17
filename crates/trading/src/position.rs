@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 
 use crate::TradeOrigin;
 use crate::costs::FillCosts;
-use crate::events::{ExitReason, Fill};
+use crate::fill::{ExitReason, Fill};
 
 /// The open net position (netting model, like a futures account): entries on
 /// the same side average the price up or down, entries on the opposite side
