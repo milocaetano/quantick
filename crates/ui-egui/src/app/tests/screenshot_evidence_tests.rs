@@ -11,7 +11,7 @@ fn capture_fixture(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
-    image: crate::control::RawScreenshot,
+    image: quantick_control_wire::evidence::RawScreenshot,
     rectangles: [Option<egui::Rect>; 3],
 ) -> Json {
     let request_id = client

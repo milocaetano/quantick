@@ -5,13 +5,10 @@
 //! application-thread port; authentication, framing, and socket I/O stay in
 //! the local gateway workers.
 
-mod actions;
 mod addressed_pane;
 mod annotate;
 pub(crate) mod chart;
-mod contract;
 mod drawing_magnet;
-mod evidence;
 mod feed;
 mod gateway;
 mod health;
@@ -31,14 +28,10 @@ mod registry;
 pub(crate) mod retry_matrix;
 mod scene;
 mod system;
-mod trace;
 mod types;
 mod workspace;
 
-pub(crate) use actions::{MARK_CAPABILITY_ID, MARK_CAPABILITY_VERSION};
 pub(crate) use drawing_magnet::{flip_rail_magnet, journal_own_magnet_flip};
-#[cfg(test)]
-pub(crate) use evidence::{RawScreenshot, ScreenshotPixels};
 #[cfg(test)]
 pub(crate) use quantick_control::annotation::{
     FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_ID,
@@ -60,14 +53,8 @@ pub(crate) use gateway::{ActionOrigin, ControlAccess, MARK_SHORTCUT};
 pub(crate) use notify::AgentPopup;
 pub(crate) use types::PaneSideDto;
 
-/// Where the control trace sits beside a recording. Re-exported for the tests
-/// that check the file the session scope names is the file the gateway writes.
-#[cfg(test)]
-pub(crate) fn replay_trace_path_for(session_path: &std::path::Path) -> std::path::PathBuf {
-    trace::ReplayTraceFile::path_for(session_path)
-}
-
-use registry::{ProjectionRegistry, ProjectionRegistryError};
+use quantick_control_host::projection::ProjectionRegistryError;
+use registry::ProjectionRegistry;
 
 /// Run the registered action `id` on `window`, as the gateway does once a
 /// call is admitted.
@@ -79,7 +66,8 @@ pub(crate) fn invoke_action(
     id: &str,
     input: serde_json::Value,
 ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-    let actions = actions::standard_actions(false).expect("built-in action registry must be valid");
+    let actions = quantick_control_handlers::standard::standard_actions(false)
+        .expect("built-in action registry must be valid");
     let action = actions
         .lookup(id, quantick_control_host::authority::CAPABILITY_VERSION)
         .expect("the action is registered");
@@ -89,7 +77,7 @@ pub(crate) fn invoke_action(
 /// Every registered action as its id and version.
 #[cfg(test)]
 pub(crate) fn registered_action_versions() -> Vec<(String, u32)> {
-    actions::standard_actions(false)
+    quantick_control_handlers::standard::standard_actions::<crate::app::ControlWindow, ControlAccess>(false)
         .expect("built-in action registry must be valid")
         .descriptors()
         .map(|descriptor| (descriptor.id.as_str().to_owned(), descriptor.version))
@@ -100,6 +88,6 @@ pub(crate) fn registered_action_versions() -> Vec<(String, u32)> {
 /// stamped by the process clock.
 pub(crate) fn standard_registry() -> Result<ProjectionRegistry, ProjectionRegistryError> {
     quantick_control_handlers::standard::standard_projections::<_, registry::Lens>(
-        std::sync::Arc::new(registry::SystemClock),
+        std::sync::Arc::new(quantick_shell_runtime::control_hosting::SystemClock),
     )
 }

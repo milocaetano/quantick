@@ -3,6 +3,8 @@ use quantick_control_host::authority::{ANNOTATE_EFFECT_ID, CAPABILITY_VERSION, T
 use quantick_control_wire::attention::MARK_CAPABILITY_ID;
 use unreached::Unreached;
 
+#[path = "standard/admission_tests.rs"]
+mod admission;
 #[path = "standard/capability_ids_tests.rs"]
 mod capability_ids;
 #[path = "standard/contract_tests.rs"]

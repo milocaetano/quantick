@@ -7,7 +7,7 @@
 
 use crate::app::arrangement_host::ArrangementHost;
 
-use super::super::trace::TraceReplay;
+use quantick_control_host::trace::TraceReplay;
 pub(super) use quantick_control_wire::trace_replay::{PlayingTab, ReplayPosition, TraceWalks};
 
 /// Read a session's sidecar for re-injection, naming an unreadable or an

@@ -17,6 +17,7 @@ use quantick_control::{
     wire::WireU64,
 };
 use quantick_control_host::window_capture::CaptureTicket;
+use quantick_control_wire::evidence::ScreenshotPixels;
 use quantick_control_wire::scene::SceneSnapshot;
 use quantick_gateway::elapsed_us_since;
 use quantick_shell_runtime::metrics::instant_now;
@@ -86,10 +87,9 @@ impl ControlAccess {
     }
     #[cfg(any(feature = "control-harness", test))]
     pub(crate) fn grants_screenshot(&self) -> bool {
-        self.seat
-            .scopes()
-            .iter()
-            .any(|permission| permission.as_str() == super::evidence::SCREENSHOT_PERMISSION_ID)
+        self.seat.scopes().iter().any(|permission| {
+            permission.as_str() == quantick_control_wire::evidence::SCREENSHOT_PERMISSION_ID
+        })
     }
     #[cfg(any(feature = "control-harness", test))]
     pub(crate) fn service_screenshot(&mut self, app: &mut ControlWindow, ctx: &egui::Context) {
@@ -130,7 +130,7 @@ impl ControlAccess {
             width_px: u32::try_from(image.resolution()[0]).unwrap_or(0),
             height_px: u32::try_from(image.resolution()[1]).unwrap_or(0),
             pixels_per_point: scale,
-            rgba: super::evidence::ScreenshotPixels::new(move || {
+            rgba: ScreenshotPixels::new(move || {
                 (image.pixels().iter())
                     .flat_map(egui::Color32::to_srgba_unmultiplied)
                     .collect()
@@ -425,7 +425,7 @@ impl CaptureService {
                 width_px: u32::try_from(image.resolution()[0]).unwrap_or(0),
                 height_px: u32::try_from(image.resolution()[1]).unwrap_or(0),
                 pixels_per_point: frame.pixels_per_point,
-                rgba: super::evidence::ScreenshotPixels::new(move || {
+                rgba: ScreenshotPixels::new(move || {
                     (image.pixels().iter())
                         .flat_map(egui::Color32::to_srgba_unmultiplied)
                         .collect()

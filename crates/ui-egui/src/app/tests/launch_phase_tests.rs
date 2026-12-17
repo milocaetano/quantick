@@ -116,7 +116,7 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
     use quantick_feed::replay::test_support::detached_link;
     let dir = crate::scratch::ScratchDir::new("launch-hook-trace");
     let session = recording_at(&dir);
-    let sidecar = crate::control::replay_trace_path_for(&session.path);
+    let sidecar = quantick_control_host::trace::ReplayTraceFile::path_for(&session.path);
     let (mut app, _commands) = app_with_history(12);
     crate::shell::play_detached(app.active_tab_mut(), detached_link(session));
     let input = serde_json::json!({

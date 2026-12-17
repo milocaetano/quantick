@@ -1,44 +1,32 @@
-//! The application's snapshot projection registry.
+//! The control plane's registries over the running application.
 //!
-//! The registry itself — scope validation, revision tracking, the capture
-//! budget — is headless and lives in `quantick_control_host::projection`, and
-//! what docks into it is `quantick_control_handlers::standard`'s. What stays
-//! here is what only the application can supply: the host state its
-//! projectors read (the window's [`ControlWindow`] port), the reads only the
-//! window can make ([`Lens`]) and the clock ([`SystemClock`]).
-
-use std::{
-    sync::OnceLock,
-    time::{Duration, Instant},
-};
-
-use quantick_control_host::{clock::HostClock, projection};
+//! The registries themselves — scope validation, revision tracking, the
+//! capture budget, admission — are headless and live in
+//! `quantick_control_host` and `quantick_control_handlers`, and what docks
+//! into them is `quantick_control_handlers::standard`'s; the clock they are
+//! stamped by is `quantick_shell_runtime::control_hosting`'s. What stays here
+//! is what only the application can supply: the host state its projectors
+//! read (the window's [`ControlWindow`] port) and the reads only the window
+//! can make ([`Lens`]).
 
 use crate::app::ControlWindow;
-use quantick_shell_runtime::metrics;
 
-pub(crate) use quantick_control_host::projection::ProjectionRegistryError;
+use super::gateway::ControlAccess;
 
 /// The projection registry over the running application: the generic
 /// registry with the window's port as its host, which every family docks
 /// into.
-pub(crate) type ProjectionRegistry = projection::ProjectionRegistry<ControlWindow>;
+pub(crate) type ProjectionRegistry =
+    quantick_control_host::projection::ProjectionRegistry<ControlWindow>;
+
+/// The action registry over this application, with the window as its host.
+pub(crate) type ActionRegistry =
+    quantick_control_host::actions::ActionRegistry<ControlWindow, ControlAccess>;
+
+/// The observer contract the gateway serves over this window.
+pub(crate) type ObserverContract =
+    quantick_control_handlers::observer::ObserverContract<ControlWindow, ControlAccess>;
 
 /// The window's lens: the scene, feed and pointer reads and this build, each
 /// implemented beside the projection it serves.
 pub(crate) struct Lens;
-
-/// The clock a capture is stamped and timed by: the process wall clock, and a
-/// monotonic clock measured from its first reading.
-pub(crate) struct SystemClock;
-
-impl HostClock for SystemClock {
-    fn unix_ms(&self) -> i64 {
-        metrics::wall_clock_ms()
-    }
-
-    fn monotonic(&self) -> Duration {
-        static ORIGIN: OnceLock<Instant> = OnceLock::new();
-        ORIGIN.get_or_init(metrics::instant_now).elapsed()
-    }
-}

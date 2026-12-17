@@ -3,7 +3,6 @@
 //! reads are `quantick_control_handlers::chart::tab_pane`'s; the workspace's
 //! own are `quantick_shell_runtime::workspace_runtime`'s.
 
-pub(crate) use quantick_control_handlers::chart::chart_window_prevalidated;
 use quantick_control_handlers::tab_doors::TabHooks;
 pub(crate) use quantick_control_wire::chart::*;
 use quantick_control_wire::interaction::CursorSnapshot;
@@ -45,5 +44,12 @@ pub(crate) fn chart_window(
     let canonical_query = serde_json::to_value(query)
         .map_err(|error| ControlError::invalid_request(format!("invalid chart query: {error}")))?;
     let now = quantick_shell_runtime::metrics::wall_clock_ms();
-    chart_window_prevalidated(app, instance_id, query, &canonical_query, cursor, now)
+    quantick_control_handlers::chart::chart_window_prevalidated(
+        app,
+        instance_id,
+        query,
+        &canonical_query,
+        cursor,
+        now,
+    )
 }

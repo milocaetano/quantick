@@ -23,8 +23,6 @@ use crate::app::ControlWindow;
 use quantick_shell_runtime::metrics;
 
 #[cfg(any(feature = "control-harness", test))]
-use super::super::contract::{PreparedDispatch, UiReadContext};
-#[cfg(any(feature = "control-harness", test))]
 use super::super::types::known_error;
 #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
 use super::HOOK_ACTOR_CLIENT_NAME;
@@ -32,6 +30,10 @@ use super::{ActionOrigin, ControlAccess, RecordedActor};
 #[cfg(any(feature = "control-harness", test))]
 use quantick_control::{error::codes, handshake::ProtocolLimits};
 use quantick_control_handlers::local_invoke::{self, LocalCall};
+#[cfg(any(feature = "control-harness", test))]
+use quantick_control_handlers::observer::PreparedDispatch;
+#[cfg(any(feature = "control-harness", test))]
+use quantick_shell_runtime::control_hosting::contract::UiReadContext;
 
 impl ControlAccess {
     /// Each frame: every recording a tab is playing with a control trace
@@ -155,7 +157,7 @@ impl ControlAccess {
     /// is asked for, and refusing it because no door is open would make the
     /// hook prove something other than what a client would see.
     ///
-    /// [`ObserverContract::prepare`]: crate::control::contract::ObserverContract::prepare
+    /// [`ObserverContract::prepare`]: crate::control::registry::ObserverContract::prepare
     #[cfg(any(feature = "control-harness", test))]
     #[expect(clippy::expect_used, reason = "a worker dispatch always answers")]
     pub(crate) fn invoke_local_read(
@@ -222,6 +224,7 @@ impl ControlAccess {
                     evidence: &self.evidence,
                     screenshot: &mut self.captures.screenshot,
                     window_id: window,
+                    build: super::super::system::BUILD,
                 });
                 app.set_capture_scene(None);
                 if let Some(previous) = previous {

@@ -364,7 +364,7 @@ pub(super) fn capture_with_screenshot(
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
     payload: serde_json::Value,
-    image: crate::control::RawScreenshot,
+    image: quantick_control_wire::evidence::RawScreenshot,
 ) -> quantick_control::wire::ResponseEnvelope {
     let request_id = client
         .send("evidence.capture", payload)
@@ -431,7 +431,10 @@ pub(super) const REPLY_WAIT_FRAMES: usize = 600;
 /// for anything about size: it makes every bundle a single chunk and hides
 /// the paging path entirely. This one is noise from a fixed generator —
 /// reproducible, and it compresses to nothing.
-pub(super) fn incompressible_screenshot(width: u32, height: u32) -> crate::control::RawScreenshot {
+pub(super) fn incompressible_screenshot(
+    width: u32,
+    height: u32,
+) -> quantick_control_wire::evidence::RawScreenshot {
     let mut state = 0x2545_F491_4F6C_DD1D_u64;
     let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
     for _ in 0..(width as usize * height as usize) {
@@ -442,25 +445,28 @@ pub(super) fn incompressible_screenshot(width: u32, height: u32) -> crate::contr
         let sample = state.wrapping_mul(0x2545_F491_4F6C_DD1D).to_le_bytes();
         rgba.extend_from_slice(&[sample[0], sample[1], sample[2], 0xff]);
     }
-    crate::control::RawScreenshot {
+    quantick_control_wire::evidence::RawScreenshot {
         window_id: None,
         source_window_id: None,
         width_px: width,
         height_px: height,
         pixels_per_point: 1.0,
-        rgba: crate::control::ScreenshotPixels::new(move || rgba),
+        rgba: quantick_control_wire::evidence::ScreenshotPixels::new(move || rgba),
     }
 }
 
 /// A window's worth of opaque pixels, the shape the platform hands over.
-pub(super) fn test_screenshot(width: u32, height: u32) -> crate::control::RawScreenshot {
-    crate::control::RawScreenshot {
+pub(super) fn test_screenshot(
+    width: u32,
+    height: u32,
+) -> quantick_control_wire::evidence::RawScreenshot {
+    quantick_control_wire::evidence::RawScreenshot {
         window_id: None,
         source_window_id: None,
         width_px: width,
         height_px: height,
         pixels_per_point: 1.0,
-        rgba: crate::control::ScreenshotPixels::new(move || {
+        rgba: quantick_control_wire::evidence::ScreenshotPixels::new(move || {
             (0..(width as usize * height as usize))
                 .flat_map(|index| {
                     let shade = u8::try_from(index % 251).unwrap_or(0);
