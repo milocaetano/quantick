@@ -125,7 +125,7 @@ impl Chart for Focused<'_> {
         history(self.pinned(context), context.placement, true)
     }
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
-        let paths = crate::launch::operator_paths();
+        let paths = quantick_shell_runtime::operator_home::operator_paths();
         let folder = self.library.unwrap_or_else(|| {
             std::path::Path::new(paths.strategies_dir.as_deref().unwrap_or("strategies"))
         });

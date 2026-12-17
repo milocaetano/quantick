@@ -132,8 +132,12 @@ const DEV_ONLY: &[&str] = &["test-support"];
 /// would compile test seams into the shipped binary. A manifest names these
 /// from a `[dev-dependencies]` table alone. ADR 0001's safety fences ask it of
 /// `shell-runtime`, whose `test-support` carries the recording alert sink and
-/// the wall-clock pin.
-const DEV_ONLY_FEATURES: &[(&str, &[&str])] = &[("shell-runtime", &["test-support"])];
+/// the wall-clock pin, and of `session`, whose `test-support` carries the test
+/// tab shell.
+const DEV_ONLY_FEATURES: &[(&str, &[&str])] = &[
+    ("shell-runtime", &["test-support"]),
+    ("session", &["test-support"]),
+];
 
 /// The crate whose shipped sibling dependencies are capped.
 const TOP_OF_THE_GRAPH: &str = "ui-egui";
