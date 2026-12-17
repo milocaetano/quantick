@@ -343,15 +343,11 @@ fn malformed_canvas_calls_never_reach_the_canvas() {
     assert_eq!(host.menu_opened, 0);
 }
 
-/// What the launch hooks ask for, as the commands the capabilities take,
-/// and the capability a drop target's command runs.
+/// What the launch hooks ask for, as the commands the capabilities take.
 #[test]
 fn hooks_become_canvas_commands() {
     use crate::canvas::hook_acts;
-    use quantick_control_wire::canvas::{
-        DOCK_CAPABILITY_ID, PARK_CAPABILITY_ID, target_capability,
-    };
-    use quantick_workspace::canvas::{Corner, DockTarget, DropTarget, Edge, surface_widget};
+    use quantick_workspace::canvas::{DockTarget, Edge, surface_widget};
     let acts = hook_acts(
         "add:timeframe-chart; dock:2:left;park:2:bottom_right;pop_out:2;nonsense;dock:2:beside:0:top;dock:2:swap:1;dock:2:beside:0",
     );
@@ -369,10 +365,6 @@ fn hooks_become_canvas_commands() {
         None,
         "a chart lands on the canvas"
     );
-    let swap = DropTarget::Dock(DockTarget::Swap(0));
-    assert_eq!(target_capability(swap), DOCK_CAPABILITY_ID);
-    let park = DropTarget::Park(Corner::TopRight);
-    assert_eq!(target_capability(park), PARK_CAPABILITY_ID);
 }
 
 /// A resize reaches the tree's shares through the model the drag moves, reads

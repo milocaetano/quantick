@@ -296,7 +296,7 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
         .expect("the scene names the rail");
     assert_eq!(
         control.capability_id.as_deref(),
-        Some(quantick_control_wire::canvas::item_capability(
+        Some(quantick_ui_model::canvas_capabilities::item_capability(
             quantick_workspace::canvas::PaneMenuItem::Restore
         ))
     );

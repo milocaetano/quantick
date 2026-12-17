@@ -5,7 +5,7 @@
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, vec2};
 use egui_phosphor::regular as icons;
-use quantick_control_wire::canvas::item_capability;
+use quantick_ui_model::canvas_capabilities::item_capability;
 use quantick_workspace::canvas::{CanvasState, Edge, PANE_MENU_BUTTON_PX, PaneMenuItem as Item};
 use quantick_workspace::canvas::{PaneSlot, pane_menu};
 

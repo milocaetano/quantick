@@ -1,13 +1,9 @@
-//! Wire identifiers, readbacks and pure capability mappings for the
-//! workspace canvas family.
+//! Wire identifiers and readbacks for the workspace canvas family.
 //!
 //! Owns the capability identifiers for `canvas.*`, the share precision and seam
-//! drag limits, the readback rows, and the total mappings from
-//! `quantick_workspace::canvas` menu items, drop targets and remove-dialog
-//! answers to capability identifiers.
+//! drag limits, and the readback rows.
 
 use quantick_control::registry::IdempotencyPolicy;
-use quantick_workspace::canvas::{DropTarget, PaneMenuItem, RemoveAnswer};
 
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 
@@ -52,40 +48,6 @@ pub const CANVAS_CAPABILITY_IDS: &[&str] = &[
     RESIZE_CAPABILITY_ID,
     SEAM_DRAG_CAPABILITY_ID,
 ];
-
-/// The capability that does what `item` does.
-#[must_use]
-pub const fn item_capability(item: PaneMenuItem) -> &'static str {
-    match item {
-        PaneMenuItem::Minimize => MINIMIZE_CAPABILITY_ID,
-        PaneMenuItem::Maximize => MAXIMIZE_CAPABILITY_ID,
-        PaneMenuItem::Restore => RESTORE_CAPABILITY_ID,
-        PaneMenuItem::OpenInNewWindow => POP_OUT_CAPABILITY_ID,
-        PaneMenuItem::ReturnToCanvas => RETURN_CAPABILITY_ID,
-        PaneMenuItem::Float => FLOAT_CAPABILITY_ID,
-        PaneMenuItem::Dock(_) => DOCK_CAPABILITY_ID,
-        PaneMenuItem::Remove => REMOVE_CAPABILITY_ID,
-    }
-}
-
-/// The capability that does what a drop on `target` does.
-#[must_use]
-pub const fn target_capability(target: DropTarget) -> &'static str {
-    match target {
-        DropTarget::Park(_) => PARK_CAPABILITY_ID,
-        DropTarget::Dock(_) | DropTarget::Float => DOCK_CAPABILITY_ID,
-    }
-}
-
-/// The capability a dialog answer runs; Cancel runs none.
-#[must_use]
-pub const fn answer_capability(answer: RemoveAnswer) -> Option<&'static str> {
-    match answer {
-        RemoveAnswer::MinimizeInstead => Some(MINIMIZE_CAPABILITY_ID),
-        RemoveAnswer::Cancel => None,
-        RemoveAnswer::Remove => Some(REMOVE_CAPABILITY_ID),
-    }
-}
 
 /// How a client reconciles an interrupted canvas call: the window menu reads
 /// back as the list door's scene control, every canvas edit as the tab's
