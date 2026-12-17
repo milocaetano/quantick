@@ -111,8 +111,7 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
     app.active_tab_mut()
         .tape_mut()
         .bind_asset(binding, &settings);
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
     assert_eq!(app.runtime.tabs.active_index(), 1, "WIN is inactive");
     let filed = |store: &SharedAssetBubbles| store.borrow().get(&key).map(|entry| entry.fold);
 

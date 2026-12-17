@@ -25,6 +25,20 @@ impl WorkspaceState<'_> {
 
 /// The window's test doors: its entry point and its read views.
 impl QuantickApp {
+    /// Put `workspace`'s tabs and chrome on the window, as a launch does.
+    pub(crate) fn restore_workspace(&mut self, workspace: ui_state::Workspace) {
+        let mut adapter = self.arrangement_adapter();
+        workspace_restore::restore_workspace(&mut adapter, workspace);
+    }
+    /// Open `feed_id`/`symbol` in a new tab, as the palette does.
+    pub(crate) fn open_tab(
+        &mut self,
+        feed_id: String,
+        symbol: String,
+        spec: Option<crate::state::BarConfiguration>,
+    ) {
+        arrangement_adapter::open_tab(&mut self.arrangement_adapter(), feed_id, symbol, spec);
+    }
     pub(crate) fn workspace_state(&self) -> WorkspaceState<'_> {
         let arrangement = arrangement_adapter::ArrangementRead {
             tabs: &self.runtime.tabs,

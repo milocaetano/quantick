@@ -163,8 +163,7 @@ fn opening_a_workspace_keeps_the_indicator_set_being_saved() {
     let file = crate::scratch::ScratchFile::new("app-persist", "workspace.qws.toml");
     app.workspace_bundle_adapter().export_workspace_to(&file);
     // A market the live tab is not on, so the import replaces the strip.
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     app.workspace_bundle_adapter().import_workspace_from(&file);
 
     assert!(
@@ -303,26 +302,25 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
 fn both_panes_reopen_with_the_legend_the_trader_folded() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab {
-                split_fraction: Some(0.5),
-                focus: Some(ui_state::SavedFocus::Flow),
-                time_bars: Some("time:1m".to_owned()),
-                flow_legend_collapsed: true,
-                time_legend_collapsed: true,
-                ..ui_state::SavedTab::new(
-                    "binance",
-                    "TESTUSDT",
-                    quantick_stores::config::DeclaredLayout::TimeAndFlow,
-                    "tick:50",
-                )
-            }],
-            None,
-        ));
+    app.restore_workspace(ui_state::Workspace::new(
+        true,
+        None,
+        0,
+        vec![ui_state::SavedTab {
+            split_fraction: Some(0.5),
+            focus: Some(ui_state::SavedFocus::Flow),
+            time_bars: Some("time:1m".to_owned()),
+            flow_legend_collapsed: true,
+            time_legend_collapsed: true,
+            ..ui_state::SavedTab::new(
+                "binance",
+                "TESTUSDT",
+                quantick_stores::config::DeclaredLayout::TimeAndFlow,
+                "tick:50",
+            )
+        }],
+        None,
+    ));
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
 

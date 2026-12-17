@@ -649,12 +649,11 @@ fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
     saved.workspace_copy = None;
     let config = app.config.clone();
     let desk = ui_state::Workspace::new(true, None, 0, vec![saved], None);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::restore(
-            desk,
-            &config,
-            crate::pane::clamp_pane_fraction,
-        ));
+    app.restore_workspace(ui_state::restore(
+        desk,
+        &config,
+        crate::pane::clamp_pane_fraction,
+    ));
     let restored = app.runtime.tabs.active_id();
     assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
     assert!(

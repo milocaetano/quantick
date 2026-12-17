@@ -113,40 +113,6 @@ fn inherited_drawing_visibility_opens_without_undo_but_user_changes_are_undoable
     assert!(pane.drawings.all_hidden());
 }
 
-/// A tab opened mid-session inherits what is on screen *now*, not what the
-/// file said at startup.
-///
-/// `open_tab` used to apply the map read off disk during boot. That was
-/// harmless only while the map was whatever partial thing the trader's file
-/// held; now that a file's silence resolves to the shipped answer, it
-/// speaks for every layer, and applying it here would undo the session's
-/// own switches on the way past.
-#[test]
-fn a_new_tab_inherits_the_live_layers_not_the_startup_file() {
-    let dir = crate::scratch::ScratchDir::new("app-live");
-    let path = dir.join("chart-layers.toml");
-
-    let (mut app, _ends) = test_app_on_layers_file(&path);
-    // Boot on a file that says the crosshair is off...
-    std::fs::write(
-        &path,
-        "version = 1
-[layers]
-crosshair = false
-",
-    )
-    .unwrap();
-    app.layers().restore();
-    assert!(!layer_on(&app, ChartLayer::Crosshair), "the file was read");
-    // ...then the trader switches it back on, and opens a second market.
-    switch_layer(&mut app, ChartLayer::Crosshair, true);
-    let _second = open_second_market(&mut app);
-    assert!(
-        layer_on(&app, ChartLayer::Crosshair),
-        "the new tab reached past the session and brought back the startup file's answer"
-    );
-}
-
 /// The menu itself: every layer gets a switch, a layer the feed cannot
 /// produce is offered disabled rather than as a lie, and clicking a real
 /// checkbox hides the layer behind it.

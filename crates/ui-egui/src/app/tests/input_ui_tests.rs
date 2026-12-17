@@ -266,12 +266,11 @@ fn a_parked_popup_comes_back_after_a_restart() {
     // before the app adopts it.
     let (mut next, _commands) = app_with_history(200);
     let config = next.config.clone();
-    next.arrangement_adapter()
-        .restore_workspace(ui_state::restore(
-            ui_state::load(h.state().runtime.workspace.files.ui_state_path()),
-            &config,
-            crate::pane::clamp_pane_fraction,
-        ));
+    next.restore_workspace(ui_state::restore(
+        ui_state::load(h.state().runtime.workspace.files.ui_state_path()),
+        &config,
+        crate::pane::clamp_pane_fraction,
+    ));
 
     assert_eq!(
         next.surfaces.drawing_chrome.inspector_pos(),

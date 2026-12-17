@@ -7,7 +7,6 @@
 //! shortcuts are re-exported to `super` for the tests that name them.
 
 use super::GatewayPort;
-use super::arrangement_adapter::StripAsk;
 use crate::orderflow_panel as panel;
 use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
@@ -17,6 +16,7 @@ use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
+use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
@@ -165,7 +165,7 @@ const SETTINGS_SHORTCUT: egui::KeyboardShortcut =
 pub(super) fn settle_strip(
     palette: &mut MarketPaletteSurface,
     tz: TzOffset,
-    (open, closed): StripAsk,
+    (open, closed): StripAsk<crate::shell::EguiShell>,
 ) {
     if let Some(tab) = closed.filter(|tab| tab.link.replay.is_none()) {
         let now = quantick_shell_runtime::metrics::wall_clock_ms();
