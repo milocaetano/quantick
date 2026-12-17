@@ -224,7 +224,14 @@ fn centre_on_refuses_what_it_cannot_frame() {
     assert!(v.is_auto(), "a refused centre leaves the frame alone");
 }
 
-/// A manual view slides, span unchanged, only as far as keeps the price
+/// The frame a return to live leaves: `AUTO` exactly, centred on 105.
+fn followed() -> PriceView {
+    let mut v = PriceView::new();
+    assert!(v.centre_on(105.0, AUTO));
+    v
+}
+
+/// A followed frame slides, span unchanged, only as far as keeps the price
 /// one edge margin (10% of span) inside; inside the margins nothing moves.
 #[test]
 fn keep_in_view_slides_a_manual_range_to_the_edge_margin() {
@@ -236,9 +243,8 @@ fn keep_in_view_slides_a_manual_range_to_the_edge_margin() {
         ("not finite", f64::NAN, AUTO, false),
     ] {
         for inverted in [false, true] {
-            let mut v = PriceView::new();
+            let mut v = followed();
             v.set_inverted(inverted);
-            assert!(v.set_manual_range(AUTO.0, AUTO.1));
             assert_eq!(v.keep_in_view(price), moved, "{name} {inverted}");
             let (lo, hi) = v.resolve(AUTO);
             assert!(
@@ -256,6 +262,24 @@ fn keep_in_view_leaves_auto_fit_alone() {
     let mut v = PriceView::new();
     assert!(!v.keep_in_view(500.0));
     assert!(v.is_auto());
+}
+
+/// A frame the trader sets, pans or zooms is theirs: it stops sliding until
+/// the next return to live.
+#[test]
+fn trader_framing_stops_the_slide() {
+    let gestures: [(&str, fn(&mut PriceView)); 3] = [
+        ("set", |v| assert!(v.set_manual_range(AUTO.0, AUTO.1))),
+        ("pan", |v| v.pan(1.0, AUTO)),
+        ("zoom", |v| v.zoom(2.0, AUTO)),
+    ];
+    for (name, gesture) in gestures {
+        let mut v = followed();
+        gesture(&mut v);
+        let framed = v.manual_range();
+        assert!(!v.keep_in_view(500.0), "{name}");
+        assert_eq!(v.manual_range(), framed, "{name}");
+    }
 }
 
 fn closing_at(close: i64) -> Bar {
@@ -297,8 +321,7 @@ fn follow_centres_on_a_return_and_keeps_in_view_only_while_live() {
         ("away from live holds", false, false, Some(115), false, AUTO),
         ("no bar", true, true, None, false, AUTO),
     ] {
-        let mut v = PriceView::new();
-        assert!(v.set_manual_range(AUTO.0, AUTO.1));
+        let mut v = followed();
         let newest = close.map(closing_at);
         let moves = v.follow(centre, live, newest.as_ref(), AUTO);
         assert_eq!(moves, moved, "{name}");
