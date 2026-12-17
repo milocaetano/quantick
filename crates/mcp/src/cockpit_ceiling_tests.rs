@@ -101,17 +101,13 @@ fn described_index(link: &mut crate::fake::FakeLink) -> Value {
     structured(call(link, DESCRIBE, json!({ "instance_id": id.to_string() })).unwrap())
 }
 
-/// The committed catalog is the whole registry the application publishes:
-/// its index names each registered version once and repeats none of the
+/// The index names each registered version once and repeats none of the
 /// prose or schemas a `capability_id` lookup carries.
 #[test]
 fn the_describe_index_lists_each_registered_version_once_without_prose_or_schemas() {
-    let published: Value = serde_json::from_str(include_str!(
-        "../../../schemas/control/observer-capability-catalog-v1.json"
-    ))
-    .expect("the catalog parses");
     let mut link = catalog();
-    link.describe = Some(published.clone());
+    let published =
+        crate::fake::describe_document(&InstanceId::from_bytes([6; 16]), &link.extra_capabilities);
     let index = described_index(&mut link);
     let rows = index["result"]["capabilities"].as_array().expect("rows");
     let key = |row: &Value| format!("{}@{}", row["id"], row["version"]);

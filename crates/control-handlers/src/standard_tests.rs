@@ -72,37 +72,8 @@ fn the_standard_actions_still_carry_the_moved_families() {
     assert!(!cancel.descriptor.destructive && cancel.descriptor.risk_reducing);
 }
 
-/// The authoritative check: the committed file is what this generator
-/// emits today, byte for byte, against the real registry.
-///
-/// `crates/guards` cannot make this comparison — it has no dependencies
-/// and therefore no registry — so it compares identifier sets textually
-/// instead. That catches the common mistake in one second; this catches
-/// every mistake, including a permission added to a capability that
-/// already had a row, which moves no identifier and so is invisible to a
-/// set comparison.
-#[test]
-fn the_committed_inventory_is_what_the_generator_emits() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("crates/control-handlers sits two levels below the workspace root")
-        .join("docs/control-plane/capability-inventory.md");
-    let committed = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-    assert_eq!(
-        committed,
-        capability_inventory_markdown(&contract()),
-        "the committed capability inventory is stale. Regenerate it:\n  \
-             cargo run -p quantick-ui-egui -- --dump-capability-inventory > \
-             docs/control-plane/capability-inventory.md"
-    );
-}
-
 /// Every row carries the four facts a caller needs before it can invoke a
-/// capability. A generator that silently dropped a column would still pass
-/// the byte comparison above, because that test regenerates the file it is
-/// comparing against.
+/// capability.
 #[test]
 fn every_row_carries_identifier_version_module_and_permissions() {
     let markdown = capability_inventory_markdown(&contract());

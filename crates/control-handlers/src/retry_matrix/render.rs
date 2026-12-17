@@ -1,4 +1,4 @@
-//! `docs/control-plane/retry-matrix.md`, rendered from the registry and the
+//! The retry matrix document, rendered on demand from the registry and the
 //! declared rows.
 //!
 //! Row order is the registry's, not the table's: the renderer walks the
@@ -43,8 +43,7 @@ pub struct RenderedRow<'a> {
     holder: Holder,
 }
 
-/// Render the committed contents of `docs/control-plane/retry-matrix.md`
-/// for the registry `contract` serves; [`super::drift::drift`] says first
+/// Render the retry matrix document for the registry `contract` serves; [`super::drift::drift`] says first
 /// whether the rows and that registry agree.
 #[must_use]
 pub fn render<P>(contract: &CapabilityContract<P>) -> String {
@@ -101,10 +100,8 @@ pub const PREAMBLE: &str = concat!(
     "  > docs/control-plane/retry-matrix.md\n",
     "```\n",
     "\n",
-    "`cargo test -p quantick-ui-egui retry_matrix` compares this file with the\n",
-    "generator and every row with the registry; `cargo test -p quantick-guards`\n",
-    "compares it with the [capability inventory](capability-inventory.md) in a\n",
-    "second.\n",
+    "`cargo test -p quantick-control-handlers --lib -- retry_matrix` holds\n",
+    "every row to the registry.\n",
     "\n",
     "## Reading a row\n",
     "\n",

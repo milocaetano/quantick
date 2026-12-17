@@ -3381,6 +3381,7 @@ name = "quantick-mcp"
 version = "0.1.0"
 dependencies = [
  "quantick-control",
+ "quantick-control-host",
  "quantick-control-local",
  "quantick-test-support",
  "serde",
@@ -3391,9 +3392,6 @@ dependencies = [
 [[package]]
 name = "quantick-operability"
 version = "0.1.0"
-dependencies = [
- "thiserror 2.0.19",
-]
 
 [[package]]
 name = "quantick-orderbook"

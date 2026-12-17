@@ -12,7 +12,7 @@ use super::*;
 /// evidence of an empty list.
 #[test]
 fn a_row_that_claims_and_declares_nothing_is_drift() {
-    let capabilities = registered_capability_ids().expect("the inventory parses");
+    let capabilities = BTreeSet::new();
     let rows = [UiBehaviour {
         id: "fixture.forgotten",
         title: "A row whose author forgot the key",
@@ -37,7 +37,7 @@ fn a_row_that_claims_and_declares_nothing_is_drift() {
 /// registry: an `authored` key is a reason, so no walk can orphan it.
 #[test]
 fn an_authored_declaration_is_not_a_claim() {
-    let capabilities = registered_capability_ids().expect("the inventory parses");
+    let capabilities = BTreeSet::new();
     let rows = [UiBehaviour {
         id: "fixture.gesture",
         title: "A drag nothing registers",

@@ -39,7 +39,7 @@ fn emit(rendered: Result<String, impl std::fmt::Display>) {
 
 /// Offline dump paths, served before anything opens a window.
 ///
-/// The generated indexes under `docs/` and `.claude/skills/` are produced from
+/// The capability inventory and the matrices are produced on demand from
 /// here rather than from a separate tool, because the registries they describe
 /// are private to this binary — `crates/ui-egui` has no library target, so no
 /// `examples/` binary and no sibling crate can reach them the way

@@ -1,0 +1,3 @@
+# Per-call schemas and the observer catalog are produced on demand (see
+# docs/control-plane/README.md); only the files already tracked here are committed.
+/*.json

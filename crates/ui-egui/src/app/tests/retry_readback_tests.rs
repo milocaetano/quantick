@@ -1,6 +1,6 @@
 //! The retry matrix's rows, proven through the real local gateway.
 //!
-//! `docs/control-plane/retry-matrix.md` makes one claim per mutable
+//! The retry matrix makes one claim per mutable
 //! capability: retry it under the same key and get the first answer without a
 //! second effect, or read it back and learn whether it applied. Every test
 //! here makes a real connection to a real gateway — the socket, the handshake,

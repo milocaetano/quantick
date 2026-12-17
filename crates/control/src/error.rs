@@ -110,7 +110,7 @@ impl ControlError {
         );
         error.context.details = Some(serde_json::json!({ "outcome": "unknown" }));
         error.context.next_steps = vec![
-            "Do not repeat the mutation. Read the state back with snapshot.read or events.read using the capability's readback in docs/control-plane/retry-matrix.md. A new connection does not retain this connection's idempotency keys.".to_owned(),
+            "Do not repeat the mutation. Read the state back with snapshot.read or events.read using the read the retry matrix names for the capability (`quantick-app --dump-retry-matrix`). A new connection does not retain this connection's idempotency keys.".to_owned(),
         ];
         error
     }
