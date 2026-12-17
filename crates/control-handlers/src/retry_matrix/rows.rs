@@ -8,6 +8,9 @@ macro_rules! family_readbacks {
         pub const FAMILIES: &[&[Readback]] = &[$(family_readbacks!(@family $family $wire),)*];
     };
     (@family $family:ident [$(catalog,)? readbacks]) => { quantick_control_wire::$family::READBACKS };
+    (@family $family:ident [readbacks, handler_catalog: $($path:ident)::+]) => {
+        quantick_control_wire::$family::READBACKS
+    };
     (@family $family:ident [handler_readbacks: $($path:ident)::+]) => {
         crate::$($path)::+::READBACKS
     };

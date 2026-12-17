@@ -32,8 +32,7 @@ use quantick_control_host::authority::{
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
-use quantick_control_wire::settings_sections::SettingsAct;
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsSection};
 use quantick_control_wire::workspace::DESK_SAVE_CAPABILITY_ID;
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
@@ -43,26 +42,6 @@ use serde_json::{Value, json};
 /// The refusal of a host without a desk.
 pub fn unavailable() -> ControlError {
     ControlError::invalid_request("the desk is unavailable")
-}
-
-/// One thing a call asks of the window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeskAct {
-    /// Bring Settings up on this section.
-    OpenSettings(SettingsSection),
-    /// Write the desk as what the app opens on; the reason is what the save
-    /// event records.
-    Save(&'static str),
-    /// Forget the saved desk.
-    Forget,
-    /// Raise the export dialog.
-    PickExport,
-    /// Raise the import dialog.
-    PickImport,
-    /// Read whether the next launch reopens the last tabs.
-    ReadReopen,
-    /// Change that choice.
-    SetReopen(bool),
 }
 
 /// The window's Settings rows, its tabs' deal recorders and its desk acts.

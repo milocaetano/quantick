@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use quantick_control::{
     error::ControlError,
     id::{InstanceId, PermissionId, SnapshotScopeId},
+    system::BuildIdentity,
     wire::WireU64,
 };
 use quantick_control_handlers::{observer::UiReadPort, standard::StandardHost};
@@ -14,7 +15,6 @@ use quantick_control_host::{
     evidence::EvidenceStore,
     journal::{EventJournal, EventPage},
     projection::{ProjectionRegistry, SnapshotCapture},
-    system::BuildIdentity,
 };
 use quantick_control_wire::{
     chart::{ChartWindowInput, ChartWindowPage},

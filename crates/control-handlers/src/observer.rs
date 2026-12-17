@@ -18,9 +18,8 @@ use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 
-use quantick_control_host::{
-    actions::ActionRegistry, projection::ProjectionRegistry, system::BuildIdentity,
-};
+use quantick_control::system::BuildIdentity;
+use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
 use quantick_control_wire::evidence::{EvidenceChunkPage, EvidenceReadInput};
 
 use quantick_control_host::admission::known_error;

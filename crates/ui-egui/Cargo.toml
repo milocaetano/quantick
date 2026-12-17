@@ -49,10 +49,6 @@ quantick-session = { path = "../session" }
 quantick-sources = { path = "../sources" }
 quantick-layers = { path = "../layers" }
 quantick-control = { path = "../control" }
-# The loopback control gateway: the listener and threads the access panel opens.
-quantick-gateway = { path = "../gateway" }
-# The headless host machinery: projection registry, admission, idempotency, journal.
-quantick-control-host = { path = "../control-host" }
 quantick-control-handlers = { path = "../control-handlers" }
 quantick-control-wire = { path = "../control-wire" }
 quantick-engine = { path = "../engine" }
@@ -101,6 +97,7 @@ quantick-test-support = { path = "../test-support" }
 # The descriptor directory and answer-path seams the gateway tests start a run
 # through, and the discovery client those tests connect with.
 quantick-gateway = { path = "../gateway", features = ["test-support"] }
+quantick-control-host = { path = "../control-host" }
 quantick-control-local = { path = "../control-local" }
 # Tests write and read the documents the app persists through `quantick-stores`.
 toml = { workspace = true }

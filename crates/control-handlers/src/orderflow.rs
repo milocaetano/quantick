@@ -30,19 +30,17 @@ mod flow_execution;
 pub use flow_execution::FlowExecutionSnapshot;
 
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     limits::CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE,
     registry::ModuleDescriptor,
-    wire::{CanonicalDecimal, WireU64},
-};
-use quantick_control_host::authority::{ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID};
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistryError},
     wire::{
-        AvailabilitySnapshot, PaneSideDto, available, canonical_decimal, canonical_f32,
-        unavailable, wire_usize,
+        AvailabilitySnapshot, CanonicalDecimal, WireU64, available, canonical_decimal,
+        canonical_f32, unavailable, wire_usize,
     },
 };
+use quantick_control_host::authority::{ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID};
+use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
 use quantick_orderflow::{
     DisplayGrouping, HeatmapConfig,
     engine::{BookLadder, CaptureStatus, OrderflowHealth},

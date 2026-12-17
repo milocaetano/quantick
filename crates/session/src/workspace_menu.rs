@@ -320,6 +320,32 @@ impl WorkspaceMenuState {
         }
     }
 
+    /// Fill a newly opened create dialog once with its suggested name, the next
+    /// free colour, and initial timeframe from the focused chart's interval.
+    pub fn fill_create(&mut self, book: &WorkspaceBook, focused_interval_ms: Option<i64>) {
+        let Some(dialog) = self.dialog.as_mut() else {
+            return;
+        };
+        if dialog.colour.is_some() {
+            return;
+        }
+        dialog.name = match dialog.mode {
+            NameDialogMode::SaveAsNew => book.suggested_name(book.state_of(dialog.tab).0, 2),
+            NameDialogMode::New => book.suggested_name("Workspace", book.list().len() + 1),
+            NameDialogMode::Rename { .. } => return,
+        };
+        dialog.colour = Some(
+            quantick_stores::workspaces::palette::choosing(book, None)
+                .current
+                .key(),
+        );
+        let mut creation = quantick_workspace::workspace_book::WorkspaceCreation::default();
+        if let Some(ms) = focused_interval_ms.and_then(|ms| u64::try_from(ms).ok()) {
+            creation.timeframe_ms = ms;
+        }
+        dialog.creation = creation;
+    }
+
     /// The window presenting `presented` (`None` on Home) holds `window`'s
     /// tabs. A menu open on one of them that is no longer the one presented
     /// closes, so it never pops back open when its tab returns. A menu on

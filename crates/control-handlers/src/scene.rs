@@ -12,17 +12,17 @@ use crate::feed_status::{FeedChip, FeedStatusView, feed_status_scene};
 use quantick_chart::pane_header::HeaderControl;
 use quantick_chart_interaction::{pane::PaneSide, quick_range::Action, tool_rail::RailControl};
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     limits::CONTROL_SCENE_MAX_CONTROLS,
     registry::ModuleDescriptor,
-    wire::WireU64,
-};
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistry, ProjectionRegistryError},
     wire::{
-        AvailabilitySnapshot, PaneSideDto, SCREEN_DECIMAL_PLACES, available, bounds_not_recorded,
+        AvailabilitySnapshot, SCREEN_DECIMAL_PLACES, WireU64, available, bounds_not_recorded,
         canonical_f32, unavailable,
     },
+};
+use quantick_control_host::projection::{
+    CaptureContext, ProjectionRegistry, ProjectionRegistryError,
 };
 use quantick_control_wire::scene::SceneRow;
 use quantick_control_wire::scene::{

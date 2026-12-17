@@ -1,6 +1,7 @@
 //! Workspace, tab, layout, and focus snapshot.
 
-use quantick_control_host::wire::{CanvasLayoutDto, PaneSideDto};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control_host::wire::CanvasLayoutDto;
 
 use quantick_control::registry::EffectPersistence;
 use quantick_control::wire::{CanonicalDecimal, WireU64};

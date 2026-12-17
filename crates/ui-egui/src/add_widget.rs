@@ -8,7 +8,7 @@ use eframe::egui::{self, Align2, Rect, Sense, Stroke, vec2};
 use egui_phosphor::regular as icons;
 use quantick_appearance::chrome_widgets;
 use quantick_appearance::scene::{Ink, Stroke as SceneStroke};
-use quantick_control_handlers::canvas::ADD_WIDGET_CAPABILITY_ID;
+use quantick_control_wire::canvas::ADD_WIDGET_CAPABILITY_ID;
 use quantick_workspace::canvas::{AddMenuRefusal, AddRow, WidgetSpec};
 
 use crate::scene_painter::{self, boxed, premultiplied};

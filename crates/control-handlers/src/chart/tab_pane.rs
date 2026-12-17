@@ -11,7 +11,8 @@ use std::ops::Deref;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_control::wire::CanonicalDecimal;
-use quantick_control_host::wire::{DecimalRange, canonical_f32, canonical_f64, wire_usize};
+use quantick_control::wire::{canonical_f32, canonical_f64, wire_usize};
+use quantick_control_host::wire::DecimalRange;
 use quantick_control_wire::chart::{
     BarProvenanceContext, BarSnapshot, BarStateDto, PIXEL_DECIMAL_PLACES, PRICE_DECIMAL_PLACES,
     VIEWPORT_DECIMAL_PLACES, ViewportSnapshot,

@@ -17,4 +17,5 @@ pub mod limits;
 pub mod registry;
 pub mod schema;
 pub mod schema_catalog;
+pub mod system;
 pub mod wire;

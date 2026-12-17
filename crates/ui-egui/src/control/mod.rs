@@ -46,7 +46,9 @@ pub(crate) use gateway::{
 #[cfg(test)]
 pub(crate) use gateway::{assert_native_panel_widgets, deliver_screenshot, repaint};
 
+#[cfg(test)]
 use quantick_control_host::projection::ProjectionRegistryError;
+#[cfg(test)]
 use registry::ProjectionRegistry;
 
 /// Run the registered action `id` on `window`, as the gateway does once a
@@ -92,11 +94,7 @@ pub(crate) fn launch_access(available: bool) -> Option<ControlAccess> {
 pub(crate) fn standard_access(
     available: bool,
 ) -> Result<ControlAccess, Box<dyn std::error::Error>> {
-    Ok(ControlAccess::standard(
-        standard_registry()?,
-        available,
-        system::BUILD,
-    )?)
+    ControlAccess::standard::<registry::Lens>(available, system::BUILD)
 }
 
 /// The control plane a test drives, without the strategy provider.
@@ -107,6 +105,7 @@ pub(crate) fn new_access() -> ControlAccess {
 
 /// The standard snapshot modules over this window, read through its lens and
 /// stamped by the process clock.
+#[cfg(test)]
 pub(crate) fn standard_registry() -> Result<ProjectionRegistry, ProjectionRegistryError> {
     quantick_control_handlers::standard::standard_projections::<_, registry::Lens>(
         std::sync::Arc::new(quantick_shell_runtime::control_hosting::SystemClock),

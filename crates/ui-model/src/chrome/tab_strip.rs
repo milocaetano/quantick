@@ -152,21 +152,22 @@ pub fn market_face(
     (icon, quote(last, day, decimals))
 }
 
-/// How far the strip squeezes, and each chip's face and close target at that
-/// stage, the open chip (`open`) on one line. The count's stage over `room`
-/// first ([`Squeeze::of_strip`]); further while the faces, each taking its
-/// target's reserve and `gap` beside its own width, overrun `tabs_room`
-/// ([`Squeeze::fitting`]): the room beside the labelled Home tab, which the
-/// strip's fit measures against. `width` measures a text at a size, at
-/// `scale` pixels per point.
+/// How far the strip squeezes, each chip's face and close target at that
+/// stage, the open chip (`open`) on one line, and each chip's width on one
+/// line, the most room it can use. The loosest stage whose faces, each taking
+/// its target's reserve and `gap` beside its own width, fit `tabs_room`
+/// ([`Squeeze::fitting`] from [`Squeeze::OneLine`]): the room beside the
+/// labelled Home tab, which the strip's fit measures against. Measured, never
+/// guessed from the count, so short symbols keep one line on a wide strip.
+/// `width` measures a text at a size, at `scale` pixels per point.
 pub fn squeezed_faces(
     chips: &[Chip],
     open: Option<usize>,
-    (room, tabs_room, gap): (f32, f32, f32),
+    (tabs_room, gap): (f32, f32),
     scale: f32,
     cache: &mut FaceCache,
     width: impl Fn(&str, f32) -> f32,
-) -> (Squeeze, Vec<(FaceLayout, CloseTarget)>) {
+) -> (Squeeze, Vec<(FaceLayout, CloseTarget)>, Vec<f32>) {
     cache.keep(chips.iter().map(|chip| chip.id));
     let mut faces_at = |stage: Squeeze| -> Vec<(FaceLayout, CloseTarget)> {
         let face = |(i, chip): (usize, &Chip)| {
@@ -177,13 +178,11 @@ pub fn squeezed_faces(
         };
         chips.iter().enumerate().map(face).collect()
     };
-    let taken = |faces: &[(FaceLayout, CloseTarget)]| {
-        let tab = |(face, target): &(FaceLayout, CloseTarget)| face.width + target.reserve();
-        faces.iter().map(|face| tab(face) + gap).sum()
-    };
-    let count = Squeeze::of_strip(chips.len(), room);
-    let stage = count.fitting(tabs_room, |stage| taken(&faces_at(stage)));
-    (stage, faces_at(stage))
+    let tab = |(face, target): &(FaceLayout, CloseTarget)| face.width + target.reserve();
+    let taken = |faces: &[(FaceLayout, CloseTarget)]| faces.iter().map(|f| tab(f) + gap).sum();
+    let stage = Squeeze::OneLine.fitting(tabs_room, |stage| taken(&faces_at(stage)));
+    let roomy = faces_at(Squeeze::OneLine).iter().map(tab).collect();
+    (stage, faces_at(stage), roomy)
 }
 
 /// The workspace's feed state as the theme's mark.

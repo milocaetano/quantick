@@ -3,8 +3,8 @@
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec};
 use crate::ids::Invariant as _;
+use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, wire::WireU64};
-use quantick_control_host::wire::canonical_f32;
 use quantick_control_wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
