@@ -55,7 +55,11 @@ fn desk_with(
     account.seed(&print(0));
     before(&mut account);
     let lock = LockHandle::new(TradingLock::new(rules, day));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     account.set_trading_lock(lock);
     let mut window = DeskWindow::new(account);
     window.scratch = Some(scratch);
@@ -215,6 +219,39 @@ fn a_day_past_its_loss_limit_refuses_entries_but_never_a_tighter_stop_or_a_targe
         answers(rules, past, &PAST_THE_RULE),
         ["stop", "stop", "goes", "goes", "daily_loss", "daily_loss"],
     );
+}
+
+#[test]
+fn a_tripped_cutoff_refuses_entries_and_the_read_says_why_with_the_rule_null() {
+    let rules = with_stop(|rules| rules.cutoff.enabled = true);
+    let mut tripped = RouteDay::default();
+    tripped.net_points = Decimal::from(-10);
+    tripped.cutoff = Some("from 12:00 the day is at -10 pts - no entries".to_owned());
+    assert_eq!(
+        answers(rules.clone(), tripped.clone(), &PAST_THE_RULE),
+        ["stop", "stop", "goes", "goes", "cutoff", "cutoff"],
+    );
+
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let today = LockDay {
+        session_date: "2026-12-03".to_owned(),
+        rules: rules.clone(),
+        routes: [("sim".to_owned(), tripped)].into(),
+    };
+    let mut window = desk_with(rules, Some(today), |_| {});
+    let (agent, mut access) = (FakeWindow::assistant(), FakeAccess::with_budget(0));
+    let answer = (read.handler)(&mut window, &mut access, &agent, &json!({})).expect("read");
+    read.output
+        .validate(&answer)
+        .expect("the published v1 result");
+    assert_eq!(answer["rules"]["cutoff"]["at"], "12:00");
+    let sim = &answer["routes"][0];
+    assert_eq!((&sim["locked"], &sim["rule"]), (&json!(true), &Value::Null));
+    assert_eq!(sim["why"], "from 12:00 the day is at -10 pts - no entries");
 }
 
 #[test]
@@ -506,7 +543,11 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
     ));
     std::fs::write(&rules_path, "[max_size]\nenabled = \"yes\"\n").expect("broken by hand");
     let hosted = store::HostedLock::open(rules_path, day_path);
-    hosted.handle.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    hosted.handle.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     let mut account = PaperAccount::with_trades_dir(home.path().join("paper"));
     account.set_symbol("LOCKX");
     account.seed(&print(0));

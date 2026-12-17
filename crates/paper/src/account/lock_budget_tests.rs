@@ -276,6 +276,10 @@ fn an_edit_waits_while_the_account_holds_a_position_or_cannot_say() {
     assert_eq!(quiet.report().rules, LockRules::default(), "no link: waits");
     script.borrow_mut().link = None;
     flat.on_trade(&print(3, 10_000));
-    quiet.tell(1, CivilDate::from_ymd(2026, 12, 3));
+    quiet.tell(
+        1,
+        CivilDate::from_ymd(2026, 12, 3),
+        crate::trading_lock::ClockTime::hm(9, 0),
+    );
     assert_eq!(quiet.report().rules, standard, "known flat: today");
 }

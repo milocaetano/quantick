@@ -145,7 +145,11 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             &self.lock.handle,
             quantick_engine::civil::CivilDate::from_ms(now, self.tz),
         );
-        lock.tell(now, date);
+        lock.tell(
+            now,
+            date,
+            quantick_paper::trading_lock::ClockTime::from_ms(now, self.tz),
+        );
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
             let account = tab.paper.account_mut();
             BorrowMut::<PaperAccount>::borrow_mut(account).set_trading_lock(lock.clone());

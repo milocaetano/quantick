@@ -261,7 +261,7 @@ fn the_day_flattens_once_past_the_limit_and_a_restart_keeps_it() {
         Preset::Standard.rules(LockMode::Refuse),
         store::load_day(&day_path),
     ));
-    restarted.tell(at(30), today());
+    restarted.tell(at(30), today(), ClockTime::hm(9, 0));
     let seat = restarted.seat();
     seat.tell_open(Route::Sim, Some(Decimal::from(-1300)));
     assert_eq!(
