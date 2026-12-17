@@ -29,14 +29,14 @@ use quantick_drawings::gesture::{
 use quantick_drawings::{DrawingTool, TextSpacing};
 use quantick_engine::{Bar, Trade};
 use quantick_indicators::FootprintBar;
-use quantick_layers::{ChartLayer, LayerBlock, LayerState};
+use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerState};
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::pane_layout::PaneLayout;
 use rust_decimal::Decimal;
 
-use crate::pane_layers::{FlowLayers, PaneLayerRead};
+use crate::pane_layers::{FlowLayers, PaneLayerRead, PaneLayerWrite};
 use crate::series::{PaneSeries, SeriesEffect};
 pub use history_worker::HistoryWorker;
 
@@ -739,6 +739,21 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
             style: &self.presentation.candles,
             drawings: &self.drawings,
         }
+    }
+    /// The layer switches — see [`PaneLayerWrite`].
+    pub fn layer_write(&mut self) -> PaneLayerWrite<'_, F> {
+        PaneLayerWrite {
+            pane: self.id,
+            layers: &mut self.layers,
+            orderflow: self.orderflow.as_mut(),
+            state: &self.series.state,
+            presentation: &mut self.presentation,
+            drawings: &mut self.drawings,
+        }
+    }
+    /// Switch `layer`, leaving in `out` what only the window can settle.
+    pub fn set_layer_visible(&mut self, layer: ChartLayer, on: bool, out: &mut LayerActions) {
+        quantick_layers::set_visible(&mut self.layer_write(), layer, on, out);
     }
     pub fn layer_visible(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
         self.layer_read().visible(layer, style)
