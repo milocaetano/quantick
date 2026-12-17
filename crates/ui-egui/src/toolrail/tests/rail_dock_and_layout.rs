@@ -30,7 +30,7 @@ fn dragging_the_real_grip_docks_at_each_screen_edge_and_escape_keeps_the_dock() 
             rail,
             vec![
                 egui::Event::PointerMoved(start),
-                primary_button(start, true),
+                pointer_button(start, true),
             ],
         );
         frame(rail, vec![egui::Event::PointerMoved(target)]);
@@ -50,7 +50,7 @@ fn dragging_the_real_grip_docks_at_each_screen_edge_and_escape_keeps_the_dock() 
             rail,
             vec![
                 egui::Event::PointerMoved(target),
-                primary_button(target, false),
+                pointer_button(target, false),
             ],
         );
     };

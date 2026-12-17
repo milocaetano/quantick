@@ -1,3 +1,4 @@
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
 // The `toolrail.rs` unit tests, moved out of the file so a session opening
 // the rail no longer reads 1,323 lines of tests it did not ask for. The
@@ -98,15 +99,6 @@ fn draw_rail_frame(
     rail_frame_with(rail, &mut drawings, ctx, screen, events);
 }
 
-fn primary_button(position: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
 fn rail_frame_with(
     rail: &mut ToolRail,
     drawings: &mut Drawings,
@@ -137,7 +129,7 @@ fn click_at(
         screen,
         vec![
             egui::Event::PointerMoved(position),
-            primary_button(position, true),
+            pointer_button(position, true),
         ],
     );
     rail_frame_with(
@@ -147,7 +139,7 @@ fn click_at(
         screen,
         vec![
             egui::Event::PointerMoved(position),
-            primary_button(position, false),
+            pointer_button(position, false),
         ],
     );
 }

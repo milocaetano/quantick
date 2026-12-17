@@ -48,6 +48,9 @@ mod pane;
 use surfaces::{pane_header, toolrail};
 #[cfg(test)]
 mod eframe_features_tests;
+#[cfg(test)]
+#[path = "event_test_support_tests.rs"]
+mod event_test_support;
 mod menus;
 mod pane_menu;
 mod panel_chrome;

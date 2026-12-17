@@ -8,13 +8,6 @@ use quantick_control_handlers::canvas::CanvasHost;
 use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::canvas::{PaneMode, PaneSlot, seat_slot};
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
-    for _ in 1..count {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
-}
-
 /// A tab laid out as `id`, its charts built.
 fn laid_out(id: &str) -> (QuantickApp, egui::Context) {
     let (mut app, _evt, _cmd, _book) = test_app();
@@ -45,12 +38,6 @@ fn band(app: &QuantickApp, side: PaneSide) -> Option<egui::Rect> {
         .filter(|(drawn, _)| *drawn == side)
         .map(|(_, rect)| *rect)
         .next()
-}
-
-fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
-    (app.active_tab().ui.menus.drawn.iter())
-        .find(|control| control.id == id)
-        .map(|control| control.rect)
 }
 
 /// C6: the focused chart, minimized, hands focus to a drawn chart, and the

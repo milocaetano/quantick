@@ -1,4 +1,5 @@
 //! The WIN tape look is WIN's: every other market keeps, and gets back, its own.
+use super::asset_bubbles_tests::select_market;
 use super::*;
 use quantick_orderflow::LaneWindow;
 use quantick_stores::bubble_presets::BubblePreset;
@@ -10,16 +11,6 @@ fn shipped_config() -> AppConfig {
 fn appearance(app: &QuantickApp) -> BubblePreset {
     let tape = app.active_tab().tape();
     BubblePreset::capture(tape.active_preset_for_test(), tape.cached_config())
-}
-
-fn select_market(app: &mut QuantickApp, feed: &str, symbol: &str) {
-    let tab = app.active_tab_mut();
-    tab.core.feed_id = feed.to_owned();
-    tab.core.symbol = symbol.to_owned();
-    tab.tape_mut().reset_for_symbol(symbol);
-    with_config(app, |tab, config| {
-        tab.apply_asset_bubbles_after_switch(config)
-    });
 }
 
 fn customize_crypto(app: &mut QuantickApp) -> BubblePreset {
