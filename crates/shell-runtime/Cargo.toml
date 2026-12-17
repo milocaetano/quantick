@@ -16,6 +16,7 @@ test-support = ["quantick-workspace/test-support"]
 [dependencies]
 quantick-alerts = { path = "../alerts" }
 quantick-chart = { path = "../chart" }
+quantick-engine = { path = "../engine" }
 # The feed host: the wall clock, the OS worker threads and the lag threshold.
 quantick-feed = { path = "../feed" }
 quantick-orderflow = { path = "../orderflow" }
@@ -31,11 +32,11 @@ quantick-workspace = { path = "../workspace" }
 # The strategy-describe provider's HTTP client, on its own worker thread.
 reqwest = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 # The indicator worker's flush the worker tests wait on.
 quantick-chart = { path = "../chart", features = ["test-support"] }
-quantick-engine = { path = "../engine" }
 quantick-indicators = { path = "../indicators" }
 # `sound::decodes`, which the shipped-clip test runs over the library.
 quantick-platform = { path = "../platform", features = ["test-support"] }

@@ -28,6 +28,6 @@ crates/paper/src/home.rs fs::write the consolidation marker: its existence is th
 crates/stores/src/home.rs fs::write the consolidation marker: its existence is the signal and its text is never read, so a torn write still marks the home, and a failed one only re-runs the idempotent rescue next launch.
 
 # Exports the trader asked for.
-crates/ui-egui/src/paper_account/export.rs fs::write the timestamped CSV export: a file named for the second the trader pressed Export, never a store the app reads back; a second press in the same second rewrites that same export.
+crates/shell-runtime/src/paper_account/export.rs fs::write the timestamped CSV export: a file named for the second the trader pressed Export, never a store the app reads back; a second press in the same second rewrites that same export.
 
 # Test support.

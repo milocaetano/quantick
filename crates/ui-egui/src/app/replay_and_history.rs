@@ -122,7 +122,7 @@ impl Harness {
         raw_input: &mut egui::RawInput,
     ) {
         let (_, tab) = active_with_id(tabs);
-        tab.paper.account_mut().report.push_scroll_probe(raw_input);
+        tab.paper.push_report_scroll_probe(raw_input);
         let flow = &tab.flow_pane;
         if let Some(position) = self.scripted_pointer_pos(flow) {
             raw_input.events.push(egui::Event::PointerMoved(position));
