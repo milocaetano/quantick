@@ -3,7 +3,6 @@ use super::{DrawingAccess, DrawingEffects, apply_effects};
 use crate::app::{GatewayPort, TabsPort};
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
-use quantick_control_handlers::annotate;
 use quantick_ui_model::drawing_chrome::route::{self, DrawingHost, Parts};
 use std::time::Instant;
 
@@ -44,7 +43,7 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
             .map(drop)
     }
     fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<serde_json::Value> {
-        annotate::quick_range_input(request, annotate::annotated_side(side))
+        quantick_shell_runtime::ui_commands::quick_range_input(request, side)
     }
     fn open_alert_target(&mut self, selector: quantick_control_wire::alerts::DrawingSelector) {
         let wiring = self.0.workspace_calls().bound().into_wiring();

@@ -99,7 +99,7 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
     // The pane's layer menu, drained by the window.
     let footprint = quantick_chart_interaction::pane_ask::PaneAsk::FootprintSettings;
     app.active_tab_mut().flow_pane.model.ask(footprint);
-    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
+    crate::app::canvas_wiring::settle_pane_asks(&mut app);
     assert!(
         app.surfaces
             .chart_settings
@@ -115,7 +115,7 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
         ),
         &mut quantick_layers::LayerActions::default(),
     );
-    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
+    crate::app::canvas_wiring::settle_pane_asks(&mut app);
     assert!(
         app.surfaces
             .chart_settings

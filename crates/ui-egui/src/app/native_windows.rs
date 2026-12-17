@@ -188,10 +188,10 @@ pub(super) fn prompt_answer(
     menu: &quantick_session::workspace_menu::WorkspaceMenuState,
     ctx: &egui::Context,
 ) -> Option<WorkspaceCommand> {
-    let asked = quantick_control_handlers::workspace_book::menu_prompt(menu);
-    let asked = asked.filter(|_| viewport(focused) == ctx.viewport_id());
-    let at = asked.and_then(|prompt| crate::widgets::ask(ctx, &prompt))?;
-    quantick_control_handlers::workspace_book::prompt_answer(menu, at)
+    let ask = |prompt: &_| crate::widgets::ask(ctx, prompt);
+    (viewport(focused) == ctx.viewport_id())
+        .then(|| quantick_shell_runtime::ui_commands::answer_workspace_prompt(menu, ask))
+        .flatten()
 }
 
 pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, window: WindowId, now: Instant) {

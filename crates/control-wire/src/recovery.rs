@@ -63,6 +63,20 @@ pub struct RecoveryResult {
     pub timeline_kept: bool,
 }
 
+impl RecoveryResult {
+    /// What a reload of tab `tab_id` showing `symbol` did: a respawn threw the
+    /// timeline away, one with nothing to respawn kept it.
+    #[must_use]
+    pub fn reloaded(tab_id: u64, symbol: String, respawned: bool) -> Self {
+        Self {
+            tab_id: WireU64::new(tab_id),
+            symbol,
+            respawned,
+            timeline_kept: !respawned,
+        }
+    }
+}
+
 /// A recovery that rebuilds the timeline.
 ///
 /// Reconnect keeps the trader's work and sits under the plain cockpit effect

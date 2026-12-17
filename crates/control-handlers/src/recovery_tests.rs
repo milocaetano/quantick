@@ -119,13 +119,13 @@ fn a_reload_journals_who_threw_the_timeline_away() {
 fn journal_reload_records_only_a_respawn() {
     let trader = FakeWindow::trader();
     let mut access = FakeAccess::default();
-    let kept = reloaded(7, "BTCUSDT".to_owned(), false);
+    let kept = RecoveryResult::reloaded(7, "BTCUSDT".to_owned(), false);
     assert_eq!(
         journal_reload(Some((&mut access, &trader)), &kept).count(),
         0
     );
     assert!(access.events.is_empty(), "a kept timeline records nothing");
-    let rebuilt = reloaded(7, "BTCUSDT".to_owned(), true);
+    let rebuilt = RecoveryResult::reloaded(7, "BTCUSDT".to_owned(), true);
     journal_reload(Some((&mut access, &trader)), &rebuilt).for_each(drop);
     journal_reload::<FakeAccess>(None, &rebuilt).for_each(drop);
     assert_eq!(access.events.len(), 1, "one rebuild, one record");

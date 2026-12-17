@@ -7,10 +7,8 @@
 //! land on the same method. Each act answers whether it changed anything.
 
 use crate::lend::lent_host;
-use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control_wire::window_menu::RowId;
-use quantick_control_wire::windows;
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
 
@@ -32,18 +30,6 @@ pub const fn of_row(row: RowId) -> Option<WindowAct> {
         RowId::ResetStartupDesk => WindowAct::ResetStartupDesk,
         _ => return None,
     })
-}
-
-/// The act a pane's ask stands for, if it is one of these. The settings
-/// act opens on the focused pane, so a slot asked from another pane
-/// keeps its own side and maps to none.
-#[must_use]
-pub const fn of_pane_ask(ask: PaneAsk, focused: bool) -> Option<WindowAct> {
-    match ask {
-        PaneAsk::Discipline => Some(WindowAct::Open(windows::DISCIPLINE)),
-        PaneAsk::IndicatorSettings(slot) if focused => Some(WindowAct::OpenIndicatorSettings(slot)),
-        _ => None,
-    }
 }
 
 /// The window's surfaces, lent for one call.
