@@ -3188,6 +3188,7 @@ name = "quantick-control-wire"
 version = "0.1.0"
 dependencies = [
  "png",
+ "proptest",
  "quantick-control",
  "quantick-control-host",
  "quantick-engine",
@@ -3422,6 +3423,7 @@ dependencies = [
 name = "quantick-paper"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "quantick-appearance",
  "quantick-engine",
  "quantick-sim",

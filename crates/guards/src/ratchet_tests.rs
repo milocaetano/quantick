@@ -384,6 +384,24 @@ fn a_cut_to_zero_drops_the_entry() {
     );
 }
 
+/// A lone entry tightened to zero is a budget of zero, not a missing budget:
+/// the next file to grow fails on the cap, and a fold writes `!budget 0`.
+#[test]
+fn a_lone_entry_cut_to_zero_leaves_a_budget_of_zero() {
+    let dir = workspace("src/a.md 90\n");
+    POLICY
+        .tighten(dir.path(), &[("src/a.md".into(), 0)], 0)
+        .expect("tightens");
+    let recorded = POLICY.baseline(dir.path()).expect("the cut parses");
+    assert!(recorded.entries.is_empty(), "{:?}", recorded.entries);
+    assert_eq!(recorded.budget.as_ref().expect("budget").allowed, 0);
+    assert!(POLICY.budget_verdict(&recorded, 0).is_none());
+    let finding = POLICY
+        .budget_verdict(&recorded, 1)
+        .expect("growth past zero is over budget");
+    assert_eq!(finding.remedy, "budget");
+}
+
 #[test]
 fn a_nested_or_misnamed_raise_file_is_refused_rather_than_skipped() {
     let dir = workspace("!budget 100\nsrc/a.md 90\n");
