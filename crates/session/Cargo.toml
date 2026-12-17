@@ -18,7 +18,6 @@ quantick-chart-interaction = { path = "../chart-interaction" }
 # anchored to its bars, and the footprint bar its closes are heard with.
 quantick-backpressure = { path = "../backpressure" }
 quantick-drawings = { path = "../drawings" }
-quantick-indicators = { path = "../indicators" }
 quantick-engine = { path = "../engine" }
 # The order-flow pane (`pane_flow`): its book worker, the depth events it
 # hands that worker and the layer switches its panel flips.
