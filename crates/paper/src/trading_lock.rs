@@ -734,8 +734,15 @@ impl TradingLock {
     ///
     /// # Errors
     ///
-    /// No session date is told yet: there is no day to lock.
+    /// No asset is named (an empty one, or one with `:`), or no session
+    /// date is told yet: there is no day to lock.
     pub fn lock_now(&mut self, at: RouteAsset<'_>) -> Result<(), PaperError> {
+        if at.asset.trim().is_empty() || at.asset.contains(':') {
+            return Err(PaperError::invalid(format!(
+                "asset '{}' names no market to lock",
+                at.asset
+            )));
+        }
         let dated = self.dated;
         let day = (self.day.as_mut())
             .filter(|_| dated)

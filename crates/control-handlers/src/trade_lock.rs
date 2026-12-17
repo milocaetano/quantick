@@ -306,11 +306,6 @@ impl<H: PaperHost + ?Sized> Call<H> for LockNowInput {
                 })?,
         };
         let asset = input.asset.as_deref().unwrap_or(here.asset);
-        if asset.trim().is_empty() || asset.contains(':') {
-            return Err(ControlError::invalid_request(format!(
-                "asset '{asset}' is not one trade.lock.read names"
-            )));
-        }
         lock.lock_now(RouteAsset { route, asset })
             .map_err(invalid)?;
         Ok(lock.edit_report())

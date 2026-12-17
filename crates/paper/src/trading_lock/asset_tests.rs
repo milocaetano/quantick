@@ -110,6 +110,15 @@ fn lock_now_refuses_that_asset_in_any_mode_and_survives_a_restart() {
     let mut lock = TradingLock::new(LockRules::default(), None);
     assert!(lock.lock_now(WIN).is_err(), "no day before a date is told");
     lock.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
+    for bare in [
+        Route::Sim.into(),
+        RouteAsset {
+            asset: "a:b",
+            ..WIN
+        },
+    ] {
+        assert!(lock.lock_now(bare).is_err(), "{bare:?} names no asset");
+    }
     lock.lock_now(WIN).expect("locked");
     let day = lock.take_changed().expect("the lock is kept with the day");
     lock.lock_now(WIN).expect("again");
