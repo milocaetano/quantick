@@ -38,12 +38,11 @@ use quantick_control::{
 };
 use quantick_control_local::client::{ConnectOptions, LocalClient};
 use quantick_control_wire::readback::{Expect, Replay, SampleFacts};
-use quantick_shell_runtime::control_hosting::docs;
 use serde_json::{Value, json};
 
 use super::*;
 use crate::control::{ControlAccess, retry_matrix};
-use quantick_shell_runtime::control_hosting::gateway::retry_seams::ServedRequest;
+use quantick_shell_runtime::control_hosting::{docs, gateway::retry_seams::ServedRequest};
 
 /// The name every test client connects under, and so the author every object
 /// an interrupted call placed is attributed to.
