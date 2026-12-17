@@ -183,7 +183,7 @@ fn independent_annotations_do_not_run_the_temporary_conversion_plan() {
         app.control_action(
             capability,
             version,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::json!({"anchors": points}),
         )
         .unwrap();

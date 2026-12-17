@@ -231,7 +231,12 @@ fn settings_call(
 ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
     let mut input = json!({ "tab_id": app.runtime.tabs.active_id().to_string() });
     (input.as_object_mut().unwrap()).extend(fields.as_object().unwrap().clone());
-    app.control_action(capability, 1, crate::control::ActionOrigin::Human, input)
+    app.control_action(
+        capability,
+        1,
+        quantick_control_handlers::local_invoke::ActionOrigin::Human,
+        input,
+    )
 }
 
 fn panel_open(app: &QuantickApp) -> bool {

@@ -67,7 +67,7 @@ fn opening_drawing_ownership_refuses_preferences_until_adoption_without_changing
             .control_action(
                 "chart.drawings.autosave.set",
                 1,
-                crate::control::ActionOrigin::Human,
+                quantick_control_handlers::local_invoke::ActionOrigin::Human,
                 input,
             )
             .expect_err("an arriving pane has no drawing owner yet");
@@ -77,7 +77,7 @@ fn opening_drawing_ownership_refuses_preferences_until_adoption_without_changing
     let error = app.control_action(
         "annotate.label.create",
         1,
-        crate::control::ActionOrigin::Human,
+        quantick_control_handlers::local_invoke::ActionOrigin::Human,
         serde_json::json!({ "anchors": [{"time_unix_ms": 1500, "price": "100.5"}], "text": "too early" }),
     ).expect_err("annotation creation also waits for the adopted owner");
     assert!(error.retryable);
@@ -108,7 +108,7 @@ fn opening_drawing_ownership_refuses_preferences_until_adoption_without_changing
     app.control_action(
         "chart.drawings.autosave.set",
         1,
-        crate::control::ActionOrigin::Human,
+        quantick_control_handlers::local_invoke::ActionOrigin::Human,
         serde_json::json!({ "tab_id": tab.to_string(), "pane_id": pane.to_string(), "on": false }),
     )
     .unwrap();
@@ -232,7 +232,7 @@ fn opening_drawing_ownership_defers_native_paste_without_advancing_its_offset() 
 
 #[test]
 fn save_as_rebinds_drawings_before_an_immediate_annotation() {
-    use crate::control::ActionOrigin;
+    use quantick_control_handlers::local_invoke::ActionOrigin;
     use serde_json::json;
 
     let (mut app, _) = app_with_history(8);
@@ -580,7 +580,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_an_extra_pane() {
         app.control_action(
             capability,
             1,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::json!({ "tab_id": tab.to_string() }),
         )
         .unwrap();
@@ -640,7 +640,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
     app.control_action(
         "workspace.revert",
         1,
-        crate::control::ActionOrigin::Human,
+        quantick_control_handlers::local_invoke::ActionOrigin::Human,
         serde_json::json!({ "tab_id": tab.to_string() }),
     )
     .unwrap();
@@ -653,7 +653,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
     app.control_action(
         "workspace.revert.undo",
         1,
-        crate::control::ActionOrigin::Human,
+        quantick_control_handlers::local_invoke::ActionOrigin::Human,
         serde_json::json!({ "tab_id": tab.to_string() }),
     )
     .unwrap();

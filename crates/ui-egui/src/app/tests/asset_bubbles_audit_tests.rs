@@ -6,7 +6,7 @@
 //! agent calls.
 use super::asset_bubbles_tests::{look, maintain, select_market, shipped_config};
 use super::*;
-use crate::control::ActionOrigin;
+use quantick_control_handlers::local_invoke::ActionOrigin;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SaveSwitch};
 use quantick_stores::bubble_assets::{AssetBubbles, BUBBLES_LAYER_DEFAULT};
 use quantick_stores::bubble_presets::{BubblePreset, BubblePresetFile, embedded, load_from};

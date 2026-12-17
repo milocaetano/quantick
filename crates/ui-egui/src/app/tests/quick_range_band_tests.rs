@@ -224,7 +224,7 @@ fn a_call_takes_the_shown_cvd_band_and_refuses_an_absent_or_collapsed_one() {
         let result = app.control_action(
             crate::control::TREND_LINE_CAPABILITY_ID,
             1,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::json!({
                 "anchors": [first, last],
                 "band": {"indicator": {"kind": kind, "ordinal": 0}},

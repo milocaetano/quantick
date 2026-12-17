@@ -5,9 +5,9 @@ use quantick_control::id::PermissionId;
 
 #[test]
 fn access_panel_uses_registered_lifecycle_and_authoritative_host() {
-    crate::control::ControlAccess::assert_native_panel_widgets();
+    crate::control::assert_native_panel_widgets();
     let mut surfaces = Surfaces::default();
-    let mut access = crate::control::ControlAccess::new();
+    let mut access = crate::control::new_access();
     let ctx = eframe::egui::Context::default();
     assert!(!surfaces.access_panel.model_state.open);
     surfaces.access_panel.update(Intent::Open);

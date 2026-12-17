@@ -19,11 +19,10 @@
 //! are their owners' own tests, not cited per row: the idempotency store in
 //! `control-host` and revocation in `gateway`.
 //!
-//! The application thread is served through the `#[cfg(test)]` seams in
-//! `control/gateway/tests/retry_seams_tests.rs` where a test has to see what reached it:
-//! [`crate::control::ServedRequest::began`] is the flag the idempotency store's
-//! unknown-outcome branch reads, so "the retry did not act" is asserted on
-//! exactly the thing that decides it.
+//! The application thread is served through the gateway's `retry_seams`
+//! where a test has to see what reached it: [`ServedRequest::began`] is the
+//! flag the idempotency store's unknown-outcome branch reads, so "the retry
+//! did not act" is asserted on exactly the thing that decides it.
 
 use quantick_layers::OrderflowSwitch;
 use std::{
@@ -42,7 +41,8 @@ use quantick_control_wire::readback::{Expect, Replay, SampleFacts};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::control::{ControlAccess, ServedRequest, retry_matrix};
+use crate::control::{ControlAccess, retry_matrix};
+use quantick_shell_runtime::control_hosting::gateway::retry_seams::ServedRequest;
 
 /// The name every test client connects under, and so the author every object
 /// an interrupted call placed is attributed to.

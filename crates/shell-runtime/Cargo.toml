@@ -11,7 +11,10 @@ default = []
 # The recording alert sink, the per-thread wall-clock pin and the layouts
 # redirect the shell's tests use. Named only from a `[dev-dependencies]` table; the graph guard
 # refuses it anywhere else, so a shipped build never carries it.
-test-support = ["quantick-workspace/test-support"]
+test-support = ["quantick-workspace/test-support", "quantick-gateway/test-support"]
+# The control plane's launch hooks: scoped grants, local reads and the
+# harness's own capture.
+control-harness = []
 # The launch scenarios' hook that names the layout a pane opens on.
 scenario-harness = ["quantick-session/scenario-harness"]
 
@@ -49,6 +52,8 @@ quantick-ui-model = { path = "../ui-model" }
 quantick-workspace = { path = "../workspace" }
 # The OS entropy an alert target's new drawing identity is drawn from.
 getrandom = { workspace = true }
+# The bounded queue a child window's final paint hands its pixels back on.
+crossbeam-channel = { workspace = true }
 # The ticket size the account route reads.
 rust_decimal = { workspace = true }
 # The strategy-describe provider's HTTP client, on its own worker thread.

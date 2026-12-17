@@ -91,7 +91,7 @@ fn saved_workspace_restores_both_right_and_vertical_rails() {
     app.control_action(
         "layout.pane.resize_pair",
         1,
-        crate::control::ActionOrigin::Human,
+        quantick_control_handlers::local_invoke::ActionOrigin::Human,
         serde_json::json!({"upper_pane_id": upper.to_string(), "lower_pane_id": lower.to_string(), "fraction": "0"}),
     ).unwrap();
     assert!(app.active_tab_mut().canvas.fold(true, true));

@@ -26,7 +26,7 @@ pub(super) fn notify(
             Notice::Toast(text) => crate::surfaces::toast::note(toast, text, instant_now()),
             Notice::Popup { title, message } => {
                 let author = "Local alert".to_owned();
-                let shown = crate::control::AgentPopup {
+                let shown = quantick_control_wire::notify::AgentPopup {
                     title,
                     message,
                     author,

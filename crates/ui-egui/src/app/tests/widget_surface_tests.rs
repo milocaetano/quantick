@@ -2,7 +2,7 @@
 //! opens, reads back what its window paints, and closes.
 use super::asset_bubbles_tests::shipped_config;
 use super::*;
-use crate::control::ActionOrigin;
+use quantick_control_handlers::local_invoke::ActionOrigin;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
 use serde_json::{Value, json};

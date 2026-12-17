@@ -362,7 +362,7 @@ fn a_hand_switch_takes_a_restored_tab_over() {
 
 /// `feed.contract.roll` as an agent calls it.
 fn roll_by_agent(app: &mut QuantickApp) -> serde_json::Value {
-    let mut access = crate::control::ControlAccess::new();
+    let mut access = crate::control::new_access();
     let actor = crate::app::control_host::tests::fake::FakeWindow::assistant();
     let input = serde_json::json!({
         "tab_id": app.runtime.tabs.active_id().to_string(),

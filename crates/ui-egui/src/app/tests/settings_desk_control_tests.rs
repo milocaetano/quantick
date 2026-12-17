@@ -169,8 +169,13 @@ fn desk_save_reports_a_layout_write_failure_and_retries() {
 fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_policy() {
     let (mut app, ctx, _directory) = granted("drawing-policy-without-frame");
     let call = |app: &mut QuantickApp, capability: &str, input| {
-        app.control_action(capability, 1, crate::control::ActionOrigin::Human, input)
-            .unwrap()
+        app.control_action(
+            capability,
+            1,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
+            input,
+        )
+        .unwrap()
     };
     call(&mut app, "workspace.autosave.set", json!({ "on": true }));
     run_frame(&mut app, &ctx);
@@ -324,7 +329,7 @@ fn the_desk_door_settles_the_record_row_and_the_window_the_agent_rows() {
         !app.surfaces.access_panel.model_state.open,
         "no gateway, no panel"
     );
-    app.control.control_access = Some(crate::control::ControlAccess::new());
+    app.control.control_access = Some(crate::control::new_access());
     settle(&mut workspace_calls!(app), &ctx, Action::OpenAgentAccess);
     assert!(app.surfaces.access_panel.model_state.open);
 }

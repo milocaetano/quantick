@@ -265,6 +265,8 @@ impl WindowCapture for Window {
             zoom,
         }
     }
+    /// The runtime asks no capture of this window.
+    fn request_capture(&self, _: crate::window_capture::CaptureTarget<'_>) {}
 }
 
 #[test]
