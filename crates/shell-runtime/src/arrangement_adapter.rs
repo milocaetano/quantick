@@ -315,4 +315,4 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
 
 #[cfg(test)]
 #[path = "arrangement_adapter_tests.rs"]
-mod arrangement_adapter_tests;
+pub(crate) mod arrangement_adapter_tests;

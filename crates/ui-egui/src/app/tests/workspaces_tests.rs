@@ -74,76 +74,6 @@ fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
     let _ = std::fs::remove_file(&file);
 }
 
-/// Opening a workspace *replaces* the tab strip rather than growing it.
-///
-/// `restore_workspace` was written for startup, where tab zero is already
-/// the file's first market. Mid-session it is whatever the trader was
-/// looking at, so adopting it would leave one market carrying another's
-/// name — and every other saved tab would be opened on top of the ones
-/// already there, multiplying the strip and the live feeds with it.
-#[test]
-fn opening_a_workspace_replaces_the_tab_strip_instead_of_growing_it() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
-    assert_eq!(app.runtime.tabs.len(), 2, "the trader has two markets open");
-
-    // A saved workspace naming one market, and not the one on screen.
-    let config = app.config.clone();
-    app.restore_workspace(ui_state::restore(
-        ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab::new(
-                "binance",
-                "TESTUSDT",
-                quantick_stores::config::DeclaredLayout::Flow,
-                "tick:50",
-            )],
-            None,
-        ),
-        &config,
-        crate::pane::clamp_pane_fraction,
-    ));
-
-    assert_eq!(
-        app.runtime.tabs.len(),
-        1,
-        "the strip is the workspace's, not the workspace on top of what was there"
-    );
-    assert_eq!(app.runtime.tabs[0].core.symbol, "TESTUSDT");
-    assert!(
-        app.runtime.tabs.active_index() < app.runtime.tabs.len(),
-        "and the active index points at a tab that exists"
-    );
-}
-
-/// Wiring only: a restored file's parked tabs reach the toast and ride the next save.
-#[test]
-fn parked_tabs_are_announced_and_carried_into_the_next_capture() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let waiting = ui_state::SavedTab::new(
-        "absent-venue",
-        "WINZ26",
-        quantick_stores::config::DeclaredLayout::Flow,
-        "tick:50",
-    );
-    let config = app.config.clone();
-    app.restore_workspace(ui_state::restore(
-        ui_state::Workspace::new(true, None, 0, vec![waiting.clone()], None),
-        &config,
-        crate::pane::clamp_pane_fraction,
-    ));
-    assert_eq!(
-        app.surfaces.toast.model_state.message(),
-        Some("1 tab waiting for absent-venue")
-    );
-    assert_eq!(
-        app.workspace_state().capture_workspace().parked,
-        vec![waiting]
-    );
-}
-
 #[test]
 fn saved_workspace_restores_both_right_and_vertical_rails() {
     let ctx = egui::Context::default();
@@ -402,7 +332,10 @@ fn grouping_restart_commits_only_after_command_is_queued() {
 }
 
 /// And restoring it puts the window back. The pair is the whole feature:
-/// a capture nothing can reopen is a file, not a workspace.
+/// a capture nothing can reopen is a file, not a workspace. What the restore
+/// itself does is shell-runtime's `workspace_restore_tests`; this needs real
+/// frames, which build the time pane a frame after the restore, and the
+/// window's own dock, rail and popup.
 #[test]
 fn a_restored_workspace_puts_the_window_back() {
     let ctx = egui::Context::default();
@@ -433,24 +366,11 @@ fn a_restored_workspace_puts_the_window_back() {
     run_frame(&mut app, &ctx);
 
     let tab = app.active_tab();
-    assert_eq!(tab.canvas.layout, CanvasLayout::TimeAndFlow);
-    assert!((tab.canvas.split_fraction - 0.4).abs() < f32::EPSILON);
-    assert_eq!(
-        tab.focused_side(),
-        PaneSide::Flow,
-        "the saved focus wins over the pane the layout switch revealed"
-    );
-    assert_eq!(
-        tab.flow_pane.series.state.spec(),
-        &BarSpec::Dollar(rust_decimal::Decimal::from(250_000)),
-        "the flow pane opens on the rule the workspace recorded"
-    );
     assert_eq!(
         tab.time_pane().map(|pane| *pane.series.state.spec()),
         Some(BarSpec::Time(300_000).into()),
         "and the time pane on its saved interval, not the header default"
     );
-    assert_eq!(app.runtime.tz.minutes(), 330);
     assert!(
         !app.surfaces.dock.visible(),
         "a dock the trader hid stays hidden, tab remembered underneath"

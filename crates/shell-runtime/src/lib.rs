@@ -27,6 +27,7 @@ pub mod replay_home;
 pub mod strategy_describe;
 pub mod threads;
 pub mod workspace_picker;
+mod workspace_restore;
 pub mod workspace_store;
 
 #[cfg(test)]

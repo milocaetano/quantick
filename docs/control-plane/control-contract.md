@@ -173,6 +173,12 @@ are written there on demand.
 The compatibility rule is:
 
 - Adding an optional field, capability, scope, or event kind is additive.
+- An input schema's `enum` or union (`oneOf`, `anyOf`) that only gains values
+  or branches is additive; a gained `oneOf` branch must be disjoint from every
+  old one. An output schema's stays breaking: readers tolerate unknown fields,
+  not unknown variants. The direction comes from the published file name
+  (`-input-`, `-request-`, `-query-`, `request-envelope`); any other is an
+  output.
 - Removing or renaming a field, making an optional field required, changing a
   unit, narrowing a valid range, or changing the meaning of a value is
   breaking.

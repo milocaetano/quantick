@@ -193,7 +193,8 @@ Decided by the project's coordinator, alongside the matching amendment to ADR
 `ChartPane` or `PaperTrading` to leave, and those types stay in place. An
 adapter that reads only `PaneCore` and other non-egui `Tab` state becomes
 generic over `S: TabShell`, as `control-handlers`' `tab_doors.rs` does. Read
-adapters move to `control-handlers`; adapters that read the clock, entropy or
+adapters move to their headless owner, the crate whose port they implement
+(`control-handlers` or `ui-model`); adapters that read the clock, entropy or
 operator paths move to `shell-runtime`. The egui surfaces they borrow are
 reached through small chrome ports that `ui-egui` implements.
 
