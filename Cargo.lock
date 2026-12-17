@@ -3175,9 +3175,9 @@ name = "quantick-control-local"
 version = "0.1.0"
 dependencies = [
  "dirs",
- "libc",
  "quantick-control",
  "quantick-test-support",
+ "rustix 1.1.4",
  "serde_json",
  "thiserror 2.0.19",
  "windows-sys 0.61.2",
