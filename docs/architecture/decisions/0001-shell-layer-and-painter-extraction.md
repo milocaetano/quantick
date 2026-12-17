@@ -56,7 +56,8 @@ Every lens agreed on three points:
 - Painters reuse the existing `appearance::ScenePrim` path. No new layer is added.
 - The `Tab`/`ChartPane`/`PaperTrading` move is held. Its extension traits and
   `pub` fields would cost more than they buy. It reopens only when a second shell
-  exists.
+  exists. The types still stay, but the 2026-12-16 amendment lets wiring around
+  them leave `ui-egui`.
 
 ### The shell layer
 
@@ -131,7 +132,8 @@ These land with the PR that creates `shell-runtime`, not later:
 - **A first, including the `Tab`/`ChartPane`/`PaperTrading` move.** It needs
   about 120 egui methods behind extension traits and `pub` fields reached by more
   than 100 test files. A reviewer reads both as a smell, and it helps a native
-  shell only. Held until a second shell exists.
+  shell only. Held until a second shell exists. See the 2026-12-16 amendment for
+  the wiring that may leave without these types.
 - **B alone, no runtime crate** (the devil's advocate). A crate whose only
   consumer is `app` can read as "`app` with a manifest", and `app` plus the
   runtime adds up to the same total. Answered by capping the runtime to cold
@@ -143,3 +145,20 @@ These land with the PR that creates `shell-runtime`, not later:
 - **A stop line after P5,** with later painters riding on feature PRs (the cost
   lens). Overruled by the trader, who wants the remaining painting done in
   dedicated PRs.
+
+## Amendment, 2026-12-16: wiring generic over `TabShell`
+
+Decided by the project's coordinator. `Tab`, `ChartPane` and `PaperTrading` do
+not move, but wiring that reads only `PaneCore` and other non-egui state of
+`quantick_session::tab::Tab<S: TabShell>` may become generic over `S: TabShell`
+and leave `ui-egui`, as `control-handlers`' `tab_doors.rs` already does.
+
+- Read adapters move to their headless owner, `control-handlers`.
+- Shell adapters that read the clock, entropy or operator paths move to
+  `shell-runtime`.
+- The egui surfaces they borrow (toast, dock, rail, favorites, inspector,
+  inline edit) are reached through small chrome ports that `ui-egui`
+  implements.
+
+No new holder type is needed: `Tab` already keeps its egui state behind
+`S::Ui` and `S::Pane`, so the seam exists.

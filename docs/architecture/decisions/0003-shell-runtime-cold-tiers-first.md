@@ -20,7 +20,8 @@ set:
 - `ui-egui` production dependencies drop to 12 or fewer;
 - at least 15k `ui-egui` lines (production plus tests) move, each with its
   wiring tests;
-- every step is a pure move with net change of +50 lines or less.
+- every step is a pure move with net change of +50 lines or less (one exception:
+  see the 2026-12-16 amendment).
 
 The bar is not met on either of its first two counts.
 
@@ -88,7 +89,7 @@ laundering, so this note rejects it.
 | Tier | Production | Tests that move with it | Blocker |
 |---|---|---|---|
 | ADR 0001's cold tiers: workers, audio, `store_home`, `workspace_store`, `paper_account`, `paper_state`, and `control/` and `app/control_host` without the toolkit | about 3.1k | about 1.3k (`control/contract`, `indicator_worker`, `audio`, `store_home`, `app/control_host` tests) | none |
-| Adapters and `*_wiring` files under `app/` that never name the toolkit (`layout_wiring`, `arrangement_adapter`, `paper_wiring`, `workspace_restore` and others, about 2.9k) | about 2.9k | under 0.2k | They implement `control-handlers` ports over borrowed `QuantickApp`/`Tab` fields. They can leave only if those types leave, which ADR 0001 holds. |
+| Adapters and `*_wiring` files under `app/` that never name the toolkit (`layout_wiring`, `arrangement_adapter`, `paper_wiring`, `workspace_restore` and others, about 2.9k) | about 2.9k | under 0.2k | They implement `control-handlers` ports over borrowed `QuantickApp`/`Tab` fields. They can leave only if those types leave, which ADR 0001 holds. The 2026-12-16 amendment below lets them leave generic over `TabShell` instead. |
 | Other egui-free items inside files that do name the toolkit | up to about 5.8k | none of their own | Taking them out splits files item by item. That is a rewrite, not a pure move. |
 | `app/tests` | — | 0 of 70.4k | 107 of its 128 files build `QuantickApp`, an `eframe::App`, and drive frames. |
 
@@ -184,3 +185,17 @@ toolkit) follow in their own changes.
   view structs that the owner builds for each widget. That brings back the
   mirror-type cost that parked chart_settings in ADR 0002, so a dropped row
   costs lines, one surface family at a time.
+
+## Amendment, 2026-12-16: adapters leave without the `Tab` move
+
+Decided by the project's coordinator, alongside the matching amendment to ADR
+0001. The `*_wiring` and adapter files above no longer wait for `Tab`,
+`ChartPane` or `PaperTrading` to leave, and those types stay in place. An
+adapter that reads only `PaneCore` and other non-egui `Tab` state becomes
+generic over `S: TabShell`, as `control-handlers`' `tab_doors.rs` does. Read
+adapters move to `control-handlers`; adapters that read the clock, entropy or
+operator paths move to `shell-runtime`. The egui surfaces they borrow are
+reached through small chrome ports that `ui-egui` implements.
+
+A step may exceed the +50-line net bar only when it introduces one of those
+chrome ports, and its pull request must say so.
