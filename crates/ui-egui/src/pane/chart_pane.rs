@@ -14,7 +14,7 @@ use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as 
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
 use quantick_session::pane_layers::{PaneLayerRead, PaneLayerWrite};
-use quantick_session::pane_stack::TabPane;
+use quantick_session::pane_stack::{DrawnChart, TabPane};
 use std::collections::BTreeMap;
 
 use crate::bands;
@@ -120,6 +120,13 @@ impl TabPane for ChartPane {
     fn drawn_area(&self) -> Option<PixelRect> {
         self.frame.area
     }
+    fn drawn_chart(&self) -> Option<DrawnChart> {
+        Some(DrawnChart {
+            area: self.frame.chart_area?,
+            candles_right: self.frame.candles_right,
+            auto_range: self.frame.auto_range,
+        })
+    }
     fn forget_lane_divider(&mut self) {
         self.frame.lane_divider_x = None;
     }
@@ -133,16 +140,6 @@ impl TabPane for ChartPane {
 }
 
 impl ChartPane {
-    /// The candle view on screen: the stored one, or on a tape-only pane the
-    /// live edge, a copy, so the stored one waits for the candles untouched.
-    pub(crate) fn shown_viewport(&self) -> crate::viewport::Viewport {
-        let mut view = self.model.viewport;
-        if self.tape_modes().0 {
-            view.snap_to_live();
-        }
-        view
-    }
-
     /// The jump-to-live chip this pane offers on the candles' published time strip. On a
     /// tape-only pane the stored view waits unseen, so there is no way back to offer.
     pub(super) fn shown_live_chip(&self) -> Option<egui::Rect> {

@@ -45,6 +45,17 @@ pub trait StackPane {
     fn core_mut(&mut self) -> &mut PaneCore<Self::Threads, Self::Flow>;
 }
 
+/// Where the last frame drew a pane's chart, and the price range it fitted.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnChart {
+    /// The chart, without its axes and the live lane.
+    pub area: PixelRect,
+    /// Where the candles ended: the lane's divider, or a closed tape's rail.
+    pub candles_right: Option<f32>,
+    /// The `(low, high)` price range the auto fit chose.
+    pub auto_range: Option<(f64, f64)>,
+}
+
 /// A pane a tab holds: its core, plus what the tab builds, resets and reads
 /// on the window's side of it, where the framing the draw measured and the
 /// owners of the layer switches live.
@@ -67,6 +78,8 @@ pub trait TabPane: StackPane + Sized {
     fn visible_slots(&self) -> Option<(usize, usize)>;
     /// Where the last frame drew the pane; `None` while it is off screen.
     fn drawn_area(&self) -> Option<PixelRect>;
+    /// Where the last frame drew the chart inside the pane; `None` before it laid the chart out.
+    fn drawn_chart(&self) -> Option<DrawnChart>;
     /// Drop the lane divider the last frame placed, for a series rebuilt from nothing.
     fn forget_lane_divider(&mut self);
     /// Restore the layer switches in `states` as the trader's own.
