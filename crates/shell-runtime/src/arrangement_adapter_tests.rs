@@ -15,6 +15,7 @@ use quantick_session::HistorySettings;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestShell, TestTab, test_config};
 use quantick_session::tab_core::Now;
+use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_stores::config::AppConfig;
 use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::script_library::ScriptLibrary;
@@ -33,7 +34,7 @@ use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::WorkspaceId;
 
-use super::{ArrangementAdapter, ArrangementChrome, ChromeCapture, show_home};
+use super::{ArrangementAdapter, ArrangementChrome, ChromeCapture, StripAsk, show_home};
 use crate::layout_adapter::LayoutChrome;
 use crate::workspace_store::WorkspaceStore;
 
@@ -48,6 +49,11 @@ pub(crate) struct Chrome {
     pub(crate) inspector: Option<Option<[f32; 2]>>,
     pub(crate) favorites: Option<Vec<String>>,
     footprint: bool,
+    /// The symbols of the tabs the strip let go.
+    pub(crate) closed: Vec<String>,
+    menu: WorkspaceMenuState,
+    /// The flow band was off screen when last painted.
+    pub(crate) flow_band_hidden: bool,
     candle_width: Option<f32>,
     dialogs: layout_dialogs::State,
     pub(crate) rail_state: quantick_ui_model::tool_rail::State,
@@ -81,7 +87,13 @@ impl ArrangementChrome<TestShell> for Chrome {
         self.inspector = Some(position);
     }
     fn flow_band_drawn(&self, _tab: &TestTab) -> bool {
-        true
+        !self.flow_band_hidden
+    }
+    fn settle_strip(&mut self, (_, closed): StripAsk<TestShell>, _tz: TzOffset) {
+        self.closed.extend(closed.map(|tab| tab.core.symbol));
+    }
+    fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {
+        &mut self.menu
     }
     fn capture(&self) -> ChromeCapture<'_> {
         ChromeCapture {

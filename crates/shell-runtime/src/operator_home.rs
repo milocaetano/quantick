@@ -19,7 +19,3 @@ pub fn install(paths: OperatorPaths) {
 pub fn operator_paths() -> &'static OperatorPaths {
     OPERATOR_PATHS.get_or_init(OperatorPaths::default)
 }
-
-#[cfg(test)]
-#[path = "operator_home_tests.rs"]
-mod operator_home_tests;

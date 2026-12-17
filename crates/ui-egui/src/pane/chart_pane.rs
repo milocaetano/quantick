@@ -13,7 +13,7 @@ use quantick_chart::side_label::SideLabel;
 use quantick_control_handlers::bubble_scale::BubbleScalePane;
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
-use quantick_session::pane_layers::{PaneLayerRead, PaneLayerWrite};
+use quantick_session::pane_layers::PaneLayerRead;
 use quantick_session::pane_stack::{DrawnChart, TabPane};
 use std::collections::BTreeMap;
 
@@ -179,21 +179,7 @@ impl ChartPane {
     }
 
     pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
-        PaneMenuWrite {
-            layer: PaneLayerWrite {
-                pane: self.core.id,
-                layers: &mut self.core.layers,
-                orderflow: self.core.orderflow.as_mut(),
-                state: &self.core.series.state,
-                presentation: &mut self.core.presentation,
-                drawings: &mut self.core.drawings,
-            },
-            model: &mut self.core.model,
-            gestures: &mut self.core.gestures,
-            price_view: &mut self.core.price_view,
-            series: self.core.series.read(&self.core.spec),
-            drawings_key: self.core.layout.drawings_key.as_ref(),
-        }
+        PaneMenuWrite::of(&mut self.core)
     }
     // The hot layer calls, each one line onto the view that owns its rule.
     pub(crate) fn layer_facts(&self, capabilities: Option<FeedCapabilities>) -> LayerFacts {

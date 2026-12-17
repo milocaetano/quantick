@@ -80,6 +80,27 @@ pub struct PaneMenuWrite<'a, F> {
     pub drawings_key: Option<&'a DrawingKey>,
 }
 
+impl<'a, F> PaneMenuWrite<'a, F> {
+    /// The writable fields of a headless pane, borrowed one by one.
+    pub fn of<T: WorkerThreads>(core: &'a mut quantick_session::pane_core::PaneCore<T, F>) -> Self {
+        PaneMenuWrite {
+            layer: PaneLayerWrite {
+                pane: core.id,
+                layers: &mut core.layers,
+                orderflow: core.orderflow.as_mut(),
+                state: &core.series.state,
+                presentation: &mut core.presentation,
+                drawings: &mut core.drawings,
+            },
+            model: &mut core.model,
+            gestures: &mut core.gestures,
+            price_view: &mut core.price_view,
+            series: core.series.read(&core.spec),
+            drawings_key: core.layout.drawings_key.as_ref(),
+        }
+    }
+}
+
 /// The window's hosts a choice writes. `now` is passed in so this crate reads
 /// no clock.
 pub struct MenuWindow<'a, A> {

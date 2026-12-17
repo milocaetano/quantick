@@ -30,6 +30,7 @@ pub mod strategy_describe;
 pub mod threads;
 pub mod window_capture;
 pub mod workspace_bundle;
+pub mod workspace_owners;
 pub mod workspace_picker;
 mod workspace_restore;
 pub mod workspace_runtime;

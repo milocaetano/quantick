@@ -317,7 +317,7 @@ fn the_cell_menu_stays_open_on_a_tab_on_another_workspace() {
         let tab = app.runtime.tabs.active_id();
         let name = app.book().list().last().unwrap().name.clone();
         assert_ne!(name, "Default");
-        set_tab_workspace(&mut app.workspace_calls(), tab, &name).expect("a known workspace");
+        set_tab_workspace(&mut app.workspace_calls().owners(), tab, &name).unwrap();
         app.chrome.window_menu.tab_workspace.toggle_chip_menu(tab);
         let ctx = egui::Context::default();
         for frame in 0..12 {

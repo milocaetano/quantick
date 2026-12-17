@@ -3513,6 +3513,7 @@ dependencies = [
  "quantick-appearance",
  "quantick-chart",
  "quantick-chart-interaction",
+ "quantick-control",
  "quantick-control-handlers",
  "quantick-control-wire",
  "quantick-drawings",

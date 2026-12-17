@@ -1,10 +1,10 @@
 //! The per-tab workspace at the window: one state behind chip and snapshot, an
 //! edit that stays on its tab until Save to, and a first run no one can see.
 use super::*;
-use crate::app::tab_workspaces::live_recipe;
 use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::workspace_book::{save_tab_to, set_tab_workspace};
+use quantick_shell_runtime::workspace_owners::live_recipe;
 use quantick_stores::workspaces::{WorkspaceBook, WorkspaceBookStore, WorkspaceLook};
 
 mod workspace_cell_menu;
@@ -65,7 +65,7 @@ fn desk_of(name: &str, count: usize) -> (QuantickApp, u64, u64, crate::scratch::
 
 /// Read one tab now, as the frame's upkeep does for the active one.
 fn observe_tab(app: &mut QuantickApp, tab: u64) {
-    quantick_workspace::book_upkeep::observe_tab(&mut app.workspace_calls(), tab);
+    quantick_workspace::book_upkeep::observe_tab(&mut app.workspace_calls().owners(), tab);
 }
 
 fn edit_split(app: &mut QuantickApp, tab: u64, fraction: f32) {
