@@ -57,6 +57,6 @@ To bring your branch up to date, run `sh tools/merge_main.sh`; it also regenerat
 `cargo run -p quantick-guards` also enforces size, dependency and language limits. Some limits are ratchets: they may only go down. A failing guard names the file, the rule and the fix; the terms are in the [glossary](docs/glossary.md). `cargo run -q -p quantick-guards -- --report` prints how big each part of the code is today.
 
 - If you made something smaller, run `cargo run -p quantick-guards -- --tighten` and commit what it writes.
-- If you must raise a limit, add a baseline fragment named for your branch in that baseline's `.d/` folder (for example `crates/guards/app-lines-baseline.d/<branch>.txt` holding `crates/ui-egui +N`, `!budget +N` and a comment saying why). Never edit the baseline file itself.
+- If you must raise a limit, add a baseline fragment named for your branch in that baseline's `.d/` folder (for example `crates/guards/app-lines-baseline.d/<branch>.txt` holding `crates/ui-egui +N` and a comment saying why; a baseline of several entries also takes `!budget +N`). Never edit the baseline file itself.
 
 AI agents follow a longer process (agent reviews and automated merge checks) that starts at [AGENTS.md](AGENTS.md); [docs/why-this-much-process.md](docs/why-this-much-process.md) says why it exists. You do not need it to send a PR.

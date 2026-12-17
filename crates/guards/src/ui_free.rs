@@ -88,7 +88,7 @@ pub const ENTRY: &str = "crates/ui-egui";
 const SOURCE: &str = "crates/ui-egui/src/";
 
 /// How far below its ceiling the total may sit before the entry must be
-/// tightened. The size ratchet's number, for the size ratchet's reason: a
+/// tightened: a
 /// ceiling that must move on every deleted line is a ceiling that turns
 /// every unrelated change into a baseline conflict.
 pub const SLACK: usize = 200;
@@ -105,7 +105,7 @@ pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items th
     crates/guards/src/graph.rs) — move it there, or move as many UI-free lines out \
     of crates/ui-egui in the same change. A file only `ui-egui` can hold is exempted by one \
     `!exempt <path> <reason>` line in crates/guards/ui-free-baseline.txt; a deliberate raise is a new file in \
-    crates/guards/ui-free-baseline.d/ named for the branch, `crates/ui-egui +N` and `!budget +N` with \
+    crates/guards/ui-free-baseline.d/ named for the branch, `crates/ui-egui +N` with \
     a comment saying why, never an edit to the baseline. A total that fell needs no argument: `cargo run -p quantick-guards -- \
     --tighten` writes the new number.";
 

@@ -153,7 +153,9 @@ pub const FILES_POLICY: Policy = Policy {
     baseline_file: FILES_BASELINE,
     threshold: FILE_CAP,
     slack: SLACK,
-    budget_slack: size::BUDGET_SLACK,
+    // Wider than [`SLACK`]: it tracks every entry at once, so ordinary
+    // tightening moves it, and a budget rewritten on every split gets deleted.
+    budget_slack: 500,
     // Zero: the budget sums signed exceptions.
     budget_headroom: 0,
     unit: "test lines",

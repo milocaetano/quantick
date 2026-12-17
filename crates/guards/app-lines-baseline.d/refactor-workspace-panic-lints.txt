@@ -1,3 +1,0 @@
-# Six reasoned lint attributes in ui-egui replace the crate-level deny that the workspace lint table now owns.
-crates/ui-egui +7
-!budget +7
