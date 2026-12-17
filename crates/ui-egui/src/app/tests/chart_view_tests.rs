@@ -803,19 +803,18 @@ fn candle_appearance_change_is_render_only() {
 #[test]
 fn a_restored_bar_rule_moves_the_selector_that_edits_it() {
     let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab::new(
-                "binance",
-                "TESTUSDT",
-                quantick_stores::config::DeclaredLayout::Flow,
-                "tick:377",
-            )],
-            None,
-        ));
+    app.restore_workspace(ui_state::Workspace::new(
+        true,
+        None,
+        0,
+        vec![ui_state::SavedTab::new(
+            "binance",
+            "TESTUSDT",
+            quantick_stores::config::DeclaredLayout::Flow,
+            "tick:377",
+        )],
+        None,
+    ));
     let pane = &app.active_tab().flow_pane;
     assert_eq!(pane.series.state.spec(), &BarSpec::Tick(377));
     assert_eq!(

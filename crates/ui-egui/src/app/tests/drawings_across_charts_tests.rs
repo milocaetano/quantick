@@ -214,8 +214,7 @@ fn a_selection_on_a_twin_does_not_cost_the_other_chart_its_drawing() {
         .clone()
         .unwrap();
     // A second tab on the same market, workspace and named layout: one key, two panes.
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "TESTUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "TESTUSDT".to_owned(), None);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let twin = app.runtime.tabs.active_id();

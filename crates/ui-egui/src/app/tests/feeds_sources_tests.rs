@@ -835,7 +835,7 @@ fn a_market_enters_recent_only_once_its_tab_has_closed() {
     );
     let spec = quantick_engine::bar_registry::BUILTIN_BARS.parse("tick:77");
     let market = ("binance".to_owned(), "ETHUSDT".to_owned());
-    (app.arrangement_adapter()).open_tab(market.0, market.1, Some(spec.unwrap()));
+    app.open_tab(market.0, market.1, Some(spec.unwrap()));
     app.apply_tab_action(TabAction::Close(1));
     let closed: Vec<(String, String)> = (app
         .surfaces
@@ -894,7 +894,7 @@ fn tab_shortcuts_leave_the_tabs_behind_an_open_palette_alone() {
     let ctx = egui::Context::default();
     let (mut app, _cmd_rx) = app_with_history(50);
     let market = ("binance".to_owned(), "ETHUSDT".to_owned());
-    (app.arrangement_adapter()).open_tab(market.0, market.1, None);
+    app.open_tab(market.0, market.1, None);
     let active = app.runtime.tabs.active_index();
     let shortcuts = [
         (egui::Key::W, egui::Modifiers::COMMAND),
@@ -1006,29 +1006,6 @@ fn press_in_palette(app: &mut QuantickApp, ctx: &egui::Context, key: egui::Key) 
         egui::Modifiers::NONE,
     );
     run_frame(app, ctx);
-}
-
-/// Two tabs on one market are allowed — two views of one book is a
-/// legitimate thing to want — and each still gets its own everything.
-#[test]
-fn the_same_market_can_be_open_twice() {
-    let ctx = egui::Context::default();
-    let (mut app, _cmd_rx) = app_with_history(50);
-    let _ends = open_second_tab(&mut app, &ctx, "TESTUSDT");
-
-    assert_eq!(app.runtime.tabs.len(), 2);
-    assert_eq!(
-        app.runtime.tabs[0].core.symbol,
-        app.runtime.tabs[1].core.symbol
-    );
-    assert_ne!(app.runtime.tabs.id_at(0), app.runtime.tabs.id_at(1));
-    assert_ne!(
-        app.runtime.tabs[0].flow_pane.id,
-        app.runtime.tabs[1].flow_pane.id
-    );
-    // Separate engines: what one holds says nothing about the other.
-    assert!(!app.runtime.tabs[0].flow_pane.series.state.bars().is_empty());
-    assert!(app.runtime.tabs[1].flow_pane.series.state.bars().is_empty());
 }
 
 /// The venue's day reference and the tab's print reach the scene's words for

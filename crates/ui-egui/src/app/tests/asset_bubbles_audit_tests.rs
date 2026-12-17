@@ -16,8 +16,7 @@ use std::path::{Path, PathBuf};
 /// The mini index in two tabs, the first one selected.
 fn two_win_tabs() -> QuantickApp {
     let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
     select_market(&mut app, "metatrader-b3", "WIN$N");
     app.runtime.tabs.select(0);
     app
@@ -559,8 +558,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
             .files
             .set_ui_state_path(dir.join("ui-state.toml"));
         app.layers().restore();
-        app.arrangement_adapter()
-            .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
+        app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
         maintain(&mut app);
         app.runtime.tabs.select(0);
         // A first frame lays out the panes the feed declares, which the
