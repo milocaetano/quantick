@@ -10,7 +10,7 @@ use quantick_chart::pane_header::{
     BubbleSample, Capsule, CapsuleSide, FlowHeaderState, HeaderIntent, LayerGlyph, LayerToggle,
 };
 use quantick_chart::side_label::SideLabel;
-use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as target};
+use quantick_control_handlers::bubble_scale::BubbleScalePane;
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
 use quantick_session::pane_layers::{PaneLayerRead, PaneLayerWrite};
@@ -972,10 +972,10 @@ impl ChartPane {
         let owner = self.orderflow.as_ref()?;
         let facts = self.bubble_scale_facts()?;
         let scale = |sample: BubbleSample| {
-            let target = target(sample);
+            let target = sample.target();
             facts
-                .may_scale(target)
-                .then(|| owner.bubble_display_scale(target.into()))
+                .may_scale(target.into())
+                .then(|| owner.bubble_display_scale(target))
         };
         Some(FlowHeaderState::of(
             &owner.cached_config().live_lane,

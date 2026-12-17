@@ -77,7 +77,7 @@ impl SettingsOwner for WorkspaceCalls<'_> {
             SettingsAct::OpenAppearance => {
                 let chart_settings = &mut self.surfaces.chart_settings.model_state;
                 (LayerWiring::of(self.runtime, chart_settings))
-                    .open_settings(crate::surfaces::ChartSettingsTab::Candles);
+                    .open_settings(quantick_stores::candle_settings::ChartSettingsTab::Candles);
             }
             SettingsAct::Timezone(tz) => self.runtime.tz = tz,
             SettingsAct::PerfReadings(on) => self.health.show_perf = on,

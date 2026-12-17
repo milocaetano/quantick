@@ -7,12 +7,13 @@
 //! takes, so a click and an agent reach the same owner method.
 
 use eframe::egui;
-use quantick_control_handlers::window_act::{WindowAct, WindowHost};
+use quantick_control_handlers::window_act::WindowHost;
 use quantick_control_handlers::{
     alerts::AlertsHost, desk::DeskAct, layout::LayoutOwner,
     orderflow_settings::OrderflowSettingsHost, trade::PaperHost,
 };
 use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_session::window_act::WindowAct;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 
 use crate::app::{ChromePort, GatewayPort, TabsPort};

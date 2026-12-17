@@ -173,14 +173,14 @@ fn a_text_field_keeps_both_home_shortcuts() {
 #[test]
 fn close_replay_is_refused_while_home_hides_the_chart() {
     use crate::app::menu_bar::MenuCommand;
-    use quantick_control_handlers::window_act::WindowAct;
+    use quantick_session::window_act::WindowAct;
     assert!(MenuCommand::window(WindowAct::CloseReplay).needs_chart());
 }
 
 #[test]
 fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     use super::super::menu_bar::{MenuCall, MenuCommand, apply_menu_command_on};
-    use quantick_control_handlers::window_act::WindowAct;
+    use quantick_session::window_act::WindowAct;
     use quantick_stores::ui_state::PanelSection;
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();

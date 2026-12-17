@@ -5,6 +5,7 @@ use crate::surfaces::Surface;
 use crate::surfaces::chart_settings::*;
 use crate::surfaces::{SurfaceEnv, SurfaceResponse};
 use eframe::egui;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::chart_settings::{Intent, Model};
 use std::time::Instant;
 type ChartSettingsSurface = crate::surfaces::Adapter<Model, View>;

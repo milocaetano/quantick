@@ -96,11 +96,13 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
 /// Every hand call a frame's surfaces made runs, in the order they made it.
 #[test]
 fn hand_calls_keep_emission_order() {
-    let call = |capability| crate::HandCall {
-        capability,
-        version: 1,
-        input: serde_json::json!({}),
-        reply: crate::CallReply::AlertEditor,
+    let call = |expected_revision| {
+        let id = quantick_alerts::AlertId(1);
+        let command = quantick_alerts::AlertCommand::Pause {
+            id,
+            expected_revision,
+        };
+        crate::HandCall::Alert(Box::new(command))
     };
     let alerts = |asked| {
         HostEffect::Alerts(crate::alerts::Effects {
@@ -108,12 +110,8 @@ fn hand_calls_keep_emission_order() {
             ..crate::alerts::Effects::default()
         })
     };
-    let late = LateEffects::fold([
-        alerts("alerts.pause"),
-        HostEffect::BarSwitch(None),
-        alerts("alerts.delete"),
-    ]);
-    assert_eq!(late.calls, [call("alerts.pause"), call("alerts.delete")]);
+    let late = LateEffects::fold([alerts(1), HostEffect::BarSwitch(None), alerts(2)]);
+    assert_eq!(late.calls, [call(1), call(2)]);
     assert_eq!(late.alerts, None, "a call is not a host request");
 }
 

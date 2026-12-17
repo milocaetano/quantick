@@ -3,6 +3,7 @@ use super::*;
 use crate::scratch::ScratchDir;
 use quantick_chart::pane_style::ChartSurface;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 

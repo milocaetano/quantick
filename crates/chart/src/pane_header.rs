@@ -123,6 +123,15 @@ impl BubbleSample {
             Self::Tape => "Bubble size on the tape",
         }
     }
+
+    /// The bubbles the sample sizes.
+    #[must_use]
+    pub fn target(self) -> quantick_orderflow::BubbleScaleTarget {
+        match self {
+            Self::Candle => quantick_orderflow::BubbleScaleTarget::Candle,
+            Self::Tape => quantick_orderflow::BubbleScaleTarget::Tape,
+        }
+    }
 }
 
 /// Which control of a pane's header line or capsules this is.

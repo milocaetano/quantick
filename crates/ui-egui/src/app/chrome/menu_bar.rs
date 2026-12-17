@@ -5,10 +5,10 @@ use crate::app::{
 };
 use eframe::egui;
 use quantick_control_handlers::strategy_describe::StrategyDescribeHost;
-use quantick_control_handlers::window_act::WindowAct;
 use quantick_control_handlers::{desk::DeskAct, notify::AttentionHost};
 use quantick_control_wire::strategy_describe::Command;
 use quantick_control_wire::window_menu::{self as menu, RowId};
+use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
@@ -187,7 +187,7 @@ fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
         commands.push(MenuCommand::Call(MenuCall::OpenOrderFlowPanel(section)));
         return;
     }
-    if let Some(act) = WindowAct::of_row(id) {
+    if let Some(act) = quantick_control_handlers::window_act::of_row(id) {
         commands.push(MenuCommand::window(act));
         return;
     }

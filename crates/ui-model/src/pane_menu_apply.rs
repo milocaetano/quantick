@@ -24,7 +24,6 @@ use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{Effect, Intent, MenuIntent, Model, ObjectAction, update};
 use quantick_chart_interaction::pane_menu::TapeFact;
-use quantick_control_handlers::bubble_scale::sample_target;
 use quantick_drawings::gesture::{PaneGestures, PlacementDefaults};
 use quantick_drawings::{
     DRAWING_TOOLS, DeleteOutcome, Drawing, DrawingBand, DrawingId, DrawingTool, Drawings,
@@ -322,7 +321,7 @@ pub fn apply_header<F: PaneMenuFlow>(
         HeaderIntent::SetView(view) => _ = flow.pane_mut().set_lane_view(view),
         // A refused gain changes nothing, so it never marks the asset dirty.
         HeaderIntent::SetSample(sample, scale) => {
-            let target = sample_target(sample).into();
+            let target = sample.target();
             flow.edit_config(&mut |config| _ = config.bubbles.display_scale.try_set(target, scale));
         }
         // Answered above.

@@ -36,6 +36,15 @@ impl From<BubbleScaleTarget> for quantick_orderflow::BubbleScaleTarget {
     }
 }
 
+impl From<quantick_orderflow::BubbleScaleTarget> for BubbleScaleTarget {
+    fn from(target: quantick_orderflow::BubbleScaleTarget) -> Self {
+        match target {
+            quantick_orderflow::BubbleScaleTarget::Tape => Self::Tape,
+            quantick_orderflow::BubbleScaleTarget::Candle => Self::Candle,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BubbleScaleInput {

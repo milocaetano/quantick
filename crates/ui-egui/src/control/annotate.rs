@@ -4,8 +4,6 @@
 //! places, refuses and answers is decided there.
 
 use quantick_control_handlers::annotate::AnnotatedPane;
-#[cfg(test)]
-pub(crate) use quantick_control_handlers::annotate::annotated_side;
 
 use crate::{drawings::Drawings, pane::ChartPane};
 
