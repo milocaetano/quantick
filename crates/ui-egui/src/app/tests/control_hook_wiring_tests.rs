@@ -259,11 +259,10 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
             // The boot call with the launch flag; a scratch directory keeps the
             // test's descriptor out of the machine's discovery directory.
             let wanted = quantick_stores::launch_env::LaunchEnv::capture(fixed_env(env));
+            assert!(app.launch_gateway(false).is_none());
             let directory = crate::scratch::thread_dir("launch-access");
-            app.enable_launch_access(wanted.control_access, |access| {
-                access.enable_for_test(&ctx, directory, 4)
-            });
-            let access = app.control.control_access.as_ref().unwrap();
+            let access = app.launch_gateway(wanted.control_access).unwrap();
+            access.enable_for_test(&ctx, directory, 4);
             assert!(!access.is_disabled_for_test());
         }
         "F03-empty" | "F03-padded" => {

@@ -220,7 +220,10 @@ pub(crate) fn run() -> eframe::Result {
             // measures its real client area through it (see
             // `quantick_platform::ClientProbe`).
             app.attach_surface(cc);
-            app.enable_launch_access(control_access, |access| access.enable(&cc.egui_ctx));
+            if let Some(access) = crate::app::GatewayPort::launch_gateway(&mut app, control_access)
+            {
+                access.enable(&cc.egui_ctx);
+            }
             Ok(Box::new(app))
         }),
     );

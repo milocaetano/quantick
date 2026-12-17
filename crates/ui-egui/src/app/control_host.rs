@@ -94,6 +94,11 @@ pub(crate) trait GatewayPort {
     /// Where the gateway lives between calls: taken out for the length of
     /// one action, so the action can borrow the window.
     fn gateway_slot(&mut self) -> &mut Option<crate::control::ControlAccess>;
+    /// The gateway to enable at boot when the launch asked for agent access
+    /// (`QUANTICK_CONTROL_ACCESS=1`). Only the frame's gateway service answers.
+    fn launch_gateway(&mut self, wanted: bool) -> Option<&mut crate::control::ControlAccess> {
+        self.gateway_slot().as_mut().filter(|_| wanted)
+    }
     /// This window as the object the gateway dispatches over.
     fn as_window(&mut self) -> &mut ControlWindow;
     /// The workspace this window shows, to read: its layouts and its book.
@@ -681,20 +686,6 @@ pub(crate) use quantick_control_host::launch::ControlLaunch;
 pub(super) use quantick_control_host::launch::{
     CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, LaunchScenarios, NotificationStep,
 };
-
-impl QuantickApp {
-    /// Agent access the launch asked for (`QUANTICK_CONTROL_ACCESS=1`), once at
-    /// boot. Enabling answers nothing: only the frame's gateway service does.
-    pub(crate) fn enable_launch_access(
-        &mut self,
-        wanted: bool,
-        enable: impl FnOnce(&mut crate::control::ControlAccess),
-    ) {
-        if let Some(access) = self.control.control_access.as_mut().filter(|_| wanted) {
-            enable(access);
-        }
-    }
-}
 
 /// The ordinary local gateway and its opt-in launch scenarios.
 pub(super) struct ControlState {
