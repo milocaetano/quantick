@@ -6,10 +6,10 @@
 #   sh tools/merge_main.sh --continue  after the hand-written conflicts are
 #                                      resolved and staged: regenerate, commit
 #
-# Generated files are produced from the code: the capability inventory, the
-# UI behaviour and retry matrices, and every document under schemas/control
-# (public contracts, observer schemas and the observer capability catalog). When the branch and main each add a
-# capability, each side generated them from its own code, so even a clean
+# Generated files are produced from the code: the documents committed under
+# schemas/control (the core contracts and the schemas the MCP adapter embeds;
+# the rest are written there on demand and ignored by git). When the branch and
+# main each change one, each side generated it from its own code, so even a clean
 # text merge differs from what the merged code generates and the drift tests
 # fail. So after every merge they are all regenerated from the merged
 # sources, last, and staged into the merge commit. A conflict in one of them
@@ -21,15 +21,12 @@ set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
-inventory=docs/control-plane/capability-inventory.md
-behaviour=docs/control-plane/ui-behaviour-matrix.md
-retry=docs/control-plane/retry-matrix.md
 schemas=schemas/control
 marker="$(git rev-parse --absolute-git-dir)/merge-main-regenerate"
 
 generated() {
     case "$1" in
-    "$inventory" | "$behaviour" | "$retry" | "$schemas"/*) return 0 ;;
+    "$schemas"/*) return 0 ;;
     *) return 1 ;;
     esac
 }
@@ -44,13 +41,6 @@ if [ "${1:-}" != "--continue" ]; then
     fi
 fi
 
-# A stale live bubbles file breaks the launch the generators run.
-# Written beside, then moved: a build failure must not truncate the file.
-dump() {
-    env -u QUANTICK_BUBBLES cargo run -q -p quantick-ui-egui --features harness -- "$1" >"$2.new"
-    mv "$2.new" "$2"
-}
-
 regenerate() {
     # The public-contract writer fails whenever it rewrote a file, by design;
     # its verdict is the check after it, which must pass.
@@ -60,9 +50,6 @@ regenerate() {
         generated_public_contracts_match_committed_files
     env -u QUANTICK_BUBBLES cargo test -q -p quantick-control-handlers --lib -- \
         --ignored regenerate_observer_schemas
-    dump --dump-capability-inventory "$inventory"
-    dump --dump-ui-behaviour-matrix "$behaviour"
-    dump --dump-retry-matrix "$retry"
     rm -f "$marker"
 }
 
@@ -70,7 +57,7 @@ if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
     if [ -f "$marker" ]; then
         # The merge was committed by hand before regeneration.
         regenerate
-        if [ -n "$(git status --porcelain -- "$inventory" "$behaviour" "$retry" "$schemas")" ]; then
+        if [ -n "$(git status --porcelain -- "$schemas")" ]; then
             echo "The merge was committed with stale generated files; they are regenerated now: commit them." >&2
             exit 1
         fi
@@ -114,5 +101,5 @@ if [ -n "$others" ]; then
 fi
 
 regenerate
-git add -A -- "$inventory" "$behaviour" "$retry" "$schemas"
+git add -A -- "$schemas"
 git commit --no-edit

@@ -128,6 +128,9 @@ macro_rules! orderflow_pane {
             /// This frame's bubbles as the depth pass placed them, kept for its
             /// bubble pass, under the address of the frame they were placed for.
             pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
+            /// The price axis the last depth pass painted the book on, so the
+            /// pointer reads its rows where they were painted.
+            pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
@@ -174,6 +177,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             past_dots: Default::default(),
             past_heat: Default::default(),
             placed: Default::default(),
+            painted_axis: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
             prefix_len: 0,

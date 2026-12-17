@@ -6,7 +6,6 @@ use quantick_control::{
         ProtocolVersionRange, accept_handshake,
     },
     id::{ConnectionId, PrincipalId, ProcessNonce, ProfileId},
-    registry::ControlRegistry,
 };
 
 #[test]
@@ -23,19 +22,7 @@ fn strategy_description_scope_is_requested_only_by_writing_profiles() {
 
 #[test]
 fn recovery_requires_both_explicit_cockpit_opt_in_and_the_window_grant() {
-    let catalog: serde_json::Value = serde_json::from_str(super::main_tests::CATALOG).unwrap();
-    let mut registry = ControlRegistry::default();
-    for permission in catalog["permissions"].as_array().unwrap() {
-        registry
-            .register_permission(serde_json::from_value(permission.clone()).unwrap())
-            .unwrap();
-    }
-    for profile in catalog["profiles"].as_array().unwrap() {
-        registry
-            .register_profile(serde_json::from_value(profile.clone()).unwrap())
-            .unwrap();
-    }
-    registry.finalize_authority().unwrap();
+    let registry = super::main_tests::authority_registry();
     let recovery = PermissionId::new("cockpit.recover").unwrap();
     for requested in [false, true] {
         for granted in [false, true] {
@@ -122,19 +109,7 @@ fn parsing_recovery_is_cockpit_only_for_serving_and_setup() {
 
 #[test]
 fn alert_delete_scope_opt_in() {
-    let catalog: serde_json::Value = serde_json::from_str(super::main_tests::CATALOG).unwrap();
-    let mut registry = ControlRegistry::default();
-    for permission in catalog["permissions"].as_array().unwrap() {
-        registry
-            .register_permission(serde_json::from_value(permission.clone()).unwrap())
-            .unwrap();
-    }
-    for profile in catalog["profiles"].as_array().unwrap() {
-        registry
-            .register_profile(serde_json::from_value(profile.clone()).unwrap())
-            .unwrap();
-    }
-    registry.finalize_authority().unwrap();
+    let registry = super::main_tests::authority_registry();
     let deletion = PermissionId::new("cockpit.alert.delete").unwrap();
     for requested in [false, true] {
         for granted in [false, true] {
@@ -171,24 +146,6 @@ fn alert_delete_scope_opt_in() {
                 accepted.effective_scopes.contains(&deletion),
                 requested && granted
             );
-            for id in ["alerts.delete", "alerts.clear_history"] {
-                let capability = catalog["capabilities"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|row| row["id"] == id)
-                    .unwrap();
-                let authorized = capability["required_permissions"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|permission| {
-                        accepted
-                            .effective_scopes
-                            .contains(&PermissionId::new(permission.as_str().unwrap()).unwrap())
-                    });
-                assert_eq!(authorized, requested && granted, "{id}");
-            }
             assert!(
                 !accepted
                     .effective_scopes
@@ -259,19 +216,7 @@ fn alert_delete_scope_opt_in() {
 
 #[test]
 fn indicators_require_both_explicit_cockpit_opt_in_and_the_window_grant() {
-    let catalog: serde_json::Value = serde_json::from_str(super::main_tests::CATALOG).unwrap();
-    let mut registry = ControlRegistry::default();
-    for permission in catalog["permissions"].as_array().unwrap() {
-        registry
-            .register_permission(serde_json::from_value(permission.clone()).unwrap())
-            .unwrap();
-    }
-    for profile in catalog["profiles"].as_array().unwrap() {
-        registry
-            .register_profile(serde_json::from_value(profile.clone()).unwrap())
-            .unwrap();
-    }
-    registry.finalize_authority().unwrap();
+    let registry = super::main_tests::authority_registry();
     let recovery = PermissionId::new("cockpit.indicators").unwrap();
     for requested in [false, true] {
         for granted in [false, true] {
@@ -377,19 +322,7 @@ fn indicator_opt_in_advertises_sensitive_effects_without_raising_other_profiles(
 
 #[test]
 fn alerts_and_indicator_permissions_survive_sync() {
-    let catalog: serde_json::Value = serde_json::from_str(super::main_tests::CATALOG).unwrap();
-    let mut registry = ControlRegistry::default();
-    for permission in catalog["permissions"].as_array().unwrap() {
-        registry
-            .register_permission(serde_json::from_value(permission.clone()).unwrap())
-            .unwrap();
-    }
-    for profile in catalog["profiles"].as_array().unwrap() {
-        registry
-            .register_profile(serde_json::from_value(profile.clone()).unwrap())
-            .unwrap();
-    }
-    registry.finalize_authority().unwrap();
+    let registry = super::main_tests::authority_registry();
     let deletion = PermissionId::new("cockpit.alert.delete").unwrap();
     let indicators = PermissionId::new("cockpit.indicators").unwrap();
     for requested in [false, true] {
@@ -442,32 +375,6 @@ fn alerts_and_indicator_permissions_survive_sync() {
                         accepted.effective_scopes.contains(&indicators),
                         requested_indicators && granted_indicators
                     );
-                    for (id, authorized) in [
-                        ("alerts.delete", requested && granted),
-                        ("alerts.clear_history", requested && granted),
-                        (
-                            "indicator.native.edit",
-                            requested_indicators && granted_indicators,
-                        ),
-                    ] {
-                        let capability = catalog["capabilities"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .find(|row| row["id"] == id)
-                            .unwrap();
-                        assert_eq!(
-                            capability["required_permissions"]
-                                .as_array()
-                                .unwrap()
-                                .iter()
-                                .all(|permission| accepted.effective_scopes.contains(
-                                    &PermissionId::new(permission.as_str().unwrap()).unwrap()
-                                )),
-                            authorized,
-                            "{id}"
-                        );
-                    }
                     assert!(
                         !accepted
                             .effective_scopes

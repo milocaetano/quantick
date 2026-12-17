@@ -6,8 +6,7 @@ Load only relevant `.agents/skills/` adapters.
 
 **App access:** build `quantick-mcp`, run `quantick-mcp setup --client codex`
 (or `claude`), enable **Tools → Local agent access**, call `quantick_describe` first.
-[Authority](crates/mcp/README.md); [inventory](docs/control-plane/capability-inventory.md);
-[catalog](schemas/control/observer-capability-catalog-v1.json).
+[Authority](crates/mcp/README.md); capabilities and schemas come from the live describe.
 
 ## The map
 

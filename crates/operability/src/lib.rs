@@ -3,8 +3,7 @@
 //!
 //! `CLAUDE.md`'s *Operable without a hand* says no capability ships reachable
 //! by mouse alone. The control plane answers half of that: its capabilities,
-//! generated into `docs/control-plane/capability-inventory.md` and guarded
-//! against drift. The other half had no answer at all. Nothing enumerated the
+//! listed by the registry and its capability inventory. The other half had no answer at all. Nothing enumerated the
 //! behaviours a *trader* can reach, so nothing could say which of them an
 //! operator cannot. One gesture — deleting a layout tab — carried a written
 //! exclusion beside its capability, in `crate::control::layout` where
@@ -16,9 +15,8 @@
 //! `quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS` holds one row
 //! per behaviour: what the trader does, where it is reachable, and either the
 //! capability identifiers that perform it or a classified exclusion with its
-//! reason. `docs/control-plane/ui-behaviour-matrix.md` is that table rendered,
-//! by `quantick-app --dump-ui-behaviour-matrix`, the way the capability
-//! inventory is rendered from the registry beside it.
+//! reason. `quantick-app --dump-ui-behaviour-matrix` renders that table on
+//! demand, the way the capability inventory is rendered from the registry.
 //!
 //! # Why a table and not a scan
 //!
@@ -504,57 +502,6 @@ pub fn drift(
     }
 
     findings
-}
-
-/// Why the capability inventory could not be read.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum InventoryError {
-    /// The crate does not sit where the workspace root is found from.
-    #[error("crates/operability sits two levels below the workspace root")]
-    Layout,
-    /// The inventory file cannot be read.
-    #[error("cannot read {path}: {reason}")]
-    Unreadable {
-        /// The inventory path.
-        path: String,
-        /// The operating system's reason.
-        reason: String,
-    },
-    /// The file holds no capability row; the path.
-    #[error("{0} carries no capability rows; the parse is broken, not the inventory")]
-    Empty(String),
-}
-
-/// The capability identifiers the application registers.
-///
-/// Read out of `docs/control-plane/capability-inventory.md`, which is not a
-/// second opinion: that file is generated from the live registry by
-/// `control::inventory`, and a test there compares the committed copy against
-/// the generator byte for byte on every run. So a stale inventory fails its
-/// own guard before it can mislead this one, and the alternative — widening
-/// `control`'s private modules so this one can build a second
-/// `ObserverContract` — would buy nothing and cost the encapsulation the
-/// control plane keeps on purpose.
-pub fn registered_capability_ids() -> Result<BTreeSet<String>, InventoryError> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .ok_or(InventoryError::Layout)?
-        .join("docs/control-plane/capability-inventory.md");
-    let inventory = std::fs::read_to_string(&path).map_err(|error| InventoryError::Unreadable {
-        path: path.display().to_string(),
-        reason: error.to_string(),
-    })?;
-    let ids: BTreeSet<String> = inventory
-        .lines()
-        .filter_map(|line| line.strip_prefix("| `"))
-        .filter_map(|line| line.split_once('`'))
-        .map(|(id, _)| id.to_owned())
-        .collect();
-    if ids.is_empty() {
-        return Err(InventoryError::Empty(path.display().to_string()));
-    }
-    Ok(ids)
 }
 
 #[cfg(test)]

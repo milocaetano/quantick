@@ -256,42 +256,6 @@ fn the_slice_cap_matches_what_the_feed_will_accept() {
 }
 
 #[test]
-fn the_fill_progress_is_on_the_wire_and_is_optional() {
-    // The control plane is how an operator without a mouse tells "this chart
-    // is still arriving" from "this is all there is". That answer travels as
-    // `opening_slices_remaining` in the feed-status snapshot, so the shipped
-    // schema has to carry it — and has to carry it as *optional*, because it
-    // is absent whenever nothing is filling, which is the steady state.
-    //
-    // Asserted against the committed schema rather than the Rust type: the
-    // schema is what a consumer validates against, and it is the artifact that
-    // would silently stop matching if the field were renamed or made required.
-    let schema = std::fs::read_to_string(
-        repo_root().join("schemas/control/observer-feed-status-v1.schema.json"),
-    )
-    .expect("the observer feed-status schema is part of this repository");
-
-    assert!(
-        schema.contains("\"opening_slices_remaining\""),
-        "the feed-status schema does not carry the opening fill's progress, so          an operator cannot read it back"
-    );
-    // The field must appear in *no* `required` array in the document. Checked
-    // across all of them rather than the first: the schema carries one per
-    // `$defs` entry, and an earlier version of this assertion read
-    // `FeedCapabilitiesSnapshot`'s — not the one that governs this field — so
-    // it would have stayed green if the field had been made required. A guard
-    // that cannot fail for the reason it states is worse than none.
-    let required_anywhere = schema
-        .match_indices("\"required\"")
-        .filter_map(|(at, _)| schema[at..].split(']').next())
-        .any(|block| block.contains("opening_slices_remaining"));
-    assert!(
-        !required_anywhere,
-        "the field is marked required in some definition, so a snapshot taken          while nothing is filling — the steady state — would fail its own schema"
-    );
-}
-
-#[test]
 fn the_walk_budget_is_derived_from_the_span_it_bounds() {
     let source = std::fs::read_to_string(repo_root().join("bridge/mt5/quantick_bridge_core.py"))
         .expect("the MetaTrader bridge is part of this repository");

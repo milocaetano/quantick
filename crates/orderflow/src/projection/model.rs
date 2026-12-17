@@ -376,6 +376,10 @@ pub struct HeatmapProjection {
     /// were placed on, which a painter maps onto the tape's clock
     /// ([`LaneShift`](super::LaneShift)); `None` keeps them where they are.
     pub lane_ms: Option<(i64, i64)>,
+    /// The price window its rows, gaps, reductions and best bid and ask were
+    /// placed on, which a painter maps onto the axis it paints now
+    /// ([`PriceShift`](super::PriceShift)); `None` keeps them where they are.
+    pub price_window: Option<PriceWindow>,
     /// Exact visual grouping resolved for this frame.
     pub effective_grouping: EffectiveGrouping,
     /// Quantity that maps to full cell intensity.
@@ -466,6 +470,7 @@ impl HeatmapProjection {
             current_book: None,
             live_now_x: None,
             lane_ms: None,
+            price_window: None,
             effective_grouping,
             liquidity_reference: Decimal::ZERO,
             aggression_reference: Decimal::ZERO,
@@ -651,6 +656,7 @@ impl SettledProjection {
             current_book: live.current_book,
             live_now_x: live.live_now_x,
             lane_ms: None,
+            price_window: None,
             effective_grouping: self.effective_grouping,
             liquidity_reference: self.liquidity_reference,
             aggression_reference: self.aggression_reference,

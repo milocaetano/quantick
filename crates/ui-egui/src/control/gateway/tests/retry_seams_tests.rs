@@ -1,6 +1,6 @@
 //! Test seams the retry matrix's transport tests stand on.
 //!
-//! `docs/control-plane/retry-matrix.md` claims, per capability, what a client
+//! The retry matrix claims, per capability, what a client
 //! gets when it retries a dropped call and what it reads to reconcile one it
 //! cannot retry. The rows the composed window proves go through the real
 //! local gateway — a real socket, the real admission and idempotency store,

@@ -18,6 +18,9 @@ use crate::flow_geometry::{FlowRect, ProjectedLayout};
 pub struct CellProbe<'a> {
     pub layout: ProjectedLayout<'a>,
     pub position: (f32, f32),
+    /// The `(low, high)` price axis the frame's book was painted on
+    /// ([`ProjectedLayout::on_frame`]); `None` reads it where it was projected.
+    pub axis: Option<(f64, f64)>,
 }
 
 /// The topmost displayed heat cell of `frame` under the probe. Left of the lane divider the
@@ -30,7 +33,11 @@ pub fn flow_cell_at(
     frame: &VisibleOrderflow,
     held: impl FnOnce() -> Option<(Arc<HeatmapProjection>, Option<i64>)>,
 ) -> Option<FlowCellHit> {
-    let CellProbe { layout, position } = probe;
+    let CellProbe {
+        layout,
+        position,
+        axis,
+    } = probe;
     let in_lane = layout
         .lane_left_x()
         .is_some_and(|divider| position.0 >= divider);
@@ -48,7 +55,7 @@ pub fn flow_cell_at(
     let held = if in_lane { held() } else { None };
     let (projection, layout) = match &held {
         Some((heat, _)) => (heat, layout.with_lane_only()),
-        None => (&frame.projection, layout),
+        None => (&frame.projection, layout.on_frame(frame, axis)),
     };
     let layout = RenderContext::new(projection, layout, &style).layout;
     let preview = |cell: &HeatmapCell| {

@@ -1,8 +1,7 @@
 //! The retry matrix against the registry it describes.
 //!
-//! The first two tests are the guard: the committed document is what the
-//! generator emits, and the rows agree with the registry. The last two hold
-//! the proof column and the rendered columns to it. The guard's own fixtures
+//! The first test is the guard: the rows agree with the registry. The rest
+//! hold the proof column and the rendered columns to it. The guard's own fixtures
 //! — [`drift`] handed a table with one thing wrong — are in
 //! `retry_matrix/drift_tests.rs`.
 
@@ -42,25 +41,6 @@ fn sources_under(directory: &std::path::Path) -> String {
         }
     }
     text
-}
-
-/// The authoritative check, as the capability inventory has: the committed
-/// file is what the generator emits today, byte for byte.
-#[test]
-fn the_committed_retry_matrix_is_what_the_generator_emits() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("crates/control-handlers sits two levels below the workspace root")
-        .join("docs/control-plane/retry-matrix.md");
-    let committed = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-    assert_eq!(
-        committed,
-        retry_matrix_markdown(&contract()).expect("the rows agree with the registry"),
-        "the committed retry matrix is stale. Regenerate it:\n  \
-         cargo run -p quantick-ui-egui -- --dump-retry-matrix > docs/control-plane/retry-matrix.md"
-    );
 }
 
 /// Every mutable capability has exactly one row, and no row disagrees with

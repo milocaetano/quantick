@@ -8,10 +8,11 @@
 use std::ops::Range;
 
 use quantick_engine::Bar;
+use quantick_orderflow::engine::VisibleOrderflow;
 pub use quantick_orderflow::projection::EventBand;
-use quantick_orderflow::projection::LaneShift;
 use quantick_orderflow::projection::TapeHorizontalGeometry as TapeGeometry;
 use quantick_orderflow::projection::finite_unit_f64;
+use quantick_orderflow::projection::{LaneShift, PriceShift};
 use quantick_orderflow::{HeatmapCell, PaneGeometry, lane_bars};
 
 use crate::viewport::Viewport;
@@ -231,6 +232,9 @@ pub struct ProjectedLayout<'a> {
     /// The lane's book moved onto the tape's clock its dots are placed on;
     /// `None` paints it where it was projected.
     pub lane_shift: Option<LaneShift>,
+    /// The frame's rows moved onto the price axis painted now; `None` paints
+    /// them where they were projected.
+    pub price_shift: Option<PriceShift>,
 }
 
 impl<'a> ProjectedLayout<'a> {
@@ -260,6 +264,7 @@ impl<'a> ProjectedLayout<'a> {
             lane_only: false,
             tape_geometry: None,
             lane_shift: None,
+            price_shift: None,
         }
     }
 
@@ -268,6 +273,24 @@ impl<'a> ProjectedLayout<'a> {
     pub fn with_lane_shift(mut self, shift: Option<LaneShift>) -> Self {
         self.lane_shift = shift;
         self
+    }
+
+    /// The same layout painting the frame's rows `shift`ed onto the axis.
+    #[must_use]
+    pub fn with_price_shift(mut self, shift: Option<PriceShift>) -> Self {
+        self.price_shift = shift;
+        self
+    }
+
+    /// The same layout painting `frame`'s book where the bubbles are placed
+    /// this frame: on the tape's clock ([`LaneShift`]) and on `axis`, the
+    /// `(low, high)` price axis painted now ([`PriceShift`]). The depth pass
+    /// and the pointer both go through here, so they read the same rows.
+    #[must_use]
+    pub fn on_frame(self, frame: &VisibleOrderflow, axis: Option<(f64, f64)>) -> Self {
+        let lane = LaneShift::between(&frame.projection, frame.live_edge, frame.slot_count);
+        let price = axis.and_then(|axis| PriceShift::between(&frame.projection, axis));
+        self.with_lane_shift(lane).with_price_shift(price)
     }
 
     /// The same layout upside down when `inverted` — see the field's note.
@@ -454,6 +477,9 @@ impl<'a> ProjectedLayout<'a> {
     /// hidden by its pane's clip rather than piled on the edge.
     #[must_use]
     pub fn y_unclamped(self, normalized: f64) -> f32 {
+        let normalized = self
+            .price_shift
+            .map_or(normalized, |shift| shift.y(normalized));
         let unit = if normalized.is_finite() {
             normalized as f32
         } else {

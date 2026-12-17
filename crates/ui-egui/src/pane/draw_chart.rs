@@ -68,7 +68,7 @@ impl ChartPane {
         let _surface = self.core.orderflow.as_ref().map(flow);
         let renderers = self.layer_renderers;
         // A return to live asks this frame, laid out or not, and never a later one.
-        let centre_live = self.core.model.take_live_centre();
+        let centre = self.core.model.take_live_centre();
         let mut start = self.begin_frame(painter, area, chrome);
         let flow_execution = self
             .orderflow
@@ -123,11 +123,10 @@ impl ChartPane {
             return;
         };
         let chart_rect = frame.chart_rect;
-        // A return to live centres the last price on the live view's fit.
-        if centre_live && self.core.price_view.centre_on_close(newest, auto_range) {
-            frame.scale = self
-                .price_view
-                .scale(auto_range, chart_rect.top(), chart_rect.bottom());
+        let past = self.orderflow.as_ref().map(|t| t.tape_end().is_live()) == Some(false);
+        let (shown, view) = (self.shown_viewport(), &mut self.core.price_view);
+        if view.follow(centre, shown.follows_live() && !past, newest, auto_range) {
+            frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
         }
 
         // Resting liquidity is the bottom visual layer. Projection is pure with

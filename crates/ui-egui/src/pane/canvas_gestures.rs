@@ -233,6 +233,7 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                 if let Some(tape) = pane.orderflow.as_mut() {
                     tape.set_tape_end(TapeEnd::Live);
                 }
+                pane.price_view.follow_last();
             }
             Effect::Scale {
                 target: ScaleTarget::Price,

@@ -165,8 +165,10 @@ changing these rules is a protocol break.
 ## 4. Schema compatibility
 
 Every public input, result, event, error detail, and resource manifest has a
-JSON Schema committed under `schemas/control/` when its implementation lands.
-Tests generate the schema and compare it with the committed file.
+JSON Schema, served with its capability by `control.describe`. The core wire
+contracts and the schemas the MCP adapter embeds are committed under
+`schemas/control/`, and tests compare them with the generated schema; the rest
+are written there on demand.
 
 The compatibility rule is:
 
@@ -291,8 +293,8 @@ answered a full request window after the caller's own deadline expired —
 records a non-retryable refusal naming the uncertainty rather than releasing
 its key. The retry receives that refusal instead of either a second execution
 or an indefinite hold, and reconciles by reading state back. Which read
-reconciles each mutable capability is listed, generated from the registry, in
-the [retry matrix](retry-matrix.md).
+reconciles each mutable capability is listed, rendered from the registry, in
+the retry matrix ([on demand](README.md#on-demand-outputs)).
 
 ### 5.3 Pagination cursors
 
@@ -903,7 +905,6 @@ fixed by PR 0:
 
 ## References
 
-- [Capability inventory](capability-inventory.md)
 - [ADR 0001](adr-0001-local-transport-and-instance-discovery.md)
 - [Observer threat model](observer-threat-model.md)
 - [OpenAI MCP documentation](https://developers.openai.com/codex/mcp)
