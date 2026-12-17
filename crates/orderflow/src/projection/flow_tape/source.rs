@@ -1,7 +1,7 @@
 //! Retained native facts and ordinal coverage, independent of view layout.
 use super::*;
 use crate::history::{AggressorSide, RecordedOpenings, RestingSide};
-use crate::projection::tape::combine_tape_facts;
+use crate::projection::tape::combine_from;
 use quantick_engine::Side;
 use rust_decimal::prelude::ToPrimitive as _;
 use std::{collections::BTreeMap, ops::Range};
@@ -218,10 +218,7 @@ impl FlowTapeSource {
             match self.cells.entry(key) {
                 std::collections::btree_map::Entry::Occupied(mut held) => {
                     let cell = held.get_mut();
-                    #[allow(clippy::expect_used, reason = "two facts are never an empty iterator")]
-                    let combined =
-                        combine_tape_facts([&cell.mark, &mark]).expect("two native facts");
-                    cell.mark = combined;
+                    cell.mark = combine_from(&cell.mark, [&mark]);
                     cell.position_quantity += position * trade.quantity;
                     cell.positions[0] = cell.positions[0].min(position);
                     cell.positions[1] = cell.positions[1].max(position);
