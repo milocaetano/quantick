@@ -179,13 +179,13 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
         let [r, g, b] = Tone::Near.rgb(palette.resolved.dark).unwrap_or_default();
         ui.colored_label(egui::Color32::from_rgb(r, g, b), error);
     }
+    // Its own row: beside Save it would cover the footer's sentence.
+    let lock = ui.button(discipline::LOCK_NOW);
+    form.lock_now |= lock.on_hover_text(discipline::LOCK_NOW_HOVER).clicked();
     ui.horizontal(|ui| {
         ui.label(faint(&format!("{} {}", icons::LOCK, discipline::FOOTER)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let save = ui.button("Save").clicked();
-            let lock = ui.button(discipline::LOCK_NOW);
-            form.lock_now |= lock.on_hover_text(discipline::LOCK_NOW_HOVER).clicked();
-            save
+            ui.button("Save").clicked()
         })
         .inner
     })
