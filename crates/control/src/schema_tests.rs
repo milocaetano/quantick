@@ -246,6 +246,23 @@ fn losing_changing_or_overlapping_a_variant_stays_breaking_in_an_input_schema() 
             json!({"oneOf": [tagged_variant("visible"), {"type": "object"}]}),
         ),
         (
+            "untyped closed and required branches both match a string",
+            json!({"oneOf": [{"additionalProperties": false}]}),
+            json!({"oneOf": [{"additionalProperties": false}, {"required": ["x"]}]}),
+        ),
+        (
+            "a closed branch's pattern properties admit the gained branch's key",
+            json!({"oneOf": [{
+                "type": "object",
+                "patternProperties": {"^x": {}},
+                "additionalProperties": false
+            }]}),
+            json!({"oneOf": [
+                {"type": "object", "patternProperties": {"^x": {}}, "additionalProperties": false},
+                {"type": "object", "required": ["xy"]}
+            ]}),
+        ),
+        (
             "oneOf appears",
             json!({}),
             json!({"oneOf": [unit_variant("hide")]}),

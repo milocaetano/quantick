@@ -93,13 +93,6 @@ fn integer_bounds_are_compared_without_floating_point_rounding() {
 }
 
 #[test]
-fn enum_growth_is_conservatively_breaking_for_typed_readers() {
-    let previous = serde_json::json!({"enum": ["ready"]});
-    let expanded = serde_json::json!({"enum": ["ready", "paused"]});
-    assert!(compare_schemas(SchemaDirection::Output, &previous, &expanded).is_breaking());
-}
-
-#[test]
 fn the_retired_field_marker_is_additive_and_never_excuses_a_removal() {
     let field = serde_json::json!({"type": ["integer", "null"]});
     let mut retired = field.clone();

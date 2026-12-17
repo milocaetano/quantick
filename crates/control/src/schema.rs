@@ -161,7 +161,7 @@ impl Compatibility {
 /// variant is additive: a server that accepts one more input variant still
 /// accepts every old request, but a client reading an output may meet a
 /// variant it cannot decode, and the contract promises tolerance only for
-/// unknown fields (`docs/control-plane/control-contract.md` section 4).
+/// unknown fields (`docs/control-plane/control-contract.md` section 3).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SchemaDirection {
     /// Client to server: a request, query or capability input.
@@ -430,9 +430,18 @@ fn branches_are_disjoint(a: &Value, b: &Value) -> bool {
             return true;
         }
     }
+    // `required` and `additionalProperties` hold only for objects; a branch
+    // without `"type": "object"` also matches every string and number.
+    let object_only = |branch: &serde_json::Map<String, Value>| {
+        branch.get("type").map(type_set) == Some(BTreeSet::from(["object".to_owned()]))
+    };
+    if !object_only(a) && !object_only(b) {
+        return false;
+    }
     let forbids_required = |closed: &serde_json::Map<String, Value>,
                             other: &serde_json::Map<String, Value>| {
         closed.get("additionalProperties") == Some(&Value::Bool(false))
+            && !closed.contains_key("patternProperties")
             && string_set(other.get("required")).iter().any(|name| {
                 !closed
                     .get("properties")
