@@ -54,7 +54,7 @@ fn run_dump_subcommand(argument: &str) -> bool {
         }
         "--dump-retry-matrix" => emit(crate::control::retry_matrix::retry_matrix_markdown()),
         "--dump-ui-behaviour-matrix" => emit(Ok::<_, std::convert::Infallible>(
-            quantick_control_handlers::ui_behaviour_matrix::ui_behaviour_matrix_markdown(),
+            quantick_shell_runtime::control_hosting::docs::ui_behaviour_matrix_markdown(),
         )),
         _ => return false,
     }

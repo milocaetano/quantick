@@ -172,7 +172,7 @@ fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_poli
         app.control_action(
             capability,
             1,
-            quantick_control_handlers::local_invoke::ActionOrigin::Human,
+            quantick_control_wire::local_invoke::ActionOrigin::Human,
             input,
         )
         .unwrap()

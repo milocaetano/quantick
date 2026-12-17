@@ -38,7 +38,7 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
         version: u32,
         input: serde_json::Value,
     ) -> Result<(), quantick_control::error::ControlError> {
-        let origin = quantick_control_handlers::local_invoke::ActionOrigin::Human;
+        let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
         self.0
             .control_action(capability, version, origin, input)
             .map(drop)

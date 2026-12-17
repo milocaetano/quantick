@@ -27,7 +27,6 @@ use crate::metrics;
 use super::contract::UiReadContext;
 #[cfg(feature = "test-support")]
 use quantick_control::limits::CONTROL_UI_BUDGET_US;
-use quantick_control_handlers::local_invoke::{ActionOrigin, RecordedActor};
 use quantick_control_handlers::observer::{
     DeferredActionResult, ObserverContract, PreparedDispatch, UiReadExecution,
 };
@@ -45,6 +44,7 @@ use quantick_control_host::{
     projection::ProjectionRegistry,
     wire::known_error,
 };
+use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
 use quantick_control_wire::scene::SceneSnapshot;
 use quantick_session::{tab::Tab, tab_shell::TabShell};
 use quantick_ui_model::access_panel::{Facts, Phase};

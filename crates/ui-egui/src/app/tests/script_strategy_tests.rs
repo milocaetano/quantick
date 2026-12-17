@@ -10,7 +10,7 @@ use super::*;
 fn the_script_strategy_calls_reach_the_tab_s_strategies() {
     let (mut app, _commands) = app_with_history(4);
     let flow = app.active_tab().flow_pane.id;
-    let origin = || quantick_control_handlers::local_invoke::ActionOrigin::Human;
+    let origin = || quantick_control_wire::local_invoke::ActionOrigin::Human;
     let input = json!({
         "script": "renko_poc_flip.pine",
         "side": "buy",

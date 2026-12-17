@@ -43,7 +43,7 @@ fn rail_pause_sends_the_desk_command() {
             "side": "buy",
             "placement": { "kind": "anywhere" },
         });
-        let origin = quantick_control_handlers::local_invoke::ActionOrigin::Human;
+        let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
         app.control_action("strategy.script.arm", 1, origin, input)
             .expect("the bundled flip arms from the default library");
     }

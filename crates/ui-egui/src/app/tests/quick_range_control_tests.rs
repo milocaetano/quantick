@@ -105,7 +105,7 @@ fn exact_range_validation_is_atomic_for_every_action() {
                 app.control_action(
                     capability,
                     version,
-                    quantick_control_handlers::local_invoke::ActionOrigin::Human,
+                    quantick_control_wire::local_invoke::ActionOrigin::Human,
                     invalid
                 )
                 .is_err(),
@@ -125,7 +125,7 @@ fn exact_range_validation_is_atomic_for_every_action() {
             .control_action(
                 capability,
                 version,
-                quantick_control_handlers::local_invoke::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 valid,
             )
             .unwrap();
@@ -150,7 +150,7 @@ fn legacy_timestamp_mode_does_not_start_consuming_fallback_positions() {
             .control_action(
                 capability,
                 version,
-                quantick_control_handlers::local_invoke::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input,
             )
             .unwrap();
@@ -178,7 +178,7 @@ fn all_actions_resolve_fractional_market_and_first_future_slots_exactly() {
             .control_action(
                 capability,
                 version,
-                quantick_control_handlers::local_invoke::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input,
             )
             .unwrap();
@@ -267,7 +267,7 @@ fn quick_range_wire_round_trip_preserves_near_boundary_coordinates_for_all_actio
                 .control_action(
                     capability,
                     version,
-                    quantick_control_handlers::local_invoke::ActionOrigin::Human,
+                    quantick_control_wire::local_invoke::ActionOrigin::Human,
                     input,
                 )
                 .unwrap();

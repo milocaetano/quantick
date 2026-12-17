@@ -93,7 +93,7 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
                 desk.run_hook_action(
                     id,
                     input,
-                    quantick_control_handlers::local_invoke::ActionOrigin::LaunchHook,
+                    quantick_control_wire::local_invoke::ActionOrigin::LaunchHook,
                 );
             }
             Op::PaneLayouts(names) => desk

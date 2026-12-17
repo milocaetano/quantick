@@ -156,7 +156,7 @@ fn a_new_workspace_reads_clean_after_real_frames() {
     app.control_action(
         "workspace.new",
         1,
-        quantick_control_handlers::local_invoke::ActionOrigin::Human,
+        quantick_control_wire::local_invoke::ActionOrigin::Human,
         input,
     )
     .expect("workspace.new");
@@ -377,7 +377,7 @@ fn a_folded_stacked_chart_survives_a_workspace_switch() {
 /// menu's Workspace submenu and by `tab.workspace.set`, each way.
 #[test]
 fn a_workspace_switch_paints_the_other_workspace_s_layout() {
-    use quantick_control_handlers::local_invoke::ActionOrigin;
+    use quantick_control_wire::local_invoke::ActionOrigin;
     use serde_json::json;
     let (mut app, first, _, _layouts) = desk_of("workspace-switch-layout", 0);
     let ctx = egui::Context::default();

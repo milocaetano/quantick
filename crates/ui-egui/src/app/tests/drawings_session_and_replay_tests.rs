@@ -618,8 +618,8 @@ fn a_replayed_mark_without_its_target_is_refused_and_an_unknown_version_is_named
         .control_action(
             quantick_control_wire::attention::MARK_CAPABILITY_ID,
             quantick_control_wire::attention::MARK_CAPABILITY_VERSION,
-            quantick_control_handlers::local_invoke::ActionOrigin::TraceReplay(Box::new(
-                quantick_control_handlers::local_invoke::RecordedActor {
+            quantick_control_wire::local_invoke::ActionOrigin::TraceReplay(Box::new(
+                quantick_control_wire::local_invoke::RecordedActor {
                     actor_kind: quantick_control::envelope::ActorKind::HumanUi,
                     client_name: "quantick-ui".to_owned(),
                 },
@@ -632,7 +632,7 @@ fn a_replayed_mark_without_its_target_is_refused_and_an_unknown_version_is_named
         .control_action(
             quantick_control_wire::attention::MARK_CAPABILITY_ID,
             quantick_control_wire::attention::MARK_CAPABILITY_VERSION + 1,
-            quantick_control_handlers::local_invoke::ActionOrigin::Human,
+            quantick_control_wire::local_invoke::ActionOrigin::Human,
             serde_json::json!({}),
         )
         .unwrap_err();

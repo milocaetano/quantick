@@ -11,9 +11,9 @@ use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
-use quantick_control_handlers::local_invoke::ActionOrigin;
 use quantick_control_handlers::recovery::journal_reload;
 use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
+use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::tab_layout::Tabs;
@@ -44,7 +44,7 @@ pub(super) trait FrameCalls: GatewayPort {
             let _ = self.control_action(
                 id,
                 1,
-                quantick_control_handlers::local_invoke::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input,
             );
         }
