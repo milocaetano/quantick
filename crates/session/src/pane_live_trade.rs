@@ -69,8 +69,8 @@ impl<P: StackPane, Pa: PrintPaper> LiveTradeOwners for StackPrint<'_, P, Pa> {
         let pane = pane.core_mut();
         let mut fold = PaneFold::new(pane.id);
         let tag = self.alarms.tag(*pane.series.state.spec());
-        pane.ingest_live_trade_observed(trade, tag, &mut |_, closed, slot| {
-            fold.close(&closed.bar, closed.poc, slot);
+        pane.ingest_live_trade_observed(trade, tag, &mut |_, bar, poc, slot| {
+            fold.close(bar, poc, slot);
         });
         fold
     }
