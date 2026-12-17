@@ -38,8 +38,8 @@
 //! the cheapest question in the repo meant building the largest crate in it:
 //! four minutes of link for five seconds of work, on a warm `target/`.
 //!
-//! That cost was not paid once. The size ratchet is *designed* to fire while
-//! you work — that is what a ratchet is for — and each firing sent the author
+//! That cost was not paid once. A ratchet is *designed* to fire while you
+//! work — that is what a ratchet is for — and each firing sent the author
 //! back through a full build to read one number. A guard that expensive to
 //! consult is one that gets consulted late, which is exactly when its finding
 //! costs the most to act on.
