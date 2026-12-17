@@ -43,7 +43,6 @@ use quantick_control_host::{
         unavailable, wire_usize,
     },
 };
-use quantick_orderbook::BookLevel;
 use quantick_orderflow::{
     DisplayGrouping, HeatmapConfig,
     engine::{BookLadder, CaptureStatus, OrderflowHealth},
@@ -733,10 +732,10 @@ pub struct BookLevelSnapshot {
     pub quantity: CanonicalDecimal,
 }
 
-pub fn level(value: BookLevel) -> BookLevelSnapshot {
+pub fn level(price: rust_decimal::Decimal, quantity: rust_decimal::Decimal) -> BookLevelSnapshot {
     BookLevelSnapshot {
-        price: canonical_decimal(value.price()),
-        quantity: canonical_decimal(value.quantity()),
+        price: canonical_decimal(price),
+        quantity: canonical_decimal(quantity),
     }
 }
 
@@ -769,8 +768,12 @@ impl BookSnapshot {
         ladder: Option<&quantick_orderflow::engine::BookLadder>,
         grouping: rust_decimal::Decimal,
     ) -> Self {
-        let best_bid = ladder.and_then(|ladder| ladder.best_bid).map(level);
-        let best_ask = ladder.and_then(|ladder| ladder.best_ask).map(level);
+        let best_bid = ladder
+            .and_then(|ladder| ladder.best_bid)
+            .map(|value| level(value.price(), value.quantity()));
+        let best_ask = ladder
+            .and_then(|ladder| ladder.best_ask)
+            .map(|value| level(value.price(), value.quantity()));
         let bids = ladder.map(|ladder| ladder.bids.as_slice()).unwrap_or(&[]);
         let asks = ladder.map(|ladder| ladder.asks.as_slice()).unwrap_or(&[]);
         BookSnapshot {
@@ -785,12 +788,12 @@ impl BookSnapshot {
             bids: bids
                 .iter()
                 .take(CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE)
-                .map(|value| level(*value))
+                .map(|value| level(value.price(), value.quantity()))
                 .collect(),
             asks: asks
                 .iter()
                 .take(CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE)
-                .map(|value| level(*value))
+                .map(|value| level(value.price(), value.quantity()))
                 .collect(),
             bids_truncated: bids.len() > CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE,
             asks_truncated: asks.len() > CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE,

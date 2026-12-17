@@ -28,7 +28,6 @@ use quantick_drawings::gesture::{
 };
 use quantick_drawings::{DrawingTool, TextSpacing};
 use quantick_engine::{Bar, Trade};
-use quantick_indicators::FootprintBar;
 use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerState};
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::pane_style::PanePresentation;
@@ -121,6 +120,10 @@ pub struct RecutMark {
     /// nothing in the new cut.
     old_slots: usize,
 }
+
+/// Hears each bar a live print closed: the pane, the bar, its point of
+/// control, and the bar's slot.
+pub type CloseObserver<'a, S> = dyn FnMut(&S, &Bar, Option<Decimal>, usize) + 'a;
 
 /// One pane's headless state. `T` runs the history recut; `F` is the
 /// order-flow view a flow pane carries.
@@ -687,14 +690,14 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// `alarm_tag` rides each close to the indicators and back on the
     /// alarms it raises, naming the market and the bars it closed on.
     ///
-    /// `closed_observer` hears each bar the print closed, with its footprint,
+    /// `closed_observer` hears each bar the print closed, with its point of control,
     /// at its *composed* slot (venue history prefix + live bars) — the space
     /// the drawings' anchors live in, which is why the tab queues strategy closes from it.
     pub fn ingest_live_trade_observed(
         &mut self,
         trade: &Trade,
         alarm_tag: u64,
-        closed_observer: &mut dyn FnMut(&Self, &FootprintBar, usize),
+        closed_observer: &mut CloseObserver<Self>,
     ) {
         if let Some(orderflow) = self.orderflow.as_mut() {
             orderflow.record_trade(trade);
@@ -704,7 +707,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.apply_series_effects(ingest.backfilled.map(SeriesEffect::BackfillIndicators));
         for index in ingest.closed {
             let closed = self.series_read().footprint_bar(index);
-            closed_observer(self, &closed, self.series.history_prefix.len() + index);
+            closed_observer(
+                self,
+                &closed.bar,
+                closed.poc,
+                self.series.history_prefix.len() + index,
+            );
             self.lane.reset();
             self.indicator_worker
                 .send(IndicatorCommand::BarClosed(closed, alarm_tag));
@@ -804,7 +812,7 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
 impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// [`Self::ingest_live_trade_observed`], with nobody listening.
     pub fn ingest_live_trade(&mut self, trade: &Trade) {
-        self.ingest_live_trade_observed(trade, 0, &mut |_, _, _| {});
+        self.ingest_live_trade_observed(trade, 0, &mut |_, _, _, _| {});
     }
 
     /// Put `bars` in front of the trade-derived series, or take the prefix

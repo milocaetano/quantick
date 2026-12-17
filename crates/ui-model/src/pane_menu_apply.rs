@@ -20,7 +20,6 @@ use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_series::PaneSeriesRead;
-use quantick_chart::pane_switch::{self, FLIP_ON_DRAG, PANE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{Effect, Intent, MenuIntent, Model, ObjectAction, update};
@@ -38,6 +37,7 @@ use quantick_session::paper::TabPaper;
 use quantick_session::strategies::{PaneStrategies, TabStrategies};
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::market_settings::{DrawingKey, MarketSettingsStore};
+use quantick_stores::pane_setting::{self, FLIP_ON_DRAG, PANE_SETTINGS, PaneWrite};
 
 use crate::drawing_chrome::DrawingChromeAsk;
 use crate::pane_menu::{PaneMenuRead, drawing_fact};
@@ -149,6 +149,15 @@ pub fn apply_menu<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
     outcome
 }
 
+/// Set the on/off pane setting `id`; `false` when none takes it.
+fn set_switch<F>(pane: &mut PaneMenuWrite<'_, F>, id: &str, on: bool) -> bool {
+    let mut settings = PaneWrite {
+        view: pane.price_view,
+        footprint: None,
+    };
+    pane_setting::set(&mut settings, id, &on.into(), PANE_SETTINGS).is_some()
+}
+
 /// The one place a menu's choice writes. Each arm calls the same pane
 /// operation the click called before menus answered with intents. That is not
 /// a claim that each is a control-plane capability: several (the anchored
@@ -169,10 +178,8 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             set_visible(&mut pane.layer, layer, visible, window.layer_actions);
         }
         MenuIntent::SetPriceInverted(inverted) => pane.price_view.set_inverted(inverted),
-        MenuIntent::SetPaneSwitch { id, on } => {
-            outcome.missed = pane_switch::set(pane.price_view, &id, on, PANE_SWITCHES).is_none();
-        }
-        MenuIntent::SetFlipOnDrag(on) => drop((FLIP_ON_DRAG.write)(pane.price_view, on)),
+        MenuIntent::SetPaneSwitch { id, on } => outcome.missed = !set_switch(pane, &id, on),
+        MenuIntent::SetFlipOnDrag(on) => drop(set_switch(pane, FLIP_ON_DRAG.id, on)),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
         MenuIntent::SetDrawingAutosave(on) => {

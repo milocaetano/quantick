@@ -98,9 +98,9 @@ in `ui-egui`, and `a_reconnect_withdraws_the_last_sessions_settlement` in
 | An MCP or control-plane call | [control-plane/](control-plane/) |
 | A feed or the replay source | [market-replay.md](market-replay.md), `crates/feed*` |
 | Chart look and themes | [appearance.md](appearance.md) |
-| Crate size limits | [architecture/sizes.md](architecture/sizes.md) |
+| Crate size limits | `cargo run -q -p quantick-guards -- --report` |
 | A quality budget (latency, session length) | [quality/](quality/) |
-| Terms (ratchet, fragment, docking) | [START_HERE.md glossary](START_HERE.md#glossary) |
+| Terms (ratchet, fragment, docking) | [glossary](glossary.md) |
 
 ## Who or what owns each gate
 

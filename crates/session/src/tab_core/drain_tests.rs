@@ -145,7 +145,7 @@ impl DrainOwners for Owners {
     }
     fn live_trade(&mut self, trade: &Trade, received_at_ms: i64) {
         self.flow
-            .ingest_live_trade_observed(trade, 0, &mut |_, _, _| {});
+            .ingest_live_trade_observed(trade, 0, &mut |_, _, _, _| {});
         self.calls
             .push(Call::Live(trade.timestamp_ms, received_at_ms));
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 
 /// A menu button holding a checkbox, and the rects its last frame laid out.
 struct Menu {
@@ -31,15 +32,6 @@ fn harness() -> egui_kittest::Harness<'static, Menu> {
         )
 }
 
-fn press(at: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
 /// A frame per entry of `frames`, each carrying that entry's events.
 fn frames(h: &mut egui_kittest::Harness<'_, Menu>, frames: Vec<Vec<egui::Event>>) {
     for events in frames {
@@ -52,8 +44,8 @@ fn frames(h: &mut egui_kittest::Harness<'_, Menu>, frames: Vec<Vec<egui::Event>>
 fn opened() -> egui_kittest::Harness<'static, Menu> {
     let mut h = harness();
     let at = h.state().button.center();
-    let click = vec![egui::Event::PointerMoved(at), press(at, true)];
-    frames(&mut h, vec![click, vec![press(at, false)], vec![]]);
+    let click = vec![egui::Event::PointerMoved(at), pointer_button(at, true)];
+    frames(&mut h, vec![click, vec![pointer_button(at, false)], vec![]]);
     assert!(
         h.state().checkbox.is_some(),
         "a click on the button opens it"
@@ -67,9 +59,12 @@ fn opened() -> egui_kittest::Harness<'static, Menu> {
 fn a_drag_begun_outside_closes_the_menu() {
     let mut h = opened();
     let (from, to) = (egui::pos2(390.0, 290.0), egui::pos2(340.0, 240.0));
-    let down = vec![egui::Event::PointerMoved(from), press(from, true)];
+    let down = vec![egui::Event::PointerMoved(from), pointer_button(from, true)];
     let drag = vec![egui::Event::PointerMoved(to)];
-    frames(&mut h, vec![down, drag, vec![press(to, false)], vec![]]);
+    frames(
+        &mut h,
+        vec![down, drag, vec![pointer_button(to, false)], vec![]],
+    );
     assert!(h.state().checkbox.is_none(), "the drag outside closes it");
 }
 
