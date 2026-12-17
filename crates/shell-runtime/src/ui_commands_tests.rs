@@ -8,6 +8,7 @@ use quantick_control_handlers::{
     window_act::{WindowHost, WindowOwner},
     workspace_book::WorkspaceBookHost,
 };
+use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::tab::test_support::test_config;
 use quantick_session::window_act::WindowAct;
@@ -204,10 +205,10 @@ fn show_market_palette_forwards_query_when_available() {
     };
     let changed = execute(
         &mut host,
-        UiCommand::ShowMarketPalette {
+        UiCommand::ShowMarketPalette(MarketPaletteOpenInput {
             query: "BTC".to_owned(),
             switch: false,
-        },
+        }),
     )
     .expect("palette opens");
     assert!(changed);
@@ -219,11 +220,19 @@ fn show_market_palette_refuses_when_host_has_no_palette() {
     let mut host = FakeHost::default();
     let error = execute(
         &mut host,
-        UiCommand::ShowMarketPalette {
-            query: String::new(),
-            switch: false,
-        },
+        UiCommand::ShowMarketPalette(MarketPaletteOpenInput::default()),
     )
     .expect_err("missing palette must be refused");
+    assert!(!error.message.is_empty());
+}
+
+#[test]
+fn switch_market_refuses_when_active_tab_has_no_market() {
+    let mut host = FakeHost {
+        palette_present: true,
+        ..Default::default()
+    };
+    let error = execute(&mut host, UiCommand::switch_market())
+        .expect_err("switch mode without a listed live tab must be refused");
     assert!(!error.message.is_empty());
 }

@@ -7,6 +7,7 @@
 //! `quantick-shell-runtime` (execution).
 
 use quantick_control::error::ControlError;
+use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_session::window_act::WindowAct;
 
 /// One typed command a UI surface sends to the shell runtime.
@@ -14,18 +15,18 @@ use quantick_session::window_act::WindowAct;
 pub enum UiCommand {
     /// One window-surface act (dock, toolbox, replay close, legend, settings).
     Window(WindowAct),
-    /// Show the market palette on `query`, optionally switching the active tab.
-    ShowMarketPalette { query: String, switch: bool },
+    /// Show the market palette on the wire input's query and switch mode.
+    ShowMarketPalette(MarketPaletteOpenInput),
 }
 
 impl UiCommand {
     /// Show the market palette in switch mode on the active tab.
     #[must_use]
     pub fn switch_market() -> Self {
-        Self::ShowMarketPalette {
+        Self::ShowMarketPalette(MarketPaletteOpenInput {
             query: String::new(),
             switch: true,
-        }
+        })
     }
 }
 

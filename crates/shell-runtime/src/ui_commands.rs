@@ -27,8 +27,8 @@ pub fn execute<H: UiCommandHost + ?Sized>(
 ) -> Result<bool, ControlError> {
     match command {
         UiCommand::Window(act) => Ok(host.surfaces().act(act)),
-        UiCommand::ShowMarketPalette { query, switch } => {
-            market_palette::show(host, &query, switch)?;
+        UiCommand::ShowMarketPalette(input) => {
+            market_palette::show(host, &input.query, input.switch)?;
             Ok(true)
         }
     }
