@@ -21,6 +21,8 @@ quantick-alerts = { path = "../alerts" }
 quantick-appearance = { path = "../appearance" }
 quantick-chart = { path = "../chart" }
 quantick-chart-interaction = { path = "../chart-interaction" }
+# The refusals and wire ids the workspace owners answer control calls with.
+quantick-control = { path = "../control" }
 # The layout adapter answers the control plane's layout calls and alert targets.
 quantick-control-handlers = { path = "../control-handlers" }
 quantick-control-wire = { path = "../control-wire" }

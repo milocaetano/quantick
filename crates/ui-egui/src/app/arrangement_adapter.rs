@@ -11,8 +11,10 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::toolrail::ToolRailExt as _;
 use quantick_control_handlers::market_palette::{MarketTabs, TabOpening};
 use quantick_control_handlers::owner_fault::OwnerFault;
+use quantick_engine::civil::TzOffset;
 use quantick_feed::FeedHandle;
-use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture};
+use quantick_session::workspace_menu::WorkspaceMenuState;
+use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture, StripAsk};
 use quantick_shell_runtime::layout_adapter::LayoutChrome;
 use quantick_stores::config::{AppConfig, ProviderKind};
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
@@ -42,6 +44,8 @@ pub(crate) struct ArrangementLender<'a> {
     pub(super) layout: LayoutLender<'a>,
     pub(super) toolrail: &'a mut crate::toolrail::ToolRail,
     pub(super) dock: &'a mut crate::surfaces::dock::DockSurface,
+    pub(super) palette: &'a mut crate::surfaces::MarketPaletteSurface,
+    pub(super) workspace_menu: &'a mut WorkspaceMenuState,
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) harness: &'a crate::harness::Harness,
 }
@@ -84,6 +88,12 @@ impl ArrangementChrome<EguiShell> for ArrangementLender<'_> {
             dock: &self.dock.model_state,
             inspector: &self.layout.drawing_chrome.model_state.inspector,
         }
+    }
+    fn settle_strip(&mut self, asked: StripAsk<EguiShell>, tz: TzOffset) {
+        super::menu_bar::settle_strip(self.palette, tz, asked);
+    }
+    fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {
+        self.workspace_menu
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn harness_footprint(&self) -> bool {
