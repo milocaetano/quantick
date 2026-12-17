@@ -3655,7 +3655,6 @@ dependencies = [
  "rust_decimal",
  "serde_json",
  "smallvec",
- "thiserror 2.0.19",
  "tokio",
  "toml 0.8.20",
  "tracing",
