@@ -24,7 +24,7 @@ pub struct BboStep {
 }
 
 impl Timed for BboStep {
-    fn from_ms(&self) -> i64 {
+    fn start_ms(&self) -> i64 {
         self.start_ms
     }
 }

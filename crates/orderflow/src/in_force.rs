@@ -10,11 +10,11 @@ use std::collections::VecDeque;
 
 /// A step that knows the instant it came into force.
 pub(crate) trait Timed {
-    fn from_ms(&self) -> i64;
+    fn start_ms(&self) -> i64;
 }
 
 impl<T> Timed for (i64, T) {
-    fn from_ms(&self) -> i64 {
+    fn start_ms(&self) -> i64 {
         self.0
     }
 }
@@ -75,7 +75,7 @@ impl<S: Timed> InForce<S> {
     pub(crate) fn between(&self, from_ms: i64, until_ms: i64) -> impl Iterator<Item = &S> {
         self.steps
             .range(self.after(from_ms).saturating_sub(1)..)
-            .take_while(move |step| step.from_ms() < until_ms)
+            .take_while(move |step| step.start_ms() < until_ms)
     }
 
     /// Drop every step that ended at or before `cutoff_ms`, keeping the one
@@ -84,7 +84,7 @@ impl<S: Timed> InForce<S> {
         while self
             .steps
             .get(1)
-            .is_some_and(|next| next.from_ms() <= cutoff_ms)
+            .is_some_and(|next| next.start_ms() <= cutoff_ms)
         {
             self.steps.pop_front();
         }
@@ -101,7 +101,8 @@ impl<S: Timed> InForce<S> {
 
     /// Index of the first step starting after `time_ms`.
     fn after(&self, time_ms: i64) -> usize {
-        self.steps.partition_point(|step| step.from_ms() <= time_ms)
+        self.steps
+            .partition_point(|step| step.start_ms() <= time_ms)
     }
 }
 
