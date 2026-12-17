@@ -5,20 +5,6 @@ use super::*;
 use crate::canvas_layout::preset;
 use quantick_workspace::canvas::{PaneKind, PaneMode, PresetGroup};
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
-    for _ in 1..count {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
-}
-
-/// Where the control the tab published as `id` was drawn.
-fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
-    (app.active_tab().ui.menus.drawn.iter())
-        .find(|control| control.id == id)
-        .map(|control| control.rect)
-}
-
 /// Press the control published as `id`, then let any popup it opens settle.
 fn press(app: &mut QuantickApp, ctx: &egui::Context, id: &str) -> egui::FullOutput {
     let rect = drawn(app, id).unwrap_or_else(|| panic!("{id} was not drawn"));
