@@ -1,8 +1,26 @@
 use super::{ANALYST_SCOPES, AVAILABLE_PROFILES, OBSERVER_SCOPES};
 
-/// The committed capability catalog, as the application publishes it.
-pub(super) const CATALOG: &str =
-    include_str!("../../../schemas/control/observer-capability-catalog-v1.json");
+/// The profiles and permissions the instance registers, shaped as
+/// `control.describe` publishes them.
+pub(super) fn authority() -> serde_json::Value {
+    serde_json::json!({
+        "profiles": quantick_control_host::authority::profiles(),
+        "permissions": quantick_control_host::authority::permissions(),
+    })
+}
+
+/// The authority registry the gateway intersects a handshake against.
+pub(super) fn authority_registry() -> quantick_control::registry::ControlRegistry {
+    let mut registry = quantick_control::registry::ControlRegistry::default();
+    for permission in quantick_control_host::authority::permissions() {
+        registry.register_permission(permission).unwrap();
+    }
+    for profile in quantick_control_host::authority::profiles() {
+        registry.register_profile(profile).unwrap();
+    }
+    registry.finalize_authority().unwrap();
+    registry
+}
 
 /// The ceilings this adapter offers are the ceilings the instance
 /// registers, and every one a grant can reach is offered.
@@ -16,7 +34,7 @@ pub(super) const CATALOG: &str =
 /// what both sides publish, so it is what they are held against.
 #[test]
 fn the_adapter_offers_exactly_the_ceilings_a_grant_can_reach() {
-    let catalog: serde_json::Value = serde_json::from_str(CATALOG).expect("the catalog parses");
+    let catalog = authority();
     let registered: std::collections::BTreeSet<&str> = catalog["profiles"]
         .as_array()
         .expect("the catalog lists profiles")
@@ -65,13 +83,12 @@ fn the_adapter_offers_exactly_the_ceilings_a_grant_can_reach() {
 /// draft of this branch: registered, advertised, and permanently answering
 /// `control.scope_denied`.
 ///
-/// So the lists are held against the registry rather than against memory,
-/// per read-only ceiling: a module that registers a capability inside one
-/// of them and forgets to widen the matching list fails here, and is told
-/// which capability needs which scope.
+/// So the lists are held against the registered authority rather than
+/// against memory, per read-only ceiling: a permission added under one of
+/// them that the matching list forgets fails here, named.
 #[test]
-fn the_adapter_asks_for_every_scope_a_read_only_capability_needs() {
-    let catalog: serde_json::Value = serde_json::from_str(CATALOG).expect("the catalog parses");
+fn the_adapter_asks_for_every_scope_in_its_read_only_ceiling() {
+    let catalog = authority();
     // The analyst inherits the observer, so the scopes it asks for are
     // both lists — exactly as `serve` chains them.
     let analyst_scopes: Vec<&str> = OBSERVER_SCOPES
@@ -83,29 +100,12 @@ fn the_adapter_asks_for_every_scope_a_read_only_capability_needs() {
         ("observer", OBSERVER_SCOPES.to_vec()),
         ("analyst", analyst_scopes),
     ] {
-        let ceiling = ceiling_of(&catalog, profile);
-        let mut missing = std::collections::BTreeSet::new();
-        for capability in catalog["capabilities"]
-            .as_array()
-            .expect("the catalog lists capabilities")
-        {
-            let required = capability["required_permissions"]
-                .as_array()
-                .expect("a capability declares its permissions")
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .collect::<Vec<_>>();
-            // Only the reads this ceiling could ever reach: an annotate
-            // action is outside both of these profiles by design.
-            if !required.iter().all(|id| ceiling.contains(id)) {
-                continue;
-            }
-            for id in required {
-                if !asked.contains(&id) {
-                    missing.insert(format!("{id} (needed by {})", capability["id"]));
-                }
-            }
-        }
+        // Every permission the ceiling holds gates some read, so the
+        // connection asks for all of them.
+        let missing: std::collections::BTreeSet<&str> = ceiling_of(&catalog, profile)
+            .into_iter()
+            .filter(|id| !asked.contains(id))
+            .collect();
         assert!(
             missing.is_empty(),
             "the `{profile}` connection never asks for these, so the gateway refuses them                  whatever the trader grants: {missing:?}"

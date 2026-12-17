@@ -39,7 +39,7 @@ manifest also records `source_tag` and has the pinned raw-byte SHA-256
 
 Treat both directories as immutable release evidence. The existing
 `regenerate_public_contracts` and `regenerate_observer_schemas` regeneration
-tests (ignored; run by name) write only their existing files directly under `schemas/control`; neither writes
+tests (ignored; run by name) write directly under `schemas/control`, where git ignores every file not already committed; neither writes
 the release directory or manifest. A future release needs its own explicitly
 reviewed baseline and provenance. Updating current snapshots is not permission
 to replace this baseline. Hash pins detect accidental drift; repository review

@@ -197,7 +197,7 @@ An agent cannot:
 - start Quantick. `quantick_describe` lists the running instances, or none with a next step.
 - arm a drawing tool, the brush included, so its next click is the trader's ([issue 401](https://github.com/milocaetano/quantick/issues/401)).
 
-Every capability the app registers, 240 of them with 20 that need `trade`, is in the generated [capability inventory](docs/control-plane/capability-inventory.md). The [UI behaviour matrix](docs/control-plane/ui-behaviour-matrix.md) maps each of the 223 behaviours a trader can reach to its capability; 20 have none, each with a recorded reason (4 `authority`, 6 `ui_only_by_decision`, 10 pending in issue 401). Both files are generated and fail CI when they drift. The contract is [docs/control-plane/control-contract.md](docs/control-plane/control-contract.md).
+Every capability the app registers, 240 of them with 20 that need `trade`, is listed by `quantick_describe` with its input and output schema. The UI behaviour matrix maps each of the 223 behaviours a trader can reach to its capability; 20 have none, each with a recorded reason (4 `authority`, 6 `ui_only_by_decision`, 10 pending in issue 401). Both are rendered on demand ([how](docs/control-plane/README.md#on-demand-outputs)), and tests fail when the registry and the table disagree. The contract is [docs/control-plane/control-contract.md](docs/control-plane/control-contract.md).
 
 ## Contributing
 

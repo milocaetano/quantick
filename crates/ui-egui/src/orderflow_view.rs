@@ -105,6 +105,7 @@ impl OrderflowView {
         let probe = CellProbe {
             layout: layout.with_inverted(inverted),
             position: (position.x, position.y),
+            axis: self.painted_axis(),
         };
         flow_cell_at(probe, self.cached_config(), frame, || {
             self.held_heat(frame)

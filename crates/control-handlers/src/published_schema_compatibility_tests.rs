@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 mod published_schema;
 use published_schema::{ReleasedSchemas, V0_1_0, assert_each_removal_fails};
 
-/// Every application document `schemas/control` holds: the registered
-/// documents and each call schema none of them carries, as generated now.
+/// Every application document the registry serves: the registered documents
+/// and each call schema none of them carries, as generated now.
 fn generated() -> Vec<(String, Value)> {
     super::schemas::folded_catalog().1
 }
