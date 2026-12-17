@@ -1,26 +1,64 @@
 use std::path::PathBuf;
 
+use quantick_alerts::AlertError;
+use quantick_chart::state::SpecSelector;
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_control::{
+    error::ControlError,
+    wire::{ActorKind, WireU64},
+};
 use quantick_control_handlers::{
     OpenTabs, TabDirectory,
+    alerts::{AlertDefinitionsPort, AlertsHost},
+    deal_recorder::{DealRecorder, DealRecordingPort},
+    desk::{DeskHost, DeskOwner},
+    layout::{CanvasReading, LayoutHost, LayoutOwner, LayoutTab},
     market_palette::{MarketPaletteHost, MarketPaletteOwner, MarketTabs, TabOpening},
     market_tab::{FeedSelection, LentTab, MarketTab, MarketTabHost, RecoveredFeed, SourceOutcome},
+    orderflow_settings::{OrderflowSettingsHost, OrderflowSettingsOwner, PanelSeat},
     owner_fault::OwnerFault,
+    settings::{SettingsOwner, SettleError},
+    strategy_describe::StrategyDescribeHost,
+    trade::{DeskReport, PaperHost, PaperOwner, TradeDesk},
     window_act::{WindowHost, WindowOwner},
     workspace_book::WorkspaceBookHost,
 };
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
+use quantick_control_wire::settings_sections::{
+    DeskAct, SettingsAct, SettingsReadings, SettingsSection,
+};
+use quantick_control_wire::strategy_describe::{
+    Command as DescribeCommand, Phase as DescribePhase, Status as DescribeStatus,
+};
 use quantick_engine::bar_registry::BarConfiguration;
+use quantick_engine::civil::TzOffset;
+use quantick_paper::{
+    PaperAccount,
+    report::{
+        ledger_state::{LedgerView, LedgerViewChange},
+        scope::PreparedReport,
+        session_edit::{JournalEdit, JournalEditOutcome, JournalScope, SessionEditError},
+        snapshot::{ReportChange, ReportReadout},
+    },
+};
+use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
 use quantick_session::tab::test_support::test_config;
 use quantick_session::window_act::WindowAct;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_stores::{
+    alerts::AlertRuntime,
     config::AppConfig,
     market_list::{MarketSnapshot, OpenChoice, SwitchTarget},
     symbol_catalog::SymbolCatalog,
     symbols_file::AddedSymbols,
+    ui_state::{AssetFolds, OrderFlowPanel, PanelSection},
 };
 use quantick_ui_model::command::{UiCommand, UiCommandPort};
+use quantick_workspace::{
+    canvas::{LAYOUT_PRESETS, LayoutPreset},
+    layout_document::{LayoutBook, LayoutError, LayoutId},
+};
 
 use super::{CommandExecutor, execute};
 
@@ -32,6 +70,24 @@ struct FakeHost {
     act_result: bool,
     palette_present: bool,
     palette_shown: Vec<(String, Option<SwitchTarget>)>,
+    alerts_open: Result<(), AlertError>,
+    alerts_opened: usize,
+    alert_runtime: AlertRuntime,
+    layout_book: LayoutBook,
+    preset_picked: Vec<&'static str>,
+    preset_changed: bool,
+    context_moves: Vec<(u64, usize, usize)>,
+    desk_present: bool,
+    desk_acts: Vec<DeskAct>,
+    desk_result: bool,
+    settings_settled: Vec<SettingsAct>,
+    settings_refusal: Option<SettleError>,
+    trade_desk: Option<FakeTradeDesk>,
+    panel: OrderFlowPanel,
+    folds: AssetFolds,
+    panel_flow_shown: bool,
+    describe_commands: Vec<DescribeCommand>,
+    describe_refusal: Option<ControlError>,
 }
 
 impl Default for FakeHost {
@@ -44,7 +100,60 @@ impl Default for FakeHost {
             act_result: false,
             palette_present: false,
             palette_shown: Vec::new(),
+            alerts_open: Ok(()),
+            alerts_opened: 0,
+            alert_runtime: AlertRuntime::open(PathBuf::new(), 0),
+            layout_book: LayoutBook::default(),
+            preset_picked: Vec::new(),
+            preset_changed: true,
+            context_moves: Vec::new(),
+            desk_present: true,
+            desk_acts: Vec::new(),
+            desk_result: true,
+            settings_settled: Vec::new(),
+            settings_refusal: None,
+            trade_desk: None,
+            panel: OrderFlowPanel::default(),
+            folds: AssetFolds::default(),
+            panel_flow_shown: true,
+            describe_commands: Vec::new(),
+            describe_refusal: None,
         }
+    }
+}
+
+struct FakeTradeDesk(TabPaper);
+
+impl FakeTradeDesk {
+    fn new() -> Self {
+        Self(TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new())))
+    }
+}
+
+impl std::ops::Deref for FakeTradeDesk {
+    type Target = TabPaper;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for FakeTradeDesk {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl DeskReport for FakeTradeDesk {
+    fn show_report(&mut self, _: PreparedReport) {}
+    fn reset_report(&mut self) {}
+    fn report_change(&mut self, _: Option<ReportChange>, _: TzOffset) -> ReportReadout {
+        panic!("unused in ui_commands_tests")
+    }
+    fn selected_trade_index(&self) -> Option<usize> {
+        None
+    }
+    fn ledger_view(&mut self, _: &LedgerViewChange) -> (LedgerView, bool) {
+        panic!("unused in ui_commands_tests")
     }
 }
 
@@ -64,6 +173,253 @@ impl WindowHost for FakeHost {
 impl WindowOwner for &mut FakeHost {
     fn act(&mut self, act: WindowAct) -> bool {
         (**self).act(act)
+    }
+}
+
+impl AlertDefinitionsPort for FakeHost {
+    fn alert_open(&mut self) -> Result<(), AlertError> {
+        self.alerts_opened += 1;
+        self.alerts_open.clone()
+    }
+    fn alert_runtime(&mut self) -> &mut AlertRuntime {
+        &mut self.alert_runtime
+    }
+}
+
+impl AlertsHost for FakeHost {
+    fn alerts(&mut self) -> Box<dyn AlertDefinitionsPort + '_> {
+        Box::new(self)
+    }
+}
+
+struct FakeLayoutTab<'a> {
+    picked: &'a mut Vec<&'static str>,
+    changed: bool,
+}
+
+impl LayoutTab for FakeLayoutTab<'_> {
+    fn reading(&self) -> CanvasReading {
+        panic!("unused in ui_commands_tests")
+    }
+    fn has_pane(&self, _: usize) -> bool {
+        false
+    }
+    fn focused_side(&self) -> PaneSide {
+        PaneSide::Flow
+    }
+    fn last_canvas_width(&self) -> f32 {
+        0.0
+    }
+    fn pick_preset(&mut self, preset: &'static LayoutPreset) -> bool {
+        self.picked.push(preset.id);
+        self.changed
+    }
+    fn set_split_fraction(&mut self, _: f32) -> bool {
+        false
+    }
+    fn set_context_collapsed(&mut self, _: bool) -> bool {
+        false
+    }
+    fn flow_has_rail(&self) -> bool {
+        false
+    }
+    fn set_flow_collapsed(&mut self, _: bool) -> bool {
+        false
+    }
+    fn shows(&self, _: PaneSide) -> bool {
+        false
+    }
+    fn focus(&mut self, _: PaneSide) -> bool {
+        false
+    }
+    fn bars_mut(&mut self, _: usize) -> Option<&mut SpecSelector> {
+        None
+    }
+    fn set_pane_bar_spec(&mut self, _: usize, _: BarConfiguration) -> Result<bool, OwnerFault> {
+        Ok(false)
+    }
+    fn resize_context_pair(
+        &mut self,
+        _: u64,
+        _: (u64, u64),
+        _: f32,
+        _: ActorKind,
+    ) -> Option<Result<(f32, bool), OwnerFault>> {
+        None
+    }
+}
+
+struct FakeLayoutOwner<'a> {
+    layout_book: &'a LayoutBook,
+    context_moves: &'a mut Vec<(u64, usize, usize)>,
+    tab: FakeLayoutTab<'a>,
+}
+
+impl TabDirectory for FakeLayoutOwner<'_> {
+    fn active_tab_index(&self) -> usize {
+        0
+    }
+    fn tab_position(&self, _: u64) -> Option<usize> {
+        None
+    }
+    fn tab_id_at(&self, _: usize) -> u64 {
+        1
+    }
+}
+
+impl LayoutOwner for FakeLayoutOwner<'_> {
+    fn layout_book(&self) -> &LayoutBook {
+        self.layout_book
+    }
+    fn focused_pane_layout(&self) -> LayoutId {
+        LayoutId(1)
+    }
+    fn shown_count(&self, _: LayoutId) -> usize {
+        0
+    }
+    fn switch_pane_layout(
+        &mut self,
+        _: u64,
+        _: PaneSide,
+        _: LayoutId,
+    ) -> Result<bool, LayoutError> {
+        Ok(false)
+    }
+    fn create_layout(&mut self, _: Option<&str>) -> Result<LayoutId, LayoutError> {
+        Ok(LayoutId(1))
+    }
+    fn rename_layout(&mut self, _: LayoutId, _: &str) -> Result<bool, LayoutError> {
+        Ok(false)
+    }
+    fn move_context_pane(&mut self, tab_id: u64, from: usize, to: usize) -> bool {
+        self.context_moves.push((tab_id, from, to));
+        true
+    }
+    fn layout_tab(&mut self, _: usize) -> Option<&mut dyn LayoutTab> {
+        Some(&mut self.tab)
+    }
+}
+
+impl LayoutHost for FakeHost {
+    fn layout(&mut self) -> Box<dyn LayoutOwner + '_> {
+        Box::new(FakeLayoutOwner {
+            layout_book: &self.layout_book,
+            context_moves: &mut self.context_moves,
+            tab: FakeLayoutTab {
+                picked: &mut self.preset_picked,
+                changed: self.preset_changed,
+            },
+        })
+    }
+}
+
+struct FakeDesk<'a>(&'a mut FakeHost);
+
+impl SettingsOwner for FakeDesk<'_> {
+    fn readings(&self) -> SettingsReadings {
+        SettingsReadings::default()
+    }
+    fn settle(&mut self, act: SettingsAct) -> Result<(), SettleError> {
+        if let Some(error) = self.0.settings_refusal.clone() {
+            return Err(error);
+        }
+        self.0.settings_settled.push(act);
+        Ok(())
+    }
+}
+
+impl DealRecordingPort for FakeDesk<'_> {
+    fn deal_recorder(&mut self, _: usize) -> Option<&mut dyn DealRecorder> {
+        None
+    }
+}
+
+impl DeskOwner for FakeDesk<'_> {
+    fn act(&mut self, act: DeskAct) -> bool {
+        self.0.desk_acts.push(act);
+        self.0.desk_result
+    }
+}
+
+impl DeskHost for FakeHost {
+    fn desk(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
+        self.desk_present
+            .then(|| Box::new(FakeDesk(self)) as Box<dyn DeskOwner + '_>)
+    }
+}
+
+struct FakePaper<'a>(&'a mut FakeHost);
+
+impl PaperOwner for FakePaper<'_> {
+    fn active_desk(&self) -> Option<&dyn TradeDesk> {
+        self.0
+            .trade_desk
+            .as_ref()
+            .map(|desk| desk as &dyn TradeDesk)
+    }
+    fn active_desk_mut(&mut self) -> Option<&mut dyn TradeDesk> {
+        self.0
+            .trade_desk
+            .as_mut()
+            .map(|desk| desk as &mut dyn TradeDesk)
+    }
+    fn persist(&mut self, _: SharedChange) {}
+    fn journal_scope(&self) -> JournalScope {
+        JournalScope {
+            dir: PathBuf::new(),
+            live: Vec::new(),
+        }
+    }
+    fn journal_timezone(&self) -> TzOffset {
+        TzOffset::default()
+    }
+    fn edit_journal(&mut self, _: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
+        panic!("unused in ui_commands_tests")
+    }
+}
+
+impl PaperHost for FakeHost {
+    fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
+        Box::new(FakePaper(self))
+    }
+}
+
+struct FakePanelOwner<'a>(&'a mut FakeHost);
+
+impl OrderflowSettingsOwner for FakePanelOwner<'_> {
+    fn panel_seat(&mut self, _: u64) -> Result<PanelSeat<'_>, ControlError> {
+        Ok(PanelSeat {
+            panel: &mut self.0.panel,
+            folds: &mut self.0.folds,
+            asset: "BTCUSDT",
+            flow_shown: self.0.panel_flow_shown,
+            lights_offered: false,
+        })
+    }
+}
+
+impl OrderflowSettingsHost for FakeHost {
+    fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_> {
+        Box::new(FakePanelOwner(self))
+    }
+}
+
+impl StrategyDescribeHost for FakeHost {
+    fn describe(&mut self, command: DescribeCommand) -> Result<DescribeStatus, ControlError> {
+        if let Some(error) = self.describe_refusal.clone() {
+            return Err(error);
+        }
+        self.describe_commands.push(command);
+        Ok(DescribeStatus {
+            revision: WireU64(0),
+            phase: DescribePhase::Closed,
+            message: String::new(),
+            transcript: Vec::new(),
+            summary: None,
+            source: None,
+            markers: Vec::new(),
+            saved_id: None,
+        })
     }
 }
 
@@ -235,4 +591,114 @@ fn switch_market_refuses_when_active_tab_has_no_market() {
     let error = execute(&mut host, UiCommand::switch_market())
         .expect_err("switch mode without a listed live tab must be refused");
     assert!(!error.message.is_empty());
+}
+
+#[test]
+fn open_alerts_opens_window_and_maps_unavailable() {
+    let mut host = FakeHost::default();
+    assert!(execute(&mut host, UiCommand::OpenAlerts).expect("alerts opens"));
+    assert_eq!(host.alerts_opened, 1);
+
+    host.alerts_open = Err(AlertError::Unavailable);
+    let error = execute(&mut host, UiCommand::OpenAlerts).expect_err("unavailable refused");
+    assert!(!error.message.is_empty());
+}
+
+#[test]
+fn apply_layout_preset_picks_known_preset_and_refuses_unknown_id() {
+    let mut host = FakeHost::default();
+    let id = LAYOUT_PRESETS[0].id;
+    let changed =
+        execute(&mut host, UiCommand::ApplyLayoutPreset(id)).expect("known preset applies");
+    assert!(changed);
+    assert_eq!(host.preset_picked, vec![id]);
+
+    let error = execute(&mut host, UiCommand::ApplyLayoutPreset("no_such_preset"))
+        .expect_err("unknown preset refused");
+    assert!(error.message.contains("no_such_preset"));
+}
+
+#[test]
+fn move_context_chart_forwards_active_tab_and_indices() {
+    let mut host = FakeHost::default();
+    let changed = execute(&mut host, UiCommand::MoveContextChart { from: 1, to: 0 })
+        .expect("move context chart succeeds");
+    assert!(changed);
+    assert_eq!(host.context_moves, vec![(1, 1, 0)]);
+}
+
+#[test]
+fn desk_command_forwards_act_and_refuses_when_desk_unavailable() {
+    let mut host = FakeHost::default();
+    let act = DeskAct::OpenSettings(SettingsSection::Display);
+    assert!(execute(&mut host, UiCommand::Desk(act)).expect("desk act succeeds"));
+    assert_eq!(host.desk_acts, vec![act]);
+
+    host.desk_present = false;
+    let error = execute(&mut host, UiCommand::Desk(DeskAct::Save("menu")))
+        .expect_err("missing desk refused");
+    assert!(!error.message.is_empty());
+}
+
+#[test]
+fn trade_command_forwards_to_active_desk_and_noops_without_desk() {
+    let mut host = FakeHost::default();
+    assert!(!execute(&mut host, UiCommand::Trade(TradeCommand::Flatten)).expect("no desk ok"));
+
+    host.trade_desk = Some(FakeTradeDesk::new());
+    assert!(
+        !execute(&mut host, UiCommand::Trade(TradeCommand::CancelAll))
+            .expect("empty cancel executes")
+    );
+}
+
+#[test]
+fn open_orderflow_panel_opens_section_and_refuses_when_flow_hidden() {
+    let mut host = FakeHost::default();
+    let changed =
+        execute(&mut host, UiCommand::OpenOrderFlowPanel(PanelSection::L2)).expect("panel opens");
+    assert!(changed);
+    assert!(host.panel.is_open());
+
+    host.panel_flow_shown = false;
+    let error = execute(&mut host, UiCommand::OpenOrderFlowPanel(PanelSection::L2))
+        .expect_err("hidden flow pane refused");
+    assert!(!error.message.is_empty());
+}
+
+#[test]
+fn describe_strategy_forwards_command_and_propagates_refusal() {
+    let mut host = FakeHost::default();
+    assert!(
+        execute(
+            &mut host,
+            UiCommand::DescribeStrategy(DescribeCommand::Open),
+        )
+        .expect("describe opens")
+    );
+    assert_eq!(host.describe_commands, vec![DescribeCommand::Open]);
+
+    host.describe_refusal = Some(ControlError::invalid_request("provider unavailable"));
+    let error = execute(
+        &mut host,
+        UiCommand::DescribeStrategy(DescribeCommand::Open),
+    )
+    .expect_err("refusal propagates");
+    assert_eq!(error.message, "provider unavailable");
+}
+
+#[test]
+fn settings_command_settles_row_and_propagates_theme_refusal() {
+    let mut host = FakeHost::default();
+    let act = SettingsAct::PerfReadings(true);
+    assert!(execute(&mut host, UiCommand::Settings(act)).expect("settings settles"));
+    assert_eq!(host.settings_settled, vec![act]);
+
+    host.settings_refusal = Some(SettleError::Theme("disk full".to_owned()));
+    let error = execute(
+        &mut host,
+        UiCommand::Settings(SettingsAct::PerfReadings(false)),
+    )
+    .expect_err("theme error propagates");
+    assert_eq!(error.message, "disk full");
 }
