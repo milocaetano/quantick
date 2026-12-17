@@ -7,12 +7,12 @@ use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::pane::PaneSide;
 use crate::scene_painter::EguiRect;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_stores::market_settings;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
 use quantick_ui_model::layout_ops::{LayoutPanes as _, panes_on_count};
 use quantick_workspace::layout_document::{self, LayoutBook, LayoutError, LayoutId};
 use smallvec::SmallVec;
-use std::time::Instant;
 
 impl LayoutAdapter<'_> {
     /// See [`quantick_ui_model::layout_ops::LayoutOps::workspace_starter`].
@@ -36,7 +36,7 @@ impl LayoutAdapter<'_> {
     /// the same migration a launch performs.
     pub(in crate::app) fn reload_layouts(&mut self, imported: &[&str]) {
         // An import that brings no market store lands on this one, edits included.
-        self.persist_changed_drawings(Instant::now());
+        self.persist_changed_drawings(instant_now());
         self.indicator_layout().clear_all();
         for tab in self.tabs.iter_mut() {
             for pane in tab.panes_mut() {
@@ -77,7 +77,7 @@ impl LayoutAdapter<'_> {
         self.ops().seed_new();
         // Last, after the seeding, and `LayoutStore::settle` says why.
         self.store
-            .settle(migrate_imported_indicators, Instant::now());
+            .settle(migrate_imported_indicators, instant_now());
     }
 
     /// Open the rename box on `id`, seeded with its current name.

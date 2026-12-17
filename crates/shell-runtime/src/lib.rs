@@ -19,5 +19,6 @@ pub mod orderflow_worker;
 pub mod paper_home;
 pub mod replay_home;
 pub mod strategy_describe;
+pub mod threads;
 pub mod workspace_picker;
 pub mod workspace_store;

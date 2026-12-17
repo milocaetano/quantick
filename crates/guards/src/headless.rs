@@ -27,8 +27,9 @@
 //! `feed` and the `feed-*` venue crates are out of scope by the same sentence
 //! that puts the others in: the feed level *owns* the runtimes, the threads and
 //! the clock, and stamps arrival. So is `gateway`, which owns the loopback
-//! control listener, its threads and its clock for `ui-egui`. So are `ui-egui`, which
-//! owns the UI, and `backtest` and `mcp`, whose single wall-clock reads
+//! control listener, its threads and its clock for `ui-egui`. So is `ui-egui`'s
+//! toolkit, which it owns (its clock and threads are scanned; see below), and
+//! so are `backtest` and `mcp`, whose single wall-clock reads
 //! `CLAUDE.md` documents by name. Widening the scan to them would produce
 //! findings the rule does not ask for, which is how a guard gets switched off.
 //!
@@ -68,6 +69,14 @@
 //! cannot turn into the window without one, and this scan holds that line with
 //! the same matcher, over the crate's production source and its manifest's
 //! dependency names.
+//!
+//! # The window is told the time
+//!
+//! [`TOLD_TIME_CRATES`] get the inverse: `ui-egui` owns the UI toolkit, and
+//! only the clock and the thread entries are looked for in it. The window is
+//! handed its frame's `now` and asks `quantick_shell_runtime` for any other
+//! reading or worker, so the shell has one seam a test build can pin. A site
+//! that cannot move is signed in the same allowlist, with its reason.
 
 use std::fs;
 use std::path::Path;
@@ -118,6 +127,27 @@ pub const HEADLESS_CRATES: &[&str] = &[
 /// but never the UI toolkit: only the [`FORBIDDEN`] entries carrying
 /// [`UI_TOOLKIT`] are looked for in them.
 pub const TOOLKIT_FREE_CRATES: &[&str] = &["shell-runtime"];
+
+/// The shell crates that may own the UI toolkit but are told the time: only
+/// the [`FORBIDDEN`] entries carrying [`WALL_CLOCK`] or [`A_THREAD`] are looked
+/// for in them.
+pub const TOLD_TIME_CRATES: &[&str] = &["ui-egui"];
+
+/// The `because` of every clock entry in [`FORBIDDEN`].
+const WALL_CLOCK: &str = "the wall clock";
+
+/// The `because` of every thread entry in [`FORBIDDEN`].
+const A_THREAD: &str = "a thread";
+
+/// The rule a finding in a [`TOLD_TIME_CRATES`] crate cites.
+const RULE_TOLD_TIME: &str = "CLAUDE.md: Architecture, `feed` owns the runtimes, threads and clock";
+
+/// What the guard asks for when the window reads a clock or starts a thread.
+pub const REMEDY_TOLD_TIME: &str = "The window reads a clock or starts a thread itself. Use the \
+     frame's `now` its caller hands down, or call the owner in `quantick_shell_runtime` \
+     (`metrics::instant_now`, `metrics::wall_clock_ms`, `threads::spawn_detached`). A site that \
+     cannot move is signed in `crates/guards/headless-allowlist.txt` with the file, the \
+     identifier and the reason.";
 
 /// The rule a finding in a [`TOOLKIT_FREE_CRATES`] crate cites.
 const RULE_TOOLKIT_FREE: &str =
@@ -175,17 +205,32 @@ pub const FORBIDDEN: &[Forbidden] = &[
     Forbidden {
         name: "std::thread::spawn",
         identifiers: &["thread", "spawn"],
-        because: "a thread",
+        because: A_THREAD,
+    },
+    Forbidden {
+        name: "std::thread::Builder",
+        identifiers: &["thread", "Builder"],
+        because: A_THREAD,
+    },
+    Forbidden {
+        name: "std::thread::scope",
+        identifiers: &["thread", "scope"],
+        because: A_THREAD,
+    },
+    Forbidden {
+        name: "std::thread::sleep",
+        identifiers: &["thread", "sleep"],
+        because: A_THREAD,
     },
     Forbidden {
         name: "SystemTime::now",
         identifiers: &["SystemTime", "now"],
-        because: "the wall clock",
+        because: WALL_CLOCK,
     },
     Forbidden {
         name: "Instant::now",
         identifiers: &["Instant", "now"],
-        because: "the wall clock",
+        because: WALL_CLOCK,
     },
     Forbidden {
         name: "egui",
@@ -317,6 +362,7 @@ fn sources(root: &Path, findings: &mut Vec<Finding>) -> Vec<String> {
     let crates: Vec<&str> = HEADLESS_CRATES
         .iter()
         .chain(TOOLKIT_FREE_CRATES)
+        .chain(TOLD_TIME_CRATES)
         .copied()
         .collect();
     let (paths, unlisted) = rust_sources(root, &crates, &in_scope);
@@ -422,7 +468,15 @@ fn in_scope(relative: &str) -> bool {
         && !is_test_path(relative)
         && (HEADLESS_CRATES.iter())
             .chain(TOOLKIT_FREE_CRATES)
+            .chain(TOLD_TIME_CRATES)
             .any(|name| relative.starts_with(&format!("crates/{name}/src/")))
+}
+
+/// Whether a workspace-relative path lies in a [`TOLD_TIME_CRATES`] crate.
+fn told_time(relative: &str) -> bool {
+    TOLD_TIME_CRATES
+        .iter()
+        .any(|name| relative.starts_with(&format!("crates/{name}/")))
 }
 
 /// Whether a workspace-relative path lies in a [`TOOLKIT_FREE_CRATES`] crate.
@@ -500,10 +554,14 @@ pub(crate) fn is_test_path(relative: &str) -> bool {
 /// [`size::production_source`] the one owner of where test code starts.
 fn hits(source: &str, path: &str) -> Vec<Hit> {
     let toolkit_only = toolkit_free(path);
+    let clock_only = told_time(path);
     let mut found = Vec::new();
     for (number, line) in numbered_production_lines(source) {
         for forbidden in forbidden_on(line) {
             if toolkit_only && forbidden.because != UI_TOOLKIT {
+                continue;
+            }
+            if clock_only && ![WALL_CLOCK, A_THREAD].contains(&forbidden.because) {
                 continue;
             }
             found.push(Hit {
@@ -648,6 +706,16 @@ fn finding(hit: &Hit) -> Finding {
                 hit.path, hit.line, hit.forbidden.name, hit.forbidden.because
             ),
             REMEDY_TOOLKIT_FREE,
+        );
+    }
+    if told_time(&hit.path) {
+        return Finding::new(
+            format!(
+                "{}:{}: reaches `{}` — {} in the window, which is told the time — \
+                 {RULE_TOLD_TIME}",
+                hit.path, hit.line, hit.forbidden.name, hit.forbidden.because
+            ),
+            REMEDY_TOLD_TIME,
         );
     }
     Finding::new(

@@ -6,6 +6,7 @@
 //! judging are [`ScriptedHand`]'s; this file turns its events into egui's and
 //! reads the pane back. `tools/stress/replay_stress.py` grades the log.
 
+use quantick_shell_runtime::metrics::instant_now;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -34,7 +35,7 @@ impl StressInput {
             tracing::warn!(target: "quantick", value, "STRESS_INPUT_HOOK_REJECTED: expected a period in milliseconds");
             return None;
         };
-        let now = Instant::now();
+        let now = instant_now();
         Some(Self {
             hand: ScriptedHand::new(period_ms),
             started: now,
@@ -46,7 +47,8 @@ impl StressInput {
     /// Once a frame, before egui reads the input: judge the frame just drawn
     /// and inject this one's events.
     pub(crate) fn drive(&mut self, flow: &ChartPane, raw_input: &mut egui::RawInput) {
-        let now = Instant::now();
+        // Its own reading: the input hook runs before the frame reads its time.
+        let now = instant_now();
         let interval = self
             .last_frame
             .replace(now)

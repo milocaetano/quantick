@@ -30,6 +30,7 @@ use quantick_control_handlers::indicator_host::IndicatorOwner;
 use quantick_control_handlers::market_tab;
 use quantick_control_handlers::widgets::WidgetOwner;
 use quantick_control_handlers::workspace_book::cell_menu::CellRow;
+use quantick_shell_runtime::metrics::instant_now;
 
 use crate::shell::Tab;
 use crate::style::ChartStyle;
@@ -551,7 +552,7 @@ impl quantick_control_handlers::notify::Attention for Alerts<'_> {
     /// channel a delete or a workspace save uses, with no Undo: there is
     /// nothing to take back from having been told something.
     fn show_toast(&mut self, message: String) {
-        crate::surfaces::toast::note(&mut self.surfaces.toast, message, std::time::Instant::now());
+        crate::surfaces::toast::note(&mut self.surfaces.toast, message, instant_now());
     }
 
     /// Ask for the platform's attention sound, through the same sink the

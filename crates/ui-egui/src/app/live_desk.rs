@@ -4,6 +4,7 @@
 use super::arrangement_adapter::{ArrangementAdapter, ArrangementRead};
 use crate::surfaces::replay_browser::ReplayBrowser;
 use eframe::egui;
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::live_desk::LiveView;
 use quantick_workspace::workspace_commit::{DeskWrite, FrameFacts};
 
@@ -45,7 +46,7 @@ impl ArrangementAdapter<'_> {
         };
         let answer = self.workspace.files.commit(write, &live);
         if let Some(note) = answer.note {
-            crate::surfaces::toast::note(self.toast, note, std::time::Instant::now());
+            crate::surfaces::toast::note(self.toast, note, instant_now());
         }
         answer.written
     }

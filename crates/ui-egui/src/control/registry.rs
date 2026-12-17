@@ -39,6 +39,6 @@ impl HostClock for SystemClock {
 
     fn monotonic(&self) -> Duration {
         static ORIGIN: OnceLock<Instant> = OnceLock::new();
-        ORIGIN.get_or_init(Instant::now).elapsed()
+        ORIGIN.get_or_init(metrics::instant_now).elapsed()
     }
 }
