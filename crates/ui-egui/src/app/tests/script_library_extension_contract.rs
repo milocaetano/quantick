@@ -5,8 +5,9 @@ use std::time::Instant;
 
 use eframe::egui;
 use quantick_control::{error::ControlError, wire::ActorContext};
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, ScriptEditorPort};
+use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort, ScriptOrigin,
 };
@@ -74,7 +75,7 @@ impl ScriptEditorPort for FakeEditor {
         &mut self,
         _id: &str,
         _name: &str,
-        _value: quantick_control_handlers::script_editor_wire::NumericValue,
+        _value: quantick_control_wire::script_editor::NumericValue,
     ) -> Result<(), IndicatorRefusal> {
         Err(IndicatorRefusal::NotAttached)
     }
@@ -85,7 +86,7 @@ impl ScriptEditorPort for FakeEditor {
         &self,
         _offset: usize,
         _limit: usize,
-    ) -> quantick_control_handlers::script_editor_wire::EditorResult {
+    ) -> quantick_control_wire::script_editor::EditorResult {
         Default::default()
     }
     fn script_editor(

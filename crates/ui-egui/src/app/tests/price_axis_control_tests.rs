@@ -1,21 +1,8 @@
 //! Manual tape price framing uses the same owner through gestures and control.
 use super::*;
+use quantick_control_handlers::chart::tab_pane::viewport_snapshot;
 
 const CAPABILITY: &str = "chart.price_axis.set";
-
-#[test]
-fn a_manual_price_range_is_reported_before_the_first_automatic_fit() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let pane = &mut app.active_tab_mut().flow_pane;
-    assert!(pane.frame.auto_range.is_none());
-    assert!(pane.price_view.set_manual_range(90.0, 110.0));
-    let snapshot = crate::control::chart::viewport_snapshot(pane);
-    assert!(!snapshot.price_auto_fit);
-    let range = snapshot
-        .price_range
-        .expect("manual framing exists before the first print");
-    assert_eq!((range.low.as_str(), range.high.as_str()), ("90", "110"));
-}
 
 #[test]
 fn the_price_range_launch_hook_reaches_the_active_flow_axis() {
@@ -80,7 +67,7 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let pane_id = app.active_tab().flow_pane.id;
-    let left_before = crate::control::chart::viewport_snapshot(&app.active_tab().time_panes[0]);
+    let left_before = viewport_snapshot(&app.active_tab().time_panes[0]);
     let directory = open_cockpit_gateway(&mut app, &ctx, "price-axis-control");
     let mut client = cockpit_client(&directory);
     let manual = input(&app, json!({"kind":"manual","low":"90","high":"110"}));
@@ -99,7 +86,7 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
     assert_eq!(readback["price_auto_fit"], false);
     assert_eq!(readback["price_range"], json!({"low":"90","high":"110"}));
     assert_eq!(
-        crate::control::chart::viewport_snapshot(&app.active_tab().time_panes[0]),
+        viewport_snapshot(&app.active_tab().time_panes[0]),
         left_before
     );
     let payload = input(&app, json!({"kind":"auto"}));

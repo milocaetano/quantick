@@ -122,7 +122,7 @@ fn market(app: &QuantickApp) -> crate::app::title_bar::Market<'_> {
 
 /// The switch rows in the window's journal, as kind and payload.
 fn workspace_journal(app: &QuantickApp) -> Vec<(String, serde_json::Value)> {
-    let ours = [quantick_control_handlers::workspace_book::TAB_WORKSPACE_SET_EVENT_KIND];
+    let ours = [quantick_control_wire::workspace_calls::TAB_WORKSPACE_SET_EVENT_KIND];
     let access = app.control.control_access.as_ref().expect("control access");
     let read = access.journal().read(1, 256, 1 << 20);
     read.events

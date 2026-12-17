@@ -30,9 +30,9 @@ use serde_json::Value;
 
 use crate::deal_recorder::DealRefusal;
 use crate::desk::{DeskHost, unavailable};
-use crate::settings::SettingsAct;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::settings_sections::SettingsAct;
 
 /// Dock `feed.deal_recording.set`.
 ///

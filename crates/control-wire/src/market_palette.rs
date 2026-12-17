@@ -8,6 +8,7 @@ use quantick_control_host::authority::{
     CATALOG_MODULE_ID, DESK_PERMISSIONS, LAYOUT_PERMISSIONS, MARKET_MODULE_ID,
     OBSERVE_PERMISSION_ID, Posture, READ, Spec, TRANSIENT,
 };
+use quantick_engine::bar_registry::BUILTIN_BARS;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -316,6 +317,16 @@ pub const READBACKS: &[Readback] = &[
         r#"{"feed": {feed_id}, "symbol": "RETRYADDUSDT"}"#,
     ),
 ];
+
+/// The size a bar kind opens on when the trader picks it: its registry
+/// default, as the config writes it; empty for a kind the registry lacks.
+#[must_use]
+pub fn default_bar_size(kind: &str) -> String {
+    (BUILTIN_BARS.find(kind)).map_or_else(
+        |_| String::new(),
+        |bar| bar.parameter.format(bar.parameter.default),
+    )
+}
 
 #[cfg(test)]
 #[path = "market_palette_tests.rs"]

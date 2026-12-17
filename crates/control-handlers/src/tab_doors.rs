@@ -15,6 +15,7 @@ use quantick_control_host::wire::CanvasLayoutDto;
 use quantick_drawings::DrawingId;
 use quantick_replay::recorder::{DealRecordingAction, RecordingView};
 use quantick_session::pane_flow::OrderflowPane;
+use quantick_session::pane_layers::FlowLayers;
 use quantick_session::strategy_reading::ArmedReading;
 use quantick_session::tab::Tab;
 use quantick_session::tab::layout;
@@ -30,6 +31,7 @@ use quantick_workspace::canvas_layout::{CanvasLayout, LayoutPreset, ResizeContex
 
 use crate::analysis::{AnalysisPane, AnalysisPaneEntry, AnalysisTab};
 use crate::attention::MarkTab;
+use crate::chart::tab_pane::PaneRead;
 use crate::chart::{ChartTab, ChartTabPane};
 use crate::chart_context::ArmedTab;
 use crate::contract_roll::AutoRoll;
@@ -48,13 +50,6 @@ use quantick_control_wire::interaction::CursorSnapshot;
 /// The reads a tab's control scopes need from the shell it runs in: what
 /// its last paint laid out, and where the launch keeps its files.
 pub trait TabHooks: TabShell + Sized {
-    /// Visit `tab`'s panes in its order, each read under `config` against
-    /// where the last frame drew it.
-    fn visit_chart_panes(
-        tab: &Tab<Self>,
-        config: &AppConfig,
-        visit: &mut dyn FnMut(ChartTabPane<'_>),
-    );
     /// What is under the pointer on `tab`, whose stable id is `tab_id`.
     fn cursor_snapshot(tab: &Tab<Self>, tab_id: u64, config: &AppConfig) -> CursorSnapshot;
     /// The strategy library folder the launch named, if it named one.
@@ -136,15 +131,32 @@ impl<S: TabHooks> MarketTab for Tab<S> {
     }
 }
 
-impl<S: TabHooks> ChartTab for Tab<S> {
+impl<S: TabHooks> ChartTab for Tab<S>
+where
+    S::Flow: FlowLayers,
+{
     fn chart_market(&self) -> (&str, &str) {
         (&self.core.feed_id, &self.core.symbol)
     }
     fn market_clock_ms(&self) -> Option<i64> {
         self.tape().market_now_ms()
     }
+    /// Each pane read against where the last frame drew it.
     fn visit_chart_panes(&self, config: &AppConfig, visit: &mut dyn FnMut(ChartTabPane<'_>)) {
-        S::visit_chart_panes(self, config, visit);
+        let (focused, drawn) = (self.focused_side(), self.drawn_panes());
+        for (pane, side) in self.panes() {
+            visit(ChartTabPane {
+                side: pane_side_dto(side),
+                pane_index: side.index(),
+                drawn: drawn.shows(side),
+                focused: focused == side,
+                pane: &PaneRead {
+                    tab: self,
+                    pane,
+                    config,
+                },
+            });
+        }
     }
 }
 

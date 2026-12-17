@@ -3,7 +3,8 @@
 use super::arrangement_host::ArrangementHost;
 use crate::surfaces::Surfaces;
 use quantick_control::error::ControlError;
-use quantick_control_handlers::strategy_describe::{Command, DescribeOwner, Status as Wire};
+use quantick_control_handlers::strategy_describe::DescribeOwner;
+use quantick_control_wire::strategy_describe::{Command, Status as Wire};
 use quantick_drawings::DrawingId;
 use quantick_session::{
     pane_live_trade::drawing_region, script_draft, script_strategies::ScriptPlacement,
@@ -124,7 +125,7 @@ impl Chart for Focused<'_> {
         history(self.pinned(context), context.placement, true)
     }
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
-        let paths = crate::launch::operator_paths();
+        let paths = quantick_shell_runtime::operator_home::operator_paths();
         let folder = self.library.unwrap_or_else(|| {
             std::path::Path::new(paths.strategies_dir.as_deref().unwrap_or("strategies"))
         });

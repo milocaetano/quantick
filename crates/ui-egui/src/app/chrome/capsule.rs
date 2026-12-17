@@ -6,7 +6,7 @@ use eframe::egui;
 use quantick_control_handlers::canvas::{
     LAYOUT_PICKER_CAPABILITY_ID, OPEN_WINDOW_MENU_CAPABILITY_ID, PICK_LAYOUT_CAPABILITY_ID,
 };
-use quantick_control_handlers::workspace_book::WORKSPACE_SAVE_TO_CAPABILITY_ID;
+use quantick_control_wire::workspace_calls::WORKSPACE_SAVE_TO_CAPABILITY_ID;
 use quantick_ui_model::canvas_popovers::picked;
 use quantick_workspace::canvas::LayoutMarks;
 
@@ -148,7 +148,7 @@ fn publish(
         &state.workspace,
         rects.name,
         workspace_open,
-        Some(quantick_control_handlers::workspace_book::cell_menu::MENU_CAPABILITY_ID),
+        Some(quantick_ui_model::cell_menu::MENU_CAPABILITY_ID),
     );
     workspace.description = state.colour.map(|colour| colour.describe(dark));
     controls.push(workspace);

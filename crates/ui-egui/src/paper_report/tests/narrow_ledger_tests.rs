@@ -577,6 +577,7 @@ fn measured_report_warm_frames_only_format_visible_rows() {
     for count in [100, 1000] {
         let ctx = egui::Context::default();
         let mut state = super::super::ReportState::default();
+        let mut window = super::super::ReportWindow::default();
         state.update(super::super::Intent::LoadedReport(
             super::super::LoadedReport {
                 history: super::super::LoadedHistory {
@@ -613,9 +614,9 @@ fn measured_report_warm_frames_only_format_visible_rows() {
                     egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         draw_trade_list(
                             ui,
-                            state.adapter.model_state.report_view().as_ref().unwrap(),
+                            state.report_view().as_ref().unwrap(),
                             true,
-                            &mut state.adapter.view.report_table_layout,
+                            &mut window.native.report_table_layout,
                         );
                     });
                 },

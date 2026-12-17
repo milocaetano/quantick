@@ -270,16 +270,6 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
     Ok(Some(open_toast(&opened.choice, opened.focused)))
 }
 
-/// The size a bar kind opens on when the trader picks it: its registry
-/// default, as the config writes it; empty for a kind the registry lacks.
-#[must_use]
-pub fn default_bar_size(kind: &str) -> String {
-    (BUILTIN_BARS.find(kind)).map_or_else(
-        |_| String::new(),
-        |bar| bar.parameter.format(bar.parameter.default),
-    )
-}
-
 /// Outside the replay trace: a recorded call must not open tabs or edit the
 /// venue lists when a session re-runs.
 pub fn register<H: crate::market_switch::SwitchHost + ?Sized, A: NotifyAccess>(

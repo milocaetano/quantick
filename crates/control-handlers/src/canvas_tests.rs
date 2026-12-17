@@ -35,8 +35,10 @@ impl CanvasHost for FakeCanvas {
         Ok(true)
     }
 
-    fn layout_picker(&mut self) -> Result<crate::canvas::LayoutPickerResult, ControlError> {
-        Ok(crate::canvas::LayoutPickerResult {
+    fn layout_picker(
+        &mut self,
+    ) -> Result<quantick_control_wire::workspace::LayoutPickerResult, ControlError> {
+        Ok(quantick_control_wire::workspace::LayoutPickerResult {
             open: true,
             workspace: "Flow".to_owned(),
             status: "Saved: Flow".to_owned(),
@@ -242,7 +244,8 @@ fn every_canvas_action_is_registered_and_readable() {
 /// read only, and a host without a canvas refuses it.
 #[test]
 fn the_layout_picker_read_answers_the_hosts_picker() {
-    use crate::canvas::{LAYOUT_PICKER_CAPABILITY_ID, LayoutPickerResult};
+    use crate::canvas::LAYOUT_PICKER_CAPABILITY_ID;
+    use quantick_control_wire::workspace::LayoutPickerResult;
     let mut registry = ActionRegistry::<FakeCanvas, FakeAccess>::new();
     register(&mut registry).unwrap();
     let actor = crate::test_support::FakeWindow::assistant();

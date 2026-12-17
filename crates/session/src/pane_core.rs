@@ -23,6 +23,7 @@ use quantick_chart::state::{BarConfiguration, ChartState, SpecSelector};
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::Model;
 use quantick_chart_interaction::pane_history::PrefixInstallEffect;
+use quantick_chart_interaction::viewport::Viewport;
 use quantick_drawings::gesture::{
     Band, DrawingProjection, PaneGestures, PaneMarksMut, SharedMarksMut, band_of,
 };
@@ -777,6 +778,16 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
             let config = view.config();
             (config.shows_tape_alone(), config.native_tape())
         })
+    }
+
+    /// The candle view on screen: the stored one, or on a tape-only pane the
+    /// live edge, a copy, so the stored one waits for the candles untouched.
+    pub fn shown_viewport(&self) -> Viewport {
+        let mut view = self.model.viewport;
+        if self.tape_modes().0 {
+            view.snap_to_live();
+        }
+        view
     }
 
     /// Width reserved for the live strip this frame. The aggression histogram runs on the trade

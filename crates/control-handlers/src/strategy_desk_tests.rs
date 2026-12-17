@@ -416,3 +416,24 @@ fn script_order_controls_map_to_named_calls() {
         assert_eq!(calls, ["strategy.script.action.set"], "{}", control.id);
     }
 }
+
+#[test]
+fn a_hand_save_toasts_its_file_and_a_refusal_its_reason() {
+    let result = |saved_as: Option<&str>| CommandResult {
+        capability: "strategy.desk.save_as".to_owned(),
+        tab_id: None,
+        changed: 1,
+        created: None,
+        saved_as: saved_as.map(str::to_owned),
+    };
+    assert_eq!(
+        hand_toast(Ok(result(Some("flip copy.pine")))),
+        Some("saved to the library as flip copy.pine".to_owned())
+    );
+    assert_eq!(hand_toast(Ok(result(None))), None);
+    let refused = ControlError::invalid_request("the strategy has ended");
+    assert_eq!(
+        hand_toast(Err(refused)),
+        Some("the strategy has ended".to_owned())
+    );
+}

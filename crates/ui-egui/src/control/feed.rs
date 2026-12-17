@@ -2,27 +2,13 @@
 
 use crate::app::TabsPort;
 use quantick_control::wire::WireU64;
+use quantick_control_handlers::chart::tab_pane::tab_provenance;
 use quantick_control_handlers::feed_source::*;
 
 impl<P: TabsPort + ?Sized> FeedLens<P> for super::registry::Lens {
     fn feed(host: &P, now_ms: Option<i64>) -> FeedSnapshot {
         snapshot(host, now_ms)
     }
-}
-
-/// Where a tab's prices, volumes and aggressor sides come from, in the one
-/// vocabulary every scope uses. The feed scope reports it per tab and the
-/// chart scope stamps it on every bar; both call this, so the two can never
-/// disagree about the same tab.
-pub(crate) fn market_data_provenance(
-    tab: &crate::shell::Tab,
-    config: &quantick_stores::config::AppConfig,
-) -> MarketDataProvenance {
-    let side = SideOrigin::of(config, &tab.core.active.0, tab.link.recording_header());
-    quantick_control_handlers::feed_source::market_data_provenance(
-        tab.capabilities(config).traded_volume,
-        &side,
-    )
 }
 
 fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot {
@@ -49,7 +35,7 @@ fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot 
                         .with_unlisted(tab.link.notice.unlisted_symbol(), tab.link.roll_offer())
                         .with_rolled_from(tab.link.rolled.as_ref().map(|r| r.from.as_str())),
                     capabilities: FeedCapabilitiesSnapshot::from(capabilities),
-                    provenance: market_data_provenance(tab, config),
+                    provenance: tab_provenance(tab, config),
                     history_trade_count: WireU64::count(tab.core.history_trades),
                     history_reach_running: tab.core.session.history_reach_running(),
                     feed_generation: WireU64::new(tab.link.feed_generation()),

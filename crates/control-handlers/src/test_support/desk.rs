@@ -1,6 +1,7 @@
 use super::{FakeTab, FakeWindow};
 use crate::deal_recorder::{DealRecorder, DealRecordingPort};
-use crate::settings::{SettingsAct, SettingsOwner, SettingsReadings, SettleError};
+use crate::settings::{SettingsOwner, SettleError};
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings};
 
 /// The fake window's desk: its tabs' recorders and the record-by-default row.
 struct FakeDesk<'a> {

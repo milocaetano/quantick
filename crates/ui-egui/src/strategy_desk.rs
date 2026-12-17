@@ -6,7 +6,7 @@ pub(crate) mod window;
 
 use eframe::egui;
 use quantick_control_handlers::notify::AttentionHost;
-use quantick_control_handlers::strategy_desk::StrategyDeskHost;
+use quantick_control_handlers::strategy_desk::{self as desk, StrategyDeskHost};
 use quantick_ui_model::strategy_desk as model;
 
 use crate::app::control_host::ChromePort;
@@ -20,11 +20,12 @@ where
     H: StrategyDeskHost + AttentionHost + ChromePort + ?Sized,
 {
     if let Some(sent) = rail::take(ctx) {
-        model::send(host, sent);
+        desk::send_by_hand(host, sent);
     }
     if let Some(sent) = window::show(host, ctx) {
-        model::send(host, sent);
+        desk::send_by_hand(host, sent);
     }
     let open = host.chrome_reads().dock().tab() == Some(DockTab::Strategies);
-    open.then(|| Rail(model::rail(host)))
+    let actions = open.then(|| desk::script_actions(host))?;
+    Some(Rail(model::rail(&desk::groups(host), &actions)))
 }

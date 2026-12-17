@@ -2,6 +2,7 @@
 //! adapters with one declared dependency hoisted: each swap does visible
 //! harm, which is what the declaration exists to refuse.
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::ReportHarness as _;
 
 use super::frame::FrameStage;
 use super::*;
