@@ -128,12 +128,7 @@ impl Recording {
             0,
             &bars,
             Some(&partial),
-            Some(LiveEdge {
-                now_ms: start_ms + WINDOW_MS,
-                window_ms: WINDOW_MS,
-                reference_ms: WINDOW_MS,
-                on_newest_bar: true,
-            }),
+            Some(LiveEdge::new(start_ms + WINDOW_MS, WINDOW_MS)),
         )
         .with_full_lane_coverage();
         let prices = PriceWindow::new(

@@ -48,14 +48,8 @@ fn first_heat_slot_names_the_oldest_covered_bar() {
         lead_span: None,
     };
     let frame = |projection: HeatmapProjection| VisibleOrderflow {
-        projection: Arc::new(projection),
         first_bar_index: 40,
-        slot_count: 10,
-        live_edge: None,
-        on_newest_bar: true,
-        volume_dots: None,
-        tape_overlay: None,
-        current_book_live: true,
+        ..VisibleOrderflow::fixture(Arc::new(projection), 10)
     };
 
     // No cells: no boundary — the paint must not invent a cut.

@@ -231,6 +231,27 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
+    /// A config opening on `default_feed`/`default_symbol` over `feeds`, every
+    /// optional section at its default, as an absent TOML section reads.
+    #[must_use]
+    pub fn with_feeds(
+        default_feed: impl Into<String>,
+        default_symbol: impl Into<String>,
+        feeds: Vec<FeedConfig>,
+    ) -> Self {
+        Self {
+            default_feed: default_feed.into(),
+            default_symbol: default_symbol.into(),
+            feeds,
+            metatrader: MetaTraderSettings::default(),
+            broker: BrokerSettings::default(),
+            paper: PaperSettings::default(),
+            deals: DealsSettings::default(),
+            history: HistorySettings::default(),
+            heat_profiles: BTreeMap::new(),
+        }
+    }
+
     #[must_use]
     pub fn feed(&self, id: &str) -> Option<&FeedConfig> {
         self.feeds.iter().find(|f| f.id == id)

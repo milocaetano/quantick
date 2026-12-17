@@ -70,12 +70,7 @@ fn native_prefix(prints: &[Trade], now_ms: i64) -> Vec<AggressionPrimitive> {
         0,
         &[],
         Some(&partial),
-        Some(crate::LiveEdge {
-            now_ms,
-            window_ms: WINDOW_MS,
-            reference_ms: WINDOW_MS,
-            on_newest_bar: true,
-        }),
+        Some(crate::LiveEdge::new(now_ms, WINDOW_MS)),
     )
     .with_full_lane_coverage();
     frame_at(&history, &timeline, view(now_ms).prices, &tape_dots(100, 1))

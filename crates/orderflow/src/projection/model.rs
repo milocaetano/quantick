@@ -406,7 +406,7 @@ pub struct HeatmapProjection {
 ///
 /// Equal when the facts are: the [`carry`](Self::carry) is the worker's
 /// bookkeeping for its next pass, and a painter's frame never holds one.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct TapeFacts {
     pub clusters: Vec<crate::interaction::AggressionCluster>,
     pub evicted_through_ms: Option<i64>,

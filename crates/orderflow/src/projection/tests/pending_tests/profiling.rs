@@ -60,26 +60,14 @@ fn pending_projection_stage_costs_for_complete_native_cells() {
         marks
     });
     measure("clone and construct TapeFacts", || {
-        Arc::new(TapeFacts {
-            clusters: facts.clusters.clone(),
-            evicted_through_ms: facts.evicted_through_ms,
-            floored_quantity: facts.floored_quantity,
-            opening_bursts: facts.opening_bursts.clone(),
-            floor: facts.floor,
-            seal: facts.seal.clone(),
-            carry: facts.carry.clone(),
-        })
+        Arc::new(TapeFacts::clone(facts))
     });
     measure("clone facts and derive all tier primitives", || {
-        tier_primitives(
-            TierClusters {
-                tape: facts.clusters.clone(),
-                slot: Vec::new(),
-                tape_facts: None,
-            },
+        tape_tier(
+            facts.clusters.clone(),
             &scene.timeline,
             scene.prices,
-            (SizeScale::Fixed(reference), SizeScale::Fixed(reference)),
+            reference,
             Some(&scene.dots),
         )
     });

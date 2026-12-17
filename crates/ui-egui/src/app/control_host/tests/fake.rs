@@ -71,22 +71,16 @@ impl FakeWindow {
                 quantick_workspace::arrangement::TabId(1),
                 tab,
             ),
-            config: AppConfig {
-                default_feed: FAKE_FEED_ID.to_owned(),
-                default_symbol: FAKE_SYMBOL.to_owned(),
-                feeds: vec![FeedConfig::new(
+            config: AppConfig::with_feeds(
+                FAKE_FEED_ID,
+                FAKE_SYMBOL,
+                vec![FeedConfig::new(
                     FAKE_FEED_ID,
                     "Binance",
                     ProviderKind::Binance,
                     &[FAKE_SYMBOL],
                 )],
-                broker: Default::default(),
-                metatrader: Default::default(),
-                paper: Default::default(),
-                deals: Default::default(),
-                history: Default::default(),
-                heat_profiles: Default::default(),
-            },
+            ),
             style: ChartStyle::default(),
             tool_rail: ToolRail::new_rail(),
             drawing_chrome: crate::surfaces::drawing_chrome::new_owner(),

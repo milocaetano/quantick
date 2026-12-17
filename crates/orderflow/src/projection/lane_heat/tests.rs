@@ -58,10 +58,8 @@ fn lane_at(
         &[bar()],
         None,
         Some(LiveEdge {
-            now_ms,
-            window_ms: 1_000,
             reference_ms: 50,
-            on_newest_bar: true,
+            ..LiveEdge::new(now_ms, 1_000)
         }),
     )
     .with_full_lane_coverage();
@@ -274,10 +272,8 @@ fn first_seen_rows_exclude_unknown_initial_time_for_real_snapshot_coverage_and_g
                 &[candle],
                 None,
                 Some(LiveEdge {
-                    now_ms: 1_000,
-                    window_ms: 1_000,
                     reference_ms: 50,
-                    on_newest_bar: true,
+                    ..LiveEdge::new(1_000, 1_000)
                 }),
             )
             .with_full_lane_coverage();
@@ -415,10 +411,8 @@ fn the_current_row_sums_its_whole_top_bucket() {
         &[bar()],
         None,
         Some(LiveEdge {
-            now_ms: 2_000,
-            window_ms: 1_000,
             reference_ms: 50,
-            on_newest_bar: true,
+            ..LiveEdge::new(2_000, 1_000)
         }),
     )
     .with_full_lane_coverage();
@@ -546,10 +540,8 @@ fn a_static_book_averages_identically_as_the_clock_advances() {
             }],
             None,
             Some(LiveEdge {
-                now_ms,
-                window_ms: 60_000,
                 reference_ms: 50,
-                on_newest_bar: true,
+                ..LiveEdge::new(now_ms, 60_000)
             }),
         )
         .with_full_lane_coverage();
@@ -611,10 +603,8 @@ fn an_unchanged_book_is_read_once() {
         &[bar()],
         None,
         Some(LiveEdge {
-            now_ms: 1_100,
-            window_ms: 1_000,
             reference_ms: 50,
-            on_newest_bar: true,
+            ..LiveEdge::new(1_100, 1_000)
         }),
     )
     .with_full_lane_coverage();
@@ -728,10 +718,8 @@ fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
                 }],
                 None,
                 Some(LiveEdge {
-                    now_ms,
-                    window_ms: 30_000,
                     reference_ms: 50,
-                    on_newest_bar: true,
+                    ..LiveEdge::new(now_ms, 30_000)
                 }),
             )
             .with_full_lane_coverage();

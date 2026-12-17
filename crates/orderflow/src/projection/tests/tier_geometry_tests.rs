@@ -144,12 +144,7 @@ fn check_placement(epoch: i64, mode: Option<bool>, lane: bool, now_offset: i64) 
         37,
         &closed,
         Some(&partial),
-        lane.then_some(crate::LiveEdge {
-            now_ms: epoch + now_offset,
-            window_ms: 1_500,
-            reference_ms: 1_500,
-            on_newest_bar: true,
-        }),
+        lane.then_some(crate::LiveEdge::new(epoch + now_offset, 1_500)),
     )
     .with_full_lane_coverage();
     let dots = mode.map(|tape_only| {
