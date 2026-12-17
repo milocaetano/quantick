@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use quantick_paper::PaperAccount;
 use quantick_paper::route::{AccountsPort, BrokerSession, RouteHost, SourceFacts, Staged};
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
+use quantick_session::pane_live_trade::PrintPaper;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::config::AppConfig;
@@ -79,15 +80,19 @@ pub struct PaperSettingsAdapter<'a, S: TabShell> {
     pub workspace: &'a mut WorkspaceStore,
 }
 
-impl<S: TabShell> PaperSettingsAdapter<'_, S> {
+/// The trades folder is the hosted account's: moving it tells the account's
+/// report and ledger to re-read from the new home.
+impl<S> PaperSettingsAdapter<'_, S>
+where
+    S: TabShell<Desk: PrintPaper<Account = crate::paper_account::PaperAccount>>,
+{
     /// Ask the operating system for a trades folder, off the UI thread —
     /// the panel's "choose where trades are saved". One dialog at a time.
     pub fn open_trades_dir_picker(&mut self) {
         // Start where trades actually go right now — under an env override
         // that is the override's folder, not the stored base.
         let active = &self.tabs[self.tabs.active_index()].paper;
-        let account: &PaperAccount = active.account().borrow();
-        let start = account.trades_dir().to_path_buf();
+        let start = active.account().trades_dir().to_path_buf();
         self.workspace.trades_dir_picker().open(
             (),
             DialogRequest {
@@ -114,11 +119,13 @@ impl<S: TabShell> PaperSettingsAdapter<'_, S> {
         quantick_session::paper::record_trades_dir(self.workspace.paper_state(), &dir);
         self.workspace.files.set_trades_dir(dir);
         for tab in self.tabs.iter_mut() {
-            let account: &mut PaperAccount = tab.paper.account_mut().borrow_mut();
-            account.set_trades_dir(self.workspace.files.trades_dir().to_path_buf());
+            let dir = self.workspace.files.trades_dir().to_path_buf();
+            tab.paper.account_mut().set_trades_dir(dir);
         }
     }
+}
 
+impl<S: TabShell> PaperSettingsAdapter<'_, S> {
     /// Fan out and save the active tab's copy of one shared setting now, through
     /// the queue a click uses: a named call leaves the trace a click does.
     pub fn persist(&mut self, change: quantick_session::paper::SharedChange) {

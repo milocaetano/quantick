@@ -758,6 +758,33 @@ fn switching_the_trades_dir_drops_the_loaded_ledger() {
     );
 }
 
+/// A trades folder picked through the workspace's paper settings reaches
+/// each tab's hosted account, so the loaded ledger forgets the old home. Here
+/// and not over the session's test shell: that shell's desk holds the core
+/// account, which has no report to tell.
+#[test]
+fn a_picked_trades_dir_drops_the_loaded_ledger() {
+    let (mut app, _commands) = super::bare_canvas::app_with_history(4);
+    let dir_a = crate::scratch::ScratchDir::new("picked-dir-a");
+    let dir_b = crate::scratch::ScratchDir::new("picked-dir-b");
+    let paper = &mut app.active_tab_mut().paper;
+    paper
+        .account
+        .redirect_history_dir(dir_a.path().to_path_buf());
+    let (state, env) = paper.report_parts();
+    state.reload_ledger(&env);
+    assert!(paper.report_state().saved_rows_loaded().is_some());
+    let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
+    sender.send(Some(dir_b.path().to_path_buf())).unwrap();
+    app.runtime.workspace.trades_dir_picker().hold((), dialog);
+    app.runtime.paper_settings().poll_trades_dir_picker();
+    let report = app.active_tab().paper.report_state();
+    assert!(
+        report.saved_rows_loaded().is_none(),
+        "the ledger re-reads from the new home"
+    );
+}
+
 /// A revealed page must survive the ledger's own lazy first load.
 /// `QUANTICK_LEDGER_PAGES` sets the page count during construction,
 /// long before the Trades tab is first drawn; the load that tab

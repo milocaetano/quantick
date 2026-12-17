@@ -15,7 +15,6 @@ use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab, test_config};
 use quantick_session::tab_core::Now;
-use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::layout_dialogs::{self, Effects, Intent, Model};
 use quantick_workspace::arrangement::Arrangement;
@@ -24,10 +23,22 @@ use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
 
-use super::{RuntimeHomes, WorkspaceRuntime};
+use super::WorkspaceRuntime;
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
+use crate::workspace_bundle::CockpitHome;
 
 quantick_test_support::scratch!();
+
+/// Every cockpit file of this test, in its thread's scratch.
+fn path(file: &str) -> std::path::PathBuf {
+    thread_dir("workspace-runtime").join(file)
+}
+const HOME: CockpitHome = CockpitHome {
+    stores: &[],
+    path,
+    home: || None,
+    footprint_preset: || path("footprint-preset.toml"),
+};
 
 /// The context panes' moves the layout adapter told the window's chrome.
 #[derive(Default)]
@@ -79,27 +90,13 @@ fn tab_in(dir: &ScratchDir, name: &str, first: u64) -> TestTab {
 impl Desk {
     fn new() -> Self {
         let dir = ScratchDir::new("workspace-runtime");
-        let homes = RuntimeHomes {
-            stores: ResolvedStorePaths {
-                symbols: dir.join("symbols.toml"),
-                chart_layers: dir.join("chart-layers.toml"),
-                footprint_settings: dir.join("footprint.toml"),
-                indicator_presets: dir.join("indicator-presets.toml"),
-                ui_state: dir.join("ui-state.toml"),
-                bubble_assets: dir.join("bubble-assets.toml"),
-            },
-            alerts: dir.join("alerts.toml"),
-            theme: dir.join("theme.toml"),
-            footprint_preset: dir.join("footprint-preset.toml"),
-            paper_state: dir.join("paper-state.toml"),
-            open_book: WorkspaceBookStore::open_beside,
-        };
         let book = LayoutBook::starter(Vec::new());
         let layouts = LayoutStore::new(book, dir.join("layouts.toml"), false);
         let lock = HostedLock::open(dir.join(RULES_FILE), dir.join(DAY_FILE));
         let tab = tab_in(&dir, "first", 10);
         let opening = (dir.join("trades"), 60);
-        let runtime = WorkspaceRuntime::new(tab, homes, layouts, opening, lock, &test_config());
+        let home = (HOME, WorkspaceBookStore::open_beside as fn(&_) -> _);
+        let runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
         Self {
             dir,
             runtime,

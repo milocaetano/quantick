@@ -16,26 +16,14 @@ pub(super) fn open(
     reach_span_minutes: u32,
     config: &quantick_stores::config::AppConfig,
 ) -> WorkspaceRuntime {
-    use crate::store_home::path;
-    let homes = quantick_shell_runtime::workspace_runtime::RuntimeHomes {
-        stores: quantick_stores::paths::ResolvedStorePaths {
-            symbols: path(quantick_stores::symbols_file::SYMBOLS_FILE),
-            chart_layers: path(quantick_layers::LAYERS_FILE),
-            footprint_settings: path(quantick_stores::footprint_config::SETTINGS_FILE),
-            indicator_presets: path(quantick_stores::indicator_presets::PRESETS_FILE),
-            ui_state: path(quantick_stores::ui_state::UI_STATE_FILE),
-            bubble_assets: path(quantick_stores::bubble_assets::ASSETS_FILE),
-        },
-        alerts: path(quantick_stores::alerts::ALERTS_FILE),
-        theme: path(quantick_stores::appearance::THEME_FILE),
-        footprint_preset: crate::store_home::footprint_preset(),
-        paper_state: path(quantick_paper::state::STATE_FILE),
-        open_book: crate::store_home::open_book,
-    };
+    let home = (
+        crate::store_home::COCKPIT_HOME,
+        crate::store_home::open_book as fn(&_) -> _,
+    );
     let layouts = super::layout_wiring::open_layout_store(config);
     let lock = crate::paper_state::open_trading_lock();
     let opening = (trades_dir, reach_span_minutes);
-    let runtime = WorkspaceRuntime::new(tab, homes, layouts, opening, lock, config);
+    let runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, config);
     // Only a capture build stages the account route.
     #[cfg(any(feature = "scenario-harness", test))]
     let runtime = WorkspaceRuntime {

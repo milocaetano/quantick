@@ -202,7 +202,7 @@ impl DeskOwner for WorkspaceCalls<'_> {
             DeskAct::Forget => self.commit_desk(DeskWrite::ForgetSavedDesk),
             DeskAct::PickExport => {
                 let free = !self.runtime.workspace.picker_mut().is_open();
-                self.runtime.open_export(crate::store_home::home);
+                self.runtime.open_export();
                 free
             }
             DeskAct::PickImport => {

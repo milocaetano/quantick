@@ -6,6 +6,7 @@
 //! reads an environment variable or names a test scratch folder. The window
 //! drains the tabs once per frame through [`WorkspaceRuntime::drain_tabs`].
 
+use std::borrow::BorrowMut;
 use std::path::{Path, PathBuf};
 
 use quantick_chart::indicator_registry::TabSlot;
@@ -28,6 +29,7 @@ use quantick_workspace::lifetime::{
 };
 
 use crate::metrics::{instant_now, wall_clock_ms};
+use crate::workspace_bundle::CockpitHome;
 use crate::workspace_store::WorkspaceStore;
 
 mod reads;
@@ -43,20 +45,6 @@ pub const FIRST_TAB_ID: u64 = 0;
 /// What a capture staged for the account route, from the active chart's mark
 /// and the config; the shipped shell stages nothing.
 pub type RouteStage = fn(Option<rust_decimal::Decimal>, &AppConfig) -> Option<Staged>;
-
-/// Where the workspace's own files live, each resolved by the shell.
-pub struct RuntimeHomes {
-    /// The cockpit stores the workspace files hold.
-    pub stores: ResolvedStorePaths,
-    pub alerts: PathBuf,
-    pub theme: PathBuf,
-    /// The footprint preset a launch opens with.
-    pub footprint_preset: PathBuf,
-    /// `paper-state.toml`, where a shared ticket setting and the trades folder land.
-    pub paper_state: PathBuf,
-    /// Opens the workspace book beside the layouts file.
-    pub open_book: fn(&Path) -> WorkspaceBookStore,
-}
 
 /// Everything above a tab that is not painting.
 pub struct WorkspaceRuntime<S: TabShell> {
@@ -78,29 +66,40 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub lock: HostedLock,
     /// What a capture staged for the route.
     pub stage: RouteStage,
+    /// Where this run's cockpit lives.
+    pub home: CockpitHome,
 }
 
 impl<S: TabShell> WorkspaceRuntime<S> {
-    /// Open the workspace on `tab`, its stores at `homes`, its trading lock
-    /// `lock`, and the route the config names.
+    /// Open the workspace on `tab`, its stores under `home` and its book by
+    /// `open_book`, its trading lock `lock`, and the route the config names.
     pub fn new(
         tab: Tab<S>,
-        homes: RuntimeHomes,
+        (home, open_book): (CockpitHome, fn(&Path) -> WorkspaceBookStore),
         layouts: LayoutStore,
         (trades_dir, reach_span_minutes): (PathBuf, u32),
         lock: HostedLock,
         config: &AppConfig,
     ) -> Self {
-        let stores = homes.stores;
+        use quantick_stores::{alerts, appearance, footprint_config as footprint};
+        let path = home.path;
+        let stores = ResolvedStorePaths {
+            symbols: path(quantick_stores::symbols_file::SYMBOLS_FILE),
+            chart_layers: path(quantick_layers::LAYERS_FILE),
+            footprint_settings: path(footprint::SETTINGS_FILE),
+            indicator_presets: path(quantick_stores::indicator_presets::PRESETS_FILE),
+            ui_state: path(quantick_stores::ui_state::UI_STATE_FILE),
+            bubble_assets: path(quantick_stores::bubble_assets::ASSETS_FILE),
+        };
         let library = quantick_stores::script_library::operator_dir(
             crate::operator_home::operator_paths()
                 .indicators_dir
                 .as_deref(),
         );
         Self {
-            alerts: crate::alerts_host::Runtime::new(homes.alerts, wall_clock_ms()),
+            alerts: crate::alerts_host::Runtime::new(path(alerts::ALERTS_FILE), wall_clock_ms()),
             chart_theme: Default::default(),
-            appearance: quantick_stores::appearance::AppearanceStore::open(homes.theme),
+            appearance: appearance::AppearanceStore::open(path(appearance::THEME_FILE)),
             lifetime: WorkspaceLifetime::new(WORKSPACE_ID),
             tabs: Arrangement::new(WORKSPACE_ID, TabId(FIRST_TAB_ID), tab),
             indicators: IndicatorManager::new(
@@ -109,9 +108,9 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 &stores.indicator_presets,
                 instant_now(),
             ),
-            footprint_config: quantick_stores::footprint_config::load(
+            footprint_config: footprint::load(
                 &stores.footprint_settings,
-                &homes.footprint_preset,
+                &(home.footprint_preset)(),
             ),
             style: quantick_chart::style::ChartStyle::default(),
             style_revision: 0,
@@ -126,18 +125,18 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 stores,
                 layouts,
                 trades_dir,
-                homes.paper_state,
-                homes.open_book,
+                path(quantick_paper::state::STATE_FILE),
+                open_book,
             ),
             broker: broker_session(config),
             lock,
             stage: |_, _| Some((None, None)),
+            home,
         }
     }
 
     /// Intake follows workspace ownership even while no native view can paint.
     pub fn drain_tabs(&mut self, config: &AppConfig) -> u64 {
-        use std::borrow::BorrowMut as _;
         self.alerts.begin_frame();
         let active = self.tabs.active_id();
         let mut trades = 0_u64;
@@ -148,8 +147,8 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         );
         lock.tell(now, date);
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
-            let account: &mut PaperAccount = tab.paper.account_mut().borrow_mut();
-            account.set_trading_lock(lock.clone());
+            let account = tab.paper.account_mut();
+            BorrowMut::<PaperAccount>::borrow_mut(account).set_trading_lock(lock.clone());
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the
@@ -213,12 +212,13 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         LayoutRead { tabs, store }
     }
 
-    /// Raise the export dialog, suggesting the active chart's name; it opens
-    /// at `home`.
-    pub fn open_export(&mut self, home: impl FnOnce() -> Option<PathBuf>) {
+    /// Raise the export dialog at the cockpit home, suggesting the active
+    /// chart's name.
+    pub fn open_export(&mut self) {
         let tab = &self.tabs[self.tabs.active_index()];
         let (symbol, spec) = (&tab.core.symbol, tab.flow_pane.series.state.spec());
-        crate::workspace_picker::open_export(self.workspace.picker_mut(), home, symbol, spec);
+        let (picker, home) = (self.workspace.picker_mut(), self.home.home);
+        crate::workspace_picker::open_export(picker, home, symbol, spec);
     }
 
     #[must_use]

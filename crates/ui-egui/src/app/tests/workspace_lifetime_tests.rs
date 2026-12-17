@@ -519,6 +519,7 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
     );
     let kinds = app.runtime.indicators.registry.slot_kinds();
     assert!(!kinds.iter().any(|(owner, _)| *owner == moved));
+    assert!(app.runtime.validate_target(moved).is_err());
 }
 
 #[test]
