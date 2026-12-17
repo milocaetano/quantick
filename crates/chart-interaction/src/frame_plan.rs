@@ -110,9 +110,6 @@ macro_rules! frame_stages {
                 /// Settle pending layouts and workspace ownership before input
                 /// or annotation hooks can create a drawing in that scope.
                 LayoutSwitches after [IndicatorMaintenance],
-                /// The launch asks for local agent access
-                /// (`QUANTICK_CONTROL_ACCESS=1`).
-                EnableControlAccess after [],
                 /// A control trace beside a replayed session re-injects its actions
                 /// at their logical time, connected or not.
                 ReplayTrace after [LayoutSwitches],
@@ -266,7 +263,6 @@ macro_rules! frame_stages {
                     Self::RecordFrameTime
                     | Self::DrainSources
                     | Self::ExpireHistoryNotes
-                    | Self::EnableControlAccess
                     | Self::ReplayTrace
                     | Self::GatewayService
                     | Self::WindowHousekeeping
@@ -324,7 +320,6 @@ macro_rules! frame_stages {
                     Self::RecordFrameTime
                     | Self::DrainSources
                     | Self::ExpireHistoryNotes
-                    | Self::EnableControlAccess
                     | Self::ReplayTrace
                     | Self::GatewayService
                     | Self::WindowHousekeeping

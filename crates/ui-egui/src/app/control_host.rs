@@ -682,10 +682,23 @@ pub(super) use quantick_control_host::launch::{
     CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, LaunchScenarios, NotificationStep,
 };
 
+impl QuantickApp {
+    /// Agent access the launch asked for (`QUANTICK_CONTROL_ACCESS=1`), once at
+    /// boot. Enabling answers nothing: only the frame's gateway service does.
+    pub(crate) fn enable_launch_access(
+        &mut self,
+        wanted: bool,
+        enable: impl FnOnce(&mut crate::control::ControlAccess),
+    ) {
+        if let Some(access) = self.control.control_access.as_mut().filter(|_| wanted) {
+            enable(access);
+        }
+    }
+}
+
 /// The ordinary local gateway and its opt-in launch scenarios.
 pub(super) struct ControlState {
     pub(super) control_access: Option<crate::control::ControlAccess>,
-    pub(super) enable_at_launch: bool,
     #[cfg(any(feature = "control-harness", test))]
     pub(super) scenarios: LaunchScenarios,
 }
