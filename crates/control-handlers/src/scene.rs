@@ -9,8 +9,7 @@
 //! shape are [`quantick_control_wire::scene`]'s.
 
 use crate::feed_status::{FeedChip, FeedStatusView, feed_status_scene};
-use crate::orderflow_settings::SceneRow;
-use crate::workspace_book::cell_menu::CellRow;
+use quantick_control_wire::scene::SceneRow;
 use quantick_chart::pane_header::HeaderControl;
 use quantick_chart_interaction::{pane::PaneSide, quick_range::Action, tool_rail::RailControl};
 use quantick_control::{
@@ -29,7 +28,7 @@ use quantick_control_host::{
 use quantick_control_wire::scene::{
     ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
     SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto,
-    SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID, TOOL_RAIL_OWNER_ID,
+    SceneControlSource, SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID, TOOL_RAIL_OWNER_ID,
     pane_canvas_control_id, pane_header_controls, tab_control_id,
 };
 use quantick_control_wire::settings_sections::SettingsSection;
@@ -175,7 +174,7 @@ pub trait SceneSource {
     /// The toolbar's list door, capsule and open layout popover.
     fn visit_toolbar(&self, visit: &mut dyn FnMut(DrawnRow<'_>));
     /// The workspace cell menu's rows in view.
-    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&CellRow, ScreenRect));
+    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&dyn SceneControlSource, ScreenRect));
     /// What the drawing rail painted; nothing while it is folded.
     fn visit_rail(&self, visit: &mut dyn FnMut(&RailControl));
     /// The magnet's state, where the rail paints its button.

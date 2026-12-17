@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 # The fake window and its tabs, open to app's controller tests.
-test-support = ["quantick-control-handlers/test-support"]
+test-support = []
 scenario-harness = []
 # The drawing demos' launch capture and the shared synthetic venue prefix.
 drawing-harness = []
@@ -33,6 +33,9 @@ toml.workspace = true
 # The provider's chat exchange (`strategy_describe::protocol`).
 serde.workspace = true
 serde_json.workspace = true
+# The six calls still lent by the handlers: the alert command's call, the
+# annotate sides and quick-range input, the window acts, the chart settings
+# sitting, the bubble sample's target and the order-flow panel's launch open.
 quantick-control-handlers = { path = "../control-handlers" }
 # The wire shapes, for the surfaces that speak only them.
 quantick-control-wire = { path = "../control-wire" }
@@ -60,9 +63,6 @@ quantick-sim = { path = "../sim" }
 quantick-drawings = { path = "../drawings", features = ["test-support"] }
 # The pane stack a print folds across, on the test host's threads.
 quantick-session = { path = "../session", features = ["test-support"] }
-
-# The Desk testkit's fake window, also under this crate's own tests.
-quantick-control-handlers = { path = "../control-handlers", features = ["test-support"] }
 
 [lints]
 workspace = true

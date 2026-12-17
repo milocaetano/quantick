@@ -158,11 +158,10 @@ pub(crate) fn context(
 }
 
 /// The window's side of an alert request: the layout ports a target resolves
-/// through, the dock the manager opens on, and the alert owner.
+/// through and the dock the manager opens on.
 pub(super) struct RequestAdapter<'a> {
     pub(super) layout: super::layout_wiring::LayoutAdapter<'a>,
     pub(super) dock: &'a mut crate::surfaces::dock::DockSurface,
-    pub(super) alerts: &'a mut quantick_stores::alerts::AlertRuntime,
 }
 
 fn request_adapter(
@@ -171,24 +170,17 @@ fn request_adapter(
     let host = RequestAdapter {
         layout: layout_adapter!(wiring.runtime, wiring.surfaces),
         dock: &mut wiring.surfaces.dock,
-        alerts: &mut wiring.runtime.alerts.core,
     };
     (host, &mut wiring.surfaces.alerts.model_state)
 }
 
-impl quantick_control_handlers::alerts::AlertDefinitionsPort for RequestAdapter<'_> {
+impl requests::RequestHost for RequestAdapter<'_> {
     fn alert_resolve_target(
         &mut self,
         selector: DrawingSelector,
     ) -> Result<DurableDrawingRef, TargetResolveError> {
         self.layout.resolve_alert_target(selector)
     }
-    fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
-        self.alerts
-    }
-}
-
-impl requests::RequestHost for RequestAdapter<'_> {
     fn reveal_dock(&mut self) {
         self.dock.reveal_collapsed();
     }
