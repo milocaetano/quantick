@@ -153,7 +153,8 @@ not move, but wiring that reads only `PaneCore` and other non-egui state of
 `quantick_session::tab::Tab<S: TabShell>` may become generic over `S: TabShell`
 and leave `ui-egui`, as `control-handlers`' `tab_doors.rs` already does.
 
-- Read adapters move to their headless owner, `control-handlers`.
+- Read adapters move to their headless owner, the crate whose port they
+  implement (`control-handlers` or `ui-model`).
 - Shell adapters that read the clock, entropy or operator paths move to
   `shell-runtime`.
 - The egui surfaces they borrow (toast, dock, rail, favorites, inspector,
