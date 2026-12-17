@@ -4,7 +4,6 @@ use super::*;
 use crate::history::Aggression;
 use crate::interaction::cluster_aggressions;
 use crate::projection::dots::{DotHorizon, fold_dots, native_grouping, window_start};
-use crate::projection::tiers::{TierClusters, tier_primitives};
 use std::sync::Arc;
 
 mod profiling;
@@ -32,12 +31,7 @@ impl Scene {
                 0,
                 &[],
                 Some(&bar(0, now_ms)),
-                Some(crate::LiveEdge {
-                    now_ms,
-                    window_ms,
-                    reference_ms: window_ms,
-                    on_newest_bar: true,
-                }),
+                Some(crate::LiveEdge::new(now_ms, window_ms)),
             )
             .with_full_lane_coverage(),
             dots: VolumeDots {
@@ -127,23 +121,18 @@ impl Scene {
             floored_quantity,
             opening_bursts: openings,
             floor,
-            seal: None,
-            carry: None,
+            ..TapeFacts::default()
         }));
         expected.aggressions.retain(|mark| !mark.live);
         let reference = dot_full_quantity(&self.config);
-        expected.aggressions.extend(tier_primitives(
-            TierClusters {
-                tape: folded
-                    .into_iter()
-                    .filter(|cluster| cluster.quantity >= floor)
-                    .collect(),
-                slot: Vec::new(),
-                tape_facts: None,
-            },
+        expected.aggressions.extend(tape_tier(
+            folded
+                .into_iter()
+                .filter(|cluster| cluster.quantity >= floor)
+                .collect(),
             &self.timeline,
             self.prices,
-            (SizeScale::Fixed(reference), SizeScale::Fixed(reference)),
+            reference,
             Some(&self.dots),
         ));
         expected.aggressions.sort_by_key(|mark| mark.quantity);

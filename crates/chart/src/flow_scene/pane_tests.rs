@@ -116,16 +116,7 @@ fn frame() -> VisibleOrderflow {
     };
     projection.cells = Arc::new(vec![cell(0.1, 0.3), cell(0.85, 0.95)]);
     projection.live_now_x = Some(0.95);
-    VisibleOrderflow {
-        projection: Arc::new(projection),
-        first_bar_index: 0,
-        slot_count: 4,
-        live_edge: None,
-        on_newest_bar: true,
-        volume_dots: None,
-        tape_overlay: None,
-        current_book_live: true,
-    }
+    VisibleOrderflow::fixture(Arc::new(projection), 4)
 }
 
 /// The book under a live tape covers the lane; held, the frame's book stops at
@@ -335,12 +326,7 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
         ("zoomed in", 10_000, 8_000),
         ("zoomed out", 10_000, 15_000),
     ] {
-        let edge = LiveEdge {
-            now_ms,
-            window_ms,
-            reference_ms: window_ms,
-            on_newest_bar: true,
-        };
+        let edge = LiveEdge::new(now_ms, window_ms);
         let frame = VisibleOrderflow {
             projection: Arc::clone(&book),
             live_edge: Some(edge),

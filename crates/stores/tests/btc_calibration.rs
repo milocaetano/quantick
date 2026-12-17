@@ -112,18 +112,8 @@ fn projected(
         }
     }
     let now = prints[0].timestamp_ms / 60_000 * 60_000 + 60_000;
-    let timeline = BarTimeline::from_bars(
-        0,
-        &[],
-        Some(&partial),
-        Some(LiveEdge {
-            now_ms: now,
-            window_ms: 60_000,
-            reference_ms: 60_000,
-            on_newest_bar: true,
-        }),
-    )
-    .with_full_lane_coverage();
+    let timeline = BarTimeline::from_bars(0, &[], Some(&partial), Some(LiveEdge::new(now, 60_000)))
+        .with_full_lane_coverage();
     let prices = PriceWindow::new(partial.low - Decimal::ONE, partial.high + Decimal::ONE).unwrap();
     let dots = history.config().volume_dots.enabled.then_some(VolumeDots {
         native_tape: true,

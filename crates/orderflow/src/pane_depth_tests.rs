@@ -78,10 +78,8 @@ fn fixture(native: bool) -> (HeatmapConfig, LiquidityHistory, ProjectionRequest)
 
 fn publish(history: &LiquidityHistory, request: &ProjectionRequest) -> Arc<VisibleOrderflow> {
     let edge = LiveEdge {
-        now_ms: 1_000,
-        window_ms: 1_000,
         reference_ms: 50,
-        on_newest_bar: true,
+        ..LiveEdge::new(1_000, 1_000)
     };
     let timeline =
         BarTimeline::from_bars(0, &request.closed, None, Some(edge)).with_full_lane_coverage();
@@ -109,14 +107,8 @@ fn publish(history: &LiquidityHistory, request: &ProjectionRequest) -> Arc<Visib
         );
     }
     Arc::new(VisibleOrderflow {
-        projection: Arc::new(projection),
-        first_bar_index: 0,
-        slot_count: timeline.region_count(),
         live_edge: Some(edge),
-        on_newest_bar: true,
-        volume_dots: None,
-        tape_overlay: None,
-        current_book_live: true,
+        ..VisibleOrderflow::fixture(Arc::new(projection), timeline.region_count())
     })
 }
 

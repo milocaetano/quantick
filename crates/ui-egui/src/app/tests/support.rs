@@ -87,10 +87,10 @@ pub(super) fn with_config<R>(
 
 /// A minimal one-feed, two-symbol config for the app tests.
 pub(super) fn test_config() -> AppConfig {
-    AppConfig {
-        default_feed: "binance".to_string(),
-        default_symbol: "TESTUSDT".to_string(),
-        feeds: vec![FeedConfig {
+    AppConfig::with_feeds(
+        "binance",
+        "TESTUSDT",
+        vec![FeedConfig {
             // The fixtures' fake feeds never say they connected and drain on
             // made-up clocks (`|| 0`): no connect or tape age limit, so only
             // an offline link and the latency pause entries here.
@@ -106,13 +106,7 @@ pub(super) fn test_config() -> AppConfig {
                 &["TESTUSDT", "ETHUSDT"],
             )
         }],
-        broker: Default::default(),
-        metatrader: Default::default(),
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-        heat_profiles: Default::default(),
-    }
+    )
 }
 
 /// A launch-hook lookup over a fixed table instead of the process

@@ -145,10 +145,8 @@ fn chart(now_ms: i64, lane_ms: i64, visible: Option<std::ops::Range<usize>>) -> 
         closed,
         partial,
         Some(crate::LiveEdge {
-            now_ms,
-            window_ms: lane_ms,
-            reference_ms: lane_ms,
             on_newest_bar,
+            ..crate::LiveEdge::new(now_ms, lane_ms)
         }),
     )
 }
@@ -506,12 +504,7 @@ fn a_window_splits_at_a_bar_close() {
         0,
         &bars,
         Some(&bar(3_000, 3_900)),
-        Some(crate::LiveEdge {
-            now_ms: 3_900,
-            window_ms: 1_500,
-            reference_ms: 1_500,
-            on_newest_bar: true,
-        }),
+        Some(crate::LiveEdge::new(3_900, 1_500)),
     );
     let dots = VolumeDots {
         native_tape: false,

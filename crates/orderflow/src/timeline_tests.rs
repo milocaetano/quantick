@@ -4,12 +4,7 @@ use rust_decimal::Decimal;
 /// The live edge as the chart supplies it while the newest bar is on
 /// screen: the lane shows the recent bars' typical duration, unzoomed.
 fn live(now_ms: i64, closed: &[Bar]) -> Option<LiveEdge> {
-    Some(LiveEdge {
-        now_ms,
-        window_ms: reserved_span_ms(closed),
-        reference_ms: reserved_span_ms(closed),
-        on_newest_bar: true,
-    })
+    Some(LiveEdge::new(now_ms, reserved_span_ms(closed)))
 }
 
 fn bar(open_ms: i64, close_ms: i64) -> Bar {
@@ -174,10 +169,8 @@ fn a_slice_panned_into_history_keeps_the_lane_and_drops_the_gap() {
         &visible,
         None,
         Some(LiveEdge {
-            now_ms: 100_000,
-            window_ms: 10_000,
-            reference_ms: 10_000,
             on_newest_bar: false,
+            ..LiveEdge::new(100_000, 10_000)
         }),
     );
 
@@ -207,12 +200,7 @@ fn the_lane_shows_the_window_it_was_given() {
             0,
             &closed,
             Some(&bar(20_000, 25_000)),
-            Some(LiveEdge {
-                now_ms: 25_000,
-                window_ms,
-                reference_ms: window_ms,
-                on_newest_bar: true,
-            }),
+            Some(LiveEdge::new(25_000, window_ms)),
         );
         assert_eq!(timeline.lane_start_ms(), Some(25_000 - window_ms));
     }
@@ -283,10 +271,9 @@ fn a_native_tape_seam_stays_at_the_tape_however_far_the_candles_pan() {
         .map(|second| bar(second * 1_000, second * 1_000 + 900))
         .collect();
     let edge = |on_newest_bar| LiveEdge {
-        now_ms: 100_000,
-        window_ms: 10_000,
         reference_ms: 1_000,
         on_newest_bar,
+        ..LiveEdge::new(100_000, 10_000)
     };
     let seam = |first: usize, last: usize, on_newest_bar: bool| {
         BarTimeline::from_bars(first, &bars[first..last], None, Some(edge(on_newest_bar)))

@@ -14,12 +14,7 @@ fn placed() -> HeatmapProjection {
 }
 
 fn edge(now_ms: i64, window_ms: i64) -> Option<LiveEdge> {
-    Some(LiveEdge {
-        now_ms,
-        window_ms,
-        reference_ms: window_ms,
-        on_newest_bar: true,
-    })
+    Some(LiveEdge::new(now_ms, window_ms))
 }
 
 /// The tape panned a quarter window on: its clock reads `1_500..7_500`.

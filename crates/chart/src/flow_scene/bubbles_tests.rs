@@ -186,12 +186,7 @@ fn timed_context<'a>(
     style: &'a OrderflowRenderStyle,
     memory: &'a RefCell<TapeDotMemory>,
 ) -> RenderContext<'a> {
-    let edge = LiveEdge {
-        now_ms: 5_000,
-        window_ms: 30_000,
-        reference_ms: 30_000,
-        on_newest_bar: true,
-    };
+    let edge = LiveEdge::new(5_000, 30_000);
     RenderContext::new(projection, layout, style)
         .with_tape_time(edge, 100)
         .with_tape_price_range((90.0, 170.0))
@@ -323,12 +318,7 @@ fn a_tape_path_clips_an_offscreen_excursion_without_reconnecting_visible_dots() 
                 let layout = ProjectedLayout::new(chart, &viewport, 0, 0, 1, chart.width())
                     .with_inverted(inverted);
                 let memory = RefCell::new(TapeDotMemory::default());
-                let edge = LiveEdge {
-                    now_ms: 3_000,
-                    window_ms: 3_000,
-                    reference_ms: 3_000,
-                    on_newest_bar: true,
-                };
+                let edge = LiveEdge::new(3_000, 3_000);
                 let context = RenderContext::new(&projection, layout, &style)
                     .with_tape_price_range((100.0, 120.0))
                     .with_tape_time(edge, 100);

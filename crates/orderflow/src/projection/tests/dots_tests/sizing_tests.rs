@@ -181,12 +181,7 @@ fn no_two_drawn_dots_overlap() {
                 0,
                 &closed,
                 Some(&forming),
-                Some(crate::LiveEdge {
-                    now_ms,
-                    window_ms: lane_ms,
-                    reference_ms: lane_ms,
-                    on_newest_bar: true,
-                }),
+                Some(crate::LiveEdge::new(now_ms, lane_ms)),
             );
             let on_tape: Vec<f64> = trades
                 .iter()

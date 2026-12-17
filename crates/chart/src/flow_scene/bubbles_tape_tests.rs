@@ -75,12 +75,7 @@ fn stable_native_style(spheres: bool) -> OrderflowRenderStyle {
     style
 }
 
-const EDGE_6S: LiveEdge = LiveEdge {
-    now_ms: 6_000,
-    window_ms: 6_000,
-    reference_ms: 6_000,
-    on_newest_bar: true,
-};
+const EDGE_6S: LiveEdge = LiveEdge::new(6_000, 6_000);
 
 /// A timed native-tape print: `quantity` at `(x, y)` on `live`'s pane, sold
 /// when `sell`.

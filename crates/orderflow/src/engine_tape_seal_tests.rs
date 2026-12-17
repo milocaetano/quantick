@@ -523,10 +523,8 @@ fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
             next += 1;
         }
         let edge = LiveEdge {
-            now_ms,
-            window_ms: config.lane_window_ms(6_000),
             reference_ms: 6_000,
-            on_newest_bar: true,
+            ..LiveEdge::new(now_ms, config.lane_window_ms(6_000))
         };
         let timeline = BarTimeline::from_bars(0, &closed, bars.partial(), Some(edge))
             .with_full_lane_coverage();
@@ -721,15 +719,7 @@ fn a_seal_on_another_native_grid_starts_a_new_lineage() {
         lane_from_ms: Some(0),
         recorded: 0,
     };
-    let empty = TapeFacts {
-        clusters: Vec::new(),
-        evicted_through_ms: None,
-        floored_quantity: Decimal::ZERO,
-        opening_bursts: Vec::new(),
-        floor: Decimal::ZERO,
-        seal: None,
-        carry: None,
-    };
+    let empty = TapeFacts::default();
     let cent = Decimal::new(1, 2);
     let mut previous = empty.clone();
     seal_tape(&mut previous, None, inputs(cent));
