@@ -35,6 +35,7 @@ pub mod broker;
 mod command;
 mod costs;
 mod events;
+mod fill;
 mod intent;
 mod money;
 mod order;
@@ -51,9 +52,9 @@ pub use broker::{AccountFacts, BrokerConnector, BrokerVenue, LinkState, MarginMo
 pub use command::Command;
 pub use costs::{Commission, CostsError, FillCosts};
 pub use events::{
-    CancelReason, ExitReason, Fill, FillRole, RejectReason, VENUE_TEXT_BYTES, VenueEvent,
-    VenueNotice, VenueRequest, VenueText,
+    CancelReason, RejectReason, VENUE_TEXT_BYTES, VenueEvent, VenueNotice, VenueRequest, VenueText,
 };
+pub use fill::{ExitReason, Fill, FillRole};
 pub use intent::{BracketTarget, CloseAmount, OrderIntent};
 pub use money::{
     Currency, InstrumentMoney, Money, MoneySource, SizeOutcome, SizeRefusal, SizedEntry, risk_at,
