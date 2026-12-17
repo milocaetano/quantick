@@ -36,15 +36,13 @@ pub use quantick_control_wire::analysis::*;
 
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     limits::{CONTROL_SNAPSHOT_MAX_DRAWINGS_PER_PANE, CONTROL_SNAPSHOT_MAX_INDICATORS_PER_PANE},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, wire_usize},
 };
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistryError},
-    wire::{PaneSideDto, wire_usize},
-};
+use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
 use quantick_drawings::{Drawing, DrawingBand, DrawingTool, Drawings};
 
 use crate::OpenTabs;

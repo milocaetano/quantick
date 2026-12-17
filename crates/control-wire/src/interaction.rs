@@ -1,12 +1,13 @@
 //! Wire snapshots for semantic pointer state and current UI selections.
 
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::AvailabilitySnapshot;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
-use quantick_control_host::wire::{AvailabilitySnapshot, PaneSideDto};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::chart::BarSnapshot;
-use quantick_control_host::wire::{canonical_decimal, wire_usize};
+use quantick_control::wire::{canonical_decimal, wire_usize};
 use quantick_orderflow::FlowCellHit;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

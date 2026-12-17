@@ -2,7 +2,9 @@
 
 use crate::app::TabsPort;
 use eframe::egui::{Pos2, pos2};
-use quantick_control::wire::WireU64;
+use quantick_control::wire::{
+    SCREEN_DECIMAL_PLACES, WireU64, available, canonical_f64, unavailable, wire_usize,
+};
 use quantick_control_handlers::chart::tab_pane::bar_snapshot;
 use quantick_control_handlers::interaction::InteractionLens;
 
@@ -19,10 +21,7 @@ use crate::{
 use super::{
     chart::BarStateDto,
     scene,
-    types::{
-        SCREEN_DECIMAL_PLACES, available, canonical_f64, finite_f32, unavailable, visible_panes,
-        wire_usize,
-    },
+    types::{finite_f32, visible_panes},
 };
 
 impl<P: TabsPort + ?Sized> InteractionLens<P> for super::registry::Lens {

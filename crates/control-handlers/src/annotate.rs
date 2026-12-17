@@ -42,17 +42,17 @@ use quantick_control::{
         LONG_POSITION_CAPABILITY_ID, LONG_POSITION_TOOL_ID, MEASURE_CAPABILITY_ID,
         PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_VERSION,
         PARALLEL_CHANNEL_TOOL_ID, POSITION_CAPABILITY_VERSION, PRICE_RANGE_CAPABILITY_ID,
-        PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION, PositionLeg, PositionPlanResult,
-        RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, RECTANGLE_CAPABILITY_VERSION,
-        REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult, ResolvedAnchor, SHAPE_CAPABILITY_VERSION,
-        SHORT_POSITION_CAPABILITY_ID, SHORT_POSITION_TOOL_ID, TREND_LINE_CAPABILITY_ID,
-        TREND_LINE_CAPABILITY_VERSION, TREND_LINE_TOOL_ID, TRIANGLE_CAPABILITY_ID,
-        VERTICAL_LINE_CAPABILITY_ID, ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position,
-        parse_price,
+        PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION, PaneSideDto, PositionLeg,
+        PositionPlanResult, RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID,
+        RECTANGLE_CAPABILITY_VERSION, REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult,
+        ResolvedAnchor, SHAPE_CAPABILITY_VERSION, SHORT_POSITION_CAPABILITY_ID,
+        SHORT_POSITION_TOOL_ID, TREND_LINE_CAPABILITY_ID, TREND_LINE_CAPABILITY_VERSION,
+        TREND_LINE_TOOL_ID, TRIANGLE_CAPABILITY_ID, VERTICAL_LINE_CAPABILITY_ID,
+        ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position, parse_price,
     },
     error::{ControlError, codes},
     registry::{IdempotencyPolicy, RegistryError},
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::{ActorContext, ActorKind, WireU64, canonical_f64, wire_usize},
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
@@ -61,10 +61,7 @@ use quantick_control_host::authority::{
 use quantick_control_host::{
     admission::known_error,
     journal::NewEvent,
-    wire::{
-        PaneSideDto, acting_author, actor_kind_name, canonical_f64, chart_resolved_anchor,
-        wire_usize,
-    },
+    wire::{acting_author, actor_kind_name, chart_resolved_anchor},
 };
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingBand, DrawingEffect, DrawingId, DrawingIntent, DrawingTool,

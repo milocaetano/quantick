@@ -11,12 +11,12 @@ pub use schema::*;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
+use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
     CANVAS_MODULE_ID, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, Posture, READ, Spec, TRANSIENT,
 };
-use quantick_control_host::wire::canonical_f32;
 use quantick_control_wire::workspace::{
     CanvasDimension, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto,
     CanvasView, LayoutPickerResult,

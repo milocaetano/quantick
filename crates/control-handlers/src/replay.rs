@@ -16,6 +16,7 @@ pub mod wire;
 use crate::ids::Invariant as _;
 use std::path::{Path, PathBuf};
 
+use quantick_control::wire::canonical_f32;
 use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
@@ -26,7 +27,6 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
     LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, REPLAY_MODULE_ID, Spec, TRANSIENT,
 };
-use quantick_control_host::wire::canonical_f32;
 pub use quantick_replay::clock::ReplayTransport;
 use quantick_replay::clock::{MAX_SPEED, MIN_SPEED, ReplayControl};
 use quantick_replay::library::{self, Library, MAX_DEPTH, MAX_FOLDER_NAMES, MAX_SCANNED_ENTRIES};

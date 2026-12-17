@@ -3,11 +3,11 @@ use crate::call::{answer, parse};
 use quantick_control::{
     error::{ControlError, codes},
     registry::RegistryError,
-    wire::{ActorContext, WireU64},
+    wire::{ActorContext, WireU64, canonical_decimal},
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::{admission::known_error, journal::NewEvent, wire::canonical_decimal};
+use quantick_control_host::{admission::known_error, journal::NewEvent};
 use quantick_control_wire::session_reports::{
     EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
     ReportOutput, ReportResult, UnconvertedWire,
