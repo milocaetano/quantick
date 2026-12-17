@@ -115,3 +115,29 @@ fn the_live_strip_is_reserved_only_beside_the_candles_of_a_feed_that_fills_it() 
         "a time pane has no tape"
     );
 }
+
+#[test]
+fn the_tape_alone_shows_the_live_edge_and_keeps_the_parked_view() {
+    let mut pane = flow_pane();
+    pane.model.viewport.pan_pixels(200.0, 100);
+    let parked = pane.model.viewport.right_edge_bar(100);
+    assert!(parked < 99.0, "the fixture parks the view in the past");
+    let shown = pane.shown_viewport();
+    assert!(
+        !shown.follows_live(),
+        "beside the candles, the stored view shows"
+    );
+    assert_eq!(shown.right_edge_bar(100), parked);
+
+    let flow = pane.orderflow.as_mut().expect("a flow pane has a tape");
+    flow.edit_config(&mut |config| _ = config.live_lane.set_tape_only(true));
+    assert!(
+        pane.shown_viewport().follows_live(),
+        "the tape alone reads live"
+    );
+    assert_eq!(
+        pane.model.viewport.right_edge_bar(100),
+        parked,
+        "the parked view waits for the candles"
+    );
+}

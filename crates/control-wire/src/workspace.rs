@@ -43,6 +43,10 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const BAR_SPEC_CAPABILITY_ID: &str = "layout.pane.set_bar_spec";
 pub const TAB_SWITCH_CAPABILITY_ID: &str = "layout.tab.switch";
 pub const TAB_CREATE_CAPABILITY_ID: &str = "layout.tab.create";
+pub const COLLAPSE_CAPABILITY_ID: &str = "layout.pane.collapse";
+pub const FLOW_COLLAPSE_CAPABILITY_ID: &str = "layout.flow.collapse";
+/// The desk call a launch names.
+pub const DESK_SAVE_CAPABILITY_ID: &str = "desk.save";
 
 /// One layout tab, as the strip lists it.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -412,4 +416,59 @@ pub struct MarketWindowSnapshot {
     pub omitted_tabs: WireU64,
     /// None until this native viewport has supplied an observation.
     pub observed: Option<NativeObservation>,
+}
+
+/// A column pair of the layout picker's grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutGroupDto {
+    WithFlow,
+    Timeframes,
+}
+
+/// One cell of the layout picker.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LayoutPickerCell {
+    /// What `canvas.layout.pick` takes.
+    pub preset_id: String,
+    /// The one display name: the cell's, the header's and the scene's.
+    pub name: String,
+    /// The cell's tooltip.
+    pub hint: String,
+    pub group: LayoutGroupDto,
+    /// Its place on the 4 x 4 grid, from the top left.
+    pub row: u32,
+    pub column: u32,
+    /// The canvas draws it.
+    pub current: bool,
+    /// The workspace saved it.
+    pub saved: bool,
+}
+
+/// The layout picker of the active tab, as its header and cells say it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LayoutPickerResult {
+    /// The picker hangs open below the toolbar's layout button.
+    pub open: bool,
+    /// The tab's workspace, whose layout this is.
+    pub workspace: String,
+    /// The header's save state: `Saved: <layout>` or `Not saved · Ctrl+S`.
+    pub status: String,
+    /// The layout differs from the workspace's save.
+    pub unsaved: bool,
+    /// The preset the canvas draws; absent for a custom arrangement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_id: Option<String>,
+    /// The preset the workspace saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_id: Option<String>,
+    /// While a pick confirms: `Changed to <layout>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<String>,
+    /// While a pick confirms: the preset Ctrl+Z or the header's `was` words
+    /// restore, which `canvas.layout.pick` takes too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_id: Option<String>,
+    /// Every cell, in catalogue order.
+    pub cells: Vec<LayoutPickerCell>,
 }

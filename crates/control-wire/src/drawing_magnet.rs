@@ -179,3 +179,16 @@ pub const READBACKS: &[Readback] = &[
         &[EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
 ];
+
+/// The drawing rail's magnet switch, implemented by the tool rail's state.
+pub trait RailMagnetPort {
+    /// Turn the rail magnet on or off; answers whether it moved.
+    fn switch_rail_magnet(&mut self, on: bool) -> bool;
+}
+
+/// A rail lent as it is converts to the port the handlers take.
+impl<'a, T: RailMagnetPort + 'a> From<T> for Box<dyn RailMagnetPort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}

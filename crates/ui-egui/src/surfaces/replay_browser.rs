@@ -207,7 +207,7 @@ impl ReplayBrowserExt for ReplayBrowser {
         self.dispatch(Intent::Initialize {
             // `QUANTICK_REPLAY_DIR`, read by the launch root.
             folder: quantick_shell_runtime::replay_home::resolve(
-                crate::launch::operator_paths().replay_dir.as_deref(),
+                quantick_shell_runtime::operator_home::operator_paths().replay_dir.as_deref(),
                 stored,
             ),
             stored: stored.map(str::to_owned),

@@ -10,7 +10,7 @@ use std::ffi::OsString;
 
 use super::{Intent, Model, State, Tool, ToolboxDock};
 use crate::Model as _;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
+use quantick_control_wire::drawing_magnet::RailMagnetPort as _;
 use quantick_drawings::DrawingTool;
 
 /// What the drawing rail's launch hooks asked for, as read.

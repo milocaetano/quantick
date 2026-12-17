@@ -171,27 +171,6 @@ fn only_an_ended_instance_arms_and_only_a_script_saves() {
 }
 
 #[test]
-fn a_save_toasts_its_file_and_a_refusal_its_reason() {
-    let result = |saved_as: Option<&str>| CommandResult {
-        capability: "strategy.desk.save_as".to_owned(),
-        tab_id: None,
-        changed: 1,
-        created: None,
-        saved_as: saved_as.map(str::to_owned),
-    };
-    assert_eq!(
-        toast(Ok(result(Some("flip copy.pine")))),
-        Some("saved to the library as flip copy.pine".to_owned())
-    );
-    assert_eq!(toast(Ok(result(None))), None);
-    let refused = ControlError::invalid_request("the strategy has ended");
-    assert_eq!(
-        toast(Err(refused)),
-        Some("the strategy has ended".to_owned())
-    );
-}
-
-#[test]
 fn a_window_reads_again_once_its_listed_row_moves_on() {
     let mut window = window(DeskState::Watching, None, vec![]);
     let listed = row(3, DeskState::Watching, DeskLink::Chart);

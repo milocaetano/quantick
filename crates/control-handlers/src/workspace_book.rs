@@ -35,15 +35,12 @@ use crate::owner_fault::OwnerFault;
 use crate::tabs::TabDirectory;
 
 mod calls;
-pub mod cell_menu;
 pub mod colour_popover;
 pub mod manage;
-pub mod manage_wire;
 mod revert;
-mod shapes;
 pub mod switch;
 pub use calls::{READBACKS, register};
-pub use shapes::*;
+use quantick_control_wire::workspace_calls::*;
 pub use switch::{menu_prompt, prompt_answer};
 
 pub(crate) fn unavailable() -> ControlError {

@@ -42,6 +42,8 @@ use crate::tabs::OpenTabs;
 use quantick_control_host::projection::ProjectionRegistry;
 use quantick_stores::config::AppConfig;
 
+pub mod tab_pane;
+
 /// One chart pane as the chart projections read it.
 pub trait ChartPaneSource {
     /// The pane's stable id.

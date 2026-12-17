@@ -305,7 +305,7 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
 fn the_desk_door_settles_the_record_row_and_the_window_the_agent_rows() {
     use crate::app::chrome::settings::settle;
     use quantick_control_handlers::desk::DeskHost as _;
-    use quantick_control_handlers::settings::SettingsAct;
+    use quantick_control_wire::settings_sections::SettingsAct;
     use quantick_ui_model::settings_window::Action;
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();

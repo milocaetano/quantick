@@ -45,6 +45,7 @@ use quantick_control_host::authority::LAYOUT_MODULE_ID;
 pub use quantick_control_wire::workspace::{
     BAR_SPEC_CAPABILITY_ID, LayoutTabSnapshot, TAB_CREATE_CAPABILITY_ID, TAB_SWITCH_CAPABILITY_ID,
 };
+use quantick_control_wire::workspace::{COLLAPSE_CAPABILITY_ID, FLOW_COLLAPSE_CAPABILITY_ID};
 
 mod stack;
 pub(crate) mod v2;
@@ -52,9 +53,7 @@ pub(crate) mod v2;
 pub const APPLY_PRESET_CAPABILITY_ID: &str = "layout.preset.apply";
 pub const MOVE_PANE_CAPABILITY_ID: &str = "layout.pane.move";
 pub const RESIZE_CAPABILITY_ID: &str = "layout.pane.resize";
-pub const COLLAPSE_CAPABILITY_ID: &str = "layout.pane.collapse";
 pub const EXPAND_CAPABILITY_ID: &str = "layout.pane.expand";
-pub const FLOW_COLLAPSE_CAPABILITY_ID: &str = "layout.flow.collapse";
 pub const FLOW_EXPAND_CAPABILITY_ID: &str = "layout.flow.expand";
 pub const FOCUS_CAPABILITY_ID: &str = "layout.focus.set";
 pub const INTERVAL_CAPABILITY_ID: &str = "layout.pane.set_interval";

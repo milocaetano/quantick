@@ -1,5 +1,5 @@
 //! Lend the canvas family its tab, saved workspace and presentation owners.
-use quantick_control_handlers::canvas::{LayoutPickerResult, owner::CanvasOwner};
+use quantick_control_handlers::canvas::owner::CanvasOwner;
 use quantick_control_handlers::widgets::WidgetError;
 use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
 use quantick_workspace::canvas::{Drawn, LayoutPreset};
@@ -62,7 +62,7 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     fn open_window_menu(&mut self) -> bool {
         self.chrome.window_menu.open_from_toolbar()
     }
-    fn picker_read(&self) -> LayoutPickerResult {
+    fn picker_read(&self) -> quantick_control_wire::workspace::LayoutPickerResult {
         let (workspace, _, marks) = self
             .runtime
             .workspace

@@ -4,7 +4,8 @@
 //! is the rest of the shell layer's work: spawning the indicator and book
 //! workers on the feed host's threads, playing sounds, reading the wall
 //! clock, opening the OS file dialogs, resolving where the trader's journal
-//! and replay folder live, and the strategy-describe provider's HTTP worker.
+//! and replay folder live, holding the operator's per-run folders, and the
+//! strategy-describe provider's HTTP worker.
 //!
 //! It is a library the shell calls. It may start workers behind channels,
 //! but it never owns the drain or order-routing loop; the window drains,
@@ -15,6 +16,7 @@
 pub mod audio;
 pub mod indicator_worker;
 pub mod metrics;
+pub mod operator_home;
 pub mod orderflow_worker;
 pub mod paper_account;
 pub mod paper_home;

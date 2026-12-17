@@ -3,6 +3,7 @@
 use crate::app::TabsPort;
 use eframe::egui::{Pos2, pos2};
 use quantick_control::wire::WireU64;
+use quantick_control_handlers::chart::tab_pane::bar_snapshot;
 use quantick_control_handlers::interaction::InteractionLens;
 
 pub(crate) use quantick_control_wire::interaction::{
@@ -16,7 +17,7 @@ use crate::{
 };
 
 use super::{
-    chart::{self, BarStateDto},
+    chart::BarStateDto,
     scene,
     types::{
         SCREEN_DECIMAL_PLACES, available, canonical_f64, finite_f32, unavailable, visible_panes,
@@ -82,7 +83,7 @@ fn pointer_snapshot(
         } else {
             BarStateDto::InProgress
         };
-        chart::bar_snapshot(tab, pane, slot, bar, state, config)
+        bar_snapshot(tab, pane, slot, bar, state, config)
     });
     let axis_value = hit
         .axis_value

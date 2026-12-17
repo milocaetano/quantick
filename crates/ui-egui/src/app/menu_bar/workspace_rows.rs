@@ -9,11 +9,11 @@ use eframe::egui::scroll_area::ScrollBarVisibility::{AlwaysHidden, VisibleWhenNe
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Color32, Key, Modifiers, Rect, RichText, Sense, TextWrapMode, vec2};
 use quantick_appearance::Token;
-use quantick_control_handlers::workspace_book::cell_menu::{self as cells, CellMenuCache, CellRow};
 use quantick_session::colour_popover::{ColourIntent, ColourPopover, Key as PopoverKey};
 use quantick_session::workspace_menu::{self as model, MenuBounds};
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBook;
+use quantick_ui_model::cell_menu::{self as cells, CellMenuCache, CellRow};
 use quantick_ui_model::colour_palette as palette;
 use quantick_ui_model::workspace_menu::{self as marks, Mark, Piece, Sheet};
 use quantick_ui_model::workspace_menu_scene;

@@ -7,7 +7,6 @@ pub(crate) use quantick_control_wire::drawing_magnet::*;
 
 use crate::app::{GatewayPort, TabsPort};
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 use quantick_drawings::DrawingId;
 
 /// A hand's flip of the rail's magnet is `annotate.magnet.set`, so it

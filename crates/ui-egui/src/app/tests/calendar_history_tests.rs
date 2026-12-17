@@ -1,6 +1,7 @@
 //! Daily, weekly and monthly time panes: the candle base they ask for, and
 //! what they fold from it.
 use super::*;
+use quantick_control_handlers::chart::tab_pane::bar_snapshot;
 use quantick_engine::time_bucket::{DAY_MS, WEEK_MS};
 
 /// Every queued candle request as `(interval_ms, span_ms, slice_ms)`.
@@ -167,7 +168,7 @@ fn a_weekly_pane_asks_for_daily_candles_and_folds_them_into_monday_weeks() {
     // days: it says so, and the whole weeks after it do not.
     let completeness = |slot: usize| {
         let bar = pane.closed_bar(slot).expect("a venue week");
-        crate::control::chart::bar_snapshot(
+        bar_snapshot(
             tab,
             pane,
             slot,
@@ -458,7 +459,7 @@ fn the_forming_day_week_and_month_hold_the_venue_part_before_the_first_trade() {
     // The control plane names both sources of the seam bar, venue first.
     let tab = app.active_tab();
     let pane = tab.pane(PaneSide::Time(0));
-    let snapshot = crate::control::chart::bar_snapshot(
+    let snapshot = bar_snapshot(
         tab,
         pane,
         pane.seam_slot(),
