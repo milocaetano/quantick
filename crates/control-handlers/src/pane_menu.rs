@@ -21,7 +21,7 @@ use crate::chart::ChartPort;
 use crate::chart_settings::ChartStyleHost;
 use crate::tabs::OpenTabs;
 use quantick_chart_interaction::pane::MenuIntent;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;

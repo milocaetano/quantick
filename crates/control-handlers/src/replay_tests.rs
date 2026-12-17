@@ -2,7 +2,7 @@
 //! the replaying tab as its own command, every refusal sends nothing, and the
 //! folder listing is relative, coded and bounded.
 
-use quantick_control::wire::ActorContext;
+use quantick_control::envelope::ActorContext;
 use serde_json::{Value, json};
 
 use super::*;

@@ -10,12 +10,12 @@
 
 use std::sync::Arc;
 
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::id::SnapshotScopeId;
 use quantick_control::limits::CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES;
 use quantick_control::registry::ModuleDescriptor;
 use quantick_control::system::BuildIdentity;
-use quantick_control::wire::ActorContext;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{self, DURABLE, Posture, Spec, module, spec_descriptor};
 use quantick_control_host::clock::HostClock;

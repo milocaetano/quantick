@@ -8,7 +8,7 @@ use quantick_control_wire::settings_sections::SettingsSection;
 
 const DESK_SCOPES: &[&str] = &["cockpit", "cockpit.layout", "cockpit.desk"];
 
-fn failure(response: &quantick_control::wire::ResponseEnvelope) -> &ControlError {
+fn failure(response: &quantick_control::envelope::ResponseEnvelope) -> &ControlError {
     match &response.outcome {
         ResponseOutcome::Failure { error } => error,
         other => panic!("expected a failure, got {other:?}"),

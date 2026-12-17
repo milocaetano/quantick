@@ -29,10 +29,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use quantick_control::{
+    envelope::{ActorContext, ActorKind, RequestEnvelope},
     error::{ControlError, codes},
     handshake::CURRENT_PROTOCOL_VERSION,
     id::{CapabilityId, ConnectionId, ErrorCode, InstanceId, PrincipalId, RequestId},
-    wire::{ActorContext, ActorKind, RequestEnvelope, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::{
     actions::{ActionRegistry, RegisteredAction},

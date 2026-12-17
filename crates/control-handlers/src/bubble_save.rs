@@ -3,7 +3,7 @@
 use crate::addressed_pane::AddressedPanePort;
 use crate::bubble_pane::BubblePane;
 use crate::call::{answer, parse};
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::bubble_save::{SAVE_CHANGES, SaveChangesInput, SaveChangesResult};

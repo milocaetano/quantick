@@ -25,6 +25,7 @@ use quantick_control::descriptor::{
     INSTANCE_DESCRIPTOR_HOST, INSTANCE_DESCRIPTOR_TRANSPORT, INSTANCE_DESCRIPTOR_VERSION,
     InstanceDescriptor,
 };
+use quantick_control::envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::handshake::{
     BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeGrant, HandshakeReply, HandshakeResponse,
@@ -37,9 +38,7 @@ use quantick_control::limits::{
     CONTROL_RUNTIME_ID_BYTES, CONTROL_TOKEN_BYTES, CONTROL_UI_BUDGET_US,
     CONTROL_UI_MAX_REQUESTS_PER_FRAME,
 };
-use quantick_control::wire::{
-    ModuleRevision, RequestEnvelope, ResponseEnvelope, ResponseOutcome, WireU64,
-};
+use quantick_control::wire::{ModuleRevision, WireU64};
 use quantick_control_handlers::observer::{
     EventsReadInvocation, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
 };

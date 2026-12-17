@@ -2,7 +2,7 @@
 //! framing on the addressed pane ([`crate::axis_pane::AxisPane`]), over the
 //! same pane state as their gestures.
 use crate::call::{answer, parse};
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::price_axis::{PriceAxisInput, PriceAxisResult};
 use quantick_control_wire::tape_view::{TapeViewInput, TapeViewResult};

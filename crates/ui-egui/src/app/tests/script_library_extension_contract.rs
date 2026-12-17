@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use eframe::egui;
-use quantick_control::{error::ControlError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError};
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
@@ -145,7 +145,7 @@ fn control_dispatch(
 fn actor() -> ActorContext {
     use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
     ActorContext {
-        actor_kind: quantick_control::wire::ActorKind::Agent,
+        actor_kind: quantick_control::envelope::ActorKind::Agent,
         principal_id: PrincipalId::from_bytes(
             [1; quantick_control::limits::CONTROL_RUNTIME_ID_BYTES],
         ),

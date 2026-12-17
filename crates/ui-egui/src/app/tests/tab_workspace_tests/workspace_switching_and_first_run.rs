@@ -330,7 +330,7 @@ fn a_folded_stacked_chart_survives_a_workspace_switch() {
     frames(&mut app, 4);
     let tab = app.runtime.tabs.by_id_mut(first).expect("an open tab");
     let pair = (tab.time_panes[0].id, tab.time_panes[1].id);
-    let agent = quantick_control::wire::ActorKind::Agent;
+    let agent = quantick_control::envelope::ActorKind::Agent;
     let folded = tab.resize_context_pair(first, pair, 1.0, agent);
     assert!(matches!(folded, Some(Ok((_, true)))), "{folded:?}");
     frames(&mut app, 2);

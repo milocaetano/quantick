@@ -10,7 +10,7 @@ use quantick_chart::loading::LoadingTracker;
 use quantick_chart::state::{BarConfiguration, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::annotation::PaneSideDto;
-use quantick_control::wire::ActorKind;
+use quantick_control::envelope::ActorKind;
 use quantick_control_host::wire::CanvasLayoutDto;
 use quantick_drawings::DrawingId;
 use quantick_replay::recorder::{DealRecordingAction, RecordingView};

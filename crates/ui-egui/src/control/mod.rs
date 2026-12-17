@@ -57,7 +57,7 @@ use registry::ProjectionRegistry;
 pub(crate) fn invoke_action(
     window: &mut crate::app::ControlWindow,
     access: &mut ControlAccess,
-    actor: &quantick_control::wire::ActorContext,
+    actor: &quantick_control::envelope::ActorContext,
     id: &str,
     input: serde_json::Value,
 ) -> Result<serde_json::Value, quantick_control::error::ControlError> {

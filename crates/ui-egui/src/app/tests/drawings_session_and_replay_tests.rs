@@ -484,7 +484,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
     assert_eq!(original.payload["note"], "traced");
     assert_eq!(
         original.actor.as_ref().unwrap().kind,
-        quantick_control::wire::ActorKind::HumanUi
+        quantick_control::envelope::ActorKind::HumanUi
     );
     drop(app);
 
@@ -518,7 +518,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
     );
     assert_eq!(
         replayed.actor.as_ref().unwrap().kind,
-        quantick_control::wire::ActorKind::Automation,
+        quantick_control::envelope::ActorKind::Automation,
         "a replayed mark is attributed to automation, not to a human"
     );
     // Re-injection did not grow the trace: the sidecar still holds one
@@ -620,7 +620,7 @@ fn a_replayed_mark_without_its_target_is_refused_and_an_unknown_version_is_named
             quantick_control_wire::attention::MARK_CAPABILITY_VERSION,
             quantick_control_handlers::local_invoke::ActionOrigin::TraceReplay(Box::new(
                 quantick_control_handlers::local_invoke::RecordedActor {
-                    actor_kind: quantick_control::wire::ActorKind::HumanUi,
+                    actor_kind: quantick_control::envelope::ActorKind::HumanUi,
                     client_name: "quantick-ui".to_owned(),
                 },
             )),

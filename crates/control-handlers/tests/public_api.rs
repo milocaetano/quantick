@@ -7,10 +7,10 @@
 
 use std::time::Duration;
 
+use quantick_control::envelope::{ActorContext, ActorKind};
 use quantick_control::error::codes;
 use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
 use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
-use quantick_control::wire::{ActorContext, ActorKind};
 use quantick_control_handlers::notify::{self, Attention, AttentionHost, NotifyAccess};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;

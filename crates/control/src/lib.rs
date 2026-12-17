@@ -8,6 +8,7 @@ pub mod canonical;
 pub mod codec;
 pub mod cursor;
 pub mod descriptor;
+pub mod envelope;
 pub mod error;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;

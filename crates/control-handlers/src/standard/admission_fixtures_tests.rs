@@ -1,9 +1,10 @@
 use super::super::Unreached;
 use crate::observer::{ObserverContract, PreparedDispatch};
+use quantick_control::envelope::RequestEnvelope;
 use quantick_control::error::codes;
 use quantick_control::handshake::{CURRENT_PROTOCOL_VERSION, ProtocolLimits};
 use quantick_control::id::{CapabilityId, InstanceId, PermissionId, RequestId};
-use quantick_control::wire::{RequestEnvelope, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{permission, profile};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -51,7 +52,7 @@ pub(super) fn mark_output() -> Value {
         target_source: "supplied".to_owned(),
         note: None,
         actor: quantick_control_host::journal::EventActor {
-            kind: quantick_control::wire::ActorKind::HumanUi,
+            kind: quantick_control::envelope::ActorKind::HumanUi,
             client_name: "a1c-fixture".to_owned(),
         },
     })

@@ -2,7 +2,7 @@
 //! triple-click by name, on the addressed pane
 //! ([`crate::axis_pane::AxisPane`]).
 use crate::call::{answer, parse};
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::time_axis::{
     TimeAxis, TimeAxisResetInput, TimeAxisResetResult, TimeAxisTarget,

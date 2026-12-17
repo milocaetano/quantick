@@ -14,11 +14,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::{ControlError, codes};
 use quantick_control::id::{ConnectionId, InstanceId, PermissionId, ProfileId};
 use quantick_control::limits::CONTROL_UI_BUDGET_US;
 use quantick_control::system::BuildIdentity;
-use quantick_control::wire::ActorContext;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::grant;
 use quantick_control_host::journal::JournalSignal;

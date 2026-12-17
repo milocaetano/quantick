@@ -4,9 +4,9 @@ use crate::invariant::Invariant;
 use std::collections::BTreeMap;
 
 use quantick_control::{
+    envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
     id::RequestId,
-    wire::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
 };
 
 const DESCRIBE: &str = "control.describe";

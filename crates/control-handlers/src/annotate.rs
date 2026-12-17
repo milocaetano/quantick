@@ -50,9 +50,10 @@ use quantick_control::{
         TREND_LINE_TOOL_ID, TRIANGLE_CAPABILITY_ID, VERTICAL_LINE_CAPABILITY_ID,
         ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position, parse_price,
     },
+    envelope::{ActorContext, ActorKind},
     error::{ControlError, codes},
     registry::{IdempotencyPolicy, RegistryError},
-    wire::{ActorContext, ActorKind, WireU64, canonical_f64, wire_usize},
+    wire::{WireU64, canonical_f64, wire_usize},
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{

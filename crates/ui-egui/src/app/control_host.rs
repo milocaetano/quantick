@@ -141,7 +141,7 @@ pub(crate) trait GatewayPort {
         capability_id: &str,
         input: serde_json::Value,
         origin: fn(
-            Box<quantick_control::wire::ActorContext>,
+            Box<quantick_control::envelope::ActorContext>,
         ) -> quantick_control_handlers::local_invoke::ActionOrigin,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
         lend_gateway(self, |access, desk| {
@@ -166,7 +166,7 @@ pub(crate) trait GatewayPort {
         capability_id: &str,
         input: serde_json::Value,
         origin: fn(
-            Box<quantick_control::wire::ActorContext>,
+            Box<quantick_control::envelope::ActorContext>,
         ) -> quantick_control_handlers::local_invoke::ActionOrigin,
     ) {
         if let Err(error) = self.agent_action(capability_id, input, origin) {

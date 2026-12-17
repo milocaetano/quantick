@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes},
     id::{CapabilityId, PermissionId, SnapshotScopeId},
     registry::{
@@ -13,7 +14,6 @@ use quantick_control::{
         PermissionDescriptor, ProfileDescriptor, RegistryError,
     },
     schema::CompiledSchema,
-    wire::RequestEnvelope,
 };
 use serde_json::Value;
 

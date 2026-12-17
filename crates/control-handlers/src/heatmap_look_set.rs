@@ -6,7 +6,7 @@ use crate::call::parse;
 use crate::flow_door::{self, FlowConfigPane};
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control::wire::canonical_f32;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::heatmap_look_set::{

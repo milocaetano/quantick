@@ -110,7 +110,7 @@ fn bar_registry_commands_match_admitted_remote_changes_and_refuse_missing_inputs
         assert!(
             matches!(
                 response.outcome,
-                quantick_control::wire::ResponseOutcome::Success { .. }
+                quantick_control::envelope::ResponseOutcome::Success { .. }
             ),
             "{text}: {:?}",
             response.outcome
@@ -172,7 +172,7 @@ fn a_remote_bar_change_shows_on_that_panes_header() {
     );
     assert!(matches!(
         response.outcome,
-        quantick_control::wire::ResponseOutcome::Success { .. }
+        quantick_control::envelope::ResponseOutcome::Success { .. }
     ));
     let texts = painted_text(&run_frame(&mut app, &ctx));
     assert!(
@@ -219,7 +219,7 @@ fn remote_bar_call(
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
     payload: serde_json::Value,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     let request_id = client
         .send_versioned("layout.pane.set_bar_spec", 2, payload)
         .unwrap();
@@ -460,7 +460,7 @@ fn delayed_bar_response_fixture(unwind: bool) {
     assert_eq!(response.request_id, request_id);
     assert!(matches!(
         response.outcome,
-        quantick_control::wire::ResponseOutcome::Success { .. }
+        quantick_control::envelope::ResponseOutcome::Success { .. }
     ));
     assert_eq!(app.active_tab().flow_pane.series.state.spec(), &config);
     assert!(

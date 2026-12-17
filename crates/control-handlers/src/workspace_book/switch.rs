@@ -81,7 +81,7 @@ impl JournalAccess for Unjournaled {
     fn now_unix_ms(&self) -> i64 {
         match *self {}
     }
-    fn recorded_actor(&self) -> Option<(quantick_control::wire::ActorKind, &str)> {
+    fn recorded_actor(&self) -> Option<(quantick_control::envelope::ActorKind, &str)> {
         match *self {}
     }
 }

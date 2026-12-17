@@ -305,7 +305,7 @@ fn a_trade_action_reaches_the_active_desk_and_the_journal() {
         .expect("the call journaled");
     assert_eq!(
         recorded.actor.as_ref().expect("an actor is recorded").kind,
-        quantick_control::wire::ActorKind::HumanUi
+        quantick_control::envelope::ActorKind::HumanUi
     );
 
     // The lend resolves the window's bound workspace after a rebind to

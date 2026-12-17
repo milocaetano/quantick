@@ -17,8 +17,9 @@ use std::{
 
 use quantick_control::{
     canonical::{Sha256Digest, canonical_sha256},
+    envelope::ActorKind,
     id::{CapabilityId, ErrorCode},
-    wire::{ActorKind, ModuleRevision, WireU64},
+    wire::{ModuleRevision, WireU64},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
