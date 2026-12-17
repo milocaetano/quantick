@@ -1,5 +1,12 @@
-use super::super::*;
-use quantick_control::id::RequestId;
+use super::super::Unreached;
+use crate::observer::{ObserverContract, PreparedDispatch};
+use quantick_control::error::codes;
+use quantick_control::handshake::{CURRENT_PROTOCOL_VERSION, ProtocolLimits};
+use quantick_control::id::{CapabilityId, InstanceId, PermissionId, RequestId};
+use quantick_control::wire::{RequestEnvelope, WireU64};
+use quantick_control_host::authority::{permission, profile};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 pub(super) const CASES: [&str; 7] = [
     "small_read",
@@ -11,8 +18,8 @@ pub(super) const CASES: [&str; 7] = [
     "startup",
 ];
 
-pub(super) fn contract() -> ObserverContract {
-    crate::control::inventory::standard_contract().unwrap()
+pub(super) fn contract() -> ObserverContract<Unreached, Unreached> {
+    super::super::contract()
 }
 
 pub(super) fn request(capability: &str, payload: Value) -> RequestEnvelope {
@@ -31,19 +38,19 @@ pub(super) fn request(capability: &str, payload: Value) -> RequestEnvelope {
 }
 
 pub(super) fn mark_output() -> Value {
-    serde_json::to_value(quantick_control_handlers::attention::MarkResult {
+    serde_json::to_value(crate::attention::MarkResult {
         sequence: WireU64::new(1),
-        target: crate::control::interaction::CursorSnapshot {
+        target: quantick_control_wire::interaction::CursorSnapshot {
             active_tab_id: WireU64::new(1),
             focused_pane_id: WireU64::new(1),
             focused_pane_side: quantick_control::annotation::PaneSideDto::Flow,
             pointer: None,
-            pointer_availability: crate::control::types::unavailable("fixture_no_pointer"),
-            semantic_scene: crate::control::types::available(),
+            pointer_availability: quantick_control_host::wire::unavailable("fixture_no_pointer"),
+            semantic_scene: quantick_control_host::wire::available(),
         },
         target_source: "supplied".to_owned(),
         note: None,
-        actor: crate::control::journal::EventActor {
+        actor: quantick_control_host::journal::EventActor {
             kind: quantick_control::wire::ActorKind::HumanUi,
             client_name: "a1c-fixture".to_owned(),
         },
@@ -52,7 +59,7 @@ pub(super) fn mark_output() -> Value {
 }
 
 pub(super) struct Corpus {
-    pub contract: ObserverContract,
+    pub contract: ObserverContract<Unreached, Unreached>,
     pub requests: Vec<RequestEnvelope>,
     pub grants: Vec<BTreeSet<PermissionId>>,
     pub describe: Value,

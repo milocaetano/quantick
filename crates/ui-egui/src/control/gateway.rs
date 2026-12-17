@@ -17,20 +17,20 @@ use crate::app::ControlWindow;
 use quantick_shell_runtime::metrics;
 
 use super::{
-    actions::ActionRegistry,
-    contract::{
-        DeferredActionResult, ObserverContract, PreparedDispatch, UiReadContext, UiReadExecution,
-    },
-    evidence,
-    evidence::{EvidenceStore, RawScreenshot},
     journal::{EventJournal, NewEvent},
-    registry::ProjectionRegistry,
+    registry::{ActionRegistry, ObserverContract, ProjectionRegistry},
     types::known_error,
 };
 #[cfg(test)]
 use quantick_control::limits::CONTROL_UI_BUDGET_US;
+use quantick_control_handlers::observer::{
+    DeferredActionResult, PreparedDispatch, UiReadExecution,
+};
+use quantick_control_host::evidence::EvidenceStore;
 #[cfg(test)]
 use quantick_control_host::gateway_limits::GatewayLimits;
+use quantick_control_wire::evidence::RawScreenshot;
+use quantick_shell_runtime::control_hosting::contract::UiReadContext;
 #[cfg(test)]
 use std::{path::PathBuf, time::Duration};
 
@@ -44,8 +44,6 @@ mod trace_replay;
 
 use semantic::SemanticBaseline;
 use trace_replay::TraceWalks;
-// `runtime_id_bytes` is re-exported: `control/mod.rs` reaches it by path.
-pub(crate) use quantick_gateway::runtime_id_bytes;
 
 /// What the launch hooks call themselves. A name, never a disguise: the
 /// object they place says an assistant put it there.
@@ -138,7 +136,9 @@ impl ControlAccess {
     /// invalid, and the caller runs the app without the control plane.
     pub fn with_strategy_describe(available: bool) -> Result<Self, Box<dyn std::error::Error>> {
         let projections = super::standard_registry()?;
-        let actions = Arc::new(super::actions::standard_actions(available)?);
+        let actions = Arc::new(quantick_control_handlers::standard::standard_actions(
+            available,
+        )?);
         let evidence = EvidenceStore::new();
         let contract = Arc::new(ObserverContract::new(
             &projections,
@@ -255,6 +255,7 @@ impl ControlAccess {
             evidence: &self.evidence,
             screenshot: &mut self.captures.screenshot,
             window_id: request.window_id,
+            build: super::system::BUILD,
         });
         app.set_capture_scene(None);
         if let Some(previous) = previous {

@@ -16,6 +16,7 @@
 pub mod alerts_host;
 pub mod arrangement_adapter;
 pub mod audio;
+pub mod control_hosting;
 pub mod health;
 pub mod indicator_worker;
 pub mod layout_adapter;

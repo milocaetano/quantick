@@ -19,7 +19,7 @@ use super::{
     ControlAccess, MARK_SHORTCUT, is_analyst_permission, is_annotate_permission,
     is_cockpit_permission, is_trade_permission,
 };
-use crate::control::contract::ObserverContract;
+use crate::control::registry::ObserverContract;
 use quantick_gateway::AccessState;
 
 /// The gap between the panel's sections.

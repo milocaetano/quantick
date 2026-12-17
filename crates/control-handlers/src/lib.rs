@@ -59,3 +59,11 @@ mod canvas_tests;
 mod scratch;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+
+// The test binary counts heap work per thread (`work_meter`), which the
+// contract's allocation observations read; production keeps the system
+// allocator.
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOCATOR: quantick_engine::work_meter::Counting =
+    quantick_engine::work_meter::Counting;

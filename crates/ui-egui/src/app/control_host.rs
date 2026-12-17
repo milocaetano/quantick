@@ -188,8 +188,8 @@ pub(crate) trait GatewayPort {
         // the gesture and records the resolved input, so the trace line
         // determines the mark on its own and a rerun marks the same bar.
         match self.control_action(
-            crate::control::MARK_CAPABILITY_ID,
-            crate::control::MARK_CAPABILITY_VERSION,
+            quantick_control_wire::attention::MARK_CAPABILITY_ID,
+            quantick_control_wire::attention::MARK_CAPABILITY_VERSION,
             crate::control::ActionOrigin::Human,
             serde_json::Value::Object(input),
         ) {

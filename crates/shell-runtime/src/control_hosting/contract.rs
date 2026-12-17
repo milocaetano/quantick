@@ -1,35 +1,27 @@
-//! Native window capture and clock adapters for the headless observer contract.
-use super::{
-    evidence::{EvidenceStore, RawScreenshot, SessionIdentity},
-    journal::EventJournal,
-    registry::ProjectionRegistry,
-};
-use crate::app::ControlWindow;
+//! The application-thread read port: what one dispatched read may touch, and
+//! the reads it makes over the window lent as the host.
+
+use std::collections::BTreeSet;
+
 use quantick_control::{
     error::ControlError,
     id::{InstanceId, PermissionId, SnapshotScopeId},
     wire::WireU64,
 };
-#[cfg(test)]
-use quantick_control_handlers::observer::PreparedRequest;
-use quantick_control_handlers::observer::UiReadPort;
-pub(crate) use quantick_control_handlers::observer::{
-    DeferredActionResult, PreparedDispatch, UiReadExecution,
-};
+use quantick_control_handlers::{observer::UiReadPort, standard::StandardHost};
 use quantick_control_host::{
     events::{EventsReadInput, read_page},
-    journal::EventPage,
-    projection::SnapshotCapture,
+    evidence::EvidenceStore,
+    journal::{EventJournal, EventPage},
+    projection::{ProjectionRegistry, SnapshotCapture},
+    system::BuildIdentity,
 };
 use quantick_control_wire::{
     chart::{ChartWindowInput, ChartWindowPage},
-    evidence::{EvidenceCapture, EvidenceCaptureInput},
+    evidence::{EvidenceCapture, EvidenceCaptureInput, RawScreenshot, SessionIdentity},
 };
-use std::collections::BTreeSet;
-pub(crate) type ObserverContract = quantick_control_handlers::observer::ObserverContract<
-    ControlWindow,
-    super::gateway::ControlAccess,
->;
+
+use crate::metrics;
 
 /// Everything one application-thread read may touch.
 ///
@@ -38,10 +30,10 @@ pub(crate) type ObserverContract = quantick_control_handlers::observer::Observer
 /// pixels on top of what a snapshot needs, and threading four more arguments
 /// through every implementation would make each of them harder to read for the
 /// benefit of one.
-pub(crate) struct UiReadContext<'a> {
-    pub projections: &'a mut ProjectionRegistry,
+pub struct UiReadContext<'a, H: ?Sized> {
+    pub projections: &'a mut ProjectionRegistry<H>,
     pub journal: &'a EventJournal,
-    pub app: &'a ControlWindow,
+    pub app: &'a H,
     pub instance_id: &'a InstanceId,
     pub session: &'a SessionIdentity,
     pub evidence: &'a EvidenceStore,
@@ -50,9 +42,11 @@ pub(crate) struct UiReadContext<'a> {
     /// served to the next capture.
     pub screenshot: &'a mut Option<RawScreenshot>,
     pub window_id: Option<WireU64>,
+    /// The build a bundle says it was taken on.
+    pub build: BuildIdentity,
 }
 
-impl UiReadPort for UiReadContext<'_> {
+impl<H: StandardHost + ?Sized + 'static> UiReadPort for UiReadContext<'_, H> {
     fn snapshot(&mut self, scopes: &[SnapshotScopeId]) -> Result<SnapshotCapture, ControlError> {
         self.projections.capture(self.app, self.instance_id, scopes)
     }
@@ -64,13 +58,13 @@ impl UiReadPort for UiReadContext<'_> {
         input: &ChartWindowInput,
         canonical_query: &serde_json::Value,
     ) -> Result<ChartWindowPage, ControlError> {
-        super::chart::chart_window_prevalidated(
+        quantick_control_handlers::chart::chart_window_prevalidated(
             self.app,
             self.instance_id,
             &input.query,
             canonical_query,
             input.cursor.as_ref(),
-            quantick_shell_runtime::metrics::wall_clock_ms(),
+            metrics::wall_clock_ms(),
         )
     }
     fn events(&self, input: &EventsReadInput, timed_out: bool) -> Result<EventPage, ControlError> {
@@ -91,19 +85,3 @@ impl UiReadPort for UiReadContext<'_> {
         super::evidence::capture_prevalidated(self, input, source_scopes)
     }
 }
-
-#[cfg(test)]
-#[path = "contract/tests/preparation.rs"]
-mod preparation;
-
-#[cfg(test)]
-use quantick_control::{
-    error::codes,
-    handshake::{CURRENT_PROTOCOL_VERSION, ProtocolLimits},
-    id::CapabilityId,
-    wire::{ModuleRevision, RequestEnvelope},
-};
-#[cfg(test)]
-use quantick_control_host::authority::{module, permission, profile};
-#[cfg(test)]
-use serde_json::{Value, json};

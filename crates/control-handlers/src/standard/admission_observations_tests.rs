@@ -80,10 +80,10 @@ fn matched_observation() {
     } else {
         assert_eq!(mode, "allocations");
         for observation in 1..=3 {
-            crate::work_meter::reset_largest();
-            let before = crate::work_meter::tally();
+            quantick_engine::work_meter::reset_largest();
+            let before = quantick_engine::work_meter::tally();
             block(&corpus, case, count);
-            let delta = crate::work_meter::tally().since(before);
+            let delta = quantick_engine::work_meter::tally().since(before);
             eprintln!(
                 "A1C_ALLOCATIONS case={} count={count} observation={observation} allocs={} alloc_bytes={} reallocs={} realloc_copy_bytes={} largest_realloc_copy={}",
                 CASES[case],

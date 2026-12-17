@@ -25,12 +25,16 @@ quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-control = { path = "../control" }
 # The layout adapter answers the control plane's layout calls and alert targets.
 quantick-control-handlers = { path = "../control-handlers" }
+# The registries, journal and evidence store the control plane's reads run over.
+quantick-control-host = { path = "../control-host" }
 quantick-control-wire = { path = "../control-wire" }
 # The drawing ids and alert geometry a strategy save checks its region against.
 quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
 # The feed host: the wall clock, the OS worker threads and the lag threshold.
 quantick-feed = { path = "../feed" }
+# The secure identifiers an evidence bundle is named by.
+quantick-gateway = { path = "../gateway" }
 # The layer states a new tab inherits from the tab beside it.
 quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
@@ -49,6 +53,8 @@ getrandom = { workspace = true }
 rust_decimal = { workspace = true }
 # The strategy-describe provider's HTTP client, on its own worker thread.
 reqwest = { workspace = true }
+# A chart read's canonical query.
+serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
@@ -64,8 +70,6 @@ quantick-session = { path = "../session", features = ["test-support"] }
 quantick-sources = { path = "../sources" }
 # Scratch folders the tests own and remove.
 quantick-test-support = { path = "../test-support" }
-# The strategy-describe exchange tests read the body their fixture endpoint receives.
-serde_json = { workspace = true }
 toml = { workspace = true }
 
 [lints]

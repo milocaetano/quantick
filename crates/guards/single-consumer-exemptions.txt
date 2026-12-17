@@ -1,10 +1,9 @@
 # Crates with exactly one consumer, signed for: `<crate> <reason>`, no count.
 # The rule is in crates/guards/src/graph.rs.
 
-gateway consumed by `ui-egui` only; the loopback control listener, its connection threads and its clock, kept out of the window crate the way `feed` keeps the venues' runtimes out of it. One consumer is the design: only the window opens the door an agent connects through, and `mcp` dials it through `control-local`, never links it.
-
 # `feed`, `platform` and `ui-model` left it when `shell-runtime` began
-# linking them beside `ui-egui`.
+# linking them beside `ui-egui`; `gateway` left it when the control plane's
+# evidence capture moved there and named its secure identifiers.
 shell-runtime consumed by `ui-egui` only; the shell layer's non-egui runtime (worker spawns, sound, the wall clock, OS file dialogs, the journal and replay homes). Its second consumer is the next shell.
 # `drawings` left the list when the annotate handlers in `control-handlers`
 # began folding through its update.

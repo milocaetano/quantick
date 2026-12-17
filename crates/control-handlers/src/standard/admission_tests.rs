@@ -1,6 +1,15 @@
 //! Frozen A1C app-contract admission/output evidence; never executes UI/actions.
-use super::*;
+use super::Unreached;
+use crate::observer::{PreparedDispatch, PreparedRequest};
+use quantick_control::error::{ControlError, codes};
+use quantick_control::wire::{ModuleRevision, WireU64};
+use quantick_control_host::authority::module;
+use quantick_control_host::system::BuiltBy as _;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+#[path = "admission_fixtures_tests.rs"]
 mod fixtures;
+#[path = "admission_observations_tests.rs"]
 mod observations;
 use fixtures::{Corpus, request};
 
@@ -112,10 +121,7 @@ fn complete_contract_and_admission_signatures() {
     let raw = serde_json::to_vec_pretty(&corpus.describe).unwrap();
     let mut normalized = corpus.describe.clone();
     let commit = normalized["application_commit"].as_str().unwrap();
-    assert_eq!(
-        commit,
-        option_env!("QUANTICK_GIT_COMMIT").unwrap_or("unknown")
-    );
+    assert_eq!(commit, Unreached::BUILD.git_commit.unwrap_or("unknown"));
     if commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         normalized["application_commit"] = json!("<actual-build-commit>");
     }

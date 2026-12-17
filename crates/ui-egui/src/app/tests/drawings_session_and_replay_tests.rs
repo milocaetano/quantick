@@ -616,8 +616,8 @@ fn a_replayed_mark_without_its_target_is_refused_and_an_unknown_version_is_named
     let (mut app, _commands) = app_with_history(4);
     let refused = app
         .control_action(
-            crate::control::MARK_CAPABILITY_ID,
-            crate::control::MARK_CAPABILITY_VERSION,
+            quantick_control_wire::attention::MARK_CAPABILITY_ID,
+            quantick_control_wire::attention::MARK_CAPABILITY_VERSION,
             crate::control::ActionOrigin::TraceReplay(Box::new(crate::control::RecordedActor {
                 actor_kind: quantick_control::wire::ActorKind::HumanUi,
                 client_name: "quantick-ui".to_owned(),
@@ -628,8 +628,8 @@ fn a_replayed_mark_without_its_target_is_refused_and_an_unknown_version_is_named
     assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST);
     let unknown = app
         .control_action(
-            crate::control::MARK_CAPABILITY_ID,
-            crate::control::MARK_CAPABILITY_VERSION + 1,
+            quantick_control_wire::attention::MARK_CAPABILITY_ID,
+            quantick_control_wire::attention::MARK_CAPABILITY_VERSION + 1,
             crate::control::ActionOrigin::Human,
             serde_json::json!({}),
         )
