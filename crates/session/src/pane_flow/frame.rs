@@ -127,11 +127,19 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// that paints them ([`Self::painted_bubbles`]).
     pub fn place_bubbles(&self, pass: &BubblePass<'_>) -> Option<Ref<'_, PaintedBubbles>> {
         let placed = pane::painted_bubbles(pass);
+        self.painted_axis.set(Some(pass.price_range));
         *self.placed.borrow_mut() = Some((frame_key(pass.frame), placed));
         Ref::filter_map(self.placed.borrow(), |placed| {
             placed.as_ref().map(|(_, painted)| painted)
         })
         .ok()
+    }
+
+    /// The price axis the last depth pass painted the book on
+    /// ([`Self::place_bubbles`]), for the pointer to read rows where they are.
+    #[must_use]
+    pub fn painted_axis(&self) -> Option<(f64, f64)> {
+        self.painted_axis.get()
     }
 
     /// The bubbles the bubble pass paints: those [`Self::place_bubbles`] placed

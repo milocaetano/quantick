@@ -8,6 +8,7 @@
 use std::ops::Range;
 
 use quantick_engine::Bar;
+use quantick_orderflow::engine::VisibleOrderflow;
 pub use quantick_orderflow::projection::EventBand;
 use quantick_orderflow::projection::TapeHorizontalGeometry as TapeGeometry;
 use quantick_orderflow::projection::finite_unit_f64;
@@ -279,6 +280,17 @@ impl<'a> ProjectedLayout<'a> {
     pub fn with_price_shift(mut self, shift: Option<PriceShift>) -> Self {
         self.price_shift = shift;
         self
+    }
+
+    /// The same layout painting `frame`'s book where the bubbles are placed
+    /// this frame: on the tape's clock ([`LaneShift`]) and on `axis`, the
+    /// `(low, high)` price axis painted now ([`PriceShift`]). The depth pass
+    /// and the pointer both go through here, so they read the same rows.
+    #[must_use]
+    pub fn on_frame(self, frame: &VisibleOrderflow, axis: Option<(f64, f64)>) -> Self {
+        let lane = LaneShift::between(&frame.projection, frame.live_edge, frame.slot_count);
+        let price = axis.and_then(|axis| PriceShift::between(&frame.projection, axis));
+        self.with_lane_shift(lane).with_price_shift(price)
     }
 
     /// The same layout upside down when `inverted` — see the field's note.

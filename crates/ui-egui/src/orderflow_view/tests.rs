@@ -474,7 +474,7 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
                     background,
                     300.0,
                     false,
-                    ((0.0, 1.0), false),
+                    ((98.0, 102.0), false),
                 );
             });
             let painted = format!("{:?}", output.shapes).contains("Current book preview");
