@@ -19,31 +19,34 @@ use quantick_control::{
 };
 use serde_json::Value;
 
-use crate::app::ControlWindow;
-use quantick_shell_runtime::metrics;
+use crate::metrics;
 
-#[cfg(any(feature = "control-harness", test))]
-use super::super::types::known_error;
-#[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
+#[cfg(any(
+    feature = "control-harness",
+    feature = "scenario-harness",
+    feature = "test-support"
+))]
 use super::HOOK_ACTOR_CLIENT_NAME;
-use super::{ActionOrigin, ControlAccess, RecordedActor};
-#[cfg(any(feature = "control-harness", test))]
+use super::{ControlAccess, GatewayWindow};
+#[cfg(any(feature = "control-harness", feature = "test-support"))]
+use crate::control_hosting::contract::UiReadContext;
+#[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control::{error::codes, handshake::ProtocolLimits};
-use quantick_control_handlers::local_invoke::{self, LocalCall};
-#[cfg(any(feature = "control-harness", test))]
+use quantick_control_handlers::local_invoke::{self, ActionOrigin, LocalCall, RecordedActor};
+#[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_handlers::observer::PreparedDispatch;
-#[cfg(any(feature = "control-harness", test))]
-use quantick_shell_runtime::control_hosting::contract::UiReadContext;
+#[cfg(any(feature = "control-harness", feature = "test-support"))]
+use quantick_control_host::wire::known_error;
 
-impl ControlAccess {
+impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// Each frame: every recording a tab is playing with a control trace
     /// beside it re-injects the recorded actions at their logical replay
     /// time (contract §11), through this same door. When an entry is due is
     /// `TraceWalks::collect_due`'s. Runs whether or not local access is
     /// enabled: replay determinism does not depend on a client being
     /// connected.
-    pub(crate) fn service_replay_trace(&mut self, app: &mut ControlWindow) {
-        let tabs = app.tab_reads().tabs();
+    pub fn service_replay_trace(&mut self, app: &mut W) {
+        let tabs = app.control_tabs();
         let due = self.trace_reinjection.collect_due(
             || super::trace_replay::playing(tabs),
             &mut self.next_trace_sequence,
@@ -77,20 +80,17 @@ impl ControlAccess {
     /// What is refused, validated and traced around the handler is
     /// [`local_invoke`]'s; the window supplies the active tab's replay and
     /// its own actor, runs the handler, and logs a result the trace missed.
-    pub(crate) fn invoke_local_action(
+    pub fn invoke_local_action(
         &mut self,
-        app: &mut ControlWindow,
+        app: &mut W,
         capability_id: &str,
         capability_version: u32,
         input: Value,
         origin: ActionOrigin,
     ) -> Result<Value, ControlError> {
         let replaying = {
-            let tabs = app.tab_reads().tabs();
-            let active = app
-                .tab_reads()
-                .active_tab_index()
-                .min(tabs.len().saturating_sub(1));
+            let tabs = app.control_tabs();
+            let active = tabs.active_index().min(tabs.len().saturating_sub(1));
             tabs.get(active)
                 .and_then(|tab| tab.link.replay.as_ref())
                 .map(|link| (link.session.path.clone(), link.status.elapsed_ms()))
@@ -128,7 +128,7 @@ impl ControlAccess {
         let outcome = (prepared.action.handler)(app, self, &prepared.actor, &prepared.input);
         self.replayed_author = None;
         // A setting an action changed is the asset's before the next read.
-        app.tabs_mut().file_asset_bubbles();
+        app.file_asset_bubbles();
         let (outcome, recorded) =
             local_invoke::finish(prepared, outcome, &mut self.trace_reinjection);
         if let Err(error) = recorded {
@@ -157,12 +157,12 @@ impl ControlAccess {
     /// is asked for, and refusing it because no door is open would make the
     /// hook prove something other than what a client would see.
     ///
-    /// [`ObserverContract::prepare`]: crate::control::registry::ObserverContract::prepare
-    #[cfg(any(feature = "control-harness", test))]
+    /// [`ObserverContract::prepare`]: quantick_control_handlers::observer::ObserverContract::prepare
+    #[cfg(any(feature = "control-harness", feature = "test-support"))]
     #[expect(clippy::expect_used, reason = "a worker dispatch always answers")]
-    pub(crate) fn invoke_local_read(
+    pub fn invoke_local_read(
         &mut self,
-        app: &mut ControlWindow,
+        app: &mut W,
         capability_id: &str,
         input: Value,
     ) -> Result<Value, ControlError> {
@@ -192,7 +192,7 @@ impl ControlAccess {
                     &profile,
                     self.seat.scopes(),
                     &ProtocolLimits::default(),
-                    quantick_shell_runtime::metrics::wall_clock_ms(),
+                    metrics::wall_clock_ms(),
                 )
                 .expect("a worker dispatch always answers on the worker path"),
             PreparedDispatch::Ui(_) => {
@@ -224,7 +224,7 @@ impl ControlAccess {
                     evidence: &self.evidence,
                     screenshot: &mut self.captures.screenshot,
                     window_id: window,
-                    build: super::super::system::BUILD,
+                    build: self.build,
                 });
                 app.set_capture_scene(None);
                 if let Some(previous) = previous {
@@ -247,8 +247,12 @@ impl ControlAccess {
     /// The actor a launch hook acts as: an agent, named for what it is, so
     /// nothing it places can pass for the trader's own hand and a screenshot
     /// shows exactly what a connected assistant would have produced.
-    #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
-    pub(crate) fn hook_agent_actor(&mut self) -> Option<ActorContext> {
+    #[cfg(any(
+        feature = "control-harness",
+        feature = "scenario-harness",
+        feature = "test-support"
+    ))]
+    pub fn hook_agent_actor(&mut self) -> Option<ActorContext> {
         let mut actor = self.local_actor(ActorKind::Agent, Some("launch hook".to_owned()))?;
         actor.client_name = HOOK_ACTOR_CLIENT_NAME.to_owned();
         Some(actor)
@@ -256,7 +260,7 @@ impl ControlAccess {
 
     /// The trader's own hand as the journal names it, for a gesture that
     /// lands without an action call; `None` without a process identity.
-    pub(crate) fn hand_actor(&mut self) -> Option<ActorContext> {
+    pub fn hand_actor(&mut self) -> Option<ActorContext> {
         self.local_actor(ActorKind::HumanUi, None)
     }
 

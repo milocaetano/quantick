@@ -24,7 +24,7 @@ drawing-harness = [
     "quantick-session/drawing-harness",
     "quantick-ui-model/drawing-harness",
 ]
-control-harness = []
+control-harness = ["quantick-shell-runtime/control-harness"]
 # Launch scenarios, scripted menus and pointers, demo stagers, store isolation
 # for captures, and the feed's fault injection.
 scenario-harness = [

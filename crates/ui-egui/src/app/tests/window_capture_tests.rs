@@ -27,7 +27,7 @@ fn input(window: WindowId, events: Vec<egui::Event>) -> egui::RawInput {
 }
 fn service(app: &mut QuantickApp, ctx: &egui::Context) {
     let mut access = app.control.control_access.take().unwrap();
-    access.begin_frame(app, ctx);
+    access.begin_frame(app, &|| ctx.request_repaint());
     app.control.control_access = Some(access);
 }
 fn admit(app: &mut QuantickApp, ctx: &egui::Context, captures: usize) {

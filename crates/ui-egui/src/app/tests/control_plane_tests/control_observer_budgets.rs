@@ -104,7 +104,7 @@ fn an_evidence_bundle_explains_the_session_without_an_image_and_its_events_keep_
     run_frame(&mut app, &ctx);
     let (directory, mut client) = evidence_gateway(&mut app, &ctx, "explains", true, 8);
     let descriptor_path = (app.control.control_access.as_ref())
-        .and_then(ControlAccess::descriptor_path_for_test)
+        .and_then(crate::control::ControlAccess::descriptor_path_for_test)
         .expect("the gateway published discovery");
     let descriptor: serde_json::Value =
         serde_json::from_slice(&std::fs::read(descriptor_path).unwrap()).unwrap();
@@ -229,7 +229,7 @@ fn parked_captures_claim_images_in_spent_frames_and_idle_frames_ask_for_none() {
 
     let mut access = app.control.control_access.take().expect("installed");
     access.publish_screenshot_for_test(&mut app, test_screenshot(320, 200));
-    access.begin_frame_over_budget_for_test(&mut app, &ctx);
+    access.begin_frame_over_budget_for_test(&mut app, &|| ctx.request_repaint());
     let (parked, armed) = (
         access.awaiting_screenshot_for_test(),
         access.screenshot_armed_for_test(),
@@ -237,7 +237,7 @@ fn parked_captures_claim_images_in_spent_frames_and_idle_frames_ask_for_none() {
     assert_eq!(parked, 1, "the first capture claimed the frame's image");
     assert!(armed, "the capture still parked asks for the next frame");
     access.publish_screenshot_for_test(&mut app, test_screenshot(320, 200));
-    access.begin_frame_over_budget_for_test(&mut app, &ctx);
+    access.begin_frame_over_budget_for_test(&mut app, &|| ctx.request_repaint());
     let parked = access.awaiting_screenshot_for_test();
     app.control.control_access = Some(access);
     assert_eq!(parked, 0, "and claims that frame when it arrives");
@@ -352,7 +352,7 @@ fn the_window_attention_adapter_routes_lanes_and_leaves_the_alarm_state() {
         }
     }
     let (mut app, _commands) = app_with_history(4);
-    let mut access = crate::control::ControlAccess::new();
+    let mut access = crate::control::new_access();
     let actor = crate::app::control_host::tests::fake::FakeWindow::assistant();
     let toast = serde_json::json!({ "message": "hello" });
     crate::control::invoke_action(&mut app, &mut access, &actor, "notify.toast", toast)

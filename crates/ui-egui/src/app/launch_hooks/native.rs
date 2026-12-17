@@ -90,7 +90,11 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
                 tab.focused_pane_mut().legend_collapsed = true;
             }
             Op::Call((id, input)) => {
-                desk.run_hook_action(id, input, crate::control::ActionOrigin::LaunchHook);
+                desk.run_hook_action(
+                    id,
+                    input,
+                    quantick_control_handlers::local_invoke::ActionOrigin::LaunchHook,
+                );
             }
             Op::PaneLayouts(names) => desk
                 .workspace_calls()

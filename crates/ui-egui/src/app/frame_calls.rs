@@ -8,9 +8,10 @@ use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper
 use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
-use crate::{control::ActionOrigin, toolbar::ToolbarAction, toolrail::ToolRailExt as _};
+use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
+use quantick_control_handlers::local_invoke::ActionOrigin;
 use quantick_control_handlers::recovery::journal_reload;
 use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
 use quantick_shell_runtime::metrics::instant_now;
@@ -40,14 +41,19 @@ pub(super) trait FrameCalls: GatewayPort {
         let guides = wiring.service_indicator_requests();
         let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
         for input in guides {
-            let _ = self.control_action(id, 1, crate::control::ActionOrigin::Human, input);
+            let _ = self.control_action(
+                id,
+                1,
+                quantick_control_handlers::local_invoke::ActionOrigin::Human,
+                input,
+            );
         }
     }
     /// The gateway's frame work, lent the window, when it has any.
     fn service_gateway(&mut self, ctx: &egui::Context) {
         super::control_host::lend_gateway(self, |access, desk| {
             if access.needs_frame_service() {
-                access.begin_frame(desk.as_window(), ctx);
+                access.begin_frame(desk.as_window(), &|| ctx.request_repaint());
             }
         });
     }

@@ -12,6 +12,7 @@
 
 pub mod contract;
 pub mod evidence;
+pub mod gateway;
 
 use std::{
     sync::OnceLock,

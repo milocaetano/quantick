@@ -294,9 +294,10 @@ fn capture_frame(app: &mut QuantickApp, ctx: &egui::Context, before: bool) {
     }
     super::control_host::lend_gateway(app, |access, app| {
         if before {
-            access.harvest_screenshot(app, ctx);
+            crate::control::harvest_screenshot(access, app, ctx);
         } else {
-            access.finish_window_frame(app, ctx);
+            let reads = super::window_health::WindowReads { ctx, surface: None };
+            access.finish_window_frame(app, &reads);
         }
     });
 }

@@ -9,7 +9,7 @@ use quantick_chart::health_summary::WindowGeometry;
 use quantick_platform::ClientProbe;
 use quantick_shell_runtime::health::HealthCounters;
 use quantick_shell_runtime::metrics;
-use quantick_shell_runtime::window_capture::WindowCapture;
+use quantick_shell_runtime::window_capture::{CaptureTarget, WindowCapture};
 
 use super::workspace_runtime::WorkspaceRuntime;
 
@@ -37,6 +37,9 @@ impl WindowCapture for WindowReads<'_> {
             native_scale,
             zoom,
         }
+    }
+    fn request_capture(&self, target: CaptureTarget<'_>) {
+        crate::control::request_capture(self.ctx, target);
     }
 }
 

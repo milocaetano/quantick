@@ -90,7 +90,9 @@ where
                 "QUANTICK_CONTROL_EVIDENCE asked for an image without observe.screenshot; capturing without one");
         }
         if capture.wants_screenshot {
-            access.service_screenshot(desk.as_window(), ctx);
+            crate::control::harvest_screenshot(access, desk.as_window(), ctx);
+            let reads = super::window_health::WindowReads { ctx, surface: None };
+            access.service_screenshot(desk.as_window(), &reads);
         }
         let control = desk.workspace_calls().bound().control;
         let (scopes, wants_screenshot) = match control
@@ -156,7 +158,7 @@ where
 /// local agent: traced on a replay, never through remote-grant admission.
 #[cfg(any(feature = "control-harness", test))]
 pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) {
-    let remote = crate::control::ActionOrigin::Remote;
+    let remote = quantick_control_handlers::local_invoke::ActionOrigin::Remote;
     let owners = desk.workspace_calls().bound();
     if owners.control.scenarios.has_annotation() {
         let pane = owners.runtime.active_tab().drawing_pane();

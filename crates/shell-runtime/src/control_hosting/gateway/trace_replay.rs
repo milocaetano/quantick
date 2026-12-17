@@ -5,10 +5,10 @@
 //! re-injects what came due through the same `invoke_local_action` the
 //! hotkey uses.
 
-use crate::app::arrangement_host::ArrangementHost;
-
 use quantick_control_host::trace::TraceReplay;
 pub(super) use quantick_control_wire::trace_replay::{PlayingTab, ReplayPosition, TraceWalks};
+use quantick_session::{tab::Tab, tab_shell::TabShell};
+use quantick_workspace::arrangement::Arrangement;
 
 /// Read a session's sidecar for re-injection, naming an unreadable or an
 /// unfinished trace in the log: either way that run is not a fixture.
@@ -38,7 +38,9 @@ pub(super) fn load_trace_for_reinjection(session_path: &std::path::Path) -> Trac
 
 /// Every tab playing a recording, in tab order, with the playhead its
 /// replay link publishes.
-pub(super) fn playing(tabs: &ArrangementHost) -> impl Iterator<Item = PlayingTab<'_>> {
+pub(super) fn playing<S: TabShell>(
+    tabs: &Arrangement<Tab<S>>,
+) -> impl Iterator<Item = PlayingTab<'_>> {
     tabs.iter_with_ids().filter_map(|(tab_id, tab)| {
         let link = tab.link.replay.as_ref()?;
         Some(PlayingTab {

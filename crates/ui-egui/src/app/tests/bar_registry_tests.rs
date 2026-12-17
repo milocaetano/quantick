@@ -284,7 +284,11 @@ impl BarResponseGate {
             .control_access
             .as_mut()
             .unwrap()
-            .enable_before_write_for_test(ctx, directory.to_path_buf(), before_write);
+            .enable_before_write_for_test(
+                crate::control::repaint(ctx),
+                directory.to_path_buf(),
+                before_write,
+            );
         wait_for_test_gateway_descriptor(app, ctx);
         Self {
             target,

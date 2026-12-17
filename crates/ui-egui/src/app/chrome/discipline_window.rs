@@ -8,7 +8,7 @@ use quantick_paper::trading_lock::{LockRules, Preset};
 use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
 
 use crate::app::GatewayPort;
-use crate::control::ActionOrigin;
+use quantick_control_handlers::local_invoke::ActionOrigin;
 use quantick_control_wire::windows::DISCIPLINE;
 
 /// `QUANTICK_DISCIPLINE=card` and `QUANTICK_WINDOW`'s windows, before the

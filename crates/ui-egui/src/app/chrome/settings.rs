@@ -9,7 +9,7 @@ use quantick_ui_model::{HostEffect, Slot};
 
 use crate::app::chart_layers_wiring::LayerWiring;
 use crate::app::{deal_recording_wiring as deals, workspace_calls::WorkspaceCalls};
-use crate::control::ControlAccess;
+use crate::control::AccessPanel;
 use crate::surfaces::{Adapter, ViewContext, settings_window::View};
 
 /// Bring Settings up on `section`, on this window.
@@ -28,7 +28,7 @@ pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) {
     let access = desk.control.control_access.as_ref();
     let facts = Box::new(Facts {
         readings: desk.readings(),
-        agent: access.map(ControlAccess::panel_facts).unwrap_or_default(),
+        agent: access.map(AccessPanel::panel_facts).unwrap_or_default(),
         agent_note: access.and_then(|gate| AgentNote::of(gate.start_error(), gate.status_note())),
     });
     desk.surfaces.settings_window.update(Intent::Observe(facts));

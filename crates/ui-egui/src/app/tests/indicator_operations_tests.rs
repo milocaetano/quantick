@@ -95,7 +95,7 @@ fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
             app.control_action(
                 "indicator.script.attach",
                 1,
-                crate::control::ActionOrigin::Human,
+                quantick_control_handlers::local_invoke::ActionOrigin::Human,
                 input.clone(),
             )
         } else {

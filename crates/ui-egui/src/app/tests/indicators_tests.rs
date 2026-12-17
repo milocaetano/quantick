@@ -438,7 +438,7 @@ fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
         .control_action(
             crate::control::INDICATOR_GUIDE_CAPABILITY_ID,
             1,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::json!({
                 "tab_id": tab_id.to_string(),
                 "pane_id": pane_id.to_string(),

@@ -263,7 +263,7 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
             assert!(launch.control_access);
             let directory = crate::scratch::thread_dir("launch-access");
             let access = app.gateway_slot().as_mut().unwrap();
-            access.enable_for_test(&ctx, directory, 4);
+            access.enable_for_test(crate::control::repaint(&ctx), directory, 4);
             assert!(!access.is_disabled_for_test());
         }
         "F03-empty" | "F03-padded" => {

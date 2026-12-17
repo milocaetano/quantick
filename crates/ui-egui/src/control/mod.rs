@@ -14,10 +14,7 @@ mod gateway;
 mod health;
 mod interaction;
 pub(crate) mod inventory;
-// Moved to `quantick-control-host`; named here so `super::journal` resolves.
-use quantick_control_host::journal;
 pub(crate) mod layout;
-mod notify;
 mod pane_bubbles;
 mod ports;
 mod tab_scopes;
@@ -43,15 +40,11 @@ pub(crate) use quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILIT
 #[cfg(test)]
 pub(crate) use scene::scene_snapshot;
 
+pub(crate) use gateway::{
+    AccessPanel, ControlAccess, MARK_SHORTCUT, harvest_screenshot, request_capture,
+};
 #[cfg(test)]
-pub(crate) use gateway::RecordedActor;
-#[cfg(test)]
-pub(crate) use gateway::ServedRequest;
-#[cfg(test)]
-pub(crate) use gateway::deliver_screenshot;
-pub(crate) use gateway::{ActionOrigin, ControlAccess, MARK_SHORTCUT};
-pub(crate) use notify::AgentPopup;
-pub(crate) use types::PaneSideDto;
+pub(crate) use gateway::{assert_native_panel_widgets, deliver_screenshot, repaint};
 
 use quantick_control_host::projection::ProjectionRegistryError;
 use registry::ProjectionRegistry;
@@ -82,6 +75,34 @@ pub(crate) fn registered_action_versions() -> Vec<(String, u32)> {
         .descriptors()
         .map(|descriptor| (descriptor.id.as_str().to_owned(), descriptor.version))
         .collect()
+}
+
+/// The control plane for a launch, or none when a built-in registry is
+/// invalid: the app then runs without it, and the log says why.
+pub(crate) fn launch_access(available: bool) -> Option<ControlAccess> {
+    standard_access(available)
+        .map_err(|error| {
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "CONTROL_PLANE_UNAVAILABLE", %error, action = "run_without_control_plane", "a built-in control registry is invalid");
+        })
+        .ok()
+}
+
+/// The control plane over this window's registries; an error means a
+/// built-in registry is invalid.
+pub(crate) fn standard_access(
+    available: bool,
+) -> Result<ControlAccess, Box<dyn std::error::Error>> {
+    Ok(ControlAccess::standard(
+        standard_registry()?,
+        available,
+        system::BUILD,
+    )?)
+}
+
+/// The control plane a test drives, without the strategy provider.
+#[cfg(test)]
+pub(crate) fn new_access() -> ControlAccess {
+    standard_access(false).expect("built-in control registries are valid")
 }
 
 /// The standard snapshot modules over this window, read through its lens and

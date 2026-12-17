@@ -122,7 +122,7 @@ pub(crate) trait GatewayPort {
         &mut self,
         capability_id: &str,
         capability_version: u32,
-        origin: crate::control::ActionOrigin,
+        origin: quantick_control_handlers::local_invoke::ActionOrigin,
         input: serde_json::Value,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
         lend_gateway(self, |access, desk| {
@@ -140,7 +140,9 @@ pub(crate) trait GatewayPort {
         &mut self,
         capability_id: &str,
         input: serde_json::Value,
-        origin: fn(Box<quantick_control::wire::ActorContext>) -> crate::control::ActionOrigin,
+        origin: fn(
+            Box<quantick_control::wire::ActorContext>,
+        ) -> quantick_control_handlers::local_invoke::ActionOrigin,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
         lend_gateway(self, |access, desk| {
             // No identity, no actor to sign with: the same structured refusal
@@ -163,7 +165,9 @@ pub(crate) trait GatewayPort {
         &mut self,
         capability_id: &str,
         input: serde_json::Value,
-        origin: fn(Box<quantick_control::wire::ActorContext>) -> crate::control::ActionOrigin,
+        origin: fn(
+            Box<quantick_control::wire::ActorContext>,
+        ) -> quantick_control_handlers::local_invoke::ActionOrigin,
     ) {
         if let Err(error) = self.agent_action(capability_id, input, origin) {
             tracing::warn!(
@@ -190,7 +194,7 @@ pub(crate) trait GatewayPort {
         match self.control_action(
             quantick_control_wire::attention::MARK_CAPABILITY_ID,
             quantick_control_wire::attention::MARK_CAPABILITY_VERSION,
-            crate::control::ActionOrigin::Human,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
             serde_json::Value::Object(input),
         ) {
             Ok(result) => tracing::info!(
@@ -541,7 +545,7 @@ impl quantick_control_handlers::notify::Attention for Alerts<'_> {
     /// Open the assistant's popup. One at a time: a second message replaces
     /// the first rather than stacking windows over a chart someone is
     /// trading, and the trader dismisses it.
-    fn show_popup(&mut self, popup: crate::control::AgentPopup) {
+    fn show_popup(&mut self, popup: quantick_control_wire::notify::AgentPopup) {
         self.surfaces
             .update(crate::surfaces::HostIntent::AgentPopup(Box::new(
                 quantick_ui_model::agent_popup::Intent::Show(popup),
@@ -587,7 +591,12 @@ pub(super) fn close_widget(app: &mut QuantickApp, id: &str) {
     let close = quantick_control_wire::widget::WIDGET_CLOSE_CAPABILITY_ID;
     let input = serde_json::json!({ "id": id });
     if app
-        .control_action(close, 1, crate::control::ActionOrigin::Human, input)
+        .control_action(
+            close,
+            1,
+            quantick_control_handlers::local_invoke::ActionOrigin::Human,
+            input,
+        )
         .is_err()
     {
         let _ = quantick_control_handlers::widgets::widget(app.as_window(), id, Some(false));
