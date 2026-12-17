@@ -22,6 +22,7 @@ quantick-chart-interaction = { path = "../chart-interaction" }
 # The layout adapter answers the control plane's layout calls and alert targets.
 quantick-control-handlers = { path = "../control-handlers" }
 quantick-control-wire = { path = "../control-wire" }
+# The drawing ids and alert geometry a strategy save checks its region against.
 quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
 # The feed host: the wall clock, the OS worker threads and the lag threshold.
@@ -50,9 +51,9 @@ quantick-indicators = { path = "../indicators" }
 # `sound::decodes`, which the shipped-clip test runs over the library.
 quantick-platform = { path = "../platform", features = ["test-support"] }
 rust_decimal = { workspace = true }
-# The test shell the layout adapter's tests open their tabs on.
+# The test tab shell the strategy-describe chart and layout adapter tests open their tabs on.
 quantick-session = { path = "../session", features = ["test-support"] }
-# Scratch folders the layout adapter's tests own and remove.
+# Scratch folders the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The strategy-describe exchange tests read the body their fixture endpoint receives.
 serde_json = { workspace = true }
