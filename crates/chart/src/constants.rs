@@ -112,6 +112,11 @@ pub const FLIP_SPAN_FACTOR: f64 = 40.0;
 /// Without this band a hand tremor at the threshold would strobe the orientation.
 pub const FLIP_REARM_FRACTION: f64 = 0.95;
 
+/// How far inside the top or bottom edge, as a fraction of the price span,
+/// a manual view that follows live keeps its last price
+/// ([`crate::price_view::PriceView::keep_in_view`]).
+pub const LIVE_EDGE_FRACTION: f64 = 0.1;
+
 // Footprint projection (`footprint_projection.rs`).
 
 /// How many of the newest *closed* bars feed the adaptive imbalance floor.

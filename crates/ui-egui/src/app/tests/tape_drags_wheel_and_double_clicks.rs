@@ -164,8 +164,8 @@ fn a_middle_drag_pans_the_side_it_was_pressed_on() {
 }
 
 /// Tape only is the tape across the whole canvas: a double click anywhere
-/// on it returns a held tape to live without changing price framing, as a
-/// double click over the tape beside the candles does.
+/// on it returns a held tape to live, as over the tape beside the candles;
+/// the frame the trader panned then slides back to the last price.
 #[test]
 fn a_double_click_in_tape_only_returns_the_tape_to_live() {
     let (mut h, tape, _) = tape_split();
@@ -195,7 +195,7 @@ fn a_double_click_in_tape_only_returns_the_tape_to_live() {
         TapeEnd::Live,
         "the double click returned the tape to live"
     );
-    assert_eq!(
+    assert_ne!(
         h.state().active_tab().flow_pane.price_view.manual_range(),
         manual
     );
