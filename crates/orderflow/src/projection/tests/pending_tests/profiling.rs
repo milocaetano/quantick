@@ -79,8 +79,7 @@ fn pending_projection_stage_costs_for_complete_native_cells() {
             },
             &scene.timeline,
             scene.prices,
-            reference,
-            reference,
+            (SizeScale::Fixed(reference), SizeScale::Fixed(reference)),
             Some(&scene.dots),
         )
     });

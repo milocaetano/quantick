@@ -532,16 +532,18 @@ pub(crate) fn cluster_order(a: &AggressionCluster, b: &AggressionCluster) -> std
 /// carrying the same exact quantity.
 ///
 /// A merge is anchored at its first cluster and never spans more than `window_ms`;
-/// a cluster above `dust_quantity` passes through untouched and closes any open merge,
-/// so a merged bubble is always contiguous in time. Quantities, ids and matched
-/// evidence are summed and `trade_count` still reports every aggregate trade.
+/// a cluster at or above `dust_quantity_at` its first print (no dust where that is
+/// zero) passes through untouched and closes any open merge, so a merged bubble is
+/// always contiguous in time. The threshold is read at each cluster's own time, so a
+/// later scale never re-merges the past. Quantities, ids and matched evidence are
+/// summed and `trade_count` still reports every aggregate trade.
 #[must_use]
 pub fn merge_dust_clusters(
     clusters: Vec<AggressionCluster>,
-    dust_quantity: Decimal,
+    dust_quantity_at: impl Fn(i64) -> Decimal,
     window_ms: i64,
 ) -> Vec<AggressionCluster> {
-    if dust_quantity <= Decimal::ZERO || window_ms <= 0 {
+    if window_ms <= 0 {
         return clusters;
     }
     fold_clusters(
@@ -553,7 +555,10 @@ pub fn merge_dust_clusters(
                 price_bucket: cluster.price_bucket,
             })
         },
-        |cluster| cluster.quantity >= dust_quantity,
+        |cluster| {
+            let dust = dust_quantity_at(cluster.first_timestamp_ms);
+            dust <= Decimal::ZERO || cluster.quantity >= dust
+        },
         window_ms,
         ClusterFold::finish,
     )

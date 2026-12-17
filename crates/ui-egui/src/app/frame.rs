@@ -198,7 +198,6 @@ impl QuantickApp {
                     .harness
                     .apply_history_note_hook(&mut self.runtime.tabs);
             }
-            FrameStage::EnableControlAccess => self.enable_launch_control(ctx),
             FrameStage::ReplayTrace => {
                 super::control_host::lend_gateway(self, |access, app| {
                     access.service_replay_trace(app);

@@ -52,7 +52,7 @@ fn dual_collection_reference(
     let (refined, _) = refine_tier(
         collected,
         config,
-        dec("10"),
+        SizeScale::Fixed(dec("10")),
         timeline,
         grouping,
         false,
@@ -62,8 +62,7 @@ fn dual_collection_reference(
         refined,
         timeline,
         prices("90", "110"),
-        dec("10"),
-        dec("10"),
+        (SizeScale::Fixed(dec("10")), SizeScale::Fixed(dec("10"))),
         Some(dots),
     )
     .into_iter()

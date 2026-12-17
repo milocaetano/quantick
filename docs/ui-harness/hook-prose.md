@@ -1,20 +1,9 @@
 # Hook prose — what each launch hook reaches
 
-This is the **authored** half of the hook registry, and the file to edit.
-
-`.claude/skills/ui-harness/references/hook-registry.md` is generated from this
-file fused with the `HOOKS` slices declared beside the reads in
-`crates/ui-egui/src`. That generated file is what a session loads; this one is
-where the writing happens. After editing here, regenerate:
-
-```sh
-cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry \
-  > .claude/skills/ui-harness/references/hook-registry.md
-```
-
-Only a `--features harness` build compiles every declaration, so any other
-build refuses the dump. `cargo test -p quantick-guards` checks
-source/declaration/prose parity. Regenerate after changing either half.
+This is the hook document, written by hand: one row per launch-hook name a
+`declare_hooks!` list declares. `cargo test -p quantick-guards` fails when a
+declared name has no row here or a row names nothing declared. To find a
+hook's owner, grep its name under `crates/`.
 
 **Which build reads a row.** Rows owned by `launch.rs` are operator
 configuration: the composition root reads them in every build. Every other
@@ -28,10 +17,9 @@ that session: every store write refuses and the status line reads
 `SAVES OFF` (decision DS7), so a capture run against the wrong build cannot
 write the trader's cockpit.
 
-It lives under `docs/` rather than beside the skill on purpose. The context
-ratchet weighs every `.md` under `.claude/skills/`, and a second copy of
-seventy kilobytes of prose there would cost every session what the generated
-file already costs it, to say the same thing twice.
+It lives under `docs/` rather than beside the skill on purpose: the context
+ratchet weighs every `.md` under `.claude/skills/`, and a session greps this
+file rather than loading it.
 
 **Do not compress these cells.** The long ones explain which class of defect is
 invisible without that hook, which is the most valuable content in the harness

@@ -1,5 +1,5 @@
-//! Launch hooks on the feed's side: the captured values, the registry's
-//! rendering and the check for a `QUANTICK_*` nothing declares.
+//! Launch hooks on the feed's side: the captured values and the check for a
+//! `QUANTICK_*` nothing declares.
 //! `quantick-ui-egui`'s `hooks` module owns the `OWNERS` table — read it first.
 //! It is also the window's surface for declaring hooks: `HookSpec`,
 //! `declare_hooks!`, `CapturedInputs`, `catalog` and `names` are defined in
@@ -8,7 +8,6 @@
 
 #[cfg(any(test, feature = "harness"))]
 pub mod captured;
-pub mod registry;
 #[cfg(any(test, feature = "harness"))]
 mod staged_broker;
 

@@ -78,8 +78,7 @@ impl Fixture {
             },
             &self.timeline,
             self.prices,
-            dec("100"),
-            dec("100"),
+            (SizeScale::Fixed(dec("100")), SizeScale::Fixed(dec("100"))),
             Some(&self.dots),
         )
     }
