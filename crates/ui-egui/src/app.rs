@@ -119,10 +119,12 @@ macro_rules! layout_adapter {
             indicators: &mut $runtime.indicators,
             store,
             book,
-            drawing_chrome: &mut $drawing_chrome,
-            toast: &mut $toast,
-            dialogs: &mut $dialogs,
-            indicator_settings: &mut $settings,
+            chrome: $crate::app::layout_wiring::LayoutLender {
+                drawing_chrome: &mut $drawing_chrome,
+                toast: &mut $toast,
+                dialogs: &mut $dialogs,
+                indicator_settings: &mut $settings,
+            },
         }
     }};
 }
@@ -154,20 +156,19 @@ pub(crate) use drawing_controller::resolve_drawing_response;
 use frame_calls::FrameCalls;
 mod frame_tail;
 mod health;
+mod home_wiring;
 mod indicator_manager;
 mod indicator_owner;
 mod indicator_wiring;
 pub(crate) mod launch_hooks;
 mod layout_wiring;
-mod script_editor_wiring;
-mod strategy_describe_wiring;
-pub(crate) use layout_wiring::set_indicator_mouse_vertical_line;
-mod home_wiring;
 mod live_desk;
 mod menu_bar;
 pub(crate) mod native_windows;
 pub(crate) mod paper_wiring;
 mod replay_and_history;
+mod script_editor_wiring;
+mod strategy_describe_wiring;
 mod tab_workspaces;
 pub(crate) mod title_bar;
 mod workspace_bundle_adapter;

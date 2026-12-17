@@ -15,6 +15,7 @@
 
 pub mod audio;
 pub mod indicator_worker;
+pub mod layout_adapter;
 pub mod metrics;
 pub mod operator_home;
 pub mod orderflow_worker;

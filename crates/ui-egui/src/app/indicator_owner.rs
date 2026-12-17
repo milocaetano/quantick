@@ -128,14 +128,9 @@ impl IndicatorGuidePort for IndicatorWiring<'_> {
         enabled: bool,
     ) -> Result<(), IndicatorRefusal> {
         let mut layout = self.layout();
-        super::set_indicator_mouse_vertical_line(
-            &mut layout,
-            tab_id,
-            pane_id,
-            SlotId(slot),
-            enabled,
-        )
-        .then_some(())
-        .ok_or(IndicatorRefusal::NoLiveIndicator)
+        (layout.indicator_layout())
+            .set_guide((tab_id, pane_id), SlotId(slot), enabled)
+            .then_some(())
+            .ok_or(IndicatorRefusal::NoLiveIndicator)
     }
 }

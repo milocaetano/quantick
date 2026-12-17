@@ -1,33 +1,35 @@
-//! The app's panes lent to `quantick_drawings::desk`, which keeps every pane's
-//! drawings consistent with the market store; here only what reaches app-owned
-//! state: the series a pane re-anchors on, the inline text editor, the replay
-//! link a tab shows and the strategies watching a pane.
+//! The shell's panes lent to `quantick_drawings::desk`, which keeps every
+//! pane's drawings consistent with the market store; here only what reaches
+//! shell-owned state: the series a pane re-anchors on, the inline text editor
+//! (through [`LayoutChrome`]), the replay link a tab shows and the strategies
+//! watching a pane.
 
-use crate::app::arrangement_host::ArrangementHost;
-use crate::pane::PaneSide;
-use crate::state::BarConfiguration;
-use crate::surfaces::DrawingChromeSurface;
-use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
+use quantick_chart::state::BarConfiguration;
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::PaneMarks;
 use quantick_drawings::desk::{DeskPanes, PaneAt, PaneRead};
+use quantick_session::tab::Tab;
+use quantick_session::tab_shell::TabShell;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::tab_layout::{PaneByAddress as _, market_of, marks_of};
+use quantick_workspace::arrangement::Arrangement;
 use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::layout_store::LayoutStore;
-use quantick_workspace::market_settings::DrawingKey;
-use quantick_workspace::market_settings::DrawingScope;
+use quantick_workspace::market_settings::{DrawingKey, DrawingScope};
 use quantick_workspace::market_settings_store::MarketSettingsStore;
 
+use super::LayoutChrome;
+
 /// The panes, the chrome editing them and the workspace book naming their scope.
-pub(super) struct DeskPort<'a> {
-    pub(super) tabs: &'a mut ArrangementHost,
+pub(super) struct DeskPort<'a, S: TabShell + 'static, C> {
+    pub(super) tabs: &'a mut Arrangement<Tab<S>>,
     pub(super) book: &'a WorkspaceBookStore,
-    pub(super) drawing_chrome: &'a mut DrawingChromeSurface,
+    pub(super) chrome: &'a mut C,
 }
 
 /// The market and role a pane's drawings belong to right now.
-pub(super) fn drawing_key(
-    tabs: &ArrangementHost,
+pub(super) fn drawing_key<S: TabShell + 'static>(
+    tabs: &Arrangement<Tab<S>>,
     book: &WorkspaceBookStore,
     store: &LayoutStore,
     (tab, side): PaneAt,
@@ -41,7 +43,7 @@ pub(super) fn drawing_key(
     Some(DrawingKey::of_pane(venue, asset, bars).in_scope(scope))
 }
 
-impl DeskPanes for DeskPort<'_> {
+impl<S: TabShell + 'static, C: LayoutChrome<S>> DeskPanes for DeskPort<'_, S, C> {
     type Bars = BarConfiguration;
 
     fn addresses(&self) -> impl Iterator<Item = PaneAt> + '_ {
@@ -67,10 +69,7 @@ impl DeskPanes for DeskPort<'_> {
     /// The inline text editor commits to the set going out; the inspector's
     /// undo baseline is dropped.
     fn leave_gestures(&mut self, (tab, side): PaneAt) {
-        if self.drawing_chrome.inline_edit_is_on(tab, side) {
-            self.drawing_chrome.commit_inline_text(self.tabs);
-        }
-        self.drawing_chrome.drop_edit_baseline_on(tab, side);
+        self.chrome.leave_inline_edit(self.tabs, tab, side);
     }
     fn reanchor(&mut self, at: PaneAt) {
         let Some(pane) = self.tabs.pane_at_mut(at) else {

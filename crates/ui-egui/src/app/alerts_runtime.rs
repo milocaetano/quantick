@@ -211,7 +211,7 @@ impl requests::RequestHost for RequestAdapter<'_> {
         }
     }
     fn note(&mut self, message: String) {
-        crate::surfaces::toast::note(self.layout.toast, message, instant_now());
+        crate::surfaces::toast::note(self.layout.chrome.toast, message, instant_now());
     }
 }
 

@@ -227,7 +227,8 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
         ],
     );
 
-    app.layout_adapter().reload_layouts(&[]);
+    app.layout_adapter()
+        .reload_layouts(&[], &crate::app::layout_wiring::legacy_indicator_state());
     assert_eq!(
         app.runtime.layout_state().layouts().active().name,
         "Layout 1",
@@ -257,12 +258,8 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
     );
 
     // A user edit, settled: the file must match the live set.
-    let target = (
-        app.runtime.tabs.active_id(),
-        app.active_tab().focused_side(),
-    );
-    app.layout_adapter()
-        .note_indicator_edit_at(target.0, target.1);
+    let now = quantick_shell_runtime::metrics::instant_now();
+    app.layout_adapter().store.mark_changed(now);
     // Let the worker answer the adds, so the views the snapshot reads
     // exist — a settled edit reads what is on screen.
     app.active_tab_mut().flow_pane.indicator_worker.flush();
@@ -927,7 +924,8 @@ fn a_workspace_naming_a_native_this_build_lacks_restores_an_error_slot() {
             plot_styles: Vec::new(),
         }],
     );
-    app.layout_adapter().reload_layouts(&[]);
+    app.layout_adapter()
+        .reload_layouts(&[], &crate::app::layout_wiring::legacy_indicator_state());
     settle_indicators(&mut app);
 
     assert_eq!(
