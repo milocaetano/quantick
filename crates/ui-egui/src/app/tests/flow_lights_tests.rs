@@ -20,9 +20,7 @@ fn lit(app: &QuantickApp) -> bool {
     app.active_tab().flow_pane.surface() == ChartSurface::LitFlow
 }
 
-fn scene_entry(
-    app: &QuantickApp,
-) -> Option<quantick_control_handlers::wire::scene::SceneControlSnapshot> {
+fn scene_entry(app: &QuantickApp) -> Option<quantick_control_wire::scene::SceneControlSnapshot> {
     let id = format!(
         "pane.{}.header.{}",
         app.active_tab().flow_pane.id,

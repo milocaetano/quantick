@@ -20,10 +20,6 @@ use crate::lend::lent_host;
 use quantick_control_host::authority::{ANNOTATE_PERMISSION_ID, spec_descriptor};
 use std::time::Duration;
 
-use crate::wire::notify::{
-    AUDIBLE, AgentPopup, NOTIFICATION_EVENT_KIND, NOTIFY, NotifyChannel, NotifyInput, NotifyResult,
-    POPUP_CAPABILITY_ID, SOUND_CAPABILITY_ID, TOAST_CAPABILITY_ID, notification,
-};
 use quantick_control::{
     error::{ControlError, codes},
     limits::{CONTROL_NOTIFICATION_BURST, CONTROL_NOTIFICATION_RATE_PER_MINUTE},
@@ -35,6 +31,10 @@ use quantick_control_host::{
     authority::{NOTIFY_MODULE_ID, NOTIFY_PERMISSION_ID, NOTIFY_SOUND_PERMISSION_ID},
     journal::NewEvent,
     wire::actor_kind_name,
+};
+use quantick_control_wire::notify::{
+    AUDIBLE, AgentPopup, NOTIFICATION_EVENT_KIND, NOTIFY, NotifyChannel, NotifyInput, NotifyResult,
+    POPUP_CAPABILITY_ID, SOUND_CAPABILITY_ID, TOAST_CAPABILITY_ID, notification,
 };
 use serde_json::{Value, json};
 

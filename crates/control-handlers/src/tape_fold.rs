@@ -4,10 +4,10 @@
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
 use crate::flow_door::{self, FlowConfigPane};
-use crate::wire::tape_fold::{TAPE_FOLD, TapeFoldInput, TapeFoldResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::tape_fold::{TAPE_FOLD, TapeFoldInput, TapeFoldResult};
 use quantick_orderflow::LaneFold;
 use serde_json::Value;
 

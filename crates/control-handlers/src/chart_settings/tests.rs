@@ -33,9 +33,9 @@ fn document(style: ChartStyle) -> Value {
 #[test]
 fn effective_style_readback_resolves_stale_theme_values_for_time_and_bookmap_updates() {
     let descriptor = spec_descriptor::<
-        crate::wire::chart_settings::ChartSettingsInput,
-        crate::wire::chart_settings::ChartSettingsResult,
-    >(&crate::wire::chart_settings::CHART_SETTINGS);
+        quantick_control_wire::chart_settings::ChartSettingsInput,
+        quantick_control_wire::chart_settings::ChartSettingsResult,
+    >(&quantick_control_wire::chart_settings::CHART_SETTINGS);
     let bytes = serde_json::to_vec(&descriptor).unwrap().len();
     assert!(
         bytes <= quantick_control::limits::CONTROL_CAPABILITY_DESCRIPTOR_MAX_BYTES,

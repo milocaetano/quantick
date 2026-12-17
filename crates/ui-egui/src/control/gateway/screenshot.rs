@@ -16,8 +16,8 @@ use quantick_control::{
     },
     wire::WireU64,
 };
-use quantick_control_handlers::wire::scene::SceneSnapshot;
 use quantick_control_host::window_capture::CaptureTicket;
+use quantick_control_wire::scene::SceneSnapshot;
 use quantick_gateway::elapsed_us_since;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

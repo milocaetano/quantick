@@ -8,11 +8,11 @@
 
 use eframe::egui;
 use quantick_control_handlers::window_act::{WindowAct, WindowHost};
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_control_handlers::{
     alerts::AlertsHost, desk::DeskAct, layout::LayoutOwner,
     orderflow_settings::OrderflowSettingsHost, trade::PaperHost,
 };
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 
 use crate::app::{ChromePort, GatewayPort, TabsPort};
@@ -192,7 +192,7 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::OpenSettings(SettingsSection::Display));
     }
     if pressed(&REPLAY_SHORTCUT) {
-        let replay = quantick_control_handlers::wire::windows::REPLAY_BROWSER;
+        let replay = quantick_control_wire::windows::REPLAY_BROWSER;
         commands.push(MenuCommand::window(WindowAct::Open(replay)));
     }
     if pressed(&DOCK_SHORTCUT) {

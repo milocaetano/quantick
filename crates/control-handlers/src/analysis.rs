@@ -32,7 +32,7 @@
 //! each pane's indicator views and marks, both already headless, with the
 //! side it sits on. Everything the two scopes decide from those is here.
 
-pub use crate::wire::analysis::*;
+pub use quantick_control_wire::analysis::*;
 
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
 use quantick_control::{
@@ -424,8 +424,8 @@ pub fn drawing_selection(
     pane_side: PaneSideDto,
     index: usize,
     drawing: &Drawing<DrawingTool>,
-) -> crate::wire::interaction::DrawingSelectionSnapshot {
-    crate::wire::interaction::DrawingSelectionSnapshot {
+) -> quantick_control_wire::interaction::DrawingSelectionSnapshot {
+    quantick_control_wire::interaction::DrawingSelectionSnapshot {
         pane_id: WireU64::new(pane_id),
         pane_side,
         drawing_id: WireU64::new(drawing.id.0),

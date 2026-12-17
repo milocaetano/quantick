@@ -4,8 +4,8 @@
 //! the workspace lends the theme a whole look is dressed in.
 use crate::orderflow::BubblesStateSnapshot;
 use crate::owner_fault::OwnerFault;
-use crate::wire::bubble_preset::{ListInput, ListResult};
 use quantick_control::error::ControlError;
+use quantick_control_wire::bubble_preset::{ListInput, ListResult};
 use quantick_orderflow::{HeatmapConfig, TickTuning};
 use quantick_stores::bubble_asset_store::SaveSwitch;
 
@@ -149,7 +149,7 @@ impl SphereRefusal {
 
 impl From<SphereRefusal> for ControlError {
     fn from(refusal: SphereRefusal) -> Self {
-        use crate::wire::{bubble_scale, tick_bubbles};
+        use quantick_control_wire::{bubble_scale, tick_bubbles};
         match refusal {
             SphereRefusal::NotTickChart => crate::bubble_scale::refused_precondition(
                 bubble_scale::TICK_CHART_PRECONDITION,

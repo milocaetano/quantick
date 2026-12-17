@@ -154,8 +154,8 @@ impl LayoutAdapter<'_> {
     /// See [`layout_ops::resolve_alert_target`]; the OS lends the entropy.
     pub(crate) fn resolve_alert_target(
         &mut self,
-        selector: quantick_control_handlers::wire::alerts::DrawingSelector,
-    ) -> Result<DurableIdentity, quantick_control_handlers::wire::alerts::TargetResolveError> {
+        selector: quantick_control_wire::alerts::DrawingSelector,
+    ) -> Result<DurableIdentity, quantick_control_wire::alerts::TargetResolveError> {
         let entropy = |bytes: &mut [u8]| getrandom::fill(bytes).map_err(|_| ());
         let book = self.book;
         layout_ops::resolve_alert_target(self, book, selector, entropy, Instant::now())

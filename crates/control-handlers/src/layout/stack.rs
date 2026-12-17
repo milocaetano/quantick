@@ -3,9 +3,9 @@
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec};
 use crate::ids::Invariant as _;
-use crate::wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES;
 use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_host::wire::canonical_f32;
+use quantick_control_wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
 use super::{LayoutHost, RESIZE_PAIR, ResizePairInput, ResizePairResult, tab_at, tab_index};

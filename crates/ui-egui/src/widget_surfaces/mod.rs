@@ -12,7 +12,7 @@ use quantick_appearance::Token;
 use quantick_control_handlers::widgets::{
     self as handlers, WidgetDeck, WidgetError, WidgetFeed, WidgetSpec,
 };
-use quantick_control_handlers::wire::widget::WidgetRead;
+use quantick_control_wire::widget::WidgetRead;
 use quantick_engine::civil::TzOffset;
 
 use crate::app::arrangement_host::ArrangementHost;

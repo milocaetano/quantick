@@ -1,7 +1,7 @@
 //! Native shell adapter for the workspace's headless alert owner.
 use super::workspace_calls::WorkspaceCalls;
 use quantick_alerts::{AlertError, DurableDrawingRef};
-use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
+use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_session::pane_alerts::{Facts, Observer};
 use quantick_shell_runtime::metrics::wall_clock_ms;
 use quantick_stores::alerts::{Observation, Source};

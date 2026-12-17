@@ -28,8 +28,6 @@ use quantick_control::wire::{ActorContext, ResponseEnvelope, ResponseOutcome, Wi
 use quantick_control_handlers::observer::{
     DeferredActionResult, ObserverContract, PreparedDispatch, UiReadExecution, UiReadPort,
 };
-use quantick_control_handlers::wire::chart::{ChartWindowInput, ChartWindowPage};
-use quantick_control_handlers::wire::evidence::{EvidenceCapture, EvidenceCaptureInput};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{
@@ -44,6 +42,8 @@ use quantick_control_host::journal::{EventJournal, EventPage, NewEvent};
 use quantick_control_host::projection::{ProjectionRegistry, SnapshotCapture};
 use quantick_control_host::system::{BuildIdentity, BuiltBy};
 use quantick_control_local::client::{ConnectOptions, LocalClient, discover_in};
+use quantick_control_wire::chart::{ChartWindowInput, ChartWindowPage};
+use quantick_control_wire::evidence::{EvidenceCapture, EvidenceCaptureInput};
 use quantick_gateway::{
     ConnectionStatus, GatewayOptions, GatewayRuntime, GatewayStart, LifecycleEvent,
     ProcessIdentity, UiRequest, drain_bounded_since,

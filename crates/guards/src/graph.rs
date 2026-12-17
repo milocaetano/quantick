@@ -157,7 +157,13 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 /// through a session re-export. Lowered back to 24 when the worker threads
 /// and the live envelope moved into `feed`, taking `quantick-backpressure`
 /// off the shell's own list.
-pub const APP_DEPENDENCY_CEILING: usize = 24;
+///
+/// Raised a second time, 24 to 25, when the control handlers stopped
+/// re-exporting the wire crate: the shell names `quantick-control-wire`
+/// directly instead of through `quantick-control-handlers`, so a hidden edge
+/// became an honest one. It returns to 24 when the ui-model/control-handlers
+/// cut and the shell-runtime moves land.
+pub const APP_DEPENDENCY_CEILING: usize = 25;
 
 /// The shell layer: the crates that may link what owns threads, sockets and OS
 /// windows (`feed`, `gateway`, `platform`), and that [`APP_DEPENDENCY_CEILING`]

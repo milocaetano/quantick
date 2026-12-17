@@ -11,7 +11,7 @@ use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
 use quantick_control_handlers::orderflow_settings::{
     CLOSE_CAPABILITY_ID, OPEN_CAPABILITY_ID, SECTION_CAPABILITY_ID,
 };
-use quantick_control_handlers::wire::bubble_scale::BubbleScaleTarget;
+use quantick_control_wire::bubble_scale::BubbleScaleTarget;
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 use quantick_orderflow::{LaneSide, LaneView};
 use quantick_stores::ui_state::PanelSection;
@@ -1255,7 +1255,7 @@ fn a_market_hold_refuses_the_header_until_the_rail_is_clicked() {
         &**h.state().active_tab().tape(),
     );
     assert!(read.tape_fold_held_by_market && read.fold_market_closed);
-    let open = quantick_control_handlers::wire::tape_fold::TapeFold::Open;
+    let open = quantick_control_wire::tape_fold::TapeFold::Open;
     assert_eq!(read.tape_fold, open, "the stored view stays beside");
     let id = format!(
         "pane.{}.header.side.tape",

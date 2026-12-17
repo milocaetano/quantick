@@ -112,7 +112,7 @@ impl ToolbarAction {
             Self::ToggleDock => Some(WindowAct::ToggleDock),
             Self::OpenIndicatorSettings(slot) => Some(WindowAct::OpenIndicatorSettings(slot)),
             Self::OpenDiscipline => Some(WindowAct::Open(
-                quantick_control_handlers::wire::windows::DISCIPLINE,
+                quantick_control_wire::windows::DISCIPLINE,
             )),
             _ => None,
         }

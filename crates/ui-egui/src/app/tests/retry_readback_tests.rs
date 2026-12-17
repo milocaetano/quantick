@@ -37,8 +37,8 @@ use quantick_control::{
     limits::CONTROL_DEFAULT_PAGE_ITEMS,
     wire::{ResponseEnvelope, ResponseOutcome},
 };
-use quantick_control_handlers::wire::readback::{Expect, Replay, SampleFacts};
 use quantick_control_local::client::{ConnectOptions, LocalClient};
+use quantick_control_wire::readback::{Expect, Replay, SampleFacts};
 use serde_json::{Value, json};
 
 use super::*;
@@ -241,10 +241,7 @@ fn error_code(response: &ResponseEnvelope) -> Option<&str> {
 /// properties, `[]` stepping into an array. The same grammar
 /// `retry_matrix::schema_has_path` checks against the published schema, walked
 /// here over a real answer.
-fn values_at(
-    value: &Value,
-    row: &quantick_control_handlers::wire::readback::Readback,
-) -> Vec<Value> {
+fn values_at(value: &Value, row: &quantick_control_wire::readback::Readback) -> Vec<Value> {
     row.paths()
         .flat_map(|path| values_at_path(value, path))
         .collect()

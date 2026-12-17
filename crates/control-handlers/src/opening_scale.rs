@@ -4,12 +4,12 @@
 //! preference.
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
-use crate::wire::opening_scale::{
-    OPENING_SCALE, OpeningScaleInput, OpeningScaleResult, OpeningScaleTarget,
-};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::opening_scale::{
+    OPENING_SCALE, OpeningScaleInput, OpeningScaleResult, OpeningScaleTarget,
+};
 use serde_json::Value;
 
 /// The opening-scale capability's narrow port on the pane.

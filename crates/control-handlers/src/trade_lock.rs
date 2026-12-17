@@ -42,7 +42,7 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
 use crate::trade::{PaperHost, TRADE, TradeDesk, no_chart_open};
-use crate::wire::readback::{
+use quantick_control_wire::readback::{
     EVERY_OPTIONAL_TEST, Expect, Readback, TRADE_UNREACHABLE_TEST, journal,
 };
 
@@ -309,7 +309,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetLockMarkInput {
     const SPEC: CallSpec = CallSpec {
         spec: Spec {
             id: MARK_SET_CAPABILITY_ID,
-            module: crate::wire::session::MODULE_ID,
+            module: quantick_control_wire::session::MODULE_ID,
             title: "Set how the trading lock's marks draw",
             description: "Sets how the day-lock and break-even marks draw on the price axis of every chart: each as a small tick at the axis edge or as a dashed line across the pane with its tag, and whether the break-even mark is shown. A choice left out stays as it is; an empty call only reads. The choice is remembered across restarts, the same as the price axis menu's day-lock section. A display preference: it changes no rule, order, position or stored trade. Answers what `trade.lock.mark.read` does.",
             permissions: COCKPIT_PERMISSIONS,
@@ -347,7 +347,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetLockMarkInput {
             // the event says what changed, not where the position stands.
             let payload = json!({ "asked": input, "display": display });
             cx.access.record_event(NewEvent::by(
-                crate::wire::session::MODULE_ID,
+                quantick_control_wire::session::MODULE_ID,
                 MARK_EVENT_KIND,
                 cx.actor,
                 payload,

@@ -5,7 +5,7 @@ use eframe::egui::{Pos2, pos2};
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::interaction::InteractionLens;
 
-pub(crate) use quantick_control_handlers::wire::interaction::{
+pub(crate) use quantick_control_wire::interaction::{
     CursorSnapshot, DrawingHitSnapshot, PaperTradeSelectionSnapshot, PointerSnapshot,
     SelectionSnapshot,
 };
@@ -196,7 +196,7 @@ fn drawing_hit_snapshot(
     }
 }
 
-pub(crate) use quantick_control_handlers::wire::interaction::flow_cell_snapshot;
+pub(crate) use quantick_control_wire::interaction::flow_cell_snapshot;
 
 pub(crate) use quantick_control_handlers::analysis::{drawing_band_name, drawing_selection};
 

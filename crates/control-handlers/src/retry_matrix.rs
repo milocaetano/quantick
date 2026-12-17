@@ -1,5 +1,5 @@
 //! The retry matrix's judgement over the registry: [`drift`] compares the rows
-//! `crate::wire::retry_matrix` declares with the registry a
+//! `quantick_control_wire::retry_matrix` declares with the registry a
 //! contract serves, and [`render`] turns the two into
 //! `docs/control-plane/retry-matrix.md` once they agree.
 //!

@@ -4,7 +4,7 @@
 //! and validated, what it refuses and in which words, what it asks the window
 //! to do, and what it answers. What it may *not* do is name the window. Each
 //! family declares the narrow port it reads or acts through — a trait that
-//! speaks headless types only: the wire shapes in [`wire`],
+//! speaks headless types only: the wire shapes in `quantick-control-wire`,
 //! the chart model in `quantick-chart`, the history vocabulary in
 //! `quantick-sources`, the marks in `quantick-drawings`, or a plain struct
 //! of its own. The application keeps one adapter per port that reads its
@@ -25,14 +25,12 @@ macro_rules! handler_modules {
     };
 }
 
-pub use quantick_control_wire::control_families;
-
 mod ids;
 // A plain `mod`, like the wire crate's `manifest`: its exported macro is then
 // reachable by path.
 mod families;
 
-crate::control_families!(handler_modules);
+quantick_control_wire::control_families!(handler_modules);
 
 #[cfg(test)]
 mod behaviour_names_tests;
@@ -45,7 +43,6 @@ mod spec_text;
 pub mod tab_doors;
 pub mod ui_behaviour_matrix;
 pub mod window_act;
-pub use quantick_control_wire as wire;
 
 pub(crate) use tabs::per_open_tab;
 pub use tabs::{JournalAccess, OpenTabs, TabDirectory, tab_index};

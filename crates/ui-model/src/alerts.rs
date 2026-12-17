@@ -10,7 +10,7 @@ use quantick_alerts::{
     Predicate, TargetKind, TargetRef,
 };
 use quantick_control::error::ControlError;
-use quantick_control_handlers::wire::alerts::DrawingSelector;
+use quantick_control_wire::alerts::DrawingSelector;
 
 #[path = "alerts/requests.rs"]
 pub mod requests;

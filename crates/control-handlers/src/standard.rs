@@ -174,7 +174,7 @@ where
     A: StandardAccess,
 {
     let mut registry = ActionRegistry::new();
-    crate::control_families!(crate::register_family_actions, &mut registry);
+    quantick_control_wire::control_families!(crate::register_family_actions, &mut registry);
     crate::strategy_describe::register(&mut registry, strategy_describe)?;
     Ok(registry)
 }

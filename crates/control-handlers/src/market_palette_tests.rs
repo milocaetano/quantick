@@ -669,7 +669,7 @@ fn a_workspace_pick_that_would_drop_edits_is_refused_before_the_switch() {
     let reason = settle(&mut host, PaletteIntent::Switch(picked))
         .unwrap_err()
         .to_string();
-    let expected = crate::wire::window_menu::switch_keeps_edits("Default", "Swing");
+    let expected = quantick_control_wire::window_menu::switch_keeps_edits("Default", "Swing");
     assert_eq!(reason, expected);
     assert!(host.tab.switches.is_empty(), "the tab stays where it was");
     assert_eq!(host.book.tab_state(5).unwrap().workspace, "Default");

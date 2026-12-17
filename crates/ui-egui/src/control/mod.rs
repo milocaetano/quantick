@@ -45,9 +45,9 @@ pub(crate) use quantick_control::annotation::{
     FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_ID,
     PROFILE_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID,
 };
-pub(crate) use quantick_control_handlers::wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
 #[cfg(test)]
 pub(crate) use quantick_control_host::authority::SNAPSHOT_CAPABILITY_ID;
+pub(crate) use quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
 #[cfg(test)]
 pub(crate) use scene::scene_snapshot;
 

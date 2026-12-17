@@ -2,10 +2,10 @@
 use crate::call::parse;
 use crate::ids::Invariant as _;
 use crate::lend::lent_host;
-use crate::wire::alerts as schema;
 use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
 use quantick_control::{error::ControlError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::alerts as schema;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 

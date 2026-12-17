@@ -42,7 +42,7 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
 use crate::spec_text::spec_text;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
-use crate::wire::session::RATIO_DECIMAL_PLACES;
+use quantick_control_wire::session::RATIO_DECIMAL_PLACES;
 
 /// The details code of a transport call on a tab playing no recording.
 pub const NOT_ACTIVE_CODE: &str = "replay.not_active";

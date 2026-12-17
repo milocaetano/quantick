@@ -4,7 +4,7 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND};
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::SettingsSection;
 
 const DESK_SCOPES: &[&str] = &["cockpit", "cockpit.layout", "cockpit.desk"];
 
@@ -238,7 +238,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
 fn the_agent_on_pill_is_amber_and_opens_agent_access() {
     let (mut app, ctx, _directory) = granted("agent-pill");
     let output = run_frame(&mut app, &ctx);
-    let label = quantick_control_handlers::wire::window_menu::AGENT_PILL_LABEL;
+    let label = quantick_control_wire::window_menu::AGENT_PILL_LABEL;
     assert_eq!(label, "Agent on");
     assert!(painted_text_center(&output, label).is_some());
     assert!(painted_text_center(&output, "agent").is_none());

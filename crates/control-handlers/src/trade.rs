@@ -73,9 +73,9 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
 use crate::lend::lent_host;
-use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
-use crate::wire::session::PAPER_SCOPE_ID;
 use quantick_control::registry::IdempotencyPolicy::{Forbidden, Optional};
+use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
+use quantick_control_wire::session::PAPER_SCOPE_ID;
 
 pub const PLACE_CAPABILITY_ID: &str = "trade.order.place";
 
@@ -462,7 +462,7 @@ fn paused_error(gate: &quantick_sources::sync::Desync) -> ControlError {
     }));
     error.context.next_steps = vec![format!(
         "retry once the chart catches up, or call {} first",
-        crate::wire::recovery::RECONNECT_CAPABILITY_ID
+        quantick_control_wire::recovery::RECONNECT_CAPABILITY_ID
     )];
     error
 }

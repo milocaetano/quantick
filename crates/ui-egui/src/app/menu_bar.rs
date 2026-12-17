@@ -13,8 +13,8 @@ use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_control_handlers::wire::windows::REPLAY_BROWSER;
+use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
@@ -303,7 +303,7 @@ impl QuantickApp {
 pub(in crate::app) fn menu_shortcuts(
     ctx: &egui::Context,
 ) -> Vec<(quantick_ui_model::chrome_menu_bar::Shortcut, String)> {
-    use quantick_control_handlers::wire::window_menu::RowId;
+    use quantick_control_wire::window_menu::RowId;
     use quantick_ui_model::chrome_menu_bar::Shortcut;
     [
         RowId::SaveToWorkspace,
@@ -326,7 +326,7 @@ pub(crate) fn menu_shortcut(
     ctx: &egui::Context,
     shortcut: quantick_ui_model::chrome_menu_bar::Shortcut,
 ) -> Option<String> {
-    use quantick_control_handlers::wire::window_menu::RowId;
+    use quantick_control_wire::window_menu::RowId;
     use quantick_ui_model::chrome_menu_bar::Shortcut;
     let binding = match shortcut {
         Shortcut::Row(RowId::SaveToWorkspace) => SAVE_TO_WORKSPACE_SHORTCUT,

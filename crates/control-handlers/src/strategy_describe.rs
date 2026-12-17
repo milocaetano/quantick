@@ -21,8 +21,8 @@ use std::marker::PhantomData;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
 use crate::lend::WorkspaceLender;
-use crate::wire::readback::{Readback, journal};
-use crate::wire::script::{SCRIPT, STRATEGY_NAME_MAX_BYTES};
+use quantick_control_wire::readback::{Readback, journal};
+use quantick_control_wire::script::{SCRIPT, STRATEGY_NAME_MAX_BYTES};
 
 pub const OPEN_CAPABILITY_ID: &str = "strategy.describe.open";
 pub const READ_CAPABILITY_ID: &str = "strategy.describe.read";

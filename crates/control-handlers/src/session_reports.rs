@@ -1,9 +1,5 @@
 //! Report gestures docked outside replay; the paper owner resolves their scope.
 use crate::call::{answer, parse};
-use crate::wire::session_reports::{
-    EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
-    ReportOutput, ReportResult, UnconvertedWire,
-};
 use quantick_control::{
     error::{ControlError, codes},
     registry::RegistryError,
@@ -12,6 +8,10 @@ use quantick_control::{
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{admission::known_error, journal::NewEvent, wire::canonical_decimal};
+use quantick_control_wire::session_reports::{
+    EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
+    ReportOutput, ReportResult, UnconvertedWire,
+};
 use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date};
 use quantick_paper::pnl::PnlPick;
 use quantick_paper::rates::Currency;
@@ -190,7 +190,7 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
     let result = answer(&output)?;
     if !inspect_only {
         access.record_event(NewEvent::by(
-            crate::wire::session::MODULE_ID,
+            quantick_control_wire::session::MODULE_ID,
             EVENT_KIND,
             actor,
             json!({"report": result}),
@@ -215,7 +215,7 @@ fn report(
 }
 
 fn readout(view: ReportReadout, action: &str, tz: TzOffset) -> ReportOutput {
-    use crate::wire::journal_sessions::JournalSourceFilter as WireSource;
+    use quantick_control_wire::journal_sessions::JournalSourceFilter as WireSource;
     let sources = [WireSource::Broker, WireSource::Real, WireSource::Replay]
         .into_iter()
         .filter(|source| {

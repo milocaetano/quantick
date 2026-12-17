@@ -13,13 +13,13 @@
 //! Rate class: a human or an agent changing a preference. Never per trade.
 
 use crate::trade::no_chart_open;
-use crate::wire::pnl_display::{
-    PNL_DISPLAY, PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput,
-};
-use crate::wire::session::MODULE_ID;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::pnl_display::{
+    PNL_DISPLAY, PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput,
+};
+use quantick_control_wire::session::MODULE_ID;
 use quantick_paper::account::PaperAccount;
 use quantick_paper::pnl::PnlPrimary;
 use serde_json::{Value, json};

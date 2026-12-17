@@ -1,15 +1,15 @@
 //! Save drawing uses the same addressed owner as the chart's native checkbox.
 use crate::call::{answer, parse};
 use crate::ids::Invariant as _;
-use crate::wire::{
-    chart::MODULE_ID,
-    drawing_autosave::{self as wire, Input, Output},
-};
 use crate::{JournalAccess, chart_settings::ChartStyleHost};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::{
+    chart::MODULE_ID,
+    drawing_autosave::{self as wire, Input, Output},
+};
 use serde_json::{Value, json};
 
 /// The addressed pane is valid, but its scope or persistence is not ready.

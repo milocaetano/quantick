@@ -50,10 +50,10 @@ use crate::script_strategy::{
 };
 use crate::session::SessionTab;
 use crate::tabs::{tab_closed, tab_index};
-use crate::wire::readback::{
+use quantick_control_wire::readback::{
     EVERY_FORBIDDEN_TEST, Expect, Readback, TRADE_UNREACHABLE_TEST, journal,
 };
-use crate::wire::script::{SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
+use quantick_control_wire::script::{SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const LIST_CAPABILITY_ID: &str = "strategy.desk.list";
 pub const DETAIL_CAPABILITY_ID: &str = "strategy.desk.detail";

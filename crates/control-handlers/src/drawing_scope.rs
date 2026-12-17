@@ -3,9 +3,9 @@
 //! and journals.
 
 use crate::call::{answer, parse};
-pub use crate::wire::drawing_scope::*;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
+pub use quantick_control_wire::drawing_scope::*;
 use quantick_drawings::{DrawingId, DrawingScope, DrawingTool, Drawings};
 use serde_json::Value;
 

@@ -8,7 +8,7 @@
 
 use crate::scene_painter::EguiRect;
 use crate::toolrail::ToolRailExt as _;
-pub(crate) use quantick_control_handlers::wire::scene::*;
+pub(crate) use quantick_control_wire::scene::*;
 
 use crate::app::{ChromePort, TabsPort};
 use eframe::egui;
@@ -18,8 +18,8 @@ use quantick_control_handlers::scene::{
     DockLend, DrawnRow, FeedDrawn, FeedLend, HeaderRow, PaneRow, QuickRangeRow, SceneLens,
     SceneSource, ScreenRect, StripRow, TitleBar,
 };
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_control_handlers::workspace_book::cell_menu::CellRow;
+use quantick_control_wire::settings_sections::SettingsSection;
 
 use super::types::visible_panes;
 
