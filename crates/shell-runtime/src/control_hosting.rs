@@ -13,6 +13,8 @@
 pub mod contract;
 pub mod evidence;
 pub mod gateway;
+#[cfg(any(feature = "control-harness", feature = "test-support", test))]
+pub mod launch;
 
 use std::{
     sync::OnceLock,

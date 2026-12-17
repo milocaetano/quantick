@@ -1,13 +1,11 @@
-//! The application's side of the shared DTO vocabulary: the conversions
-//! from what the window holds to the wire shapes `quantick-control-host`
-//! declares, and the one walk every projection takes over a tab's panes.
+//! The application's side of the shared DTO vocabulary: finite-float
+//! conversion to wire decimals, and the one walk every projection takes over
+//! a tab's panes.
 
 use crate::{
     pane::{ChartPane, PaneSide},
     shell::Tab,
 };
-
-pub(crate) use quantick_control_host::wire::*;
 
 /// A reading that is finite by construction (a viewport scale, an egui pointer
 /// coordinate), on the wire as a decimal.
@@ -19,7 +17,8 @@ pub(crate) fn finite_f32(
     value: f32,
     decimal_places: u32,
 ) -> quantick_control::wire::CanonicalDecimal {
-    canonical_f32(value, decimal_places).expect("a finite value has a decimal form")
+    quantick_control::wire::canonical_f32(value, decimal_places)
+        .expect("a finite value has a decimal form")
 }
 
 /// The panes the active layout actually shows, in the order they are drawn.

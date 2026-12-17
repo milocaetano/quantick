@@ -26,7 +26,6 @@ pub mod grant;
 pub mod idempotency;
 pub mod inventory;
 pub mod journal;
-pub mod launch;
 pub mod projection;
 pub mod rate;
 pub mod refusal;

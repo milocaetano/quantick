@@ -8,15 +8,10 @@
 use super::ControlAccess;
 use crate::app::ControlWindow;
 use eframe::egui;
-use quantick_control::{limits::CONTROL_SCREENSHOT_MAX_PIXELS, wire::WireU64};
-use quantick_control_host::window_capture::CaptureTicket;
+use quantick_control::wire::WireU64;
 use quantick_control_wire::evidence::{RawScreenshot, ScreenshotPixels};
-use quantick_shell_runtime::window_capture::{CaptureTarget, PaintedScene, RenderedFrame};
+use quantick_shell_runtime::window_capture::{CaptureTarget, ChildCapture, PaintedScene};
 use std::sync::Arc;
-
-#[cfg(test)]
-#[path = "tests/rendered_capture_tests.rs"]
-mod rendered_capture_tests;
 
 /// Called inside the matching native viewport before its new paint changes geometry.
 pub(crate) fn harvest_screenshot(
@@ -61,12 +56,7 @@ fn raw_screenshot(window: WireU64, image: &Arc<egui::ColorImage>, scale: f32) ->
 /// ask that framebuffer for its pixels: the root through egui's screenshot,
 /// a child through its final paint.
 pub(crate) fn request_capture(ctx: &egui::Context, target: CaptureTarget<'_>) {
-    let CaptureTarget {
-        window,
-        scene,
-        frames,
-        delivery,
-    } = target;
+    let window = target.window;
     let expected = crate::app::native_windows::viewport(
         quantick_workspace::arrangement::windows::WindowId(window.get()),
     );
@@ -74,57 +64,21 @@ pub(crate) fn request_capture(ctx: &egui::Context, target: CaptureTarget<'_>) {
     if ctx.viewport_id() != expected {
         return;
     }
-    let ticket = frames.arm(
-        window,
-        PaintedScene {
-            scene: scene(),
-            pixels_per_point: ctx.pixels_per_point(),
-        },
-    );
+    let painted = PaintedScene {
+        scene: (target.scene)(),
+        pixels_per_point: ctx.pixels_per_point(),
+    };
     if window.get() == 0 {
+        target.arm_root(painted);
         request_screenshot(ctx, ctx.viewport_id());
     } else {
-        queue_rendered_capture(ctx, window, ticket, delivery.clone());
+        let capture = target.arm_child(painted);
+        queue_rendered_capture(ctx, window, capture);
     }
     ctx.request_repaint();
 }
 
-struct RenderCapture {
-    window: WireU64,
-    ticket: CaptureTicket,
-    sender: crossbeam_channel::Sender<RenderedFrame>,
-}
-impl RenderCapture {
-    fn publish(&self, size: [u32; 2], scale: f32, read: impl FnOnce() -> egui::ColorImage) {
-        if !self.ticket.is_active()
-            || self.sender.is_full()
-            || size.contains(&0)
-            || u64::from(size[0]).saturating_mul(u64::from(size[1])) > CONTROL_SCREENSHOT_MAX_PIXELS
-        {
-            return;
-        }
-        let image = Arc::new(read());
-        if image.resolution() != [size[0] as usize, size[1] as usize] || !self.ticket.is_active() {
-            return;
-        }
-        let _ = self.sender.try_send(RenderedFrame {
-            window: self.window,
-            generation: self.ticket.generation(),
-            raw: raw_screenshot(self.window, &image, scale),
-        });
-    }
-}
-fn queue_rendered_capture(
-    ctx: &egui::Context,
-    window: WireU64,
-    ticket: CaptureTicket,
-    sender: crossbeam_channel::Sender<RenderedFrame>,
-) {
-    let capture = RenderCapture {
-        window,
-        ticket,
-        sender,
-    };
+fn queue_rendered_capture(ctx: &egui::Context, window: WireU64, capture: ChildCapture) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Debug,
         egui::Id::unique("native_capture_final_paint"),
@@ -135,8 +89,12 @@ fn queue_rendered_capture(
     painter.add(egui::PaintCallback {
         rect: ctx.content_rect(),
         callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
-            capture.publish(info.screen_size_px, info.pixels_per_point, || {
-                painter.read_screen_rgba(info.screen_size_px)
+            let size = info.screen_size_px;
+            let scale = info.pixels_per_point;
+            capture.publish(size, || {
+                let image = Arc::new(painter.read_screen_rgba(size));
+                (image.resolution() == [size[0] as usize, size[1] as usize])
+                    .then(|| raw_screenshot(window, &image, scale))
             });
         })),
     });

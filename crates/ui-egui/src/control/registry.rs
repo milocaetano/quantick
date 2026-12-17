@@ -16,6 +16,7 @@ use super::gateway::ControlAccess;
 /// The projection registry over the running application: the generic
 /// registry with the window's port as its host, which every family docks
 /// into.
+#[cfg(test)]
 pub(crate) type ProjectionRegistry =
     quantick_control_host::projection::ProjectionRegistry<ControlWindow>;
 

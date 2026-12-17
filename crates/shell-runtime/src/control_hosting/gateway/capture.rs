@@ -64,7 +64,7 @@ pub(super) fn unpainted_scene<W: GatewayWindow + ?Sized>(
         ),
         controls: Vec::new(),
         covered_regions: Vec::new(),
-        coverage: quantick_control_host::wire::unavailable("window_frame_not_delivered"),
+        coverage: quantick_control::wire::unavailable("window_frame_not_delivered"),
     }
 }
 

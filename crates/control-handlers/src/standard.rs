@@ -9,13 +9,15 @@
 
 use std::sync::Arc;
 
-use quantick_control::registry::{CapabilityDescriptor, RegistryError};
+use quantick_control::{
+    registry::{CapabilityDescriptor, RegistryError},
+    system::BuiltBy,
+};
 use quantick_control_host::{
     actions::ActionRegistry,
     clock::HostClock,
     evidence::EvidenceStore,
     projection::{ProjectionRegistry, ProjectionRegistryError},
-    system::BuiltBy,
 };
 
 use crate::{

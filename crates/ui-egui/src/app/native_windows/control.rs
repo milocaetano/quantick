@@ -28,7 +28,7 @@ pub(super) fn observe(native: &mut NativeWindows, ctx: &egui::Context, window: W
                 source: "native_viewport".to_owned(),
                 outer: info.outer_rect.and_then(rect),
                 inner: info.inner_rect.and_then(rect),
-                pixels_per_point: quantick_control_host::wire::canonical_f32(scale, 6),
+                pixels_per_point: quantick_control::wire::canonical_f32(scale, 6),
                 focused: info.focused,
                 minimized: info.minimized,
                 maximized: info.maximized,

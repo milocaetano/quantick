@@ -2,13 +2,13 @@
 //! past instant — and how much market time it shows. The same state the
 //! tape's wheel, drag and double click change.
 
+use quantick_control::wire::canonical_f32;
 use quantick_control::{
     error::ControlError,
     registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::authority::{LAYOUT_PERMISSIONS, Spec, TRANSIENT};
-use quantick_control_host::wire::canonical_f32;
 use quantick_orderflow::LaneWindow;
 use quantick_orderflow::tape_view::TapeEnd;
 use schemars::JsonSchema;

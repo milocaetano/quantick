@@ -10,11 +10,11 @@
 //! own script reliably, and a rendered error is exactly the pixels-instead-of-
 //! data failure the control plane exists to end.
 
+use quantick_control::annotation::PaneSideDto;
 use quantick_control_host::authority::{
     ANNOTATE_EFFECT_ID, ANNOTATE_PERMISSION_ID, DURABLE, Posture, SCRIPT_MODULE_ID,
     SCRIPT_PERMISSION_ID, Spec,
 };
-use quantick_control_host::wire::PaneSideDto;
 
 use quantick_control::{
     error::{ControlError, codes},

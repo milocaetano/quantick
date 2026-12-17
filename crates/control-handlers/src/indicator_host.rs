@@ -2,7 +2,7 @@
 //! of the bound workspace's indicators, and that owner serves every call —
 //! the picker, the scripts, the source editor, native indicators and the
 //! per-indicator guide.
-use quantick_control_host::wire::PaneSideDto;
+use quantick_control::annotation::PaneSideDto;
 
 use crate::lend::lent_host;
 use quantick_control_wire::indicator_host::IndicatorRefusal;

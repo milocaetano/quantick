@@ -14,11 +14,11 @@ use quantick_control::error::codes;
 use quantick_control::id::{
     CapabilityId, ConnectionId, InstanceId, PermissionId, ProfileId, RequestId,
 };
+use quantick_control::system::BuildIdentity;
 use quantick_control::wire::RequestEnvelope;
 use quantick_control_handlers::observer::{PreparedAction, PreparedDispatch, PreparedRequest};
 use quantick_control_host::journal::EventJournal;
 use quantick_control_host::rate::TokenBucket;
-use quantick_control_host::system::BuildIdentity;
 use serde_json::Value;
 
 use super::{AccessSeat, AccessState, Door, EXIT_SHUTDOWN_TIMEOUT_MS};
