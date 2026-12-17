@@ -11,8 +11,9 @@ pub use quantick_chart_interaction::pane::PaneSide;
 pub use quantick_workspace::canvas_layout::clamp_pane_fraction;
 
 /// Half-width of the divider's grab area, which reaches a little into both
-/// panes so the handle is catchable without widening the rule itself.
-pub const CANVAS_DIVIDER_HANDLE_PX: f32 = 5.0;
+/// panes so the handle is catchable without widening the rule itself: 14 px
+/// in all around the 1 px rule, the grab the 4 px rule had.
+pub const CANVAS_DIVIDER_HANDLE_PX: f32 = 6.5;
 
 /// One visible pane split into its chart body and its layout-tab footer.
 #[derive(Clone, Copy)]

@@ -342,14 +342,6 @@ fn a_time_header_reserves_its_capsule() {
     );
 }
 
-/// Three dots around the divider's middle.
-#[test]
-fn the_grip_is_centred() {
-    let [a, b, c] = grip_dots(100.0, 300.0);
-    assert_eq!(b + GRIP_DOT_PX / 2.0, 200.0);
-    assert_eq!((b - a, c - b), (5.0, 5.0));
-}
-
 /// Auto, then the presets, one list with the menu; the words are the label's.
 #[test]
 fn the_selector_lists_auto_and_the_presets() {

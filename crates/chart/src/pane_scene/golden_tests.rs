@@ -130,7 +130,7 @@ fn side_row_fill_uses_canvas_token() {
 }
 
 #[test]
-fn flow_divider_paints_bar_grip_dots_and_optional_indicator_trace() {
+fn flow_divider_paints_a_border_hairline_and_optional_indicator_trace() {
     let prims = flow_divider_prims(
         Some(LaneView::Beside),
         (0.0, 400.0),
@@ -142,11 +142,8 @@ fn flow_divider_paints_bar_grip_dots_and_optional_indicator_trace() {
     assert_golden(
         &prims,
         &[
-            "rect 238,30 242,230 r0 FlowDivider*1",
-            "rect 239,124 241,126 r0 TextPrimary*1",
-            "rect 239,129 241,131 r0 TextPrimary*1",
-            "rect 239,134 241,136 r0 TextPrimary*1",
-            "segment 240,230 240,350 w1 FlowDivider*0.5",
+            "rect 239.5,30 240.5,230 r0 Border*1",
+            "segment 240,230 240,350 w1 Border*0.5",
         ],
     );
 
