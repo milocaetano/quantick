@@ -733,35 +733,12 @@ fn a_band_too_short_for_a_tag_survives_the_paint_and_the_press() {
 // The stored-pick-vs-configured-base precedence now lives in
 // `quantick_paper::home::chosen`, tested there beside the documents default.
 
-/// The host's duty when the panel's folder picker retargets the journal:
-/// the ledger forgets what it read from the old home. The account's side
-/// (journal, toast, files left in place) and the live-file exclusion are
-/// tested in `quantick_paper::account::home_tests`.
-#[test]
-fn switching_the_trades_dir_drops_the_loaded_ledger() {
-    let dir_a = crate::scratch::ScratchDir::new("paper-dir-a");
-    let dir_b = crate::scratch::ScratchDir::new("paper-dir-b");
-    let mut paper = PaperTrading::new();
-    paper
-        .account
-        .redirect_history_dir(dir_a.path().to_path_buf());
-    {
-        let (state, env) = paper.report_parts();
-        state.reload_ledger(&env)
-    };
-    assert!(paper.report_state().saved_rows_loaded().is_some());
-
-    paper.account.set_trades_dir(dir_b.path().to_path_buf());
-    assert!(
-        paper.report_state().saved_rows_loaded().is_none(),
-        "the ledger re-reads from the new home"
-    );
-}
-
-/// A trades folder picked through the workspace's paper settings reaches
-/// each tab's hosted account, so the loaded ledger forgets the old home. Here
-/// and not over the session's test shell: that shell's desk holds the core
-/// account, which has no report to tell.
+/// The host's duty when the panel's folder picker retargets the journal: a
+/// folder picked through the workspace's paper settings reaches each tab's
+/// hosted account, so the loaded ledger forgets the old home. The account's
+/// side is tested in `quantick_paper::account::home_tests`. Here and not over
+/// the session's test shell: that shell's desk holds the core account, which
+/// has no report to tell.
 #[test]
 fn a_picked_trades_dir_drops_the_loaded_ledger() {
     let (mut app, _commands) = super::bare_canvas::app_with_history(4);
