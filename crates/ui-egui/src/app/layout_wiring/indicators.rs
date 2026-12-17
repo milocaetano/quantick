@@ -1,55 +1,15 @@
 //! The indicator half of the layout wiring: the app's panes lent to
 //! `quantick_ui_model::indicator_layout`, which decides what an indicator
-//! edit, a saved set or a recipe does to every pane showing a layout. Here
-//! only what reaches app-owned state: the tabs, the worker threads, the clock.
+//! edit, a saved set or a recipe does to every pane showing a layout. The
+//! panes are read and written by `quantick_ui_model::tab_layout::Tabs`; here
+//! only what reaches app-owned state: the registry, the store, the clock.
 
-use super::{LayoutAdapter, PaneByAddress as _};
+use super::LayoutAdapter;
 use crate::app::arrangement_host::ArrangementHost;
-use crate::pane::ChartPane;
-use quantick_chart::indicator_session::{IndicatorCommand, SlotId};
-use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart::indicator_session::SlotId;
 use quantick_shell_runtime::metrics::instant_now;
-use quantick_ui_model::indicator_layout::{
-    IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,
-};
-use quantick_workspace::lifetime::WorkspaceId;
-use std::ops::{Deref, DerefMut};
-
-/// The tabs, shared or exclusive, as the indicator layout sync reads them.
-pub(in crate::app) struct Tabs<H>(pub(in crate::app) H);
-
-impl<H: Deref<Target = ArrangementHost>> PaneReads for Tabs<H> {
-    fn workspace(&self) -> WorkspaceId {
-        self.0.owner()
-    }
-    fn addresses(&self) -> Vec<PaneAt> {
-        self.0.addresses().collect()
-    }
-    fn pane(&self, at: PaneAt) -> Option<PaneRead<'_>> {
-        let pane = self.0.pane_at(at)?;
-        Some(PaneRead {
-            id: pane.id,
-            shows: pane.layout.view.layout(),
-            named: pane.layout_id(),
-            views: &pane.indicators,
-        })
-    }
-}
-
-impl<H: DerefMut<Target = ArrangementHost>> IndicatorPanes for Tabs<H> {
-    type Pane = ChartPane;
-    fn host(&mut self, at: PaneAt) -> Option<&mut ChartPane> {
-        self.0.pane_at_mut(at)
-    }
-    fn views_mut(&mut self, at: PaneAt) -> Option<&mut IndicatorViews> {
-        self.host(at).map(|pane| &mut pane.indicators)
-    }
-    fn send(&mut self, at: PaneAt, command: IndicatorCommand) {
-        if let Some(pane) = self.host(at) {
-            pane.indicator_worker.send(command);
-        }
-    }
-}
+use quantick_ui_model::indicator_layout::{IndicatorEdit, IndicatorLayout};
+use quantick_ui_model::tab_layout::Tabs;
 
 /// Set the guide through the path shared by the pane menu and control action.
 pub(crate) fn set_indicator_mouse_vertical_line(
@@ -88,9 +48,7 @@ impl LayoutAdapter<'_> {
     /// visible, so applying it is a toggle. Whoever queues one dequeues it
     /// again on the matching unhide.
     pub(in crate::app) fn apply_pending_indicator_state(&mut self) {
-        self.indicators.registry.apply_pending(
-            &mut super::super::indicator_operations::IndicatorViewAdapter(self.tabs),
-        );
+        (self.indicators.registry).apply_pending(&mut Tabs(&mut *self.tabs));
     }
 
     /// An indicator edit happened on a pane. The mirror that made it has

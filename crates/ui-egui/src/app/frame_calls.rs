@@ -2,7 +2,6 @@
 //! frame stage's work lives here, one call from its arm in `frame.rs`.
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
 use super::frame_tail::TailOutcome;
-use super::layout_wiring::Tabs;
 #[cfg(test)]
 use super::paper_wiring::panel_effects::paper_panel_steps;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
@@ -16,6 +15,7 @@ use quantick_control_handlers::recovery::journal_reload;
 use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
 use quantick_workspace::market_list::PaletteIntent;
 use quantick_workspace::workspace_commit::DeskWrite;
