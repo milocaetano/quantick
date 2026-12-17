@@ -2,6 +2,8 @@
 
 Ideas, questions and code are all welcome.
 
+**Reading order for a first pull request:** the [README](README.md) for what quantick is, the one-page [architecture](docs/architecture.md) for where a change goes, then this page. Everything else is for the area you touch or for AI agents, and you do not need it to send a PR.
+
 - **Ideas, questions, design discussion**: [Discussions](https://github.com/milocaetano/quantick/discussions)
 - **Bugs and scoped features**: [Issues](https://github.com/milocaetano/quantick/issues)
 
@@ -16,7 +18,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-New here? Start with the one-page [docs/architecture.md](docs/architecture.md). A longer walkthrough and the crate map are in [docs/development.md](docs/development.md); the terms are in the [glossary](docs/START_HERE.md#glossary). Running several builds at once? See [docs/dev-machine.md](docs/dev-machine.md).
+Terms like ratchet and guard are in the [glossary](docs/glossary.md). The app is `cargo run --release -p quantick-ui-egui`; the other binaries are `cargo run -p quantick-mcp` (the MCP server, see `crates/mcp/README.md`) and `cargo run -p quantick-backtest` (the backtest runner). Running several builds at once? See [docs/dev-machine.md](docs/dev-machine.md).
 
 ## Making a change
 
@@ -42,7 +44,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-While editing, `cargo check -p <crate>` and `cargo test -p <crate> <filter>` are faster, but `check` does not replace `clippy`. These checks are required before a code commit; a prose-only change needs none of them, and CI checks every PR either way.
+While editing, `cargo check -p <crate>` and `cargo test -p <crate> <filter>` are faster, but `check` does not replace `clippy`. `sh tools/verify.sh` runs the guards, the affected tests and the PR's CI and prints one verdict. These checks are required before a code commit; a prose-only change needs none of them, and CI checks every PR either way.
 
 Lint levels live in `[workspace.lints]` in the root `Cargo.toml`, so a warning is an error everywhere. Fix a lint that fires instead of allowing it. If it truly cannot be fixed, record it in that table with a reason and a link to the follow-up.
 
@@ -52,7 +54,7 @@ To bring your branch up to date, run `sh tools/merge_main.sh`; it also regenerat
 
 ## Repository checks
 
-`cargo run -p quantick-guards` also enforces size, dependency and language limits. Some limits are ratchets: they may only go down. A failing guard names the file, the rule and the fix; the terms are in the [glossary](docs/START_HERE.md#glossary).
+`cargo run -p quantick-guards` also enforces size, dependency and language limits. Some limits are ratchets: they may only go down. A failing guard names the file, the rule and the fix; the terms are in the [glossary](docs/glossary.md). `cargo run -q -p quantick-guards -- --report` prints how big each part of the code is today.
 
 - If you made something smaller, run `cargo run -p quantick-guards -- --tighten` and commit what it writes.
 - If you must raise a limit, add a baseline fragment named for your branch in that baseline's `.d/` folder (for example `crates/guards/app-lines-baseline.d/<branch>.txt` holding `crates/ui-egui +N`, `!budget +N` and a comment saying why). Never edit the baseline file itself.

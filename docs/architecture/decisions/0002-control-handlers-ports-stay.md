@@ -1,12 +1,12 @@
-# ADR 0002: control-handlers' ports stay; the owner-first lane stops
+# ADR 0002: control-handlers' ports stay; the owner-first move stops
 
-- Status: proposed, 2026-12-12. It recommends stopping the lane; the
+- Status: proposed, 2026-12-12. It recommends stopping the owner-first move; the
   maintainer decides.
 - Measured at: `origin/main` `eadfb8563`.
 
 ## Context
 
-The owner-first lane moves decisions out of `quantick-control-handlers`
+The owner-first move moves decisions out of `quantick-control-handlers`
 (rank 6, about 33.3k production lines) into the headless crates that own the
 state, leaving a thin dock: Spec, `Call`, wire parsing, refusal to
 `ControlError`. A family ships only if it is net ≤ 0 production lines across the
@@ -82,7 +82,7 @@ are tests or control infrastructure (`retry_matrix`, `spec_text`).
 
 ## Decision
 
-**Stop the owner-first lane.** Neither half of the bar is met: about 2k lines
+**Stop the owner-first move.** Neither half of the bar is met: about 2k lines
 would leave against 5k, no dependency leaves, and the repo would grow.
 
 ## What reviewers would and would not gain
@@ -94,7 +94,7 @@ crates touched instead of two. Fan-in stays the same, because no dependency
 leaves. Owners already test their decisions directly. Handler tests still need
 a host, and the fake host would move with the ports.
 
-What reviewers do gain from this lane is already shipping:
+What reviewers do gain from this move is already shipping:
 - the dead dependencies removed (#1724);
 - canvas decided in workspace, with the UI calling it directly (#1726);
 - C1's local markers (#1722), which keep a later `Call` move legal if one is
