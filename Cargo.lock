@@ -3510,6 +3510,7 @@ version = "0.1.0"
 dependencies = [
  "quantick-alerts",
  "quantick-chart",
+ "quantick-drawings",
  "quantick-engine",
  "quantick-feed",
  "quantick-indicators",
@@ -3520,6 +3521,7 @@ dependencies = [
  "quantick-session",
  "quantick-stores",
  "quantick-strategy",
+ "quantick-test-support",
  "quantick-ui-model",
  "quantick-workspace",
  "reqwest",

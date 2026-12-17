@@ -16,6 +16,8 @@ test-support = ["quantick-workspace/test-support"]
 [dependencies]
 quantick-alerts = { path = "../alerts" }
 quantick-chart = { path = "../chart" }
+# The drawing ids and alert geometry a strategy save checks its region against.
+quantick-drawings = { path = "../drawings" }
 # The feed host: the wall clock, the OS worker threads and the lag threshold.
 quantick-feed = { path = "../feed" }
 quantick-orderflow = { path = "../orderflow" }
@@ -40,6 +42,9 @@ quantick-indicators = { path = "../indicators" }
 # `sound::decodes`, which the shipped-clip test runs over the library.
 quantick-platform = { path = "../platform", features = ["test-support"] }
 rust_decimal = { workspace = true }
+# The test tab shell the strategy-describe chart tests run a focused chart on.
+quantick-session = { path = "../session", features = ["test-support"] }
+quantick-test-support = { path = "../test-support" }
 # The strategy-describe exchange tests read the body their fixture endpoint receives.
 serde_json = { workspace = true }
 toml = { workspace = true }
