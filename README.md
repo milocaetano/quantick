@@ -140,15 +140,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## Build, run and test
 
-Install [rustup](https://rustup.rs/). `rust-toolchain.toml` pins the compiler (1.98.0) and rustup fetches it on the first cargo command.
-
-```sh
-cargo build --workspace
-cargo test --workspace
-cargo run --release -p quantick-ui-egui     # the desktop app
-```
-
-The other binaries are `quantick-cli` (bars, a replayed session and a control-plane read with no window), `quantick-backtest` (recorded sessions in, performance out) and `quantick-mcp` (the agent adapter). CI builds and tests Linux and Windows. [CONTRIBUTING.md](CONTRIBUTING.md) lists the full check set to run before a commit: formatting, clippy with warnings denied, the guards and the tests.
+Setup, running the app, the test commands and the one check to run before a push are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Testing
 
