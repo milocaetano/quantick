@@ -56,7 +56,9 @@ pub mod workspace_menu_scene;
 /// A surface's act that is a registered capability, in its owner's words.
 /// The host turns it into its capability's input, runs it as the trader's
 /// hand through the door an agent's call takes, and hands the answer back to
-/// the surface that asked; the next such act needs no host arm.
+/// the surface that asked. A new [`quantick_alerts::AlertCommand`] variant
+/// needs no host arm; a new kind of hand call needs its own arm in the
+/// host's dispatch (`ui-egui`'s `frame_calls::hand_calls`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum HandCall {
     /// An alert definition change; its answer settles the alert editor.
