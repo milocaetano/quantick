@@ -1,38 +1,33 @@
-//! The workspace's adapter onto `quantick_control_handlers::chart`: the
-//! window's style and the market's price tag switch, the pointer over a tab
-//! and the launch's library. The panes' reads are
-//! `quantick_control_handlers::chart::tab_pane`'s.
+//! The window's hooks onto `quantick_control_handlers::chart`: the pointer
+//! over a tab, its order-flow panes and the launch's library. The panes'
+//! reads are `quantick_control_handlers::chart::tab_pane`'s; the workspace's
+//! own are `quantick_shell_runtime::workspace_runtime`'s.
 
-use quantick_chart::style::ChartStyle;
-use quantick_control_handlers::chart::ChartPort;
 pub(crate) use quantick_control_handlers::chart::chart_window_prevalidated;
 use quantick_control_handlers::tab_doors::TabHooks;
 pub(crate) use quantick_control_wire::chart::*;
 use quantick_control_wire::interaction::CursorSnapshot;
 use quantick_shell_runtime::operator_home::operator_paths;
 
-use crate::app::control_host::WorkspaceRuntime;
 use crate::shell::{EguiShell, Tab};
 use quantick_stores::config::AppConfig;
 
-impl ChartPort for WorkspaceRuntime {
-    fn price_tag_progress(&self, tab_id: u64) -> bool {
-        self.layout_state().bar_progress_on(tab_id)
-    }
-
-    fn chart_style(&self) -> &ChartStyle {
-        &self.style
-    }
-}
-
 /// The window's reads for the tab's control scopes: the pointer over its
-/// panes and the launch's library.
+/// panes, the panes as the order-flow scopes read them, and the launch's
+/// library.
 impl TabHooks for EguiShell {
     fn cursor_snapshot(tab: &Tab, tab_id: u64, config: &AppConfig) -> CursorSnapshot {
         super::interaction::cursor_snapshot(tab, tab_id, config)
     }
     fn strategy_library() -> Option<&'static str> {
         operator_paths().strategies_dir.as_deref()
+    }
+    fn visit_orderflow_panes(
+        tab: &Tab,
+        window: &quantick_stores::footprint_config::FootprintConfig,
+        visit: &mut dyn FnMut(&[quantick_control_handlers::orderflow::OrderflowPaneEntry<'_>]),
+    ) {
+        crate::pane::visit_orderflow_panes(tab, window, visit);
     }
 }
 

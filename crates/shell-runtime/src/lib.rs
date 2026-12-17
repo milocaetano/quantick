@@ -30,6 +30,7 @@ pub mod threads;
 pub mod workspace_bundle;
 pub mod workspace_picker;
 mod workspace_restore;
+pub mod workspace_runtime;
 pub mod workspace_store;
 
 #[cfg(test)]

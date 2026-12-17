@@ -1,4 +1,5 @@
 use super::*;
+use quantick_chart::indicator_registry::TabSlot;
 use quantick_stores::indicator_state::SavedPlotStyleExt;
 
 fn selected_cvd_line() -> (AppHarness, usize, egui::Pos2) {
@@ -637,7 +638,7 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
     assert_eq!(app.active_tab().focused_side(), PaneSide::Flow);
 
     let target = TabSlot {
-        workspace: crate::app::WORKSPACE_ID,
+        workspace: quantick_shell_runtime::workspace_runtime::WORKSPACE_ID,
         pane: app.active_tab().pane(PaneSide::Time(0)).id,
         tab: app.runtime.tabs.active_id(),
         side: PaneSide::Time(0),

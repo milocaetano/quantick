@@ -733,27 +733,31 @@ fn a_band_too_short_for_a_tag_survives_the_paint_and_the_press() {
 // The stored-pick-vs-configured-base precedence now lives in
 // `quantick_paper::home::chosen`, tested there beside the documents default.
 
-/// The host's duty when the panel's folder picker retargets the journal:
-/// the ledger forgets what it read from the old home. The account's side
-/// (journal, toast, files left in place) and the live-file exclusion are
-/// tested in `quantick_paper::account::home_tests`.
+/// The host's duty when the panel's folder picker retargets the journal: a
+/// folder picked through the workspace's paper settings reaches each tab's
+/// hosted account, so the loaded ledger forgets the old home. The account's
+/// side is tested in `quantick_paper::account::home_tests`. Here and not over
+/// the session's test shell: that shell's desk holds the core account, which
+/// has no report to tell.
 #[test]
-fn switching_the_trades_dir_drops_the_loaded_ledger() {
-    let dir_a = crate::scratch::ScratchDir::new("paper-dir-a");
-    let dir_b = crate::scratch::ScratchDir::new("paper-dir-b");
-    let mut paper = PaperTrading::new();
+fn a_picked_trades_dir_drops_the_loaded_ledger() {
+    let (mut app, _commands) = super::bare_canvas::app_with_history(4);
+    let dir_a = crate::scratch::ScratchDir::new("picked-dir-a");
+    let dir_b = crate::scratch::ScratchDir::new("picked-dir-b");
+    let paper = &mut app.active_tab_mut().paper;
     paper
         .account
         .redirect_history_dir(dir_a.path().to_path_buf());
-    {
-        let (state, env) = paper.report_parts();
-        state.reload_ledger(&env)
-    };
+    let (state, env) = paper.report_parts();
+    state.reload_ledger(&env);
     assert!(paper.report_state().saved_rows_loaded().is_some());
-
-    paper.account.set_trades_dir(dir_b.path().to_path_buf());
+    let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
+    sender.send(Some(dir_b.path().to_path_buf())).unwrap();
+    app.runtime.workspace.trades_dir_picker().hold((), dialog);
+    app.runtime.paper_settings().poll_trades_dir_picker();
+    let report = app.active_tab().paper.report_state();
     assert!(
-        paper.report_state().saved_rows_loaded().is_none(),
+        report.saved_rows_loaded().is_none(),
         "the ledger re-reads from the new home"
     );
 }

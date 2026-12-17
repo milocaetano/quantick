@@ -17,6 +17,8 @@ scenario-harness = ["quantick-session/scenario-harness"]
 
 [dependencies]
 quantick-alerts = { path = "../alerts" }
+# The theme the workspace resolves, and the bubble look a control call dresses.
+quantick-appearance = { path = "../appearance" }
 quantick-chart = { path = "../chart" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 # The layout adapter answers the control plane's layout calls and alert targets.
@@ -41,6 +43,8 @@ quantick-ui-model = { path = "../ui-model" }
 quantick-workspace = { path = "../workspace" }
 # The OS entropy an alert target's new drawing identity is drawn from.
 getrandom = { workspace = true }
+# The ticket size the account route reads.
+rust_decimal = { workspace = true }
 # The strategy-describe provider's HTTP client, on its own worker thread.
 reqwest = { workspace = true }
 tokio = { workspace = true }
@@ -52,7 +56,6 @@ quantick-chart = { path = "../chart", features = ["test-support"] }
 quantick-indicators = { path = "../indicators" }
 # `sound::decodes`, which the shipped-clip test runs over the library.
 quantick-platform = { path = "../platform", features = ["test-support"] }
-rust_decimal = { workspace = true }
 # The test tab shell the strategy-describe chart and layout adapter tests open their tabs on.
 quantick-session = { path = "../session", features = ["test-support"] }
 # The feed events and connection state the alert host tests drain a tab through.

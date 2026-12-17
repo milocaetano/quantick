@@ -41,8 +41,7 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     }
     fn show_widget(&mut self, id: &'static str) -> Result<(), WidgetError> {
         use quantick_control_handlers::widgets::WidgetOwner;
-        self.runtime
-            .widget_desk(&mut self.surfaces.widgets, self.config)
+        super::workspace_runtime::widget_desk(self.runtime, &mut self.surfaces.widgets, self.config)
             .widget(id, Some(true))
             .map(|_| ())
     }

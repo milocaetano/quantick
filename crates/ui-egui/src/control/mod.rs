@@ -19,7 +19,6 @@ mod interaction;
 pub(crate) mod inventory;
 // Moved to `quantick-control-host`; named here so `super::journal` resolves.
 use quantick_control_host::journal;
-mod flow_tabs;
 pub(crate) mod layout;
 mod notify;
 mod pane_bubbles;

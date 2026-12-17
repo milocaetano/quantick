@@ -142,9 +142,8 @@ mod canvas_owner;
 pub(crate) mod canvas_wiring;
 mod workspace_calls;
 mod workspace_runtime;
-use quantick_workspace::lifetime::WorkspaceId;
+use quantick_shell_runtime::workspace_runtime::FIRST_TAB_ID;
 use quantick_workspace::workspace_commit::DeskWrite;
-const WORKSPACE_ID: WorkspaceId = WorkspaceId(0);
 pub(crate) mod arrangement_host;
 use arrangement_host::ArrangementHost;
 mod chart_layers_wiring;
@@ -197,9 +196,6 @@ use quantick_stores::bubble_asset_store::open_asset_bubbles;
 
 use crate::pane::ChartPane;
 
-/// Id of the tab the window opens with.
-const FIRST_TAB_ID: u64 = 0;
-
 /// The quantick chart window.
 ///
 /// One workspace: N open markets ([`Tab`]) and the chrome around them. The
@@ -221,8 +217,6 @@ pub struct QuantickApp {
     audio: replay_and_history::AlertState,
     health: health::HealthCounters,
 }
-
-use quantick_chart::indicator_registry::TabSlot;
 
 /// Constructor-only inputs, consumed at the owners' existing launch phases.
 /// This value is never retained on the app or used as a frame context.
@@ -352,8 +346,7 @@ impl QuantickApp {
         // The ticket settings the trader left, unless a launch hook outranks them.
         tab.paper.restore_settings(&paper_state);
         crate::paper_state::restore_money(tab.paper.account_mut(), &paper_state);
-        let mut runtime =
-            workspace_runtime::WorkspaceRuntime::new(tab, trades_dir, reach_span_minutes, &config);
+        let mut runtime = workspace_runtime::open(tab, trades_dir, reach_span_minutes, &config);
         let added_symbols = symbols_file::load(runtime.workspace.files.symbols_path());
         let presentation = workspace_runtime::WindowPresentation::first(&mut runtime);
         let mut app = Self {

@@ -24,6 +24,8 @@ pub struct WorkspaceStore {
     picker: crate::workspace_picker::WorkspacePicker,
     /// The in-flight trades-folder dialog, if any. One at a time.
     trades_dir_picker: quantick_platform::dialog::DialogSlot,
+    /// `paper-state.toml`: where the trades folder and shared ticket settings land.
+    paper_state: PathBuf,
 }
 
 impl WorkspaceStore {
@@ -39,6 +41,7 @@ impl WorkspaceStore {
         paths: ResolvedStorePaths,
         mut layouts: LayoutStore,
         trades_dir: PathBuf,
+        paper_state: PathBuf,
         open_book: impl FnOnce(&Path) -> WorkspaceBookStore,
     ) -> Self {
         let book = open_book(layouts.path());
@@ -47,7 +50,14 @@ impl WorkspaceStore {
             files: WorkspaceFiles::new(paths, layouts, book, trades_dir),
             picker: Default::default(),
             trades_dir_picker: Default::default(),
+            paper_state,
         }
+    }
+
+    /// Where the trades folder and the shared ticket settings are recorded.
+    #[must_use]
+    pub fn paper_state(&self) -> &Path {
+        &self.paper_state
     }
 
     /// Whether a workspace file dialog is already open. One at a time.
