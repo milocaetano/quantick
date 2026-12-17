@@ -1,5 +1,7 @@
 //! Native targets for transient scenario commands.
 use super::GatewayPort;
+#[cfg(any(feature = "scenario-harness", test))]
+use crate::paper_report::ReportHarness;
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_stores::indicator_state::SavedKind;
 use quantick_ui_model::launch_scenario::{self, Op};
@@ -112,7 +114,7 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             Op::Script(name) => add_script(desk, name),
             Op::Dock(name) => owners.surfaces.dock.open_tab(name),
             Op::Report => report_op(tab, |report, env| report.autostart_report(env)),
-            Op::ReportScroll(value) => tab.paper.account_mut().report.arm_scroll_probe(&value),
+            Op::ReportScroll(value) => tab.paper.arm_report_scroll_probe(&value),
             Op::Calendar(days) => {
                 report_op(tab, |report, env| report.autostart_calendar(days, env))
             }

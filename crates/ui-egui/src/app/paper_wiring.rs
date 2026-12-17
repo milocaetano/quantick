@@ -12,6 +12,7 @@ use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError, apply_journal_edit, edit_toast,
 };
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
+use quantick_shell_runtime::paper_account::ExportFailure;
 
 use super::arrangement_host::ArrangementHost;
 use crate::paper_trading::PaperTrading;
@@ -119,6 +120,10 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
             .paper
             .account
             .export_now()
+            .map_err(|failure| match failure {
+                ExportFailure::Nothing => ExportRefusal::Nothing,
+                ExportFailure::Write(reason) => ExportRefusal::Write(reason),
+            })
     }
     fn journal_scope(&self) -> JournalScope {
         journal_scope(&self.runtime.tabs)

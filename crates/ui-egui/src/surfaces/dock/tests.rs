@@ -1,3 +1,4 @@
+use crate::paper_report::ReportTestControls as _;
 #[cfg(test)]
 pub(crate) use cases::{
     dock_borrowed_pass_preserves_strip_body_and_host_effect_order,
