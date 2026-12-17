@@ -5,7 +5,7 @@
 //! mostly tests of behaviour that a
 //! headless crate owns, driven through a whole app because the app is where
 //! the precedent was. Every such test teaches the next session to write one
-//! more, and nothing measured it: the [`size`] ratchet counts production lines
+//! more, and nothing measured it: the [`size`] ban counts production lines
 //! only and leaves test files out on purpose, and [`app_lines`] rations the
 //! same production half. So this guard rations the other half, twice.
 //!
@@ -44,7 +44,7 @@
 //! the same number against its merge base, so a signed fragment that lifts it
 //! is flagged in CI like every other raise.
 //!
-//! **`ui-test-files`** caps each file at [`FILE_CAP`] test lines, the size
+//! **`ui-test-files`** caps each file at [`FILE_CAP`] test lines, the shared
 //! ratchet's per-file mechanism with a stricter cap: the files over it when
 //! the guard was written are signed exceptions in [`FILES_BASELINE`] at their
 //! counts that day, under a `!budget` that sums them. A file with no entry over
@@ -58,14 +58,13 @@
 //! file's entry now describes a file that is gone or under the cap, and the
 //! check reports it as a cleanup finding naming `--tighten` — which fails the
 //! run, as every cleanup does, so the entry cannot linger and finance a later
-//! file's growth. Unlike [`size`], whose `--tighten` keeps a stale entry and
-//! asks for a hand-written cut, this guard's [`tighten`] drops such an entry
-//! outright: it writes `<path> -<ceiling>` and the matching `!budget` cut into
-//! the branch's own fragment in [`FILES_BASELINE`]'s `.d/` directory, a new
-//! file no other branch touches. The splitting change runs `--tighten`,
+//! file's growth. This guard's [`tighten`] drops such an entry outright: it
+//! writes `<path> -<ceiling>` and the matching `!budget` cut into the branch's
+//! own fragment in [`FILES_BASELINE`]'s `.d/` directory, a new file no other
+//! branch touches. The splitting change runs `--tighten`,
 //! commits that fragment, and is green.
 //!
-//! # Beside the size ratchet
+//! # Beside the size ban
 //!
 //! The two never see the same line. [`size`] caps a file's production lines at
 //! [`size::THRESHOLD`] and does not track test files at all; this caps test
@@ -96,8 +95,13 @@ const SOURCE: &str = "crates/ui-egui/";
 pub const FILE_CAP: usize = 1_000;
 
 /// How far below a ceiling a measurement may sit before `--tighten` is asked
-/// for: the [`app_lines`] and [`size`] number, for their reason.
+/// for: the [`app_lines`] number, for its reason.
 pub const SLACK: usize = app_lines::SLACK;
+
+/// How far below the per-file budget the signed total may sit: wider than
+/// [`SLACK`] because it tracks every entry at once, so ordinary tightening
+/// moves it, and a budget rewritten on every split gets deleted.
+pub const FILES_BUDGET_SLACK: usize = 500;
 
 /// What the guard asks for when the total grew.
 pub const LINES_REMEDY: &str = "ui-egui's test code grew past its recorded ceiling. A test of \
@@ -153,9 +157,7 @@ pub const FILES_POLICY: Policy = Policy {
     baseline_file: FILES_BASELINE,
     threshold: FILE_CAP,
     slack: SLACK,
-    // Wider than [`SLACK`]: it tracks every entry at once, so ordinary
-    // tightening moves it, and a budget rewritten on every split gets deleted.
-    budget_slack: 500,
+    budget_slack: FILES_BUDGET_SLACK,
     // Zero: the budget sums signed exceptions.
     budget_headroom: 0,
     unit: "test lines",

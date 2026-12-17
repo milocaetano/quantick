@@ -1,17 +1,17 @@
 //! The ratchet mechanism, once, for every guard that rations a measurable
 //! quantity per file.
 //!
-//! [`size`](crate::size) rations production lines of Rust;
 //! [`context`](crate::context) rations the bytes a file adds to every Claude
-//! session. The two measure different things over different trees, but
+//! session; [`ui_free`](crate::ui_free) rations the UI-free lines of the UI
+//! crate. They measure different things over different trees, but
 //! everything between the measurement and the finding is identical: a data
 //! file of recorded ceilings, a threshold below which a file needs no entry, a
 //! slack that asks for a ceiling to be tightened when a file shrinks, a
 //! `!budget` line capping the sum of every ceiling so growth is
 //! pay-as-you-go, and a `--tighten` that only ever moves numbers down.
 //!
-//! That shared half used to be one copy inside `size.rs`. Writing it a second
-//! time for the context guard would have been the duplicated-constant defect
+//! That shared half used to be one copy inside `size.rs`, back when size was
+//! a ratchet rather than a ban. Writing it a second time for the context guard would have been the duplicated-constant defect
 //! this repository files against its own code — two baseline parsers drifting
 //! apart, two wordings of the same finding, and a `--tighten` that fixed one
 //! file format correctly and the other by accident. So the shared half is a
@@ -28,8 +28,9 @@
 //! each file in it holds signed deltas, `path +239` and `!budget +239`,
 //! with the comment saying why, and the parser adds them to the numbers the
 //! baseline records. A baseline of one entry has no `!budget` line: the
-//! entry is its own budget, so a raise is the entry's line alone. A baseline of one total used to take an edit to the same
-//! two lines from every branch that grew `app` — nine of fifteen merged pull
+//! entry is its own budget, so a raise is the entry's line alone, and a cut
+//! to zero leaves a budget of zero. A baseline used to take an edit to the
+//! same two lines from every branch that grew `app` — nine of fifteen merged pull
 //! requests in a row — so any two open at once conflicted. A new file per
 //! branch cannot conflict with another branch's new file. `--tighten` writes
 //! its cuts the same way; `--tighten --fold` consolidates them into the baseline.
@@ -324,6 +325,11 @@ impl Policy {
                 line: None,
             });
         }
+        // A cut to zero is how a raise file drops an entry, so a deleted
+        // file's ceiling can go without an edit to the baseline. Dropped only
+        // after the budget is read, so a lone entry cut to zero leaves a
+        // budget of zero rather than no budget at all.
+        entries.retain(|entry| entry.ceiling > 0);
         Ok(Baseline {
             entries,
             budget,
@@ -456,9 +462,6 @@ impl Policy {
             }
             applied.push(relative);
         }
-        // A cut to zero is how a raise file drops an entry, so a deleted
-        // file's ceiling can go without an edit to the baseline.
-        entries.retain(|entry| entry.ceiling > 0);
         Ok(applied)
     }
 
