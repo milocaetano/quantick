@@ -41,6 +41,7 @@ pub mod script_reload;
 pub mod store_home;
 pub mod strategy_describe_contract;
 pub mod strategy_desk;
+pub mod tab_layout;
 pub mod tab_lifetime;
 pub mod tab_record;
 #[cfg(any(test, feature = "test-support"))]

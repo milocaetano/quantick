@@ -419,3 +419,29 @@ fn flow_window_pane_geometry_carries_the_lane_bars_of_its_window() {
         "the series' bars the tape may reach over the window",
     );
 }
+
+/// A row the worker placed on prices `100..200` paints, after the axis moved
+/// to `150..250`, at its price on the axis painted now: a bubble's place.
+#[test]
+fn a_stale_heat_row_paints_at_its_price_on_the_current_axis() {
+    let viewport = Viewport::new();
+    let mut projection = quantick_orderflow::HeatmapProjection::empty(
+        true,
+        quantick_orderflow::EffectiveGrouping::resolve(
+            quantick_orderflow::DisplayGrouping::Native,
+            Decimal::ONE,
+            Decimal::ONE,
+        ),
+    );
+    projection.price_window =
+        quantick_orderflow::projection::PriceWindow::new(Decimal::from(100), Decimal::from(200));
+    let shift = PriceShift::between(&projection, (150.0, 250.0));
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1000.0, 100.0), &viewport, 3, 0, 4, 300.0)
+        .with_price_shift(shift);
+    // Prices 160..150 were rows 0.4..0.5; on 150..250 they are 0.9..1.0.
+    let row = layout.band(0.1, 0.4, 0.4, 0.5, 1.0);
+    assert!(
+        (row.top - 90.0).abs() < 1e-3 && (row.bottom - 100.0).abs() < 1e-3,
+        "{row:?}"
+    );
+}

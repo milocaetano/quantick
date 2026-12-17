@@ -3,6 +3,8 @@
 //! The process keeps this payload while a view changes presentation. Existing
 //! stores remain I/O adapters, including legacy installation-local fields.
 use eframe::egui;
+use quantick_shell_runtime::operator_home::operator_paths;
+use quantick_ui_model::tab_layout::LayoutRead;
 use quantick_workspace::lifetime::{
     LifetimeError, PresentationId, ResourceError, ViewId, WorkspaceId, WorkspaceLifetime,
     WorkspaceView,
@@ -60,7 +62,7 @@ impl WorkspaceRuntime {
                 super::WORKSPACE_ID,
                 quantick_stores::script_library::ScriptLibrary::open(
                     &quantick_stores::script_library::operator_dir(
-                        crate::launch::operator_paths().indicators_dir.as_deref(),
+                        operator_paths().indicators_dir.as_deref(),
                     ),
                 ),
                 &indicator_presets_path,
@@ -165,9 +167,9 @@ impl WorkspaceRuntime {
         self.appearance.resolved()
     }
 
-    pub(crate) fn layout_state(&self) -> super::layout_wiring::LayoutRead<'_> {
+    pub(crate) fn layout_state(&self) -> LayoutRead<'_, crate::shell::EguiShell> {
         let (tabs, store) = (&self.tabs, self.workspace.files.layouts());
-        super::layout_wiring::LayoutRead { tabs, store }
+        LayoutRead { tabs, store }
     }
 
     /// Raise the export dialog, suggesting the active chart's name.

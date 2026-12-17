@@ -1,4 +1,5 @@
 use super::*;
+use quantick_control_handlers::chart::tab_pane::viewport_snapshot;
 
 /// The scripted click lands on the canvas of the pane it names, and asks
 /// for nothing that is not on screen: no draw yet means no geometry, and a
@@ -167,8 +168,8 @@ fn the_scripted_view_targets_visible_tick_candles_beside_an_independent_tape() {
     );
     assert!(app.active_tab().tape().cached_config().tape_only());
     assert!(app.active_tab().time_panes[0].slots() > 0);
-    let flow_before = crate::control::chart::viewport_snapshot(&app.active_tab().flow_pane);
-    let candles_before = crate::control::chart::viewport_snapshot(&app.active_tab().time_panes[0]);
+    let flow_before = viewport_snapshot(&app.active_tab().flow_pane);
+    let candles_before = viewport_snapshot(&app.active_tab().time_panes[0]);
     let tape_before = app.active_tab().tape().cached_config().clone();
 
     app.chrome.harness.arm_candle_width(40.0);
@@ -177,12 +178,12 @@ fn the_scripted_view_targets_visible_tick_candles_beside_an_independent_tape() {
         .harness
         .apply_scripted_view(&mut app.runtime.tabs);
 
-    let candles_after = crate::control::chart::viewport_snapshot(&app.active_tab().time_panes[0]);
+    let candles_after = viewport_snapshot(&app.active_tab().time_panes[0]);
     assert_eq!(candles_after.pixels_per_bar.as_str(), "40");
     assert!(!candles_after.follows_live);
     assert_ne!(candles_after.right_edge_bar, candles_before.right_edge_bar);
     assert_eq!(
-        crate::control::chart::viewport_snapshot(&app.active_tab().flow_pane),
+        viewport_snapshot(&app.active_tab().flow_pane),
         flow_before,
         "candle hooks cannot alter the right tape viewport"
     );

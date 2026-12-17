@@ -1,4 +1,5 @@
 use super::*;
+use quantick_control_handlers::chart::tab_pane::viewport_snapshot;
 
 /// A folded pane leaves nothing behind: no frame geometry, no viewport, no
 /// scene canvas and no visible workspace row; the pane left open keeps all
@@ -31,7 +32,7 @@ fn a_folded_pane_leaves_no_geometry_scene_canvas_or_visible_row() {
         let frame = &pane.frame;
         assert!(frame.chart_area.is_none() && frame.plot_area.is_none());
         assert!(frame.price_gutter.is_none());
-        let viewport = crate::control::chart::viewport_snapshot(pane);
+        let viewport = viewport_snapshot(pane);
         assert!(!viewport.geometry_available);
         assert_eq!(viewport.visible_start_slot.0, 0);
         assert_eq!(viewport.visible_end_slot_exclusive.0, 0);

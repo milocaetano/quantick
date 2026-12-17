@@ -2,6 +2,7 @@
 //! The policy is `quantick_stores::home` and `quantick_ui_model::store_home`;
 //! this injects the documents shelf, the captured hooks, the operator's theme
 //! and a test build's scratch.
+use quantick_shell_runtime::operator_home::operator_paths;
 use quantick_stores::home::CockpitStore;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::store_home::{StoreHome, cockpit_stores, store_path};
@@ -37,7 +38,7 @@ pub(crate) fn resolve(file: &str) -> PathBuf {
 /// operator's theme still wins for the appearance file, in every build.
 pub(crate) fn path(file: &str) -> PathBuf {
     let theme = (file == quantick_stores::appearance::THEME_FILE)
-        .then(|| crate::launch::operator_paths().theme.clone())
+        .then(|| operator_paths().theme.clone())
         .flatten()
         .map(PathBuf::from);
     match SCRATCH {
@@ -79,7 +80,7 @@ pub(crate) fn journal_home(
         stored,
         state_path,
         SCRATCH,
-        crate::launch::operator_paths().trades_dir.as_deref(),
+        operator_paths().trades_dir.as_deref(),
     )
 }
 /// The workspace book beside the layouts file. Under test every app holds a
@@ -105,7 +106,7 @@ pub(crate) fn consolidate_once() {
         quantick_shell_runtime::paper_home::shelf_dir,
         COCKPIT_STORES,
         captured,
-        || crate::launch::operator_paths().theme.is_some(),
+        || operator_paths().theme.is_some(),
     );
 }
 pub(crate) fn rescue_notice() -> Option<String> {

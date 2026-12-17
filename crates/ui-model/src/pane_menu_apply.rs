@@ -149,13 +149,13 @@ pub fn apply_menu<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
     outcome
 }
 
-/// Set the on/off pane setting `id`; `false` when none takes it.
-fn set_switch<F>(pane: &mut PaneMenuWrite<'_, F>, id: &str, on: bool) -> bool {
+/// Set the pane setting `id` to `value`; `false` when none takes it.
+fn set_setting<F>(pane: &mut PaneMenuWrite<'_, F>, id: &str, value: toml::Value) -> bool {
     let mut settings = PaneWrite {
         view: pane.price_view,
         footprint: None,
     };
-    pane_setting::set(&mut settings, id, &on.into(), PANE_SETTINGS).is_some()
+    pane_setting::set(&mut settings, id, &value, PANE_SETTINGS).is_some()
 }
 
 /// The one place a menu's choice writes. Each arm calls the same pane
@@ -178,8 +178,11 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             set_visible(&mut pane.layer, layer, visible, window.layer_actions);
         }
         MenuIntent::SetPriceInverted(inverted) => pane.price_view.set_inverted(inverted),
-        MenuIntent::SetPaneSwitch { id, on } => outcome.missed = !set_switch(pane, &id, on),
-        MenuIntent::SetFlipOnDrag(on) => drop(set_switch(pane, FLIP_ON_DRAG.id, on)),
+        MenuIntent::SetPaneSwitch { id, on } => outcome.missed = !set_setting(pane, &id, on.into()),
+        MenuIntent::SetPaneChoice { id, value } => {
+            outcome.missed = !set_setting(pane, &id, value.into());
+        }
+        MenuIntent::SetFlipOnDrag(on) => drop(set_setting(pane, FLIP_ON_DRAG.id, on.into())),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
         MenuIntent::SetDrawingAutosave(on) => {

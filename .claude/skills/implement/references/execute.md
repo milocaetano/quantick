@@ -2,14 +2,13 @@
 
 **Level:** the higher of the plan's `Review:` and this floor: `high` for hooks, guards, auth, orders/trading, concurrency, public contracts or >600 changed lines outside `schemas/`; `low` for non-behavioral docs/config/tests or a local <=150-line change without contract change; otherwise `medium`.
 
-
 **Turns:** batch 3-5 slices a call (`sh tools/peek.sh path:a-b ...`), one `rg -l`/`-c` sweep per symbol set, never one small read a turn; wide searches go to one fresh `haiku` locator returning `path:line`.
 Build/test output goes to a file; read its `tail -30` or `grep -E "^(error|warning)|test result"`.
-Count tool calls since start or last handoff: at ~40 on a >8-file plan or ~150k context, with work left, commit a green seam (WIP if needed), append done/next to the plan and continue in a fresh `Agent` given plan path, worktree, SHA, level and next action, never the conversation; it returns SHA and checks.
+Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k context, with work left, commit a green seam (WIP if needed), append done/next to the plan and continue in a fresh `Agent` given plan path, worktree, SHA, level and next action, never the chat; it returns SHA and checks.
 
 1. **Isolate:** verify the pinned base, target, remote and CI.
    The base must contain each `After:` PR's merge, not be its branch; else stop `BLOCKED`.
-   Reuse a task worktree only if its owner, branch, base and status fit; else create one from the pinned base.
+   Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
    Target not `main`: `echo "$(git branch --show-current) origin/<target> none none" > "$(git rev-parse --absolute-git-dir)/mission-base"`.
    Preserve unrelated changes; run tools in its directory.
    Note `cargo run -q -p quantick-guards -- --report` crate.lines.ui-egui and .total at base; Size also reports the `git diff --shortstat <base>` net, tests included.
@@ -21,7 +20,7 @@ Count tool calls since start or last handoff: at ~40 on a >8-file plan or ~150k 
    Keep APIs narrow: no enum for a bool, no struct or parser beside an existing one.
    Functions <=200 lines; no unrelated restructuring or dependencies.
    Constants for policy, configuration for varying values; no secrets.
-   Make the smallest complete testable change. At ~2x planned production files or lines, or a second independent goal, stop: commit the green part serving the planned goal, open its PR, report each extra goal as its own follow-up plan, never in this PR. Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
+   Make the smallest complete testable change. At ~2x the planned `Size:` files or lines, or a second goal, stop: commit the green part serving the plan, open its PR, report each extra goal as a follow-up plan. A drive-by fix becomes a GitHub issue, never a commit here. Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
    A new module opens with a //! line; a port, hub or crate root also states its contract and owner; other comments state only a why or contract identifiers cannot.
 3. **Agent operation:** expose new user workflows via the existing API/CLI/MCP contract besides the UI: discoverable calls, validated inputs, structured results and errors, state inspection, bounded outputs, progress.
    Enforce authorization and side effects in code; retries never repeat non-idempotent actions; a fix or restyle adds no capability, call or schema beyond a refusal code; a missing one is a Decisions line.
@@ -41,8 +40,8 @@ Count tool calls since start or last handoff: at ~40 on a >8-file plan or ~150k 
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
    If pr-gate still denies, stop at once with `BLOCKED` and the denial.
 6. **PR and delivery:** before the first PR or handoff, read sibling `pr-context.md` once.
-   Merge the target before each push (`main`: `sh tools/merge_main.sh`); push and open one non-draft PR with `--base <target>`, or update the existing one.
-   Never merge by hand or force-push; into `main`, enable head-pinned auto-merge after handoff.
+   Merge the target before the first push (`main`: `sh tools/merge_main.sh`); later only on a conflict or a red check the target fixed. Push and open one non-draft PR with `--base <target>`, or update it.
+   Never merge by hand or force-push; into `main`, enable head-pinned auto-merge after handoff, once its title and body match `git diff --stat`.
    Wait in one blocking timed call (CI: `gh pr checks <N> --watch --fail-fast`), never a poll (sleep, `until`, Monitor, `gh run view`); pending after two, hand off `CI pending <url>`.
    Only a passed check on the current remote HEAD and provider merge revision is green.
    Report the full PR URL, SHA, review level/reason and test/CI/performance evidence; else a concrete `BLOCKED` cause.

@@ -38,7 +38,10 @@ impl IndicatorWiring<'_> {
         let runtime = &mut *self.runtime;
         let tabs = &mut runtime.tabs;
         let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(target.1);
-        if let Some((_, added)) = runtime.indicators.add_library(pane, target, index) {
+        if let Some((_, added)) = runtime
+            .indicators
+            .add_library(&mut pane.core, target, index)
+        {
             if let Some(attached) = added.attachment {
                 self.apply_indicator_edit(IndicatorEdit::Attached(attached));
             }

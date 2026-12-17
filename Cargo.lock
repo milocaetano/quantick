@@ -3135,6 +3135,7 @@ dependencies = [
  "quantick-drawings",
  "quantick-engine",
  "quantick-indicators",
+ "quantick-layers",
  "quantick-operability",
  "quantick-orderflow",
  "quantick-paper",
@@ -3507,8 +3508,13 @@ dependencies = [
 name = "quantick-shell-runtime"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.3.4",
  "quantick-alerts",
  "quantick-chart",
+ "quantick-chart-interaction",
+ "quantick-control-handlers",
+ "quantick-control-wire",
+ "quantick-drawings",
  "quantick-engine",
  "quantick-feed",
  "quantick-indicators",
@@ -3519,6 +3525,7 @@ dependencies = [
  "quantick-session",
  "quantick-stores",
  "quantick-strategy",
+ "quantick-test-support",
  "quantick-ui-model",
  "quantick-workspace",
  "reqwest",
@@ -3526,6 +3533,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "toml 0.8.20",
+ "tracing",
 ]
 
 [[package]]
@@ -3619,7 +3627,6 @@ dependencies = [
  "egui",
  "egui-phosphor",
  "egui_kittest",
- "getrandom 0.3.4",
  "png",
  "quantick-alerts",
  "quantick-appearance",

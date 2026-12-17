@@ -118,3 +118,18 @@ fn a_reduction_leaves_with_its_window() {
     assert_eq!(shift.point(0.75), Some(0.625), "a lane reduction moves");
     assert_eq!(shift.point(0.55), None, "one past the opening is gone");
 }
+
+/// A stepped line keeps its run into the opening: the painter clips it, so
+/// the best bid never piles onto the divider.
+#[test]
+fn a_line_vertex_moves_with_its_window_uncut() {
+    let shift = panned();
+    let rows = [
+        ("a bar's vertex stays", 0.2, 0.2),
+        ("a lane vertex moves", 0.75, 0.625),
+        ("one past the opening runs on left of it", 0.5, 0.375),
+    ];
+    for (row, x, expected) in rows {
+        assert!((shift.line_x(x) - expected).abs() < 1e-9, "{row}");
+    }
+}

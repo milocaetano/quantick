@@ -8,6 +8,7 @@ use quantick_orderflow::projection::bbo_strokes;
 
 use super::heatmap::{FlowFrame, palette_of};
 use super::layer;
+use crate::flow_geometry::ProjectedLayout;
 use crate::indicator_scene::SceneLayer;
 
 /// The projected lines, over the heatmap and under the dots, clipped to the
@@ -19,12 +20,11 @@ pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
         return None;
     }
     let (layout, style) = (frame.layout, frame.style);
-    let tape = layout.with_lane_only();
     let opaque = |[r, g, b]: [u8; 3]| PremultipliedRgba::from_rgb(r, g, b);
     let colors = BubbleColors::resolve(&palette_of(style), &style.bubbles, opaque, |c| {
         [c.r(), c.g(), c.b()]
     });
-    let place = |[x, y]: [f64; 2]| [tape.x(x), layout.y_unclamped(y)];
+    let place = |[x, y]: [f64; 2]| [lane_x(layout, x), layout.y_unclamped(y)];
     let high_up = layout.y_unclamped(0.0) < layout.y_unclamped(1.0);
     let prims = bbo_strokes(&frame.projection.bbo_lines, place, high_up)
         .into_iter()
@@ -44,4 +44,24 @@ pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
         })
         .collect();
     Some(layer(layout.lane_rect(), prims))
+}
+
+/// Screen x of a line vertex on the tape's clock ([`LaneShift::line_x`]):
+/// one the shift moved before the opening runs on left of it, clipped there,
+/// rather than piling onto the divider.
+///
+/// [`LaneShift::line_x`]: quantick_orderflow::projection::LaneShift::line_x
+fn lane_x(layout: ProjectedLayout<'_>, x: f64) -> f32 {
+    let tape = layout.with_lane_only();
+    let Some(shift) = layout.lane_shift else {
+        return tape.x(x);
+    };
+    let regions = layout.slot_count.max(1) as f64;
+    let opening = (regions - 1.0) / regions;
+    let x = shift.line_x(x);
+    if x >= opening {
+        return tape.x(x);
+    }
+    let before = ((x - opening) * regions) as f32 * layout.lane_width_px;
+    tape.x(opening) + before
 }

@@ -1,15 +1,26 @@
-//! The strategy-describe provider: the credential and HTTP client live on one
-//! worker with bounded mailboxes. The conversation and its window are the
-//! shell's; this is the [`Provider`] they talk to.
+//! The strategy-describe provider and the focused chart: the credential and
+//! HTTP client live on one worker with bounded mailboxes, and [`Focused`]
+//! reads and saves onto the focused market window's chart. The conversation
+//! and its window are the shell's; these are the [`Provider`] and [`Chart`]
+//! it talks to.
+use quantick_drawings::DrawingId;
+use quantick_session::pane_live_trade::drawing_region;
+use quantick_session::script_draft;
+use quantick_session::script_strategies::ScriptPlacement;
+use quantick_session::strategies::TabStrategies;
+use quantick_session::tab::Tab;
+use quantick_session::tab_shell::TabShell;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::strategy_describe::settings::Settings;
 use quantick_ui_model::strategy_describe::{
-    Context, Reply, Request,
-    conversation::{Completion, Provider},
+    ChartFacts, Context, HistoricalClose, MAX_BARS, Reply, Request,
+    conversation::{Chart, Completion, Provider},
     credential::Credential,
     protocol, settings,
 };
+use quantick_workspace::arrangement::Arrangement;
 use std::{
+    path::Path,
     sync::Arc,
     sync::mpsc::{Receiver, SyncSender, sync_channel},
     time::Duration,
@@ -205,6 +216,138 @@ impl Provider for Worker {
     }
     fn poll(&mut self) -> Option<Completion> {
         self.mailbox.as_ref()?.receive.try_recv().ok()
+    }
+}
+
+/// The focused chart port, borrowed for one conversation step: the focused
+/// market window's selected tab and its focused pane, and the library a save
+/// writes into.
+pub struct Focused<'a, S: TabShell> {
+    tabs: &'a mut Arrangement<Tab<S>>,
+    library: Option<&'a Path>,
+    opened: bool,
+}
+
+impl<'a, S: TabShell> Focused<'a, S> {
+    /// The focused chart of `tabs`, saving into `library`, or the operator's
+    /// strategies folder when there is none.
+    pub const fn new(tabs: &'a mut Arrangement<Tab<S>>, library: Option<&'a Path>) -> Self {
+        Self {
+            tabs,
+            library,
+            opened: false,
+        }
+    }
+
+    /// Whether the step asked for the conversation's window to open.
+    pub const fn asked_open(&self) -> bool {
+        self.opened
+    }
+
+    fn pinned(&self, context: &Context) -> &S::Pane {
+        pinned_tab(self.tabs, context).focused_pane()
+    }
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "the focused market window always selects a live tab"
+)]
+fn focused_tab<S: TabShell>(tabs: &Arrangement<Tab<S>>) -> (u64, &Tab<S>) {
+    let windows = tabs.windows();
+    windows
+        .window(windows.focused())
+        .and_then(|window| {
+            let id = window.selected().0;
+            tabs.by_id(id).map(|tab| (id, tab))
+        })
+        .expect("focused market window selects a live tab")
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "a pinned context was validated against a live tab before the call"
+)]
+fn pinned_tab<'a, S: TabShell>(tabs: &'a Arrangement<Tab<S>>, context: &Context) -> &'a Tab<S> {
+    tabs.by_id(context.tab).expect("validated pinned tab")
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "a pinned context was validated against a live tab before the call"
+)]
+fn pinned_tab_mut<'a, S: TabShell>(
+    tabs: &'a mut Arrangement<Tab<S>>,
+    context: &Context,
+) -> &'a mut Tab<S> {
+    tabs.by_id_mut(context.tab).expect("validated pinned tab")
+}
+
+fn history<S: TabShell>(
+    pane: &S::Pane,
+    placement: ScriptPlacement<DrawingId>,
+    live_only: bool,
+) -> Vec<HistoricalClose> {
+    let series = pane.series_read();
+    let first_slot = if live_only { series.seam_slot() } else { 0 };
+    script_draft::read_history(&series, first_slot, MAX_BARS, |slot| {
+        placement
+            .drawing()
+            .and_then(|id| drawing_region(&pane.drawings, id, slot))
+    })
+}
+
+impl<S: TabShell> Chart for Focused<'_, S> {
+    fn capture(&mut self) -> Context {
+        let tabs = &*self.tabs;
+        let (id, tab) = focused_tab(tabs);
+        let pane = tab.focused_pane();
+        let facts = ChartFacts {
+            workspace: tabs.owner(),
+            tab: id,
+            pane: pane.id,
+            market: (&tab.core.active.0, &tab.core.active.1),
+            bars: pane.series.bar_config(),
+            indicators: pane.indicators.all().iter().map(|v| &*v.label).collect(),
+            drawings: &pane.drawings,
+            closed_slots: pane.closed_slots(),
+        };
+        Context::assemble(facts, |placement| history::<S>(pane, placement, false))
+    }
+    fn shows(&self, context: &Context) -> bool {
+        let (id, tab) = focused_tab(self.tabs);
+        let pane = tab.focused_pane();
+        context.matches_chart(
+            self.tabs.owner(),
+            id,
+            pane.id,
+            (&tab.core.active.0, &tab.core.active.1),
+            &pane.series.bar_config(),
+        )
+    }
+    fn opened(&mut self) {
+        self.opened = true;
+    }
+    fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), ModelError> {
+        let pane = self.pinned(context);
+        quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, pane.closed_slots())
+            .map_err(|err| ModelError::invalid(err.to_string()))
+    }
+    fn warm_history(&self, context: &Context) -> Vec<HistoricalClose> {
+        history::<S>(self.pinned(context), context.placement, true)
+    }
+    fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
+        let paths = crate::operator_home::operator_paths();
+        let folder = self
+            .library
+            .unwrap_or_else(|| Path::new(paths.strategies_dir.as_deref().unwrap_or("strategies")));
+        quantick_stores::script_library::ScriptLibrary::open(folder)
+            .create_source(id, source)
+            .map(drop)
+            .map_err(ModelError::from)
+    }
+    fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId> {
+        &mut pinned_tab_mut(self.tabs, context).core.market.strategies
     }
 }
 

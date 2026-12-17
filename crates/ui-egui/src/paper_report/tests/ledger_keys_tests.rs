@@ -1,5 +1,6 @@
 use crate::event_test_support::key_press;
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::ReportTestControls as _;
 // The ledger frame by frame through egui: the inline rename saves on Enter
 // and answers Esc only while it holds the keyboard, an edit whose row is
 // gone is gone too, and the tag strip never widens the dock.

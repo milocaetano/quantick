@@ -22,7 +22,6 @@ impl Dispatch for QuantickApp {
     }
 }
 
-const SENTENCE: &str = "On this Renko chart, alert at brick close when the brick reverses color and its point of control moves in the same direction. For an up brick after a down brick, the POC must be higher. For a down brick after an up brick, the POC must be lower.";
 const ORACLE: &str = include_str!("../../../scripts/renko_poc_flip.pine");
 fn configured(endpoint: &str, key: &str) -> Worker {
     let dir = crate::scratch::ScratchDir::new("strategy-config");
@@ -249,7 +248,7 @@ fn chat_stays_open_and_typing_under_held_shift_and_ctrl() {
 }
 
 #[test]
-fn literal_key_is_rejected_at_native_send_and_chart_capture_without_losing_the_chat() {
+fn literal_key_is_rejected_at_native_send_without_losing_the_chat() {
     let fixture = http::provider(vec![]);
     let mut app = app_with_worker(configured(&fixture.endpoint, "key='fixture-credential'"));
     let ctx = egui::Context::default();
@@ -272,16 +271,6 @@ fn literal_key_is_rejected_at_native_send_and_chart_capture_without_losing_the_c
         app.surfaces.toast.model_state.message(),
         Some("Input contains the provider credential")
     );
-    assert_eq!(app.dispatch(Intent::Command(Command::Read)).unwrap(), clean);
-
-    let original = std::mem::replace(
-        &mut app.active_tab_mut().core.active.1,
-        "fixture-credential".into(),
-    );
-    let refused = app.dispatch(Intent::Command(Command::Open)).unwrap_err();
-    assert!(!format!("{refused:?}").contains("fixture-credential"));
-    assert_eq!(app.surfaces.strategy_describe.model_state.status, clean);
-    app.active_tab_mut().core.active.1 = original;
     assert_eq!(app.dispatch(Intent::Command(Command::Read)).unwrap(), clean);
     assert!(fixture.requests.lock().unwrap().is_empty());
 }
@@ -375,168 +364,6 @@ fn sibling_presentation_keeps_pending_work_and_transferring_the_tab_rebinds_its_
         .unwrap();
     assert_eq!(late, cancelled);
     assert!(fixture.requests.lock().unwrap().is_empty());
-}
-
-fn seed_renko(app: &mut QuantickApp) {
-    let pane = app.active_tab_mut().focused_pane_mut();
-    pane.set_spec(
-        quantick_engine::bar_registry::BUILTIN_BARS
-            .parse("renko:3")
-            .unwrap(),
-    );
-    pane.series.state.set_footprint_group(Decimal::ONE);
-    pane.series.state.set_footprint_enabled(true);
-    let mut levels: Vec<(i64, i64)> = (0..70).map(|i| (100 + i % 2, 1)).collect();
-    levels.extend([
-        (99, 1),
-        (102, 1000),
-        (105, 1),
-        (106, 1000),
-        (107, 1),
-        (103, 1000),
-        (101, 1),
-    ]);
-    for (i, (price, quantity)) in levels.into_iter().enumerate() {
-        let mut print = trade(i as u64 + 1);
-        print.price = price.into();
-        print.quantity = quantity.into();
-        pane.ingest_live_trade(&print);
-    }
-    assert_eq!(pane.closed_slots(), 4);
-    assert!(pane.series.state.partial().is_some());
-}
-#[test]
-fn renko_poc_flip_chat_to_alarm() {
-    let fixture = http::provider(vec![
-        json!({"question":"Both directions?"}),
-        json!({"source":"indicator(\"incomplete\")\nx = missing_variable","summary":"Draft"}),
-        json!({"source":ORACLE,"summary":"Ring on a POC-confirmed brick reversal."}),
-    ]);
-    let mut app = app_with_worker(configured(&fixture.endpoint, "key='fixture-credential'"));
-    let dir = crate::scratch::ScratchDir::new("describe-renko");
-    app.surfaces.strategy_describe.view.library = Some(dir.to_path_buf());
-    seed_renko(&mut app);
-    let ctx = egui::Context::default();
-    let menu = panels(&mut app, &ctx);
-    click_sized(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        painted_text_center(&menu, "Describe a strategy...").unwrap(),
-    );
-    let revision = app.surfaces.strategy_describe.model_state.status.revision;
-    app.dispatch(Intent::Command(Command::Submit {
-        revision,
-        text: SENTENCE.into(),
-    }))
-    .unwrap();
-    wait_phase(&mut app, &ctx, Phase::Question);
-    let revision = app.surfaces.strategy_describe.model_state.status.revision;
-    app.dispatch(Intent::Command(Command::Submit {
-        revision,
-        text: "Yes, both.".into(),
-    }))
-    .unwrap();
-    wait_phase(&mut app, &ctx, Phase::Preview);
-    let state = &app.surfaces.strategy_describe.model_state;
-    assert_eq!(state.context().unwrap().history.len(), 4);
-    let status = state.status.clone();
-    let markers = &status.draft.as_ref().unwrap().markers;
-    assert_eq!(
-        markers.iter().map(|m| (m.slot, m.side)).collect::<Vec<_>>(),
-        [
-            (1, quantick_engine::Side::Buy),
-            (3, quantick_engine::Side::Sell)
-        ]
-    );
-    let mut tail = trade(100);
-    tail.price = Decimal::from(97);
-    app.active_tab_mut()
-        .focused_pane_mut()
-        .ingest_live_trade(&tail);
-    assert!(app.active_tab().focused_pane().closed_slots() > 4);
-    assert_eq!(
-        app.dispatch(Intent::Command(Command::Read)).unwrap(),
-        status
-    );
-    let cmd = Command::Save {
-        revision: status.revision,
-        id: "confirmed.pine".into(),
-    };
-    let saved = app.dispatch(Intent::Command(cmd.clone())).unwrap();
-    assert_eq!(saved.phase, Phase::Saved, "{saved:?}");
-    assert_eq!(app.dispatch(Intent::Command(cmd)).unwrap(), saved);
-    let alarms = app.active_tab().core.market.strategies.script_readings();
-    assert_eq!(alarms.len(), 2);
-    assert!(
-        alarms
-            .iter()
-            .all(|a| a.script == "confirmed.pine" && a.disarm_reason.is_none())
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("confirmed.pine")).unwrap(),
-        ORACLE
-    );
-    let requests = fixture.requests.lock().unwrap();
-    assert_eq!(requests.len(), 3);
-    for request in requests.iter() {
-        assert!(request.to_string().contains(SENTENCE));
-        assert_eq!(request["messages"][1], requests[0]["messages"][1]);
-    }
-    let correction = requests[2]["messages"].as_array().unwrap().last().unwrap()["content"]
-        .as_str()
-        .unwrap();
-    assert!(
-        correction.contains("PINE_")
-            && correction.contains("line")
-            && correction.contains("missing_variable")
-    );
-}
-
-#[test]
-fn save_failure_does_not_register_alarms_or_retry_a_file_write() {
-    for collision in [true, false] {
-        let fixture = http::provider(vec![
-            json!({"source":ORACLE,"summary":"Confirmed reversal"}),
-        ]);
-        let mut app = app_with_worker(configured(&fixture.endpoint, "key='fixture-credential'"));
-        let dir = crate::scratch::ScratchDir::new("describe-failed-save");
-        let file = dir.join("occupied.pine");
-        std::fs::write(&file, "original source").unwrap();
-        app.surfaces.strategy_describe.view.library = Some(if collision {
-            dir.to_path_buf()
-        } else {
-            file.clone()
-        });
-        let revision = app
-            .dispatch(Intent::Command(Command::Open))
-            .unwrap()
-            .revision;
-        app.dispatch(Intent::Command(Command::Submit {
-            revision,
-            text: "Ring on reversal".into(),
-        }))
-        .unwrap();
-        wait_phase(&mut app, &egui::Context::default(), Phase::Preview);
-        let cmd = Command::Save {
-            revision: app.surfaces.strategy_describe.model_state.status.revision,
-            id: "occupied.pine".into(),
-        };
-        let result = app.dispatch(Intent::Command(cmd.clone())).unwrap();
-        assert_eq!(result.phase, Phase::Failed);
-        assert!(!result.message.is_empty());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "original source");
-        std::fs::remove_file(&file).unwrap();
-        assert_eq!(app.dispatch(Intent::Command(cmd)).unwrap(), result);
-        assert!(
-            app.active_tab()
-                .core
-                .market
-                .strategies
-                .script_readings()
-                .is_empty()
-        );
-    }
 }
 
 #[test]
