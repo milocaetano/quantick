@@ -1,3 +1,4 @@
+use crate::event_test_support::press_at;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
@@ -423,19 +424,6 @@ fn double_click_asking(
         chart_settings |= asks.contains(&PaneAsk::ChartSettings);
     }
     (request, chart_settings)
-}
-
-/// One frame's primary press or release at `pos`.
-fn press_at(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(pos),
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        },
-    ]
 }
 
 /// One press and release at `pos`, far enough apart in frames that egui

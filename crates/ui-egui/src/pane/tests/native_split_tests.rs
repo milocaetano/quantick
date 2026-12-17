@@ -13,7 +13,7 @@ use quantick_session::pane_stack::TabPane;
 
 const LANE_PX: f32 = 350.0;
 
-fn bar(low: i64, high: i64, close: i64) -> Bar {
+pub(super) fn bar(low: i64, high: i64, close: i64) -> Bar {
     Bar {
         open_time: 0,
         close_time: 0,

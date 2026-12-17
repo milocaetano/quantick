@@ -18,7 +18,6 @@ quantick-chart-interaction = { path = "../chart-interaction" }
 # anchored to its bars, and the footprint bar its closes are heard with.
 quantick-backpressure = { path = "../backpressure" }
 quantick-drawings = { path = "../drawings" }
-quantick-indicators = { path = "../indicators" }
 quantick-engine = { path = "../engine" }
 # The order-flow pane (`pane_flow`): its book worker, the depth events it
 # hands that worker and the layer switches its panel flips.
@@ -74,6 +73,8 @@ quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 toml = { workspace = true }
 # The broker double the entry-pause tests route a real account through.
 quantick-paper = { path = "../paper", features = ["test-support"] }
+# The layer tests point the chart-layers file at a scratch path.
+quantick-stores = { path = "../stores", features = ["test-paths"] }
 
 [lints]
 workspace = true

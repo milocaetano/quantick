@@ -5,13 +5,6 @@ use crate::panel_test_support::TestPass as _;
 use crate::app::chrome::capsule::snapshot;
 use crate::canvas_layout::{LAYOUT_PRESETS, preset};
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
-    for _ in 1..count {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
-}
-
 /// The centre of the first painted text starting with `wanted`.
 fn painted_starting(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
     fn walk(shape: &egui::Shape, wanted: &str) -> Option<egui::Pos2> {

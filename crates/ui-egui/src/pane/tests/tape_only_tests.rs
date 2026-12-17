@@ -1,9 +1,8 @@
 //! A pane in tape-only mode fits its price axis to the tape and the candles
 //! the beside view would show, never to the rest of the candles.
 
+use super::native_split_tests::bar;
 use eframe::egui;
-use quantick_engine::Bar;
-use rust_decimal::Decimal;
 
 use crate::orderflow_view::LiveLane;
 use crate::pane::ChartPane;
@@ -11,20 +10,6 @@ use crate::pane::frame_layout::{FrameLayout, Series};
 use crate::price_view::PriceView;
 use crate::state::BarSpec;
 use quantick_session::pane_stack::TabPane;
-
-fn bar(low: i64, high: i64, close: i64) -> Bar {
-    Bar {
-        open_time: 0,
-        close_time: 0,
-        open: Decimal::from(close),
-        high: Decimal::from(high),
-        low: Decimal::from(low),
-        close: Decimal::from(close),
-        buy_volume: Decimal::ONE,
-        sell_volume: Decimal::ONE,
-        trade_count: 1,
-    }
-}
 
 /// The candles span 400..1600; the tape traded 995..1015 and last printed
 /// at 1005. Tape only, beside the tape there would stand only the 990..1010

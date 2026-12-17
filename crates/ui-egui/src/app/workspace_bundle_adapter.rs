@@ -147,10 +147,9 @@ impl CockpitDesk for WorkspaceBundleAdapter<'_> {
                 self.arrangement.restore_workspace(workspace);
             }
             ReloadStep::ChartLayers => {
-                let active = self.arrangement.tabs.active_index();
-                let arrangement = &mut self.arrangement;
-                let (workspace, tabs) = (&mut *arrangement.workspace, &mut *arrangement.tabs);
-                crate::chart_layers::restore(workspace, tabs, active, arrangement.style);
+                let (tabs, style) = (&mut *self.arrangement.tabs, &mut *self.arrangement.style);
+                let (active, registry) = (tabs.active_index(), crate::pane::registered_layers());
+                quantick_session::tab_layers::restore(files, tabs, active, style, &registry);
             }
             // Every open tab wears the imported settings of its asset, so its
             // next edit files over them rather than over what it showed before.

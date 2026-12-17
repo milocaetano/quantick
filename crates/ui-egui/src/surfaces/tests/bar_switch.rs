@@ -1,3 +1,4 @@
+use crate::event_test_support::key_press;
 use crate::panel_test_support::TestPass as _;
 use std::time::Instant;
 
@@ -70,16 +71,6 @@ fn frame_in(
     response
 }
 
-fn key(key: egui::Key) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
 #[test]
 fn a_typed_digit_opens_the_switch_on_the_registry_candidates() {
     let ctx = egui::Context::default();
@@ -119,8 +110,8 @@ fn enter_applies_the_highlighted_row_to_the_pane_it_opened_over() {
     // egui holds a focus filter only from the frame after focus arrived.
     frame(&mut surface, &ctx, Vec::new());
     frame(&mut surface, &ctx, Vec::new());
-    frame(&mut surface, &ctx, vec![key(egui::Key::ArrowDown)]);
-    let response = frame(&mut surface, &ctx, vec![key(egui::Key::Enter)]);
+    frame(&mut surface, &ctx, vec![key_press(egui::Key::ArrowDown)]);
+    let response = frame(&mut surface, &ctx, vec![key_press(egui::Key::Enter)]);
     let chosen = quantick_engine::bar_registry::BUILTIN_BARS.quick_candidates(15)[1];
     assert_eq!(
         response.bar_switch(),
@@ -147,7 +138,7 @@ fn the_hook_opened_switch_follows_focus_to_the_time_pane() {
     env.focused_side = crate::pane::PaneSide::Time(0);
     frame_in(&mut surface, &ctx, Vec::new(), &env);
     assert!(surface.is_open(), "still open over the time pane");
-    let response = frame_in(&mut surface, &ctx, vec![key(egui::Key::Enter)], &env);
+    let response = frame_in(&mut surface, &ctx, vec![key_press(egui::Key::Enter)], &env);
     assert_eq!(
         response.bar_switch().map(|request| request.side),
         Some(crate::pane::PaneSide::Time(0))
@@ -155,7 +146,7 @@ fn the_hook_opened_switch_follows_focus_to_the_time_pane() {
 
     surface.open(0, PaneSide::Flow, "15");
     frame(&mut surface, &ctx, Vec::new());
-    let response = frame_in(&mut surface, &ctx, vec![key(egui::Key::Enter)], &env);
+    let response = frame_in(&mut surface, &ctx, vec![key_press(egui::Key::Enter)], &env);
     assert_eq!(response.bar_switch(), None);
     assert!(
         !surface.is_open(),
@@ -170,7 +161,7 @@ fn losing_the_keyboard_closes_it_and_leaves_enter_alone() {
     surface.open(0, crate::pane::PaneSide::Flow, "15");
     frame(&mut surface, &ctx, Vec::new());
     ctx.memory_mut(|memory| memory.surrender_focus(egui::Id::unique("bar_switch").with("query")));
-    let response = frame(&mut surface, &ctx, vec![key(egui::Key::Enter)]);
+    let response = frame(&mut surface, &ctx, vec![key_press(egui::Key::Enter)]);
     assert_eq!(response.bar_switch(), None);
     assert!(!surface.is_open());
 }
@@ -185,7 +176,7 @@ fn a_letter_and_enter_in_one_frame_answer_the_lettered_list() {
     let response = frame(
         &mut surface,
         &ctx,
-        vec![egui::Event::Text("t".into()), key(egui::Key::Enter)],
+        vec![egui::Event::Text("t".into()), key_press(egui::Key::Enter)],
     );
     assert_eq!(
         response
@@ -213,7 +204,7 @@ fn a_focused_widget_keeps_typed_digits_and_escape_surrenders_query_focus() {
         "opening paints and focuses in the same frame"
     );
     assert_eq!(
-        frame(&mut surface, &ctx, vec![key(egui::Key::Escape)]).bar_switch(),
+        frame(&mut surface, &ctx, vec![key_press(egui::Key::Escape)]).bar_switch(),
         None
     );
     assert!(!surface.is_open());
@@ -295,7 +286,7 @@ fn captured_hook_updates_the_registered_model_before_first_paint_once() {
     assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("bar_switch").with("query"))));
     let _ = ctx.test_pass(
         egui::RawInput {
-            events: vec![key(egui::Key::Escape)],
+            events: vec![key_press(egui::Key::Escape)],
             ..Default::default()
         },
         |ctx| {

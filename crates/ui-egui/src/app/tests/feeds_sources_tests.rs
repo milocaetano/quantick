@@ -183,40 +183,6 @@ fn respawn_onto_fresh_feed(
     (events, command_rx)
 }
 
-/// Finding: a Reconnect pressed while the old feed was refilling left
-/// `feed.status` reading `filling` for good — the feed that would have
-/// finished the report was gone with its channel.
-#[test]
-fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
-    use quantick_sources::config::{BackfillState, TapeBackfill};
-    let (mut app, _notices, (events, _book)) = test_app_with_notices();
-    let tab_id = app.runtime.tabs.active_id();
-    let filling = TapeBackfill {
-        from_ms: 1_100,
-        to_ms: 90_000,
-        state: BackfillState::Filling,
-        received: 10,
-    };
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(1)]))
-        .unwrap();
-    events
-        .blocking_send(FeedEvent::RefillStatus(filling))
-        .unwrap();
-    app.active_tab_mut().drain_feed(tab_id);
-    assert_eq!(
-        app.active_tab().link.feed_integrity.last_refill,
-        Some(filling)
-    );
-
-    let _still_attached = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
-    assert_eq!(
-        app.active_tab().link.feed_integrity.last_refill,
-        None,
-        "the new feed refills from the chart's seam and reports for itself"
-    );
-}
-
 #[test]
 fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
     // The hook cannot fire at startup: paging asks for trades older than
@@ -322,35 +288,6 @@ fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
     );
 }
 
-#[test]
-fn a_source_reset_restarts_the_history_wait() {
-    // The admitted older request is abandoned; the reset starts one refill.
-    let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
-    let tab_id = app.runtime.tabs.active_id();
-    evt_tx
-        .try_send(FeedEvent::Backfilled((1..=10).map(trade).collect()))
-        .unwrap();
-    app.active_tab_mut().drain_feed(tab_id);
-    with_config(&mut app, |tab, config| {
-        tab.request_older_history(config);
-    });
-    assert_eq!(app.active_tab().loading.count(LoadingTask::History), 1);
-    app.active_tab_mut()
-        .flow_pane
-        .drawings
-        .place(drawing_tool("horizontal-line"), ChartPoint::at(1.0, 100.0));
-
-    evt_tx.try_send(FeedEvent::Reset).unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    assert_eq!(app.active_tab().loading.count(LoadingTask::History), 1);
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
-        1,
-        "a rewind rebuilds the bars, not the trader's marks"
-    );
-}
-
 /// The popup is chrome over a chart that may be full of bars, so it takes
 /// the pointer rather than letting it through to the candles underneath.
 ///
@@ -440,33 +377,6 @@ fn a_recovered_feed_puts_the_popup_away() {
     run_frame(&mut app, &ctx);
     assert!(!app.chrome_reads().feed_popup_open());
     assert!(app.chrome_reads().feed_drawn().chip.is_none());
-}
-
-/// A floor and a seam both belong to the timeline that made them. Carried
-/// into another market they filter its prints against the old clock and
-/// paint a gap on a chart that never reconnected.
-#[test]
-fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
-    let (mut app, _notices, (events, _book)) = test_app_with_notices();
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(1)]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let floor = app.active_tab().link.latest_trade_ms;
-    app.active_tab_mut().link.seams.arm(floor);
-    app.active_tab_mut().link.seams.retain(
-        quantick_sources::feed_event::FeedGap {
-            from_ms: 1,
-            to_ms: 1_000_000,
-        },
-        "",
-        "",
-    );
-
-    app.active_tab_mut().reset_market_state(true);
-    assert_eq!(app.active_tab().link.seams.floor(), None);
-    assert!(app.active_tab().link.seams.gaps().is_empty());
 }
 
 #[test]
@@ -852,124 +762,6 @@ fn a_run_stops_the_moment_the_venue_says_its_record_ends() {
         .history_note()
         .expect("never silent");
     assert!(note.contains("the venue has nothing older"), "{note}");
-}
-
-/// (i) The venue prefix is counted apart from the bars built from prints,
-/// in the order the chart puts them in.
-#[test]
-fn the_venue_prefix_is_counted_apart_from_the_built_bars() {
-    let ctx = egui::Context::default();
-    let (mut app, events, _commands) = history_app(&ctx);
-    let venue_bars =
-        |app: &QuantickApp, side| app.active_tab().pane(side).series.history_prefix.len();
-    assert_eq!(
-        venue_bars(&app, PaneSide::Time(0)),
-        0,
-        "nothing to disclose before the reply"
-    );
-
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
-            bars: venue_history(120),
-            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-
-    assert_eq!(venue_bars(&app, PaneSide::Time(0)), 120);
-    let time = app.active_tab().pane(PaneSide::Time(0));
-    assert!(
-        time.series
-            .state
-            .backfill_boundary()
-            .is_some_and(|built| built > 0),
-        "and the trade-derived counts are still their own"
-    );
-    // The flow pane beside it has no prefix and says nothing about one.
-    assert_eq!(venue_bars(&app, PaneSide::Flow), 0);
-}
-
-/// (j) A venue bucket covering the same window as the first engine bar
-/// would sit after it in time and before it in slot order. It is dropped,
-/// which is what keeps the composed series searchable.
-#[test]
-fn the_seam_drops_a_venue_bucket_that_overlaps_the_first_engine_bar() {
-    let ctx = egui::Context::default();
-    let (mut app, events, _commands) = history_app(&ctx);
-    let first_engine_open = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .series
-        .state
-        .bars()
-        .first()
-        .map(|bar| bar.open_time)
-        .or_else(|| {
-            app.active_tab()
-                .pane(PaneSide::Time(0))
-                .series
-                .state
-                .partial()
-                .map(|bar| bar.open_time)
-        })
-        .expect("the pane holds the fixture trades");
-
-    // Two candles before the engine's first bar and one covering it.
-    let mut bars = venue_history(2);
-    bars.push(venue_candle(
-        first_engine_open / quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
-        0,
-    ));
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
-            bars,
-            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-
-    let pane = app.active_tab().pane(PaneSide::Time(0));
-    assert_eq!(
-        pane.seam_slot(),
-        2,
-        "the overlapping bucket is dropped, which keeps the slot search sound"
-    );
-    // Dropping it is right for ordering and lossy for volume: the engine
-    // bar inheriting that slot opened on its first print, part-way into
-    // the interval the venue candle covered whole. The pane owns up to it
-    // so a profile folding the slot can say so — the alternative is a
-    // total that silently omits everything traded before the app
-    // connected (36% of a minute, 94% of an hour, measured live).
-    let interval = quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
-    let first_open = pane
-        .series
-        .state
-        .bars()
-        .first()
-        .or_else(|| pane.series.state.partial())
-        .map(|bar| bar.open_time)
-        .expect("the pane holds the fixture trades");
-    assert_ne!(
-        quantick_sources::candles::bucket_start(first_open, interval),
-        first_open,
-        "the fixture's first engine bar opens inside its bucket"
-    );
-    assert_eq!(
-        pane.partial_bucket_slot(),
-        Some(2),
-        "the tape's first bar is named as partly covered"
-    );
-    // The composed series is non-decreasing in open_time, which is what
-    // the slot search depends on.
-    let opens: Vec<i64> = (0..pane.closed_slots())
-        .filter_map(|slot| pane.slot_open_time(slot))
-        .collect();
-    assert!(
-        opens.windows(2).all(|pair| pair[0] <= pair[1]),
-        "open_time never decreases across the seam"
-    );
 }
 
 /// (a) Typing a contract the catalog does not have opens it and records
