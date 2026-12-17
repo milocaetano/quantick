@@ -1,6 +1,5 @@
 //! Bind editor requests and its bounded validation worker to existing chart slots.
 use super::indicator_wiring::IndicatorWiring;
-use super::layout_wiring::Tabs;
 use super::workspace_runtime::WorkspaceRuntime;
 use super::{arrangement_host::ArrangementHost, indicator_manager::IndicatorState};
 use crate::surfaces::Surfaces;
@@ -10,6 +9,7 @@ use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, Script
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::script_editor::{Effect, Intent};
 use quantick_ui_model::script_editor_host::{self as host, EditorHost, FocusedPane};
+use quantick_ui_model::tab_layout::Tabs;
 use quantick_workspace::layout_store::LayoutStore;
 use std::time::Instant;
 

@@ -155,7 +155,6 @@ use frame_calls::FrameCalls;
 mod frame_tail;
 mod health;
 mod indicator_manager;
-mod indicator_operations;
 mod indicator_owner;
 mod indicator_wiring;
 pub(crate) mod launch_hooks;

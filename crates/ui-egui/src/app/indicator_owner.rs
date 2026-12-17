@@ -43,7 +43,7 @@ impl ScriptsPort for IndicatorWiring<'_> {
         );
         let pane = runtime.tabs.runtime_mut(active).pane_mut(target.1);
         let registry = &mut runtime.indicators.registry;
-        let attached = registry.attach_script(pane, target, name, source, by_operator);
+        let attached = registry.attach_script(&mut pane.core, target, name, source, by_operator);
         let owner = attached.target;
         self.apply_indicator_edit(IndicatorEdit::Attached(attached));
         AttachedScript {
