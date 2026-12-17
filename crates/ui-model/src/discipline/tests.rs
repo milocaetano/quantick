@@ -33,7 +33,7 @@ fn lock(rules: &LockRules, sim: &str) -> LockHandle {
 }
 
 fn view(rules: &LockRules, sim: &str) -> Option<DayView> {
-    DayView::of(&lock(rules, sim).report(), "sim")
+    DayView::of(&lock(rules, sim).report(), "sim", "")
 }
 
 /// A day's name, rules and SIM table, then the signal's tone, label, fill
@@ -139,7 +139,7 @@ fn the_signal_hides_only_while_every_rule_is_off_today_and_next() {
     edited
         .set_rules(Preset::Light.rules(LockMode::Refuse))
         .expect("valid rules");
-    let shown = DayView::of(&edited.report(), "sim").expect("the next session has a rule");
+    let shown = DayView::of(&edited.report(), "sim", "").expect("the next session has a rule");
     assert_eq!(shown.signal.tone, Tone::Calm);
     assert_eq!(shown.signal.figures, "day +120", "no limit in force today");
     assert!(shown.card.note.starts_with(EDITED_NOTE));
@@ -274,7 +274,7 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     let report = lock.report();
     assert_eq!(report.rules, wanted, "a quiet day takes the edit today");
     assert_eq!(report.next_rules, None);
-    let card = DayView::of(&report, "sim").expect("rules on").card;
+    let card = DayView::of(&report, "sim", "").expect("rules on").card;
     assert_eq!(card.note, TODAY_NOTE, "until the day's first trade");
     assert_eq!(
         RulesForm::new(&wanted).rules(),
@@ -344,5 +344,48 @@ fn two_unreadable_numbers_name_the_first_in_the_locks_table_order() {
             .err()
             .as_deref(),
         Some("the contract margin is not a number: 'y'")
+    );
+}
+
+#[test]
+fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
+    // Warn mode: the trader's own lock still refuses, so it reads LOCKED.
+    let mut rules = LockRules {
+        mode: LockMode::Warn,
+        ..LockRules::default()
+    };
+    let mut btc = LockRules::default();
+    btc.daily_loss.enabled = true;
+    rules.assets.insert("BTC".to_owned(), btc);
+    let lock = lock(&rules, "");
+    lock.lock_now(quantick_paper::trading_lock::RouteAsset {
+        route: quantick_paper::route::Route::Sim,
+        asset: "WIN",
+    })
+    .expect("a date is told");
+    // A tab showing BTC holds a seat there.
+    let seat = lock.seat();
+    seat.tell_open(
+        quantick_paper::trading_lock::RouteAsset {
+            route: quantick_paper::route::Route::Sim,
+            asset: "BTC",
+        },
+        None,
+    );
+    let report = lock.report();
+    let btc = DayView::of(&report, "sim", "BTC").expect("BTC's rules are on");
+    assert_eq!(btc.card.route, "SIM BTC");
+    assert_ne!(btc.card.rows[1].value, "off", "BTC's day loss limit");
+    let win = DayView::of(&report, "sim", "WIN").expect("locked by the trader");
+    assert_eq!(
+        (win.signal.tone, win.signal.label.as_str()),
+        (Tone::Locked, "LOCKED")
+    );
+    assert!(win.card.why.is_some_and(|why| why.contains("you locked")));
+    assert!(
+        win.card
+            .routes
+            .iter()
+            .any(|line| line.starts_with("SIM WIN") && line.ends_with("locked"))
     );
 }

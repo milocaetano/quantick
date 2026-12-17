@@ -93,8 +93,8 @@ pub(crate) fn draw(
     let active_chip = surface.active_chip(active);
     // A compact strip has no room for the margins: the Q alone in a square tab.
     let bare = [HOME_MIN_WIDTH_PX, CHIP_HEIGHT][usize::from(compact)];
-    let rooms = (room, room - labelled, gap);
-    let (squeeze, faces) =
+    let rooms = (room - labelled, gap);
+    let (squeeze, faces, roomy) =
         squeezed_faces(chips, active_chip, rooms, scale, &mut drawn.faces, width);
     let natural: Vec<f32> = faces.iter().map(|(f, t)| f.width + t.reserve()).collect();
     let floor = [CHIP_MIN_WIDTH_PX, CHIP_COMPACT_MIN_WIDTH_PX][usize::from(compact)];
@@ -105,7 +105,7 @@ pub(crate) fn draw(
         gap,
         floor,
     };
-    let fit = fit_tabs(&natural, strip, drawn.reveal.unwrap_or(active));
+    let fit = fit_tabs((&natural, &roomy), strip, drawn.reveal.unwrap_or(active));
     let shown = fit.home_labelled.then_some((label, labelled));
     let mut action = draw_home_tab(ui, &palette, surface.is_home(), shown, bare, drawn)
         .then_some(TabAction::Home);

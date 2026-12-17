@@ -1,9 +1,7 @@
 //! Feed the Settings model its owners' values and carry out what its rows ask.
 use eframe::egui;
-use quantick_control_handlers::settings::SettingsOwner;
-use quantick_control_handlers::settings::SettleError;
-use quantick_control_wire::settings_sections::SettingsSection;
-use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings};
+use quantick_control_handlers::settings::{SettingsOwner, SettleError};
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings, SettingsSection};
 use quantick_ui_model::settings_window::{Action, AgentNote, Effects, Facts, Intent, Model};
 use quantick_ui_model::{HostEffect, Slot};
 
@@ -23,8 +21,9 @@ pub(in crate::app) fn open(
     settings.update(Intent::Open(section));
 }
 
-/// Draw Settings, which is up, on the window that owns it.
-pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) {
+/// Draw Settings, which is up, on the window that owns it; returns any row acts
+/// for the caller to send through [`quantick_ui_model::command::UiCommandPort`].
+pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Vec<SettingsAct> {
     let access = desk.control.control_access.as_ref();
     let facts = Box::new(Facts {
         readings: desk.readings(),
@@ -34,11 +33,16 @@ pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) {
     desk.surfaces.settings_window.update(Intent::Observe(facts));
     let response =
         (desk.surfaces).draw_slot_unscoped(Slot::Settings, &mut ViewContext { ctx, ui: None });
+    let mut row_acts = Vec::new();
     for effect in response.model_effects {
         if let HostEffect::SettingsWindow(Effects { action: Some(act) }) = effect {
-            settle(desk, ctx, act);
+            match act {
+                Action::Row(row) => row_acts.push(row),
+                other => settle(desk, ctx, other),
+            }
         }
     }
+    row_acts
 }
 
 /// Carry out what a row asked. The Agent access acts are the window's own: the

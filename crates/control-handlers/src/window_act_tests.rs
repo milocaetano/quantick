@@ -1,29 +1,6 @@
 use super::*;
 
 #[test]
-fn each_surface_row_maps_to_its_act_and_the_rest_to_none() {
-    let rows = [
-        (
-            RowId::DockTrades,
-            Some(WindowAct::OpenDockTab(DockTab::Trades)),
-        ),
-        (
-            RowId::ToolbarBottom,
-            Some(WindowAct::SetToolboxDock(ToolboxDock::Bottom)),
-        ),
-        (RowId::ToolbarHidden, Some(WindowAct::ToggleToolbox)),
-        (RowId::TogglePanels, Some(WindowAct::ToggleDock)),
-        (RowId::CloseReplay, Some(WindowAct::CloseReplay)),
-        (RowId::ResetStartupDesk, Some(WindowAct::ResetStartupDesk)),
-        (RowId::Settings, None),
-        (RowId::SaveDesk, None),
-    ];
-    for (row, act) in rows {
-        assert_eq!(of_row(row), act, "row {row:?}");
-    }
-}
-
-#[test]
 fn a_pane_ask_maps_to_its_act_only_where_the_act_means_that_pane() {
     let rows = [
         (
