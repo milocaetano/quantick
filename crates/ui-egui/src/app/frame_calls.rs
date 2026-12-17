@@ -259,7 +259,10 @@ pub(super) trait FrameCalls: GatewayPort {
         let mut calls = self.workspace_calls();
         let surfaces = &mut *calls.surfaces;
         let (toast, popup) = (&mut surfaces.toast, &mut surfaces.agent_popup);
-        let scripts = super::alerts_runtime::deliver(calls.runtime, calls.audio, toast, popup);
+        let (alerts, tabs) = (&mut calls.runtime.alerts, &mut calls.runtime.tabs);
+        let frame = alerts.deliver(tabs, calls.audio);
+        super::alerts_runtime::notify(toast, popup, frame.notices);
+        let scripts = frame.scripts;
         if !scripts.is_empty() {
             calls.as_hand(|_, to| journal(to, &scripts));
         }

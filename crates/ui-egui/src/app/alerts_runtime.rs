@@ -1,89 +1,13 @@
-//! Native shell adapter for the workspace's headless alert owner.
+//! The window's side of the workspace alert host
+//! ([`quantick_shell_runtime::alerts_host`]): the toast and popup lanes its
+//! notices land on, the dock it reveals, the control port over the window's
+//! calls, and the manager panel it paints after the dock.
 use super::workspace_calls::WorkspaceCalls;
 use quantick_alerts::{AlertError, DurableDrawingRef};
 use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
-use quantick_session::pane_alerts::{Facts, Observer};
+use quantick_shell_runtime::alerts_host::{AlertChrome, context};
 use quantick_shell_runtime::metrics::instant_now;
-use quantick_shell_runtime::metrics::wall_clock_ms;
-use quantick_stores::alerts::{Observation, Source};
 use quantick_ui_model::alerts::requests;
-
-/// Only native clock state lives here. The workspace book/store stay headless.
-pub(crate) struct Runtime {
-    pub core: quantick_stores::alerts::AlertRuntime,
-    pub clock_origin: std::time::Instant,
-    pub(crate) cache: quantick_stores::alerts::Cache,
-}
-
-impl Runtime {
-    pub(super) fn new(path: std::path::PathBuf, utc_ms: i64) -> Self {
-        Self {
-            core: quantick_stores::alerts::AlertRuntime::open(path, utc_ms),
-            clock_origin: instant_now(),
-            cache: quantick_stores::alerts::Cache::default(),
-        }
-    }
-
-    /// Bound the source census so closed tabs cannot remain active forever.
-    pub(super) fn begin_frame(&mut self) {
-        self.cache.begin();
-    }
-
-    /// Reserved source-absence and idle-expiry tick, even when no prints arrive.
-    pub(super) fn end_frame(&mut self) {
-        self.cache.end(
-            &mut self.core,
-            wall_clock_ms(),
-            self.clock_origin.elapsed().as_millis() as u64,
-        );
-    }
-}
-
-impl Observer for Runtime {
-    fn reset(&mut self, reason: quantick_alerts::ResetReason) {
-        self.cache.reset(&mut self.core, reason);
-    }
-    fn source(&mut self, source: Source<'_>) {
-        self.cache.source(source);
-    }
-    fn pane(&mut self, facts: Facts<'_>, observation: Option<Observation<'_>>) {
-        self.cache.pane(
-            &mut self.core,
-            facts,
-            observation,
-            wall_clock_ms,
-            self.clock_origin.elapsed().as_millis() as u64,
-        );
-    }
-}
-
-/// Frame delivery docking: the tabs' script and strategy alarms go to the
-/// alert owner, which decides what sounds and shows. Answers every script
-/// alarm delivered this frame, for the journal.
-pub(super) fn deliver(
-    owners: &mut super::workspace_runtime::WorkspaceRuntime,
-    audio: &mut super::replay_and_history::AlertState,
-    toast: &mut crate::surfaces::ToastSurface,
-    popup: &mut Popup,
-) -> Vec<quantick_stores::script_alarms::ScriptAlarmEntry> {
-    let (runtime, tabs) = (&mut owners.alerts, &mut owners.tabs);
-    let raised: Vec<_> = (tabs.iter_mut())
-        .flat_map(|tab| {
-            let panes = tab.panes_mut();
-            let alarms: Vec<_> = panes.flat_map(|p| p.indicators.drain_alarms()).collect();
-            let labels = &tab.core.alarm_labels;
-            alarms.into_iter().filter_map(|alarm| labels.raise(alarm))
-        })
-        .collect();
-    let strategy_cues: Vec<_> = (tabs.iter_mut())
-        .flat_map(|tab| tab.core.market.drain_alarms())
-        .collect();
-    let mono_ms = runtime.clock_origin.elapsed().as_millis() as u64;
-    let frame =
-        (runtime.core).deliver_frame(audio, raised, strategy_cues, wall_clock_ms(), mono_ms);
-    notify(toast, popup, frame.notices);
-    frame.scripts
-}
 
 type Popup = crate::surfaces::Adapter<
     quantick_ui_model::agent_popup::Model,
@@ -129,39 +53,21 @@ impl quantick_control_handlers::alerts::AlertDefinitionsPort for WorkspaceCalls<
     }
 }
 
-pub(crate) fn context(
-    tab: &crate::shell::Tab,
-    pane: &crate::pane::ChartPane,
-    tab_id: u64,
-    display_offset_minutes: i32,
-) -> crate::surfaces::alerts::Context {
-    use quantick_alerts::MarketRef;
-    crate::surfaces::alerts::Context {
-        market: MarketRef {
-            source: crate::strategy_anchors::TabCore::alert_source(
-                &tab.core.active,
-                tab.link.replay_path(),
-            )
-            .to_context(),
-            symbol: tab.core.active.1.clone(),
-            aggregation: pane.series.bar_config(),
-        },
-        price: quantick_chart::market_fold::last_price(&pane.series.state),
-        utc_ms: wall_clock_ms(),
-        display_offset_minutes,
-        drawings: crate::surfaces::alerts::DrawingChoice::of_drawings(
-            &pane.drawings,
-            tab_id,
-            pane.id,
-        ),
-    }
-}
+/// The window's side of an alert request over its layout adapter and dock.
+type RequestAdapter<'a> = quantick_shell_runtime::alerts_host::RequestAdapter<
+    'a,
+    crate::shell::EguiShell,
+    super::layout_wiring::LayoutLender<'a>,
+    DockLender<'a>,
+>;
 
-/// The window's side of an alert request: the layout ports a target resolves
-/// through and the dock the manager opens on.
-pub(super) struct RequestAdapter<'a> {
-    pub(super) layout: super::layout_wiring::LayoutAdapter<'a>,
-    pub(super) dock: &'a mut crate::surfaces::dock::DockSurface,
+/// The dock an alert request reveals, borrowed for one request.
+struct DockLender<'a>(&'a mut crate::surfaces::dock::DockSurface);
+
+impl AlertChrome for DockLender<'_> {
+    fn reveal_dock(&mut self) {
+        self.0.reveal_collapsed();
+    }
 }
 
 fn request_adapter(
@@ -169,50 +75,9 @@ fn request_adapter(
 ) -> (RequestAdapter<'_>, &mut quantick_ui_model::alerts::State) {
     let host = RequestAdapter {
         layout: layout_adapter!(wiring.runtime, wiring.surfaces),
-        dock: &mut wiring.surfaces.dock,
+        dock: DockLender(&mut wiring.surfaces.dock),
     };
     (host, &mut wiring.surfaces.alerts.model_state)
-}
-
-impl requests::RequestHost for RequestAdapter<'_> {
-    fn alert_resolve_target(
-        &mut self,
-        selector: DrawingSelector,
-    ) -> Result<DurableDrawingRef, TargetResolveError> {
-        self.layout.resolve_alert_target(selector)
-    }
-    fn reveal_dock(&mut self) {
-        self.dock.reveal_collapsed();
-    }
-    fn shown_panes(&self) -> Vec<requests::ShownPane> {
-        let tabs = &*self.layout.tabs;
-        let active = tabs.active_id();
-        let mut panes = Vec::new();
-        for (tab_index, (tab_id, tab)) in tabs.iter_with_ids().enumerate() {
-            let focused = (tab_id == active).then(|| tab.focused_pane().id);
-            panes.extend(tab.panes().map(|(pane, _)| requests::ShownPane {
-                tab_index,
-                pane_id: pane.id,
-                key: pane.layout.drawings_key.clone(),
-                focused: focused == Some(pane.id),
-                drawings: requests::ShownDrawing::of_shown(&pane.drawings),
-            }));
-        }
-        panes
-    }
-    fn select_copy(&mut self, copy: requests::DrawingCopy) {
-        let tabs = &mut *self.layout.tabs;
-        tabs.select(copy.tab_index);
-        if let Some(tab) = tabs.get_mut(copy.tab_index) {
-            tab.aim_drawing_at(copy.pane_id);
-            if let Some(pane) = tab.panes_mut().find(|pane| pane.id == copy.pane_id) {
-                pane.drawings.select(Some(copy.index));
-            }
-        }
-    }
-    fn note(&mut self, message: String) {
-        crate::surfaces::toast::note(self.layout.chrome.toast, message, instant_now());
-    }
 }
 
 pub(super) fn apply_alert_request(

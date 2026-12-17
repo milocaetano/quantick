@@ -11,7 +11,7 @@ use quantick_workspace::lifetime::{
 };
 
 pub(crate) struct WorkspaceRuntime {
-    pub(super) alerts: super::alerts_runtime::Runtime,
+    pub(super) alerts: quantick_shell_runtime::alerts_host::Runtime,
     pub(super) chart_theme: quantick_chart::style::ChartThemeSync,
     pub(super) appearance: quantick_stores::appearance::AppearanceStore,
     pub(super) lifetime: WorkspaceLifetime,
@@ -44,7 +44,7 @@ impl WorkspaceRuntime {
             crate::store_home::path(quantick_stores::indicator_presets::PRESETS_FILE);
         let layouts = super::layout_wiring::open_layout_store(config);
         Self {
-            alerts: super::alerts_runtime::Runtime::new(
+            alerts: quantick_shell_runtime::alerts_host::Runtime::new(
                 crate::store_home::path(quantick_stores::alerts::ALERTS_FILE),
                 quantick_shell_runtime::metrics::wall_clock_ms(),
             ),

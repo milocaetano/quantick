@@ -19,8 +19,12 @@ fn command(
 
 fn spec(app: &QuantickApp) -> AlertSpec {
     let tab = app.active_tab();
-    let context =
-        super::super::alerts_runtime::context(tab, &tab.flow_pane, app.runtime.tabs.active_id(), 0);
+    let context = quantick_shell_runtime::alerts_host::context(
+        tab,
+        &tab.flow_pane,
+        app.runtime.tabs.active_id(),
+        0,
+    );
     AlertSpec {
         version: quantick_alerts::FORMAT_VERSION,
         id: AlertId(0),
@@ -244,113 +248,6 @@ fn alert_target_binding_end_to_end() {
     );
 }
 
-/// C9: a live print that closes a bar through an armed level reaches the
-/// alert cache in `stores`, and the runtime records the trigger.
-#[test]
-fn live_close_reaches_the_alert_cache() {
-    let (mut app, events, ..) = test_app();
-    ready(&mut app);
-    events
-        .try_send(FeedEvent::Backfilled(vec![trade(1)]))
-        .unwrap();
-    app.drain_tabs();
-    let rule = spec(&app);
-    command(&mut app, AlertCommand::Create(rule)).unwrap();
-    let mut print = trade(2);
-    print.price = Decimal::from(102);
-    events.try_send(FeedEvent::Live(print)).unwrap();
-    app.drain_tabs();
-    let history = app.runtime.alerts.core.book.history(0, 10).unwrap();
-    assert_eq!(history.len(), 1, "the closing print fires once");
-}
-
-#[test]
-fn alert_native_dense_tape_no_fire() {
-    use quantick_session::pane_alerts::Observer;
-    use quantick_stores::alerts::Observation;
-    let (mut app, events, _commands, _book) = test_app();
-    ready(&mut app);
-    events
-        .try_send(FeedEvent::Backfilled(vec![trade(1)]))
-        .unwrap();
-    app.drain_tabs();
-    let mut rule = spec(&app);
-    rule.frequency = Frequency::PerBar;
-    rule.conditions[0].target = TargetRef::Value(10_000.0);
-    command(&mut app, AlertCommand::Create(rule)).unwrap();
-    let tab = &app.runtime.tabs[0];
-    let runtime = &mut app.runtime.alerts;
-    quantick_session::tab::alerts::observe_alert_lifecycle(tab, runtime);
-    let print = trade(1);
-    let observation = || {
-        Some(Observation {
-            trade: &print,
-            received_at_ms: 2000,
-            close: None,
-        })
-    };
-    runtime.pane(
-        quantick_session::tab::alerts::facts(&tab.flow_pane),
-        observation(),
-    );
-    assert_eq!(
-        runtime.core.book.views().unwrap()[0].status,
-        quantick_alerts::AlertStatus::Monitoring
-    );
-    let before = crate::work_meter::tally();
-    let started = std::time::Instant::now();
-    for _ in 0..100_000 {
-        runtime.pane(
-            quantick_session::tab::alerts::facts(&tab.flow_pane),
-            observation(),
-        );
-    }
-    let elapsed = started.elapsed();
-    let spent = crate::work_meter::tally().since(before);
-    assert_eq!(
-        spent.allocs, 0,
-        "cached native no-fire observations allocate nothing"
-    );
-    assert!(runtime.core.events.is_empty());
-    // The scaffold/base observer is the unchanged unit implementation.
-    let mut baseline = ();
-    let base_started = std::time::Instant::now();
-    for _ in 0..100_000 {
-        std::hint::black_box(&mut baseline).pane(
-            quantick_session::tab::alerts::facts(&tab.flow_pane),
-            observation(),
-        );
-    }
-    eprintln!(
-        "alerts_native_dense_tape observations=100000 adapter_us={} scaffold_us={} allocations={} bytes={}",
-        elapsed.as_micros(),
-        base_started.elapsed().as_micros(),
-        spent.allocs,
-        spent.alloc_bytes
-    );
-}
-
-/// Wiring: the feed link's connection state reaches the observer as a source
-/// fact (`quantick_alerts` owns suspension, reset and hydration silence).
-#[test]
-fn a_reconnecting_feed_suspends_its_alerts() {
-    let (mut app, events, ..) = test_app();
-    ready(&mut app);
-    events
-        .try_send(FeedEvent::Backfilled(vec![trade(1)]))
-        .unwrap();
-    app.drain_tabs();
-    let rule = spec(&app);
-    command(&mut app, AlertCommand::Create(rule)).unwrap();
-    app.active_tab_mut().link.feed_connection =
-        quantick_sources::feed_event::FeedConnectionState::Reconnecting;
-    app.drain_tabs();
-    assert_eq!(
-        app.runtime.alerts.core.book.views().unwrap()[0].status,
-        quantick_alerts::AlertStatus::Suspended(quantick_alerts::Unavailable::SourceInactive)
-    );
-}
-
 /// Native C11 found the selected drawing's context bar painted over the open
 /// alert editor: hovering the Trigger combo offered "Delete rectangle". The
 /// bar stands down while the alert surface owns the pointer, as it already
@@ -470,8 +367,12 @@ fn tab_keeps_the_focused_control_visible_in_a_short_alert_editor() {
     use crate::surfaces::{Surface, SurfaceEnv};
     let (app, _commands) = app_with_history(200);
     let tab = app.active_tab();
-    let context =
-        super::super::alerts_runtime::context(tab, &tab.flow_pane, app.runtime.tabs.active_id(), 0);
+    let context = quantick_shell_runtime::alerts_host::context(
+        tab,
+        &tab.flow_pane,
+        app.runtime.tabs.active_id(),
+        0,
+    );
     let book = quantick_alerts::AlertBook::default();
     let mut surface = crate::surfaces::alerts::new_surface();
     surface.open_drawing(None);
@@ -514,13 +415,6 @@ fn tab_keeps_the_focused_control_visible_in_a_short_alert_editor() {
             "Tab stop {step} at {rect:?} is hidden behind the footer at {footer}"
         );
     }
-}
-
-/// Imported observation, native delivery and shared source behavior survive integration.
-#[test]
-fn alerts_parity_integration() {
-    alert_end_to_end();
-    a_reconnecting_feed_suspends_its_alerts();
 }
 
 #[test]
