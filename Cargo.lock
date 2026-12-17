@@ -3422,6 +3422,7 @@ dependencies = [
 name = "quantick-paper"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "quantick-appearance",
  "quantick-engine",
  "quantick-sim",
