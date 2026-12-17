@@ -40,7 +40,7 @@ struct Chrome {
     dialogs: layout_dialogs::State,
 }
 
-impl LayoutChrome<TestShell> for &mut Chrome {
+impl LayoutChrome<TestShell> for Chrome {
     fn note(&mut self, message: String, _now: Instant) {
         self.notes.push(message);
     }

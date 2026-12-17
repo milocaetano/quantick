@@ -1,13 +1,8 @@
-//! The window's desk writes: the frame facts egui reports, and the one call
-//! that runs a write — `WorkspaceFiles::commit` decides and writes over the
-//! live window, the window shows the note it owes.
-use super::arrangement_adapter::{ArrangementAdapter, ArrangementRead};
-use crate::surfaces::replay_browser::ReplayBrowser;
+//! The window's desk writes: the frame facts egui reports. The write itself
+//! is the arrangement adapter's (`ArrangementAdapter::commit_desk` in
+//! `quantick_shell_runtime`), over the chrome the window lends.
 use eframe::egui;
-use quantick_shell_runtime::layout_adapter::LayoutChrome as _;
-use quantick_shell_runtime::metrics::instant_now;
-use quantick_ui_model::live_desk::LiveView;
-use quantick_workspace::workspace_commit::{DeskWrite, FrameFacts};
+use quantick_workspace::workspace_commit::FrameFacts;
 
 /// The window size the workspace records and whether the window is closing.
 ///
@@ -25,33 +20,4 @@ pub(super) fn frame_facts(ctx: &egui::Context) -> FrameFacts {
             closing: viewport.close_requested(),
         }
     })
-}
-
-/// Run `write` over the live window and toast its note; `true` once it
-/// reached the disk.
-pub(super) fn commit_desk(
-    adapter: &mut ArrangementAdapter<'_>,
-    replay_view: &ReplayBrowser,
-    write: DeskWrite,
-) -> bool {
-    let chrome = &adapter.chrome;
-    let live = LiveView {
-        arrangement: ArrangementRead {
-            tabs: adapter.tabs,
-            config: adapter.config,
-            toolrail: &chrome.toolrail.model_state,
-            tz: adapter.tz,
-            dock: &chrome.dock.model_state,
-            show_perf: *adapter.show_perf,
-            record_deals: *adapter.record_deals,
-            history: adapter.history,
-            inspector: &chrome.layout.drawing_chrome.model_state.inspector,
-        },
-        replay: &replay_view.model_state,
-    };
-    let answer = adapter.workspace.files.commit(write, &live);
-    if let Some(note) = answer.note {
-        adapter.chrome.note(note, instant_now());
-    }
-    answer.written
 }

@@ -42,7 +42,7 @@ impl QuantickApp {
         (self.arrangement_adapter()).open_market(feed_id, symbol, spec, None, spawn);
     }
     pub(crate) fn workspace_state(&self) -> WorkspaceState<'_> {
-        let arrangement = arrangement_adapter::ArrangementRead {
+        let arrangement = quantick_ui_model::tab_record::ArrangementRead {
             tabs: &self.runtime.tabs,
             config: &self.config,
             toolrail: &self.surfaces.toolrail.model_state,

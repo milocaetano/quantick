@@ -53,6 +53,23 @@ pub trait LayoutChrome<S: TabShell> {
     fn layout_dialog(&mut self, intent: Intent) -> Effects;
 }
 
+/// A borrowed chrome lends the same surfaces, so an adapter can lend its own
+/// chrome to a layout adapter it builds for one call.
+impl<S: TabShell, T: LayoutChrome<S> + ?Sized> LayoutChrome<S> for &mut T {
+    fn note(&mut self, message: String, now: Instant) {
+        (**self).note(message, now);
+    }
+    fn context_pane_moved(&mut self, tab: u64, from: usize, to: usize) {
+        (**self).context_pane_moved(tab, from, to);
+    }
+    fn leave_inline_edit(&mut self, tabs: &mut Arrangement<Tab<S>>, tab: u64, side: PaneSide) {
+        (**self).leave_inline_edit(tabs, tab, side);
+    }
+    fn layout_dialog(&mut self, intent: Intent) -> Effects {
+        (**self).layout_dialog(intent)
+    }
+}
+
 /// Layout shell ports. No application root or unrelated workspace/surface
 /// state is reachable; the window's chrome is `chrome`.
 pub struct LayoutAdapter<'a, S: TabShell + 'static, C: LayoutChrome<S>> {

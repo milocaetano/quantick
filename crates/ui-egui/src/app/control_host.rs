@@ -103,7 +103,7 @@ pub(crate) trait GatewayPort {
     /// Export and import by path, past the dialog no scripted run can drive:
     /// no registered call takes a path, by design.
     #[cfg(any(feature = "scenario-harness", test))]
-    fn workspace_file(&mut self) -> super::workspace_bundle_adapter::WorkspaceBundleAdapter<'_>;
+    fn workspace_file(&mut self) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_>;
     /// Tabs and panes, changed: the tab or pane an action targets, built by
     /// the owners [`Self::workspace_calls`] lends.
     fn tabs_mut(&mut self) -> TabsMut<'_> {
@@ -670,7 +670,7 @@ impl GatewayPort for QuantickApp {
         workspace_calls!(self)
     }
     #[cfg(any(feature = "scenario-harness", test))]
-    fn workspace_file(&mut self) -> super::workspace_bundle_adapter::WorkspaceBundleAdapter<'_> {
+    fn workspace_file(&mut self) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_> {
         self.workspace_bundle_adapter()
     }
 }

@@ -23,7 +23,13 @@ use quantick_workspace::arrangement::{Arrangement, ArrangementError, Effect, Tra
 use quantick_workspace::canvas_layout::PaneIdAllocator;
 use quantick_workspace::dock::DockTab;
 
-use crate::layout_adapter::LayoutChrome;
+use quantick_orderflow::ConfigDoor;
+use quantick_ui_model::live_desk::LiveView;
+use quantick_ui_model::replay_browser::State as ReplayState;
+use quantick_ui_model::tab_record::ArrangementRead;
+use quantick_workspace::workspace_commit::DeskWrite;
+
+use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
 use crate::metrics::{instant_now, now};
 use crate::workspace_store::WorkspaceStore;
 
@@ -41,6 +47,8 @@ pub trait ArrangementChrome<S: TabShell>: LayoutChrome<S> {
     fn restore_inspector(&mut self, position: Option<[f32; 2]>);
     /// Whether `tab`'s flow pane band was on screen when last painted.
     fn flow_band_drawn(&self, tab: &Tab<S>) -> bool;
+    /// The painted chrome a desk write records, read when a write asks.
+    fn capture(&self) -> ChromeCapture<'_>;
     /// The scripted footprint hook: new tabs open with the footprint on.
     #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
     fn harness_footprint(&self) -> bool {
@@ -50,6 +58,44 @@ pub trait ArrangementChrome<S: TabShell>: LayoutChrome<S> {
     #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
     fn harness_candle_width(&self) -> Option<f32> {
         None
+    }
+}
+
+/// The chrome's own states a saved desk speaks for: the rail and its
+/// favourites, the dock, and where the inspector was left.
+pub struct ChromeCapture<'a> {
+    pub toolrail: &'a quantick_ui_model::tool_rail::State,
+    pub dock: &'a quantick_ui_model::dock::State,
+    pub inspector: &'a quantick_ui_model::drawing_chrome::inspector::State,
+}
+
+/// A borrowed chrome lends the same surfaces; see the [`LayoutChrome`] one.
+impl<S: TabShell, T: ArrangementChrome<S> + ?Sized> ArrangementChrome<S> for &mut T {
+    fn restore_dock(&mut self, visible: bool, tab: Option<DockTab>) {
+        (**self).restore_dock(visible, tab);
+    }
+    fn set_rail(&mut self, dock: ToolboxDock, visible: bool) {
+        (**self).set_rail(dock, visible);
+    }
+    fn set_favorites(&mut self, tools: &[String]) -> Vec<String> {
+        (**self).set_favorites(tools)
+    }
+    fn restore_inspector(&mut self, position: Option<[f32; 2]>) {
+        (**self).restore_inspector(position);
+    }
+    fn flow_band_drawn(&self, tab: &Tab<S>) -> bool {
+        (**self).flow_band_drawn(tab)
+    }
+    fn capture(&self) -> ChromeCapture<'_> {
+        (**self).capture()
+    }
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    fn harness_footprint(&self) -> bool {
+        (**self).harness_footprint()
+    }
+    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    fn harness_candle_width(&self) -> Option<f32> {
+        (**self).harness_candle_width()
     }
 }
 
@@ -281,6 +327,46 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
             chrome.venue_lead_in,
         );
         self.chrome.restore_inspector(chrome.inspector_position);
+    }
+    /// The layout adapter over these tabs and stores, lending this chrome.
+    pub fn layout(&mut self) -> LayoutAdapter<'_, S, &mut C> {
+        let (store, book) = self.workspace.files.layouts_with_book();
+        LayoutAdapter {
+            active: self.tabs.active_index(),
+            tabs: &mut *self.tabs,
+            indicators: &mut *self.indicators,
+            store,
+            book,
+            chrome: &mut self.chrome,
+        }
+    }
+    /// Run `write` over the live window and note what it answers; `true`
+    /// once it reached the disk. `WorkspaceFiles::commit` decides and writes;
+    /// `replay` is the replay browser's standing pick beside the chrome.
+    pub fn commit_desk(&mut self, replay: &ReplayState, write: DeskWrite) -> bool
+    where
+        S::Flow: ConfigDoor,
+    {
+        let chrome = self.chrome.capture();
+        let live = LiveView {
+            arrangement: ArrangementRead {
+                tabs: &*self.tabs,
+                config: self.config,
+                toolrail: chrome.toolrail,
+                tz: &*self.tz,
+                dock: chrome.dock,
+                show_perf: *self.show_perf,
+                record_deals: *self.record_deals,
+                history: &*self.history,
+                inspector: chrome.inspector,
+            },
+            replay,
+        };
+        let answer = self.workspace.files.commit(write, &live);
+        if let Some(note) = answer.note {
+            self.chrome.note(note, instant_now());
+        }
+        answer.written
     }
     fn active_tab(&self) -> &Tab<S> {
         &self.tabs[self.tabs.active_index()]
