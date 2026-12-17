@@ -4,6 +4,7 @@
 use super::arrangement_adapter::{ArrangementAdapter, ArrangementRead};
 use crate::surfaces::replay_browser::ReplayBrowser;
 use eframe::egui;
+use quantick_shell_runtime::layout_adapter::LayoutChrome as _;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::live_desk::LiveView;
 use quantick_workspace::workspace_commit::{DeskWrite, FrameFacts};
@@ -26,28 +27,31 @@ pub(super) fn frame_facts(ctx: &egui::Context) -> FrameFacts {
     })
 }
 
-impl ArrangementAdapter<'_> {
-    /// Run `write` over the live window and toast its note; `true` once it
-    /// reached the disk.
-    pub(super) fn commit_desk(&mut self, replay_view: &ReplayBrowser, write: DeskWrite) -> bool {
-        let live = LiveView {
-            arrangement: ArrangementRead {
-                tabs: self.tabs,
-                config: self.config,
-                toolrail: &self.toolrail.model_state,
-                tz: self.tz,
-                dock: &self.dock.model_state,
-                show_perf: *self.show_perf,
-                record_deals: *self.record_deals,
-                history: self.history,
-                inspector: &self.drawing_chrome.model_state.inspector,
-            },
-            replay: &replay_view.model_state,
-        };
-        let answer = self.workspace.files.commit(write, &live);
-        if let Some(note) = answer.note {
-            crate::surfaces::toast::note(self.toast, note, instant_now());
-        }
-        answer.written
+/// Run `write` over the live window and toast its note; `true` once it
+/// reached the disk.
+pub(super) fn commit_desk(
+    adapter: &mut ArrangementAdapter<'_>,
+    replay_view: &ReplayBrowser,
+    write: DeskWrite,
+) -> bool {
+    let chrome = &adapter.chrome;
+    let live = LiveView {
+        arrangement: ArrangementRead {
+            tabs: adapter.tabs,
+            config: adapter.config,
+            toolrail: &chrome.toolrail.model_state,
+            tz: adapter.tz,
+            dock: &chrome.dock.model_state,
+            show_perf: *adapter.show_perf,
+            record_deals: *adapter.record_deals,
+            history: adapter.history,
+            inspector: &chrome.layout.drawing_chrome.model_state.inspector,
+        },
+        replay: &replay_view.model_state,
+    };
+    let answer = adapter.workspace.files.commit(write, &live);
+    if let Some(note) = answer.note {
+        adapter.chrome.note(note, instant_now());
     }
+    answer.written
 }

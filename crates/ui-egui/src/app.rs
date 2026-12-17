@@ -39,17 +39,23 @@ macro_rules! arrangement_adapter {
             pane_ids: &mut $app.pane_ids,
             workspace: &mut $app.runtime.workspace,
             indicators: &mut $app.runtime.indicators,
-            #[cfg(any(feature = "scenario-harness", test))]
-            harness: &$app.chrome.harness,
-            toolrail: &mut $app.surfaces.toolrail,
             tz: &mut $app.runtime.tz,
-            dock: &mut $app.surfaces.dock,
             show_perf: &mut $app.health.show_perf,
             record_deals: &mut $app.chrome.record_deals,
             history: &mut $app.runtime.history,
-            drawing_chrome: &mut $app.surfaces.drawing_chrome,
-            toast: &mut $app.surfaces.toast,
             surface: &mut $app.chrome.title_bar.surface,
+            chrome: $crate::app::arrangement_adapter::ArrangementLender {
+                layout: $crate::app::layout_wiring::LayoutLender {
+                    drawing_chrome: &mut $app.surfaces.drawing_chrome,
+                    toast: &mut $app.surfaces.toast,
+                    dialogs: &mut $app.surfaces.layout_dialogs,
+                    indicator_settings: &mut $app.surfaces.indicator_settings,
+                },
+                toolrail: &mut $app.surfaces.toolrail,
+                dock: &mut $app.surfaces.dock,
+                #[cfg(any(feature = "scenario-harness", test))]
+                harness: &$app.chrome.harness,
+            },
         }
     }};
 }
@@ -61,12 +67,10 @@ macro_rules! bundle_adapter {
             arrangement: arrangement_adapter!($app),
             alerts: &mut $app.runtime.alerts.core,
             replay_view: &$app.surfaces.replay_browser,
-            dialogs: &mut $app.surfaces.layout_dialogs,
             added_symbols: &mut $app.added_symbols,
             drawing_presets: &mut $app.drawings.presets,
             footprint_config: &mut $app.runtime.footprint_config,
             chart_settings: &mut $app.surfaces.chart_settings.model_state,
-            indicator_settings: &mut $app.surfaces.indicator_settings,
         }
     };
 }
@@ -257,7 +261,7 @@ impl QuantickApp {
     }
     /// Run one desk write over the live window; `true` once it reached the disk.
     pub(crate) fn commit_desk(&mut self, write: DeskWrite) -> bool {
-        arrangement_adapter!(self).commit_desk(&self.surfaces.replay_browser, write)
+        workspace_calls!(self).commit_desk(write)
     }
 
     /// The active tab beside the config it reads.
@@ -400,7 +404,7 @@ impl QuantickApp {
         // chrome around them. After the config defaults (a saved cockpit is
         // the user's own answer to what a feed declares) and before the
         // autostart hooks, which are explicit requests for this one run.
-        app.arrangement_adapter().restore_workspace(workspace);
+        workspace_restore::restore_workspace(&mut app.arrangement_adapter(), workspace);
         // Install staged drawing inputs before applying the remaining legacy
         // hooks and the captured rail inputs. `launch_hooks` owns their
         // construction-phase order after workspace restoration.

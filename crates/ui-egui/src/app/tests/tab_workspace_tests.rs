@@ -39,8 +39,7 @@ pub(super) fn two_tabs(layouts: &crate::scratch::ScratchFile) -> (QuantickApp, u
         .workspace
         .set_layouts_path(layouts.to_path_buf());
     app.runtime.workspace.files.layouts_mut().set_blocked(false);
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     let (first, second) = (app.runtime.tabs.id_at(0), app.runtime.tabs.id_at(1));
     run_frame(&mut app, &egui::Context::default());
     // Held configuration edits are what these tests read; the opt-in
@@ -436,11 +435,10 @@ fn restore_desk(
     symbol.clone_into(&mut saved.symbol);
     let config = app.config.clone();
     let desk = ui_state::Workspace::new(true, None, 0, vec![saved], None);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::restore(
-            desk,
-            &config,
-            crate::pane::clamp_pane_fraction,
-        ));
+    app.restore_workspace(ui_state::restore(
+        desk,
+        &config,
+        crate::pane::clamp_pane_fraction,
+    ));
     frames(app, 4);
 }

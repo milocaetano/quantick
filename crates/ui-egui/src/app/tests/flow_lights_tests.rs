@@ -132,7 +132,6 @@ fn the_lights_survive_a_save_and_a_restart() {
     assert!(!lit(fresh.state()));
     fresh
         .state_mut()
-        .arrangement_adapter()
         .restore_workspace(ui_state::Workspace::new(
             true,
             None,
