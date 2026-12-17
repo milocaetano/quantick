@@ -278,7 +278,7 @@ pub(super) fn draw_floating(
     }
     let floats = &mut tab.ui.floats;
     floating_panes::preview(&ctx, floats, &tab.canvas.model.state, canvas);
-    let cap = quantick_control_handlers::canvas::target_capability;
+    let cap = quantick_ui_model::canvas_capabilities::target_capability;
     let drawn = floats
         .drawn
         .drain(..)

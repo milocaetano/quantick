@@ -8,7 +8,8 @@
 //! and names the facets it publishes, `catalog` then `readbacks`. A family whose wire types live with
 //! its handlers names that module instead: `handler_readbacks: <module>` for
 //! its readbacks alone, `handler_catalog_readbacks: <module>` for its
-//! documents and readbacks. Empty bindings opt out;
+//! documents and readbacks, or `readbacks, handler_catalog: <module>` when
+//! only its documents stay with the handler. Empty bindings opt out;
 //! runtime-argument actions such as strategy_describe are registered by the host.
 //! A trailing `ui: BEHAVIOURS` joins the handler module's `BEHAVIOURS` rows
 //! into the UI behaviour matrix.
@@ -31,7 +32,7 @@ macro_rules! control_families {
             bubble_preset { wire: [catalog, readbacks], handlers: [pub bubble_preset], actions: [register_tick, register], ui: BEHAVIOURS }
             bubble_save { wire: [readbacks], handlers: [pub bubble_save], actions: [register], ui: BEHAVIOURS }
             bubble_scale { wire: [catalog, readbacks], handlers: [pub bubble_scale], actions: [register], ui: BEHAVIOURS }
-            canvas { wire: [handler_catalog_readbacks: canvas], handlers: [pub canvas], actions: [register], ui: BEHAVIOURS }
+            canvas { wire: [readbacks, handler_catalog: canvas], handlers: [pub canvas], actions: [register], ui: BEHAVIOURS }
             chart { wire: [], handlers: [pub chart], actions: [] }
             chart_context { wire: none, handlers: [pub chart_context], actions: [register] }
             chart_layer { wire: none, handlers: [pub chart_layer], actions: [] }
@@ -113,7 +114,7 @@ macro_rules! control_families {
             trade { wire: [handler_readbacks: trade], handlers: [pub trade], actions: [register], ui: BEHAVIOURS }
             trade_account { wire: [handler_readbacks: trade_account], handlers: [pub trade_account], actions: [], ui: BEHAVIOURS }
             session_journal_export { wire: [handler_readbacks: session_journal_export], handlers: [pub session_journal_export], actions: [], ui: BEHAVIOURS }
-            trade_lock { wire: [handler_readbacks: trade_lock], handlers: [pub trade_lock], actions: [], ui: BEHAVIOURS }
+            trade_lock { wire: [readbacks], handlers: [pub trade_lock], actions: [], ui: BEHAVIOURS }
             trade_position { wire: [handler_readbacks: trade_position], handlers: [pub trade_position], actions: [register], ui: BEHAVIOURS }
             widget { wire: [catalog, readbacks], handlers: [], actions: [] }
             widgets { wire: none, handlers: [pub widgets], actions: [register] }

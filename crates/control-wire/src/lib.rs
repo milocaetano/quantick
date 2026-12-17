@@ -25,6 +25,9 @@ macro_rules! schema_module {
     ($family:ident [$(catalog,)? readbacks]) => {
         pub mod $family;
     };
+    ($family:ident [readbacks, handler_catalog: $($path:ident)::+]) => {
+        pub mod $family;
+    };
 }
 
 pub(crate) mod held;
