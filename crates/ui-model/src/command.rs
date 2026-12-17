@@ -6,15 +6,19 @@
 //! Owner: `quantick-ui-model` (command vocabulary and port);
 //! `quantick-shell-runtime` (execution).
 
+use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control::error::ControlError;
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
 use quantick_control_wire::strategy_describe::Command as StrategyDescribeCommand;
 use quantick_control_wire::window_menu::RowId;
+use quantick_control_wire::windows;
 use quantick_session::paper::TradeCommand;
+use quantick_session::strategy_desk::DeskSent;
 use quantick_session::window_act::WindowAct;
 use quantick_stores::ui_state::PanelSection;
+use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::dock::DockTab;
 
 /// One typed command a UI surface sends to the shell runtime.
@@ -24,8 +28,14 @@ pub enum UiCommand {
     Window(WindowAct),
     /// Show the market palette on the wire input's query and switch mode.
     ShowMarketPalette(MarketPaletteOpenInput),
+    /// One canvas layout, float, dock, remove or widget act on the active tab.
+    Canvas(CanvasCommand),
+    /// One strategy-desk command sent by hand from the dock rail or window.
+    StrategyDesk(DeskSent),
     /// Open the alerts window (`alerts.open`).
     OpenAlerts,
+    /// Show one short toast notice on the window.
+    ShowToast(String),
     /// Apply a layout preset by id to the active tab (`layout.preset.apply`).
     ApplyLayoutPreset(&'static str),
     /// Move a context chart on the active tab (`layout.pane.move`).
@@ -50,6 +60,18 @@ impl UiCommand {
             query: String::new(),
             switch: true,
         })
+    }
+}
+
+/// The act a pane's ask stands for, if it is one of these. The settings
+/// act opens on the focused pane, so a slot asked from another pane
+/// keeps its own side and maps to none.
+#[must_use]
+pub const fn of_pane_ask(ask: PaneAsk, focused: bool) -> Option<WindowAct> {
+    match ask {
+        PaneAsk::Discipline => Some(WindowAct::Open(windows::DISCIPLINE)),
+        PaneAsk::IndicatorSettings(slot) if focused => Some(WindowAct::OpenIndicatorSettings(slot)),
+        _ => None,
     }
 }
 

@@ -22,8 +22,8 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
-use quantick_control_handlers::market_palette::MarketPaletteOwner;
 use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_shell_runtime::ui_commands::listed_markets;
 use quantick_sources::recovery::Stall;
 use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
 use quantick_ui_model::market_palette::Intent as PaletteUiIntent;
@@ -299,7 +299,7 @@ impl QuantickApp {
     fn draw_surface_stage(&mut self, ui: &mut egui::Ui, now: Instant) {
         let palette = &self.surfaces.market_palette.model_state;
         let markets = (self.surfaces.hooks_pending() || palette.is_open())
-            .then(|| std::sync::Arc::new(workspace_calls!(self).listed_markets()));
+            .then(|| std::sync::Arc::new(listed_markets(self.as_window())));
         let late = surfaces::draw_surfaces(
             ui.ctx(),
             now,

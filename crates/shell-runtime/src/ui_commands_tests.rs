@@ -7,26 +7,32 @@ use quantick_control::{envelope::ActorKind, error::ControlError, wire::WireU64};
 use quantick_control_handlers::{
     OpenTabs, TabDirectory,
     alerts::{AlertDefinitionsPort, AlertsHost},
+    canvas::{CanvasHost, owner::CanvasOwner},
     deal_recorder::{DealRecorder, DealRecordingPort},
     desk::{DeskHost, DeskOwner},
     layout::{CanvasReading, LayoutHost, LayoutOwner, LayoutTab},
     market_palette::{MarketPaletteHost, MarketPaletteOwner, MarketTabs, TabOpening},
     market_tab::{FeedSelection, LentTab, MarketTab, MarketTabHost, RecoveredFeed, SourceOutcome},
+    notify::{Attention, AttentionHost},
     orderflow_settings::{OrderflowSettingsHost, OrderflowSettingsOwner, PanelSeat},
     owner_fault::OwnerFault,
+    session::{ReplayReading, SessionTab},
     settings::{SettingsOwner, SettleError},
     strategy_describe::StrategyDescribeHost,
     trade::{DeskReport, PaperHost, PaperOwner, TradeDesk},
+    widgets::WidgetError,
     window_act::{WindowHost, WindowOwner},
     workspace_book::WorkspaceBookHost,
 };
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
+use quantick_control_wire::notify::AgentPopup;
 use quantick_control_wire::settings_sections::{
     DeskAct, SettingsAct, SettingsReadings, SettingsSection,
 };
 use quantick_control_wire::strategy_describe::{
     Command as DescribeCommand, Phase as DescribePhase, Status as DescribeStatus,
 };
+use quantick_control_wire::workspace::LayoutPickerResult;
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::{
@@ -39,6 +45,7 @@ use quantick_paper::{
     },
 };
 use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
+use quantick_session::strategy_desk::{Asset, StrategyDeskCommand};
 use quantick_session::tab::test_support::test_config;
 use quantick_session::window_act::WindowAct;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
@@ -53,7 +60,10 @@ use quantick_stores::{
 };
 use quantick_ui_model::command::{UiCommand, UiCommandPort};
 use quantick_workspace::{
-    canvas::{LAYOUT_PRESETS, LayoutPreset},
+    canvas::{
+        CanvasCommand, CanvasRect, CanvasRefusal, CanvasState, Drawn, LAYOUT_PRESETS, LayoutPreset,
+        preset,
+    },
     layout_document::{LayoutBook, LayoutError, LayoutId},
 };
 
@@ -67,6 +77,8 @@ struct FakeHost {
     act_result: bool,
     palette_present: bool,
     palette_shown: Vec<(String, Option<SwitchTarget>)>,
+    canvas_state: Option<CanvasState>,
+    toasts: Vec<String>,
     alerts_open: Result<(), AlertError>,
     alerts_opened: usize,
     alert_runtime: AlertRuntime,
@@ -97,6 +109,8 @@ impl Default for FakeHost {
             act_result: false,
             palette_present: false,
             palette_shown: Vec::new(),
+            canvas_state: None,
+            toasts: Vec::new(),
             alerts_open: Ok(()),
             alerts_opened: 0,
             alert_runtime: AlertRuntime::open(PathBuf::new(), 0),
@@ -535,6 +549,89 @@ impl MarketTabHost for FakeHost {
     }
 }
 
+impl SessionTab for NoMarketTab {
+    fn symbol(&self) -> &str {
+        match *self {}
+    }
+    fn desk(&self) -> &dyn TradeDesk {
+        match *self {}
+    }
+    fn replay(&self) -> Option<ReplayReading<'_>> {
+        match *self {}
+    }
+}
+
+struct FakeCanvas<'a>(&'a mut CanvasState);
+
+impl CanvasOwner for FakeCanvas<'_> {
+    fn state(&self) -> &CanvasState {
+        self.0
+    }
+    fn drawn(&self) -> Drawn {
+        Drawn {
+            area: CanvasRect::new(0.0, 0.0, 800.0, 600.0),
+            columns: false,
+        }
+    }
+    fn saved(&self) -> Option<CanvasState> {
+        None
+    }
+    fn unsaved(&self) -> bool {
+        false
+    }
+    fn origin(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+    fn monitor(&self, _: CanvasRect) -> Option<String> {
+        None
+    }
+    fn pick_layout(&mut self, preset: &'static LayoutPreset) {
+        *self.0 = CanvasState::from_preset(preset);
+    }
+    fn show_widget(&mut self, _: &'static str) -> Result<(), WidgetError> {
+        Ok(())
+    }
+    fn act(
+        &mut self,
+        saved: Option<&CanvasState>,
+        command: CanvasCommand,
+    ) -> Result<(bool, Option<u32>), CanvasRefusal> {
+        self.0.execute(saved, self.drawn(), command)
+    }
+    fn open_window_menu(&mut self) -> bool {
+        false
+    }
+    fn picker_read(&self) -> LayoutPickerResult {
+        panic!("UiCommand::Canvas does not read the picker")
+    }
+}
+
+impl CanvasHost for FakeHost {
+    fn canvas_owner(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
+        self.canvas_state
+            .as_mut()
+            .map(|state| Box::new(FakeCanvas(state)) as Box<dyn CanvasOwner + '_>)
+    }
+}
+
+struct FakeAttention<'a>(&'a mut Vec<String>);
+
+impl Attention for FakeAttention<'_> {
+    fn show_popup(&mut self, _: AgentPopup) {}
+    fn show_toast(&mut self, message: String) {
+        self.0.push(message);
+    }
+    fn sound_alert(&mut self) -> Option<String> {
+        None
+    }
+}
+
+impl AttentionHost for FakeHost {
+    fn attention(&mut self) -> Box<dyn Attention + '_> {
+        Box::new(FakeAttention(&mut self.toasts))
+    }
+}
+
 impl WorkspaceBookHost for FakeHost {}
 
 #[test]
@@ -591,6 +688,34 @@ fn switch_market_refuses_when_active_tab_has_no_market() {
 }
 
 #[test]
+fn canvas_command_applies_to_active_canvas_and_refuses_when_unavailable() {
+    let mut missing = FakeHost::default();
+    let error = execute(
+        &mut missing,
+        UiCommand::Canvas(CanvasCommand::Float {
+            slot: 0,
+            rect: None,
+        }),
+    )
+    .expect_err("missing canvas must be refused");
+    assert!(!error.message.is_empty());
+
+    let mut host = FakeHost {
+        canvas_state: Some(CanvasState::from_preset(preset("time+flow").unwrap())),
+        ..Default::default()
+    };
+    let changed = execute(
+        &mut host,
+        UiCommand::Canvas(CanvasCommand::Float {
+            slot: 0,
+            rect: None,
+        }),
+    )
+    .expect("float command succeeds");
+    assert!(changed);
+}
+
+#[test]
 fn open_alerts_opens_window_and_maps_unavailable() {
     let mut host = FakeHost::default();
     assert!(execute(&mut host, UiCommand::OpenAlerts).expect("alerts opens"));
@@ -599,6 +724,26 @@ fn open_alerts_opens_window_and_maps_unavailable() {
     host.alerts_open = Err(AlertError::Unavailable);
     let error = execute(&mut host, UiCommand::OpenAlerts).expect_err("unavailable refused");
     assert!(!error.message.is_empty());
+}
+
+#[test]
+fn show_toast_forwards_message_to_attention_host() {
+    let mut host = FakeHost::default();
+    assert!(execute(&mut host, UiCommand::ShowToast("alert failed".to_owned())).unwrap());
+    assert_eq!(host.toasts, vec!["alert failed".to_owned()]);
+}
+
+#[test]
+fn strategy_desk_command_runs_through_hand_dispatch() {
+    let mut host = FakeHost::default();
+    let sent = (
+        1,
+        StrategyDeskCommand::PauseAsset(Asset {
+            symbol: "BTCUSDT".to_owned(),
+            bar_type: "1m".to_owned(),
+        }),
+    );
+    assert!(execute(&mut host, UiCommand::StrategyDesk(sent)).unwrap());
 }
 
 #[test]

@@ -16,6 +16,7 @@
 pub mod alerts_host;
 pub mod arrangement_adapter;
 pub mod audio;
+pub mod canvas_hooks;
 pub mod control_hosting;
 pub mod health;
 pub mod indicator_worker;
@@ -28,6 +29,7 @@ pub mod paper_home;
 pub mod paper_report;
 pub mod replay_home;
 pub mod strategy_describe;
+pub mod strategy_desk;
 pub mod threads;
 pub mod ui_commands;
 pub mod window_capture;

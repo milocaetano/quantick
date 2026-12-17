@@ -9,7 +9,6 @@ use crate::{
 };
 use eframe::egui;
 use quantick_chart_interaction::frame_tail_plan::FrameTailStage;
-use quantick_control_handlers::recovery::reloaded;
 use quantick_control_wire::recovery::RecoveryResult;
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::AppConfig;
@@ -54,8 +53,8 @@ impl FrameTailOwners<'_> {
                         let _ = tab.reconnect_feed_with_spawn(self.config, spawn);
                     }
                     feed_notice::NoticeAction::Reload => {
-                        let respawned = tab.reload_feed_with_spawn(self.config, spawn);
-                        *reload = Some(reloaded(id, tab.core.symbol.clone(), respawned));
+                        let ok = tab.reload_feed_with_spawn(self.config, spawn);
+                        *reload = Some(RecoveryResult::reloaded(id, tab.core.symbol.clone(), ok));
                     }
                     // Run where the drawings it carries are reachable.
                     feed_notice::NoticeAction::Roll(to) => tab.link.auto_roll.press(to),

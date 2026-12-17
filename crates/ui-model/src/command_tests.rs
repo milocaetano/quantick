@@ -1,9 +1,37 @@
+use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control_wire::window_menu::RowId;
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
 
-use super::window_act_of_row;
+use super::{of_pane_ask, window_act_of_row};
+
+#[test]
+fn a_pane_ask_maps_to_its_act_only_where_the_act_means_that_pane() {
+    let rows = [
+        (
+            PaneAsk::Discipline,
+            true,
+            Some(WindowAct::Open("discipline")),
+        ),
+        (
+            PaneAsk::Discipline,
+            false,
+            Some(WindowAct::Open("discipline")),
+        ),
+        (
+            PaneAsk::IndicatorSettings(7),
+            true,
+            Some(WindowAct::OpenIndicatorSettings(7)),
+        ),
+        (PaneAsk::IndicatorSettings(7), false, None),
+        (PaneAsk::HideIndicator(7), true, None),
+        (PaneAsk::FootprintSettings, true, None),
+    ];
+    for (ask, focused, act) in rows {
+        assert_eq!(of_pane_ask(ask, focused), act, "{ask:?}, focused {focused}");
+    }
+}
 
 #[test]
 fn each_surface_row_maps_to_its_act_and_the_rest_to_none() {

@@ -10,11 +10,12 @@ use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
-use quantick_control_handlers::alerts::AlertDefinitionsPort;
-use quantick_control_handlers::recovery::journal_reload;
-use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
 use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_shell_runtime::metrics::instant_now;
+use quantick_shell_runtime::ui_commands::{
+    HandJournal, commands, hand_call, record_hand_event, settle_auto_rolls, settle_market_palette,
+};
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
@@ -103,7 +104,7 @@ pub(super) trait FrameCalls: GatewayPort {
     fn settle_tail(&mut self, (unsupported, reload): TailOutcome) -> Vec<SurfaceResponse> {
         if let Some(reloaded) = reload {
             let mut calls = self.workspace_calls();
-            calls.as_hand(|_, to| journal_reload(to, &reloaded));
+            calls.as_hand(|_, to| record_hand_event(to, HandJournal::Reload(&reloaded)));
         }
         unsupported
     }
@@ -131,7 +132,7 @@ pub(super) trait FrameCalls: GatewayPort {
         if let Some(cue) = late.test_alert
             && let Some(note) = self.workspace_calls().audio.play(&[cue])
         {
-            self.as_window().attention().show_toast(note);
+            _ = commands(self.as_window()).send(UiCommand::ShowToast(note));
         }
         if let Some(request) = late.arm_strategy {
             let calls = self.workspace_calls();
@@ -160,8 +161,8 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// Each hand call through its capability, answered to the surface that asked.
     fn hand_calls(&mut self, calls: Vec<quantick_ui_model::HandCall>) {
-        for quantick_ui_model::HandCall::Alert(command) in calls {
-            let (id, input) = quantick_control_handlers::alerts::call(&command);
+        for call in calls {
+            let (id, input) = hand_call(&call);
             let answer = self.control_action(id, 1, ActionOrigin::Human, input);
             self.workspace_calls().surfaces.alerts.settle_call(answer);
         }
@@ -214,7 +215,7 @@ pub(super) trait FrameCalls: GatewayPort {
             calls.runtime.route(calls.config).press(press);
         }
         if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
-            _ = AlertDefinitionsPort::alert_open(&mut self.workspace_calls().bound());
+            _ = commands(self.as_window()).send(UiCommand::OpenAlerts);
         }
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);
@@ -272,7 +273,7 @@ pub(super) trait FrameCalls: GatewayPort {
         super::alerts_runtime::notify(toast, popup, frame.notices);
         let scripts = frame.scripts;
         if !scripts.is_empty() {
-            calls.as_hand(|_, to| journal(to, &scripts));
+            calls.as_hand(|_, to| record_hand_event(to, HandJournal::ScriptAlarms(&scripts)));
         }
     }
     #[cfg(any(feature = "control-harness", test))]
@@ -283,8 +284,7 @@ pub(super) trait FrameCalls: GatewayPort {
         }
     }
     fn apply_palette_intent(&mut self, intent: PaletteIntent) {
-        let outcome = quantick_control_handlers::market_palette::settle(self.as_window(), intent)
-            .map_err(|refusal| ModelError::host(refusal.to_string()));
+        let outcome = settle_market_palette(self.as_window(), intent);
         let owners = self.workspace_calls();
         let (palette, toast) = (
             &mut owners.surfaces.market_palette,
@@ -299,7 +299,7 @@ pub(super) trait FrameCalls: GatewayPort {
         );
     }
     fn apply_feed_switch(&mut self) {
-        let settled = quantick_control_handlers::contract_roll::settle_auto_rolls(self.as_window());
+        let settled = settle_auto_rolls(self.as_window());
         if !settled.is_empty() {
             self.workspace_calls()
                 .as_hand(|_, journal| settled.journal(journal));

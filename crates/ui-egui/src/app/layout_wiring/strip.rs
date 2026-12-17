@@ -5,7 +5,6 @@ use super::LayoutAdapter;
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::pane::PaneSide;
 use crate::scene_painter::EguiRect;
-use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
 use quantick_ui_model::layout_ops::panes_on_count;
 use quantick_workspace::layout_document::{self, LayoutId};
@@ -34,7 +33,7 @@ pub(in crate::app) fn draw_layout_delete_confirm(
     let Some(id) = app.chrome.dialogs.model_state.pending_delete() else {
         return;
     };
-    let Some(layout) = app.layout_book().get(id) else {
+    let Some(layout) = app.store.book().get(id) else {
         let intent = Intent::RequestDelete {
             layout: id,
             exists: false,
@@ -84,8 +83,8 @@ fn pane_strip_actions(
             })
             .collect()
     };
-    let can_add = app.layout_book().layouts().len() < layout_document::MAX_LAYOUTS;
-    let can_delete = app.layout_book().layouts().len() > 1;
+    let can_add = app.store.book().layouts().len() < layout_document::MAX_LAYOUTS;
+    let can_delete = app.store.book().layouts().len() > 1;
     let (dialogs, store) = (&mut app.chrome.dialogs, &*app.store);
     let layouts = store.book().layouts();
     let mut addressed = Vec::new();

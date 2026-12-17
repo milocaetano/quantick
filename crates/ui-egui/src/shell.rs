@@ -68,7 +68,7 @@ impl CanvasUi {
     /// Hold a floating chart as the `QUANTICK_CANVAS_HOLD` hook asks.
     #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) fn hold_from_hook(&mut self, canvas: &quantick_session::tab::layout::TabCanvas) {
-        let held = quantick_control_handlers::canvas::owner::hold_from_hook(
+        let held = quantick_shell_runtime::canvas_hooks::hold_from_hook(
             &canvas.state,
             || crate::hooks::captured::var("QUANTICK_CANVAS_HOLD").unwrap_or_default(),
             canvas.last_canvas,

@@ -74,7 +74,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
         egui::Popup::open_id(ctx, popup);
     }
     #[cfg(any(feature = "scenario-harness", test))]
-    super::discipline_window::harness(app.workspace_calls().bound(), ctx);
+    super::discipline_window::harness(app, ctx);
     let scope = app.runtime.tabs.windows().presented().0;
     app.surfaces
         .retain_slot_scopes(quantick_ui_model::Slot::Toolbar, |scope| {

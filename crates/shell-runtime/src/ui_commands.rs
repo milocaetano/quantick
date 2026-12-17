@@ -6,18 +6,49 @@
 //! [`UiCommandHost`].
 //! Owner: `quantick-shell-runtime`.
 
+use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
 use quantick_control::error::ControlError;
 use quantick_control_handlers::{
-    alerts::AlertsHost, desk, desk::DeskHost, layout::LayoutHost, market_palette,
-    market_switch::SwitchHost, orderflow_settings::OrderflowSettingsHost,
-    strategy_describe::StrategyDescribeHost, trade::PaperHost, window_act::WindowHost,
+    JournalAccess,
+    alerts::{self, AlertsHost},
+    annotate,
+    canvas::CanvasHost,
+    contract_roll::{self, Settled},
+    desk::{self, DeskHost},
+    layout::LayoutHost,
+    market_palette,
+    market_switch::SwitchHost,
+    notify::{AttentionHost, NotifyAccess},
+    orderflow_settings::OrderflowSettingsHost,
+    recovery, script_alarms,
+    strategy_describe::StrategyDescribeHost,
+    strategy_desk::{self, StrategyDeskHost},
+    trade::PaperHost,
+    window_act::WindowHost,
+    workspace_book::{self, Journal},
 };
-use quantick_ui_model::command::{UiCommand, UiCommandPort};
+use quantick_control_wire::recovery::RecoveryResult;
+use quantick_session::{
+    prompt::Prompt,
+    workspace_menu::{WorkspaceCommand, WorkspaceMenuState},
+};
+use quantick_stores::{
+    market_list::{MarketSnapshot, PaletteIntent},
+    script_alarms::ScriptAlarmEntry,
+};
+use quantick_ui_model::{
+    HandCall,
+    command::{UiCommand, UiCommandPort},
+    error::ModelError,
+};
 
 /// Any host capable of executing UI commands through `control-handlers`.
 pub trait UiCommandHost:
     WindowHost
     + SwitchHost
+    + CanvasHost
+    + StrategyDeskHost
+    + AttentionHost
     + AlertsHost
     + LayoutHost
     + DeskHost
@@ -30,6 +61,9 @@ pub trait UiCommandHost:
 impl<
     T: WindowHost
         + SwitchHost
+        + CanvasHost
+        + StrategyDeskHost
+        + AttentionHost
         + AlertsHost
         + LayoutHost
         + DeskHost
@@ -55,10 +89,19 @@ pub fn execute<H: UiCommandHost + ?Sized>(
             market_palette::show(host, &input.query, input.switch)?;
             Ok(true)
         }
+        UiCommand::Canvas(command) => host.act_on_canvas(command).map(|result| result.changed),
+        UiCommand::StrategyDesk(sent) => {
+            strategy_desk::send_by_hand(host, sent);
+            Ok(true)
+        }
         UiCommand::OpenAlerts => {
             host.alerts()
                 .alert_open()
                 .map_err(|error| ControlError::invalid_request(error.words()))?;
+            Ok(true)
+        }
+        UiCommand::ShowToast(note) => {
+            host.attention().show_toast(note);
             Ok(true)
         }
         UiCommand::ApplyLayoutPreset(id) => {
@@ -100,6 +143,73 @@ pub fn execute<H: UiCommandHost + ?Sized>(
             desk.settle(act)?;
             Ok(true)
         }
+    }
+}
+
+/// Read the listed markets snapshot for the market palette surface.
+pub fn listed_markets<H: UiCommandHost + ?Sized>(host: &mut H) -> MarketSnapshot {
+    host.listed_markets()
+}
+
+/// Settle one market-palette intent against `host`, translating any refusal
+/// into a [`ModelError`] for the palette surface.
+///
+/// # Errors
+/// Returns the refusal the palette displays under its input field.
+pub fn settle_market_palette<H: UiCommandHost + ?Sized>(
+    host: &mut H,
+    intent: PaletteIntent,
+) -> Result<Option<String>, ModelError> {
+    market_palette::settle(host, intent).map_err(|refusal| ModelError::host(refusal.to_string()))
+}
+
+/// Settle pending automatic contract rolls across every open tab on `host`.
+pub fn settle_auto_rolls<H: UiCommandHost + ?Sized>(host: &mut H) -> Settled {
+    contract_roll::settle_auto_rolls(host)
+}
+
+/// Encode one surface [`HandCall`] as its capability id and wire JSON input.
+#[must_use]
+pub fn hand_call(call: &HandCall) -> (&'static str, serde_json::Value) {
+    match call {
+        HandCall::Alert(command) => alerts::call(command),
+    }
+}
+
+/// Serialize a quick-range gesture on `side` into the annotate capability's
+/// wire JSON input.
+#[must_use]
+pub fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<serde_json::Value> {
+    annotate::quick_range_input(request, annotate::annotated_side(side))
+}
+
+/// If `menu` has an active close or switch prompt, ask the caller for the
+/// chosen button index and return the resulting [`WorkspaceCommand`].
+pub fn answer_workspace_prompt(
+    menu: &WorkspaceMenuState,
+    ask: impl FnOnce(&Prompt) -> Option<usize>,
+) -> Option<WorkspaceCommand> {
+    let prompt = workspace_book::menu_prompt(menu)?;
+    let chosen = ask(&prompt)?;
+    workspace_book::prompt_answer(menu, chosen)
+}
+
+/// A hand-triggered frame event written to the control journal.
+pub enum HandJournal<'a> {
+    /// A feed reload triggered from the offline popup.
+    Reload(&'a RecoveryResult),
+    /// Script alarms delivered during this frame.
+    ScriptAlarms(&'a [ScriptAlarmEntry]),
+}
+
+/// Record one hand-triggered frame event in `journal`.
+pub fn record_hand_event<A: NotifyAccess + JournalAccess>(
+    journal: Journal<'_, A>,
+    event: HandJournal<'_>,
+) -> std::iter::Empty<String> {
+    match event {
+        HandJournal::Reload(reloaded) => recovery::journal_reload(journal, reloaded),
+        HandJournal::ScriptAlarms(scripts) => script_alarms::journal(journal, scripts),
     }
 }
 
