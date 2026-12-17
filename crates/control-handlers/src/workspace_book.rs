@@ -35,15 +35,12 @@ use crate::owner_fault::OwnerFault;
 use crate::tabs::TabDirectory;
 
 mod calls;
-pub mod cell_menu;
 pub mod colour_popover;
 pub mod manage;
-pub mod manage_wire;
 mod revert;
-mod shapes;
 pub mod switch;
 pub use calls::{READBACKS, register};
-pub use shapes::*;
+use quantick_control_wire::workspace_calls::*;
 pub use switch::{menu_prompt, prompt_answer};
 
 pub(crate) fn unavailable() -> ControlError {
@@ -146,6 +143,14 @@ lent_host! {
         }
     }
     impl From;
+}
+
+/// The workspace `tab` is on, and whether it holds edits.
+pub(crate) fn state_of(book: &WorkspaceBook, tab: u64) -> (&str, bool) {
+    book.tab_state(tab).map_or(
+        (quantick_workspace::workspace_book::DEFAULT_WORKSPACE, false),
+        |state| (state.workspace, state.modified),
+    )
 }
 
 /// Every workspace's colour in `book`, `Default` first, as the snapshot reads

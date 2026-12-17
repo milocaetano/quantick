@@ -28,11 +28,11 @@ use quantick_workspace::workspace_book::RevertOutcome;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::manage_wire::{
+use quantick_control_wire::workspace_manage::{
     WORKSPACE_DELETE_UNDO, WORKSPACE_DIALOG_OPEN, WorkspaceDeleteUndoInput,
     WorkspaceDeleteUndoResult, WorkspaceDialogOpenInput, WorkspaceDialogOpenResult,
 };
-use super::shapes::*;
+use quantick_control_wire::workspace_calls::*;
 use super::{
     WorkspaceBookHost, WorkspaceOwner, autosave_journaled, book, close_tab, colour_journaled,
     colour_popover, colour_word, delete_journaled, manage, new_journaled, refused,

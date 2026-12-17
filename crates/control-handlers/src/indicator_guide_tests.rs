@@ -1,6 +1,6 @@
 //! `indicator.guide.set` through the fake window.
 use super::*;
-use crate::indicator_host::IndicatorRefusal;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use crate::test_support::{FakeAccess, FakeWindow};
 use serde_json::json;
 

@@ -19,7 +19,7 @@ use quantick_control_host::authority::{
 use quantick_control_host::wire::canonical_f32;
 use quantick_control_wire::workspace::{
     CanvasDimension, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto,
-    CanvasView,
+    CanvasView, LayoutPickerResult,
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::canvas::{

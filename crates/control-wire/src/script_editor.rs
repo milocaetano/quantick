@@ -3,7 +3,7 @@ use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{
     COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE, Spec,
 };
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 pub use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -321,5 +321,5 @@ pub fn capture(
 }
 
 #[cfg(test)]
-#[path = "script_editor_wire_tests.rs"]
+#[path = "script_editor_tests.rs"]
 mod numeric_tests;

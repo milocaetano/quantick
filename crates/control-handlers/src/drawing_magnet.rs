@@ -22,19 +22,12 @@ use crate::lend::lent_host;
 use crate::pane_marks::PaneMarks;
 use quantick_control_host::actions::ActionRegistry;
 
-/// The drawing rail's magnet switch, implemented by the tool rail's state.
-pub trait RailMagnetPort {
-    /// Turn the rail magnet on or off; answers whether it moved.
-    fn switch_rail_magnet(&mut self, on: bool) -> bool;
-}
-
 lent_host! {
     /// The door to the window's tool rail, the [`RailMagnetPort`] owner.
     pub trait RailMagnetHost {
         /// The rail, borrowed for one call.
         fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_>;
     }
-    impl From;
 }
 
 /// Dock the magnet's two calls and `annotate.drawing_scope.set`: the rail's

@@ -4,9 +4,9 @@
 use super::*;
 use quantick_control_handlers::layout::LayoutOwner as _;
 
-const EDIT: &str = quantick_control_handlers::native_indicator_wire::EDIT_CAPABILITY_ID;
-const LIST: &str = quantick_control_handlers::native_indicator_wire::LIST_CAPABILITY_ID;
-const CHANGED: &str = quantick_control_handlers::native_indicator_wire::EVENT;
+const EDIT: &str = quantick_control_wire::native_indicator::EDIT_CAPABILITY_ID;
+const LIST: &str = quantick_control_wire::native_indicator::LIST_CAPABILITY_ID;
+const CHANGED: &str = quantick_control_wire::native_indicator::EVENT;
 
 /// The active tab's id and its two visible panes' ids, as `workspace.summary`
 /// names them.

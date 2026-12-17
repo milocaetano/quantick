@@ -17,7 +17,7 @@ use quantick_stores::workspaces::palette::{HEX_HINT, Pick, palette, said, warnin
 use quantick_stores::workspaces::{WorkspaceBook, WorkspaceColour, hex, parse_typed_hex, rgb_hsv};
 use serde_json::{Value, json};
 
-use super::cell_menu::state_of;
+use super::state_of;
 use super::{Journal, WorkspaceOwner, colour_journaled};
 use crate::JournalAccess;
 use crate::call::{answer, parse};

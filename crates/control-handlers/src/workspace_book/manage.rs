@@ -5,7 +5,7 @@
 //! `quantick_session::manage_workspaces`'s, the time arrives in the intent
 //! (the window's frame) or with the call (`requested_at_unix_ms`).
 
-use super::manage_wire::{
+use quantick_control_wire::workspace_manage::{
     WORKSPACE_DIALOG_OPENED_EVENT_KIND, WORKSPACE_RESTORED_EVENT_KIND, WorkspaceDeleteUndoInput,
     WorkspaceDeleteUndoResult, WorkspaceDialog, WorkspaceDialogOpenInput,
     WorkspaceDialogOpenResult,
@@ -23,7 +23,7 @@ use quantick_stores::workspaces::{
 };
 use serde_json::{Value, json};
 
-use super::cell_menu::state_of;
+use super::state_of;
 use super::colour_popover::act_on;
 use super::{
     Journal, WorkspaceOwner, delete_journaled, journal, refused, rename_journaled, unavailable,

@@ -2,6 +2,7 @@
 #![allow(clippy::unreachable)]
 use super::*;
 use crate::contract_roll::AutoRoll;
+use quantick_control_wire::market_palette::default_bar_size;
 use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;

@@ -151,8 +151,8 @@ impl From<Unreached> for &mut dyn PresetHost {
 impl crate::strategy_describe::DescribeOwner for Unreached {
     fn describe(
         &mut self,
-        _: crate::strategy_describe::Command,
-    ) -> Result<crate::strategy_describe::Status, ControlError> {
+        _: quantick_control_wire::strategy_describe::Command,
+    ) -> Result<quantick_control_wire::strategy_describe::Status, ControlError> {
         match *self {}
     }
 }

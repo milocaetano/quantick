@@ -14,8 +14,8 @@ use crate::script_editor::{Effect, Intent};
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::IndicatorView;
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
-use quantick_control_handlers::script_editor_wire::{
+use quantick_control_wire::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
+use quantick_control_wire::script_editor::{
     EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
 use quantick_indicators::{InputSpec, InputValue};

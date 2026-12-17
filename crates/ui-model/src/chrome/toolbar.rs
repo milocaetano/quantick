@@ -176,7 +176,7 @@ impl RevertSlot {
     /// What the slot does when pressed: none while empty.
     #[must_use]
     pub fn press(&self) -> Option<RevertPress<'_>> {
-        use quantick_control_handlers::workspace_book as calls;
+        use quantick_control_wire::workspace_calls as calls;
         let (action, hover, capability) = match self {
             Self::Empty => return None,
             Self::Revert(hover) => (

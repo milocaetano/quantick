@@ -29,8 +29,8 @@ use quantick_control_handlers::home_tab::HomeTab;
 use quantick_control_handlers::indicator_host::IndicatorOwner;
 use quantick_control_handlers::market_tab;
 use quantick_control_handlers::widgets::WidgetOwner;
-use quantick_control_handlers::workspace_book::cell_menu::CellRow;
 use quantick_shell_runtime::metrics::instant_now;
+use quantick_ui_model::cell_menu::CellRow;
 
 use crate::shell::Tab;
 use crate::style::ChartStyle;

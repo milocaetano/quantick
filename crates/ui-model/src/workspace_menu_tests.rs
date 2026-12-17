@@ -1,6 +1,6 @@
 //! Where designer B's parts stand, read off the marks the window paints.
 
-use quantick_control_handlers::workspace_book::cell_menu::{QUIET_SAVE, cell_menu};
+use crate::cell_menu::{QUIET_SAVE, cell_menu};
 use quantick_stores::workspaces::{WorkspaceBook, WorkspaceRecipe};
 use quantick_workspace::canvas::{PaneKind, PaneTree};
 

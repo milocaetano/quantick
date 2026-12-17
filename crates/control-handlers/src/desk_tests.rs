@@ -7,7 +7,8 @@ use serde_json::json;
 
 use super::*;
 use crate::deal_recorder::DealRecorder;
-use crate::settings::{SettingsReadings, SettleError};
+use crate::settings::SettleError;
+use quantick_control_wire::settings_sections::SettingsReadings;
 use crate::test_support::{FakeAccess, FakeWindow};
 
 /// One call, as its docked handler runs it.

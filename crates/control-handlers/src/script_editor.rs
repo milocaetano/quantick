@@ -1,7 +1,8 @@
 //! Source editor dispatch over the indicator owner, with no app dependency.
 use crate::call::{answer, parse};
-use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, ScriptEditorPort};
-use crate::script_editor_wire::{
+use crate::indicator_host::{IndicatorControlHost, ScriptEditorPort};
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::script_editor::{
     EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
 };
 use crate::tabs::JournalAccess;
