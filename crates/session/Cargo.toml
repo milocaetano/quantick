@@ -73,6 +73,8 @@ quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 toml = { workspace = true }
 # The broker double the entry-pause tests route a real account through.
 quantick-paper = { path = "../paper", features = ["test-support"] }
+# The layer tests point the chart-layers file at a scratch path.
+quantick-stores = { path = "../stores", features = ["test-paths"] }
 
 [lints]
 workspace = true

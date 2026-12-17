@@ -179,10 +179,6 @@ impl ChartPane {
         }
     }
 
-    /// The layer switches — see [`PaneLayerWrite`].
-    pub(crate) fn layer_write(&mut self) -> PaneLayerWrite<'_, OrderflowView> {
-        self.menu_write().layer
-    }
     pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
         PaneMenuWrite {
             layer: PaneLayerWrite {
@@ -206,9 +202,6 @@ impl ChartPane {
     }
     pub fn layer_switched_on(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
         self.layer_read().switched_on(layer, style)
-    }
-    pub fn set_layer_visible(&mut self, layer: ChartLayer, on: bool, out: &mut LayerActions) {
-        quantick_layers::set_visible(&mut self.layer_write(), layer, on, out);
     }
     /// The last frame's geometry, lent out for a hit test — see
     /// [`PaneHitTest`].

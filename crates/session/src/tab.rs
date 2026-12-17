@@ -319,3 +319,7 @@ mod layer_reads_tests;
 #[cfg(test)]
 #[path = "tab_undo_side_tests.rs"]
 mod undo_side_tests;
+
+#[cfg(test)]
+#[path = "tab_source_reset_tests.rs"]
+mod source_reset_tests;

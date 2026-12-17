@@ -1,0 +1,261 @@
+//! What a tab forgets when its source resets, reconnects or switches market,
+//! and how a split's venue prefix meets the bars the tape built.
+
+use quantick_chart::loading::LoadingTask;
+use quantick_chart::state::BarSpec;
+use quantick_chart::style::ChartStyle;
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_drawings::{ChartPoint, DrawingTool};
+use quantick_sources::config::{
+    BackfillState, FeedCapabilities, MetaTraderSettings, ProviderKind, TapeBackfill,
+};
+use quantick_sources::feed_event::{FeedEvent, FeedGap};
+use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OhlcvSlice};
+use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
+use rust_decimal::Decimal;
+
+use crate::HistoryPolicy;
+use crate::tab::test_support::{FakePort, TestTab, tab, test_config, trade};
+
+/// Finding: a Reconnect pressed while the old feed was refilling left
+/// `feed.status` reading `filling` for good — the feed that would have
+/// finished the report was gone with its channel.
+#[test]
+fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
+    let mut tab = tab();
+    let filling = TapeBackfill {
+        from_ms: 1_100,
+        to_ms: 90_000,
+        state: BackfillState::Filling,
+        received: 10,
+    };
+    tab.port
+        .events
+        .push_back(FeedEvent::LiveBatch(vec![trade(1)]));
+    tab.port.events.push_back(FeedEvent::RefillStatus(filling));
+    tab.drain_feed(0);
+    assert_eq!(tab.link.feed_integrity.last_refill, Some(filling));
+
+    // Respawned onto a fresh feed, as the Reconnect button does.
+    let mut handle = Some(FakePort {
+        capabilities: Some(ProviderKind::MetaTrader.capabilities()),
+        ..FakePort::default()
+    });
+    let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| handle.take().expect("spawned once");
+    assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
+    assert_eq!(
+        tab.link.feed_integrity.last_refill, None,
+        "the new feed refills from the chart's seam and reports for itself"
+    );
+}
+
+#[test]
+fn a_source_reset_restarts_the_history_wait() {
+    // The admitted older request is abandoned; the reset starts one refill.
+    let mut tab = tab();
+    let backfill = FeedEvent::Backfilled((1..=10).map(trade).collect());
+    tab.port.events.push_back(backfill);
+    tab.drain_feed(0);
+    let _ = tab.request_older_history(&test_config());
+    assert_eq!(tab.loading.count(LoadingTask::History), 1);
+    let line = DrawingTool::by_id("horizontal-line").expect("a registered tool");
+    tab.flow_pane
+        .drawings
+        .place(line, ChartPoint::at_time(1.0, 100.0, None));
+
+    tab.port.events.push_back(FeedEvent::Reset);
+    tab.drain_feed(0);
+    assert_eq!(tab.loading.count(LoadingTask::History), 1);
+    assert_eq!(
+        tab.flow_pane.drawings.items().len(),
+        1,
+        "a rewind rebuilds the bars, not the trader's marks"
+    );
+}
+
+/// A floor and a seam both belong to the timeline that made them. Carried
+/// into another market they filter its prints against the old clock and
+/// paint a gap on a chart that never reconnected.
+#[test]
+fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
+    let mut tab = tab();
+    tab.port
+        .events
+        .push_back(FeedEvent::LiveBatch(vec![trade(1)]));
+    tab.drain_feed(0);
+    let floor = tab.link.latest_trade_ms;
+    tab.link.seams.arm(floor);
+    tab.link.seams.retain(
+        FeedGap {
+            from_ms: 1,
+            to_ms: 1_000_000,
+        },
+        "",
+        "",
+    );
+
+    tab.reset_market_state(true);
+    assert_eq!(tab.link.seams.floor(), None);
+    assert!(tab.link.seams.gaps().is_empty());
+}
+
+/// A minute candle at `minute`, priced so a fold is visible in the result.
+fn venue_candle(minute: i64, seed: i64) -> quantick_engine::Bar {
+    let open_time = minute * OHLCV_BASE_INTERVAL_MS;
+    quantick_engine::Bar {
+        open_time,
+        close_time: open_time + OHLCV_BASE_INTERVAL_MS - 1,
+        open: Decimal::from(100 + seed),
+        high: Decimal::from(110 + seed),
+        low: Decimal::from(90 + seed),
+        close: Decimal::from(105 + seed),
+        buy_volume: Decimal::from(2),
+        sell_volume: Decimal::from(3),
+        trade_count: 7,
+    }
+}
+
+/// Venue candles for the minutes *before* the fixture trades, which start
+/// in minute 0 — so the prefix never overlaps the engine's own bars.
+fn venue_history(count: i64) -> Vec<quantick_engine::Bar> {
+    (-count..0)
+        .map(|m| venue_candle(m, m.rem_euclid(5)))
+        .collect()
+}
+
+/// A split tab whose feed reports candle history: two hundred one-minute
+/// prints on tick bars beside a minute chart, drained as the window's
+/// frames drain it.
+fn history_tab() -> TestTab {
+    let mut tab = tab();
+    tab.attach_for_test(FakePort {
+        capabilities: Some(FeedCapabilities {
+            transport: true,
+            history_paging: true,
+            traded_volume: true,
+            ohlcv_history: true,
+            ..FeedCapabilities::none()
+        }),
+        ..FakePort::default()
+    });
+    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.apply_spec_changes();
+    let trades = (0..200)
+        .map(|minute: i64| {
+            let mut print = trade(minute.unsigned_abs() + 1);
+            print.timestamp_ms = minute * OHLCV_BASE_INTERVAL_MS + 1_000;
+            print
+        })
+        .collect();
+    tab.port.events.push_back(FeedEvent::Backfilled(trades));
+    frame(&mut tab);
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    let style = ChartStyle::default();
+    tab.apply_pending_layout(0, &test_config(), &style, &mut PaneIdAllocator::new());
+    frame(&mut tab);
+    frame(&mut tab);
+    tab
+}
+
+/// One frame's drain of the active tab, on the window's default history
+/// settings: progressive candles, no venue lead-in under a tick chart.
+fn frame(tab: &mut TestTab) {
+    let policy = HistoryPolicy {
+        progressive: true,
+        venue_lead_in: false,
+        frame: Default::default(),
+    };
+    tab.drain_frame(0, &test_config(), policy);
+}
+
+/// The venue's whole answer for the minutes in `bars`.
+fn candle_reply(bars: Vec<quantick_engine::Bar>) -> FeedEvent {
+    FeedEvent::OhlcvHistory {
+        interval_ms: OHLCV_BASE_INTERVAL_MS,
+        bars,
+        slice: OhlcvSlice::Last { complete: true },
+    }
+}
+
+/// (i) The venue prefix is counted apart from the bars built from prints,
+/// in the order the chart puts them in.
+#[test]
+fn the_venue_prefix_is_counted_apart_from_the_built_bars() {
+    let mut tab = history_tab();
+    let venue_bars = |tab: &TestTab, side| tab.pane(side).series.history_prefix.len();
+    assert_eq!(
+        venue_bars(&tab, PaneSide::Time(0)),
+        0,
+        "nothing to disclose before the reply"
+    );
+
+    tab.port.events.push_back(candle_reply(venue_history(120)));
+    frame(&mut tab);
+
+    assert_eq!(venue_bars(&tab, PaneSide::Time(0)), 120);
+    let time = tab.pane(PaneSide::Time(0));
+    assert!(
+        time.series
+            .state
+            .backfill_boundary()
+            .is_some_and(|built| built > 0),
+        "and the trade-derived counts are still their own"
+    );
+    // The flow pane beside it has no prefix and says nothing about one.
+    assert_eq!(venue_bars(&tab, PaneSide::Flow), 0);
+}
+
+/// (j) A venue bucket covering the same window as the first engine bar
+/// would sit after it in time and before it in slot order. It is dropped,
+/// which is what keeps the composed series searchable.
+#[test]
+fn the_seam_drops_a_venue_bucket_that_overlaps_the_first_engine_bar() {
+    let mut tab = history_tab();
+    let first_open = |tab: &TestTab| {
+        let state = &tab.pane(PaneSide::Time(0)).series.state;
+        (state.bars().first().or_else(|| state.partial()))
+            .map(|bar| bar.open_time)
+            .expect("the pane holds the fixture trades")
+    };
+    let first_engine_open = first_open(&tab);
+
+    // Two candles before the engine's first bar and one covering it.
+    let mut bars = venue_history(2);
+    bars.push(venue_candle(first_engine_open / OHLCV_BASE_INTERVAL_MS, 0));
+    tab.port.events.push_back(candle_reply(bars));
+    frame(&mut tab);
+
+    let pane = tab.pane(PaneSide::Time(0));
+    assert_eq!(
+        pane.seam_slot(),
+        2,
+        "the overlapping bucket is dropped, which keeps the slot search sound"
+    );
+    // Dropping it is right for ordering and lossy for volume: the engine
+    // bar inheriting that slot opened on its first print, part-way into
+    // the interval the venue candle covered whole. The pane owns up to it
+    // so a profile folding the slot can say so — the alternative is a
+    // total that silently omits everything traded before the app
+    // connected (36% of a minute, 94% of an hour, measured live).
+    let first_open = first_open(&tab);
+    assert_ne!(
+        quantick_sources::candles::bucket_start(first_open, OHLCV_BASE_INTERVAL_MS),
+        first_open,
+        "the fixture's first engine bar opens inside its bucket"
+    );
+    let pane = tab.pane(PaneSide::Time(0));
+    assert_eq!(
+        pane.partial_bucket_slot(),
+        Some(2),
+        "the tape's first bar is named as partly covered"
+    );
+    // The composed series is non-decreasing in open_time, which is what
+    // the slot search depends on.
+    let opens: Vec<i64> = (0..pane.closed_slots())
+        .filter_map(|slot| pane.slot_open_time(slot))
+        .collect();
+    assert!(
+        opens.windows(2).all(|pair| pair[0] <= pair[1]),
+        "open_time never decreases across the seam"
+    );
+}

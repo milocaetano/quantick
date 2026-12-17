@@ -28,7 +28,7 @@ use {
     quantick_engine::{Bar, Trade},
     quantick_orderbook::DepthEvent,
     quantick_orderflow::LaneWindow,
-    quantick_stores::bubble_look::{BubbleLook, LoadedPresets},
+    quantick_stores::bubble_look::BubbleLook,
 };
 
 #[cfg(test)]
