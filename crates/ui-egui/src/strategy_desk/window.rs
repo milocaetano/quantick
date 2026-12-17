@@ -4,7 +4,8 @@
 
 use eframe::egui;
 use quantick_control_handlers::strategy_desk::{self as desk, StrategyDeskHost};
-use quantick_ui_model::strategy_desk::{NO_CODE, Page, Sent, StrategyWindow};
+use quantick_session::strategy_desk::DeskSent as Sent;
+use quantick_ui_model::strategy_desk::{NO_CODE, Page, StrategyWindow};
 
 use crate::theme;
 

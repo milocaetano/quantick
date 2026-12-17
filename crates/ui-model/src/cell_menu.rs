@@ -280,15 +280,6 @@ impl CellMenu {
     }
 }
 
-/// The workspace `tab` is on, and whether it holds edits.
-#[must_use]
-pub fn state_of(book: &WorkspaceBook, tab: u64) -> (&str, bool) {
-    book.tab_state(tab)
-        .map_or((DEFAULT_WORKSPACE, false), |state| {
-            (state.workspace, state.modified)
-        })
-}
-
 /// The layout workspace `name` restores and its summary, as `workspace.list`
 /// says it.
 #[must_use]
@@ -320,7 +311,7 @@ fn held_in(
     label: &dyn Fn(u64) -> String,
 ) -> Option<String> {
     let holders: Vec<u64> = (row.tabs.iter().copied())
-        .filter(|&other| state_of(book, other).1)
+        .filter(|&other| book.state_of(other).1)
         .collect();
     let mut labels: Vec<String> = holders.iter().map(|&holder| label(holder)).collect();
     labels.sort();
@@ -347,7 +338,7 @@ pub fn cell_menu(
     dark: bool,
     label: impl Fn(u64) -> String,
 ) -> CellMenu {
-    let (workspace, modified) = state_of(book, tab);
+    let (workspace, modified) = book.state_of(tab);
     let auto = book.autosave();
     let list = (book.list().into_iter())
         .map(|row| {

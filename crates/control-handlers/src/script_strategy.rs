@@ -161,9 +161,6 @@ pub struct ScriptStrategy {
     pub gain: Option<String>,
 }
 
-/// The word [`ScriptStrategy::quantity`] uses for the ticket's quantity.
-pub const TICKET_QUANTITY: &str = OrderQuantity::TICKET_WORD;
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScriptStrategyState {
@@ -538,7 +535,7 @@ pub(crate) fn action_words(
     };
     let quantity = match order.quantity {
         OrderQuantity::Fixed(count) => count.normalize().to_string(),
-        OrderQuantity::Ticket => TICKET_QUANTITY.to_owned(),
+        OrderQuantity::Ticket => OrderQuantity::TICKET_WORD.to_owned(),
     };
     let word = |distance: Decimal| Some(distance.normalize().to_string());
     (
@@ -549,10 +546,8 @@ pub(crate) fn action_words(
     )
 }
 
-fn price(field: &str, text: &str) -> Result<Decimal, ControlError> {
-    text.trim()
-        .parse()
-        .map_err(|_| invalid(format!("`{field}` must be a decimal price, got `{text}`")))
+fn price(field: &'static str, text: &str) -> Result<Decimal, ControlError> {
+    SignalOrder::parse_price(field, text).map_err(invalid)
 }
 
 fn place_of(placement: &Placement) -> Result<ScriptPlacement<DrawingId>, ControlError> {

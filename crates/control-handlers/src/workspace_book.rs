@@ -145,14 +145,6 @@ lent_host! {
     impl From;
 }
 
-/// The workspace `tab` is on, and whether it holds edits.
-pub(crate) fn state_of(book: &WorkspaceBook, tab: u64) -> (&str, bool) {
-    book.tab_state(tab).map_or(
-        (quantick_workspace::workspace_book::DEFAULT_WORKSPACE, false),
-        |state| (state.workspace, state.modified),
-    )
-}
-
 /// Every workspace's colour in `book`, `Default` first, as the snapshot reads
 /// them.
 #[must_use]

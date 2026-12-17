@@ -123,7 +123,7 @@ lends!(
     crate::canvas::owner::CanvasOwner,
     crate::chart_settings::ChartStyleOwner,
     crate::desk::DeskOwner,
-    crate::drawing_magnet::RailMagnetPort,
+    quantick_control_wire::drawing_magnet::RailMagnetPort,
     crate::indicator_host::IndicatorOwner,
     crate::layout::LayoutOwner,
     crate::market_palette::MarketPaletteOwner,

@@ -11,7 +11,10 @@ use quantick_control::registry::RegistryError;
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
-pub use quantick_control_wire::drawing_magnet::*;
+use quantick_control_wire::drawing_magnet::{
+    DRAWING_MAGNET_EVENT_KIND, DrawingMagnetInput, DrawingMagnetResult, OBJECT_MAGNET,
+    OBJECT_MAGNET_EVENT_KIND, ObjectMagnetInput, ObjectMagnetResult, RAIL_MAGNET, RailMagnetPort,
+};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use serde_json::Value;
 

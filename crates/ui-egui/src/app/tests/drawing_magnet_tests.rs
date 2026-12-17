@@ -5,7 +5,7 @@
 // `gesture/placing_tests.rs`, `gesture/pointer.rs`).
 
 use super::*;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
+use quantick_control_wire::drawing_magnet::RailMagnetPort as _;
 use rust_decimal::prelude::ToPrimitive;
 
 /// Bars of `TRADES_PER_BAR` prints: open, high, low, close, in that order.

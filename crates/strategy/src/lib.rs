@@ -77,6 +77,8 @@ pub mod runner;
 mod scratch;
 pub mod script;
 mod signal_action;
+#[cfg(test)]
+mod signal_action_tests;
 pub mod sound;
 mod trigger;
 

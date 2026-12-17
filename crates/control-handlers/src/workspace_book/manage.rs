@@ -5,14 +5,14 @@
 //! `quantick_session::manage_workspaces`'s, the time arrives in the intent
 //! (the window's frame) or with the call (`requested_at_unix_ms`).
 
+use quantick_control::error::ControlError;
+use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control_wire::window_menu as text;
 use quantick_control_wire::workspace_manage::{
     WORKSPACE_DIALOG_OPENED_EVENT_KIND, WORKSPACE_RESTORED_EVENT_KIND, WorkspaceDeleteUndoInput,
     WorkspaceDeleteUndoResult, WorkspaceDialog, WorkspaceDialogOpenInput,
     WorkspaceDialogOpenResult,
 };
-use quantick_control::error::ControlError;
-use quantick_control::wire::{ActorContext, WireU64};
-use quantick_control_wire::window_menu as text;
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::manage_workspaces::{ManageIntent, UndoRow};
 use quantick_session::workspace_menu::{NameDialog, NameDialogMode, WorkspaceMenuState, chosen};
@@ -23,7 +23,6 @@ use quantick_stores::workspaces::{
 };
 use serde_json::{Value, json};
 
-use super::state_of;
 use super::colour_popover::act_on;
 use super::{
     Journal, WorkspaceOwner, delete_journaled, journal, refused, rename_journaled, unavailable,
@@ -183,7 +182,7 @@ pub fn fill_create<H: WorkspaceOwner + ?Sized>(host: &H, menu: &mut WorkspaceMen
         return;
     }
     dialog.name = match dialog.mode {
-        NameDialogMode::SaveAsNew => book.suggested_name(state_of(book, dialog.tab).0, 2),
+        NameDialogMode::SaveAsNew => book.suggested_name(book.state_of(dialog.tab).0, 2),
         NameDialogMode::New => book.suggested_name("Workspace", book.list().len() + 1),
         NameDialogMode::Rename { .. } => return,
     };

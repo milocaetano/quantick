@@ -97,12 +97,6 @@ pub fn picked(effects: Vec<crate::HostEffect>) -> Vec<crate::chrome_toolbar::Act
         .collect()
 }
 
-/// The add menu's row `widget`, as the act `canvas.widget.add` takes.
-fn add_act(widget: &WidgetSpec) -> CanvasCommand {
-    let widget_id = widget.id.to_owned();
-    CanvasCommand::AddWidget { widget_id }
-}
-
 /// A picked layout, as the act `canvas.layout.pick` takes.
 fn pick_act(pick: Option<&'static LayoutPreset>) -> Effects {
     let preset_id = |preset: &LayoutPreset| preset.id.to_owned();
@@ -122,7 +116,7 @@ fn layout_closed(state: &mut State, intent: Intent) -> Effects {
         Intent::Pick { widget, available } => {
             if state.0.add_open && available {
                 state.0.add_open = false;
-                return Effects(Some(add_act(widget)));
+                return Effects(Some(CanvasCommand::add_widget(widget)));
             }
         }
         Intent::ToolbarHidden => state.0.layout_open = false,

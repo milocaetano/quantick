@@ -27,6 +27,7 @@ rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The indicator refusal a script or native indicator call answers with.
 thiserror = { workspace = true }
 
 [lints]

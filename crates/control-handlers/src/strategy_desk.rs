@@ -28,8 +28,8 @@ use quantick_engine::{Bar, Side};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
-    self as desk, Asset, DeskAction, DeskLink, DeskOutcome, DeskTab, InstanceRef,
-    StrategyDeskCommand, StrategyDeskView, StrategyDetail,
+    self as desk, Asset, DeskAction, DeskCommand as Command, DeskLink, DeskOutcome,
+    DeskSent as Sent, DeskTab, InstanceRef, StrategyDeskCommand, StrategyDeskView, StrategyDetail,
 };
 use quantick_stores::script_library::ScriptLibrary;
 use quantick_trading::ActionSide;
@@ -79,10 +79,6 @@ pub const EVERY_DESK_ACTION_TEST: &str = "every_desk_action_has_a_call";
 
 /// The handler test that sets a script's action and reads it back.
 pub const ACTION_SET_TEST: &str = "script_action_set_reads_back_through_list";
-
-pub type Command = StrategyDeskCommand<DrawingId>;
-/// One command for the tab it names.
-pub type Sent = (u64, Command);
 
 /// The longest symbol or bar type an asset call may give.
 pub const ASSET_TEXT_MAX_BYTES: usize = 64;

@@ -15,14 +15,9 @@ use quantick_session::script_strategies::{
     OrderQuantity, ScriptPlacement, SignalAction, SignalOrder,
 };
 use quantick_session::strategy_desk::{
-    Asset, DeskAction, DeskGroup, DeskLink, DeskRow, DeskState, InstanceRef, StrategyDeskCommand,
-    StrategyDetail,
+    Asset, DeskAction, DeskGroup, DeskLink, DeskRow, DeskSent as Sent, DeskState, InstanceRef,
+    StrategyDeskCommand as Command, StrategyDetail,
 };
-
-/// A desk command on a drawn or scripted instance.
-pub type Command = StrategyDeskCommand<DrawingId>;
-/// A command and the tab it is sent on.
-pub type Sent = (u64, Command);
 
 /// What the tab says with no instance armed.
 pub const EMPTY: &str =

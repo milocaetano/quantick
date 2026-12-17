@@ -60,12 +60,7 @@ impl SignalOrder {
             OrderQuantity::Fixed(quantity.trim().parse().map_err(refused)?)
         };
         let distance = |field, text: Option<&str>| {
-            text.map_or(Ok(Decimal::ZERO), |text| {
-                text.trim().parse().map_err(|_| OrderWordsError::Price {
-                    field,
-                    text: text.to_owned(),
-                })
-            })
+            text.map_or(Ok(Decimal::ZERO), |text| Self::parse_price(field, text))
         };
         Ok(Self {
             quantity,
@@ -73,14 +68,25 @@ impl SignalOrder {
             gain: distance("gain", gain)?,
         })
     }
+
+    /// `text` as the decimal price or distance `field` names.
+    ///
+    /// # Errors
+    /// `text` is not a decimal.
+    pub fn parse_price(field: &'static str, text: &str) -> Result<Decimal, OrderWordsError> {
+        text.trim().parse().map_err(|_| OrderWordsError::Price {
+            field,
+            text: text.to_owned(),
+        })
+    }
 }
 
 /// Why words did not make an order, in the words a refusal says.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OrderWordsError {
-    #[error("an order needs a quantity: a size or `ticket`")]
+    #[error("an order needs a quantity: a size or `{ticket}`", ticket = OrderQuantity::TICKET_WORD)]
     NoQuantity,
-    #[error("`quantity` must be a size or `ticket`, got `{0}`")]
+    #[error("`quantity` must be a size or `{ticket}`, got `{0}`", ticket = OrderQuantity::TICKET_WORD)]
     Quantity(String),
     #[error("`{field}` must be a decimal price, got `{text}`")]
     Price { field: &'static str, text: String },
