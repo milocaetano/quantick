@@ -29,6 +29,7 @@ use quantick_control::{
         INSTANCE_DESCRIPTOR_HOST, INSTANCE_DESCRIPTOR_TRANSPORT, INSTANCE_DESCRIPTOR_VERSION,
         InstanceDescriptor,
     },
+    envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
     fake::reference_registry,
     handshake::{
@@ -36,7 +37,7 @@ use quantick_control::{
         ProtocolVersionRange, accept_handshake,
     },
     id::{ConnectionId, ErrorCode, InstanceId, PermissionId, PrincipalId, ProcessNonce, ProfileId},
-    wire::{RequestEnvelope, ResponseEnvelope, ResponseOutcome, WireU64},
+    wire::WireU64,
 };
 use quantick_control_local::{
     client::ConnectOptions,

@@ -19,9 +19,10 @@ use quantick_control_host::authority::{
 use quantick_control_wire::workspace::{BOOK_WRITE, MODULE_ID, TAB_CHANGE};
 use std::marker::PhantomData;
 
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::workspaces::{RenameOutcome, WorkspaceColour, WorkspaceRefusal};
 use quantick_workspace::workspace_book::RevertOutcome;

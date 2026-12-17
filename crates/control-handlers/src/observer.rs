@@ -3,11 +3,12 @@
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes},
     handshake::{CURRENT_PROTOCOL_VERSION, ProtocolLimits},
     id::{CapabilityId, InstanceId, PermissionId, ProfileId},
     registry::{ControlRegistry, PermissionDescriptor, RegistryError},
-    wire::{ModuleRevision, RequestEnvelope, WireU64},
+    wire::{ModuleRevision, WireU64},
 };
 use quantick_control_host::{
     admission::TierPolicy,

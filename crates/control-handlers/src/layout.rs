@@ -25,9 +25,7 @@ use quantick_chart::state::{BarConfiguration, BarKind, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::registry::IdempotencyPolicy::{self, Optional};
 use quantick_control::{
-    error::ControlError,
-    registry::RegistryError,
-    wire::{ActorKind, WireU64},
+    envelope::ActorKind, error::ControlError, registry::RegistryError, wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};

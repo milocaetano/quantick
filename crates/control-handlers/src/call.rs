@@ -13,10 +13,10 @@
 
 use crate::ids::Invariant as _;
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
     registry::{CapabilityDescriptor, RegistryError},
-    wire::ActorContext,
 };
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};

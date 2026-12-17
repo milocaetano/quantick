@@ -56,6 +56,7 @@ fn an_expected_revision_is_still_refused_by_this_tier() {
     );
 }
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes},
     fake::{COUNTER_READ, reference_registry},
     handshake::CURRENT_PROTOCOL_VERSION,
@@ -68,7 +69,6 @@ use quantick_control::{
         ModuleDescriptor, PermissionDescriptor, ProfileDescriptor, RegistryError, RevisionPolicy,
     },
     schema::CompiledSchema,
-    wire::RequestEnvelope,
 };
 use quantick_control_host::{
     admission::TierPolicy,

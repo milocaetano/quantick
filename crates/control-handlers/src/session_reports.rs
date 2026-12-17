@@ -1,9 +1,10 @@
 //! Report gestures docked outside replay; the paper owner resolves their scope.
 use crate::call::{answer, parse};
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     registry::RegistryError,
-    wire::{ActorContext, WireU64, canonical_decimal},
+    wire::{WireU64, canonical_decimal},
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;

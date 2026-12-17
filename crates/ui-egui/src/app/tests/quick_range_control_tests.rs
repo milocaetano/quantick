@@ -289,7 +289,7 @@ fn receive(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     for _ in 0..400 {
         run_frame(app, ctx);
         if client.reply_pending(std::time::Duration::from_millis(5)) {

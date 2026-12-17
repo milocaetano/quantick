@@ -6,7 +6,7 @@ use crate::contract_roll::AutoRoll;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
-use quantick_control::{registry::RevisionPolicy, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, registry::RevisionPolicy};
 use quantick_control_host::{actions::ActionRegistry, journal::EventActor};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;

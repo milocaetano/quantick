@@ -3,10 +3,11 @@ use crate::call::{answer, parse};
 use crate::lend::lent_host;
 use crate::tabs::OpenTabs;
 use quantick_control::{
+    envelope::ActorContext,
     error::ControlError,
     id::{ModuleId, SnapshotScopeId},
     registry::{ModuleDescriptor, RegistryError},
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};

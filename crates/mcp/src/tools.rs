@@ -11,8 +11,8 @@
 //! capability's own input schema — committed under `schemas/control/` and
 //! embedded below — validates exactly what the application registered.
 
+use quantick_control::envelope::ResponseOutcome;
 use quantick_control::id::{IdempotencyKey, InstanceId};
-use quantick_control::wire::ResponseOutcome;
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -403,7 +403,7 @@ fn forward(
 /// may have left to the instance; the named tools declare an output schema
 /// without that field and pass `None`.
 fn result_of(
-    response: quantick_control::wire::ResponseEnvelope,
+    response: quantick_control::envelope::ResponseEnvelope,
     answered_version: Option<u32>,
 ) -> ToolResult {
     match response.outcome {

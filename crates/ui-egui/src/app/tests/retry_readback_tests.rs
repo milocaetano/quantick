@@ -31,10 +31,10 @@ use std::{
 };
 
 use quantick_control::{
+    envelope::{ResponseEnvelope, ResponseOutcome},
     error::codes,
     id::{ConnectionId, IdempotencyKey, RequestId},
     limits::CONTROL_DEFAULT_PAGE_ITEMS,
-    wire::{ResponseEnvelope, ResponseOutcome},
 };
 use quantick_control_local::client::{ConnectOptions, LocalClient};
 use quantick_control_wire::readback::{Expect, Replay, SampleFacts};

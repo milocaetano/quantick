@@ -2,7 +2,7 @@
 use crate::call::{journal_answer, parse};
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::SCRIPT_MODULE_ID;
 use quantick_control_host::authority::spec_descriptor;

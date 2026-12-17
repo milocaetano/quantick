@@ -6,7 +6,7 @@
 //! input states is `quantick_session::paper`'s tests
 //! (`paper_wire_tests.rs`); what the lock decides is `quantick_paper`'s.
 
-use quantick_control::wire::ActorKind;
+use quantick_control::envelope::ActorKind;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{CAPABILITY_VERSION, TRADE_EFFECT_ID, TRADE_PERMISSION_ID};
 use quantick_engine::Side;

@@ -96,13 +96,14 @@ use std::{
 
 use quantick_control::{
     canonical::{Sha256Digest, canonical_sha256},
+    envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
     id::{CapabilityId, ErrorCode, IdempotencyKey, InstanceId, PrincipalId},
     limits::{
         CONTROL_IDEMPOTENCY_MAX_ENTRIES, CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES,
         CONTROL_IDEMPOTENCY_RETENTION_MS,
     },
-    wire::{ModuleRevision, RequestEnvelope, ResponseEnvelope, ResponseOutcome},
+    wire::ModuleRevision,
 };
 use serde_json::json;
 

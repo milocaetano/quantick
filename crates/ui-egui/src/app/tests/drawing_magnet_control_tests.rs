@@ -196,7 +196,7 @@ fn a_hand_flip_of_a_drawings_own_magnet_journals_like_the_call() {
     assert_eq!(event.payload["drawing_magnet"]["enabled"], true);
     assert_eq!(
         event.actor.as_ref().map(|actor| actor.kind),
-        Some(quantick_control::wire::ActorKind::HumanUi),
+        Some(quantick_control::envelope::ActorKind::HumanUi),
         "the trader's own hand"
     );
     assert!(

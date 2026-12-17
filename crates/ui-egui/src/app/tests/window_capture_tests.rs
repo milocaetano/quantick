@@ -1,7 +1,7 @@
 //! Real gateway admission and per-viewport paint/image correlation.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use quantick_control::wire::ResponseOutcome;
+use quantick_control::envelope::ResponseOutcome;
 use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_workspace::arrangement::{
     TabId,

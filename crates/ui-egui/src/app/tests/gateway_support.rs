@@ -79,7 +79,7 @@ pub(super) fn remote_call(
     client: &mut quantick_control_local::client::LocalClient,
     capability: &str,
     payload: serde_json::Value,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     let request_id = client
         .send(capability, payload)
         .expect("the request is sent");
@@ -120,7 +120,7 @@ pub(super) fn remote_call_with_key(
     capability: &str,
     payload: serde_json::Value,
     key: &str,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     let sent = client
         .send_with_idempotency_key(
             quantick_control::id::RequestId::new(request_id).expect("test request ID is valid"),
@@ -371,22 +371,22 @@ pub(super) fn close_test_gateway(
 }
 
 pub(super) fn response_error(
-    response: &quantick_control::wire::ResponseEnvelope,
+    response: &quantick_control::envelope::ResponseEnvelope,
 ) -> &quantick_control::error::ControlError {
     match &response.outcome {
-        quantick_control::wire::ResponseOutcome::Failure { error } => error,
-        quantick_control::wire::ResponseOutcome::Success { .. } => {
+        quantick_control::envelope::ResponseOutcome::Failure { error } => error,
+        quantick_control::envelope::ResponseOutcome::Success { .. } => {
             panic!("expected a structured gateway failure")
         }
     }
 }
 
 pub(super) fn success_result(
-    response: &quantick_control::wire::ResponseEnvelope,
+    response: &quantick_control::envelope::ResponseEnvelope,
 ) -> serde_json::Value {
     match &response.outcome {
-        quantick_control::wire::ResponseOutcome::Success { result } => result.clone(),
-        quantick_control::wire::ResponseOutcome::Failure { error } => {
+        quantick_control::envelope::ResponseOutcome::Success { result } => result.clone(),
+        quantick_control::envelope::ResponseOutcome::Failure { error } => {
             panic!("expected a success: {error:?}")
         }
     }

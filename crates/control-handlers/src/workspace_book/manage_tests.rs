@@ -2,7 +2,7 @@
 //! eight workspaces with tab 1 on Flow and tabs 2 and 3 on Scalp, and the
 //! calls that open the dialogs, save in a colour and undo a delete.
 
-use quantick_control::wire::ActorContext;
+use quantick_control::envelope::ActorContext;
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::manage_workspaces::ManageIntent;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};

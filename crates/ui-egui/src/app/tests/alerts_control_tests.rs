@@ -172,7 +172,7 @@ fn alert_socket_crud_retry_and_readback() {
     );
     assert!(matches!(
         no_key.outcome,
-        quantick_control::wire::ResponseOutcome::Failure { .. }
+        quantick_control::envelope::ResponseOutcome::Failure { .. }
     ));
     let valid = remote_call(
         &mut app,
@@ -527,7 +527,10 @@ fn a_hand_call_is_journaled_like_the_agents() {
     assert_eq!(by_hand.payload["operation"], by_agent.payload["operation"]);
     let kind =
         |event: &quantick_control_host::journal::SemanticEvent| event.actor.as_ref().unwrap().kind;
-    assert_eq!(kind(by_hand), quantick_control::wire::ActorKind::HumanUi);
+    assert_eq!(
+        kind(by_hand),
+        quantick_control::envelope::ActorKind::HumanUi
+    );
     assert_ne!(kind(by_agent), kind(by_hand));
     assert_eq!(app.runtime.alerts.core.book.views().unwrap().len(), 2);
     assert_eq!(app.surfaces.alerts.model_state.error(), None);

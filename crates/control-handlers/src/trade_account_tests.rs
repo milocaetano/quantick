@@ -15,7 +15,7 @@ use quantick_session::paper::SharedChange;
 fn call<C: crate::call::Call<H>, H>(
     window: &mut H,
     access: &mut FakeAccess,
-    actor: &quantick_control::wire::ActorContext,
+    actor: &quantick_control::envelope::ActorContext,
     input: &serde_json::Value,
 ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
     crate::call::handler::<C, H, FakeAccess>()(window, access, actor, input)

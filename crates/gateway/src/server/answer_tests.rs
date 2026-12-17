@@ -5,11 +5,11 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use quantick_control::codec::BoundedCodec;
+use quantick_control::envelope::{ResponseEnvelope, ResponseOutcome};
 use quantick_control::error::codes;
 use quantick_control::handshake::CURRENT_PROTOCOL_VERSION;
 use quantick_control::id::{InstanceId, RequestId};
 use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
-use quantick_control::wire::{ResponseEnvelope, ResponseOutcome};
 use serde_json::json;
 
 use super::write_answer;

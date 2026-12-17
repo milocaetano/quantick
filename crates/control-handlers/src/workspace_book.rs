@@ -8,9 +8,10 @@
 //! Rate class: a human or an agent acting on the window. Never per trade.
 
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::window_menu as text;

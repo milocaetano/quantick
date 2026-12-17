@@ -11,9 +11,10 @@
 use std::collections::BTreeSet;
 
 use quantick_control::{
+    envelope::{ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
     id::{ErrorCode, InstanceId},
-    wire::{ResponseEnvelope, ResponseOutcome, WireU64},
+    wire::WireU64,
 };
 use serde_json::{Value, json};
 

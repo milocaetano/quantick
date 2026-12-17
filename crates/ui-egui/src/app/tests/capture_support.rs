@@ -365,7 +365,7 @@ pub(super) fn capture_with_screenshot(
     client: &mut quantick_control_local::client::LocalClient,
     payload: serde_json::Value,
     image: quantick_control_wire::evidence::RawScreenshot,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     let request_id = client
         .send("evidence.capture", payload)
         .expect("the request is sent");

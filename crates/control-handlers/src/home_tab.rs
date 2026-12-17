@@ -1,7 +1,7 @@
 //! The Home tab through its owner, which the window lends ([`HomeTabHost`]).
 use crate::call::{answer, parse};
 use crate::lend::WorkspaceLender;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::home_tab::{

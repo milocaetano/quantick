@@ -5,7 +5,7 @@ use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
 use crate::ids::Invariant as _;
 use quantick_control::{
-    error::ControlError, id::PreconditionId, registry::RegistryError, wire::ActorContext,
+    envelope::ActorContext, error::ControlError, id::PreconditionId, registry::RegistryError,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;

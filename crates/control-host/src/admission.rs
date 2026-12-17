@@ -24,11 +24,11 @@ use quantick_control::id::static_id;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes, unregistered_capability},
     id::{CapabilityId, ErrorCode, PermissionId},
     registry::{CapabilityDescriptor, ControlRegistry, RegistryError, RevisionPolicy},
     schema::CompiledSchema,
-    wire::RequestEnvelope,
 };
 use serde_json::{Value, json};
 

@@ -20,10 +20,10 @@ use crate::settings::{
     SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
 };
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
-    wire::ActorContext,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{

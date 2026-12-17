@@ -5,13 +5,14 @@
 use quantick_control::{
     canonical::{Sha256Digest, raw_digest},
     cursor::{Page, PageContext, PaginationConsistency},
+    envelope::{ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
     id::{ErrorCode, EvidenceId, InstanceId, ProcessNonce, ResourceId, SnapshotScopeId, static_id},
     limits::{
         CONTROL_EVIDENCE_CHUNK_BYTES, CONTROL_EVIDENCE_MAX_BUNDLE_BYTES,
         CONTROL_EVIDENCE_MAX_CHUNKS_PER_PAGE,
     },
-    wire::{Base64Bytes, ResponseEnvelope, ResponseOutcome, WireU64},
+    wire::{Base64Bytes, WireU64},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

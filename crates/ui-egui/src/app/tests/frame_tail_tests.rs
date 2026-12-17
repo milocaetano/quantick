@@ -303,7 +303,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
 fn timeline_rebuilds(app: &QuantickApp) -> usize {
     let access = app.control.control_access.as_ref().unwrap();
     let events = access.journal().read(1, 256, 1 << 20).events;
-    let hand = Some(quantick_control::wire::ActorKind::HumanUi);
+    let hand = Some(quantick_control::envelope::ActorKind::HumanUi);
     (events.iter())
         .filter(|event| event.kind.as_str() == "feed.timeline.rebuilt")
         .inspect(|event| assert_eq!(event.actor.as_ref().map(|actor| actor.kind), hand))
