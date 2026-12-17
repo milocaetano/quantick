@@ -3135,6 +3135,7 @@ dependencies = [
  "quantick-drawings",
  "quantick-engine",
  "quantick-indicators",
+ "quantick-layers",
  "quantick-operability",
  "quantick-orderflow",
  "quantick-paper",
@@ -3509,6 +3510,7 @@ version = "0.1.0"
 dependencies = [
  "quantick-alerts",
  "quantick-chart",
+ "quantick-drawings",
  "quantick-engine",
  "quantick-feed",
  "quantick-indicators",
@@ -3519,6 +3521,7 @@ dependencies = [
  "quantick-session",
  "quantick-stores",
  "quantick-strategy",
+ "quantick-test-support",
  "quantick-ui-model",
  "quantick-workspace",
  "reqwest",
@@ -3526,6 +3529,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "toml 0.8.20",
+ "tracing",
 ]
 
 [[package]]

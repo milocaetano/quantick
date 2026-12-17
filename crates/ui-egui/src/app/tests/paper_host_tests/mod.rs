@@ -1,4 +1,5 @@
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::{ReportHarness as _, ReportTestControls as _};
 // The paper host's window-side tests: what `crate::paper_trading` paints and
 // how it reads the window's input. What the tab's paper decides alone - the
 // reversal, the ticket's refusal, the ruler following the symbol - is tested
@@ -868,7 +869,10 @@ impl PaperTrading {
     }
 
     pub(crate) fn apply_sim_command_for_tests(&mut self, command: Command) {
-        self.account_mut().apply_sim_command_for_tests(command);
+        let account = self.account_mut();
+        let events = account.dispatch(command);
+        account.handle_events(events);
+        account.follow_journal();
     }
 
     pub(crate) fn close_button_label(&self) -> Option<String> {

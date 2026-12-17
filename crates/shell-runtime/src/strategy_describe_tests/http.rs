@@ -5,55 +5,62 @@ use quantick_ui_model::strategy_describe::Turn;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 
-/// A one-shot endpoint: it answers a single POST with `reply` as the chat
-/// message and hands back the JSON body it received.
-fn endpoint(reply: Value) -> (String, std::thread::JoinHandle<Value>) {
+/// An endpoint answering one POST per reply in `replies`, in order, each with
+/// the reply as the chat message; it hands back the JSON bodies it received.
+pub(super) fn endpoint(replies: Vec<Value>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let endpoint = format!(
         "http://{}/v1/chat/completions",
         listener.local_addr().unwrap()
     );
     let handle = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut reader = BufReader::new(&stream);
-        let mut headers = String::new();
-        loop {
-            let mut line = String::new();
-            assert!(reader.read_line(&mut line).unwrap() > 0);
-            if line == "\r\n" {
-                break;
-            }
-            headers.push_str(&line);
-        }
-        assert!(headers.starts_with("POST /v1/chat/completions "));
-        assert!(
-            headers
-                .to_lowercase()
-                .contains("authorization: bearer fixture-credential")
-        );
-        let len = headers
-            .to_lowercase()
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("content-length: ")
-                    .and_then(|n| n.parse::<usize>().ok())
-            })
-            .unwrap();
-        let mut body = vec![0; len];
-        reader.read_exact(&mut body).unwrap();
-        let payload =
-            json!({"choices":[{"finish_reason":"stop","message":{"content":reply.to_string()}}]})
-                .to_string();
-        write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{payload}",payload.len()).unwrap();
-        serde_json::from_slice(&body).unwrap()
+        replies
+            .into_iter()
+            .map(|reply| answer(&listener, &reply))
+            .collect()
     });
     (endpoint, handle)
 }
 
-fn settings(endpoint: &str, key: &str) -> Settings {
+fn answer(listener: &std::net::TcpListener, reply: &Value) -> Value {
+    let (mut stream, _) = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut reader = BufReader::new(&stream);
+    let mut headers = String::new();
+    loop {
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        headers.push_str(&line);
+    }
+    assert!(headers.starts_with("POST /v1/chat/completions "));
+    assert!(
+        headers
+            .to_lowercase()
+            .contains("authorization: bearer fixture-credential")
+    );
+    let len = headers
+        .to_lowercase()
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("content-length: ")
+                .and_then(|n| n.parse::<usize>().ok())
+        })
+        .unwrap();
+    let mut body = vec![0; len];
+    reader.read_exact(&mut body).unwrap();
+    let payload =
+        json!({"choices":[{"finish_reason":"stop","message":{"content":reply.to_string()}}]})
+            .to_string();
+    write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{payload}",payload.len()).unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+pub(super) fn settings(endpoint: &str, key: &str) -> Settings {
     toml::from_str(&format!(
         "enabled=true\nprovider='openai-compatible'\nmodel='fixture'\nendpoint='{endpoint}'\n{key}"
     ))
@@ -78,7 +85,7 @@ fn keyless_settings_give_an_unavailable_worker() {
 /// whose body never carries the credential, and its reply comes back parsed.
 #[test]
 fn a_request_posts_once_and_its_reply_comes_back() {
-    let (endpoint, server) = endpoint(json!({"question":"Both directions?"}));
+    let (endpoint, server) = endpoint(vec![json!({"question":"Both directions?"})]);
     let mut worker = Worker::configured(settings(&endpoint, "key_env='TEST_KEY'"), |name| {
         (name == "TEST_KEY").then(|| "fixture-credential".into())
     })
@@ -116,7 +123,7 @@ fn a_request_posts_once_and_its_reply_comes_back() {
         completion,
         (1, Ok(Reply::Question("Both directions?".into())))
     );
-    let request = server.join().unwrap();
+    let request = &server.join().unwrap()[0];
     assert_eq!(request["model"], "fixture");
     assert!(!request.to_string().contains("fixture-credential"));
 }

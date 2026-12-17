@@ -3,7 +3,6 @@
 //! state: the series a pane re-anchors on, the inline text editor, the replay
 //! link a tab shows and the strategies watching a pane.
 
-use super::{LayoutAdapter, PaneByAddress as _, marks_of};
 use crate::app::arrangement_host::ArrangementHost;
 use crate::pane::PaneSide;
 use crate::state::BarConfiguration;
@@ -12,6 +11,7 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_drawings::PaneMarks;
 use quantick_drawings::desk::{DeskPanes, PaneAt, PaneRead};
 use quantick_stores::workspaces::WorkspaceBookStore;
+use quantick_ui_model::tab_layout::{PaneByAddress as _, market_of, marks_of};
 use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::market_settings::DrawingKey;
@@ -33,7 +33,7 @@ pub(super) fn drawing_key(
     (tab, side): PaneAt,
 ) -> Option<DrawingKey> {
     let pane = tabs.pane_at((tab, side))?;
-    let (venue, symbol) = LayoutAdapter::market_of(tabs.by_id(tab)?);
+    let (venue, symbol) = market_of(tabs.by_id(tab)?);
     let bars = (side != PaneSide::Flow).then(|| pane.series.bar_config());
     let asset = store.market().asset(venue, symbol);
     let layout = store.session().strip_layout_of(pane.layout_id());
@@ -82,7 +82,7 @@ impl DeskPanes for DeskPort<'_> {
         }
     }
     fn shown_market(&self, tab: u64) -> Option<(&str, &str)> {
-        self.tabs.by_id(tab).map(LayoutAdapter::market_of)
+        self.tabs.by_id(tab).map(market_of)
     }
     fn watched_by_strategy(&self, at: PaneAt) -> bool {
         let (Some(tab), Some(pane)) = (self.tabs.by_id(at.0), self.tabs.pane_at(at)) else {
