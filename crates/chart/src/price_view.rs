@@ -96,7 +96,14 @@ impl PriceView {
         framed
     }
 
-    /// Slide a frame [`Self::centre_on`] set, span unchanged, just far enough
+    /// Let the manual frame follow the last price as [`Self::centre_on`]'s
+    /// does, where it stands: the tape's double click back to live, which
+    /// leaves the frame where the trader put it until the price nears an edge.
+    pub fn follow_last(&mut self) {
+        self.follows_last = self.manual.is_some();
+    }
+
+    /// Slide a frame [`Self::centre_on`] or [`Self::follow_last`] set, span unchanged, just far enough
     /// that `price` sits at least [`LIVE_EDGE_FRACTION`] of the span inside
     /// either edge: a live view keeps its last price on screen without
     /// recentring it. Auto-fit already holds every visible bar, and a frame

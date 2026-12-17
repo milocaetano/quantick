@@ -264,6 +264,21 @@ fn keep_in_view_leaves_auto_fit_alone() {
     assert!(v.is_auto());
 }
 
+/// The tape's return to live arms the slide on a frame the trader placed,
+/// without moving it; auto-fit stays auto.
+#[test]
+fn follow_last_arms_a_placed_frame_and_leaves_auto_alone() {
+    let mut placed = PriceView::new();
+    assert!(placed.set_manual_range(AUTO.0, AUTO.1));
+    placed.follow_last();
+    assert_eq!(placed.manual_range(), Some(AUTO), "armed, not moved");
+    assert!(placed.keep_in_view(115.0));
+    let mut auto = PriceView::new();
+    auto.follow_last();
+    assert!(!auto.keep_in_view(500.0));
+    assert!(auto.is_auto());
+}
+
 type Gesture = fn(&mut PriceView);
 
 /// A frame the trader sets, pans or zooms is theirs: it stops sliding until
