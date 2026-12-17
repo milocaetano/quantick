@@ -505,13 +505,14 @@ impl PaperTrading {
         live: &[std::path::PathBuf],
     ) -> Option<LedgerAction> {
         let (report, env) = self.paper.account.report_parts();
-        report.draw_trades_tab(ui, tz, &env, live)
+        self.report_window
+            .draw_trades_tab(report, ui, tz, &env, live)
     }
 
     /// The performance report window, computed from what is on disk.
     pub fn draw_report_window(&mut self, ctx: &egui::Context, tz: TzOffset) {
         let (report, env) = self.paper.account.report_parts();
-        let asked = report.draw_window(ctx, tz, &env);
+        let asked = self.report_window.draw_window(report, ctx, tz, &env);
         // The report can decide a folder picker should open; opening one is
         // this host's job, because the import copies into *its* journal.
         if asked.start_import {
