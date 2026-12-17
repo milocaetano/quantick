@@ -16,7 +16,7 @@ use quantick_chart_interaction::pane::{DrawingFact, Model};
 use quantick_chart_interaction::pane_menu::{
     ChipFact, DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, ObjectFact, PlaceFact,
     StrategyFact, TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
-    pane_switch_entry,
+    pane_choice_entry, pane_switch_entry,
 };
 use quantick_drawings::alert_geometry::{region_can_fire, region_pause};
 use quantick_drawings::gesture::{BandLabel, label_for};
@@ -26,7 +26,7 @@ use quantick_drawings::{
 use quantick_layers::ChartLayer;
 use quantick_session::strategies::PaneStrategies;
 use quantick_sources::config::FeedCapabilities;
-use quantick_stores::pane_setting::{PANE_SETTINGS, PaneRead, menu_rows};
+use quantick_stores::pane_setting::{PANE_SETTINGS, PaneRead, PaneSetting, RowState, menu_rows};
 
 use quantick_session::pane_layers::{FlowLayers, PaneLayerRead};
 
@@ -171,7 +171,7 @@ pub fn drawing_fact(drawing: &Drawing<DrawingTool>) -> DrawingFact {
 }
 
 /// The price axis menu, top to bottom: the forming bar's progress on the
-/// price tag, the flip, the on/off pane settings' rows (whether the drag may flip), the
+/// price tag, the flip, the pane settings' rows (whether the drag may flip), the
 /// day lock's section while one stands, then the switch of the pointer's
 /// price mark below a rule.
 pub fn price_axis_entries<F: FlowLayers>(
@@ -190,10 +190,7 @@ pub fn price_axis_entries<F: FlowLayers>(
         view: price_view,
         footprint: None,
     };
-    entries.extend(
-        menu_rows(pane, PANE_SETTINGS)
-            .map(|(id, row, on)| pane_switch_entry(id, row.label, row.hint, on)),
-    );
+    entries.extend(pane_setting_entries(pane, PANE_SETTINGS));
     entries.extend(lock_mark);
     entries.push(Entry {
         label: String::new(),
@@ -208,6 +205,24 @@ pub fn price_axis_entries<F: FlowLayers>(
         style,
     )));
     entries
+}
+
+/// Each pane setting's menu row: a check for an on/off setting, a radio
+/// submenu for a choice.
+pub fn pane_setting_entries<'a>(
+    pane: PaneRead<'a>,
+    settings: &'a [PaneSetting],
+) -> impl Iterator<Item = Entry> + 'a {
+    menu_rows(pane, settings).map(|(id, row, state)| match state {
+        RowState::On(on) => pane_switch_entry(id, row.label, row.hint, on),
+        RowState::Picked(word) => {
+            let choices = row
+                .choices
+                .iter()
+                .map(|choice| (choice.value, choice.label));
+            pane_choice_entry(id, row.label, row.hint, choices, &word)
+        }
+    })
 }
 
 /// The time axis menu: the switch of the pointer's time mark, the one thing

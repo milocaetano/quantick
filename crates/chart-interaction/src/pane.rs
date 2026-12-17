@@ -56,6 +56,14 @@ pub enum MenuIntent {
         id: String,
         on: bool,
     },
+    /// Set the pane choice `id` (a registered per-pane setting of named
+    /// values) to `value`; an id or value no choice takes changes nothing.
+    /// Off the wire until a generic pane-setting call carries it.
+    #[serde(skip)]
+    SetPaneChoice {
+        id: String,
+        value: String,
+    },
     /// The `flip_on_drag` switch under the choice it was published as; the
     /// wire keeps accepting it, the menu offers [`Self::SetPaneSwitch`].
     SetFlipOnDrag(bool),

@@ -11,11 +11,51 @@ const UPSIDE_DOWN: PaneSetting = PaneSetting {
     menu: Some(MenuRow {
         label: "Upside down",
         hint: "a test switch",
+        choices: &[],
     }),
     default: |_| Some(false.into()),
     read: |pane| Some(pane.view.is_inverted().into()),
     write: |pane, value| {
         let on = value.as_bool()?;
+        let moved = pane.view.is_inverted() != on;
+        pane.view.set_inverted(on);
+        Some(moved)
+    },
+};
+/// A choice setting no production code names, over the same orientation.
+const ORIENTATION: PaneSetting = PaneSetting {
+    id: "orientation",
+    menu: Some(MenuRow {
+        label: "Orientation",
+        hint: "a test choice",
+        choices: &[
+            MenuChoice {
+                value: "upright",
+                label: "Upright",
+            },
+            MenuChoice {
+                value: "inverted",
+                label: "Upside down",
+            },
+        ],
+    }),
+    default: |_| None,
+    read: |pane| {
+        Some(
+            if pane.view.is_inverted() {
+                "inverted"
+            } else {
+                "upright"
+            }
+            .into(),
+        )
+    },
+    write: |pane, value| {
+        let on = match value.as_str()? {
+            "upright" => false,
+            "inverted" => true,
+            _ => return None,
+        };
         let moved = pane.view.is_inverted() != on;
         pane.view.set_inverted(on);
         Some(moved)
@@ -170,8 +210,45 @@ fn a_pane_on_its_defaults_captures_only_what_has_no_default() {
     }
 }
 
+/// A choice row reaches the menu with the word in force, and a pick of one
+/// of its words applies through the same setter a switch uses.
 #[test]
-fn only_on_off_settings_with_a_row_reach_the_menu() {
+fn a_choice_row_shows_its_word_and_a_pick_applies() {
+    let mut view = PriceView::for_pane(false);
+    let state = |view: &PriceView| {
+        let pane = PaneRead {
+            view,
+            footprint: None,
+        };
+        let rows: Vec<_> = menu_rows(pane, &[ORIENTATION, FOOTPRINT_STYLE]).collect();
+        let [(id, row, state)] = rows.as_slice() else {
+            panic!("one row: {rows:?}")
+        };
+        assert_eq!((*id, row.choices.len()), ("orientation", 2));
+        match state {
+            RowState::Picked(word) => word.clone(),
+            RowState::On(on) => panic!("a check: {on}"),
+        }
+    };
+    assert_eq!(state(&view), "upright");
+    let mut pane = PaneWrite {
+        view: &mut view,
+        footprint: None,
+    };
+    let pick = |word: &str| Value::from(word);
+    assert_eq!(
+        set(&mut pane, "orientation", &pick("inverted"), &[ORIENTATION]),
+        Some(true)
+    );
+    assert_eq!(
+        set(&mut pane, "orientation", &pick("sideways"), &[ORIENTATION]),
+        None
+    );
+    assert_eq!(state(&view), "inverted");
+}
+
+#[test]
+fn only_settings_with_a_row_reach_the_menu() {
     let view = PriceView::for_pane(false);
     let pane = PaneRead {
         view: &view,
@@ -182,8 +259,8 @@ fn only_on_off_settings_with_a_row_reach_the_menu() {
         panic!("one row: {rows:?}")
     };
     assert_eq!(
-        (*id, row.label, *on),
-        ("flip_on_drag", "Flip on drag", true)
+        (*id, row.label, on),
+        ("flip_on_drag", "Flip on drag", &RowState::On(true))
     );
     assert!(row.hint.contains("resting liquidity"));
 }
