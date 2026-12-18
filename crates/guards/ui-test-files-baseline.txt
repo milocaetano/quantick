@@ -2,18 +2,8 @@
 # Entries only fall: split a file by behaviour or move its tests to the headless owner crate, then run
 # `cargo run -p quantick-guards -- --tighten`, which lowers an entry or drops it once its file is gone or under the cap.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/ui_tests.rs.
-!budget 20605
-crates/ui-egui/src/app/tests/control_plane_tests.rs 1232
+!budget 4595
 crates/ui-egui/src/app/tests/drag_to_close_matrix_tests.rs 1066
-crates/ui-egui/src/app/tests/feeds_sources_tests.rs 1333
-crates/ui-egui/src/app/tests/home_tab_tests.rs 1162
-crates/ui-egui/src/app/tests/layers_tests.rs 1298
-crates/ui-egui/src/app/tests/pane_header_tests.rs 1817
-crates/ui-egui/src/app/tests/panes_layout_tests.rs 1616
-crates/ui-egui/src/app/tests/paper_trading_tests.rs 1419
+crates/ui-egui/src/app/tests/feeds_sources_tests.rs 1125
 crates/ui-egui/src/app/tests/retry_readback_tests.rs 1272
 crates/ui-egui/src/app/tests/session_length_tests.rs 1132
-crates/ui-egui/src/app/tests/tab_workspace_tests.rs 2625
-crates/ui-egui/src/app/tests/tape_navigation_tests.rs 1761
-crates/ui-egui/src/pane/tests/mod.rs 1720
-crates/ui-egui/src/toolrail/tests/mod.rs 1152
