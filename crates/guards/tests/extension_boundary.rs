@@ -56,9 +56,11 @@ fn sign_window_reach(root: &std::path::Path) {
     let Ok(reach) = window_reach::measured(root) else {
         return;
     };
-    fs::write(
-        root.join(window_reach::BASELINE_FILE),
-        format!("!budget {reach}\nwindow-reach {reach}\n"),
+    quantick_guards::guard_manifest::write_section(
+        root,
+        window_reach::BASELINE_FILE,
+        window_reach::POLICY.section,
+        &format!("!budget {reach}\nwindow-reach {reach}\n"),
     )
     .unwrap();
 }
@@ -82,64 +84,53 @@ fn fixture() -> ScratchDir {
     ] {
         fs::write(root.join(file), "# Fixture instructions\n").unwrap();
     }
-    fs::write(root.join("crates/guards/cycle-baseline.txt"), "!budget 0\n").unwrap();
+    let write_sec = |section: &str, body: &str| {
+        quantick_guards::guard_manifest::write_section(
+            root.path(),
+            quantick_guards::guard_manifest::MANIFEST_FILE,
+            section,
+            body,
+        )
+        .unwrap();
+    };
+    write_sec("cycle", "!budget 0\n");
+    write_sec("context", "!budget 20000\n");
+    write_sec("durable-write", "");
+    write_sec("headless", "");
     // The UI-free ratchet runs beside this one in the CLI. A ceiling equal to
     // its own slack admits any fixture total from zero to that many lines, so
     // no specimen below has to be counted twice.
     let ceiling = ui_free::SLACK;
-    fs::write(
-        root.join(ui_free::BASELINE_FILE),
-        format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
-    )
-    .unwrap();
+    write_sec(
+        ui_free::POLICY.section,
+        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
+    );
     // The absolute app-lines ratchet: the same ceiling-equals-slack trick.
     let ceiling = app_lines::SLACK;
-    fs::write(
-        root.join(app_lines::BASELINE_FILE),
-        format!(
-            "!budget {ceiling}
-crates/ui-egui {ceiling}
-"
-        ),
-    )
-    .unwrap();
-    fs::write(
-        root.join(fields::BASELINE_FILE),
-        "!budget 0
-",
-    )
-    .unwrap();
+    write_sec(
+        app_lines::POLICY.section,
+        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
+    );
+    write_sec(fields::POLICY.section, "!budget 0\n");
     // The fixture source calls no painter, so no file needs a ceiling.
-    fs::write(
-        root.join(direct_paint::BASELINE_FILE),
-        "!budget 0
-",
-    )
-    .unwrap();
+    write_sec(direct_paint::POLICY.section, "!budget 0\n");
     // The UI test total: the same ceiling-equals-slack trick. No fixture
     // file reaches the per-file cap, so none needs an exception.
     let ceiling = ui_tests::SLACK;
-    fs::write(
-        root.join(ui_tests::LINES_BASELINE),
-        format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
-    )
-    .unwrap();
-    fs::write(root.join(ui_tests::FILES_BASELINE), "!budget 0\n").unwrap();
+    write_sec(
+        ui_tests::LINES_POLICY.section,
+        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
+    );
+    write_sec(ui_tests::FILES_POLICY.section, "!budget 0\n");
     // No crate in the fixture reaches the impl-spread size, so no ceiling.
-    fs::write(
-        root.join(spread::BASELINE_FILE),
-        "!budget 0
-",
-    )
-    .unwrap();
-    fs::write(root.join(graph::EXEMPTIONS_FILE), "").unwrap();
+    write_sec(spread::POLICY.section, "!budget 0\n");
+    write_sec(graph::EXEMPTIONS_SECTION, "");
     fs::write(root.join("crates/ui-egui/src/app.rs"), SOURCE).unwrap();
     // Lexical tokens deliberately keep & and the lifetime separate.
-    fs::write(
-        root.join(boundary::BASELINE_FILE),
-        SHAPES.replace("&'a", "& 'a") + CAPS,
-    )
-    .unwrap();
+    write_sec(
+        boundary::POLICY.section,
+        &(SHAPES.replace("&'a", "& 'a") + CAPS),
+    );
     root
 }
 
@@ -525,13 +516,23 @@ fn corrupt_or_unreadable_inputs_are_findings() {
         ),
     ] {
         let root = fixture();
-        fs::write(root.join(path), bytes).unwrap();
+        if path == boundary::BASELINE_FILE {
+            quantick_guards::guard_manifest::write_section(
+                root.path(),
+                boundary::BASELINE_FILE,
+                boundary::POLICY.section,
+                std::str::from_utf8(&bytes).unwrap(),
+            )
+            .unwrap();
+        } else {
+            fs::write(root.join(path), bytes).unwrap();
+        }
         assert!(findings(&root).contains(evidence));
         assert_cli_rejected(&root, boundary::BASELINE_FILE, evidence);
     }
     let root = fixture();
     fs::remove_file(root.join(boundary::BASELINE_FILE)).unwrap();
-    assert!(findings(&root).contains("unreadable baseline"));
+    assert!(findings(&root).contains("is unreadable"));
     let missing = ScratchDir::new("extension-missing-root");
     assert!(
         boundary::check(&missing)

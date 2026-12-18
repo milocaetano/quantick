@@ -135,11 +135,20 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
     if introduced {
         return Ok(());
     }
-    let before = policy.baseline(base)?;
+    let pre_manifest = !policy.section.is_empty() && !base.join(policy.baseline_file).is_file();
+    let before = if pre_manifest {
+        legacy_policy(policy, ratchet.name)?.baseline(base)?
+    } else {
+        policy.baseline(base)?
+    };
     let after = policy.baseline(root)?;
     let old_counts = counts(base, ratchet.name)?;
     let new_counts = counts(root, ratchet.name)?;
-    let folded = validate_fragments(root, base, policy, &before, &after)?;
+    let folded = if pre_manifest {
+        validate_manifest_migration(&before, &after)?
+    } else {
+        validate_fragments(root, base, policy, &before, &after)?
+    };
     for entry in &after.entries {
         if before.entry(&entry.path).is_none()
             && !old_counts.contains_key(&entry.path)
@@ -200,14 +209,60 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>, GuardError> {
 
 /// A baseline's `!budget` and entry lines, as the ratchet parser reads them:
 /// comments, blanks, `!shape` and `!exempt` lines move no number.
-fn numbers(root: &Path, relative: &str) -> Result<Vec<String>, GuardError> {
-    let text = String::from_utf8_lossy(&read(root, relative)?).into_owned();
-    let kept = text.lines().filter(|line| !crate::ratchet::foreign(line));
+fn numbers(root: &Path, relative: &str, section: &str) -> Result<Vec<String>, GuardError> {
+    let lines = crate::guard_manifest::read_section(root, relative, section)?;
+    let kept = lines
+        .iter()
+        .map(|l| l.raw.as_str())
+        .filter(|line| !crate::ratchet::foreign(line));
     let content = kept.map(|line| line.split('#').next().unwrap_or("").trim());
     Ok(content
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect())
+}
+
+fn legacy_policy(policy: &Policy, name: &str) -> Result<Policy, GuardError> {
+    let baseline_file = match name {
+        "app-lines" => "crates/guards/app-lines-baseline.txt",
+        "app-ui-free" => "crates/guards/ui-free-baseline.txt",
+        "window-reach" => "crates/guards/window-reach-baseline.txt",
+        "extension-boundary" => "crates/guards/extension-roots-baseline.txt",
+        "struct-width" => "crates/guards/struct-width-baseline.txt",
+        "impl-spread" => "crates/guards/impl-spread-baseline.txt",
+        "ui-test-lines" => "crates/guards/ui-test-lines-baseline.txt",
+        "ui-test-files" => "crates/guards/ui-test-files-baseline.txt",
+        _ => return Err(GuardError::located(name, "unknown legacy baseline")),
+    };
+    Ok(Policy {
+        baseline_file,
+        section: "",
+        ..*policy
+    })
+}
+
+fn validate_manifest_migration(before: &Baseline, after: &Baseline) -> Result<bool, GuardError> {
+    let old_budget = before
+        .budget
+        .as_ref()
+        .ok_or_else(|| GuardError::invalid("base has no !budget"))?
+        .allowed;
+    let new_budget = after
+        .budget
+        .as_ref()
+        .ok_or_else(|| GuardError::invalid("head has no !budget"))?
+        .allowed;
+    if new_budget > old_budget
+        || after
+            .entries
+            .iter()
+            .any(|entry| entry.ceiling as i128 > ceiling(before, &entry.path))
+    {
+        return Err(GuardError::invalid(
+            "manifest migration cannot raise any ceiling or budget",
+        ));
+    }
+    Ok(true)
 }
 
 fn validate_fragments(
@@ -228,7 +283,8 @@ fn validate_fragments(
         .ok_or_else(|| GuardError::invalid("head has no !budget"))?
         .allowed;
     let file = policy.baseline_file;
-    let baseline_changed = numbers(root, file)? != numbers(base, file)?;
+    let baseline_changed =
+        numbers(root, file, policy.section)? != numbers(base, file, policy.section)?;
     // A fold consumes all fragments into one baseline, preserving or lowering
     // every effective ceiling. It cannot authorize any growth.
     let unchanged_fold = !before.raise_files.is_empty()

@@ -27,7 +27,7 @@ use crate::ratchet::{self, Policy, Unmeasured};
 use crate::size;
 
 /// The recorded ceiling and its budget.
-pub const BASELINE_FILE: &str = "crates/guards/app-lines-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The one baseline entry: the UI crate.
 pub const ENTRY: &str = "crates/ui-egui";
@@ -68,6 +68,7 @@ pub const UNMEASURED_REMEDY: &str = "The size of crates/ui-egui could not be tak
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "app-lines",
     // Zero: the one entry is always required, so a missing `crates/ui-egui` line
     // is a finding rather than a free pass.
     threshold: 0,

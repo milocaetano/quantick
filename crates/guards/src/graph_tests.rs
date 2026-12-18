@@ -648,7 +648,13 @@ fn signed_workspace(crates: &[(&str, String)], exemptions: &str) -> ScratchDir {
     let crates: Vec<(&str, &str)> = crates.iter().map(|(n, body)| (*n, body.as_str())).collect();
     let root = workspace("single-consumer", &crates);
     fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
-    fs::write(root.join(EXEMPTIONS_FILE), exemptions).expect("exemptions are writable");
+    crate::guard_manifest::write_section(
+        root.path(),
+        EXEMPTIONS_FILE,
+        EXEMPTIONS_SECTION,
+        exemptions,
+    )
+    .expect("exemptions are writable");
     root
 }
 
@@ -698,13 +704,13 @@ fn exemptions_and_consumer_tables_decide_as_signed() {
             "no reason",
             "",
             "feed\n",
-            &[":1: exempts feed with no reason", only],
+            &[":2: exempts feed with no reason", only],
         ),
         (
             "duplicate",
             "",
             "feed a\nfeed b\n",
-            &["already exempt on line 1"],
+            &["already exempt on line 2"],
         ),
         (
             "gained a consumer",

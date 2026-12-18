@@ -323,7 +323,8 @@ pub const REMEDY_LINTS: &str = "A crate does not inherit `[workspace.lints]`. Ad
      lints table was introduced to end.";
 
 /// The signed single-consumer exemptions: `<crate> <reason>` per line.
-pub const EXEMPTIONS_FILE: &str = "crates/guards/single-consumer-exemptions.txt";
+pub const EXEMPTIONS_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
+pub const EXEMPTIONS_SECTION: &str = "single-consumer";
 
 /// What the guard asks for when a crate has one consumer and no exemption.
 pub const REMEDY_SINGLE_CONSUMER: &str = "A crate linked by exactly one other workspace crate is \
@@ -906,7 +907,14 @@ pub fn single_consumers(root: &Path) -> Vec<(String, String)> {
 /// that is malformed or permits nothing. A malformed line is a finding and no
 /// exemption, so a typo can never widen the list.
 fn unsigned_consumers(root: &Path) -> Vec<Finding> {
-    let read = exemption::read(root, EXEMPTIONS_FILE, None, REMEDY_EXEMPTION, &|_| None);
+    let read = exemption::read(
+        root,
+        EXEMPTIONS_FILE,
+        Some(EXEMPTIONS_SECTION),
+        None,
+        REMEDY_EXEMPTION,
+        &|_| None,
+    );
     let (exempt, mut findings) = match read {
         Ok(read) => read,
         Err(problem) => return vec![Finding::new(problem.to_string(), REMEDY_EXEMPTION)],

@@ -375,9 +375,11 @@ fn scratch(
     fs::create_dir_all(root.join(".claude/skills")).expect("scratch dirs are creatable");
     fs::create_dir_all(root.join(".agents/skills")).expect("scratch dirs are creatable");
     fs::create_dir_all(root.join("docs/workflow")).expect("scratch dirs are creatable");
-    fs::write(
-        root.join(BASELINE_FILE),
-        format!(
+    crate::guard_manifest::write_section(
+        &root,
+        BASELINE_FILE,
+        POLICY.section,
+        &format!(
             "!budget {budget}\n\
                  docs/workflow/one.md {first}\n\
                  docs/workflow/two.md {second}\n"

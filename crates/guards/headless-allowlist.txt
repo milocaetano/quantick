@@ -1,3 +1,0 @@
-# No exceptions: no production site in a headless crate is signed for a forbidden identifier.
-# An entry is `<path> <identifier> <reason>`; the rule is in crates/guards/src/headless.rs.
-
