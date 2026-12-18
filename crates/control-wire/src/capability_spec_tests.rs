@@ -238,10 +238,6 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             generated_schema::<crate::time_axis::TimeAxisResetInput>(),
         ),
         (
-            "chart-time-axis-reset-result-v1.schema.json",
-            generated_schema::<crate::time_axis::TimeAxisResetResult>(),
-        ),
-        (
             "orderflow-tape-fold-set-input-v1.schema.json",
             generated_schema::<crate::tape_fold::TapeFoldInput>(),
         ),
@@ -276,10 +272,6 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
         (
             "chart-price-axis-input-v1.schema.json",
             generated_schema::<crate::price_axis::PriceAxisInput>(),
-        ),
-        (
-            "chart-price-axis-result-v1.schema.json",
-            generated_schema::<crate::price_axis::PriceAxisResult>(),
         ),
         (
             "chart-price-tag-progress-input-v1.schema.json",
@@ -400,5 +392,36 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             serde_json::to_string_pretty(&schema).expect("pretty schema json")
         );
         assert_eq!(rendered, on_disk, "schema bytes drifted for {file}");
+    }
+}
+
+/// The axis results carry the pane's viewport, which grows by optional
+/// fields (the "Show trades" choice since v0.1.0): each must stay a
+/// compatible version 1 of what the release published, not its bytes.
+#[test]
+fn viewport_results_stay_compatible_with_their_release() {
+    use quantick_control::schema::{SchemaDirection, generated_schema, require_compatible_version};
+    use std::path::Path;
+
+    let released =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/control/released/v0.1.0");
+    let cases = [
+        (
+            "chart-time-axis-reset-result-v1.schema.json",
+            generated_schema::<crate::time_axis::TimeAxisResetResult>(),
+        ),
+        (
+            "chart-price-axis-result-v1.schema.json",
+            generated_schema::<crate::price_axis::PriceAxisResult>(),
+        ),
+    ];
+    for (file, schema) in cases {
+        let on_disk = std::fs::read_to_string(released.join(file))
+            .unwrap_or_else(|err| panic!("failed to read released schema {file}: {err}"));
+        let published: serde_json::Value = serde_json::from_str(&on_disk).expect("released json");
+        let compatibility =
+            require_compatible_version(SchemaDirection::Output, 1, &published, 1, &schema)
+                .unwrap_or_else(|err| panic!("{file} broke its release: {err:?}"));
+        assert!(!compatibility.is_breaking(), "{file}: {compatibility:?}");
     }
 }
