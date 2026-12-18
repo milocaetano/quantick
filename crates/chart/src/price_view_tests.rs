@@ -299,6 +299,30 @@ fn trader_framing_stops_the_slide() {
     }
 }
 
+/// The canvas drag's wobble: a time pan keeps the live follow (armed from
+/// auto-fit too) and the frame slides with the price; a price drag stops it.
+#[test]
+fn only_a_price_drag_stops_the_slide() {
+    for (name, start, price, follows) in [
+        (
+            "time pan, followed",
+            followed as fn() -> PriceView,
+            false,
+            true,
+        ),
+        ("time pan, auto", PriceView::new, false, true),
+        ("price drag, followed", followed, true, false),
+        ("price drag, auto", PriceView::new, true, false),
+    ] {
+        let mut v = start();
+        v.pan_drag(6.0, 600.0, AUTO, price);
+        assert!(!v.is_auto(), "{name}: the drag framed the price");
+        let framed = v.manual_range();
+        assert_eq!(v.keep_in_view(500.0), follows, "{name}");
+        assert_eq!(v.manual_range() != framed, follows, "{name}: slid");
+    }
+}
+
 fn closing_at(close: i64) -> Bar {
     let close = rust_decimal::Decimal::from(close);
     Bar {

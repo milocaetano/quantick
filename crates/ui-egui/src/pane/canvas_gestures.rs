@@ -1,5 +1,5 @@
 //! The canvas's own pan, zoom and double click, anywhere on it. Beside the
-//! native tape the draggable divider splits them — which is why the wheel
+//! tape lane, whatever its look, the draggable divider splits them — which is why the wheel
 //! over that lane now zooms the lane, where a hairline once could not say
 //! which chart a roll meant: over the candles they move the candles, over the
 //! tape its window, its time and the shared price axis, never the other side.
@@ -33,14 +33,13 @@ impl ChartPane {
             primary_free,
             scroll_taken,
         } = input;
-        let (tape_only, native_tape) = self.tape_modes();
+        let tape_only = self.tape_modes().0;
         // Tape only has no divider to grab: its left edge is the canvas's.
         let divider = self.frame.lane_divider_x.filter(|_| !tape_only);
         let handle = super::lane_rail::lane_handle(self, area);
         let on_divider = |at: egui::Pos2| handle.is_some_and(|rect| rect.x_range().contains(at.x));
-        let over_tape = |position: egui::Pos2| {
-            native_tape && (tape_only || divider.is_some_and(|x| position.x > x))
-        };
+        let over_tape =
+            |at: egui::Pos2| quantick_chart_interaction::pane::over_lane(tape_only, divider, at.x);
         let (press, pressed_at, travel, middle_down, delta, scroll, any_click) = ui.input(|i| {
             let p = &i.pointer;
             let travel = p.latest_pos().zip(p.press_origin());
@@ -132,10 +131,7 @@ impl ChartPane {
         if chart.hovered() && !scroll_taken && scroll.abs() > 0.0 {
             // Scroll up (positive) zooms in.
             let factor = quantick_chart_interaction::pane_axis::wheel_zoom(scroll);
-            // Any lane past the divider takes the wheel: the ordinary lane the
-            // native tape leaves when switched off zooms its window too.
-            let over_lane = |at: egui::Pos2| divider.is_some_and(|x| at.x > x);
-            let tape = tape_only || chart.hover_pos().is_some_and(over_lane);
+            let tape = chart.hover_pos().is_some_and(over_tape);
             navigate(
                 self,
                 quantick_chart_interaction::pane::Intent::Zoom {
@@ -218,7 +214,8 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                 delta_px,
                 height,
                 auto,
-            } => pane.price_view.pan_pixels(delta_px, height, auto),
+                price,
+            } => pane.price_view.pan_drag(delta_px, height, auto, price),
             Effect::PanTape { delta_px, span_px } => {
                 if let Some(tape) = pane.orderflow.as_mut() {
                     tape.pan_tape(delta_px, span_px);
