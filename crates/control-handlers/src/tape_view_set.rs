@@ -57,7 +57,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.tape.pan",
         title: "Drag the tape beside the candles through time and price",
-        reach: "primary or middle drag over the native tape; double-click it to return to live",
+        reach: "primary or middle drag over the native tape; double-click it, or click the \"» live\" chip on its time strip, to return to live",
         keys: &[(
             Source::Authored,
             "a pointer drag over the tape the canvas handles directly; no registry names it",

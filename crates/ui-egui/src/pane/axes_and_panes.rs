@@ -179,6 +179,32 @@ fn axis_zoom_gesture(
     (response, intent)
 }
 
+/// A shown jump-to-live chip's click, the candles' or the `tape`'s: the hand alone over it,
+/// no painted crosshair chasing it on the strip.
+fn live_chip(pane: &mut ChartPane, ui: &egui::Ui, chip: Option<egui::Rect>, tape: bool) {
+    let Some(chip) = chip else { return };
+    let chip = ui.interact(
+        chip,
+        pane.interaction_id(if tape { "tape_to_live" } else { "jump_to_live" }),
+        egui::Sense::click(),
+    );
+    if chip.hovered() {
+        pane.hover_pos = None;
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if chip.clicked() {
+        let (tape_live, overlay, canvas, repeat) = (false, None, None, None);
+        let back = Intent::ReturnToLive {
+            tape,
+            tape_live,
+            overlay,
+            canvas,
+            repeat,
+        };
+        navigate(pane, back);
+    }
+}
+
 /// One time strip, the candles' (`tape: false`) or the tape's: drag or scroll
 /// zooms its axis, a double-click resets it, and the pointer carries one mark
 /// — the resize arrow over it, the crosshair while the primary button holds it,
@@ -253,30 +279,7 @@ pub(super) fn handle_axis_gestures(
     });
     // Jump-to-live (audit F6): panned into history, the way back is one click at the axis' live
     // end. Registered after the strip gesture so the click is the chip's, not a zoom-drag's.
-    if let Some(chip) = pane.shown_live_chip() {
-        let chip = ui.interact(
-            chip,
-            pane.interaction_id("jump_to_live"),
-            egui::Sense::click(),
-        );
-        if chip.hovered() {
-            // The hand alone: no painted crosshair chases it on the strip.
-            pane.hover_pos = None;
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if chip.clicked() {
-            navigate(
-                pane,
-                Intent::ReturnToLive {
-                    tape: false,
-                    tape_live: false,
-                    overlay: None,
-                    canvas: None,
-                    repeat: None,
-                },
-            );
-        }
-    }
+    live_chip(pane, ui, pane.shown_live_chip(), false);
     // A lane strip exists only where a lane does, so this is flow-pane
     // only by construction — the tape is what draws the segment.
     if let Some(lane_strip) = lane_strip
@@ -285,6 +288,8 @@ pub(super) fn handle_axis_gestures(
         let id = egui::Id::unique(("lane_time_nav", pane.core.id));
         time_strip(pane, ui, lane_strip, id, true);
     }
+    // The tape's way back after its strip, as the candles' above: its double click's path.
+    live_chip(pane, ui, super::lane_rail::tape_live_chip(pane), true);
 
     // Right price gutter: the candles' own axis gesture. It spans their
     // height only — the bands below belong to the panes.
