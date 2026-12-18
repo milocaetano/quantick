@@ -75,6 +75,7 @@ pub mod extension_boundary;
 pub mod fold;
 pub mod generated;
 pub mod graph;
+pub mod guard_manifest;
 pub mod headless;
 pub mod language;
 pub(crate) mod manifest;

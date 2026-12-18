@@ -545,8 +545,20 @@ fn the_cli_delta_checks_the_type_size_ratchets() {
         let source = format!("pub struct Tab {{\n{body}}}\n");
         std::fs::write(root.join("crates/ui-egui/src/tab.rs"), source).unwrap();
         let baseline = format!("!budget {width}\nui-egui::Tab {width}\n");
-        std::fs::write(root.join(fields::BASELINE_FILE), baseline).unwrap();
-        std::fs::write(root.join(spread::BASELINE_FILE), "!budget 0\n").unwrap();
+        quantick_guards::guard_manifest::write_section(
+            root.path(),
+            fields::BASELINE_FILE,
+            fields::POLICY.section,
+            &baseline,
+        )
+        .unwrap();
+        quantick_guards::guard_manifest::write_section(
+            root.path(),
+            spread::BASELINE_FILE,
+            spread::POLICY.section,
+            "!budget 0\n",
+        )
+        .unwrap();
         root
     };
     let (base, head) = (tree("delta-cli-base", 30), tree("delta-cli-head", 31));
@@ -559,6 +571,6 @@ fn the_cli_delta_checks_the_type_size_ratchets() {
         .expect("the guards binary runs");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    let unsigned = "struct-width-baseline.txt: baseline changed outside a downward fold";
+    let unsigned = "crates/guards/manifest.txt: baseline changed outside a downward fold";
     assert!(stderr.contains(unsigned), "{stderr}");
 }

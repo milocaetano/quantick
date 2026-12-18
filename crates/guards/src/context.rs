@@ -86,7 +86,7 @@ pub const THRESHOLD: usize = 10_000;
 pub const SLACK: usize = 1_000;
 
 /// The recorded ceilings, as a workspace-relative path.
-pub const BASELINE_FILE: &str = "crates/guards/context-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// How far below the budget the tracked total may sit before the budget
 /// itself has to come down.
@@ -206,6 +206,7 @@ pub const BASELINE_REMEDY: &str = "The baseline could not be read as data, so no
 /// This guard's ratchet.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "context",
     threshold: THRESHOLD,
     slack: SLACK,
     budget_slack: BUDGET_SLACK,

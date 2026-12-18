@@ -187,7 +187,7 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
 /// The control plane's launch scenarios: `control-harness`.
 #[cfg(any(feature = "control-harness", test))]
 const CONTROL_OWNERS: &[(&str, &[HookSpec])] = &[(
-    "crates/ui-egui/src/app/control_host.rs",
+    "crates/ui-egui/src/app/control_host/seat.rs",
     crate::app::control_host::HOOKS,
 )];
 

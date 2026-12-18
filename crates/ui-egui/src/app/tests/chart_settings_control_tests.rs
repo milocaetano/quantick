@@ -125,7 +125,7 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
     // Settings → Appearance… flips the same window to the Candles tab.
     let appearance = quantick_control_wire::settings_sections::SettingsAct::OpenAppearance;
     quantick_control_handlers::settings::SettingsOwner::settle(
-        &mut workspace_calls!(app),
+        &mut app.workspace_calls(),
         appearance,
     )
     .unwrap();

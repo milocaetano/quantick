@@ -217,8 +217,10 @@ fn a_signed_entry_silences_exactly_its_own_hit() {
         "fn dir() { let n = std::time::SystemTime::now(); }\n",
     );
     fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
-    fs::write(
-        root.join(ALLOWLIST_FILE),
+    crate::guard_manifest::write_section(
+        root.path(),
+        ALLOWLIST_FILE,
+        ALLOWLIST_SECTION,
         "# a comment\ncrates/replay/src/scratch.rs SystemTime::now test-only helper; seeds a \
              directory name, never a result\n",
     )
@@ -244,8 +246,10 @@ fn a_signed_entry_silences_exactly_its_own_hit() {
 fn an_entry_that_no_longer_matches_anything_is_itself_a_finding() {
     let root = workspace("headless-stale", "crates/sim/src/lib.rs", "fn a() {}\n");
     fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
-    fs::write(
-        root.join(ALLOWLIST_FILE),
+    crate::guard_manifest::write_section(
+        root.path(),
+        ALLOWLIST_FILE,
+        ALLOWLIST_SECTION,
         "crates/sim/src/lib.rs Instant::now a reason nobody needs any more\n",
     )
     .expect("the allowlist is writable");
@@ -262,8 +266,10 @@ fn an_entry_that_no_longer_matches_anything_is_itself_a_finding() {
 fn an_entry_with_no_reason_is_refused() {
     let root = workspace("headless-unsigned", "crates/sim/src/lib.rs", "fn a() {}\n");
     fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
-    fs::write(
-        root.join(ALLOWLIST_FILE),
+    crate::guard_manifest::write_section(
+        root.path(),
+        ALLOWLIST_FILE,
+        ALLOWLIST_SECTION,
         "crates/sim/src/lib.rs Instant::now\ncrates/sim/src/lib.rs Elapsed::now a reason\n",
     )
     .expect("the allowlist is writable");
@@ -328,8 +334,10 @@ fn the_hook_does_not_report_a_stale_entry_for_another_file() {
         "fn a() { let t = Instant::now(); }\n",
     );
     fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
-    fs::write(
-        root.join(ALLOWLIST_FILE),
+    crate::guard_manifest::write_section(
+        root.path(),
+        ALLOWLIST_FILE,
+        ALLOWLIST_SECTION,
         "crates/trading/src/gone.rs Instant::now a file that no longer exists\n",
     )
     .expect("the allowlist is writable");
@@ -419,8 +427,10 @@ fn the_shell_runtime_may_own_threads_but_never_the_ui_toolkit() {
          fn w(c: egui::Color32) {}\n",
     );
     fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
-    fs::write(
-        root.join(ALLOWLIST_FILE),
+    crate::guard_manifest::write_section(
+        root.path(),
+        ALLOWLIST_FILE,
+        ALLOWLIST_SECTION,
         "crates/shell-runtime/src/lib.rs egui the window wanted it\n",
     )
     .expect("the allowlist is writable");
@@ -612,8 +622,10 @@ fn a_signed_window_site_is_silenced_and_then_goes_stale() {
         "fn u() { let a = std::time::Instant::now(); }\n",
     );
     fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
-    fs::write(
-        root.join(ALLOWLIST_FILE),
+    crate::guard_manifest::write_section(
+        root.path(),
+        ALLOWLIST_FILE,
+        ALLOWLIST_SECTION,
         "crates/ui-egui/src/app.rs Instant::now a reason the reviewer can read\n",
     )
     .expect("the allowlist is writable");

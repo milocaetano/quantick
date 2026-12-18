@@ -36,7 +36,8 @@ fn write(root: &ScratchDir, path: &str, source: &str) {
 
 fn write_baseline(root: &ScratchDir, entry: usize, budget: usize, exemptions: &str) {
     let text = format!("{exemptions}# fixture\n!budget {budget}\n{ENTRY} {entry}\n");
-    fs::write(root.join(BASELINE_FILE), text).expect("baseline is writable");
+    crate::guard_manifest::write_section(root.path(), BASELINE_FILE, POLICY.section, &text)
+        .expect("baseline is writable");
 }
 
 #[test]
@@ -196,7 +197,7 @@ fn an_exemption_without_a_reason_is_a_finding() {
     );
     let findings = check(&root);
     let found = lines(&findings);
-    assert!(found.contains("ui-free-baseline.txt:1"), "{found}");
+    assert!(found.contains("manifest.txt:2"), "{found}");
     assert!(found.contains("no reason"), "{found}");
     assert_eq!(findings[0].remedy, EXEMPTION_REMEDY);
     // A malformed line exempts nothing, so a typo cannot widen the list.
@@ -234,7 +235,7 @@ fn an_exemption_listed_twice_is_a_finding() {
         "!exempt crates/ui-egui/src/scratch.rs one\n!exempt crates/ui-egui/src/scratch.rs two\n",
     );
     let found = lines(&check(&root));
-    assert!(found.contains("already exempt on line 1"), "{found}");
+    assert!(found.contains("already exempt on line 2"), "{found}");
 }
 
 /// An exemption nobody prunes is a permission granted to code that is gone,
@@ -411,8 +412,10 @@ fn a_budget_left_far_above_the_entry_asks_to_follow_it_down() {
 #[test]
 fn a_baseline_that_does_not_parse_says_so_rather_than_passing() {
     let root = tree(&[("free.rs", ui_free(10))], 10, "");
-    fs::write(
-        root.join(BASELINE_FILE),
+    crate::guard_manifest::write_section(
+        root.path(),
+        BASELINE_FILE,
+        POLICY.section,
         "!budget 10\ncrates/ui-egui lots\n",
     )
     .expect("writable");

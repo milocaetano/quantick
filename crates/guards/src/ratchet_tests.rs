@@ -3,6 +3,7 @@ use std::fs;
 
 const POLICY: Policy = Policy {
     baseline_file: "baseline.txt",
+    section: "",
     threshold: 100,
     slack: 10,
     budget_slack: 50,

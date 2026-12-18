@@ -79,10 +79,10 @@ use crate::ratchet::{self, Baseline, Policy, Unmeasured};
 use crate::{Finding, app_lines, size};
 
 /// The recorded total and its budget.
-pub const LINES_BASELINE: &str = "crates/guards/ui-test-lines-baseline.txt";
+pub const LINES_BASELINE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The signed per-file exceptions and their budget.
-pub const FILES_BASELINE: &str = "crates/guards/ui-test-files-baseline.txt";
+pub const FILES_BASELINE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The one entry of [`LINES_BASELINE`]: the UI crate.
 pub const ENTRY: &str = "crates/ui-egui";
@@ -139,6 +139,7 @@ pub const UNMEASURED_REMEDY: &str = "The test lines of crates/ui-egui could not 
 /// The total's ratchet.
 pub const LINES_POLICY: Policy = Policy {
     baseline_file: LINES_BASELINE,
+    section: "ui-test-lines",
     // Zero: the one entry is always required.
     threshold: 0,
     slack: SLACK,
@@ -155,6 +156,7 @@ pub const LINES_POLICY: Policy = Policy {
 /// The per-file ratchet.
 pub const FILES_POLICY: Policy = Policy {
     baseline_file: FILES_BASELINE,
+    section: "ui-test-files",
     threshold: FILE_CAP,
     slack: SLACK,
     budget_slack: FILES_BUDGET_SLACK,

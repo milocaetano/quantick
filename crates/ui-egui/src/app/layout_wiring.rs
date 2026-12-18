@@ -73,6 +73,6 @@ pub(super) fn legacy_indicator_state() -> std::path::PathBuf {
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn LayoutOwner + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
         let runtime = calls.runtime.bound_mut(&calls.presentation.binding);
-        Box::new(layout_adapter!(runtime, calls.surfaces))
+        Box::new(super::layout_adapter(runtime, calls.surfaces))
     }
 }

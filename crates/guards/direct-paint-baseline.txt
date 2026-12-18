@@ -1,8 +1,0 @@
-# Direct egui painter calls per file under crates/ui-egui/src.
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/direct_paint.rs.
-!budget 10
-crates/ui-egui/src/app/menu_bar/workspace_rows.rs 1
-crates/ui-egui/src/control/gateway/screenshot.rs 1
-crates/ui-egui/src/pane/flow_drawing.rs 6
-crates/ui-egui/src/tabstrip.rs 1
-crates/ui-egui/src/toolbar/layout_popover.rs 1

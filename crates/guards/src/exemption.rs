@@ -6,7 +6,6 @@
 //! exempt, and a key listed twice. One reader, so a typo can never widen one
 //! list while it would be refused in another.
 
-use std::fs;
 use std::path::Path;
 
 use crate::Finding;
@@ -33,16 +32,17 @@ pub struct Exemption {
 pub fn read(
     root: &Path,
     file: &str,
+    section: Option<&str>,
     directive: Option<&str>,
     remedy: &'static str,
     invalid: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
-    let text = fs::read_to_string(root.join(file))
-        .map_err(|e| GuardError::unreadable(format!("  {file}"), e))?;
+    let lines = crate::guard_manifest::read_section(root, file, section.unwrap_or(""))?;
     let mut found: Vec<Exemption> = Vec::new();
     let mut findings = Vec::new();
-    for (index, raw) in text.lines().enumerate() {
-        let line = index + 1;
+    for section_line in &lines {
+        let line = section_line.line + 1;
+        let raw = section_line.raw.as_str();
         let content = match directive {
             Some(name) => match crate::ratchet::directive(raw, name) {
                 Some(rest) => rest,
