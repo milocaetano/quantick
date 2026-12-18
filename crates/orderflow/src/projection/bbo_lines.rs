@@ -304,7 +304,7 @@ pub fn bbo_zoom_needed(paths: &[BboPath], place: impl Fn([f64; 2]) -> [f32; 2]) 
 #[must_use]
 pub fn bbo_hidden_caption(further: f32) -> String {
     let further = (further * 10.0).ceil() / 10.0;
-    format!("bid/ask lines hidden at this zoom · shown at {further:.1}×")
+    format!("bid/ask lines hidden · at {further:.1}× this zoom")
 }
 
 /// `points` — screen `[x, y]`, `x` non-decreasing — cut to what one pixel

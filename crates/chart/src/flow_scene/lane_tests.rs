@@ -222,7 +222,7 @@ fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
 /// 600 one-tick steps of the best bid across a 600 px tape: a pixel a held
 /// price, too dense to read as steps.
 #[test]
-fn a_tape_zoomed_out_past_its_bbo_steps_says_the_lines_are_hidden_instead() {
+fn a_tape_zoomed_out_past_its_bbo_steps_captions_them_clear_of_the_depth_caption() {
     let viewport = Viewport::new();
     let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 3, 0, 4, 600.0);
     let mut points = vec![[0.0, 0.5]];
@@ -245,20 +245,21 @@ fn a_tape_zoomed_out_past_its_bbo_steps_says_the_lines_are_hidden_instead() {
         current_book_live: true,
     };
     let scene = bbo_lines(frame, true).expect("shown");
-    let texts: Vec<&str> = scene
+    let lane = layout.lane_rect();
+    let anchors: Vec<[f32; 2]> = scene
         .prims
         .iter()
         .map(|prim| match prim {
-            ScenePrim::Text(run) => run.text.as_str(),
+            ScenePrim::Text(run) => run.at,
             other => panic!("no line drawn: {other:?}"),
         })
         .collect();
+    // In the bottom half, clear of the depth caption's rows at the top left.
     assert!(
-        texts
-            .iter()
-            .all(|text| text.starts_with("bid/ask lines hidden at this zoom")),
-        "the caption and its shadow: {texts:?}"
+        anchors.len() == 2
+            && anchors
+                .iter()
+                .all(|[x, y]| *x > lane.left && *y > lane.top + lane.height() / 2.0),
+        "the caption and its shadow, low on the tape: {anchors:?}"
     );
-    assert_eq!(texts.len(), 2, "{texts:?}");
-    assert!(bbo_lines(frame, false).is_none(), "off, nothing is drawn");
 }

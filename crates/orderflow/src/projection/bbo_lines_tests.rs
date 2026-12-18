@@ -508,6 +508,6 @@ fn bbo_lines_hide_when_their_median_held_price_is_narrower_than_the_floor() {
 fn the_hidden_caption_names_a_zoom_that_shows_the_lines() {
     assert_eq!(
         bbo_hidden_caption(2.91),
-        "bid/ask lines hidden at this zoom · shown at 3.0×"
+        "bid/ask lines hidden · at 3.0× this zoom"
     );
 }
