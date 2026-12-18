@@ -70,9 +70,9 @@ crates/ui-egui/src/toolbar/layout_popover.rs 1
 # #526 V3 (5708762825/5709474928): ArrangementHost owns order; core owns selection and IDs.
 !shape QuantickApp	pub|struct |runtime : workspace_runtime :: WorkspaceRuntime|presentation : workspace_runtime :: WindowPresentation|chrome : chrome :: ChromeState|pane_ids : PaneIdAllocator|added_symbols : AddedSymbols|config : AppConfig|control : control_host :: ControlState|surfaces : crate :: surfaces :: Surfaces|drawings : drawing_controller :: DrawingController|audio : replay_and_history :: AlertState|health : health :: HealthCounters
 # #526 G5: DrawingController owns chrome/editor state and presets; pane stores stay distinct.
-!budget 1431
+!budget 1420
 ChartState 543
-QuantickApp 888
+QuantickApp 877
 
 [impl-spread]
 # One ceiling: the most files one type's inherent impl blocks may span.

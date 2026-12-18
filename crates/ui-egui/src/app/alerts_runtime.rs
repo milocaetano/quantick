@@ -73,11 +73,18 @@ impl AlertChrome for DockLender<'_> {
 fn request_adapter(
     wiring: super::indicator_wiring::IndicatorWiring<'_>,
 ) -> (RequestAdapter<'_>, &mut quantick_ui_model::alerts::State) {
-    let host = RequestAdapter {
-        layout: layout_adapter!(wiring.runtime, wiring.surfaces),
-        dock: DockLender(&mut wiring.surfaces.dock),
+    let surfaces = wiring.surfaces;
+    let chrome = super::layout_wiring::LayoutLender {
+        drawing_chrome: &mut surfaces.drawing_chrome,
+        toast: &mut surfaces.toast,
+        dialogs: &mut surfaces.layout_dialogs,
+        indicator_settings: &mut surfaces.indicator_settings,
     };
-    (host, &mut wiring.surfaces.alerts.model_state)
+    let host = RequestAdapter {
+        layout: super::layout_adapter_with(wiring.runtime, chrome),
+        dock: DockLender(&mut surfaces.dock),
+    };
+    (host, &mut surfaces.alerts.model_state)
 }
 
 pub(super) fn apply_alert_request(

@@ -133,10 +133,10 @@ pub(super) fn spawn_feed(
 /// The palette's tab moves, over the window's own fields.
 impl MarketTabs for &mut WorkspaceCalls<'_> {
     fn focus_tab(&mut self, index: usize) {
-        arrangement_adapter!(self).focus_tab(index);
+        self.arrangement_adapter().focus_tab(index);
     }
     fn open_tab(&mut self, choice: &OpenChoice, bar: Option<BarConfiguration>) -> TabOpening {
-        let mut adapter = arrangement_adapter!(self);
+        let mut adapter = self.arrangement_adapter();
         let shown = adapter.tabs.active_index();
         let (feed, symbol) = (choice.feed_id.clone(), choice.symbol.clone());
         adapter.open_market(feed, symbol, bar, None, spawn_feed);
@@ -149,6 +149,6 @@ impl MarketTabs for &mut WorkspaceCalls<'_> {
         Ok(tab)
     }
     fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), OwnerFault> {
-        arrangement_adapter!(self).set_flow_bar(tab, bar)
+        self.arrangement_adapter().set_flow_bar(tab, bar)
     }
 }

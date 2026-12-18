@@ -5,8 +5,8 @@ use quantick_control_handlers::indicator_host::IndicatorOwner;
 use quantick_control_handlers::widgets::WidgetOwner;
 
 use super::{
-    Alerts, ChromeDrawn, ChromePort, ChromeReads, ControlAccess, ControlWindow, GatewayPort,
-    HealthPort, HealthReads, TabReads, TabsPort, WorkspaceRuntime,
+    Alerts, ChromeDrawn, ChromePort, ChromeReads, GatewayPort, HealthPort, HealthReads, TabReads,
+    TabsPort,
 };
 use crate::app::QuantickApp;
 use crate::app::workspace_calls::WorkspaceCalls;
@@ -97,24 +97,5 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn quantick_control_handlers::notify:
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn IndicatorOwner + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
         Box::new(calls.into_wiring())
-    }
-}
-
-impl GatewayPort for QuantickApp {
-    fn gateway_slot(&mut self) -> &mut Option<ControlAccess> {
-        &mut self.control.control_access
-    }
-    fn as_window(&mut self) -> &mut ControlWindow {
-        self
-    }
-    fn workspace(&self) -> &WorkspaceRuntime {
-        self.runtime.bound(&self.presentation.binding)
-    }
-    fn workspace_calls(&mut self) -> WorkspaceCalls<'_> {
-        workspace_calls!(self)
-    }
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn workspace_file(&mut self) -> crate::app::arrangement_adapter::WorkspaceBundleAdapter<'_> {
-        self.workspace_bundle_adapter()
     }
 }

@@ -26,8 +26,6 @@ use std::time::Instant;
 pub(super) trait FrameCalls: GatewayPort {
     /// One toolbar side effect, which only the window carries out.
     fn toolbar_action(&mut self, action: ToolbarAction);
-    /// Run one desk write over the live window; `true` once it reached the disk.
-    fn commit_desk(&mut self, write: DeskWrite) -> bool;
 
     fn expire_history_notes(&mut self, now: Instant) {
         for tab in self.workspace_calls().runtime.tabs.iter_mut() {
@@ -240,8 +238,7 @@ pub(super) trait FrameCalls: GatewayPort {
         runtime.paper_settings().poll_trades_dir_picker();
         #[cfg(test)]
         paper_panel_steps::record("bundle-picker-poll");
-        let mut calls = self.workspace_calls();
-        bundle_adapter!(calls).poll_picker();
+        self.workspace_calls().into_bundle_adapter().poll_picker();
     }
     /// Floating drawing controls are registered after the opaque central
     /// canvas so they stay in front of the chart. That is why the drawing
@@ -322,9 +319,6 @@ pub(super) trait FrameCalls: GatewayPort {
 impl FrameCalls for QuantickApp {
     fn toolbar_action(&mut self, action: ToolbarAction) {
         self.apply_toolbar_action(action);
-    }
-    fn commit_desk(&mut self, write: DeskWrite) -> bool {
-        QuantickApp::commit_desk(self, write)
     }
 }
 
