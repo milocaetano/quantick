@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
 
-use super::config::{DisplayGrouping, HeatmapConfig};
+use super::config::{DisplayGrouping, HeatmapConfig, IntensityMode};
 use super::grouping::{EffectiveGrouping, GroupedLiquidity, GroupingWindow, sweep_grouped_runs};
 use super::history::{LiquidityHistory, RestingSide};
 pub use super::interaction::LiquidityEvidence;
@@ -455,7 +455,7 @@ pub fn project_settled(
         None => Vec::new(),
     };
     correlate_tier(&mut events, &mut settled, config, summarizing);
-    let dropped_liquidity_events = filter_events(&mut events, config, liquidity_reference);
+    let dropped_liquidity_events = filter_events(&mut events, history, liquidity_reference);
 
     let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (settled_marks, floored_quantity) = refine_tier(
@@ -695,7 +695,7 @@ pub fn project_live_folded(
             (events, None)
         }
     };
-    let dropped_liquidity_events = filter_events(&mut events, config, settled.liquidity_reference);
+    let dropped_liquidity_events = filter_events(&mut events, history, settled.liquidity_reference);
     let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (mut marks, mut floored_quantity) = refine_tier(
         tier,
@@ -843,23 +843,37 @@ fn correlate_tier(
 /// took with them.
 fn filter_events(
     events: &mut Vec<LiquidityEvent>,
-    config: &HeatmapConfig,
+    history: &LiquidityHistory,
     liquidity_reference: Decimal,
 ) -> usize {
+    let config = history.config();
     // Display floors: an unattributed pull must be deep (fraction of its level, or a
-    // full pull) AND big (share of the visible reference) to draw. Aligned reductions
+    // full pull) AND big (share of the book's reference) to draw. Aligned reductions
     // are exempt, and the cap below keeps them ahead of unattributed ones, so a
     // bubble can only point at a hidden event in the extreme case where aligned
     // events alone exceed the cap (reported via dropped counters).
-    let pull_floor = Decimal::from_f32(config.min_unattributed_pull_share)
-        .map(|share| liquidity_reference * share)
-        .unwrap_or(Decimal::ZERO);
+    //
+    // The size floor reads the scale the book had when the pull happened
+    // ([`LiquidityHistory::heat_scale_at`]), never the visible slice's P99: keyed to
+    // the screen, a pan or a zoom moved the floor and the same pull blinked in and
+    // out. The visible reference stands in only before any book was measured.
+    let share = Decimal::from_f32(config.min_unattributed_pull_share).unwrap_or(Decimal::ZERO);
+    let pull_floor = |timestamp_ms: i64| {
+        let reference = match config.intensity_mode {
+            IntensityMode::Fixed(_) => liquidity_reference,
+            IntensityMode::VisibleP99 => history
+                .heat_scale_at(timestamp_ms)
+                .and_then(|scale| scale.top_size())
+                .unwrap_or(liquidity_reference),
+        };
+        reference * share
+    };
     events.retain(|event| {
         if matches!(event.evidence, LiquidityEvidence::AggressionAligned) {
             return true;
         }
         (event.full_removal || event.fraction >= config.min_unattributed_reduction)
-            && event.removed >= pull_floor
+            && event.removed >= pull_floor(event.timestamp_ms)
     });
 
     // Per-layer display switches, applied after correlation so bubbles keep

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use quantick_orderbook::BookSide;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive as _;
+use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
 
 use super::{LiquidityHistory, LiquidityRun, PRESENCE_INTENSITY};
 use crate::heat_profile::BandRanks;
@@ -117,6 +117,14 @@ impl HeatScale {
         let spread = (at(0.9)? - median).max(MIN_SPREAD);
         let wall = (median + WALL_SPREADS * spread).round() as i32;
         Some(Self { cuts, wall, ranks })
+    }
+
+    /// The size the top cut stands for: the book's own near-the-top level at
+    /// that time, the depletion floors' reference. Unlike the visible slice's
+    /// 99th percentile it does not move with pan or zoom.
+    #[must_use]
+    pub fn top_size(&self) -> Option<Decimal> {
+        Decimal::from_f64(2f64.powf(f64::from(self.cuts[14]) / 16.0))
     }
 
     /// The scale the trader pinned: full at `maximum`, the bands spaced on

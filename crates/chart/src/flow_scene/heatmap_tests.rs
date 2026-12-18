@@ -13,7 +13,9 @@ use quantick_orderflow::{
 use rust_decimal::Decimal;
 
 use super::heatmap::{FlowFrame, gap_marks, heatmap_background};
-use super::liquidity_events::liquidity_events;
+use super::liquidity_events::{
+    DEPTH_ONLY_FULL_FROM_PX, DEPTH_ONLY_HIDDEN_BELOW_PX, depth_only_visibility, liquidity_events,
+};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 use crate::viewport::Viewport;
@@ -372,6 +374,42 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
         ..both_maps.clone()
     };
     assert_eq!(ink(&neither), (0, 0), "both kinds off and something paints");
+}
+
+/// A depth-only pull is a zoomed-in detail: zoomed out past
+/// [`DEPTH_ONLY_HIDDEN_BELOW_PX`] it paints nothing, between the two widths
+/// it fades in, and an aligned bite keeps its hole at every zoom.
+#[test]
+fn a_depth_only_pull_draws_only_on_wide_enough_columns() {
+    let style = OrderflowRenderStyle {
+        depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    // (px per bar, evidence, paints)
+    let depth_only = LiquidityEvidence::DepthOnly;
+    let rows = [
+        (3.0, depth_only, false),
+        (DEPTH_ONLY_HIDDEN_BELOW_PX, depth_only, false),
+        (6.0, depth_only, true),
+        (DEPTH_ONLY_FULL_FROM_PX, depth_only, true),
+        (3.0, LiquidityEvidence::AggressionAligned, true),
+    ];
+    for (px, evidence, paints) in rows {
+        let mut viewport = Viewport::new();
+        viewport.set_px_per_bar(px);
+        let layout = ProjectedLayout::new(rect(0.0, 0.0, 800.0, 400.0), &viewport, 2, 0, 2, 0.0);
+        let mut projection = projection();
+        projection.liquidity_events = vec![event(1, 0.2, evidence)];
+        let scene = liquidity_events(frame(&projection, layout, &style, true), &[]);
+        assert_eq!(
+            meshes(&scene) > 0,
+            paints,
+            "{px} px per bar, {evidence:?}: painted {}",
+            meshes(&scene)
+        );
+    }
+    assert_eq!(depth_only_visibility(6.0), 0.5, "halfway fades to half");
+    assert_eq!(depth_only_visibility(f32::NAN), 0.0, "no width, no mark");
 }
 
 /// Each row is a historical cell's price span on a 100 px tall chart: a row
