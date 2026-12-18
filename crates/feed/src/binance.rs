@@ -5,6 +5,7 @@
 //! flow to the UI as [`FeedEvent`]s; the UI's [`FeedCommand`]s (e.g. "load older
 //! history") are serviced between live trades.
 
+use crate::invariant::Invariant;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -87,12 +88,12 @@ pub fn spawn_market(symbol: &str, market: BinanceMarket) -> FeedHandle {
                 .worker_threads(2)
                 .enable_all()
                 .build()
-                .expect("build feed runtime");
+                .invariant("build feed runtime");
             runtime.block_on(feed_task(
                 symbol, tx, book_tx, notice_tx, caps_tx, cmd_rx, source,
             ));
         })
-        .expect("spawn feed thread");
+        .invariant("spawn feed thread");
     FeedHandle {
         events: rx,
         book_events: book_rx,

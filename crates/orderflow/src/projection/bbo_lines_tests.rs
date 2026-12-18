@@ -90,10 +90,8 @@ fn timeline(now_ms: i64) -> BarTimeline {
         &[bar],
         None,
         Some(LiveEdge {
-            now_ms,
-            window_ms: 1_000,
             reference_ms: 50,
-            on_newest_bar: true,
+            ..LiveEdge::new(now_ms, 1_000)
         }),
     )
     .with_full_lane_coverage()

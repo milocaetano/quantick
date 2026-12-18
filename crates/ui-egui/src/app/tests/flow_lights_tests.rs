@@ -2,27 +2,25 @@
 //! entry and its place in the saved tab.
 use super::*;
 use quantick_appearance::ChartSurface;
-use quantick_control_handlers::orderflow_settings::LIGHTS_CAPABILITY_ID;
+use quantick_control_wire::orderflow_settings::LIGHTS_CAPABILITY_ID;
 use quantick_stores::ui_state::LIGHTS_DESCRIPTION;
 
 const BULB: HeaderControl = HeaderControl::Settings(PanelControl::Lights);
 
 fn in_theme(source: &str) -> (AppHarness, impl Sized) {
-    let (mut app, ends) = flow_fixture(&egui::Context::default());
-    app.runtime
-        .appearance
+    let (mut h, ends) = flow_harness();
+    (h.state_mut().runtime.appearance)
         .apply_candidate(source, false)
         .unwrap();
-    (app_harness(app, TEST_WINDOW), ends)
+    h.step();
+    (h, ends)
 }
 
 fn lit(app: &QuantickApp) -> bool {
     app.active_tab().flow_pane.surface() == ChartSurface::LitFlow
 }
 
-fn scene_entry(
-    app: &QuantickApp,
-) -> Option<quantick_control_handlers::wire::scene::SceneControlSnapshot> {
+fn scene_entry(app: &QuantickApp) -> Option<quantick_control_wire::scene::SceneControlSnapshot> {
     let id = format!(
         "pane.{}.header.{}",
         app.active_tab().flow_pane.id,
@@ -134,7 +132,6 @@ fn the_lights_survive_a_save_and_a_restart() {
     assert!(!lit(fresh.state()));
     fresh
         .state_mut()
-        .arrangement_adapter()
         .restore_workspace(ui_state::Workspace::new(
             true,
             None,

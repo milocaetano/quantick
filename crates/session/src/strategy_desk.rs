@@ -70,6 +70,11 @@ impl DeskTab<'_> {
     }
 }
 
+/// A desk command on a drawn or scripted instance of the app's drawings.
+pub type DeskCommand = StrategyDeskCommand<quantick_drawings::DrawingId>;
+/// A desk command and the tab it is sent on.
+pub type DeskSent = (u64, DeskCommand);
+
 /// What the desk asks of a tab's instances.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StrategyDeskCommand<D> {

@@ -3,9 +3,8 @@
 use super::*;
 
 use super::super::menu_bar::{MenuCall, MenuCommand, apply_menu_command_on};
-use crate::control::ActionOrigin;
-use quantick_control_handlers::desk::DeskAct;
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
+use quantick_control_wire::local_invoke::ActionOrigin;
+use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_session::paper::TradeCommand;
 use serde_json::{Value, json};
 
@@ -59,7 +58,7 @@ type Case = (fn() -> MenuCall, &'static str, Value, Reading);
 #[test]
 fn a_menu_call_and_its_named_call_leave_the_same_window() {
     let preset = &crate::canvas_layout::LAYOUT_PRESETS[2];
-    let section = crate::ui_state::PanelSection::L2;
+    let section = quantick_stores::ui_state::PanelSection::L2;
     let cases: [Case; 8] = [
         (|| MenuCall::OpenAlerts, "alerts.open", json!({}), alerts),
         (
@@ -88,7 +87,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
             settings,
         ),
         (
-            || MenuCall::OpenOrderFlowPanel(crate::ui_state::PanelSection::L2),
+            || MenuCall::OpenOrderFlowPanel(quantick_stores::ui_state::PanelSection::L2),
             "orderflow.settings.open",
             json!({ "tab_id": null, "section": section }),
             flow_panel,

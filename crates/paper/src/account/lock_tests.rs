@@ -11,7 +11,9 @@ use quantick_trading::{BracketTarget, EntryKind, OrderId, RejectReason, TradeMod
 
 use super::*;
 use crate::scratch::ScratchDir;
-use crate::trading_lock::{LockHandle, LockMode, LockRules, RouteDay, TradingLock, Verdict};
+use crate::trading_lock::{
+    ClockTime, LockHandle, LockMode, LockRules, RouteDay, TradingLock, Verdict,
+};
 
 fn print(agg_id: u64, price: i64) -> Trade {
     Trade {
@@ -38,7 +40,7 @@ fn env(quantity: i64) -> AccountEnv {
 /// inside `dir` too.
 fn account_under(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
     let lock = LockHandle::new(TradingLock::new(rules, None));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
     let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
     account.set_symbol("LOCKX");
     account.set_trading_lock(lock.clone());
@@ -68,6 +70,12 @@ fn locked_account(dir: &ScratchDir, mode: LockMode) -> (PaperAccount, LockHandle
     rules.daily_loss.limit_points = Decimal::from(5);
     rules.daily_loss.contract_margin_points = Decimal::ONE;
     rules.daily_loss.final_contract_points = Decimal::ONE;
+    lost_a_contract(dir, rules)
+}
+
+/// Long 1 at 100 with a buy limit working at 80 under `rules`, after a
+/// partial exit of -10 points.
+fn lost_a_contract(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
     let (mut account, lock) = account_under(dir, rules);
     account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(2));
     account.on_trade(&print(1, 100));
@@ -187,6 +195,51 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
         let named = toast.contains("day loss -10 passed your limit of -5 pts");
         assert_eq!(named, !goes && !typed, "{name}: {toast}");
     }
+}
+
+#[test]
+fn from_the_cutoff_on_a_losing_day_an_entry_is_refused_and_a_reduction_goes() {
+    let dir = ScratchDir::new("account-lock-cutoff");
+    let mut rules = LockRules::default();
+    rules.cutoff.enabled = true;
+    let (mut account, lock) = lost_a_contract(&dir, rules);
+    assert!(rest_buy(&mut account, 79, Bracket::none()), "before 12:00");
+    lock.tell(1, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(12, 0));
+    assert!(!account.market(Side::Buy, Decimal::from(90), Bracket::none(), &env(1)));
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(
+        toast.contains("from 12:00 the day is at -10 pts"),
+        "{toast}"
+    );
+    assert!(account.market(Side::Sell, Decimal::from(90), Bracket::none(), &env(1)));
+}
+
+#[test]
+fn lock_now_refuses_the_accounts_asset_only_and_a_reduction_goes() {
+    let dir = ScratchDir::new("account-lock-now");
+    let (mut win, lock) = account_under(&dir, LockRules::default());
+    win.set_lock_asset("WIN");
+    win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(2));
+    win.on_trade(&print(1, 100));
+    lock.lock_now(win.lock_at()).expect("a date is told");
+    assert!(!win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    let toast = win.take_toast().unwrap_or_default();
+    assert!(toast.contains("you locked entries here"), "{toast}");
+    assert!(win.market(Side::Sell, Decimal::from(100), Bracket::none(), &env(1)));
+    win.on_trade(&print(2, 90));
+    let report = lock.report();
+    let row = (report.routes.iter()).find(|view| view.asset.as_deref() == Some("WIN"));
+    assert_eq!(
+        row.map(|view| view.result_points.as_str()),
+        Some("-10"),
+        "the close is WIN's"
+    );
+
+    let mut btc = PaperAccount::with_trades_dir(dir.path().join("btc"));
+    btc.set_trading_lock(lock.clone());
+    btc.set_lock_asset("BTC");
+    btc.seed(&print(0, 100));
+    assert!(btc.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
 }
 
 #[test]
@@ -407,7 +460,7 @@ fn locked_after(
         routes: [("sim".to_owned(), day)].into(),
     };
     let lock = LockHandle::new(TradingLock::new(rules, Some(today)));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
     account.set_trading_lock(lock);
     account
 }

@@ -376,6 +376,10 @@ pub struct HeatmapProjection {
     /// were placed on, which a painter maps onto the tape's clock
     /// ([`LaneShift`](super::LaneShift)); `None` keeps them where they are.
     pub lane_ms: Option<(i64, i64)>,
+    /// The price window its rows, gaps, reductions and best bid and ask were
+    /// placed on, which a painter maps onto the axis it paints now
+    /// ([`PriceShift`](super::PriceShift)); `None` keeps them where they are.
+    pub price_window: Option<PriceWindow>,
     /// Exact visual grouping resolved for this frame.
     pub effective_grouping: EffectiveGrouping,
     /// Quantity that maps to full cell intensity.
@@ -402,7 +406,7 @@ pub struct HeatmapProjection {
 ///
 /// Equal when the facts are: the [`carry`](Self::carry) is the worker's
 /// bookkeeping for its next pass, and a painter's frame never holds one.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct TapeFacts {
     pub clusters: Vec<crate::interaction::AggressionCluster>,
     pub evicted_through_ms: Option<i64>,
@@ -466,6 +470,7 @@ impl HeatmapProjection {
             current_book: None,
             live_now_x: None,
             lane_ms: None,
+            price_window: None,
             effective_grouping,
             liquidity_reference: Decimal::ZERO,
             aggression_reference: Decimal::ZERO,
@@ -651,6 +656,7 @@ impl SettledProjection {
             current_book: live.current_book,
             live_now_x: live.live_now_x,
             lane_ms: None,
+            price_window: None,
             effective_grouping: self.effective_grouping,
             liquidity_reference: self.liquidity_reference,
             aggression_reference: self.aggression_reference,
@@ -699,81 +705,106 @@ pub(super) fn mark_order(
     b: &AggressionPrimitive,
     volume_dots: bool,
 ) -> std::cmp::Ordering {
-    let by_quantity = if volume_dots {
-        a.quantity.cmp(&b.quantity)
-    } else {
-        std::cmp::Ordering::Equal
+    let key = |mark: &AggressionPrimitive| {
+        mark_key(
+            mark,
+            volume_dots.then_some(mark.quantity),
+            mark.price_bucket,
+        )
     };
-    by_quantity
-        .then_with(|| a.first_timestamp_ms.cmp(&b.first_timestamp_ms))
-        .then_with(|| a.last_timestamp_ms.cmp(&b.last_timestamp_ms))
-        .then_with(|| a.live.cmp(&b.live))
-        .then_with(|| a.price_bucket.cmp(&b.price_bucket))
-        .then_with(|| a.agg_id.cmp(&b.agg_id))
+    key(a).cmp(&key(b))
 }
 
-/// Put one half's marks in paint order ([`mark_order`]), stably.
-///
-/// A mark is a few hundred bytes and a `Decimal` comparison rescales, so the
-/// quantities and ranges are brought to one scale as integers, the keys
-/// sorted, and every mark moved once. Values no `i128` holds at that scale
-/// sort the marks themselves.
+/// [`mark_order`]'s key, its quantity (`None` without dots) and range as
+/// decimals or as [`exact_keys`].
+fn mark_key<Q: Ord>(
+    mark: &AggressionPrimitive,
+    quantity: Option<Q>,
+    bucket: Q,
+) -> (Option<Q>, i64, i64, bool, Q, u64) {
+    (
+        quantity,
+        mark.first_timestamp_ms,
+        mark.last_timestamp_ms,
+        mark.live,
+        bucket,
+        mark.agg_id,
+    )
+}
+
+/// Put one half's marks in paint order ([`mark_order`]), stably, on
+/// [`exact_keys`].
 pub(super) fn order_marks(marks: &mut Vec<AggressionPrimitive>, volume_dots: bool) {
     let quantities = if volume_dots {
         exact_keys(marks.iter().map(|mark| mark.quantity))
     } else {
-        Some(vec![0; marks.len()])
+        Vec::new()
     };
-    let (Some(quantities), Some(ranges)) = (
-        quantities,
-        exact_keys(marks.iter().map(|mark| mark.price_bucket)),
-    ) else {
-        marks.sort_by(|a, b| mark_order(a, b, volume_dots));
-        return;
-    };
-    let mut keys: Vec<_> = marks
-        .iter()
-        .enumerate()
-        .map(|(index, mark)| {
-            (
-                quantities[index],
-                mark.first_timestamp_ms,
-                mark.last_timestamp_ms,
-                mark.live,
-                ranges[index],
-                mark.agg_id,
-                index,
-            )
-        })
-        .collect();
-    // The index makes every key distinct, so unstable is the stable order.
-    keys.sort_unstable();
-    let mut slots: Vec<Option<AggressionPrimitive>> = marks.drain(..).map(Some).collect();
-    marks.extend(keys.into_iter().filter_map(|key| slots[key.6].take()));
+    let buckets = exact_keys(marks.iter().map(|mark| mark.price_bucket));
+    keep_ranked(marks, usize::MAX, |index, mark| {
+        mark_key(mark, volume_dots.then(|| quantities[index]), buckets[index])
+    });
 }
 
-/// `values` as integers on their largest scale, ordered as the decimals are;
-/// `None` when one does not fit.
-pub(super) fn exact_keys(values: impl Iterator<Item = Decimal> + Clone) -> Option<Vec<i128>> {
+/// Keep the `limit` items `key` ranks first, in its order. Equal keys keep
+/// their original order, as a stable sort and truncate would, but each item
+/// moves once and only the keys are sorted.
+pub(super) fn keep_ranked<T, K: Ord>(
+    items: &mut Vec<T>,
+    limit: usize,
+    key: impl Fn(usize, &T) -> K,
+) {
+    let mut keys: Vec<(K, usize)> = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| (key(index, item), index))
+        .collect();
+    if limit < keys.len() {
+        keys.select_nth_unstable(limit);
+        keys.truncate(limit);
+    }
+    // The index makes every key distinct, so unstable is the stable order.
+    keys.sort_unstable();
+    let mut slots: Vec<Option<T>> = items.drain(..).map(Some).collect();
+    items.extend(
+        keys.into_iter()
+            .filter_map(|(_, index)| slots[index].take()),
+    );
+}
+
+/// A decimal ranked without rescaling: as an integer on its column's
+/// largest scale, or as itself when a value of the column does not fit an
+/// `i128` there. [`exact_keys`] gives a column one variant, so the derived
+/// order is the decimals'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum DecimalKey {
+    Scaled(i128),
+    Decimal(Decimal),
+}
+
+/// `values` as [`DecimalKey`] keys, ordered as the decimals are.
+pub(super) fn exact_keys(values: impl Iterator<Item = Decimal> + Clone) -> Vec<DecimalKey> {
     let scale = values.clone().map(|value| value.scale()).max().unwrap_or(0);
-    values
+    let scaled: Option<Vec<_>> = values
+        .clone()
         .map(|value| {
-            10_i128
-                .checked_pow(scale - value.scale())?
-                .checked_mul(value.mantissa())
+            let factor = 10_i128.checked_pow(scale - value.scale())?;
+            factor.checked_mul(value.mantissa()).map(DecimalKey::Scaled)
         })
-        .collect()
+        .collect();
+    scaled.unwrap_or_else(|| values.map(DecimalKey::Decimal).collect())
 }
 
 /// How the safety cap ranks reductions, wherever it is applied: aligned
 /// evidence first, because it is what a bubble points at, then the biggest
 /// reduction, then time and id so the same book always yields the same markers.
-pub(super) fn event_cap_key(
+/// `removed` is the decimal or its [`DecimalKey`] key.
+pub(super) fn event_cap_key<Q: Ord>(
     evidence: LiquidityEvidence,
-    removed: Decimal,
+    removed: Q,
     timestamp_ms: i64,
     event_id: u64,
-) -> (Reverse<bool>, Reverse<Decimal>, i64, u64) {
+) -> (Reverse<bool>, Reverse<Q>, i64, u64) {
     (
         Reverse(matches!(evidence, LiquidityEvidence::AggressionAligned)),
         Reverse(removed),
@@ -787,41 +818,15 @@ fn cap_events(events: &mut Vec<LiquidityEventPrimitive>, limit: usize) {
     if events.len() <= limit {
         return;
     }
-    // The cap key on integers ([`exact_keys`]); the stable sort it replaces
-    // kept equal keys in place, so the index breaks ties the same way.
-    let Some(removed) = exact_keys(events.iter().map(|event| event.removed)) else {
-        events.sort_by_key(|event| {
-            event_cap_key(
-                event.evidence,
-                event.removed,
-                event.timestamp_ms,
-                event.event_id,
-            )
-        });
-        events.truncate(limit);
-        return;
-    };
-    let mut keys: Vec<_> = events
-        .iter()
-        .enumerate()
-        .map(|(index, event)| {
-            (
-                Reverse(matches!(
-                    event.evidence,
-                    LiquidityEvidence::AggressionAligned
-                )),
-                Reverse(removed[index]),
-                event.timestamp_ms,
-                event.event_id,
-                index,
-            )
-        })
-        .collect();
-    keys.select_nth_unstable(limit);
-    keys.truncate(limit);
-    keys.sort_unstable();
-    let mut slots: Vec<Option<LiquidityEventPrimitive>> = events.drain(..).map(Some).collect();
-    events.extend(keys.into_iter().filter_map(|key| slots[key.4].take()));
+    let removed = exact_keys(events.iter().map(|event| event.removed));
+    keep_ranked(events, limit, |index, event| {
+        event_cap_key(
+            event.evidence,
+            removed[index],
+            event.timestamp_ms,
+            event.event_id,
+        )
+    });
 }
 
 /// Shared with the live strip in the chart, which normalizes its

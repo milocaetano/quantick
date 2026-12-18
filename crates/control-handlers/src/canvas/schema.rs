@@ -9,62 +9,19 @@
 
 use crate::call::CallSpec;
 use crate::layout::REARRANGE_STALE;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
-use crate::wire::workspace::{CanvasDimension, CanvasPaneDto};
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::authority::{
     CANVAS_MODULE_ID, DURABLE, LAYOUT_PERMISSIONS, Posture, Spec,
 };
+use quantick_control_wire::workspace::{CanvasDimension, CanvasPaneDto};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Nine panes with their modes, the preset id and the flags fit well inside.
 pub(super) const RESULT_MAX_BYTES: usize = 2048;
 
-pub const OPEN_WINDOW_MENU_CAPABILITY_ID: &str = "canvas.window_menu.open";
-pub const PICK_LAYOUT_CAPABILITY_ID: &str = "canvas.layout.pick";
-/// The layout picker as the toolbar draws it: a read, not an action, so it
-/// stays out of [`CANVAS_CAPABILITY_IDS`].
-pub const LAYOUT_PICKER_CAPABILITY_ID: &str = "canvas.layout.picker";
 /// Sixteen cells with their names and hints fit well inside.
 pub(super) const PICKER_MAX_BYTES: usize = 8192;
-pub const MINIMIZE_CAPABILITY_ID: &str = "canvas.pane.minimize";
-pub const MAXIMIZE_CAPABILITY_ID: &str = "canvas.pane.maximize";
-pub const RESTORE_CAPABILITY_ID: &str = "canvas.pane.restore";
-pub const REMOVE_CAPABILITY_ID: &str = "canvas.pane.remove";
-pub const ADD_WIDGET_CAPABILITY_ID: &str = "canvas.widget.add";
-pub const FLOAT_CAPABILITY_ID: &str = "canvas.pane.float";
-pub const DOCK_CAPABILITY_ID: &str = "canvas.pane.dock";
-pub const PARK_CAPABILITY_ID: &str = "canvas.pane.park";
-pub const POP_OUT_CAPABILITY_ID: &str = "canvas.pane.pop_out";
-pub const RETURN_CAPABILITY_ID: &str = "canvas.pane.return";
-pub const RESIZE_CAPABILITY_ID: &str = "canvas.pane.resize";
-pub const SEAM_DRAG_CAPABILITY_ID: &str = "canvas.seam.drag";
-/// The longest seam drag a call takes, in points either way.
-pub const MAX_SEAM_TRAVEL_PT: u32 = 100_000;
-
-/// Decimal places a pane's share is written and accepted with: the same as
-/// `workspace.summary`'s split fraction, so a sent share reads back as sent.
-pub const SHARE_DECIMAL_PLACES: u32 = 6;
-
-/// Every canvas capability, in the order the parent feature lists the actions.
-pub const CANVAS_CAPABILITY_IDS: &[&str] = &[
-    OPEN_WINDOW_MENU_CAPABILITY_ID,
-    PICK_LAYOUT_CAPABILITY_ID,
-    MINIMIZE_CAPABILITY_ID,
-    MAXIMIZE_CAPABILITY_ID,
-    RESTORE_CAPABILITY_ID,
-    REMOVE_CAPABILITY_ID,
-    ADD_WIDGET_CAPABILITY_ID,
-    FLOAT_CAPABILITY_ID,
-    DOCK_CAPABILITY_ID,
-    PARK_CAPABILITY_ID,
-    POP_OUT_CAPABILITY_ID,
-    RETURN_CAPABILITY_ID,
-    RESIZE_CAPABILITY_ID,
-    SEAM_DRAG_CAPABILITY_ID,
-];
 
 /// A side of the canvas, or of a docked chart, a floating chart docks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -116,61 +73,6 @@ pub struct PickLayoutInput {
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutPickerInput {}
-
-/// A column pair of the layout picker's grid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum LayoutGroupDto {
-    WithFlow,
-    Timeframes,
-}
-
-/// One cell of the layout picker.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct LayoutPickerCell {
-    /// What `canvas.layout.pick` takes.
-    pub preset_id: String,
-    /// The one display name: the cell's, the header's and the scene's.
-    pub name: String,
-    /// The cell's tooltip.
-    pub hint: String,
-    pub group: LayoutGroupDto,
-    /// Its place on the 4 x 4 grid, from the top left.
-    pub row: u32,
-    pub column: u32,
-    /// The canvas draws it.
-    pub current: bool,
-    /// The workspace saved it.
-    pub saved: bool,
-}
-
-/// The layout picker of the active tab, as its header and cells say it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct LayoutPickerResult {
-    /// The picker hangs open below the toolbar's layout button.
-    pub open: bool,
-    /// The tab's workspace, whose layout this is.
-    pub workspace: String,
-    /// The header's save state: `Saved: <layout>` or `Not saved · Ctrl+S`.
-    pub status: String,
-    /// The layout differs from the workspace's save.
-    pub unsaved: bool,
-    /// The preset the canvas draws; absent for a custom arrangement.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current_id: Option<String>,
-    /// The preset the workspace saved.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub saved_id: Option<String>,
-    /// While a pick confirms: `Changed to <layout>`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changed: Option<String>,
-    /// While a pick confirms: the preset Ctrl+Z or the header's `was` words
-    /// restore, which `canvas.layout.pick` takes too.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undo_id: Option<String>,
-    /// Every cell, in catalogue order.
-    pub cells: Vec<LayoutPickerCell>,
-}
 
 /// One pane, named by its slot.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
@@ -277,7 +179,7 @@ pub struct SeamDragInput {
     /// The seam after child `index` of that split.
     pub index: u32,
     /// Points along the split, a decimal string of at most six places and
-    /// at most [`MAX_SEAM_TRAVEL_PT`] either way: positive moves the seam
+    /// at most [`quantick_control_wire::canvas::MAX_SEAM_TRAVEL_PT`] either way: positive moves the seam
     /// right or down. Within the collapse threshold of the pair's edge that
     /// side folds to its rail; dragged from a rail back past it, it reopens.
     pub travel: CanonicalDecimal,
@@ -320,61 +222,6 @@ pub(super) const fn canvas(
         },
         pagination: None,
     })
-}
-
-/// How a client reconciles an interrupted canvas call: the window menu reads
-/// back as the list door's scene control, every canvas edit as the tab's
-/// `canvas` in the workspace summary.
-pub const READBACKS: &[Readback] = &[
-    snapshot(
-        OPEN_WINDOW_MENU_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        crate::wire::scene::CONTROLS_SCOPE_ID,
-        "controls[].selected",
-        "the toolbar.window_menu control is listed and selected",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(1, Expect::Moves, "{}"),
-    edit(
-        PICK_LAYOUT_CAPABILITY_ID,
-        "the tab's canvas names the picked preset",
-    )
-    .replays_stateful(),
-    edit(MINIMIZE_CAPABILITY_ID, "the pane reads minimized").replays_stateful(),
-    edit(MAXIMIZE_CAPABILITY_ID, "the pane reads maximized").replays_stateful(),
-    edit(RESTORE_CAPABILITY_ID, "the pane reads docked").replays_stateful(),
-    edit(REMOVE_CAPABILITY_ID, "the pane is no longer listed").replays_stateful(),
-    edit(ADD_WIDGET_CAPABILITY_ID, "a new floating pane is listed").replays_stateful(),
-    edit(FLOAT_CAPABILITY_ID, "the pane reads floating").replays_stateful(),
-    edit(DOCK_CAPABILITY_ID, "the pane reads docked").replays_stateful(),
-    edit(
-        PARK_CAPABILITY_ID,
-        "the pane still reads floating; its place moved",
-    )
-    .replays_stateful(),
-    edit(POP_OUT_CAPABILITY_ID, "the pane reads os_window").replays_stateful(),
-    edit(RETURN_CAPABILITY_ID, "the pane reads floating").replays_stateful(),
-    edit(
-        RESIZE_CAPABILITY_ID,
-        "the pane's width_share or height_share reads the applied share",
-    )
-    .replays_stateful(),
-    edit(
-        SEAM_DRAG_CAPABILITY_ID,
-        "the folded side reads railed, or the reopened side no longer does",
-    )
-    .replays_stateful(),
-];
-
-const fn edit(capability: &'static str, applied: &'static str) -> Readback {
-    snapshot(
-        capability,
-        IdempotencyPolicy::Optional,
-        crate::wire::workspace::SCOPE_ID,
-        "tabs[].canvas",
-        applied,
-        &[EVERY_OPTIONAL_TEST],
-    )
 }
 
 /// Published schemas of the canvas capabilities.

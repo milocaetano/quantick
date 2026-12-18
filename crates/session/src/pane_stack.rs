@@ -19,7 +19,7 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
 use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction};
 use quantick_engine::DealSample;
-use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_engine::bar_registry::BarDefinition;
 use quantick_engine::bar_selection::{
     BarInputAvailability, SelectionCommand, SelectionEffect, SelectionError,
 };
@@ -45,6 +45,15 @@ pub trait StackPane {
     fn core_mut(&mut self) -> &mut PaneCore<Self::Threads, Self::Flow>;
 }
 
+/// Where the last frame drew a pane's chart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnChart {
+    /// The chart, without its axes and the live lane.
+    pub area: PixelRect,
+    /// Where the candles ended: the lane's divider, or a closed tape's rail.
+    pub candles_right: Option<f32>,
+}
+
 /// A pane a tab holds: its core, plus what the tab builds, resets and reads
 /// on the window's side of it, where the framing the draw measured and the
 /// owners of the layer switches live.
@@ -67,6 +76,11 @@ pub trait TabPane: StackPane + Sized {
     fn visible_slots(&self) -> Option<(usize, usize)>;
     /// Where the last frame drew the pane; `None` while it is off screen.
     fn drawn_area(&self) -> Option<PixelRect>;
+    /// Where the last frame drew the chart inside the pane; `None` before it laid the chart out.
+    fn drawn_chart(&self) -> Option<DrawnChart>;
+    /// The `(low, high)` price range the last auto fit chose; `None` before
+    /// a fit. Apart from [`Self::drawn_chart`], whose chart area it does not wait for.
+    fn auto_range(&self) -> Option<(f64, f64)>;
     /// Drop the lane divider the last frame placed, for a series rebuilt from nothing.
     fn forget_lane_divider(&mut self);
     /// Restore the layer switches in `states` as the trader's own.
@@ -205,16 +219,7 @@ impl<'a, P: StackPane> PaneStack<'a, P> {
     #[must_use]
     pub fn trades_spec(self, index: PaneIndex) -> BarConfiguration {
         self.pane_at(index).map_or_else(
-            || {
-                #[allow(
-                    clippy::expect_used,
-                    reason = "`trades` is a built-in bar kind, registered at startup"
-                )]
-                BUILTIN_BARS
-                    .find(BarKind::Trades.as_ref())
-                    .expect("registered trades")
-                    .default_config()
-            },
+            || <&BarDefinition>::from(BarKind::Trades).default_config(),
             |pane| *pane.core().spec.retained(BarKind::Trades),
         )
     }
@@ -355,8 +360,10 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
             else {
                 continue;
             };
-            if interaction.begin_gesture {
-                self.owner_core(owner).drawings.begin_gesture();
+            if interaction.begin_gesture
+                && let Some(core) = self.owner_core(owner)
+            {
+                core.drawings.begin_gesture();
             }
             if let Some(edit) = interaction.edit {
                 if matches!(edit, SharedEdit::Select(_))
@@ -364,10 +371,14 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
                 {
                     pane.core_mut().drawings.select(None);
                 }
-                self.owner_core(owner).shared_marks_mut().apply_edit(edit);
+                if let Some(core) = self.owner_core(owner) {
+                    core.shared_marks_mut().apply_edit(edit);
+                }
             }
-            if interaction.commit_gesture {
-                self.owner_core(owner).drawings.commit_gesture();
+            if interaction.commit_gesture
+                && let Some(core) = self.owner_core(owner)
+            {
+                core.drawings.commit_gesture();
             }
         }
     }
@@ -385,13 +396,10 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
     }
 
     /// The core of the pane at `owner`, which the caller checked is there.
-    fn owner_core(&mut self, owner: PaneIndex) -> &mut PaneCore<P::Threads, P::Flow> {
-        let pane = self.reborrow().pane_at_mut(owner);
-        #[allow(
-            clippy::expect_used,
-            reason = "the caller checked the owner is on this stack"
-        )]
-        pane.expect("owner checked above").core_mut()
+    fn owner_core(&mut self, owner: PaneIndex) -> Option<&mut PaneCore<P::Threads, P::Flow>> {
+        self.reborrow()
+            .pane_at_mut(owner)
+            .map(|pane| pane.core_mut())
     }
 
     /// The stack, lent again for a call that consumes it.

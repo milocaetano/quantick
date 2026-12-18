@@ -2,11 +2,12 @@ use crate::panel_test_support::TestPass as _;
 use crate::panel_test_support::ShowInRoot as _;
 use super::super::Surface as _;
 use super::*;
+use quantick_ui_model::alerts::DrawingChoice;
 use quantick_alerts::{
     AlertBook, AlertCommand, AlertError, AlertId, AlertStatus, DurableDrawingRef, MarketRef,
     Operator, SourceContext, TargetKind, TargetRef,
 };
-use quantick_control_handlers::wire::alerts::DrawingSelector;
+use quantick_control_wire::alerts::DrawingSelector;
 
 /// An open surface; with `context`, its new draft too.
 fn surface(context: Option<&Context>) -> AlertSurface {
@@ -140,9 +141,7 @@ mod confirmation {
             id: AlertId(7),
             expected_revision: 3,
         };
-        let (capability, input) = quantick_control_handlers::alerts::call(&delete);
-        assert_eq!(calls.len(), 1);
-        assert_eq!((calls[0].capability, &calls[0].input), (capability, &input));
+        assert_eq!(calls, [quantick_ui_model::HandCall::Alert(Box::new(delete))]);
     }
 }
 fn context() -> Context {

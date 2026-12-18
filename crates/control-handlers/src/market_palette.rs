@@ -8,20 +8,20 @@ use crate::contract_roll::MarketError;
 use crate::lend::lent_host;
 use crate::notify::NotifyAccess;
 use crate::owner_fault::OwnerFault;
-use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
-use crate::wire::market_palette::{
+use quantick_control::error::ControlError;
+use quantick_control::wire::WireU64;
+use quantick_control::{envelope::ActorContext, registry::RegistryError};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
+use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::market_palette::PALETTE_OPENED_EVENT_KIND;
+use quantick_control_wire::market_palette::{
     CATALOG_ADD, CATALOG_REMOVE, CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE,
     CatalogAddInput, CatalogAddResult, CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST,
     MARKET_OPEN, MARKET_PALETTE_OPEN, MAX_LISTED_MARKETS, MarketKind, MarketListGroup,
     MarketListInput, MarketListResult, MarketListRow, MarketListStatus, MarketOpenInput,
     MarketOpenResult, MarketPaletteOpenInput, MarketPaletteOpenResult,
 };
-use quantick_control::error::ControlError;
-use quantick_control::wire::WireU64;
-use quantick_control::{registry::RegistryError, wire::ActorContext};
-use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
-use quantick_control_host::journal::NewEvent;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::market_list::{
@@ -268,16 +268,6 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
     };
     let opened = open(app, &choice)?;
     Ok(Some(open_toast(&opened.choice, opened.focused)))
-}
-
-/// The size a bar kind opens on when the trader picks it: its registry
-/// default, as the config writes it; empty for a kind the registry lacks.
-#[must_use]
-pub fn default_bar_size(kind: &str) -> String {
-    (BUILTIN_BARS.find(kind)).map_or_else(
-        |_| String::new(),
-        |bar| bar.parameter.format(bar.parameter.default),
-    )
 }
 
 /// Outside the replay trace: a recorded call must not open tabs or edit the

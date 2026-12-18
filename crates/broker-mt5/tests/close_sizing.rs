@@ -1,6 +1,7 @@
 //! A close is sized against what is already on its way out: two clicks on
 //! Close never send more than the open quantity in total, because on a
 //! netting account the excess would open a position the other way.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 

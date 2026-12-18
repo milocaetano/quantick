@@ -1,6 +1,7 @@
 //! The real socket, on loopback: a stand-in bridge dials the listener, proves
 //! this run's secret, says hello, receives a request and answers it; a
 //! connection that does not prove it is closed having been told nothing.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 

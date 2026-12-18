@@ -221,8 +221,129 @@ fn centre_on_refuses_what_it_cannot_frame() {
     assert!(!v.centre_on(f64::NAN, AUTO));
     assert!(!v.centre_on(105.0, (f64::NAN, 110.0)));
     assert!(!v.centre_on(105.0, (105.0, 105.0)), "no span to hold");
-    assert!(!v.centre_on_close(None, AUTO), "no bar, no last price");
     assert!(v.is_auto(), "a refused centre leaves the frame alone");
+}
+
+/// The frame a return to live leaves: `AUTO` exactly, centred on 105.
+fn followed() -> PriceView {
+    let mut v = PriceView::new();
+    assert!(v.centre_on(105.0, AUTO));
+    v
+}
+
+/// A followed frame slides, span unchanged, only as far as keeps the price
+/// one edge margin (10% of span) inside; inside the margins nothing moves.
+#[test]
+fn keep_in_view_slides_a_manual_range_to_the_edge_margin() {
+    for (name, price, expected, moved) in [
+        ("above the top margin", 115.0, (106.0, 116.0), true),
+        ("below the bottom margin", 95.0, (94.0, 104.0), true),
+        ("inside the margins", 105.0, AUTO, false),
+        ("on the top margin", 109.0, AUTO, false),
+        ("not finite", f64::NAN, AUTO, false),
+    ] {
+        for inverted in [false, true] {
+            let mut v = followed();
+            v.set_inverted(inverted);
+            assert_eq!(v.keep_in_view(price), moved, "{name} {inverted}");
+            let (lo, hi) = v.resolve(AUTO);
+            assert!(
+                (lo - expected.0).abs() < 1e-9 && (hi - expected.1).abs() < 1e-9,
+                "{name} {inverted}: {lo}..{hi}"
+            );
+            assert_eq!(v.is_inverted(), inverted, "{name}: orientation kept");
+        }
+    }
+}
+
+/// Auto-fit already holds the last bar: it never turns into a manual frame.
+#[test]
+fn keep_in_view_leaves_auto_fit_alone() {
+    let mut v = PriceView::new();
+    assert!(!v.keep_in_view(500.0));
+    assert!(v.is_auto());
+}
+
+/// The tape's return to live arms the slide on a frame the trader placed,
+/// without moving it; auto-fit stays auto.
+#[test]
+fn follow_last_arms_a_placed_frame_and_leaves_auto_alone() {
+    let mut placed = PriceView::new();
+    assert!(placed.set_manual_range(AUTO.0, AUTO.1));
+    placed.follow_last();
+    assert_eq!(placed.manual_range(), Some(AUTO), "armed, not moved");
+    assert!(placed.keep_in_view(115.0));
+    let mut auto = PriceView::new();
+    auto.follow_last();
+    assert!(!auto.keep_in_view(500.0));
+    assert!(auto.is_auto());
+}
+
+type Gesture = fn(&mut PriceView);
+
+/// A frame the trader sets, pans or zooms is theirs: it stops sliding until
+/// the next return to live.
+#[test]
+fn trader_framing_stops_the_slide() {
+    let gestures: [(&str, Gesture); 3] = [
+        ("set", |v| assert!(v.set_manual_range(AUTO.0, AUTO.1))),
+        ("pan", |v| v.pan(1.0, AUTO)),
+        ("zoom", |v| v.zoom(2.0, AUTO)),
+    ];
+    for (name, gesture) in gestures {
+        let mut v = followed();
+        gesture(&mut v);
+        let framed = v.manual_range();
+        assert!(!v.keep_in_view(500.0), "{name}");
+        assert_eq!(v.manual_range(), framed, "{name}");
+    }
+}
+
+fn closing_at(close: i64) -> Bar {
+    let close = rust_decimal::Decimal::from(close);
+    Bar {
+        open_time: 0,
+        close_time: 0,
+        open: close,
+        high: close,
+        low: close,
+        close,
+        buy_volume: rust_decimal::Decimal::ONE,
+        sell_volume: rust_decimal::Decimal::ONE,
+        trade_count: 1,
+    }
+}
+
+/// A return to live centres the close; otherwise only a pane showing live
+/// keeps it on screen; no bar frames nothing.
+#[test]
+fn follow_centres_on_a_return_and_keeps_in_view_only_while_live() {
+    for (name, centre, live, close, moved, expected) in [
+        (
+            "return centres",
+            true,
+            false,
+            Some(108),
+            true,
+            (100.0, 116.0),
+        ),
+        (
+            "live keeps in view",
+            false,
+            true,
+            Some(115),
+            true,
+            (106.0, 116.0),
+        ),
+        ("away from live holds", false, false, Some(115), false, AUTO),
+        ("no bar", true, true, None, false, AUTO),
+    ] {
+        let mut v = followed();
+        let newest = close.map(closing_at);
+        let moves = v.follow(centre, live, newest.as_ref(), AUTO);
+        assert_eq!(moves, moved, "{name}");
+        assert_eq!(v.resolve(AUTO), expected, "{name}");
+    }
 }
 
 /// Each resolved gesture reaches its view operation: a flip span routes a

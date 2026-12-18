@@ -11,9 +11,10 @@
 use std::collections::BTreeSet;
 
 use quantick_control::{
+    envelope::{ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
     id::{ErrorCode, InstanceId},
-    wire::{ResponseEnvelope, ResponseOutcome, WireU64},
+    wire::WireU64,
 };
 use serde_json::{Value, json};
 
@@ -167,7 +168,7 @@ impl ControlLink for FakeLink {
 
 /// A describe document shaped like the real one, with two capabilities and
 /// two scopes so searches have something to distinguish, plus any `extra`.
-fn describe_document(instance_id: &InstanceId, extra: &[Value]) -> Value {
+pub(crate) fn describe_document(instance_id: &InstanceId, extra: &[Value]) -> Value {
     let mut document = json!({
         "instance_id": instance_id,
         "application_version": "0.1.0-fake",

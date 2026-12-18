@@ -30,17 +30,14 @@ impl<'a> DrawingReadAccess<'a> {
     ) -> Option<crate::surfaces::drawing_chrome::QuickRangeOwner> {
         let requested = requested?;
         let tab = &self.tabs[self.tabs.active_index()];
-        tab.sides().find_map(|side| {
-            let pane = tab.pane(side);
-            (pane.id == requested.pane).then_some(
-                crate::surfaces::drawing_chrome::QuickRangeOwner {
-                    tab: self.tabs.active_id(),
-                    side,
-                    pane: pane.id,
-                    revision: pane.pagination_revision(),
-                    layout: pane.layout_id().map(|id| id.0),
-                },
-            )
+        let side = tab.stack().side_of(requested.pane)?;
+        let pane = tab.pane(side);
+        Some(crate::surfaces::drawing_chrome::QuickRangeOwner {
+            tab: self.tabs.active_id(),
+            side,
+            pane: pane.id,
+            revision: pane.pagination_revision(),
+            layout: pane.layout_id().map(|id| id.0),
         })
     }
     pub(crate) fn authored_count(&self) -> usize {
@@ -55,37 +52,7 @@ impl<'a> DrawingReadAccess<'a> {
     }
 }
 /// The drawing pane's facts the chrome reads, lent by value each frame.
-///
-/// A new pane fact is a field here and a line in [`DrawingReadAccess::chrome_facts`];
-/// readers take it from `DrawingEnv::facts` and tests start from `Default`.
-#[derive(Default)]
-pub(crate) struct ChromeFacts {
-    /// The **stable id** of the tab on screen. An inline edit outlives a tab
-    /// switch and must not write into whatever now sits at its index.
-    pub tab: u64,
-    pub side: PaneSide,
-    pub pane_id: u64,
-    /// The drawing pane's chart rectangle, `None` before it has been laid out.
-    pub chart_area: Option<eframe::egui::Rect>,
-    /// The *focused* pane's rectangle, which is not always the one above: a
-    /// shared mark can be selected from the chart it is mirrored on. The
-    /// object manager opens beside the toolbox button that opened it, and that
-    /// button is on the focused pane.
-    pub focused_chart_area: Option<eframe::egui::Rect>,
-    /// Where the live lane begins. Every popup keeps clear of it: that strip
-    /// is where the price the trader is reading is being formed.
-    pub candles_right: Option<f32>,
-    /// Measured footprint of the stacked flow and indicator legends.
-    pub legends: Option<eframe::egui::Rect>,
-    /// The visible price range, which is what makes a coordinate drag move at
-    /// the same speed on a two-dollar symbol and a hundred-thousand one.
-    pub auto_range: Option<(f64, f64)>,
-    /// What the pane's Pointer gesture picked for the press in flight:
-    /// `Some(None)` is empty canvas, `None` a press the chart never saw.
-    pub press_pick: Option<Option<usize>>,
-    /// Text spacing on the selected object's band, from the pane's bands.
-    pub text_spacing: TextSpacing,
-}
+pub(crate) use crate::surfaces::drawing_chrome::ChromeFacts;
 impl DrawingReadAccess<'_> {
     pub(super) fn drawings(&self) -> &drawings::Drawings {
         &self.pane().drawings
@@ -153,9 +120,13 @@ impl<'a> DrawingAccess<'a> {
     }
     /// The saved-defaults context of `side` on `tab`, to be put `on` the
     /// bank: a tab that is gone answers the default canvas's.
-    pub(super) fn presets_of(&self, tab: u64, side: PaneSide) -> drawings::PresetContext<()> {
+    pub(super) fn presets_of(
+        &self,
+        tab: u64,
+        side: PaneSide,
+    ) -> quantick_drawings::PresetContext<()> {
         let pane = self.tabs.by_id(tab).map(|tab| &tab.pane(side).drawings);
-        drawings::PresetContext::of_pane(pane, ())
+        quantick_drawings::PresetContext::of_pane(pane, ())
     }
     pub(super) fn target(&self) -> (u64, PaneSide) {
         (
@@ -227,7 +198,7 @@ impl DrawingAccess<'_> {
             .set_text_spacing(pane.core.model.viewport.px_per_bar());
         &mut pane.core.drawings
     }
-    pub(super) fn remove_strategy(&mut self, id: drawings::DrawingId) {
+    pub(super) fn remove_strategy(&mut self, id: quantick_drawings::DrawingId) {
         let tab = self.tab_mut();
         let pane = tab.drawing_pane().id;
         tab.core
@@ -238,19 +209,12 @@ impl DrawingAccess<'_> {
     }
     // Each destructive operation keeps its original owner even if it clears
     // the selection. The next independent command resolves its owner afresh.
-    /// Fold one edit into the target pane's marks. Whatever rode a mark that
-    /// went is let go here; the other effects are the caller's.
+    /// See [`crate::shell::Tab::apply_drawing_intent_on`].
     pub(super) fn update(
         &mut self,
         intent: quantick_drawings::DrawingIntent,
     ) -> Vec<quantick_drawings::DrawingEffect> {
-        let tab = self.tab_mut();
-        let side = tab.drawing_side();
-        let effects = quantick_drawings::update(&mut tab.pane_mut(side).drawings, intent);
-        if quantick_drawings::DrawingEffect::any_strand_riders(&effects) {
-            tab.sweep_strategy_orphans(side);
-        }
-        effects
+        crate::shell::Tab::apply_drawing_intent_on(self.tabs, intent)
     }
     pub(super) fn delete_all_drawings(&mut self) -> usize {
         let tab = self.tab_mut();
@@ -270,7 +234,7 @@ impl DrawingAccess<'_> {
     pub(super) fn text_note_point(
         &self,
         chrome: &mut crate::surfaces::drawing_chrome::DrawingChromeSurface,
-    ) -> Option<drawings::ChartPoint> {
+    ) -> Option<quantick_drawings::ChartPoint> {
         let pane = self.pane();
         let slots = pane.slots();
         let close = pane
@@ -310,10 +274,10 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
     ) -> Vec<quantick_drawings::DrawingEffect> {
         DrawingAccess::update(self, intent)
     }
-    fn remove_strategy(&mut self, id: drawings::DrawingId) {
+    fn remove_strategy(&mut self, id: quantick_drawings::DrawingId) {
         DrawingAccess::remove_strategy(self, id);
     }
-    fn presets_of(&self, tab: u64, side: PaneSide) -> drawings::PresetContext<()> {
+    fn presets_of(&self, tab: u64, side: PaneSide) -> quantick_drawings::PresetContext<()> {
         DrawingAccess::presets_of(self, tab, side)
     }
     fn drawing_at(&self, tab: u64, side: PaneSide, index: usize) -> Option<&drawings::Drawing> {
@@ -345,10 +309,10 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
         &mut self,
         tab: u64,
         side: PaneSide,
-        tool: drawings::DrawingTool,
-        band: &drawings::DrawingBand,
-        points: &[drawings::ChartPoint],
-        opening: drawings::NewDrawing,
+        tool: quantick_drawings::DrawingTool,
+        band: &quantick_drawings::DrawingBand,
+        points: &[quantick_drawings::ChartPoint],
+        opening: quantick_drawings::NewDrawing,
     ) -> bool {
         let Some(tab) = self.tabs.by_id_mut(tab) else {
             return false;
@@ -358,7 +322,7 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
     }
     fn watching_strategies(
         &self,
-        source: drawings::DrawingId,
+        source: quantick_drawings::DrawingId,
     ) -> Vec<(quantick_strategy::presets::StoredPreset, String)> {
         let tab = &self.tabs[self.tabs.active_index()];
         (tab.core.market.strategies).watching_on(tab.drawing_pane().id, source)
@@ -366,10 +330,10 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
     fn arm_copy(
         &mut self,
         side: PaneSide,
-        copy: drawings::DrawingId,
+        copy: quantick_drawings::DrawingId,
         spec: &quantick_strategy::presets::StoredPreset,
         label: String,
-        alerts: &mut dyn crate::audio::AlertSink,
+        alerts: &mut dyn quantick_alerts::delivery::AlertSink,
     ) -> Result<(), quantick_ui_model::error::ModelError> {
         let active = self.tabs.active_index();
         self.tabs

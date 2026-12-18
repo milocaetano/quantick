@@ -1,4 +1,6 @@
 //! Opt-in synthetic density matching the long WIN tape QA workload.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
 use crate::projection::{TapeDotFrame, TapeDotMemory, TapeDotView, project_live, project_settled};
@@ -47,12 +49,7 @@ fn dense_window() -> (LiquidityHistory, BarTimeline, VolumeDots, Vec<Trade>) {
         0,
         &bars,
         None,
-        Some(crate::LiveEdge {
-            now_ms: NOW_MS,
-            window_ms: WINDOW_MS,
-            reference_ms: WINDOW_MS,
-            on_newest_bar: true,
-        }),
+        Some(crate::LiveEdge::new(NOW_MS, WINDOW_MS)),
     )
     .with_full_lane_coverage();
     let dots = VolumeDots {

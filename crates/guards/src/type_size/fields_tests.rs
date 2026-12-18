@@ -28,9 +28,11 @@ fn tree(fields: usize, ceiling: usize) -> ScratchDir {
         declare("pub ", "Tab", fields),
     )
     .expect("source is writable");
-    fs::write(
-        root.join(BASELINE_FILE),
-        format!("!budget {ceiling}\nui-egui::Tab {ceiling}\n"),
+    crate::guard_manifest::write_section(
+        root.path(),
+        BASELINE_FILE,
+        POLICY.section,
+        &format!("!budget {ceiling}\nui-egui::Tab {ceiling}\n"),
     )
     .expect("baseline is writable");
     root

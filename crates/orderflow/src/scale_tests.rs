@@ -97,3 +97,70 @@ fn the_busiest_minute_is_a_ratchet() {
     scale.record(7_200_000, dec("100"), dec("1"));
     assert_eq!(scale.max(), dec("40"));
 }
+
+#[test]
+fn a_cold_scale_reads_live_and_a_warm_one_steps_only_past_the_hysteresis() {
+    let mut scale = SessionScale::new(Decimal::ONE, 0);
+    for index in 0..99 {
+        scale.record(index, dec("100"), dec("10"), Side::Buy);
+    }
+    assert_eq!(
+        scale.p99_at(0),
+        dec("10"),
+        "a cold scale reads its live P99"
+    );
+    for index in 99..192 {
+        scale.record(index, dec("100"), dec("10"), Side::Buy);
+    }
+    // Warm at 100 clusters: the reference is logged from here on, every 32nd.
+    for (time_ms, quantity) in [(200, "11"), (300, "10.5")] {
+        for step in 0..100 {
+            scale.record(time_ms + step, dec("100"), dec(quantity), Side::Buy);
+        }
+    }
+    // 11 sits inside the ~14% band around 10: the reference held.
+    assert_eq!(scale.p99(), dec("11"));
+    assert_eq!(
+        scale.p99_at(i64::MAX),
+        dec("10"),
+        "a breathing tape keeps the reference"
+    );
+    for step in 0..400 {
+        scale.record(500 + step, dec("100"), dec("20"), Side::Buy);
+    }
+    let stepped_at = (500..900)
+        .find(|time_ms| scale.p99_at(*time_ms) == dec("20"))
+        .expect("doubling the tape moves the reference");
+    assert_eq!(
+        scale.p99_at(stepped_at - 1),
+        dec("10"),
+        "the past keeps its reference"
+    );
+    assert_eq!(scale.p99_at(150), dec("10"));
+}
+
+#[test]
+fn a_new_reference_reaches_only_marks_begun_after_the_newest_print() {
+    for (row, burst_ms) in [("same millisecond", 1_000), ("late print", 900)] {
+        let mut scale = SessionScale::new(Decimal::ONE, 0);
+        for _ in 0..128 {
+            scale.record(1_000, dec("100"), dec("10"), Side::Buy);
+        }
+        // A print ten times bigger, stamped at or before the newest print.
+        for _ in 0..32 {
+            scale.record(burst_ms, dec("100"), dec("100"), Side::Buy);
+        }
+        for time_ms in [burst_ms - 1, 1_000, 1_001] {
+            assert_eq!(
+                scale.max_at(time_ms),
+                dec("10"),
+                "{row}: {time_ms} keeps its reference"
+            );
+        }
+        assert_eq!(
+            scale.max_at(1_002),
+            dec("100"),
+            "{row}: the new one takes force later"
+        );
+    }
+}

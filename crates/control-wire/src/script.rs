@@ -10,11 +10,11 @@
 //! own script reliably, and a rendered error is exactly the pixels-instead-of-
 //! data failure the control plane exists to end.
 
+use quantick_control::annotation::PaneSideDto;
 use quantick_control_host::authority::{
     ANNOTATE_EFFECT_ID, ANNOTATE_PERMISSION_ID, DURABLE, Posture, SCRIPT_MODULE_ID,
     SCRIPT_PERMISSION_ID, Spec,
 };
-use quantick_control_host::wire::PaneSideDto;
 
 use quantick_control::{
     error::{ControlError, codes},
@@ -197,7 +197,8 @@ pub fn compile_error(errors: &[quantick_pine::PineError], source: &str) -> Contr
     control_error
 }
 
-pub const SCRIPT_TEST: &str = "an_interrupted_script_attach_or_detach_is_resolved_by_its_readback";
+/// The owner test that journals an attach and the detach of its slot.
+pub const SCRIPT_TEST: &str = "an_agents_script_is_an_operators_and_detaches";
 /// How a client reconciles an interrupted script attach or detach.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs

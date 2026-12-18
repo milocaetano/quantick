@@ -27,8 +27,8 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 ## Keeping the trunk small
 
 - **A capability docks as a new file plus one registration line** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port to dock against? Build one: `.claude/skills/new-extension/SKILL.md`.
-- **Copy the target shape, not the code beside it** — a new state change is one command its headless owner executes (`session/src/paper_command.rs`), sent by MCP (`control-handlers/src/trade.rs`) and by UI in one line (`ui-egui/src/app/chrome/toolbar.rs`); `ui-egui` keeps painting, widgets and input; other wiring is the shell layer's. Legacy: `apply_menu_command_on`'s window arms. Owner tests decide; `ui-egui` tests wiring only.
-- **Ratchets only tighten** — `guards` caps a file at 1,500 production lines (signed exceptions in `size-baseline.txt`: raising one lowers another), `ui-egui` lines that never name `egui`/`eframe` (they belong below it), and this file, `AGENTS.md` and Markdown under `.claude/skills/`, `.agents/`, `docs/workflow/`, where only deleting prose buys room. Never exceed a ceiling or sit 200+ lines under it — `--tighten` writes the new number. A `SKILL.md` states each rule once; detail goes to `references/`.
+- **Copy the target shape, not the code beside it** — a UI button sends one typed command (`ui-model/src/command.rs`) in one line (`ui-egui/src/app/chrome/toolbar.rs`), executed by `shell-runtime/src/ui_commands.rs` against `control-handlers`; MCP calls `control-handlers` directly; `ui-egui` keeps painting, widgets and input. Owner tests decide; `ui-egui` tests wiring only.
+- **Ratchets only tighten** — `guards` bans a file over 1,500 production lines and caps `ui-egui` lines that never name `egui`/`eframe` (they belong below it), and this file, `AGENTS.md` and Markdown under `.claude/skills/`, `.agents/`, `docs/workflow/`, where only deleting prose buys room. Never exceed a ceiling or sit 200+ lines under it — `--tighten` writes the new number. A `SKILL.md` states each rule once; detail goes to `references/`.
 
 ## Workflow
 

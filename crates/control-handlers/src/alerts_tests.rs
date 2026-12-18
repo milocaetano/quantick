@@ -1,7 +1,9 @@
 //! A second host consumes published wire schemas and the real admission gate.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::scratch;
-use quantick_control::{error::codes, id::*, wire::*};
+use quantick_control::{envelope::*, error::codes, id::*};
 use quantick_control_host::{
     actions::ActionRegistry, admission::TierPolicy, authority, contract::CapabilityContract,
     idempotency::IdempotencyStore, projection::ProjectionRegistry,

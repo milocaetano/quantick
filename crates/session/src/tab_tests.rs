@@ -590,3 +590,20 @@ fn a_hidden_context_chart_keeps_its_marks_and_keeps_being_fed() {
     let marks = tab.time_panes[0].drawings.items().len();
     assert_eq!(marks, 1, "its marks survived the round trip");
 }
+
+/// A rewound or switched source resets the tape through the tab: the market's
+/// hold belongs to the timeline being thrown away. What else the reset forgets
+/// is `pane_flow`'s `a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down`.
+#[test]
+fn a_market_reset_lets_go_of_the_tapes_hold() {
+    use quantick_chart::connection_state::{ConnectionState, ConnectionTracker, Link};
+    let mut tab = tab();
+    let quiet = ConnectionState {
+        link: Link::Quiet,
+        ..ConnectionTracker::new().state()
+    };
+    tab.tape_mut().observe_market(quiet);
+    assert!(tab.tape().cached_config().live_lane.market_held());
+    tab.reset_market_state(false);
+    assert!(!tab.tape().cached_config().live_lane.market_held());
+}

@@ -238,7 +238,7 @@ fn a_triple_click_on_empty_canvas_also_zooms_the_candles_in() {
 #[test]
 fn input_and_paint_split_the_time_strip_at_one_divider_on_a_resize() {
     let ctx = egui::Context::default();
-    let capabilities = crate::config::FeedCapabilities::none();
+    let capabilities = quantick_stores::config::FeedCapabilities::none();
     let mut pane = pane_with_timed_bars(200);
     (pane.orderflow.as_mut().expect("a flow pane"))
         .switch_layer(quantick_layers::OrderflowSwitch::Tape, true);

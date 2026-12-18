@@ -31,7 +31,7 @@ fn drawn(app: &mut QuantickApp, ctx: &egui::Context, id: &str) -> egui::Rect {
 }
 
 fn call(app: &mut QuantickApp, id: &str, input: serde_json::Value) -> serde_json::Value {
-    let human = crate::control::ActionOrigin::Human;
+    let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
     app.control_action(id, 1, human, input).expect(id)
 }
 

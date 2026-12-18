@@ -1,6 +1,7 @@
 //! Renko bricks as ProfitChart draws them, pinned three ways: a hand-computed golden on a stated
 //! step, the trader's ProfitChart 50R chart of WIN over a trimmed MetaTrader tape, and the bricks
 //! every consumer cuts from that tape with the step read off its own prints.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::{

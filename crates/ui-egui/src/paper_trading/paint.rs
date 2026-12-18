@@ -12,7 +12,7 @@ use quantick_appearance::paper::{LevelState, outlined_tag};
 use quantick_appearance::{PremultipliedRgba, Token};
 use quantick_chart::paper_scene::{LINE_WIDTH_PX, POSITION_LINE_WIDTH_PX, PaperFrame, PaperScene};
 use quantick_engine::Side;
-use quantick_trading::{BracketTarget, ExitPart, OrderRole};
+use quantick_paper::{BracketTarget, ExitPart, OrderRole};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 

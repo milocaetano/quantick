@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 FULL = (ROOT / ".claude/hooks/full_ci.sh").read_text(encoding="utf-8")
 JOBS = WORKFLOW.split("\njobs:\n", 1)[1]
+RATCHET_ACTION = (ROOT / ".github/actions/ratchet-delta/action.yml").read_text(encoding="utf-8")
 
 
 def expression(source, event):
@@ -138,19 +139,21 @@ class WorkflowPolicy(unittest.TestCase):
         for step in ("cargo fmt --all -- --check",
                      'git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"',
                      "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}",
-                     'python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE" --export-env "$GITHUB_ENV"',
+                     "uses: ./.github/actions/ratchet-delta",
                      "cargo test -p quantick-guards",
                      "cargo test -p quantick-control -p quantick-operability\n",
                      "cargo test -p quantick-control-wire --lib",
                      "cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
                      "sh .claude/hooks/guardrails_test.sh",
-                     "python3 tools/ci/test_workflow_policy.py",
-                     "python3 tools/ci/test_prose_only.py"):
+                     "python3 -m unittest discover tools/ci"):
             with self.subTest(step=step):
                 self.assertTrue(step in gate, step)
         base = scalar(gate, "RATCHET_BASE")[3:-3]
         self.assertEqual("base-sha", expression(base, event()))
         self.assertEqual("HEAD^", expression(base, event(name="push")))
+        # The shared action carries the export, so no job can drift from it.
+        self.assertIn('--base "$RATCHET_BASE" --export-env "$GITHUB_ENV"', RATCHET_ACTION)
+        self.assertEqual("composite", re.search(r"using: (\w+)", RATCHET_ACTION)[1])
         # The guard and drift steps fail before the slower suites start.
         self.assertLess(gate.index("cargo test -p quantick-guards"), gate.index("guardrails_test.sh"))
 
@@ -182,11 +185,18 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertLess(gate.index(drop), gate.index("tools/ci/ratchet_delta.py"))
         last = gate.rindex(drop)
         self.assertGreater(last, gate.rindex("tools/ci/ratchet_delta.py"))
+        self.assertGreater(last, gate.rindex("uses: ./.github/actions/ratchet-delta"))
         self.assertIn("if: always()", gate[gate.rindex("- name:", 0, last):last])
 
     def test_no_network_fetch_holds_the_rust_jobs(self):
         self.assertNotIn("pipx", JOB_BODIES["gate"])
         self.assertIn("pipx run ruff check --select F tools/ bridge/mt5/", JOB_BODIES["ci"])
+
+    def test_the_four_ratchet_jobs_use_the_shared_action(self):
+        users = sorted(name for name, body in JOB_BODIES.items()
+                       if "uses: ./.github/actions/ratchet-delta" in body)
+        self.assertEqual(["fast", "gate", "linux-tests", "windows-heavy-tests"], users)
+        self.assertNotIn("--export-env", re.sub(r"(?m)^ *#.*$", "", WORKFLOW))
 
     def test_fmt_runs_once_on_linux(self):
         linux_fmt = [name for name, body in JOB_BODIES.items()

@@ -5,13 +5,6 @@ use crate::panel_test_support::TestPass as _;
 use crate::app::chrome::capsule::snapshot;
 use crate::canvas_layout::{LAYOUT_PRESETS, preset};
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
-    for _ in 1..count {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
-}
-
 /// The centre of the first painted text starting with `wanted`.
 fn painted_starting(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
     fn walk(shape: &egui::Shape, wanted: &str) -> Option<egui::Pos2> {
@@ -400,7 +393,7 @@ fn a_tab_change_closes_the_picker_and_ctrl_z_spares_the_other_tab() {
 /// and the slot turns into the restore arrow, which brings the change back.
 #[test]
 fn the_revert_arrow_puts_the_saved_layout_back_and_its_restore_the_change() {
-    use quantick_control_handlers::workspace_book::{
+    use quantick_control_wire::workspace_calls::{
         WORKSPACE_REVERT_CAPABILITY_ID, WORKSPACE_REVERT_UNDO_CAPABILITY_ID,
     };
     let (mut app, _evt, _cmd, _book) = test_app();

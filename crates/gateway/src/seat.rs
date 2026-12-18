@@ -14,15 +14,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::{ControlError, codes};
 use quantick_control::id::{ConnectionId, InstanceId, PermissionId, ProfileId};
 use quantick_control::limits::CONTROL_UI_BUDGET_US;
-use quantick_control::wire::ActorContext;
+use quantick_control::system::BuildIdentity;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::grant;
 use quantick_control_host::journal::JournalSignal;
 use quantick_control_host::rate::TokenBucket;
-use quantick_control_host::system::BuildIdentity;
 
 use crate::{
     ACCEPT_POLL_MS, ConnectedClient, ConnectionStatus, DrainObservation, GatewayError,
@@ -294,18 +294,6 @@ impl AccessSeat {
     ) {
         let ceiling = self.profile();
         self.start(contract, options, ceiling, wake);
-    }
-
-    /// [`Self::request_enable`] with the ceiling named rather than derived.
-    #[cfg(feature = "test-support")]
-    pub fn request_enable_under(
-        &mut self,
-        contract: Arc<dyn ServedContract>,
-        options: GatewayOptions,
-        profile_ceiling: ProfileId,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) {
-        self.start(contract, options, profile_ceiling, wake);
     }
 
     fn start(

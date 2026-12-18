@@ -16,6 +16,8 @@
 //! that holds the seat and drains requests is `app`'s
 //! `control::gateway::ControlAccess`.
 
+mod invariant;
+
 use std::collections::BTreeSet;
 use std::io;
 use std::net::TcpStream;
@@ -26,22 +28,23 @@ use std::thread;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crossbeam_channel::{Receiver, Sender};
+use quantick_control::envelope::{ActorContext, ActorKind, RequestEnvelope};
 use quantick_control::error::ControlError;
 use quantick_control::id::{
     CapabilityId, ConnectionId, InstanceId, PermissionId, PrincipalId, ProcessNonce, ProfileId,
 };
 use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
 use quantick_control::registry::ControlRegistry;
-use quantick_control::wire::{ActorContext, ActorKind, RequestEnvelope, WireU64};
+use quantick_control::system::BuildIdentity;
+use quantick_control::wire::WireU64;
 use quantick_control_handlers::local_invoke::UiActor;
 use quantick_control_handlers::observer::{
     ObserverContract, PreparedRequest, UiReadExecution, WorkerReadPort,
 };
-use quantick_control_handlers::wire::evidence::SessionIdentity;
 use quantick_control_host::dispatch::DispatchState;
 use quantick_control_host::gateway_limits::GatewayLimits;
 use quantick_control_host::journal::JournalSignal;
-use quantick_control_host::system::BuildIdentity;
+use quantick_control_wire::evidence::SessionIdentity;
 use serde_json::Value;
 
 mod error;

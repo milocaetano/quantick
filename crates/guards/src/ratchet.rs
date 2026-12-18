@@ -1,17 +1,17 @@
 //! The ratchet mechanism, once, for every guard that rations a measurable
 //! quantity per file.
 //!
-//! [`size`](crate::size) rations production lines of Rust;
 //! [`context`](crate::context) rations the bytes a file adds to every Claude
-//! session. The two measure different things over different trees, but
+//! session; [`ui_free`](crate::ui_free) rations the UI-free lines of the UI
+//! crate. They measure different things over different trees, but
 //! everything between the measurement and the finding is identical: a data
 //! file of recorded ceilings, a threshold below which a file needs no entry, a
 //! slack that asks for a ceiling to be tightened when a file shrinks, a
 //! `!budget` line capping the sum of every ceiling so growth is
 //! pay-as-you-go, and a `--tighten` that only ever moves numbers down.
 //!
-//! That shared half used to be one copy inside `size.rs`. Writing it a second
-//! time for the context guard would have been the duplicated-constant defect
+//! That shared half used to be one copy inside `size.rs`, back when size was
+//! a ratchet rather than a ban. Writing it a second time for the context guard would have been the duplicated-constant defect
 //! this repository files against its own code — two baseline parsers drifting
 //! apart, two wordings of the same finding, and a `--tighten` that fixed one
 //! file format correctly and the other by accident. So the shared half is a
@@ -25,10 +25,12 @@
 //!
 //! A raise is written as a file of its own, never as an edit to the baseline.
 //! Beside every baseline sits a raises directory ([`Policy::raises_dir`]):
-//! each file in it holds signed deltas, `crates/ui-egui +239` and `!budget +239`,
+//! each file in it holds signed deltas, `path +239` and `!budget +239`,
 //! with the comment saying why, and the parser adds them to the numbers the
-//! baseline records. A baseline of one total used to take an edit to the same
-//! two lines from every branch that grew `app` — nine of fifteen merged pull
+//! baseline records. A baseline of one entry has no `!budget` line: the
+//! entry is its own budget, so a raise is the entry's line alone, and a cut
+//! to zero leaves a budget of zero. A baseline used to take an edit to the
+//! same two lines from every branch that grew `app` — nine of fifteen merged pull
 //! requests in a row — so any two open at once conflicted. A new file per
 //! branch cannot conflict with another branch's new file. `--tighten` writes
 //! its cuts the same way; `--tighten --fold` consolidates them into the baseline.
@@ -152,8 +154,9 @@ pub struct Entry {
 pub struct Budget {
     /// The signed total.
     pub allowed: usize,
-    /// Index into the baseline file's lines.
-    pub line: usize,
+    /// Index into the baseline file's lines; `None` when the baseline holds
+    /// one entry and no `!budget` line, so the entry is the budget.
+    pub line: Option<usize>,
 }
 
 /// Everything a baseline file states: the per-file ceilings, and the cap on
@@ -192,6 +195,9 @@ impl Baseline {
 pub struct Policy {
     /// The recorded ceilings, as a workspace-relative path.
     pub baseline_file: &'static str,
+    /// The `[section]` inside [`Policy::baseline_file`], and the `<section>--`
+    /// filename prefix inside `raises/`. Empty for standalone test files.
+    pub section: &'static str,
     /// The measurement above which a file must carry a baseline entry. Files
     /// below it are not the problem the guard exists for, and tracking them
     /// would turn every ordinary edit into a baseline update — the reliable
@@ -239,13 +245,13 @@ impl Policy {
     /// [`BUDGET_DIRECTIVE`] line, because a typo silently dropping an entry
     /// would leave a file unguarded and looking green.
     pub fn baseline(&self, root: &Path) -> Result<Baseline, GuardError> {
-        let file = root.join(self.baseline_file);
-        let text =
-            fs::read_to_string(&file).map_err(|e| GuardError::unreadable(file.display(), e))?;
+        let lines = crate::guard_manifest::read_section(root, self.baseline_file, self.section)?;
         let name = self.baseline_file;
         let mut entries = Vec::new();
         let mut budget: Option<Budget> = None;
-        for (line, raw) in text.lines().enumerate() {
+        for section_line in &lines {
+            let line = section_line.line;
+            let raw = section_line.raw.as_str();
             let content = raw.split('#').next().unwrap_or("").trim();
             if content.is_empty() || foreign(raw) {
                 continue;
@@ -266,11 +272,14 @@ impl Policy {
                         format!(
                             "a second `{BUDGET_DIRECTIVE}` — the first is on line {}, and only \
                              one of them could ever be the cap",
-                            first.line + 1
+                            first.line.map_or(0, |at| at + 1)
                         ),
                     ));
                 }
-                budget = Some(Budget { allowed, line });
+                budget = Some(Budget {
+                    allowed,
+                    line: Some(line),
+                });
                 continue;
             }
             let (path, ceiling) = content.rsplit_once(char::is_whitespace).ok_or_else(|| {
@@ -306,6 +315,24 @@ impl Policy {
             });
         }
         let raise_files = self.apply_raises(root, &mut entries, &mut budget)?;
+        // One entry written in the baseline is its own budget: a `!budget`
+        // line would repeat its number, and every raise would edit both.
+        // An entry only a raise file names does not count, so a fragment
+        // can never mint a budget the baseline lacks.
+        if budget.is_none()
+            && let [only] = entries.as_slice()
+            && only.line.is_some()
+        {
+            budget = Some(Budget {
+                allowed: only.ceiling,
+                line: None,
+            });
+        }
+        // A cut to zero is how a raise file drops an entry, so a deleted
+        // file's ceiling can go without an edit to the baseline. Dropped only
+        // after the budget is read, so a lone entry cut to zero leaves a
+        // budget of zero rather than no budget at all.
+        entries.retain(|entry| entry.ceiling > 0);
         Ok(Baseline {
             entries,
             budget,
@@ -316,6 +343,12 @@ impl Policy {
     /// The directory of raise files beside [`Policy::baseline_file`],
     /// workspace-relative.
     pub fn raises_dir(&self) -> String {
+        if !self.section.is_empty() {
+            return match self.baseline_file.rsplit_once('/') {
+                Some((dir, _)) => format!("{dir}/raises"),
+                None => "raises".to_owned(),
+            };
+        }
         let stem = self
             .baseline_file
             .strip_suffix(".txt")
@@ -323,21 +356,37 @@ impl Policy {
         format!("{stem}{RAISES_SUFFIX}")
     }
 
+    /// The filename prefix a raise file in [`Policy::raises_dir`] carries for
+    /// this policy (`<section>--`), or `None` for a standalone baseline.
+    pub fn raise_prefix(&self) -> Option<String> {
+        (!self.section.is_empty()).then(|| format!("{}--", self.section))
+    }
+
     /// Whether a workspace-relative path is this ratchet's data — the
     /// baseline or one of its raise files — so an edit to either asks the
     /// edit-time hook the whole question.
     pub fn owns(&self, relative: &str) -> bool {
-        relative == self.baseline_file
-            || relative
-                .strip_prefix(&self.raises_dir())
-                .is_some_and(|rest| rest.starts_with('/'))
+        if relative == self.baseline_file {
+            return true;
+        }
+        let Some(rest) = relative
+            .strip_prefix(&self.raises_dir())
+            .and_then(|rest| rest.strip_prefix('/'))
+        else {
+            return false;
+        };
+        match self.raise_prefix() {
+            Some(prefix) => rest.starts_with(&prefix),
+            None => true,
+        }
     }
 
     /// Add every raise file's deltas to the entries and the budget, in file
     /// name order so the result never depends on how the directory lists.
     /// Returns the files applied. A missing directory is no raises.
     ///
-    /// Each line is `path +N`, `path -N` or `!budget +N`. The sign is
+    /// Each line is `path +N`, `path -N` or `!budget +N` (never for a
+    /// baseline of one entry, whose entry is its budget). The sign is
     /// required: a bare number would read as a ceiling, and a ceiling written
     /// in a raise file would be added to the one it meant to replace.
     fn apply_raises(
@@ -357,14 +406,37 @@ impl Policy {
         // branch name has a slash, would otherwise be a signed raise the
         // guard silently does not apply.
         let mut names = Vec::new();
+        let prefix = self.raise_prefix();
         for item in listing {
             let item = item.map_err(|e| GuardError::unreadable(&dir, e))?;
             let name = item.file_name().to_string_lossy().into_owned();
             if !item.path().is_file() || !name.ends_with(".txt") {
-                return Err(GuardError::located(
-                    format!("{dir}/{name}"),
-                    "a raise file is a flat `<branch>.txt`, with any `/` in the branch spelled `-`",
-                ));
+                let expected = if prefix.is_some() {
+                    "a raise file is a flat `<policy>--<branch>.txt`, with any `/` in the branch spelled `-`"
+                } else {
+                    "a raise file is a flat `<branch>.txt`, with any `/` in the branch spelled `-`"
+                };
+                return Err(GuardError::located(format!("{dir}/{name}"), expected));
+            }
+            if let Some(prefix) = &prefix {
+                let stem = name.strip_suffix(".txt").unwrap_or(&name);
+                let Some((policy_name, branch)) = stem.split_once("--") else {
+                    return Err(GuardError::located(
+                        format!("{dir}/{name}"),
+                        "a raise file must be named `<policy>--<branch>.txt`",
+                    ));
+                };
+                if branch.is_empty()
+                    || !crate::guard_manifest::RATCHET_SECTIONS.contains(&policy_name)
+                {
+                    return Err(GuardError::located(
+                        format!("{dir}/{name}"),
+                        format!("unknown ratchet policy `{policy_name}` in raise filename"),
+                    ));
+                }
+                if !name.starts_with(prefix) {
+                    continue;
+                }
             }
             names.push(name);
         }
@@ -412,7 +484,8 @@ impl Policy {
                             &at,
                             format!(
                                 "a `{BUDGET_DIRECTIVE}` change, but {} has no \
-                                 `{BUDGET_DIRECTIVE}` line to change",
+                                 `{BUDGET_DIRECTIVE}` line to change; a baseline of one entry \
+                                 is its own budget, so drop this line",
                                 self.baseline_file
                             ),
                         ));
@@ -436,9 +509,6 @@ impl Policy {
             }
             applied.push(relative);
         }
-        // A cut to zero is how a raise file drops an entry, so a deleted
-        // file's ceiling can go without an edit to the baseline.
-        entries.retain(|entry| entry.ceiling > 0);
         Ok(applied)
     }
 
@@ -672,7 +742,9 @@ impl Policy {
         // And only once the gap is wide enough to *be* a finding — the same
         // test `budget_verdict` applies. Lowering on any gap at all would
         // revoke headroom somebody deliberately signed for.
+        // An entry that is its own budget follows its cut with no line of its own.
         if let Some(budget) = &recorded.budget
+            && budget.line.is_some()
             && budget.allowed.saturating_sub(tightened_total) > self.budget_slack
         {
             applied.push(format!(
@@ -685,27 +757,42 @@ impl Policy {
             ));
         }
 
+        self.write_cuts(root, &cuts)?;
+        Ok(applied)
+    }
+
+    /// Append `cuts`, each a `<label> -N` line, to the checked-out branch's
+    /// cut file in [`Policy::raises_dir`]; nothing at all when there are none.
+    /// The one writer of a cut file, shared by [`Policy::tighten_where`] and
+    /// any guard whose tightening also drops entries outright.
+    pub fn write_cuts(&self, root: &Path, cuts: &[String]) -> Result<(), GuardError> {
         if cuts.is_empty() {
-            return Ok(applied);
+            return Ok(());
         }
         let dir = root.join(self.raises_dir());
         fs::create_dir_all(&dir).map_err(|e| GuardError::unwritable(dir.display(), e))?;
-        let file = dir.join(format!("{}.txt", branch_slug(root)));
+        let filename = match self.raise_prefix() {
+            Some(prefix) => format!("{prefix}{}.txt", branch_slug(root)),
+            None => format!("{}.txt", branch_slug(root)),
+        };
+        let file = dir.join(filename);
         let mut text = fs::read_to_string(&file).unwrap_or_default();
         text.push_str("# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.\n");
-        for cut in &cuts {
+        for cut in cuts {
             text.push_str(cut);
             text.push('\n');
         }
-        fs::write(&file, text).map_err(|e| GuardError::unwritable(file.display(), e))?;
-        Ok(applied)
+        fs::write(&file, text).map_err(|e| GuardError::unwritable(file.display(), e))
     }
 
     /// Where a budget finding's number comes from: the baseline's line, and
     /// every raise file that moved it, so an author who opens that line and
     /// reads a different number knows where the rest is.
     fn budget_source(&self, recorded: &Baseline, budget: &Budget) -> String {
-        let at = format!("{}:{}", self.baseline_file, budget.line + 1);
+        let at = match budget.line {
+            Some(line) => format!("{}:{}", self.baseline_file, line + 1),
+            None => self.baseline_file.to_owned(),
+        };
         match recorded.raise_files.len() {
             0 => at,
             raised => format!("{at} plus {raised} raise file(s) in {}/", self.raises_dir()),

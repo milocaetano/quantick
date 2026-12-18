@@ -43,9 +43,9 @@ pub use quantick_control_host::authority::CAPABILITY_VERSION;
 pub use quantick_control_host::authority::{TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
-    wire::ActorContext,
 };
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::admission::known_error;
@@ -75,9 +75,9 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
 use crate::lend::lent_host;
-use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
-use crate::wire::session::PAPER_SCOPE_ID;
 use quantick_control::registry::IdempotencyPolicy::{Forbidden, Optional};
+use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
+use quantick_control_wire::session::PAPER_SCOPE_ID;
 
 pub const PLACE_CAPABILITY_ID: &str = "trade.order.place";
 
@@ -475,7 +475,7 @@ fn paused_error(gate: &quantick_sources::sync::Desync) -> ControlError {
     }));
     error.context.next_steps = vec![format!(
         "retry once the chart catches up, or call {} first",
-        crate::wire::recovery::RECONNECT_CAPABILITY_ID
+        quantick_control_wire::recovery::RECONNECT_CAPABILITY_ID
     )];
     error
 }
@@ -881,9 +881,6 @@ where
     crate::trade_lock::register(registry)
 }
 
-pub const TRADE_SHAPING_TEST: &str =
-    "a_dropped_trade_shaping_answer_is_replayed_and_the_ticket_changes_once";
-
 /// How a client reconciles an interrupted call on the paper ticket.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
@@ -951,7 +948,7 @@ pub const READBACKS: &[Readback] = &[
         PAPER_SCOPE_ID,
         "tabs[].ruler_ticks",
         "the ruler stands at the distance the call answered with",
-        &[TRADE_SHAPING_TEST, TRADE_UNREACHABLE_TEST],
+        &[TRADE_UNREACHABLE_TEST],
     ),
     snapshot(
         "trade.strategy.select",

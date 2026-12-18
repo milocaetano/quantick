@@ -10,10 +10,10 @@ use quantick_control_host::projection::{
     CaptureContext, ProjectionRegistry, ProjectionRegistryError,
 };
 
-use crate::wire::interaction::{
+use quantick_control::wire::wire_usize;
+use quantick_control_wire::interaction::{
     CursorSnapshot, JournaledTradeSelectionSnapshot, PaperTradeSelectionSnapshot, SelectionSnapshot,
 };
-use quantick_control_host::wire::wire_usize;
 use quantick_paper::report::chart_trades::ChartPick;
 
 /// The ledger's chart pick when it is a row of this session, as the

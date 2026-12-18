@@ -2,14 +2,14 @@
 //! reaches the host as one validated act, and answers a result its own output
 //! schema accepts.
 
-use crate::canvas::{CANVAS_CAPABILITY_IDS, CanvasResult};
-use crate::canvas::{CanvasHost, refused, register};
+use crate::canvas::{CanvasHost, CanvasResult, refused, register};
 use crate::test_support::FakeAccess;
-use crate::wire::workspace::{CanvasPaneDto, CanvasPaneKind, CanvasPaneMode};
 use quantick_control::error::ControlError;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::CAPABILITY_VERSION;
+use quantick_control_wire::canvas::CANVAS_CAPABILITY_IDS;
+use quantick_control_wire::workspace::{CanvasPaneDto, CanvasPaneKind, CanvasPaneMode};
 use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasState, Drawn, SplitAxis};
 use serde_json::{Value, json};
 
@@ -35,8 +35,10 @@ impl CanvasHost for FakeCanvas {
         Ok(true)
     }
 
-    fn layout_picker(&mut self) -> Result<crate::canvas::LayoutPickerResult, ControlError> {
-        Ok(crate::canvas::LayoutPickerResult {
+    fn layout_picker(
+        &mut self,
+    ) -> Result<quantick_control_wire::workspace::LayoutPickerResult, ControlError> {
+        Ok(quantick_control_wire::workspace::LayoutPickerResult {
             open: true,
             workspace: "Flow".to_owned(),
             status: "Saved: Flow".to_owned(),
@@ -78,7 +80,7 @@ fn rect() -> CanvasRect {
 
 /// One valid call per capability, with the act it must reach the host as.
 fn calls() -> Vec<(&'static str, Value, Option<CanvasCommand>)> {
-    use crate::canvas::*;
+    use quantick_control_wire::canvas::*;
     vec![
         (OPEN_WINDOW_MENU_CAPABILITY_ID, json!({}), None),
         (
@@ -168,7 +170,7 @@ fn calls() -> Vec<(&'static str, Value, Option<CanvasCommand>)> {
             }),
         ),
         (
-            crate::canvas::SEAM_DRAG_CAPABILITY_ID,
+            quantick_control_wire::canvas::SEAM_DRAG_CAPABILITY_ID,
             json!({"path": [0], "index": 0, "travel": "-1600"}),
             Some(CanvasCommand::SeamDrag {
                 path: vec![0],
@@ -242,7 +244,8 @@ fn every_canvas_action_is_registered_and_readable() {
 /// read only, and a host without a canvas refuses it.
 #[test]
 fn the_layout_picker_read_answers_the_hosts_picker() {
-    use crate::canvas::{LAYOUT_PICKER_CAPABILITY_ID, LayoutPickerResult};
+    use quantick_control_wire::canvas::LAYOUT_PICKER_CAPABILITY_ID;
+    use quantick_control_wire::workspace::LayoutPickerResult;
     let mut registry = ActionRegistry::<FakeCanvas, FakeAccess>::new();
     register(&mut registry).unwrap();
     let actor = crate::test_support::FakeWindow::assistant();
@@ -273,7 +276,7 @@ fn the_layout_picker_read_answers_the_hosts_picker() {
 
 #[test]
 fn malformed_canvas_calls_never_reach_the_canvas() {
-    use crate::canvas::*;
+    use quantick_control_wire::canvas::*;
     let mut registry = ActionRegistry::<FakeCanvas, FakeAccess>::new();
     register(&mut registry).unwrap();
     let actor = crate::test_support::FakeWindow::assistant();
@@ -340,12 +343,11 @@ fn malformed_canvas_calls_never_reach_the_canvas() {
     assert_eq!(host.menu_opened, 0);
 }
 
-/// What the launch hooks ask for, as the commands the capabilities take,
-/// and the capability a drop target's command runs.
+/// What the launch hooks ask for, as the commands the capabilities take.
 #[test]
 fn hooks_become_canvas_commands() {
-    use crate::canvas::{DOCK_CAPABILITY_ID, PARK_CAPABILITY_ID, hook_acts, target_capability};
-    use quantick_workspace::canvas::{Corner, DockTarget, DropTarget, Edge, surface_widget};
+    use crate::canvas::hook_acts;
+    use quantick_workspace::canvas::{DockTarget, Edge, surface_widget};
     let acts = hook_acts(
         "add:timeframe-chart; dock:2:left;park:2:bottom_right;pop_out:2;nonsense;dock:2:beside:0:top;dock:2:swap:1;dock:2:beside:0",
     );
@@ -363,10 +365,6 @@ fn hooks_become_canvas_commands() {
         None,
         "a chart lands on the canvas"
     );
-    let swap = DropTarget::Dock(DockTarget::Swap(0));
-    assert_eq!(target_capability(swap), DOCK_CAPABILITY_ID);
-    let park = DropTarget::Park(Corner::TopRight);
-    assert_eq!(target_capability(park), PARK_CAPABILITY_ID);
 }
 
 /// A resize reaches the tree's shares through the model the drag moves, reads
@@ -572,7 +570,7 @@ impl CanvasHost for LiveCanvas {
 /// partner, and a target that is not docked is refused by its stable code.
 #[test]
 fn dock_beside_a_named_pane_round_trips() {
-    use crate::canvas::{DOCK_CAPABILITY_ID, FLOAT_CAPABILITY_ID};
+    use quantick_control_wire::canvas::{DOCK_CAPABILITY_ID, FLOAT_CAPABILITY_ID};
     use quantick_workspace::canvas::preset;
     let area = CanvasRect::new(0.0, 0.0, 1600.0, 900.0);
     let mut host = LiveCanvas {
@@ -698,7 +696,7 @@ fn a_seam_drag_call_folds_past_the_threshold_and_reopens_back() {
 /// leaves none.
 #[test]
 fn the_readback_lists_each_seam_with_its_address_and_rail() {
-    use crate::wire::workspace::{CanvasDimension, CanvasSeamDto};
+    use quantick_control_wire::workspace::{CanvasDimension, CanvasSeamDto};
     use quantick_workspace::canvas;
     let drawn = Drawn {
         area: CanvasRect::new(0.0, 0.0, 1600.0, 900.0),

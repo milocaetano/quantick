@@ -5,20 +5,6 @@ use super::*;
 use crate::canvas_layout::preset;
 use quantick_workspace::canvas::{PaneKind, PaneMode, PresetGroup};
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
-    for _ in 1..count {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
-}
-
-/// Where the control the tab published as `id` was drawn.
-fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
-    (app.active_tab().ui.menus.drawn.iter())
-        .find(|control| control.id == id)
-        .map(|control| control.rect)
-}
-
 /// Press the control published as `id`, then let any popup it opens settle.
 fn press(app: &mut QuantickApp, ctx: &egui::Context, id: &str) -> egui::FullOutput {
     let rect = drawn(app, id).unwrap_or_else(|| panic!("{id} was not drawn"));
@@ -205,7 +191,7 @@ fn remove_cancel_and_escape_clear_pending_without_mutation() {
             assert_eq!(control.label, choice.label());
             assert_eq!(
                 control.capability,
-                quantick_control_handlers::canvas::answer_capability(choice)
+                quantick_ui_model::canvas_capabilities::answer_capability(choice)
             );
         }
         if escape {
@@ -266,12 +252,11 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     let slot = slot_of(&app, PaneKind::Time);
     press(&mut app, &ctx, &format!("pane_menu.{slot}"));
     press(&mut app, &ctx, &format!("pane_menu.{slot}.remove"));
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     let second = app.runtime.tabs.active_id();
     frames(&mut app, &ctx, 6);
     quantick_control_handlers::workspace_book::set_tab_workspace(
-        &mut app.workspace_calls(),
+        &mut app.workspace_calls().owners(),
         second,
         &workspace,
     )

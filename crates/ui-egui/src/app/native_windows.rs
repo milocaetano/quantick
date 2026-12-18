@@ -13,12 +13,12 @@ mod control;
 pub(super) struct NativeWindows {
     pub(super) pump: quantick_platform::HiddenRootPump,
     current: WindowId,
-    capture_scene: Option<quantick_control_handlers::wire::scene::SceneSnapshot>,
+    capture_scene: Option<quantick_control_wire::scene::SceneSnapshot>,
     titles: BTreeMap<WindowId, TitleBarState>,
     strips: BTreeMap<WindowId, Strip>,
     positions: BTreeMap<WindowId, Point>,
-    placements: BTreeMap<WindowId, quantick_control_handlers::wire::workspace::PhysicalPlacement>,
-    observed: BTreeMap<WindowId, quantick_control_handlers::wire::workspace::NativeObservation>,
+    placements: BTreeMap<WindowId, quantick_control_wire::workspace::PhysicalPlacement>,
+    observed: BTreeMap<WindowId, quantick_control_wire::workspace::NativeObservation>,
     pub(super) gesture: Gesture,
     pointer: Option<Point>,
     released: bool,
@@ -188,10 +188,10 @@ pub(super) fn prompt_answer(
     menu: &quantick_session::workspace_menu::WorkspaceMenuState,
     ctx: &egui::Context,
 ) -> Option<WorkspaceCommand> {
-    let asked = quantick_control_handlers::workspace_book::menu_prompt(menu);
-    let asked = asked.filter(|_| viewport(focused) == ctx.viewport_id());
-    let at = asked.and_then(|prompt| crate::widgets::ask(ctx, &prompt))?;
-    quantick_control_handlers::workspace_book::prompt_answer(menu, at)
+    let ask = |prompt: &_| crate::widgets::ask(ctx, prompt);
+    (viewport(focused) == ctx.viewport_id())
+        .then(|| quantick_shell_runtime::ui_commands::answer_workspace_prompt(menu, ask))
+        .flatten()
 }
 
 pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, window: WindowId, now: Instant) {
@@ -288,15 +288,16 @@ fn capture_frame(app: &mut QuantickApp, ctx: &egui::Context, before: bool) {
         .control
         .control_access
         .as_ref()
-        .is_some_and(crate::control::ControlAccess::needs_window_frame)
+        .is_some_and(super::control_host::ControlAccess::needs_window_frame)
     {
         return;
     }
     super::control_host::lend_gateway(app, |access, app| {
         if before {
-            access.harvest_screenshot(app, ctx);
+            super::screenshot::harvest_screenshot(access, app, ctx);
         } else {
-            access.finish_window_frame(app, ctx);
+            let reads = super::window_health::WindowReads { ctx, surface: None };
+            access.finish_window_frame(app, &reads);
         }
     });
 }

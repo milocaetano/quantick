@@ -10,6 +10,7 @@ pub use chart::{AXIS_RESERVATION_RANGE, CANDLE_OUTLINE_WIDTH_RANGE, ChartAxes};
 pub use lit_flow::{ChartSurface, DARK_GROUND_MAX_LUMINANCE, Ground, LitFlowOverride, PaneCanvas};
 pub use title_strip::TitleStripOverride;
 
+use crate::invariant::Invariant;
 use std::{collections::BTreeMap, sync::OnceLock};
 
 use serde::{Deserialize, Serialize};
@@ -48,8 +49,8 @@ impl ColorValue {
                 let mut rgba = [255; 4];
                 for (channel, pair) in rgba.iter_mut().zip(hex.as_bytes().as_chunks::<2>().0) {
                     // The ASCII check above makes conversion and byte boundaries infallible.
-                    let pair = std::str::from_utf8(pair).expect("ASCII hex");
-                    *channel = u8::from_str_radix(pair, 16).expect("validated hex");
+                    let pair = std::str::from_utf8(pair).invariant("ASCII hex");
+                    *channel = u8::from_str_radix(pair, 16).invariant("validated hex");
                 }
                 Ok(color::rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]))
             }
@@ -345,7 +346,7 @@ impl ResolvedTheme {
         DARK.get_or_init(|| {
             ThemeDocument::parse(crate::DARK)
                 .and_then(|document| document.resolve_complete())
-                .expect("bundled Dark theme must be complete and valid")
+                .invariant("bundled Dark theme must be complete and valid")
         })
     }
 
@@ -358,7 +359,7 @@ impl ResolvedTheme {
         }
         LIGHT.get_or_init(|| {
             // Light writes the three mode tokens, so this never asks itself.
-            ResolvedTheme::parse(crate::LIGHT).expect("bundled Light theme must be valid")
+            ResolvedTheme::parse(crate::LIGHT).invariant("bundled Light theme must be valid")
         })
     }
 

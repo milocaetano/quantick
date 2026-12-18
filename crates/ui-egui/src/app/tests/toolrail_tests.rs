@@ -26,30 +26,6 @@ fn starring_and_unstarring_a_tool_reach_the_disk_on_the_spot() {
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
-/// An empty list in a file is silence, not an order to empty the rail.
-///
-/// The format cannot tell "the trader starred nothing" from "this file
-/// predates the field" or "this bundle came from an install that never
-/// saved a cockpit" — and this same function restores an *imported*
-/// workspace mid-session, where acting on that silence would throw away a
-/// curated rail on the strength of a key nobody wrote.
-#[test]
-fn a_restored_workspace_with_no_stars_leaves_the_rail_alone() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
-
-    let config = app.config.clone();
-    app.arrangement_adapter().restore_workspace(
-        ui_state::Workspace::new(true, None, 0, Vec::new(), None).restore(&config),
-    );
-
-    assert_eq!(
-        app.workspace_state().starred_tool_ids(),
-        vec!["measure".to_owned()],
-        "silence about the stars is not an instruction to drop them"
-    );
-}
-
 /// The end-to-end promise, at the seam that used to break it: stars saved
 /// by one session are on the rail of the next one, whatever the
 /// arrangement in between says.
@@ -70,9 +46,12 @@ fn the_next_session_opens_on_the_stars_the_last_one_left() {
         .workspace
         .files
         .set_ui_state_path(app.runtime.workspace.files.ui_state_path().to_path_buf());
-    let saved =
-        ui_state::load(next.runtime.workspace.files.ui_state_path()).restore(&next.config.clone());
-    next.arrangement_adapter().restore_workspace(saved);
+    let saved = ui_state::restore(
+        ui_state::load(next.runtime.workspace.files.ui_state_path()),
+        &next.config,
+        crate::pane::clamp_pane_fraction,
+    );
+    next.restore_workspace(saved);
 
     assert_eq!(
         next.workspace_state().starred_tool_ids(),
@@ -154,7 +133,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         .toolrail
         .take_magnet_request()
         .expect("one magnet request");
-    crate::control::flip_rail_magnet(&mut app, requested);
+    crate::app::drawing_magnet::flip_rail_magnet(&mut app, requested);
     assert_eq!(
         app.surfaces.toolrail.take_magnet_request(),
         None,
@@ -343,11 +322,5 @@ fn draft_uses_the_tool_selected_during_construction() {
     let points = &pane.drawings.draft().unwrap().points;
     assert_eq!(points[0], ChartPoint::at_time(141.5, 99.4, Some(15_200)));
     assert_eq!(points[1], ChartPoint::at_time(168.5, 100.6, Some(17_900)));
-    assert!(
-        app.surfaces
-            .drawing_chrome
-            .demos()
-            .draft_requested()
-            .is_none()
-    );
+    assert!(demos(&app).draft_requested().is_none());
 }

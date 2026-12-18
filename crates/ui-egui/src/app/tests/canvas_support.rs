@@ -1,4 +1,5 @@
 use super::*;
+pub(super) use crate::event_test_support::{key_press_with, pointer_button, press_at};
 use crate::panel_test_support::TestPass as _;
 
 /// The slot a stored fractional anchor sits on, asked of the one owner.
@@ -174,6 +175,21 @@ pub(super) fn has_price_axis(texts: &[String]) -> bool {
         text.parse::<f64>()
             .is_ok_and(|price| (95.0..=115.0).contains(&price))
     })
+}
+
+/// Run `count` frames and return the last one's output.
+pub(super) fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
+    for _ in 1..count {
+        run_frame(app, ctx);
+    }
+    run_frame(app, ctx)
+}
+
+/// Where the active tab's menu drew the control `id`, if it did.
+pub(super) fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
+    (app.active_tab().ui.menus.drawn.iter())
+        .find(|control| control.id == id)
+        .map(|control| control.rect)
 }
 
 pub(super) fn run_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
@@ -371,11 +387,6 @@ pub(super) fn step_events(harness: &mut AppHarness, events: Vec<egui::Event>) {
     step_with(harness, [events]);
 }
 
-/// The pointer at `at` and its primary button going down or up there.
-pub(super) fn press_at(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
-}
-
 /// A primary click at `at`, a frame for the press and one for the release:
 /// kittest clicks widgets by label, never at a point.
 pub(in crate::app) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
@@ -413,15 +424,6 @@ pub(super) fn drag_sized(
 
 pub(super) fn run_frame_at(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2) {
     run_frame_sized(app, ctx, size, Vec::new(), egui::Modifiers::NONE);
-}
-
-pub(super) fn pointer_button(position: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
 }
 
 pub(in crate::app) fn click_chart(
@@ -490,16 +492,6 @@ pub(super) fn click_sized(
 
 pub(super) fn key_press(key: egui::Key) -> egui::Event {
     key_press_with(key, egui::Modifiers::NONE)
-}
-
-pub(super) fn key_press_with(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }
 }
 
 /// Shift, then Ctrl, each held for a few frames as egui-winit sends them: the

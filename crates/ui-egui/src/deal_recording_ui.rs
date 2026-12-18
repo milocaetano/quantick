@@ -9,9 +9,9 @@
 
 use eframe::egui;
 
-use crate::deal_recording::{DealRecordingAction, RecState, RecordingView, fmt_count, fmt_hms};
 use crate::theme;
 use quantick_engine::bar_registry::BarDefinition;
+use quantick_replay::recorder::{DealRecordingAction, RecState, RecordingView, fmt_count, fmt_hms};
 
 /// The popover's width, in points.
 const POPOVER_WIDTH_PX: f32 = 360.0;

@@ -1,20 +1,9 @@
 # Hook prose — what each launch hook reaches
 
-This is the **authored** half of the hook registry, and the file to edit.
-
-`.claude/skills/ui-harness/references/hook-registry.md` is generated from this
-file fused with the `HOOKS` slices declared beside the reads in
-`crates/ui-egui/src`. That generated file is what a session loads; this one is
-where the writing happens. After editing here, regenerate:
-
-```sh
-cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry \
-  > .claude/skills/ui-harness/references/hook-registry.md
-```
-
-Only a `--features harness` build compiles every declaration, so any other
-build refuses the dump. `cargo test -p quantick-guards` checks
-source/declaration/prose parity. Regenerate after changing either half.
+This is the hook document, written by hand: one row per launch-hook name a
+`declare_hooks!` list declares. `cargo test -p quantick-guards` fails when a
+declared name has no row here or a row names nothing declared. To find a
+hook's owner, grep its name under `crates/`.
 
 **Which build reads a row.** Rows owned by `launch.rs` are operator
 configuration: the composition root reads them in every build. Every other
@@ -28,10 +17,9 @@ that session: every store write refuses and the status line reads
 `SAVES OFF` (decision DS7), so a capture run against the wrong build cannot
 write the trader's cockpit.
 
-It lives under `docs/` rather than beside the skill on purpose. The context
-ratchet weighs every `.md` under `.claude/skills/`, and a second copy of
-seventy kilobytes of prose there would cost every session what the generated
-file already costs it, to say the same thing twice.
+It lives under `docs/` rather than beside the skill on purpose: the context
+ratchet weighs every `.md` under `.claude/skills/`, and a session greps this
+file rather than loading it.
 
 **Do not compress these cells.** The long ones explain which class of defect is
 invisible without that hook, which is the most valuable content in the harness
@@ -104,7 +92,7 @@ and the one thing a grep of the source cannot supply.
 | `QUANTICK_BACKFILL` | `scenario-harness` opt-in. history paging size |
 | `QUANTICK_BOOK_DEPTH` | configuration, every build. Binance REST depth size |
 | `QUANTICK_CONTROL_PANEL=1` | **control-harness only.** the **Local agent access** window open at launch — status, the read-scope checkboxes for the next connection, the enable/disable button, the connected-clients list with per-client revoke, and the last UI-drain/capture budget line. Otherwise one entry deep in the Tools menu (or the "Agent access: on" status button once enabled), which a scripted run cannot press. Takes the menu entry's own `open_panel` |
-| `QUANTICK_CONTROL_ACCESS=1` | **control-harness only.** observer access **enabled on the first frame** through the panel button's own `enable`: a fresh token and loopback port, and a real descriptor published in the private runtime directory (`%LOCALAPPDATA%\Quantick\control\instances` on Windows), removed again on a clean exit. Pair with `QUANTICK_CONTROL_PANEL=1` to photograph the enabled state; connect a client (the `quantick-control-local` client or the MCP adapter) to photograph the clients list. A run killed mid-way leaves a stale descriptor behind, which discovery reports as an issue rather than an instance |
+| `QUANTICK_CONTROL_ACCESS=1` | operator configuration, read by every build (exactly `1`). observer access **enabled on the first frame** through the panel button's own `enable`: a fresh token and loopback port, and a real descriptor published in the private runtime directory (`%LOCALAPPDATA%\Quantick\control\instances` on Windows), removed again on a clean exit. Pair with `QUANTICK_CONTROL_PANEL=1` to photograph the enabled state; connect a client (the `quantick-control-local` client or the MCP adapter) to photograph the clients list. A run killed mid-way leaves a stale descriptor behind, which discovery reports as an issue rather than an instance |
 | `QUANTICK_CONTROL_MARK=<1\|note>` | **control-harness only.** a **mark** taken on the first frame through the hotkey's own action (`attention.mark.create`, Ctrl+M in the app): the journal gets an `attention.mark.created` event carrying the resolved cursor target — on a first headless frame the pointer is over nothing, so the target reports unavailability honestly — plus the note (`1` = no note). Pair with `QUANTICK_CONTROL_ACCESS=1` and an `events.read` / `quantick_read_events` client to photograph the event; during a replay the mark is also appended to the recording's control trace sidecar (`<session>.control-trace.jsonl`) and re-injected on the next run of that recording |
 | `QUANTICK_CONTROL_SCOPES=<ids>` | **control-harness only.** which scopes the next connection is granted, by ID — the panel's own checkboxes without a hand on the mouse, through the same `configure_scopes` call they write. `all-reads` is the safe default grant, `analyst-tier` the private reads (paper account, user text, diagnostic logs, evidence, screenshots), `annotate-tier` the whole annotate tier (chart objects, notifications, sound, scripts), and any comma-separated list of registered permission IDs is honoured (`all-reads,annotate,annotate.chart`). An unregistered ID is refused with a `CONTROL_SCOPE_HOOK_REFUSED` log rather than silently dropped. Pair with `QUANTICK_CONTROL_ACCESS=1`: the profile follows the scopes, so a grant with any private read raises the ceiling to `analyst` and a grant with any annotate scope to `annotator`, and the panel's status line says which |
 | `QUANTICK_DEAL_RECORDING=on\|off\|menu` | `scenario-harness` opt-in, all three modes; a default build takes REC from the feed config. drives the REC control; pair with `QUANTICK_DEALS_DIR` |

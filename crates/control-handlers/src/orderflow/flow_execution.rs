@@ -1,6 +1,6 @@
 //! Bounded readback of exactly the FLOW execution frame painted.
 use quantick_control::wire::{CanonicalDecimal, WireU64};
-use quantick_control_host::wire::{canonical_decimal, wire_usize};
+use quantick_control::wire::{canonical_decimal, wire_usize};
 use quantick_orderflow::projection::flow_tape::{
     FLOW_REGION_WINDOW_MS, FlowProgress, FlowReference, FlowScaleBasis, FlowTapeDot, FlowTapeFrame,
     flow_notes,

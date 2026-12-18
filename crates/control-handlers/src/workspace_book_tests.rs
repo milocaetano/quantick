@@ -132,9 +132,10 @@ fn edit(host: &mut FakeHost, tab: u64) {
 }
 
 fn edit_to(host: &mut FakeHost, tab: u64, style: &str) {
-    let edited = WorkspaceRecipe {
-        footprint_style: Some(style.to_owned()),
-        ..WorkspaceRecipe::default()
+    let edited = {
+        let mut recipe = WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, style.into());
+        recipe
     };
     host.book.observe(tab, &edited).unwrap();
 }
@@ -1609,7 +1610,13 @@ fn autosave_on_writes_one_tab_per_workspace_and_marks_the_other() {
         1,
         "one write per workspace"
     );
-    let style = |book: &WorkspaceBook| book.recipe("Scalp").unwrap().footprint_style.clone();
+    let style = |book: &WorkspaceBook| {
+        book.recipe("Scalp")
+            .unwrap()
+            .setting(0, "footprint_style")
+            .and_then(|style| style.as_str())
+            .map(str::to_owned)
+    };
     assert_eq!(
         style(&host.book).as_deref(),
         Some("heatmap"),
@@ -1624,7 +1631,12 @@ fn autosave_on_writes_one_tab_per_workspace_and_marks_the_other() {
 }
 
 fn scalp_style(host: &FakeHost) -> Option<String> {
-    host.book.recipe("Scalp").unwrap().footprint_style.clone()
+    host.book
+        .recipe("Scalp")
+        .unwrap()
+        .setting(0, "footprint_style")
+        .and_then(|style| style.as_str())
+        .map(str::to_owned)
 }
 
 /// Tabs 1 and 2 on Scalp, tab 1 on heatmap and tab 2 on volume, then autosave

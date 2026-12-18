@@ -10,7 +10,7 @@
 
 use quantick_appearance::layout_picker::{self as look, ColourInks, colour_inks};
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme};
-use quantick_control_handlers::canvas::{LayoutGroupDto, LayoutPickerCell, LayoutPickerResult};
+use quantick_control_wire::workspace::{LayoutGroupDto, LayoutPickerCell, LayoutPickerResult};
 use quantick_stores::workspaces::WorkspaceLook;
 use quantick_workspace::canvas::{
     CanvasRect, LAYOUT_PRESETS, LayoutMarks, LayoutPreset, PaneKind, PaneTree, PresetGroup,

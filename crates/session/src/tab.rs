@@ -35,8 +35,8 @@ mod feed;
 pub mod layout;
 mod panes;
 mod source_owners;
-#[cfg(test)]
-pub(crate) mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 /// Bound depth work per frame so a burst cannot starve the window's input
 /// and rendering. The live envelope owns the figure, because the book queue
@@ -319,3 +319,7 @@ mod layer_reads_tests;
 #[cfg(test)]
 #[path = "tab_undo_side_tests.rs"]
 mod undo_side_tests;
+
+#[cfg(test)]
+#[path = "tab_source_reset_tests.rs"]
+mod source_reset_tests;

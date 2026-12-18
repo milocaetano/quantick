@@ -131,6 +131,7 @@ fn a_refusal_the_report_raises_reaches_the_windows_one_toast() {
 fn paper_report_filter_input_recuts_before_dependent_paint() {
     let ctx = egui::Context::default();
     let mut report = ReportState::default();
+    let mut window = ReportWindow::default();
     report.update(Intent::Open("X".to_owned()));
     report.update(Intent::LoadedReport(LoadedReport {
         history: LoadedHistory {
@@ -160,7 +161,7 @@ fn paper_report_filter_input_recuts_before_dependent_paint() {
         open: None,
         pnl: PnlReader::plain(),
     };
-    let frame = |report: &mut ReportState, events| {
+    let mut frame = |report: &mut ReportState, events| {
         ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -171,7 +172,7 @@ fn paper_report_filter_input_recuts_before_dependent_paint() {
                 ..Default::default()
             },
             |ctx| {
-                report.draw_window(ctx, TzOffset::new(0), &env);
+                window.draw_window(report, ctx, TzOffset::new(0), &env);
             },
         )
     };

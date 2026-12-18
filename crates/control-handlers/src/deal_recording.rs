@@ -13,16 +13,17 @@
 
 use crate::call::parse;
 use crate::ids::Invariant as _;
-use crate::wire::deal_recording::{
-    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
-};
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
     registry::RegistryError,
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::deal_recording::{
+    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 
@@ -30,9 +31,9 @@ use serde_json::Value;
 
 use crate::deal_recorder::DealRefusal;
 use crate::desk::{DeskHost, unavailable};
-use crate::settings::SettingsAct;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::settings_sections::SettingsAct;
 
 /// Dock `feed.deal_recording.set`.
 ///

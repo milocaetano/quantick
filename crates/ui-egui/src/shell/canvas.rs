@@ -21,7 +21,6 @@ use quantick_workspace::canvas::{Hand, PANE_MENU_BUTTON_PX, RailHolds, RailLook,
 use smallvec::SmallVec;
 
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneKind};
-use crate::config::FeedCapabilities;
 use crate::floating_panes::model_rect;
 use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
@@ -31,8 +30,9 @@ use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect, premultiplied}
 use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::theme;
-use crate::timezone::TzOffset;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_engine::civil::TzOffset;
+use quantick_stores::config::FeedCapabilities;
 use quantick_ui_model::canvas_chrome_scene;
 use quantick_workspace::canvas_layout::STRIP_HEIGHT;
 
@@ -76,14 +76,14 @@ pub struct CanvasChrome<'a> {
     /// last-price tag. Resolved once, like `capabilities`.
     pub bar_progress: bool,
     /// The footprint layer's signal tunables (see [`PaneChrome::footprint`]).
-    pub footprint: &'a mut crate::footprint_config::FootprintConfig,
+    pub footprint: &'a mut quantick_stores::footprint_config::FootprintConfig,
     /// Where a pane's layer menu leaves the switches it does not own.
     pub settings: (
         &'a mut quantick_stores::market_settings::MarketSettingsStore,
         &'a mut quantick_layers::LayerActions,
     ),
     /// Which order-flow panel sections are open, per asset.
-    pub panel_folds: &'a mut crate::ui_state::AssetFolds,
+    pub panel_folds: &'a mut quantick_stores::ui_state::AssetFolds,
 }
 
 /// How one frame of the canvas is carved up: which columns show, where the
@@ -591,10 +591,7 @@ fn draw_panes(
     let focused = tab.focused_side().index();
     let clock_ms = tab.tape().market_now_ms();
     // Read the worker's current grid even when the flow pane is collapsed.
-    if let Some(tape) = tab.flow_pane.orderflow.as_mut() {
-        let base = tape.capture_grouping_now();
-        tab.stack_mut().follow_footprint_group(base);
-    }
+    tab.follow_market_footprint_group();
     let Tab {
         flow_pane,
         time_panes,
@@ -1066,7 +1063,7 @@ fn draw_context_dividers(tab: &mut Tab, tab_id: u64, ui: &egui::Ui, dividers: &[
                     lower_pane_id: tab.time_panes[index + 1].id,
                     wanted_y,
                 },
-                quantick_control::wire::ActorKind::HumanUi,
+                quantick_control::envelope::ActorKind::HumanUi,
                 &tab.time_panes,
             );
         }
@@ -1079,18 +1076,4 @@ pub(super) fn hand(r: &egui::Response, row: bool) -> Hand {
     Hand::of([r.drag_started(), r.dragged(), r.drag_stopped()], delta)
 }
 
-/// Whether a rail lights by the workspace's rule, hovered only where `painter`'s layer is on top.
-pub(crate) fn rail_hot(painter: &egui::Painter, hits: &[egui::Rect]) -> bool {
-    let (ctx, layer) = (painter.ctx(), painter.layer_id());
-    let on = |at: Option<egui::Pos2>| at.is_some_and(|at| hits.iter().any(|hit| hit.contains(at)));
-    let (hover, press) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.press_origin()));
-    let top = hover.and_then(|at| ctx.layer_id_at(at)) == Some(layer);
-    quantick_workspace::canvas::rail_lit(on(hover) && top, on(press), ctx.dragged_id().is_some())
-}
-
-/// A folded side's rail: the workspace's marks for `look`, lit while `hot`.
-pub(crate) fn paint_rail(painter: &egui::Painter, rail: egui::Rect, look: RailLook, hot: bool) {
-    let palette = theme::get(painter.ctx());
-    let prims = canvas_chrome_scene::rail(model_rect(rail), look, hot);
-    scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
-}
+use crate::pane::lane_rail::{paint_rail, rail_hot};

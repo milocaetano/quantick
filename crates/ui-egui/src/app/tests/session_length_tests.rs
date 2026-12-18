@@ -41,12 +41,14 @@
 //! ```
 //!
 //! Its output is committed as `docs/quality/session-length/long.txt`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
-use crate::indicator_worker::{IndicatorCommand, IndicatorSource, LaneTransport};
-use crate::live_envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
 use crate::state::ChartState;
 use crate::work_meter::{self, Tally};
+use quantick_backpressure::envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, LaneTransport};
 use quantick_engine::Trade;
 use quantick_orderflow::BubbleSizeReference;
 use std::time::{Duration, Instant};
@@ -174,7 +176,7 @@ const FRAME_WORKER: Budget = Budget {
     allocs: 2_000.0,
     bytes: 1_048_576.0,
     copy_bytes: 1_048_576.0,
-    folds: (crate::indicator_worker::MAX_LANE_RUNGS
+    folds: (quantick_chart::indicator_session::MAX_LANE_RUNGS
         * (quantick_engine::forming_run::CHECKPOINT_SPACING - 1)
         + PRINTS_PER_FRAME) as f64,
     entries: 0.0,
@@ -550,7 +552,7 @@ struct AppRig {
     app: QuantickApp,
     events: mpsc::Sender<FeedEvent>,
     next: u64,
-    worker_before: crate::indicator_worker::LaneProbe,
+    worker_before: quantick_chart::indicator_session::LaneProbe,
     traffic_before: usize,
     acc: Acc,
 }

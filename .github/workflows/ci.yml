@@ -1,5 +1,26 @@
 name: CI
 # Who runs when: .claude/hooks/README.md, "Full CI at the exact head"; tools/ci/test_workflow_policy.py checks it.
+#
+# How the jobs fit together
+#
+#   classify    Every event. Decides the head's mode: build, prose (docs only) or
+#               reused (full CI already green at this head). Runs no Rust.
+#   gate        Every event. The fast checks: format, ratchet deltas, guards,
+#               generated-file drift, workflow policy, hooks, Python tests.
+#   rust-skip   Only when the mode is not build. Says why no Rust job ran.
+#   fast        Draft PRs only. Clippy and tests for the affected crates.
+#   ci          Full Linux check: lint, build, wasm32 core, goldens, fuzz smoke.
+#   linux-tests Every workspace test on Linux.
+#   harness     The UI harness feature sets.
+#   windows, windows-heavy-tests, windows-tests, windows-app-tests
+#               The Windows build and the split of its tests.
+#   ci-ok       The one required check. Always runs, waits on every job above
+#               and passes only if none failed and full CI is proven at this head.
+#
+# The full jobs (ci through windows-app-tests) run on a push, on a ready PR, and
+# on a draft that carries the `full-ci` label. The check names below are the job
+# ids: .claude/hooks/full_ci.sh and branch protection read them, so renaming a
+# job here needs the same change there.
 
 on:
   push:
@@ -73,12 +94,14 @@ jobs:
           desktop-deps: "false"
           cache-key: gate
           save-cache: "true"
+      # -- Formatting ------------------------------------------------------
       - name: Format
         run: cargo fmt --all -- --check
       - &format-control-families
         name: Format control families
         shell: bash
         run: find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
+      # -- Ratchets: nothing may grow past its limit --------------------------
       - name: Drop ratchet checkouts a cache restored
         shell: bash
         run: rm -rf target/ratchet-delta && git worktree prune
@@ -92,9 +115,8 @@ jobs:
           cd "$RUNNER_TEMP/head"
           python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE"
       - name: Aggregate ratchet delta
-        env:
-          RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE" --export-env "$GITHUB_ENV"
+        uses: ./.github/actions/ratchet-delta
+      # -- Guards and generated files -------------------------------------
       - name: Guard tests
         run: cargo test -p quantick-guards
       - name: Generated-file drift
@@ -102,18 +124,13 @@ jobs:
           cargo test -p quantick-control -p quantick-operability
           cargo test -p quantick-control-wire --lib
           cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::
-      - name: Workflow policy
-        run: python3 tools/ci/test_workflow_policy.py
+      # -- Tooling tests: workflow policy, hooks, Python helpers ---------------
       - name: Agent guardrails
         run: sh .claude/hooks/guardrails_test.sh
+      - name: CI tooling tests
+        run: python3 -m unittest discover tools/ci
       - name: Exporter tests
         run: python3 tools/mt5/test_export_session.py
-      - name: Binary hook scan tests
-        run: python3 tools/ci/test_binary_hook_scan.py
-      - name: Ratchet delta runner tests
-        run: python3 tools/ci/test_ratchet_delta.py
-      - name: Prose classifier tests
-        run: python3 tools/ci/test_prose_only.py
       - name: Bridge tests
         run: |
           failed=0
@@ -161,9 +178,7 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/rust-setup
       - name: Aggregate ratchet delta
-        env:
-          RATCHET_BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE" --export-env "$GITHUB_ENV"
+        uses: ./.github/actions/ratchet-delta
       - name: Affected crates
         id: affected
         env:
@@ -201,11 +216,7 @@ jobs:
           save-cache: "true"
           verbose-toolchain: "true"
       - name: Windows test coverage
-        run: |
-          python3 tools/ci/test_windows_test_coverage.py
-          python3 tools/ci/windows_test_coverage.py
-      - name: Affected-crates tests
-        run: python3 tools/ci/test_affected_crates.py
+        run: python3 tools/ci/windows_test_coverage.py
       - name: Lint
         run: cargo clippy --workspace --all-targets
       - name: Build
@@ -276,7 +287,7 @@ jobs:
         run: cargo install cargo-fuzz --locked
       - name: Fuzz smoke run
         run: |
-          for t in pine_parse feed_binance_decode feed_hyperliquid_decode feed_mt5_decode; do
+          for t in pine_parse feed_binance_decode feed_hyperliquid_decode feed_mt5_decode control_request_decode; do
             cargo +nightly fuzz run "$t" --fuzz-dir fuzz -- -max_total_time=20
           done
 
@@ -291,9 +302,7 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/rust-setup
       - name: Aggregate ratchet delta
-        env:
-          RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE" --export-env "$GITHUB_ENV"
+        uses: ./.github/actions/ratchet-delta
       - name: Test
         run: cargo test --workspace
 
@@ -373,9 +382,7 @@ jobs:
       - name: Ratchet delta runner tests
         run: python tools/ci/test_ratchet_delta.py
       - name: Aggregate ratchet delta
-        env:
-          RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: python tools/ci/ratchet_delta.py --base "$env:RATCHET_BASE" --export-env "$env:GITHUB_ENV"
+        uses: ./.github/actions/ratchet-delta
       - name: Test
         run: cargo test -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5
 

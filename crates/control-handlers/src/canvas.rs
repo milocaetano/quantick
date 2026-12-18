@@ -11,21 +11,27 @@ pub use schema::*;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
-use crate::wire::workspace::{
-    CanvasDimension, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto,
-    CanvasView,
-};
+use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
     CANVAS_MODULE_ID, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, Posture, READ, Spec, TRANSIENT,
 };
-use quantick_control_host::wire::canonical_f32;
+use quantick_control_wire::canvas::{
+    ADD_WIDGET_CAPABILITY_ID, DOCK_CAPABILITY_ID, FLOAT_CAPABILITY_ID, LAYOUT_PICKER_CAPABILITY_ID,
+    MAX_SEAM_TRAVEL_PT, MAXIMIZE_CAPABILITY_ID, MINIMIZE_CAPABILITY_ID,
+    OPEN_WINDOW_MENU_CAPABILITY_ID, PARK_CAPABILITY_ID, PICK_LAYOUT_CAPABILITY_ID,
+    POP_OUT_CAPABILITY_ID, REMOVE_CAPABILITY_ID, RESIZE_CAPABILITY_ID, RESTORE_CAPABILITY_ID,
+    RETURN_CAPABILITY_ID, SEAM_DRAG_CAPABILITY_ID, SHARE_DECIMAL_PLACES,
+};
+use quantick_control_wire::workspace::{
+    CanvasDimension, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto,
+    CanvasView, LayoutPickerResult,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::canvas::{
-    self, CanvasCommand, CanvasRect, CanvasRefusal, CanvasState, Corner, DockTarget, Drawn,
-    DropTarget, Edge, FloatHost, PaneKind, PaneMenuItem, PaneMode, RemoveAnswer, SplitAxis,
-    WidgetSpec,
+    self, CanvasCommand, CanvasRect, CanvasRefusal, CanvasState, Corner, DockTarget, Drawn, Edge,
+    FloatHost, PaneKind, PaneMode, SplitAxis,
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::de::DeserializeOwned;
@@ -485,50 +491,6 @@ const fn axis_of(dimension: CanvasDimension) -> SplitAxis {
     match dimension {
         CanvasDimension::Width => SplitAxis::Row,
         CanvasDimension::Height => SplitAxis::Column,
-    }
-}
-
-/// The capability that does what `item` does.
-#[must_use]
-pub const fn item_capability(item: PaneMenuItem) -> &'static str {
-    match item {
-        PaneMenuItem::Minimize => MINIMIZE_CAPABILITY_ID,
-        PaneMenuItem::Maximize => MAXIMIZE_CAPABILITY_ID,
-        PaneMenuItem::Restore => RESTORE_CAPABILITY_ID,
-        PaneMenuItem::OpenInNewWindow => POP_OUT_CAPABILITY_ID,
-        PaneMenuItem::ReturnToCanvas => RETURN_CAPABILITY_ID,
-        PaneMenuItem::Float => FLOAT_CAPABILITY_ID,
-        PaneMenuItem::Dock(_) => DOCK_CAPABILITY_ID,
-        PaneMenuItem::Remove => REMOVE_CAPABILITY_ID,
-    }
-}
-
-/// The capability that does what a drop on `target` does.
-#[must_use]
-pub const fn target_capability(target: DropTarget) -> &'static str {
-    match target {
-        DropTarget::Park(_) => PARK_CAPABILITY_ID,
-        DropTarget::Dock(_) | DropTarget::Float => DOCK_CAPABILITY_ID,
-    }
-}
-
-/// The add menu's capability, and the command its row `widget` takes.
-#[must_use]
-pub fn add_act(widget: &WidgetSpec) -> (&'static str, CanvasCommand) {
-    let widget_id = widget.id.to_owned();
-    (
-        ADD_WIDGET_CAPABILITY_ID,
-        CanvasCommand::AddWidget { widget_id },
-    )
-}
-
-/// The capability a dialog answer runs; Cancel runs none.
-#[must_use]
-pub const fn answer_capability(answer: RemoveAnswer) -> Option<&'static str> {
-    match answer {
-        RemoveAnswer::MinimizeInstead => Some(MINIMIZE_CAPABILITY_ID),
-        RemoveAnswer::Cancel => None,
-        RemoveAnswer::Remove => Some(REMOVE_CAPABILITY_ID),
     }
 }
 

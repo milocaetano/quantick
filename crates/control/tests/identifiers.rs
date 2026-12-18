@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::{fmt::Display, str::FromStr};
 
 use quantick_control::id::{
@@ -5,9 +6,9 @@ use quantick_control::id::{
     SnapshotScopeId,
 };
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::codes,
     schema::{generated_schema, validate_instance},
-    wire::RequestEnvelope,
 };
 use serde_json::json;
 

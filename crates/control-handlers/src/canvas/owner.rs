@@ -1,6 +1,7 @@
 //! Canvas transactions over the tab and workspace owners, independent of painting.
-use super::{CanvasHost, CanvasResult, ControlError, LayoutPickerResult, refused};
+use super::{CanvasHost, CanvasResult, ControlError, refused};
 use crate::widgets::WidgetError;
+use quantick_control_wire::workspace::LayoutPickerResult;
 use quantick_workspace::canvas::{self, CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
 use quantick_workspace::canvas::{Drawn, LayoutPreset};
 
@@ -52,33 +53,6 @@ pub fn answer(
         host.unsaved(),
         host.drawn(),
     ))
-}
-
-/// Consume scripted commands once, only after the canvas has drawn.
-pub fn canvas_hooks(
-    drawn: bool,
-    hooked: &mut bool,
-    inputs: impl FnOnce() -> (String, String),
-) -> (bool, Vec<CanvasCommand>) {
-    if !drawn || std::mem::replace(hooked, true) {
-        return (false, Vec::new());
-    }
-    let (add, acts) = inputs();
-    (add == "1", super::hook_acts(&acts))
-}
-
-/// A pinned gesture survives later hook observations unchanged.
-pub fn hold_from_hook(
-    state: &CanvasState,
-    value: impl FnOnce() -> String,
-    area: CanvasRect,
-    pinned: bool,
-) -> Option<(canvas::FloatGesture, (f32, f32))> {
-    if pinned {
-        return None;
-    }
-    let (held, (x, y)) = canvas::held_by_hook(state, &value())?;
-    Some((held, (area.x + x * area.w, area.y + y * area.h)))
 }
 
 pub(super) fn lend(

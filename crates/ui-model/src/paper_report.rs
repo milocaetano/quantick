@@ -1,5 +1,6 @@
 //! Per-account report and ledger presentation, composed by the Paper surface.
 //! IO returns moved terminal receipts; projections borrow the real account facts.
+use crate::invariant::Invariant;
 use std::collections::BTreeSet;
 
 use quantick_engine::civil::{CivilDate, TzOffset};
@@ -475,7 +476,7 @@ impl State {
     /// last currency picked, else the chart symbol's, else USD.
     pub fn merge_controls(&self, pnl: PnlReader<'_>, chart_symbol: &str) -> MergeControls {
         let rules = pnl.settings.catalog.currencies();
-        let usd = Currency::new(USD).expect("USD is a currency code");
+        let usd = Currency::new(USD).invariant("USD is a currency code");
         let Some(view) = &self.report_view else {
             return MergeControls {
                 switch: None,

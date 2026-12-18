@@ -12,22 +12,20 @@ A missing surface hook is a Should-fix.
 
 ## Hooks
 
-**Grep** `references/hook-registry.md` (one row per hook) for the surface you need; read it whole only for an inventory or coverage audit:
+**Grep** `docs/ui-harness/hook-prose.md` (one hand-written row per hook) for the surface you need; read it whole only for an inventory or coverage audit:
 
 ```sh
-grep -i 'heatmap\|book' .claude/skills/ui-harness/references/hook-registry.md
+grep -i 'heatmap\|book' docs/ui-harness/hook-prose.md
 ```
 
-Guards require `declare_hooks!` and `docs/ui-harness/hook-prose.md`.
-Edit prose only; regenerate with `cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry`.
-*Declared in* locates hooks; `app/launch_hooks.rs` documents launch order.
+Guards keep its names equal to the `declare_hooks!` lists; grep a name under `crates/` for its owner; `app/launch_hooks.rs` documents launch order.
 
 **Hooks require a harness feature.**
 `--features harness` enables all four families (`scenario-`, `control-`, `drawing-`, `quick-range-harness`).
 Default builds read only operator config captured by `crates/ui-egui/src/launch.rs`.
 Unregistered `QUANTICK_*` logs `UNKNOWN_HOOK` and disables session saving (`SAVES OFF` in the status line).
 
-**Adding one** — a new surface gets its hook in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `crate::hooks::declare_hooks![…]` and a row to `hook-prose.md`; regenerate.
+**Adding one** — a new surface gets its hook in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `crate::hooks::declare_hooks![…]` and a row to `hook-prose.md`.
 Read ownership:
 
 - a hook the window owns (menu opened, pointer parked, demo staged, history page asked, a frame budget) → `crates/ui-egui/src/harness.rs`: one `Harness` field, one `Harness::capture` line, one accessor named for its purpose;

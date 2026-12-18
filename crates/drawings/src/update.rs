@@ -2,6 +2,7 @@
 //! pane's marks, answering the [`DrawingEffect`]s only the window can carry
 //! out: a toast, a strategy that rode a removed mark, a confirmation.
 
+use crate::invariant::Invariant;
 use crate::{
     ChartPoint, DeleteOutcome, DrawingAuthor, DrawingBand, DrawingId, DrawingTool, Drawings,
     NewDrawing,
@@ -218,7 +219,7 @@ fn place(
     store.pending_name = name;
     for point in points {
         completed = store.place_with(tool, &band, point, |_| {
-            opening.take().expect("one opening look per placement")
+            opening.take().invariant("one opening look per placement")
         });
     }
     store.pending_name = None;

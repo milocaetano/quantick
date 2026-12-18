@@ -415,6 +415,15 @@ fn pane_switch_intents_land_by_id_and_an_unknown_id_is_missed() {
         unknown.missed && pane.price_view.flips_on_drag(),
         "a named call refuses it"
     );
+    let word = MenuIntent::SetPaneChoice {
+        id: "flip_on_drag".into(),
+        value: "off".into(),
+    };
+    let refused = apply(&mut pane, &mut window, [word]);
+    assert!(
+        refused.missed && pane.price_view.flips_on_drag(),
+        "a choice lands through the same setter, which refuses a word on a switch"
+    );
 }
 
 /// "Show trades": the scope and a source land on the pane's view, and the

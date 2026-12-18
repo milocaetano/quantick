@@ -230,7 +230,7 @@ impl Checker<'_> {
                 }
                 Ok(Base::Array(Box::new(element)))
             }
-            _ => unreachable!("only collection constructors are dispatched here"),
+            _ => crate::invariant::broken("only collection constructors are dispatched here"),
         }
     }
     fn collection_type(&self, op: Op, values: &[Type]) -> Result<Base, CollectionError> {
@@ -402,7 +402,7 @@ impl Checker<'_> {
                 }
                 Base::String
             }
-            _ => unreachable!("constructors handled above"),
+            _ => crate::invariant::broken("constructors handled above"),
         };
         Ok(result)
     }

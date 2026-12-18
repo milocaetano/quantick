@@ -98,7 +98,7 @@ pub(crate) fn draw(
     }
     ui.separator();
     let mut edited = session.state().style;
-    let body = crate::candle_view::draw_style_contents(ui, &mut edited, env.style_surface);
+    let body = crate::candle_style_window::draw_style_contents(ui, &mut edited, env.style_surface);
     if body.changed {
         session.update(Intent::EditStyle(edited, body.applied_preset, now));
     }

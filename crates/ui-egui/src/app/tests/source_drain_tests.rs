@@ -22,7 +22,7 @@ fn source_drain_reset_retains_empty_anchor_debt_then_settles_populated_series() 
         .unwrap();
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.slots(), 3);
-    let tool = drawings::DRAWING_TOOLS
+    let tool = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .unwrap();
@@ -161,7 +161,7 @@ fn source_drain_same_interpreter_early_reanchor_leaves_real_coordinates_stale() 
             .try_send(FeedEvent::Backfilled(prints(100, 250)))
             .unwrap();
         app.active_tab_mut().drain_feed(tab_id);
-        let tool = drawings::DRAWING_TOOLS
+        let tool = quantick_drawings::DRAWING_TOOLS
             .into_iter()
             .find(|tool| tool.id() == "rectangle")
             .unwrap();
@@ -213,7 +213,7 @@ fn source_drain_same_interpreter_early_reanchor_leaves_real_coordinates_stale() 
 fn finish_indicator_commands(pane: &mut pane::ChartPane) {
     let (tx, rx) = std::sync::mpsc::channel();
     pane.indicator_worker
-        .send(crate::indicator_worker::WorkerCommand::Flush(tx));
+        .send(quantick_chart::indicator_session::WorkerCommand::Flush(tx));
     assert_eq!(
         pane.indicator_worker.await_reply(&rx),
         Some(()),
@@ -229,7 +229,7 @@ fn source_drain_same_interpreter_early_publication_omits_the_actual_worker_previ
         let (mut app, events, _commands, _book) = test_app();
         let tab_id = app.runtime.tabs.active_id();
         let pane = &mut app.active_tab_mut().flow_pane;
-        pane.add_indicator(crate::indicator_worker::IndicatorSource::Script {
+        pane.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
             name: "Drain close".to_owned(),
             text: "indicator(\"Drain close\")\nplot(close)".to_owned(),
         });

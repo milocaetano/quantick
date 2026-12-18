@@ -3,10 +3,10 @@
 //! to the observer scene, and what their presses do.
 
 use eframe::egui;
-use quantick_control_handlers::canvas::{
+use quantick_control_wire::canvas::{
     LAYOUT_PICKER_CAPABILITY_ID, OPEN_WINDOW_MENU_CAPABILITY_ID, PICK_LAYOUT_CAPABILITY_ID,
 };
-use quantick_control_handlers::workspace_book::WORKSPACE_SAVE_TO_CAPABILITY_ID;
+use quantick_control_wire::workspace_calls::WORKSPACE_SAVE_TO_CAPABILITY_ID;
 use quantick_ui_model::canvas_popovers::picked;
 use quantick_workspace::canvas::LayoutMarks;
 
@@ -148,7 +148,7 @@ fn publish(
         &state.workspace,
         rects.name,
         workspace_open,
-        Some(quantick_control_handlers::workspace_book::cell_menu::MENU_CAPABILITY_ID),
+        Some(quantick_ui_model::cell_menu::MENU_CAPABILITY_ID),
     );
     workspace.description = state.colour.map(|colour| colour.describe(dark));
     controls.push(workspace);
@@ -188,7 +188,7 @@ fn publish(
     }
     let add = &app.chrome.add_menu;
     if let Some(door) = add.door {
-        let cap = Some(quantick_control_handlers::canvas::ADD_WIDGET_CAPABILITY_ID);
+        let cap = Some(quantick_control_wire::canvas::ADD_WIDGET_CAPABILITY_ID);
         controls.push(control(
             "add_widget",
             "Add to canvas",

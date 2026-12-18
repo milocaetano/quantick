@@ -1,6 +1,7 @@
-use crate::panel_test_support::TestPass as _;
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::event_test_support::{key_press, press_at};
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_workspace::market_list::{
     CatalogMarket, MarketSnapshot, PaletteIntent, Venue, VenueKind,
 };
@@ -106,30 +107,12 @@ fn text_rect(output: &egui::FullOutput, needle: &str) -> egui::Rect {
         .unwrap_or_else(|| panic!("{needle} is painted"))
 }
 
-fn press(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(at),
-        egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        },
-    ]
-}
-
 fn click(surface: &mut MarketPaletteSurface, ctx: &egui::Context, at: egui::Pos2) -> [Frame; 2] {
-    [true, false].map(|pressed| frame(surface, ctx, press(at, pressed)))
+    [true, false].map(|pressed| frame(surface, ctx, press_at(at, pressed)))
 }
 
 fn key(key: Key) -> Vec<egui::Event> {
-    vec![egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }]
+    vec![key_press(key)]
 }
 
 fn selected(surface: &mut MarketPaletteSurface) -> String {

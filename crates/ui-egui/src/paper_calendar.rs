@@ -21,7 +21,7 @@ use egui_phosphor::regular as icons;
 use crate::paper_chrome::fmt_signed_points;
 use crate::scene_painter::{self, boxed};
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::report::calendar_scene::{self, DayCellInput};
 
 // Re-export the shared civil-date types and formatting for app consumers.
@@ -33,16 +33,12 @@ pub(crate) use quantick_engine::civil::{CivilDate, WEEK_DAYS, weekday_abbr};
 /// resizing the report window as the user pages through months.
 const MONTH_GRID_ROWS: usize = 6;
 
-/// Today's civil date on the display clock. The app layer may read a wall
-/// clock — the engine and the pure modules may not — and this is the one
-/// place it does so for a date: the calendar's fallback when no saved
-/// trade names a month to open on.
+/// Today's civil date on the display clock, from the wall clock the shell's
+/// runtime reads — the engine and the pure modules may not — and the one
+/// place the window asks it for a date: the calendar's fallback when no
+/// saved trade names a month to open on.
 pub(crate) fn today(tz: TzOffset) -> CivilDate {
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
-        .unwrap_or(0);
-    CivilDate::from_ms(now_ms, tz)
+    CivilDate::from_ms(quantick_shell_runtime::metrics::wall_clock_ms(), tz)
 }
 
 pub(crate) use quantick_paper::report::calendar::{DayFace, DayIndex, month_name};

@@ -26,10 +26,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use crate::wire::recovery::{
-    FEED_SCOPE_ID, REBUILD, REBUILD_PERMISSIONS, REBUILD_STALE, RECOVERY_MODULE_ID,
-};
 use crate::{
     JournalAccess,
     market_tab::{
@@ -37,6 +33,10 @@ use crate::{
         switch_market,
     },
     tabs::{tab_closed, tab_index},
+};
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use quantick_control_wire::recovery::{
+    FEED_SCOPE_ID, REBUILD, REBUILD_PERMISSIONS, REBUILD_STALE, RECOVERY_MODULE_ID,
 };
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -118,7 +118,7 @@ pub struct FeedTabSnapshot {
     /// tab is off screen. Optional so a v1 payload recorded before it keeps
     /// parsing; the application always reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub history_load: Option<crate::wire::history::HistoryLoadSnapshot>,
+    pub history_load: Option<quantick_control_wire::history::HistoryLoadSnapshot>,
     pub live_trade_count: WireU64,
     #[schemars(extend("x-unit" = "unix_milliseconds"))]
     pub latest_trade_unix_ms: Option<i64>,
@@ -153,7 +153,7 @@ pub struct FeedTabSnapshot {
     /// The deal recorder, where the feed carries a deal counter; absent on
     /// a feed without one. The same view the REC control draws.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deal_recording: Option<crate::wire::deal_recording::DealRecordingSnapshot>,
+    pub deal_recording: Option<quantick_control_wire::deal_recording::DealRecordingSnapshot>,
     /// What every surface on screen says about this feed, from the one state
     /// they all read. Optional, so additive to v1; the application always
     /// reports it.
@@ -436,18 +436,15 @@ pub fn no_feed_generation() -> WireU64 {
     WireU64::new(0)
 }
 
-pub const FEED_TEST: &str = "a_dropped_feed_recovery_answer_is_replayed_and_the_recovery_runs_once";
-
 /// The feed generation moves on every respawn.
-pub const FEED_GENERATION_TEST: &str =
-    "the_feed_generation_advances_on_every_respawn_and_reads_back";
+pub const FEED_GENERATION_TEST: &str = "the_feed_generation_advances_by_one_on_every_attach";
 /// How a client reconciles an interrupted call that respawns a feed or arms its recorder.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
 /// here, beside the capability it reconciles.
 pub const READBACKS: &[Readback] = &[
     snapshot(
-        crate::wire::contract_roll::CONTRACT_ROLL_CAPABILITY_ID,
+        quantick_control_wire::contract_roll::CONTRACT_ROLL_CAPABILITY_ID,
         Optional,
         FEED_SCOPE_ID,
         "tabs[].active_symbol",
@@ -476,7 +473,7 @@ pub const READBACKS: &[Readback] = &[
         FEED_SCOPE_ID,
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
-        &[FEED_TEST, EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
+        &[EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
     ).replays_stateful(),
     snapshot(
         "feed.reload",
@@ -484,7 +481,7 @@ pub const READBACKS: &[Readback] = &[
         FEED_SCOPE_ID,
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
-        &[FEED_TEST, EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
+        &[EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
     ).replays_stateful(),
     snapshot(
         "feed.deal_recording.set",

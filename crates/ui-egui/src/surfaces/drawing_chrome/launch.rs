@@ -39,11 +39,14 @@ impl Chrome<'_> {
 /// Binds the model's note plan to the host's timestamp vocabulary.
 pub(crate) struct NotePlacement;
 impl NotePlacement {
-    pub fn point(plan: scenario::NotePlacement, time: Option<i64>) -> crate::drawings::ChartPoint {
-        crate::drawings::ChartPoint::at_time(plan.slot as f32 + 0.5, plan.price, time)
+    pub fn point(
+        plan: scenario::NotePlacement,
+        time: Option<i64>,
+    ) -> quantick_drawings::ChartPoint {
+        quantick_drawings::ChartPoint::at_time(plan.slot as f32 + 0.5, plan.price, time)
     }
-    pub fn tool() -> Option<crate::drawings::DrawingTool> {
-        crate::drawings::DRAWING_TOOLS
+    pub fn tool() -> Option<quantick_drawings::DrawingTool> {
+        quantick_drawings::DRAWING_TOOLS
             .into_iter()
             .find(|tool| tool.holds_text())
     }

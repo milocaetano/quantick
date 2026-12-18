@@ -7,19 +7,19 @@
 //! takes, so a click and an agent reach the same owner method.
 
 use eframe::egui;
-use quantick_control_handlers::window_act::{WindowAct, WindowHost};
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_control_handlers::{
-    alerts::AlertsHost, desk::DeskAct, layout::LayoutOwner,
-    orderflow_settings::OrderflowSettingsHost, trade::PaperHost,
-};
+use quantick_control::error::ControlError;
+use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::strategy_describe::Command as StrategyDescribeCommand;
+use quantick_session::window_act::WindowAct;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
+use quantick_shell_runtime::ui_commands::{UiCommandHost, commands};
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 
 use crate::app::{ChromePort, GatewayPort, TabsPort};
 use crate::canvas_layout::LayoutPreset;
-use crate::layouts::LayoutError;
-use crate::{layout_strip::StripAction, ui_state::PanelSection};
+use crate::layout_strip::StripAction;
 use quantick_layers::ChartLayer;
+use quantick_stores::ui_state::PanelSection;
 
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
@@ -67,6 +67,8 @@ pub(in crate::app) enum MenuCall {
     OpenOrderFlowPanel(PanelSection),
     /// A window surface's act, owned by `window_act`.
     Window(WindowAct),
+    /// `strategy.describe`: open the strategy-describe conversation.
+    DescribeStrategy,
 }
 
 impl MenuCommand {
@@ -101,63 +103,45 @@ impl MenuCommand {
 impl MenuCall {
     /// Carry the command out through the port its named call's handler
     /// takes. A refusal the trader should read comes back as the error.
-    pub(in crate::app) fn run<W>(self, window: &mut W) -> Result<(), LayoutError>
+    pub(in crate::app) fn run<W>(self, window: &mut W) -> Result<(), ControlError>
     where
-        W: TabsPort
-            + ChromePort
-            + GatewayPort
-            + AlertsHost
-            + PaperHost
-            + quantick_control_handlers::desk::DeskHost
-            + OrderflowSettingsHost
-            + WindowHost
-            + ?Sized,
+        W: TabsPort + ChromePort + GatewayPort + UiCommandHost + ?Sized,
     {
+        let mut ui = |cmd| _ = commands(window).send(cmd);
         match self {
-            Self::OpenAlerts => _ = window.alerts().alert_open(),
+            Self::OpenAlerts => ui(UiCommand::OpenAlerts),
             Self::ToggleLayer(layer) => {
                 let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
                 let index = reads.active_tab_index();
                 let tab = &reads.tabs()[index];
                 let (pane, side) = (tab.focused_pane(), tab.focused_side());
-                let blocked = pane.layer_blocked(layer, tab.capabilities(reads.config()));
-                let visible = !pane.layer_visible(layer, style);
-                if blocked.is_none() {
+                if pane
+                    .layer_blocked(layer, tab.capabilities(reads.config()))
+                    .is_none()
+                {
+                    let visible = !pane.layer_visible(layer, style);
                     window.layers().set_visible(index, side, layer, visible);
                 }
             }
-            Self::ApplyLayoutPreset(preset) => {
-                let index = window.tab_reads().active_tab_index();
-                let mut owner: Box<dyn LayoutOwner + '_> = window.workspace_calls().into();
-                _ = owner.layout_tab(index).map(|tab| tab.pick_preset(preset));
-            }
+            Self::ApplyLayoutPreset(preset) => ui(UiCommand::ApplyLayoutPreset(preset.id)),
             Self::SwitchLayoutIndex(index) => {
-                let switched = window.workspace_calls().layout().switch_layout_index(index);
-                return switched.map(|_| ());
-            }
-            Self::Strip(action) => window.workspace_calls().layout().apply_strip_action(action),
-            Self::MoveContextChart { from, to } => {
-                let tab = window.tab_reads().tabs().active_id();
-                window
+                return window
                     .workspace_calls()
                     .layout()
-                    .move_context_pane(tab, from, to);
+                    .switch_layout_index(index)
+                    .map(|_| ())
+                    .map_err(|error| ControlError::invalid_request(error.to_string()));
             }
+            Self::Strip(action) => window.workspace_calls().layout().apply_strip_action(action),
+            Self::MoveContextChart { from, to } => ui(UiCommand::MoveContextChart { from, to }),
             Self::TakeMark => window.take_mark(None),
-            Self::Desk(act) => _ = window.desk().map(|mut desk| desk.act(act)),
-            Self::Trade(command) => {
-                _ = window
-                    .paper()
-                    .active_desk_mut()
-                    .map(|desk| desk.execute(command));
-            }
-            Self::Window(act) => _ = window.surfaces().act(act),
-            Self::OpenOrderFlowPanel(section) => {
-                let tab = window.tab_reads().tabs().active_id();
-                _ = window
-                    .panel_owner()
-                    .panel_seat(tab)
-                    .and_then(|mut seat| seat.open(Some(section)));
+            Self::Desk(act) => ui(UiCommand::Desk(act)),
+            Self::Trade(command) => ui(UiCommand::Trade(command)),
+            Self::Window(act) => ui(UiCommand::Window(act)),
+            Self::OpenOrderFlowPanel(section) => ui(UiCommand::OpenOrderFlowPanel(section)),
+            Self::DescribeStrategy => {
+                commands(window)
+                    .send(UiCommand::DescribeStrategy(StrategyDescribeCommand::Open))?;
             }
         }
         Ok(())
@@ -191,7 +175,7 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::OpenSettings(SettingsSection::Display));
     }
     if pressed(&REPLAY_SHORTCUT) {
-        let replay = quantick_control_handlers::wire::windows::REPLAY_BROWSER;
+        let replay = quantick_control_wire::windows::REPLAY_BROWSER;
         commands.push(MenuCommand::window(WindowAct::Open(replay)));
     }
     if pressed(&DOCK_SHORTCUT) {
@@ -236,7 +220,7 @@ pub(super) fn read_shortcuts(
     if chart_on_screen && pressed(&LEGEND_SHORTCUT) {
         commands.push(MenuCommand::window(WindowAct::ToggleLegend));
     }
-    if pressed(&crate::control::MARK_SHORTCUT) {
+    if pressed(&crate::surfaces::access_panel::MARK_SHORTCUT) {
         commands.push(MenuCommand::Call(MenuCall::TakeMark));
     }
     if pressed(&SAVE_WORKSPACE_SHORTCUT) {

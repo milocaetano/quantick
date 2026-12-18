@@ -1,5 +1,5 @@
 //! Lend the canvas family its tab, saved workspace and presentation owners.
-use quantick_control_handlers::canvas::{LayoutPickerResult, owner::CanvasOwner};
+use quantick_control_handlers::canvas::owner::CanvasOwner;
 use quantick_control_handlers::widgets::WidgetError;
 use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
 use quantick_workspace::canvas::{Drawn, LayoutPreset};
@@ -24,11 +24,10 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     }
     fn unsaved(&self) -> bool {
         let tab = self.runtime.tabs.active_id();
-        self.runtime
-            .workspace
-            .files
-            .book()
-            .unsaved(tab, super::tab_workspaces::live_recipe(self.runtime, tab))
+        self.runtime.workspace.files.book().unsaved(
+            tab,
+            quantick_shell_runtime::workspace_owners::live_recipe(self.runtime, tab),
+        )
     }
     fn origin(&self) -> (f32, f32) {
         self.runtime.active_tab().ui.floats.origin
@@ -41,8 +40,7 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     }
     fn show_widget(&mut self, id: &'static str) -> Result<(), WidgetError> {
         use quantick_control_handlers::widgets::WidgetOwner;
-        self.runtime
-            .widget_desk(&mut self.surfaces.widgets, self.config)
+        super::workspace_runtime::widget_desk(self.runtime, &mut self.surfaces.widgets, self.config)
             .widget(id, Some(true))
             .map(|_| ())
     }
@@ -62,7 +60,7 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     fn open_window_menu(&mut self) -> bool {
         self.chrome.window_menu.open_from_toolbar()
     }
-    fn picker_read(&self) -> LayoutPickerResult {
+    fn picker_read(&self) -> quantick_control_wire::workspace::LayoutPickerResult {
         let (workspace, _, marks) = self
             .runtime
             .workspace

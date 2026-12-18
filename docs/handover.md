@@ -64,9 +64,8 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    delta") compares the raw bytes of a baseline that has `.d` fragments, so
    even a header-only edit fails. Undo the edit, or fold downward with
    `cargo run -q -p quantick-guards -- --tighten --fold`.
-4. **Generated files drift after a merge.** The capability inventory, the
-   retry and UI-behaviour matrices, the hook registry and `schemas/control`
-   are generated from code; a clean text merge can still leave them stale.
+4. **Generated files drift after a merge.** The schemas committed under
+   `schemas/control` are generated from code; a clean text merge can still leave them stale.
    Never hand-merge them: `sh tools/merge_main.sh` merges `origin/main` and
    regenerates, and `sh tools/merge_main.sh --continue` finishes after you
    resolve the hand-written conflicts. Drift tests: the "Generated-file drift"
@@ -98,9 +97,9 @@ in `ui-egui`, and `a_reconnect_withdraws_the_last_sessions_settlement` in
 | An MCP or control-plane call | [control-plane/](control-plane/) |
 | A feed or the replay source | [market-replay.md](market-replay.md), `crates/feed*` |
 | Chart look and themes | [appearance.md](appearance.md) |
-| Crate size limits | [architecture/sizes.md](architecture/sizes.md) |
+| Crate size limits | `cargo run -q -p quantick-guards -- --report` |
 | A quality budget (latency, session length) | [quality/](quality/) |
-| Terms (ratchet, fragment, docking) | [START_HERE.md glossary](START_HERE.md#glossary) |
+| Terms (ratchet, fragment, docking) | [glossary](glossary.md) |
 
 ## Who or what owns each gate
 

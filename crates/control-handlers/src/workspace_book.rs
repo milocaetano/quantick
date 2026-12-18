@@ -7,14 +7,15 @@
 //!
 //! Rate class: a human or an agent acting on the window. Never per trade.
 
-use crate::wire::window_menu as text;
-use crate::wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceColourRow};
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::window_menu as text;
+use quantick_control_wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceColourRow};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::close_queue::{
@@ -35,15 +36,12 @@ use crate::owner_fault::OwnerFault;
 use crate::tabs::TabDirectory;
 
 mod calls;
-pub mod cell_menu;
 pub mod colour_popover;
 pub mod manage;
-pub mod manage_wire;
 mod revert;
-mod shapes;
 pub mod switch;
 pub use calls::{READBACKS, register};
-pub use shapes::*;
+use quantick_control_wire::workspace_calls::*;
 pub use switch::{menu_prompt, prompt_answer};
 
 pub(crate) fn unavailable() -> ControlError {

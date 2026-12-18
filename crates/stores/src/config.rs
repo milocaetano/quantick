@@ -17,6 +17,7 @@ mod asset_modes;
 mod contract_rolls;
 mod costs;
 mod feed;
+mod heat_profiles;
 mod icons;
 mod loading;
 mod market_asset;
@@ -33,7 +34,7 @@ pub use loading::{
     ConfigError, ConfigSource, StartupSelectionError, apply_startup_selection, load_from,
     parse_config_source, read_config_source,
 };
-pub use sections::parse_with_private_section;
+pub use sections::{load_with_private_section, parse_with_private_section};
 pub use widgets::{DEFAULT_BIG_TRADE_PRESETS, NotionalKind, WidgetSetup};
 
 use crate::symbols_file::AddedSymbols;
@@ -222,9 +223,35 @@ pub struct AppConfig {
     pub deals: DealsSettings,
     #[serde(default)]
     pub history: HistorySettings,
+    /// Heat profiles this config defines (`[heat_profiles.<name>]`), beside
+    /// the built-in ones an asset may also name
+    /// ([`quantick_orderflow::heat_profile::BUILT_IN_HEAT_PROFILES`]).
+    #[serde(default, deserialize_with = "heat_profiles::read_defined")]
+    pub heat_profiles: BTreeMap<String, quantick_orderflow::HeatProfile>,
 }
 
 impl AppConfig {
+    /// A config opening on `default_feed`/`default_symbol` over `feeds`, every
+    /// optional section at its default, as an absent TOML section reads.
+    #[must_use]
+    pub fn with_feeds(
+        default_feed: impl Into<String>,
+        default_symbol: impl Into<String>,
+        feeds: Vec<FeedConfig>,
+    ) -> Self {
+        Self {
+            default_feed: default_feed.into(),
+            default_symbol: default_symbol.into(),
+            feeds,
+            metatrader: MetaTraderSettings::default(),
+            broker: BrokerSettings::default(),
+            paper: PaperSettings::default(),
+            deals: DealsSettings::default(),
+            history: HistorySettings::default(),
+            heat_profiles: BTreeMap::new(),
+        }
+    }
+
     #[must_use]
     pub fn feed(&self, id: &str) -> Option<&FeedConfig> {
         self.feeds.iter().find(|f| f.id == id)

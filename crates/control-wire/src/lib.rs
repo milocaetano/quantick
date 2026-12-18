@@ -25,9 +25,14 @@ macro_rules! schema_module {
     ($family:ident [$(catalog,)? readbacks]) => {
         pub mod $family;
     };
+    ($family:ident [readbacks, handler_catalog: $($path:ident)::+]) => {
+        pub mod $family;
+    };
 }
 
+mod capability_spec;
 pub(crate) mod held;
+pub mod local_invoke;
 // A plain `mod`: its exported macro is then reachable by path.
 mod manifest;
 

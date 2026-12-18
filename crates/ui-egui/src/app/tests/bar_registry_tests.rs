@@ -110,7 +110,7 @@ fn bar_registry_commands_match_admitted_remote_changes_and_refuse_missing_inputs
         assert!(
             matches!(
                 response.outcome,
-                quantick_control::wire::ResponseOutcome::Success { .. }
+                quantick_control::envelope::ResponseOutcome::Success { .. }
             ),
             "{text}: {:?}",
             response.outcome
@@ -172,7 +172,7 @@ fn a_remote_bar_change_shows_on_that_panes_header() {
     );
     assert!(matches!(
         response.outcome,
-        quantick_control::wire::ResponseOutcome::Success { .. }
+        quantick_control::envelope::ResponseOutcome::Success { .. }
     ));
     let texts = painted_text(&run_frame(&mut app, &ctx));
     assert!(
@@ -219,7 +219,7 @@ fn remote_bar_call(
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
     payload: serde_json::Value,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     let request_id = client
         .send_versioned("layout.pane.set_bar_spec", 2, payload)
         .unwrap();
@@ -284,7 +284,11 @@ impl BarResponseGate {
             .control_access
             .as_mut()
             .unwrap()
-            .enable_before_write_for_test(ctx, directory.to_path_buf(), before_write);
+            .enable_before_write_for_test(
+                crate::control::repaint(ctx),
+                directory.to_path_buf(),
+                before_write,
+            );
         wait_for_test_gateway_descriptor(app, ctx);
         Self {
             target,
@@ -456,7 +460,7 @@ fn delayed_bar_response_fixture(unwind: bool) {
     assert_eq!(response.request_id, request_id);
     assert!(matches!(
         response.outcome,
-        quantick_control::wire::ResponseOutcome::Success { .. }
+        quantick_control::envelope::ResponseOutcome::Success { .. }
     ));
     assert_eq!(app.active_tab().flow_pane.series.state.spec(), &config);
     assert!(
@@ -485,7 +489,7 @@ fn show_as_trades_refused_toasts_the_selectors_reason() {
     use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
     let (mut app, _feed, _commands, _book) = test_app();
     app.apply_toolbar_action(crate::toolbar::ToolbarAction::DealRecording(
-        crate::deal_recording::DealRecordingAction::ShowAsTrades,
+        quantick_replay::recorder::DealRecordingAction::ShowAsTrades,
     ));
     let refusal = SelectionError::Unavailable(BarUnavailable::DealCounter).to_string();
     assert_eq!(

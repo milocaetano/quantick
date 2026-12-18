@@ -9,7 +9,11 @@ fn workspace(file: &str, source: &str, allowlist: &str) -> ScratchDir {
         .expect("scratch dirs are creatable");
     fs::write(&path, source).expect("the source is writable");
     fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
-    fs::write(root.join(ALLOWLIST_FILE), allowlist).expect("the allowlist is writable");
+    fs::write(
+        root.join(ALLOWLIST_FILE),
+        format!("[{ALLOWLIST_SECTION}]\n{allowlist}"),
+    )
+    .expect("the allowlist is writable");
     root
 }
 
@@ -131,19 +135,19 @@ fn a_malformed_or_stale_entry_is_a_finding() {
     let cases = [
         (
             "crates/stores/src/m.rs fs::write\n",
-            ":1: `crates/stores/src/m.rs fs::write` signs no reason",
+            ":2: `crates/stores/src/m.rs fs::write` signs no reason",
         ),
         (
             "crates/stores/src/m.rs fs::read a reason\n",
-            ":1: `fs::read` is not a call this guard scans for",
+            ":2: `fs::read` is not a call this guard scans for",
         ),
         (
             "crates/stores/src/m.rs fs::write a\ncrates/stores/src/m.rs fs::write b\n",
-            ":2: crates/stores/src/m.rs fs::write is already signed on line 1",
+            ":3: crates/stores/src/m.rs fs::write is already signed on line 2",
         ),
         (
             "crates/stores/src/m.rs fs::write a\ncrates/stores/src/m.rs fs::rename b\n",
-            ":2: signs `fs::rename` in crates/stores/src/m.rs, which no longer calls it",
+            ":3: signs `fs::rename` in crates/stores/src/m.rs, which no longer calls it",
         ),
     ];
     for (allowlist, expected) in cases {
@@ -177,4 +181,30 @@ fn the_hook_reads_scanned_production_source_and_skips_allowlist_problems() {
     );
     assert!(check_file(root.path(), "crates/ui-egui/src/export_tests.rs").is_empty());
     assert!(check_file(root.path(), "crates/feed/src/rates.rs").is_empty());
+}
+
+/// Every shell-layer crate is scanned: the window and its runtime both hold
+/// the trader's paths, so a write that moves between them stays in view.
+#[test]
+fn every_shell_layer_crate_is_scanned() {
+    for name in crate::graph::SHELL_LAYER {
+        assert!(
+            SCANNED_CRATES.contains(name),
+            "`{name}` is in the shell layer and the durable-write scan skips it"
+        );
+    }
+}
+
+/// A raw write in the shell's runtime is a finding like one in the window.
+#[test]
+fn a_raw_write_in_the_shell_runtime_is_a_finding() {
+    assert!(in_scope("crates/shell-runtime/src/paper_home.rs"));
+    assert!(!in_scope("crates/shell-runtime/src/paper_home_tests.rs"));
+    assert_eq!(
+        hits("fn save() { std::fs::write(\"a\", b\"\"); }\n")
+            .into_iter()
+            .map(|(line, raw)| (line, raw.name))
+            .collect::<Vec<_>>(),
+        [(1, "fs::write")]
+    );
 }

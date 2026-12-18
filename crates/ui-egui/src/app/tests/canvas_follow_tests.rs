@@ -8,13 +8,6 @@ use quantick_control_handlers::canvas::CanvasHost;
 use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::canvas::{PaneMode, PaneSlot, seat_slot};
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
-    for _ in 1..count {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
-}
-
 /// A tab laid out as `id`, its charts built.
 fn laid_out(id: &str) -> (QuantickApp, egui::Context) {
     let (mut app, _evt, _cmd, _book) = test_app();
@@ -45,12 +38,6 @@ fn band(app: &QuantickApp, side: PaneSide) -> Option<egui::Rect> {
         .filter(|(drawn, _)| *drawn == side)
         .map(|(_, rect)| *rect)
         .next()
-}
-
-fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
-    (app.active_tab().ui.menus.drawn.iter())
-        .find(|control| control.id == id)
-        .map(|control| control.rect)
 }
 
 /// C6: the focused chart, minimized, hands focus to a drawn chart, and the
@@ -218,7 +205,7 @@ fn a_stacked_fold_is_the_models_and_restores_by_name() {
     let tab_id = app.runtime.tabs.active_id();
     let tab = app.active_tab_mut();
     let pair = (tab.time_panes[0].id, tab.time_panes[1].id);
-    let agent = quantick_control::wire::ActorKind::Agent;
+    let agent = quantick_control::envelope::ActorKind::Agent;
     let folded = tab.resize_context_pair(tab_id, pair, 1.0, agent);
     assert!(matches!(folded, Some(Ok((_, true)))), "{folded:?}");
     frames(&mut app, &ctx, 2);
@@ -249,7 +236,7 @@ fn an_expand_reads_the_inner_fold_the_window_draws() {
     let tab_id = app.runtime.tabs.active_id();
     let tab = app.active_tab_mut();
     let pair = (tab.time_panes[0].id, tab.time_panes[1].id);
-    let agent = quantick_control::wire::ActorKind::Agent;
+    let agent = quantick_control::envelope::ActorKind::Agent;
     tab.resize_context_pair(tab_id, pair, 1.0, agent);
     frames(&mut app, &ctx, 2);
     assert!(app.active_tab_mut().set_context_collapsed(true));

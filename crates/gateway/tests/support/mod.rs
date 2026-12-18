@@ -19,17 +19,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, bounded};
+use quantick_control::envelope::{ActorContext, ResponseEnvelope, ResponseOutcome};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::id::{
     ConnectionId, InstanceId, ModuleId, PermissionId, ProfileId, SnapshotScopeId,
 };
 use quantick_control::registry::ModuleDescriptor;
-use quantick_control::wire::{ActorContext, ResponseEnvelope, ResponseOutcome, WireU64};
+use quantick_control::system::{BuildIdentity, BuiltBy};
+use quantick_control::wire::WireU64;
 use quantick_control_handlers::observer::{
     DeferredActionResult, ObserverContract, PreparedDispatch, UiReadExecution, UiReadPort,
 };
-use quantick_control_handlers::wire::chart::{ChartWindowInput, ChartWindowPage};
-use quantick_control_handlers::wire::evidence::{EvidenceCapture, EvidenceCaptureInput};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{
@@ -42,8 +42,9 @@ use quantick_control_host::evidence::EvidenceStore;
 use quantick_control_host::gateway_limits::GatewayLimits;
 use quantick_control_host::journal::{EventJournal, EventPage, NewEvent};
 use quantick_control_host::projection::{ProjectionRegistry, SnapshotCapture};
-use quantick_control_host::system::{BuildIdentity, BuiltBy};
 use quantick_control_local::client::{ConnectOptions, LocalClient, discover_in};
+use quantick_control_wire::chart::{ChartWindowInput, ChartWindowPage};
+use quantick_control_wire::evidence::{EvidenceCapture, EvidenceCaptureInput};
 use quantick_gateway::{
     ConnectionStatus, GatewayOptions, GatewayRuntime, GatewayStart, LifecycleEvent,
     ProcessIdentity, UiRequest, drain_bounded_since,

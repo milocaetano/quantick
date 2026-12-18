@@ -7,6 +7,7 @@ use crate::toolrail::ToolRail;
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
 use quantick_chart_interaction::drawing_commands::{DrawingKeyPress, KeyAct};
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::drawing_chrome::{PasteChord, PasteKeys};
 use std::time::Instant;
 /// Ctrl/Cmd+V or Shift+Insert; [`PasteChord`] owns which frame pastes.
@@ -66,7 +67,7 @@ impl DrawingControllerAccess<'_> {
         &mut self,
         host: &mut DrawingAccess<'_>,
         tools: &mut ToolRail,
-        alerts: &mut dyn crate::audio::AlertSink,
+        alerts: &mut dyn quantick_alerts::delivery::AlertSink,
         ctx: &egui::Context,
         now: Instant,
         pointer_on_dock: bool,
@@ -155,7 +156,7 @@ impl DrawingControllerAccess<'_> {
             .and_then(|index| host.drawings().items().get(index))
         {
             self.chrome.copy_drawing(drawing);
-            effects.note("Drawing copied. Press Ctrl+V to paste.", Instant::now());
+            effects.note("Drawing copied. Press Ctrl+V to paste.", instant_now());
         }
     }
 }
@@ -199,8 +200,8 @@ impl DrawingControllerAccess<'_> {
         &mut self,
         host: &mut DrawingAccess<'_>,
         effects: &mut DrawingEffects,
-        alerts: &mut dyn crate::audio::AlertSink,
+        alerts: &mut dyn quantick_alerts::delivery::AlertSink,
     ) {
-        effects.absorb(execute::duplicate(host, alerts), Instant::now());
+        effects.absorb(execute::duplicate(host, alerts), instant_now());
     }
 }

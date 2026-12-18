@@ -108,7 +108,7 @@ fn title_bar_narrow_overflow_keeps_selection_plus_and_window_buttons_reachable()
 
 #[test]
 fn title_bar_window_requests_emit_native_commands_without_mutating_markets() {
-    use quantick_control_handlers::wire::native_window::WindowState;
+    use quantick_control_wire::native_window::WindowState;
     let mut h = app_harness(test_app().0, egui::vec2(1200.0, 760.0));
     let identity = h.state().runtime.tabs.active_id();
     for state in [

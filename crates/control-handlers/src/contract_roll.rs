@@ -5,12 +5,6 @@
 //! about to be looked up under. The next contract is only ever the config's.
 use crate::call::parse;
 use crate::feed_source::SourceSwitchRefusal;
-use crate::wire::contract_roll::{
-    CONTRACT_ROLL_EVENT_KIND, ContractRollInput, ContractRollResult, FROM_SYMBOL_PRECONDITION,
-    LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION, PAPER_FLAT_PRECONDITION,
-    ROLL_CONFIGURED_PRECONDITION, TARGET_OFFERED_PRECONDITION,
-};
-use crate::wire::recovery::RECOVERY_MODULE_ID;
 use crate::{
     market_tab::{
         MarketTab as _, MarketTabHost, feed_offers, market, next_contract, switch_market,
@@ -18,10 +12,16 @@ use crate::{
     notify::NotifyAccess,
     tabs::{tab_closed, tab_index},
 };
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::contract_roll::{
+    CONTRACT_ROLL_EVENT_KIND, ContractRollInput, ContractRollResult, FROM_SYMBOL_PRECONDITION,
+    LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION, PAPER_FLAT_PRECONDITION,
+    ROLL_CONFIGURED_PRECONDITION, TARGET_OFFERED_PRECONDITION,
+};
+use quantick_control_wire::recovery::RECOVERY_MODULE_ID;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
@@ -201,9 +201,9 @@ where
 {
     registry.register(
         spec_descriptor::<
-            crate::wire::contract_roll::ContractRollInput,
-            crate::wire::contract_roll::ContractRollResult,
-        >(&crate::wire::contract_roll::CONTRACT_ROLL),
+            quantick_control_wire::contract_roll::ContractRollInput,
+            quantick_control_wire::contract_roll::ContractRollResult,
+        >(&quantick_control_wire::contract_roll::CONTRACT_ROLL),
         roll,
     )
 }

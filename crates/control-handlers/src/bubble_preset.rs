@@ -6,13 +6,14 @@ use crate::bubble_pane::{BubbleLook, BubblePane, BubbleTheme, SphereRefusal};
 use crate::call::parse;
 use crate::orderflow::BubblesStateSnapshot;
 use crate::tabs::OpenTabs;
-use crate::wire::bubble_preset::{
-    ApplyInput, ApplyResult, BubbleAssetSnapshot, ListInput, ListResult, ResetInput,
-};
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::envelope::ActorContext;
+use quantick_control::wire::WireU64;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::bubble_preset::{
+    ApplyInput, ApplyResult, BubbleAssetSnapshot, ListInput, ListResult, ResetInput,
+};
 use quantick_orderflow::TickTuning;
 use serde_json::Value;
 
@@ -29,16 +30,20 @@ where
 {
     registry.register(
         spec_descriptor::<ApplyInput, ApplyResult>(
-            &crate::wire::bubble_preset::BUBBLE_PRESET_APPLY,
+            &quantick_control_wire::bubble_preset::BUBBLE_PRESET_APPLY,
         ),
         apply,
     )?;
     registry.register(
-        spec_descriptor::<ListInput, ListResult>(&crate::wire::bubble_preset::BUBBLE_PRESETS_LIST),
+        spec_descriptor::<ListInput, ListResult>(
+            &quantick_control_wire::bubble_preset::BUBBLE_PRESETS_LIST,
+        ),
         list,
     )?;
     registry.register(
-        spec_descriptor::<ResetInput, ApplyResult>(&crate::wire::bubble_preset::BUBBLE_RESET),
+        spec_descriptor::<ResetInput, ApplyResult>(
+            &quantick_control_wire::bubble_preset::BUBBLE_RESET,
+        ),
         reset,
     )
 }
@@ -157,9 +162,9 @@ pub fn register_tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
 ) -> Result<(), RegistryError> {
     registry.register(
         spec_descriptor::<
-            crate::wire::tick_bubbles::TickBubblesInput,
-            crate::wire::tick_bubbles::TickBubblesResult,
-        >(&crate::wire::tick_bubbles::TICK_BUBBLES),
+            quantick_control_wire::tick_bubbles::TickBubblesInput,
+            quantick_control_wire::tick_bubbles::TickBubblesResult,
+        >(&quantick_control_wire::tick_bubbles::TICK_BUBBLES),
         tick,
     )
 }
@@ -169,7 +174,7 @@ fn tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: crate::wire::tick_bubbles::TickBubblesInput = parse(input)?;
+    let input: quantick_control_wire::tick_bubbles::TickBubblesInput = parse(input)?;
     let preset = input.preset.as_deref();
     let tuning = tick_tuning(&input)?;
     let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
@@ -177,7 +182,7 @@ fn tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
     let changed = owner.wear_tick(preset, tuning).map_err(crate::invalid)?;
     let worn = owner.look_config().volume_dots.tick_bubbles;
-    crate::call::answer(&crate::wire::tick_bubbles::TickBubblesResult {
+    crate::call::answer(&quantick_control_wire::tick_bubbles::TickBubblesResult {
         tab_id: input.tab_id,
         pane_id: input.pane_id,
         changed,
@@ -188,7 +193,7 @@ fn tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
 /// The tuning `input` asks of its preset, validated before any edit: an
 /// opacity the panel's slider could set, and none without a preset.
 fn tick_tuning(
-    input: &crate::wire::tick_bubbles::TickBubblesInput,
+    input: &quantick_control_wire::tick_bubbles::TickBubblesInput,
 ) -> Result<TickTuning, ControlError> {
     use quantick_orderflow::config::controls::OPACITY_RANGE;
     let opacity = input

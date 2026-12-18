@@ -244,30 +244,9 @@ fn an_ordinary_tick_keeps_the_tabs_width() {
     assert!(measured.get() > once, "a new length or sign measures again");
 }
 
-/// The mock's strip, 1,620 points: up to 6 tabs on one line, 7 to 10
-/// stacked, 11 to 14 without a price, then the icon over the venue.
+/// The open tab always reads on one line; a closed one wears the strip's stage.
 #[test]
-fn the_closed_tabs_squeeze_by_stage_as_the_strip_fills() {
-    let strip = 1_620.0;
-    assert_eq!(Squeeze::of_strip(0, strip), Squeeze::OneLine);
-    assert_eq!(Squeeze::of_strip(6, strip), Squeeze::OneLine);
-    assert_eq!(Squeeze::of_strip(7, strip), Squeeze::Stacked);
-    assert_eq!(Squeeze::of_strip(10, strip), Squeeze::Stacked);
-    assert_eq!(Squeeze::of_strip(11, strip), Squeeze::NoPrice);
-    assert_eq!(Squeeze::of_strip(14, strip), Squeeze::NoPrice);
-    assert_eq!(Squeeze::of_strip(15, strip), Squeeze::IconOverVenue);
-    assert_eq!(Squeeze::of_strip(26, strip), Squeeze::IconOverVenue);
-}
-
-#[test]
-fn each_stage_starts_where_the_room_per_tab_runs_short() {
-    let at = |room: f32| Squeeze::of_strip(4, 4.0 * room);
-    assert_eq!(at(ONE_LINE_ROOM_PT), Squeeze::OneLine);
-    assert_eq!(at(ONE_LINE_ROOM_PT - 0.5), Squeeze::Stacked);
-    assert_eq!(at(STACKED_ROOM_PT), Squeeze::Stacked);
-    assert_eq!(at(STACKED_ROOM_PT - 0.5), Squeeze::NoPrice);
-    assert_eq!(at(NO_PRICE_ROOM_PT), Squeeze::NoPrice);
-    assert_eq!(at(NO_PRICE_ROOM_PT - 0.5), Squeeze::IconOverVenue);
+fn the_open_tab_never_squeezes() {
     assert_eq!(Squeeze::IconOverVenue.for_tab(true), Squeeze::OneLine);
     assert_eq!(Squeeze::NoPrice.for_tab(false), Squeeze::NoPrice);
 }

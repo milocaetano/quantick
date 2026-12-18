@@ -2,6 +2,7 @@
 //! bar builder, the kernel and the simulator, twice — and the two runs must
 //! be identical, or the kernel broke the determinism rule everything else
 //! in the workspace keeps.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{BarBuilder as _, Side, TickBarBuilder, Trade};
 use quantick_sim::Simulator;

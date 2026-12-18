@@ -178,7 +178,7 @@ impl Program {
                 | Instruction::JumpUnless(_, _, destination) => {
                     *destination = mapping[target - start]
                 }
-                _ => unreachable!("relocated branch"),
+                _ => crate::invariant::broken("relocated branch"),
             }
         }
     }

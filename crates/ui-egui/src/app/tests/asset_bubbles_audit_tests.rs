@@ -6,18 +6,17 @@
 //! agent calls.
 use super::asset_bubbles_tests::{look, maintain, select_market, shipped_config};
 use super::*;
-use crate::bubble_presets::{BubblePreset, BubblePresetFile, embedded, load_from};
-use crate::control::ActionOrigin;
+use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SaveSwitch};
 use quantick_stores::bubble_assets::{AssetBubbles, BUBBLES_LAYER_DEFAULT};
+use quantick_stores::bubble_presets::{BubblePreset, BubblePresetFile, embedded, load_from};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// The mini index in two tabs, the first one selected.
 fn two_win_tabs() -> QuantickApp {
     let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
     select_market(&mut app, "metatrader-b3", "WIN$N");
     app.runtime.tabs.select(0);
     app
@@ -254,7 +253,7 @@ fn writer(
     path: &Path,
 ) -> impl FnOnce(&BubblePresetFile) -> Result<PathBuf, quantick_stores::StoreError> {
     let path = path.to_path_buf();
-    move |document| crate::bubble_presets::save_to(path, document)
+    move |document| quantick_stores::bubble_presets::save_to(path, document)
 }
 
 fn refused(
@@ -322,7 +321,7 @@ const EDITS: &[Edit] = &[
             let mut edited = embedded();
             "dense tape".clone_into(&mut edited.active);
             let path = presets.with_file_name(HAND_EDITED);
-            crate::bubble_presets::save_to(path.clone(), &edited).expect("a hand edit");
+            quantick_stores::bubble_presets::save_to(path.clone(), &edited).expect("a hand edit");
             app.active_tab_mut()
                 .tape_mut()
                 .press_reload_presets_for_test(path);
@@ -541,7 +540,7 @@ fn parsed(path: PathBuf, at: &str) -> BubblePresetFile {
 fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
     for edit in EDITS {
         // A cockpit of its own per row, or one row's WIN settings open the next.
-        crate::store_home::next_test_home();
+        quantick_stores::home::next_test_home();
         let dir = crate::scratch::ScratchDir::new("asset-audit");
         let (layers_path, presets_path) = (dir.join("chart-layers.toml"), dir.join("bubbles.toml"));
         let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
@@ -559,8 +558,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
             .files
             .set_ui_state_path(dir.join("ui-state.toml"));
         app.layers().restore();
-        app.arrangement_adapter()
-            .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
+        app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
         maintain(&mut app);
         app.runtime.tabs.select(0);
         // A first frame lays out the panes the feed declares, which the

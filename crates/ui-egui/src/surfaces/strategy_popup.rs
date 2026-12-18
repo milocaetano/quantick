@@ -1,9 +1,7 @@
 //! Paint the strategy form and emit field intents; bank IO stays host-owned.
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
-use crate::{
-    audio::{AlertSound, SoundCategory},
-    theme,
-};
+use crate::theme;
+use quantick_strategy::sound::{AlertSound, SoundCategory};
 use eframe::egui;
 use quantick_strategy::presets::{self, Kind, PRESET_FIELDS, PresetField};
 use quantick_ui_model::{

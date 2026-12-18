@@ -15,13 +15,16 @@ const REVISION: usize = 23;
 fn index(word: u64) -> usize {
     crate::invariant::narrow::<_, usize>(word)
 }
-#[allow(clippy::expect_used, reason = "the checker fixes the field as numeric")]
+/// A field the checker fixes as numeric.
 fn num(value: &Value) -> f64 {
-    value.as_num().expect("object numeric field")
+    let Some(number) = value.as_num() else {
+        crate::invariant::broken("object numeric field")
+    };
+    number
 }
 fn color(value: &Value) -> Rgba8 {
     let Value::Color(c) = value else {
-        unreachable!("object color")
+        crate::invariant::broken("object color")
     };
     Rgba8::from_u32(*c)
 }
@@ -52,7 +55,7 @@ impl Record for LineObj {
     }
     fn decode(value: Value) -> Self {
         let Value::Tuple(v) = value else {
-            unreachable!("line record")
+            crate::invariant::broken("line record")
         };
         #[allow(clippy::cast_possible_truncation)]
         Self {
@@ -80,7 +83,7 @@ impl Record for BoxObj {
     }
     fn decode(value: Value) -> Self {
         let Value::Tuple(v) = value else {
-            unreachable!("box record")
+            crate::invariant::broken("box record")
         };
         #[allow(clippy::cast_possible_truncation)]
         Self {
@@ -112,10 +115,10 @@ impl Record for LabelObj {
     }
     fn decode(value: Value) -> Self {
         let Value::Tuple(v) = value else {
-            unreachable!("label record")
+            crate::invariant::broken("label record")
         };
         let Value::Str(text) = &v[2] else {
-            unreachable!("label text")
+            crate::invariant::broken("label text")
         };
         Self {
             x: integer_value(&v[0]),
@@ -230,7 +233,7 @@ impl ScriptState {
                 0 => lines.push((id, LineObj::decode(value))),
                 1 => boxes.push((id, BoxObj::decode(value))),
                 2 => labels.push((id, LabelObj::decode(value))),
-                _ => unreachable!("object kind"),
+                _ => crate::invariant::broken("object kind"),
             }
             record = index(self.arena.words[record]);
         }

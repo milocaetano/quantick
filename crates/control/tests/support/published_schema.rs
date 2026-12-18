@@ -1,8 +1,12 @@
 //! Shared test-only released-document inventory, not a compatibility implementation.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::{collections::BTreeMap, fs, path::Path};
 
-use quantick_control::{canonical::raw_digest, schema::require_compatible_version};
+use quantick_control::{
+    canonical::raw_digest,
+    schema::{SchemaDirection, require_compatible_version},
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -183,6 +187,7 @@ impl ReleasedSchemas {
             // The exact filename is the versioned identity. A newly published
             // successor cannot replace the retained document in this map.
             require_compatible_version(
+                SchemaDirection::of_file_name(&document.file_name),
                 document.version,
                 self.schema(&document.file_name),
                 document.version,

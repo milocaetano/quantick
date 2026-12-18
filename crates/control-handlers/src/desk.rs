@@ -16,16 +16,14 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::deal_recorder::DealRecordingPort;
 use crate::lend::lent_host;
 use crate::settings::{
-    SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsAct, SettingsOpenInput,
-    SettingsOpenResult, SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
+    SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsOpenInput, SettingsOpenResult,
+    SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
 };
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
-use crate::wire::settings_sections::SettingsSection;
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
-    wire::ActorContext,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
@@ -33,6 +31,9 @@ use quantick_control_host::authority::{
     TRANSIENT,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
+use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsSection};
+use quantick_control_wire::workspace::DESK_SAVE_CAPABILITY_ID;
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -41,26 +42,6 @@ use serde_json::{Value, json};
 /// The refusal of a host without a desk.
 pub fn unavailable() -> ControlError {
     ControlError::invalid_request("the desk is unavailable")
-}
-
-/// One thing a call asks of the window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeskAct {
-    /// Bring Settings up on this section.
-    OpenSettings(SettingsSection),
-    /// Write the desk as what the app opens on; the reason is what the save
-    /// event records.
-    Save(&'static str),
-    /// Forget the saved desk.
-    Forget,
-    /// Raise the export dialog.
-    PickExport,
-    /// Raise the import dialog.
-    PickImport,
-    /// Read whether the next launch reopens the last tabs.
-    ReadReopen,
-    /// Change that choice.
-    SetReopen(bool),
 }
 
 /// The window's Settings rows, its tabs' deal recorders and its desk acts.
@@ -86,7 +67,6 @@ fn desk_act<H: DeskHost + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, Con
     Ok(app.desk().ok_or_else(unavailable)?.act(act))
 }
 
-pub const DESK_SAVE_CAPABILITY_ID: &str = "desk.save";
 pub const DESK_EXPORT_CAPABILITY_ID: &str = "desk.export";
 pub const DESK_IMPORT_CAPABILITY_ID: &str = "desk.import";
 pub const DESK_FORGET_CAPABILITY_ID: &str = "desk.forget";
@@ -410,7 +390,7 @@ pub const READBACKS: &[Readback] = &[
     snapshot(
         SETTINGS_OPEN_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
-        crate::wire::scene::CONTROLS_SCOPE_ID,
+        quantick_control_wire::scene::CONTROLS_SCOPE_ID,
         "controls[].selected",
         "the asked section's settings.section control is listed and selected",
         &[EVERY_OPTIONAL_TEST],
@@ -418,7 +398,7 @@ pub const READBACKS: &[Readback] = &[
     snapshot(
         SETTINGS_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
-        crate::wire::workspace::SCOPE_ID,
+        quantick_control_wire::workspace::SCOPE_ID,
         "timezone_offset_minutes, performance_readings_visible, progressive_venue_history, venue_lead_in",
         "each asked value is the one read",
         &[EVERY_OPTIONAL_TEST],

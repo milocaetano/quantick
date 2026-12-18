@@ -45,6 +45,7 @@
 //! from trade order, not ids, so the chart is unaffected; anything keying on
 //! `agg_id` across sessions must not, and this is the place that documents it.
 
+use crate::invariant::Invariant;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -163,7 +164,7 @@ fn spawn_holding(
                 .worker_threads(2)
                 .enable_all()
                 .build()
-                .expect("build feed runtime");
+                .invariant("build feed runtime");
             runtime.block_on(feed_task(
                 symbol,
                 settings,
@@ -177,7 +178,7 @@ fn spawn_holding(
                 cmd_rx,
             ));
         })
-        .expect("spawn mt5 feed thread");
+        .invariant("spawn mt5 feed thread");
     FeedHandle {
         events: rx,
         book_events: book_rx,

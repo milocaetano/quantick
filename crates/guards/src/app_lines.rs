@@ -12,8 +12,8 @@
 //! the absolute count: the production lines of every tracked file under
 //! `crates/ui-egui/`, as [`size`] counts them, recorded once as the `crates/ui-egui`
 //! entry of [`BASELINE_FILE`] on the shared [`Policy`]. Over the ceiling
-//! fails; more than [`SLACK`] below it asks for `--tighten`; a raise is two
-//! signed edits a reviewer can argue with.
+//! fails; more than [`SLACK`] below it asks for `--tighten`; a raise is a
+//! signed fragment a reviewer can argue with.
 //!
 //! The measurement is the one `--report` prints as `crate.lines.ui-egui`, and a
 //! test in `tests/guards.rs` holds the two rows equal, so the report and the
@@ -27,7 +27,7 @@ use crate::ratchet::{self, Policy, Unmeasured};
 use crate::size;
 
 /// The recorded ceiling and its budget.
-pub const BASELINE_FILE: &str = "crates/guards/app-lines-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The one baseline entry: the UI crate.
 pub const ENTRY: &str = "crates/ui-egui";
@@ -37,15 +37,15 @@ pub const ENTRY: &str = "crates/ui-egui";
 const SOURCE: &str = "crates/ui-egui/";
 
 /// How far below its ceiling the total may sit before the entry must be
-/// tightened: the size and UI-free ratchets' number, for their reason.
-pub const SLACK: usize = size::SLACK;
+/// tightened: the UI-free ratchet's number, for its reason.
+pub const SLACK: usize = crate::ui_free::SLACK;
 
 /// What the guard asks for when the total is over, or far under, its ceiling.
 pub const REMEDY: &str = "Over the ceiling, the UI crate grew. New code that is not drawing \
     belongs in a crate below `ui-egui`; code that is drawing docks as a new file against an existing \
     port, and pays for itself by moving as many lines out of crates/ui-egui in the same change. A \
     deliberate raise is a new file in crates/guards/app-lines-baseline.d/ named for the branch, \
-    `crates/ui-egui +N` and `!budget +N` with a comment saying why, never an edit to the baseline \
+    `crates/ui-egui +N` with a comment saying why, never an edit to the baseline \
     every open branch would conflict on. A total that fell needs no argument: `cargo run -p quantick-guards -- --tighten` \
     writes the new number.";
 
@@ -68,6 +68,7 @@ pub const UNMEASURED_REMEDY: &str = "The size of crates/ui-egui could not be tak
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "app-lines",
     // Zero: the one entry is always required, so a missing `crates/ui-egui` line
     // is a finding rather than a free pass.
     threshold: 0,

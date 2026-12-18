@@ -277,21 +277,16 @@ fn clamp(fraction: f32) -> f32 {
 }
 
 fn catalogue() -> AppConfig {
-    AppConfig {
-        default_feed: "binance".to_owned(),
-        default_symbol: "BTCUSDT".to_owned(),
-        feeds: vec![crate::config::FeedConfig::new(
+    AppConfig::with_feeds(
+        "binance",
+        "BTCUSDT",
+        vec![crate::config::FeedConfig::new(
             "binance",
             "Binance",
             crate::config::ProviderKind::Binance,
             &["BTCUSDT", "ETHUSDT"],
         )],
-        broker: Default::default(),
-        metatrader: crate::config::MetaTraderSettings::default(),
-        paper: crate::config::PaperSettings::default(),
-        deals: crate::config::DealsSettings::default(),
-        history: crate::config::HistorySettings::default(),
-    }
+    )
 }
 
 #[test]

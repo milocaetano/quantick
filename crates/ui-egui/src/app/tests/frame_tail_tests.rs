@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::{ReportHarness as _, ReportTestControls as _};
 
 const WINDOW: egui::Vec2 = egui::vec2(2000.0, 1200.0);
 
@@ -121,9 +122,9 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
         let pane = &mut app.active_tab_mut().flow_pane;
         let rectangle = drawing_tool("rectangle");
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 90.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(0.0, 90.0));
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(60.0, 120.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(60.0, 120.0));
         drawing = pane.drawings.items().last().unwrap().id;
     }
     let form = quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
@@ -302,7 +303,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
 fn timeline_rebuilds(app: &QuantickApp) -> usize {
     let access = app.control.control_access.as_ref().unwrap();
     let events = access.journal().read(1, 256, 1 << 20).events;
-    let hand = Some(quantick_control::wire::ActorKind::HumanUi);
+    let hand = Some(quantick_control::envelope::ActorKind::HumanUi);
     (events.iter())
         .filter(|event| event.kind.as_str() == "feed.timeline.rebuilt")
         .inspect(|event| assert_eq!(event.actor.as_ref().map(|actor| actor.kind), hand))

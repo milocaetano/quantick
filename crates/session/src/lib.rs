@@ -1,7 +1,3 @@
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
 //! One tab's session core: every decision a tab makes about reaching back,
 //! behind one command bus.
 //!
@@ -59,11 +55,13 @@ pub mod switch_prompt;
 pub mod tab;
 pub mod tab_chip;
 pub mod tab_core;
+pub mod tab_layers;
 pub mod tab_quote;
 pub mod tab_shell;
 pub mod trade_scene;
 mod venue;
 mod view;
+pub mod window_act;
 pub mod workspace_menu;
 
 use std::collections::VecDeque;

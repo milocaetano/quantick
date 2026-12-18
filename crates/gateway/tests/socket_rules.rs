@@ -1,6 +1,7 @@
 //! The rules the gateway keeps on its sockets — handshake, capacity, rate,
 //! timeouts, idempotency of request IDs, parked waits and shutdown — proved
 //! against a running gateway with no window behind it (`support`).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
@@ -11,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_control::codec::{BoundedCodec, FrameRole};
+use quantick_control::envelope::{RequestEnvelope, ResponseOutcome};
 use quantick_control::error::codes;
 use quantick_control::handshake::{
     BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeRequest, ProtocolVersionRange,
@@ -24,7 +26,6 @@ use quantick_control::limits::{
     CONTROL_MAX_PARKED_WAITERS, CONTROL_MAX_PARKED_WAITERS_PER_CONNECTION,
     CONTROL_REQUEST_TIMEOUT_MS, CONTROL_WAIT_TIMEOUT_MAX_MS,
 };
-use quantick_control::wire::{RequestEnvelope, ResponseOutcome};
 use quantick_control_host::authority::{DESCRIBE_CAPABILITY_ID, SNAPSHOT_CAPABILITY_ID};
 use quantick_control_host::gateway_limits::GatewayLimits;
 use quantick_control_host::journal::NewEvent;

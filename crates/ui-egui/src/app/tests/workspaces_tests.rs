@@ -1,14 +1,14 @@
 use super::bare_canvas::app_with_history;
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use crate::workspace_store::WorkspacePick;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_shell_runtime::workspace_picker::WorkspacePick;
 /// The whole point of the feature, end to end inside a running app:
 /// export a cockpit, change it, open the file back, and the cockpit the
 /// trader saved is the cockpit on screen.
 ///
 /// Under test every store resolves to a per-process scratch home
-/// (`store_home::test_path`), so this touches no real documents folder.
+/// (`quantick_stores::home::test_path`), so this touches no real documents folder.
 #[test]
 fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
     let (mut app, _evt, _cmd, _book) = test_app();
@@ -74,74 +74,6 @@ fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
     let _ = std::fs::remove_file(&file);
 }
 
-/// Opening a workspace *replaces* the tab strip rather than growing it.
-///
-/// `restore_workspace` was written for startup, where tab zero is already
-/// the file's first market. Mid-session it is whatever the trader was
-/// looking at, so adopting it would leave one market carrying another's
-/// name — and every other saved tab would be opened on top of the ones
-/// already there, multiplying the strip and the live feeds with it.
-#[test]
-fn opening_a_workspace_replaces_the_tab_strip_instead_of_growing_it() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
-    assert_eq!(app.runtime.tabs.len(), 2, "the trader has two markets open");
-
-    // A saved workspace naming one market, and not the one on screen.
-    let config = app.config.clone();
-    app.arrangement_adapter().restore_workspace(
-        ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab::new(
-                "binance",
-                "TESTUSDT",
-                crate::config::DeclaredLayout::Flow,
-                "tick:50",
-            )],
-            None,
-        )
-        .restore(&config),
-    );
-
-    assert_eq!(
-        app.runtime.tabs.len(),
-        1,
-        "the strip is the workspace's, not the workspace on top of what was there"
-    );
-    assert_eq!(app.runtime.tabs[0].core.symbol, "TESTUSDT");
-    assert!(
-        app.runtime.tabs.active_index() < app.runtime.tabs.len(),
-        "and the active index points at a tab that exists"
-    );
-}
-
-/// Wiring only: a restored file's parked tabs reach the toast and ride the next save.
-#[test]
-fn parked_tabs_are_announced_and_carried_into_the_next_capture() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let waiting = ui_state::SavedTab::new(
-        "absent-venue",
-        "WINZ26",
-        crate::config::DeclaredLayout::Flow,
-        "tick:50",
-    );
-    let config = app.config.clone();
-    app.arrangement_adapter().restore_workspace(
-        ui_state::Workspace::new(true, None, 0, vec![waiting.clone()], None).restore(&config),
-    );
-    assert_eq!(
-        app.surfaces.toast.model_state.message(),
-        Some("1 tab waiting for absent-venue")
-    );
-    assert_eq!(
-        app.workspace_state().capture_workspace().parked,
-        vec![waiting]
-    );
-}
-
 #[test]
 fn saved_workspace_restores_both_right_and_vertical_rails() {
     let ctx = egui::Context::default();
@@ -159,7 +91,7 @@ fn saved_workspace_restores_both_right_and_vertical_rails() {
     app.control_action(
         "layout.pane.resize_pair",
         1,
-        crate::control::ActionOrigin::Human,
+        quantick_control_wire::local_invoke::ActionOrigin::Human,
         serde_json::json!({"upper_pane_id": upper.to_string(), "lower_pane_id": lower.to_string(), "fraction": "0"}),
     ).unwrap();
     assert!(app.active_tab_mut().canvas.fold(true, true));
@@ -169,8 +101,11 @@ fn saved_workspace_restores_both_right_and_vertical_rails() {
     assert!(saved.tabs[0].flow_collapsed);
     assert_eq!(saved.tabs[0].context_panes_collapsed, vec![true, false]);
     let config = app.config.clone();
-    app.arrangement_adapter()
-        .restore_workspace(saved.restore(&config));
+    app.restore_workspace(ui_state::restore(
+        saved,
+        &config,
+        crate::pane::clamp_pane_fraction,
+    ));
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(app.active_tab().canvas.folds().1);
@@ -191,26 +126,6 @@ fn saved_workspace_restores_both_right_and_vertical_rails() {
             .is_some()
     );
     assert!(app.active_tab().flow_pane.frame.area.is_none());
-}
-
-/// The all-or-nothing rule where the trader actually meets it: a bad file
-/// leaves the screen exactly as it was, and says so.
-#[test]
-fn opening_a_file_that_is_not_a_workspace_changes_nothing_on_screen() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
-    let before = app.workspace_state().starred_tool_ids();
-
-    let file = crate::scratch::ScratchFile::new("app-bad-bundle", "workspace.qws.toml");
-    std::fs::write(&file, "version = 99\nname = \"from tomorrow\"\n").unwrap();
-    app.workspace_bundle_adapter().import_workspace_from(&file);
-
-    assert_eq!(
-        app.workspace_state().starred_tool_ids(),
-        before,
-        "the cockpit is untouched"
-    );
-    let _ = std::fs::remove_file(&file);
 }
 
 /// A workspace save must carry the trader's *pick* and nothing else.
@@ -310,7 +225,7 @@ fn parking_the_popup_never_recreates_a_workspace_that_was_reset() {
 
 #[test]
 fn a_default_preset_shapes_new_fibs_and_leaves_existing_ones_alone() {
-    use crate::drawings::DrawingPayload as _;
+    use quantick_drawings::DrawingPayload as _;
     use quantick_drawings::FibPayload;
 
     let mut h = canvas_harness();
@@ -397,62 +312,45 @@ fn grouping_restart_commits_only_after_command_is_queued() {
 }
 
 /// And restoring it puts the window back. The pair is the whole feature:
-/// a capture nothing can reopen is a file, not a workspace.
+/// a capture nothing can reopen is a file, not a workspace. What the restore
+/// itself does is shell-runtime's `workspace_restore_tests`; this needs real
+/// frames, which build the time pane a frame after the restore, and the
+/// window's own dock, rail and popup.
 #[test]
 fn a_restored_workspace_puts_the_window_back() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab {
-                split_fraction: Some(0.4),
-                focus: Some(ui_state::SavedFocus::Flow),
-                time_bars: Some("time:5m".to_owned()),
-                ..ui_state::SavedTab::new(
-                    "binance",
-                    "TESTUSDT",
-                    crate::config::DeclaredLayout::TimeAndFlow,
-                    "dollar:250000",
-                )
-            }],
-            Some(ui_state::SavedChrome {
-                dock_tab: Some(ui_state::SavedDockTab::Trades),
-                progressive_history: false,
-                inspector_position: Some([260.0, 480.0]),
-                ..ui_state::SavedChrome::new(
-                    330,
-                    false,
-                    false,
-                    ui_state::SavedRailDock::Bottom,
-                    false,
-                )
-            }),
-        ));
+    app.restore_workspace(ui_state::Workspace::new(
+        true,
+        None,
+        0,
+        vec![ui_state::SavedTab {
+            split_fraction: Some(0.4),
+            focus: Some(ui_state::SavedFocus::Flow),
+            time_bars: Some("time:5m".to_owned()),
+            ..ui_state::SavedTab::new(
+                "binance",
+                "TESTUSDT",
+                quantick_stores::config::DeclaredLayout::TimeAndFlow,
+                "dollar:250000",
+            )
+        }],
+        Some(ui_state::SavedChrome {
+            dock_tab: Some(ui_state::SavedDockTab::Trades),
+            progressive_history: false,
+            inspector_position: Some([260.0, 480.0]),
+            ..ui_state::SavedChrome::new(330, false, false, ui_state::SavedRailDock::Bottom, false)
+        }),
+    ));
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
 
     let tab = app.active_tab();
-    assert_eq!(tab.canvas.layout, CanvasLayout::TimeAndFlow);
-    assert!((tab.canvas.split_fraction - 0.4).abs() < f32::EPSILON);
-    assert_eq!(
-        tab.focused_side(),
-        PaneSide::Flow,
-        "the saved focus wins over the pane the layout switch revealed"
-    );
-    assert_eq!(
-        tab.flow_pane.series.state.spec(),
-        &BarSpec::Dollar(rust_decimal::Decimal::from(250_000)),
-        "the flow pane opens on the rule the workspace recorded"
-    );
     assert_eq!(
         tab.time_pane().map(|pane| *pane.series.state.spec()),
         Some(BarSpec::Time(300_000).into()),
         "and the time pane on its saved interval, not the header default"
     );
-    assert_eq!(app.runtime.tz.minutes(), 330);
     assert!(
         !app.surfaces.dock.visible(),
         "a dock the trader hid stays hidden, tab remembered underneath"
@@ -513,7 +411,9 @@ fn resetting_the_startup_layout_keeps_the_bookmarks() {
         "the startup arrangement is what Reset clears"
     );
     assert!(
-        file.named("before the mess").is_some(),
+        file.saved
+            .iter()
+            .any(|entry| entry.name == "before the mess"),
         "the way back survives the reset it exists for"
     );
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
@@ -543,7 +443,7 @@ fn closing_the_window_keeps_the_arrangement_when_autosave_is_on() {
     let saved = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(
         saved.tabs.first().map(|tab| tab.layout),
-        Some(crate::config::DeclaredLayout::TimeAndFlow),
+        Some(quantick_stores::config::DeclaredLayout::TimeAndFlow),
         "the window that closed is the window that reopens"
     );
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
@@ -673,11 +573,19 @@ fn an_idle_or_pending_picker_allocates_nothing() {
         for _ in 0..1000 {
             app.workspace_bundle_adapter().poll_picker();
             if pending {
-                crate::workspace_picker::open_import(app.runtime.workspace.picker_mut());
+                quantick_shell_runtime::workspace_picker::open_import(
+                    app.runtime.workspace.picker_mut(),
+                    crate::store_home::home,
+                );
                 let tab = &app.runtime.tabs[app.runtime.tabs.active_index()];
                 let spec = tab.flow_pane.series.state.spec();
                 let picker = app.runtime.workspace.picker_mut();
-                crate::workspace_picker::open_export(picker, &tab.core.symbol, spec);
+                quantick_shell_runtime::workspace_picker::open_export(
+                    picker,
+                    crate::store_home::home,
+                    &tab.core.symbol,
+                    spec,
+                );
             }
         }
         let work = crate::work_meter::tally().since(before);
@@ -690,65 +598,4 @@ fn an_idle_or_pending_picker_allocates_nothing() {
         assert!(app.runtime.workspace.files.session().recent().is_empty());
         assert!(!app.runtime.workspace.files.ui_state_path().exists());
     }
-}
-
-#[test]
-fn a_lost_picker_clears_and_reports_once() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let sender = pending_picker(&mut app, WorkspacePick::Import);
-    drop(sender);
-    app.workspace_bundle_adapter().poll_picker();
-    assert!(!app.runtime.workspace.picker_open());
-    assert_eq!(
-        app.surfaces.toast.model_state.message(),
-        Some("The file chooser could not open — see the log. Try again.")
-    );
-    app.surfaces.toast.model_state = Default::default();
-    app.workspace_bundle_adapter().poll_picker();
-    assert_eq!(app.surfaces.toast.model_state.message(), None);
-}
-
-#[test]
-fn a_chosen_export_writes_and_visits() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let output = crate::scratch::ScratchFile::new("bundle-picker-export", "chosen.qws.toml");
-    let sender = pending_picker(&mut app, WorkspacePick::Export);
-    sender.send(Some(output.to_path_buf())).unwrap();
-    app.workspace_bundle_adapter().poll_picker();
-    assert!(!app.runtime.workspace.picker_open());
-    assert!(output.is_file());
-    assert_eq!(
-        app.runtime.workspace.files.session().recent(),
-        [output.to_string_lossy().into_owned()]
-    );
-    assert_eq!(
-        app.runtime.workspace.files.recent_on_disk(),
-        [output.to_path_buf()]
-    );
-    assert!(
-        app.surfaces
-            .toast
-            .model_state
-            .message()
-            .unwrap()
-            .starts_with("Workspace exported to ")
-    );
-}
-
-#[test]
-fn a_failed_export_does_not_visit() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let output = crate::scratch::ScratchDir::new("bundle-export-directory");
-    app.workspace_bundle_adapter().export_workspace_to(&output);
-    assert!(app.runtime.workspace.files.session().recent().is_empty());
-    assert!(app.runtime.workspace.files.recent_on_disk().is_empty());
-    assert!(output.is_dir());
-    assert!(
-        app.surfaces
-            .toast
-            .model_state
-            .message()
-            .unwrap()
-            .starts_with("Workspace not exported — ")
-    );
 }

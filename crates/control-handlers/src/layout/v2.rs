@@ -36,19 +36,19 @@ use std::marker::PhantomData;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec};
+use quantick_control::wire::canonical_f64;
 use quantick_control::{
     error::ControlError,
     registry::CapabilityDescriptor,
     wire::{CanonicalDecimal, WireU64},
 };
-use quantick_control_host::wire::canonical_f64;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 // Decimal places `fraction` is written and accepted with: `workspace.summary`'s
 // own, so the answer and the readback are one number written one way.
-use crate::wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES as FRACTION_DECIMAL_PLACES;
+use quantick_control_wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES as FRACTION_DECIMAL_PLACES;
 
 use super::{LayoutHost, LayoutResult, ResizeInput, TabTarget, tab_index};
 

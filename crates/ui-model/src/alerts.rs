@@ -1,8 +1,9 @@
 //! Alert manager and editor state. Alert rules stay in `quantick-alerts`; every
-//! definition change returns to the host as an `alerts.*` [`HandCall`], every
-//! other ask as a [`Request`], and the clock arrives inside the host's [`Context`].
+//! definition change returns to the host as a [`HandCall`] it runs as the
+//! `alerts.*` capability, every other ask as a [`Request`], and the clock
+//! arrives inside the host's [`Context`].
 use crate::error::ModelError;
-use crate::{CallReply, HandCall};
+use crate::HandCall;
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{
     AlertBook, AlertCommand, AlertError, AlertId, AlertSpec, DurableDrawingRef, Expiration,
@@ -10,7 +11,7 @@ use quantick_alerts::{
     Predicate, TargetKind, TargetRef,
 };
 use quantick_control::error::ControlError;
-use quantick_control_handlers::wire::alerts::DrawingSelector;
+use quantick_control_wire::alerts::DrawingSelector;
 
 #[path = "alerts/requests.rs"]
 pub mod requests;
@@ -63,18 +64,10 @@ impl Effects {
             ..Self::default()
         }
     }
-    /// The command as the `alerts.*` call an agent would make.
-    fn command(command: &AlertCommand) -> Self {
-        let (capability, input) = quantick_control_handlers::alerts::call(command);
-        let reply = CallReply::AlertEditor;
-        let call = HandCall {
-            capability,
-            version: 1,
-            input,
-            reply,
-        };
+    /// The command as the hand call an agent's `alerts.*` call matches.
+    fn command(command: AlertCommand) -> Self {
         Self {
-            call: Some(call),
+            call: Some(HandCall::Alert(Box::new(command))),
             ..Self::default()
         }
     }
@@ -323,7 +316,7 @@ impl crate::Model for Model {
             Intent::ShowHistory(history) => state.history = history,
             Intent::Search(search) => state.search = search,
             Intent::NewestFirst(newest) => state.newest_first = newest,
-            Intent::Command(command) => return Effects::command(&command),
+            Intent::Command(command) => return Effects::command(*command),
             Intent::Submit => {
                 if let Some(draft) = &mut state.draft {
                     let command = draft.revision.map_or_else(
@@ -334,7 +327,7 @@ impl crate::Model for Model {
                         },
                     );
                     draft.waiting = true;
-                    return Effects::command(&command);
+                    return Effects::command(command);
                 }
             }
             Intent::ConfirmDelete => {
@@ -342,7 +335,7 @@ impl crate::Model for Model {
                     && let Some(expected_revision) = draft.revision
                 {
                     draft.waiting = true;
-                    return Effects::command(&AlertCommand::Delete {
+                    return Effects::command(AlertCommand::Delete {
                         id: draft.spec.id,
                         expected_revision,
                     });

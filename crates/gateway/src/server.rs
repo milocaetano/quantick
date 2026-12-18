@@ -8,6 +8,7 @@
 //! file was cut along, and an auditor asking what a client can put on the wire
 //! reads this file whole.
 
+use crate::invariant::Invariant;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
@@ -24,6 +25,7 @@ use quantick_control::descriptor::{
     INSTANCE_DESCRIPTOR_HOST, INSTANCE_DESCRIPTOR_TRANSPORT, INSTANCE_DESCRIPTOR_VERSION,
     InstanceDescriptor,
 };
+use quantick_control::envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::handshake::{
     BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeGrant, HandshakeReply, HandshakeResponse,
@@ -36,9 +38,7 @@ use quantick_control::limits::{
     CONTROL_RUNTIME_ID_BYTES, CONTROL_TOKEN_BYTES, CONTROL_UI_BUDGET_US,
     CONTROL_UI_MAX_REQUESTS_PER_FRAME,
 };
-use quantick_control::wire::{
-    ModuleRevision, RequestEnvelope, ResponseEnvelope, ResponseOutcome, WireU64,
-};
+use quantick_control::wire::{ModuleRevision, WireU64};
 use quantick_control_handlers::observer::{
     EventsReadInvocation, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
 };
@@ -173,7 +173,7 @@ fn gateway_run(
             CURRENT_PROTOCOL_VERSION,
             CURRENT_PROTOCOL_VERSION,
         )
-        .expect("current protocol range is valid"),
+        .invariant("current protocol range is valid"),
         transport: INSTANCE_DESCRIPTOR_TRANSPORT.to_owned(),
         host: INSTANCE_DESCRIPTOR_HOST.to_owned(),
         port: address.port(),
@@ -426,7 +426,7 @@ fn waiter_manager(
 
 struct ConnectionAuthority {
     identity: ProcessIdentity,
-    build: quantick_control_host::system::BuildIdentity,
+    build: quantick_control::system::BuildIdentity,
     bearer_token: BearerToken,
     profile_ceiling: ProfileId,
     granted_scopes: BTreeSet<PermissionId>,
@@ -900,7 +900,7 @@ fn handshake_grant(
             CURRENT_PROTOCOL_VERSION,
             CURRENT_PROTOCOL_VERSION,
         )
-        .expect("current protocol range is valid"),
+        .invariant("current protocol range is valid"),
         instance_id: authority.identity.instance_id.clone(),
         process_nonce: authority.identity.process_nonce.clone(),
         bearer_token: authority.bearer_token.clone(),

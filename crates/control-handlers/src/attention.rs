@@ -13,19 +13,20 @@
 //! trader is looking at, through [`MarkTab`]; the resolved target, the note
 //! and the journal line are decided here.
 
-pub use crate::wire::attention::*;
+pub use quantick_control_wire::attention::*;
 
 use crate::call::parse;
-use crate::wire::interaction::CursorSnapshot;
 use quantick_control::{
+    envelope::{ActorContext, ActorKind},
     error::ControlError,
     limits::CONTROL_REASON_MAX_BYTES,
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
     schema::generated_schema,
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::authority::{DURABLE, Posture, Spec, spec_descriptor};
 use quantick_control_host::journal::{EventActor, NewEvent};
+use quantick_control_wire::interaction::CursorSnapshot;
 use quantick_stores::config::AppConfig;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

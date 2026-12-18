@@ -2,11 +2,11 @@
 
 use quantick_layers::LayerActions;
 
-use crate::config::FeedCapabilities;
 use crate::paper_trading::PaperTrading;
 use crate::style::ChartStyle;
-use crate::timezone::TzOffset;
 use crate::toolrail::ToolRail;
+use quantick_engine::civil::TzOffset;
+use quantick_stores::config::FeedCapabilities;
 
 use super::{PaneSide, SharedInteraction, SharedPick};
 
@@ -89,7 +89,7 @@ pub struct PaneChrome<'a> {
     /// (env > `config/footprint.toml` > saved edits > defaults). A chart
     /// configured on its own overrides it; see
     /// [`ChartPane::footprint_config`].
-    pub footprint: &'a crate::footprint_config::FootprintConfig,
+    pub footprint: &'a quantick_stores::footprint_config::FootprintConfig,
     /// Where the layer menu leaves the two switches the pane does not own.
     /// Drained by the app once the canvas is done (see [`LayerActions`]).
     pub layers: &'a mut LayerActions,

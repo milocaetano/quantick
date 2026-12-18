@@ -25,9 +25,9 @@ use super::{
 };
 use crate::paper_chrome::{caption, financial_text_on, points_color_on};
 use crate::theme;
-use crate::timezone::TzOffset;
 use quantick_appearance::panel_chrome::FOOTER;
 use quantick_appearance::paper::{CARD_GAP_PX, ledger_frame};
+use quantick_engine::civil::TzOffset;
 use quantick_paper::report::scope::ReportRequest;
 
 impl Paint<'_, '_> {

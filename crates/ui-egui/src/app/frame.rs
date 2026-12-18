@@ -14,15 +14,15 @@
 //! frame settles in, `quantick_ui_model::frame_settlement`. What stays here
 //! paints through this module's own children, which never see the window.
 
-use super::control_host::ControlWindow;
+use super::layout_wiring::{draw_layout_delete_confirm as delete_confirm, draw_layout_strips};
 use super::{FrameCalls as _, GatewayPort as _, resolve_drawing_response};
 use crate::strategy_desk;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
-use quantick_control_handlers::market_palette::MarketPaletteOwner;
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_shell_runtime::ui_commands::listed_markets;
 use quantick_sources::recovery::Stall;
 use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
 use quantick_ui_model::market_palette::Intent as PaletteUiIntent;
@@ -94,7 +94,7 @@ pub(super) fn process(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     // Every viewport shares this context; the appearance publishes once a frame.
     app.presentation.context = Some(ctx.clone());
     sync_appearance(Some(ctx), &mut app.runtime, &mut app.drawings.presets);
-    let told = crate::metrics::now(now);
+    let told = quantick_shell_runtime::metrics::now(now);
     (app.runtime.tabs.iter_mut()).for_each(|tab| tab.core.now = told);
     run_scope(app, ui, now, StageScope::Tick);
 }
@@ -198,8 +198,6 @@ impl QuantickApp {
                     .harness
                     .apply_history_note_hook(&mut self.runtime.tabs);
             }
-            #[cfg(any(feature = "control-harness", test))]
-            FrameStage::EnableControlAccess => self.enable_scenario_control(ctx),
             FrameStage::ReplayTrace => {
                 super::control_host::lend_gateway(self, |access, app| {
                     access.service_replay_trace(app);
@@ -235,7 +233,7 @@ impl QuantickApp {
                 maintain_indicators(&mut self.workspace_calls(), ctx)
             }
             FrameStage::StatusLine => self.draw_status_line(ui, scratch),
-            FrameStage::LayoutDialogs => self.layout_adapter().draw_layout_delete_confirm(ctx),
+            FrameStage::LayoutDialogs => delete_confirm(&mut self.layout_adapter(), ctx),
             FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ui),
             FrameStage::DrawingRail => self.draw_drawing_rail_stage(ui),
             FrameStage::Dock => self.draw_dock_stage(ui),
@@ -300,7 +298,7 @@ impl QuantickApp {
     fn draw_surface_stage(&mut self, ui: &mut egui::Ui, now: Instant) {
         let palette = &self.surfaces.market_palette.model_state;
         let markets = (self.surfaces.hooks_pending() || palette.is_open())
-            .then(|| std::sync::Arc::new(workspace_calls!(self).listed_markets()));
+            .then(|| std::sync::Arc::new(listed_markets(self.as_window())));
         let late = surfaces::draw_surfaces(
             ui.ctx(),
             now,
@@ -331,8 +329,8 @@ impl QuantickApp {
             self.surfaces.feed_notice.model_state.open() == Some(self.runtime.tabs.active_id());
         let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
         let lead = statusbar::StatusLead::of(tab, stall, now_ms, open);
-        let model = (self.health)
-            .status_model(self.runtime.bound(&self.presentation.binding), &self.config);
+        let runtime = self.runtime.bound(&self.presentation.binding);
+        let model = super::window_health::status_model(&self.health, runtime, &self.config);
         scratch.status = statusbar::draw(ui, &model, self.runtime.tz, &lead);
         if scratch.status.open_display_settings {
             let display = SettingsSection::Display;
@@ -351,9 +349,9 @@ impl QuantickApp {
     }
 
     fn draw_dock_stage(&mut self, ui: &mut egui::Ui) {
-        let rail = strategy_desk::settle(self as &mut ControlWindow, ui.ctx());
-        let response = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, rail.as_ref());
-        self.settle_dock(ui, response)
+        let rail = strategy_desk::settle(self.surfaces.dock.tab(), self.as_window(), ui.ctx());
+        let dock = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, rail.as_ref());
+        self.settle_dock(ui, dock)
     }
 
     /// The chart takes whatever the panels left.
@@ -405,7 +403,7 @@ impl QuantickApp {
                 // Each visible pane published its own reserved footer during
                 // the canvas split. Draw the shared catalogue into every one
                 // now, while their exact same-frame rectangles are available.
-                self.layout_adapter().draw_layout_strips(ui);
+                draw_layout_strips(&mut self.layout_adapter(), ui);
                 // The grid, the indicator state and the price tag's progress
                 // belong to the window or the market, not to the pane whose
                 // menu switched them.
@@ -463,7 +461,8 @@ impl QuantickApp {
 impl QuantickApp {
     /// The status line's model, as the status stage reads it.
     pub(super) fn status_model(&self) -> crate::statusbar::StatusModel {
-        (self.health).status_model(self.runtime.bound(&self.presentation.binding), &self.config)
+        let runtime = self.runtime.bound(&self.presentation.binding);
+        super::window_health::status_model(&self.health, runtime, &self.config)
     }
 
     /// The health line, as the housekeeping stage emits it.

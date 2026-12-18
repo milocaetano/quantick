@@ -48,7 +48,7 @@ use crate::type_size::lex;
 use crate::window_reach::{self, closing, is_ident, skip_space, words};
 
 /// One ceiling per file and the budget over them.
-pub const BASELINE_FILE: &str = "crates/guards/direct-paint-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The tree the calls are counted in.
 const SOURCE: &str = "crates/ui-egui/src";
@@ -132,6 +132,7 @@ pub const UNMEASURED_REMEDY: &str = "Direct painting could not be counted: a pat
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "direct-paint",
     // Zero: a file with no entry may not paint directly at all.
     threshold: 0,
     // Zero both ways: a migrated call that comes back is a precedent.

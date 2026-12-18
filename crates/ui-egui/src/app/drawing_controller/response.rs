@@ -2,6 +2,7 @@
 use super::{DrawingAccess, DrawingEffects, apply_effects};
 use crate::app::{GatewayPort, TabsPort};
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
+use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
 use quantick_ui_model::drawing_chrome::route::{self, DrawingHost, Parts};
 use std::time::Instant;
 
@@ -36,15 +37,15 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
         version: u32,
         input: serde_json::Value,
     ) -> Result<(), quantick_control::error::ControlError> {
-        let origin = crate::control::ActionOrigin::Human;
+        let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
         self.0
             .control_action(capability, version, origin, input)
             .map(drop)
     }
-    fn open_alert_target(
-        &mut self,
-        selector: quantick_control_handlers::wire::alerts::DrawingSelector,
-    ) {
+    fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<serde_json::Value> {
+        quantick_shell_runtime::ui_commands::quick_range_input(request, side)
+    }
+    fn open_alert_target(&mut self, selector: quantick_control_wire::alerts::DrawingSelector) {
         let wiring = self.0.workspace_calls().bound().into_wiring();
         crate::app::alerts_runtime::open_drawing_target(selector, wiring);
     }
@@ -65,7 +66,7 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
         }
     }
     fn settle(&mut self, effects: DrawingEffects) {
-        crate::control::journal_own_magnet_flip(self.0, effects.own_magnet);
+        super::super::drawing_magnet::journal_own_magnet_flip(self.0, effects.own_magnet);
         let owners = self.0.workspace_calls().bound();
         if effects.inspector_moved {
             let files = &mut owners.runtime.workspace.files;

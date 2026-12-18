@@ -79,6 +79,14 @@ impl LaneShift {
         (keep || lead.is_some() || right > left || x1 <= x0).then_some((left, right, lead))
     }
 
+    /// A line vertex's `x` on the current window, not cut to the lane: a
+    /// stepped line keeps its run into the opening, which the painter clips.
+    #[must_use]
+    pub fn line_x(self, x: f64) -> f64 {
+        self.lane_fraction(x)
+            .map_or(x, |fraction| (self.regions - 1.0 + fraction) / self.regions)
+    }
+
     /// `cell` on the current window; `None` once it left the lane's. The
     /// current book keeps its row: it is carried to NOW wherever it starts.
     #[must_use]

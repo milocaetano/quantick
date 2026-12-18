@@ -14,8 +14,8 @@ use crate::script_editor::{Effect, Intent};
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::IndicatorView;
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
-use quantick_control_handlers::script_editor_wire::{
+use quantick_control_wire::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
+use quantick_control_wire::script_editor::{
     EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
 use quantick_indicators::{InputSpec, InputValue};
@@ -75,12 +75,12 @@ pub fn apply(
                 match effect {
                     Effect::ObserveSaved(document) => host.observe_saved(&document),
                     Effect::ActionResult(result) => return result,
-                    _ => unreachable!("action settlement effect"),
+                    _ => crate::invariant::broken("action settlement effect"),
                 }
             }
         }
     }
-    unreachable!("synchronous editor action result")
+    crate::invariant::broken("synchronous editor action result")
 }
 
 /// Run `intent` and carry out its effects until none is left.
@@ -118,7 +118,7 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
                         error: error.to_string(),
                     })
             }
-            _ => unreachable!("validation effect route"),
+            _ => crate::invariant::broken("validation effect route"),
         };
         if let Some(intent) = next {
             settle(host, intent);

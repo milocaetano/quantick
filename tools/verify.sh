@@ -3,11 +3,13 @@
 # done, so a caller runs it once (an agent, as one background command) and
 # never polls.
 #
-#   sh tools/verify.sh            guards, affected tests, then the PR's CI
-#   sh tools/verify.sh --no-ci    guards and affected tests only
+#   sh tools/verify.sh            format, guards, clippy and tests on the affected
+#                                 crates, then the PR's CI
+#   sh tools/verify.sh --no-ci    the local stages only
 #   sh tools/verify.sh --ci-only  the PR's CI only
 #
-# Stages: `quantick-guards`; `cargo test` on the crates the diff from the
+# Stages: `cargo fmt` (plus the macro-generated modules it cannot reach);
+# `quantick-guards`; `cargo clippy` and `cargo test` on the crates the diff from the
 # merge base with origin/main can affect (tools/ci/affected_crates.py, the
 # selection the draft CI job uses); then `gh pr checks --watch` on the
 # current branch's PR, once its remote head is this HEAD and it is not a
@@ -44,6 +46,18 @@ $1"
 }
 
 if [ "$local_stages" = 1 ]; then
+    # Macro-generated module declarations need explicit rustfmt inputs, which
+    # `cargo fmt` does not reach.
+    if { cargo fmt --all -- --check &&
+        find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f \
+            -exec rustfmt --edition 2024 --check {} +; } >"$logs/fmt.log" 2>&1; then
+        report "format: pass"
+    else
+        failed=1
+        report "format: FAIL (run cargo fmt --all)"
+        report "$(grep -E '^Diff in' "$logs/fmt.log" | head -n 5)"
+    fi
+
     if env -u QUANTICK_BUBBLES cargo run -q -p quantick-guards >"$logs/guards.log" 2>&1; then
         report "guards: pass"
     else
@@ -67,6 +81,14 @@ if [ "$local_stages" = 1 ]; then
         # Plain `cargo test` would test the whole workspace.
         report "tests: none affected"
     else
+        # shellcheck disable=SC2086 # one -p flag per word
+        if env -u QUANTICK_BUBBLES cargo clippy -q --all-targets $packages >"$logs/clippy.log" 2>&1; then
+            report "clippy: pass ($packages)"
+        else
+            failed=1
+            report "clippy: FAIL ($packages)"
+            report "$(grep -E '^(warning|error)' "$logs/clippy.log" | sort -u | head -n 5)"
+        fi
         # shellcheck disable=SC2086 # one -p flag per word
         if env -u QUANTICK_BUBBLES cargo test --no-fail-fast $packages >"$logs/tests.log" 2>&1; then
             passed=$(grep -cE '^test result: ok' "$logs/tests.log")

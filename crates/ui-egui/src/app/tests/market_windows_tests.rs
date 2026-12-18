@@ -336,7 +336,7 @@ fn market_windows_capture_all_native_strips_in_visible_order_with_matching_selec
     let roundtrip: ui_state::Workspace = toml::from_str(&toml::to_string(&saved).unwrap()).unwrap();
     assert_eq!(roundtrip.tabs.len(), 3);
     assert_eq!(roundtrip.active_tab, 2);
-    let restored = roundtrip.restore(&app.config);
+    let restored = ui_state::restore(roundtrip, &app.config, crate::pane::clamp_pane_fraction);
     assert_eq!(restored.tabs, saved.tabs);
 }
 
@@ -582,7 +582,7 @@ fn market_windows_physical_placement_uses_child_scale_after_a_higher_dpi_source(
 fn market_window_control_placement_reports_acceptance_separately_from_native_observation() {
     use quantick_control::wire::WireU64;
     use quantick_control_handlers::market_windows::{NativeWindowHost, PlacementInput};
-    use quantick_control_handlers::wire::{
+    use quantick_control_wire::{
         native_window::{WindowInput, WindowState},
         workspace::PhysicalPlacement,
     };

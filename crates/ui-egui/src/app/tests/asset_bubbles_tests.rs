@@ -1,11 +1,11 @@
 //! Bubble settings belong to an asset: what one market's tab changes never
 //! dresses another market, and a market shown again comes back as it was left.
 use super::*;
-use crate::bubble_presets::BubblePreset;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderflow::LaneWindow;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 use quantick_stores::bubble_assets::{AssetBubbles, AssetSource};
+use quantick_stores::bubble_presets::BubblePreset;
 
 pub(super) fn shipped_config() -> AppConfig {
     toml::from_str(include_str!("../../../config/feeds.toml")).expect("shipped feeds parse")
@@ -111,8 +111,7 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
     app.active_tab_mut()
         .tape_mut()
         .bind_asset(binding, &settings);
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
     assert_eq!(app.runtime.tabs.active_index(), 1, "WIN is inactive");
     let filed = |store: &SharedAssetBubbles| store.borrow().get(&key).map(|entry| entry.fold);
 

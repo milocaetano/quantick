@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
@@ -232,15 +233,6 @@ fn track_frame(
     sought
 }
 
-fn pointer(pos: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
 /// The report: a drag showed no time until it was let go. `scrub` is what
 /// the clock and the floating time read, so it must follow the pointer every
 /// frame and be gone once the hand is, and the jump must still wait for release.
@@ -257,7 +249,7 @@ fn a_held_handle_publishes_its_position_and_seeks_only_on_release() {
     let moved = egui::Event::PointerMoved(at(0.2));
     assert_eq!(track_frame(&ctx, &mut scrub, vec![moved]), None);
 
-    let pressed = track_frame(&ctx, &mut scrub, vec![pointer(at(0.2), true)]);
+    let pressed = track_frame(&ctx, &mut scrub, vec![pointer_button(at(0.2), true)]);
     assert_eq!(pressed, None, "pressing is not seeking");
     assert!(close(scrub, 0.2), "held at {scrub:?}");
 
@@ -266,7 +258,7 @@ fn a_held_handle_publishes_its_position_and_seeks_only_on_release() {
     assert_eq!(dragged, None, "nor is a drag");
     assert!(close(scrub, 0.8), "the time follows the handle: {scrub:?}");
 
-    let released = track_frame(&ctx, &mut scrub, vec![pointer(at(0.8), false)]);
+    let released = track_frame(&ctx, &mut scrub, vec![pointer_button(at(0.8), false)]);
     assert!(close(released, 0.8), "letting go seeks where it showed");
     assert_eq!(
         scrub, None,

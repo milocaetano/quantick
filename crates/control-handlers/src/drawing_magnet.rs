@@ -5,13 +5,17 @@
 //! ([`AddressedPanePort::addressed_pane`]).
 
 use crate::call::{answer, parse};
-pub use crate::wire::drawing_magnet::*;
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::drawing_magnet::{
+    DRAWING_MAGNET_EVENT_KIND, DrawingMagnetInput, DrawingMagnetResult, OBJECT_MAGNET,
+    OBJECT_MAGNET_EVENT_KIND, ObjectMagnetInput, ObjectMagnetResult, RAIL_MAGNET, RailMagnetPort,
+};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use serde_json::Value;
 
@@ -22,19 +26,12 @@ use crate::lend::lent_host;
 use crate::pane_marks::PaneMarks;
 use quantick_control_host::actions::ActionRegistry;
 
-/// The drawing rail's magnet switch, implemented by the tool rail's state.
-pub trait RailMagnetPort {
-    /// Turn the rail magnet on or off; answers whether it moved.
-    fn switch_rail_magnet(&mut self, on: bool) -> bool;
-}
-
 lent_host! {
     /// The door to the window's tool rail, the [`RailMagnetPort`] owner.
     pub trait RailMagnetHost {
         /// The rail, borrowed for one call.
         fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_>;
     }
-    impl From;
 }
 
 /// Dock the magnet's two calls and `annotate.drawing_scope.set`: the rail's

@@ -3,6 +3,7 @@
 use super::{
     Action, Command, Effect, Event, PlaceRequest, QuickRangeModel, RangeContext, RangeView,
 };
+use crate::invariant::Invariant;
 
 #[cfg(test)]
 use crate::stage_registry::nodes_in_valid_order;
@@ -133,7 +134,7 @@ impl PendingConversion {
             !execution.run(model, current_context, steps),
             "one drawing effect per plan"
         );
-        execution.readback.expect("plan reads its result")
+        execution.readback.invariant("plan reads its result")
     }
 }
 
@@ -169,11 +170,11 @@ impl Execution {
             );
             assert!(!self.explain_refusal, "refusal cannot precede suspension");
             StartedConversion::Awaiting(PendingConversion {
-                request: self.request.expect("yielded placement"),
+                request: self.request.invariant("yielded placement"),
                 cursor: self.cursor,
             })
         } else {
-            StartedConversion::Settled(self.readback.expect("plan reads its result"))
+            StartedConversion::Settled(self.readback.invariant("plan reads its result"))
         }
     }
 

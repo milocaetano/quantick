@@ -105,7 +105,7 @@ fn exact_range_validation_is_atomic_for_every_action() {
                 app.control_action(
                     capability,
                     version,
-                    crate::control::ActionOrigin::Human,
+                    quantick_control_wire::local_invoke::ActionOrigin::Human,
                     invalid
                 )
                 .is_err(),
@@ -125,7 +125,7 @@ fn exact_range_validation_is_atomic_for_every_action() {
             .control_action(
                 capability,
                 version,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 valid,
             )
             .unwrap();
@@ -150,7 +150,7 @@ fn legacy_timestamp_mode_does_not_start_consuming_fallback_positions() {
             .control_action(
                 capability,
                 version,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input,
             )
             .unwrap();
@@ -178,7 +178,7 @@ fn all_actions_resolve_fractional_market_and_first_future_slots_exactly() {
             .control_action(
                 capability,
                 version,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input,
             )
             .unwrap();
@@ -248,13 +248,13 @@ fn quick_range_wire_round_trip_preserves_near_boundary_coordinates_for_all_actio
                         time_ms: pane.series_read().anchor_time(future),
                     },
                 ],
-                band: crate::drawings::DrawingBand::Price,
+                band: quantick_drawings::DrawingBand::Price,
             };
             assert!(request.anchors[0].time_ms.is_some());
             assert!(request.anchors[1].time_ms.is_none());
             let mut input = quantick_control_handlers::annotate::quick_range_input(
                 &request,
-                crate::control::annotated_side(crate::pane::PaneSide::Flow),
+                quantick_control_handlers::annotate::annotated_side(crate::pane::PaneSide::Flow),
             )
             .unwrap();
             if action.arms_placement() {
@@ -267,7 +267,7 @@ fn quick_range_wire_round_trip_preserves_near_boundary_coordinates_for_all_actio
                 .control_action(
                     capability,
                     version,
-                    crate::control::ActionOrigin::Human,
+                    quantick_control_wire::local_invoke::ActionOrigin::Human,
                     input,
                 )
                 .unwrap();
@@ -289,7 +289,7 @@ fn receive(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     for _ in 0..400 {
         run_frame(app, ctx);
         if client.reply_pending(std::time::Duration::from_millis(5)) {

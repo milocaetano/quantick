@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_control::{
     schema::validate_schema,
     schema_catalog::{PublicContractDocument, public_contract_documents},

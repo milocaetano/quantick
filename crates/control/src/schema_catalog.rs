@@ -5,11 +5,11 @@ use serde_json::Value;
 use crate::{
     cursor::{EventCursor, PageCursor},
     descriptor::InstanceDescriptor,
+    envelope::{RequestEnvelope, ResponseEnvelope},
     error::ControlError,
     handshake::{HandshakeReply, HandshakeRequest, HandshakeResponse},
     registry::CapabilityDescriptor,
     schema::generated_schema,
-    wire::{RequestEnvelope, ResponseEnvelope},
 };
 
 #[derive(Clone, Debug)]

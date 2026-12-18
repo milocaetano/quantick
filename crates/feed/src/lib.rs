@@ -20,6 +20,8 @@
 //! clock (see [`clock`]); everything below it stays clock-free. `README.md`
 //! states the rule in full.
 
+mod invariant;
+
 pub mod binance;
 #[cfg(test)]
 mod binance_admission_tests;
@@ -47,6 +49,7 @@ mod scratch;
 pub mod stall;
 pub mod timing;
 mod venue_loop;
+pub mod worker_threads;
 
 use std::path::PathBuf;
 

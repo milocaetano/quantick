@@ -11,7 +11,7 @@ fn capture_fixture(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
-    image: crate::control::RawScreenshot,
+    image: quantick_control_wire::evidence::RawScreenshot,
     rectangles: [Option<egui::Rect>; 3],
 ) -> Json {
     let request_id = client
@@ -31,7 +31,7 @@ fn capture_fixture(
     access.publish_screenshot_for_test(app, image);
     // Serve before another draw overwrites the deliberately synthetic bounds.
     // This is the same production frame service that claims a real egui image.
-    access.begin_frame(app, ctx);
+    access.begin_frame(app, &|| ctx.request_repaint());
     app.control.control_access = Some(access);
     for _ in 0..REPLY_WAIT_FRAMES {
         run_frame(app, ctx);

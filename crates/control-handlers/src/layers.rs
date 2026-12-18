@@ -8,20 +8,21 @@
 //! and the refusal when it names nothing, what is refused, what changed and
 //! what the journal keeps are decided here.
 use crate::call::{answer, parse};
-use crate::wire::layers::{
-    EVENT_KIND, LayersSnapshot, MAX_SNAPSHOT_PANES, MODULE_ID, PaneLayersSnapshot, SCOPE_ID,
-    SET_VISIBILITY, SetVisibilityInput, VisibilityResult,
-};
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::{ErrorCode, ModuleId, SnapshotScopeId},
     registry::{ModuleDescriptor, RegistryError},
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{
     journal::NewEvent,
     projection::{CaptureContext, ProjectionRegistryError},
+};
+use quantick_control_wire::layers::{
+    EVENT_KIND, LayersSnapshot, MAX_SNAPSHOT_PANES, MODULE_ID, PaneLayersSnapshot, SCOPE_ID,
+    SET_VISIBILITY, SetVisibilityInput, VisibilityResult,
 };
 use serde_json::{Value, json};
 

@@ -4,11 +4,11 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND};
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::SettingsSection;
 
 const DESK_SCOPES: &[&str] = &["cockpit", "cockpit.layout", "cockpit.desk"];
 
-fn failure(response: &quantick_control::wire::ResponseEnvelope) -> &ControlError {
+fn failure(response: &quantick_control::envelope::ResponseEnvelope) -> &ControlError {
     match &response.outcome {
         ResponseOutcome::Failure { error } => error,
         other => panic!("expected a failure, got {other:?}"),
@@ -169,8 +169,13 @@ fn desk_save_reports_a_layout_write_failure_and_retries() {
 fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_policy() {
     let (mut app, ctx, _directory) = granted("drawing-policy-without-frame");
     let call = |app: &mut QuantickApp, capability: &str, input| {
-        app.control_action(capability, 1, crate::control::ActionOrigin::Human, input)
-            .unwrap()
+        app.control_action(
+            capability,
+            1,
+            quantick_control_wire::local_invoke::ActionOrigin::Human,
+            input,
+        )
+        .unwrap()
     };
     call(&mut app, "workspace.autosave.set", json!({ "on": true }));
     run_frame(&mut app, &ctx);
@@ -216,7 +221,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let input = json!({ "reopen": !before });
     let (moved, _) = unkeyed_call(&mut app, &mut client, "desk.reopen_on_launch.set", input);
     assert_eq!(success_result(&moved)["written"], true);
-    let file = crate::ui_state::load(app.runtime.workspace.files.ui_state_path());
+    let file = quantick_stores::ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(file.save_on_exit, !before);
     assert!(
         file.tabs.is_empty(),
@@ -229,7 +234,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let mut desk = connect(&directory, &options("cockpit", DESK_SCOPES));
     let (forget, _) = unkeyed_call(&mut app, &mut desk, "desk.forget", json!({}));
     assert_eq!(success_result(&forget)["written"], false);
-    let file = crate::ui_state::load(app.runtime.workspace.files.ui_state_path());
+    let file = quantick_stores::ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(file.save_on_exit, !before, "the choice survives");
     disable_test_gateway(&mut app, &ctx);
 }
@@ -238,7 +243,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
 fn the_agent_on_pill_is_amber_and_opens_agent_access() {
     let (mut app, ctx, _directory) = granted("agent-pill");
     let output = run_frame(&mut app, &ctx);
-    let label = quantick_control_handlers::wire::window_menu::AGENT_PILL_LABEL;
+    let label = quantick_control_wire::window_menu::AGENT_PILL_LABEL;
     assert_eq!(label, "Agent on");
     assert!(painted_text_center(&output, label).is_some());
     assert!(painted_text_center(&output, "agent").is_none());
@@ -277,7 +282,7 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
         "progressive_history": progressive, "venue_lead_in": lead_in });
     let (set, _) = unkeyed_call(&mut app, &mut client, "settings.set", input);
     let answer = success_result(&set);
-    assert_eq!(app.runtime.tz, crate::timezone::TzOffset::new(60));
+    assert_eq!(app.runtime.tz, quantick_engine::civil::TzOffset::new(60));
     assert_eq!(app.health.show_perf, perf);
     assert_eq!(app.runtime.history.progressive_history, progressive);
     assert_eq!(app.runtime.history.venue_lead_in, lead_in);
@@ -305,7 +310,7 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
 fn the_desk_door_settles_the_record_row_and_the_window_the_agent_rows() {
     use crate::app::chrome::settings::settle;
     use quantick_control_handlers::desk::DeskHost as _;
-    use quantick_control_handlers::settings::SettingsAct;
+    use quantick_control_wire::settings_sections::SettingsAct;
     use quantick_ui_model::settings_window::Action;
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
@@ -319,12 +324,12 @@ fn the_desk_door_settles_the_record_row_and_the_window_the_agent_rows() {
         record
     );
     app.control.control_access = None;
-    settle(&mut workspace_calls!(app), &ctx, Action::OpenAgentAccess);
+    settle(&mut app.workspace_calls(), &ctx, Action::OpenAgentAccess);
     assert!(
         !app.surfaces.access_panel.model_state.open,
         "no gateway, no panel"
     );
-    app.control.control_access = Some(crate::control::ControlAccess::new());
-    settle(&mut workspace_calls!(app), &ctx, Action::OpenAgentAccess);
+    app.control.control_access = Some(crate::control::new_access());
+    settle(&mut app.workspace_calls(), &ctx, Action::OpenAgentAccess);
     assert!(app.surfaces.access_panel.model_state.open);
 }

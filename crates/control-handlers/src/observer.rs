@@ -3,11 +3,12 @@
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes},
     handshake::{CURRENT_PROTOCOL_VERSION, ProtocolLimits},
     id::{CapabilityId, InstanceId, PermissionId, ProfileId},
     registry::{ControlRegistry, PermissionDescriptor, RegistryError},
-    wire::{ModuleRevision, RequestEnvelope, WireU64},
+    wire::{ModuleRevision, WireU64},
 };
 use quantick_control_host::{
     admission::TierPolicy,
@@ -18,20 +19,19 @@ use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 
-use crate::wire::evidence::{EvidenceChunkPage, EvidenceReadInput};
-use quantick_control_host::{
-    actions::ActionRegistry, projection::ProjectionRegistry, system::BuildIdentity,
-};
+use quantick_control::system::BuildIdentity;
+use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
+use quantick_control_wire::evidence::{EvidenceChunkPage, EvidenceReadInput};
 
-use crate::wire::{
-    chart::ChartWindowPage,
-    evidence::{EvidenceCapture, EvidenceCaptureInput},
-};
 use quantick_control_host::admission::known_error;
 use quantick_control_host::{
     events::{EventsReadInput, EventsWaitInput},
     evidence::EvidenceStore,
     projection::SnapshotCapture,
+};
+use quantick_control_wire::{
+    chart::ChartWindowPage,
+    evidence::{EvidenceCapture, EvidenceCaptureInput},
 };
 
 mod reads;
@@ -48,7 +48,7 @@ pub use quantick_control_host::authority::{
 #[cfg(test)]
 pub use quantick_control_host::authority::{SNAPSHOT_CAPABILITY_ID, TRADER_PROFILE_ID};
 
-pub use crate::wire::chart::ChartWindowInput;
+pub use quantick_control_wire::chart::ChartWindowInput;
 
 pub enum PreparedDispatch {
     Worker(Box<dyn PreparedWorkerRead>),

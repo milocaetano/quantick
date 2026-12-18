@@ -92,8 +92,7 @@ class Workspace(unittest.TestCase):
 
     def test_docs_a_test_reads_build(self):
         for path in ("docs/pine-dialect.md", "docs/quality/live-envelope.md",
-                     "docs/control-plane/ui-behaviour-matrix.md",
-                     ".claude/skills/ui-harness/references/hook-registry.md"):
+                     "docs/ui-harness/hook-prose.md"):
             with self.subTest(path=path):
                 self.assertEqual("build", self.decide(path))
 

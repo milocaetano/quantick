@@ -5,17 +5,19 @@
 //! The capability under test is docked through [`register_capability`], the
 //! same call a host makes, so the fixture exercises the registration it relies
 //! on instead of re-implementing it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes},
     fake::{COUNTER_READ, COUNTER_SET, reference_registry},
     handshake::CURRENT_PROTOCOL_VERSION,
     id::{CapabilityId, IdempotencyKey, InstanceId, ModuleId, PermissionId, RequestId},
     registry::{CapabilityDescriptor, ControlRegistry, RegistryError},
     schema::CompiledSchema,
-    wire::{ModuleRevision, RequestEnvelope, WireU64},
+    wire::{ModuleRevision, WireU64},
 };
 use quantick_control_host::admission::{
     CompiledCapabilitySchemas, TierPolicy, admit_capability, register_capability,

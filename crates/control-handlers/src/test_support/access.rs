@@ -1,7 +1,8 @@
 use super::FAKE_NOW_UNIX_MS;
 use crate::JournalAccess;
 use crate::notify::NotifyAccess;
-use quantick_control::wire::{ActorContext, ActorKind, WireU64};
+use quantick_control::envelope::{ActorContext, ActorKind};
+use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
 use std::time::Duration;
 

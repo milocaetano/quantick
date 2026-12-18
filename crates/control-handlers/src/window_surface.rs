@@ -1,5 +1,5 @@
 //! The window's surfaces as named calls: the panels dock, the toolbox, the
-//! windows of [`crate::wire::windows::WINDOWS`] and the indicator legend.
+//! windows of [`quantick_control_wire::windows::WINDOWS`] and the indicator legend.
 //! `window.open` opens any window by id; `replay.browser.open` and
 //! `replay.format_help.open` are its aliases, kept for their contracts.
 //!
@@ -13,9 +13,7 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::window_act::{WindowAct, WindowHost};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
-use crate::wire::windows::{self, WINDOWS};
+use crate::window_act::WindowHost;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control::{
     error::ControlError,
@@ -28,7 +26,10 @@ use quantick_control_host::authority::{
     SCRIPT_MODULE_ID, Spec, TOOLRAIL_MODULE_ID, TRANSIENT, WINDOW_MODULE_ID,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use quantick_control_wire::windows::{self, WINDOWS};
 use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -99,10 +100,13 @@ fn window_ids(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 /// The act `window.open` runs for `id` among `windows`; an unknown id is
 /// refused, naming the ones there are.
 pub fn open_act(id: &str, windows: &[windows::Window]) -> Result<WindowAct, ControlError> {
-    WindowAct::open(id, windows).ok_or_else(|| {
-        let known = windows::known_ids(windows);
-        ControlError::invalid_request(format!("no window has that id; the windows are {known}"))
-    })
+    let window = windows::find(id, windows);
+    window
+        .map(|window| WindowAct::Open(window.id))
+        .ok_or_else(|| {
+            let known = windows::known_ids(windows);
+            ControlError::invalid_request(format!("no window has that id; the windows are {known}"))
+        })
 }
 
 /// The edge the toolbox sits on; the right edge belongs to the price axis.

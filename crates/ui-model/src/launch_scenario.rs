@@ -2,11 +2,10 @@
 //! Commands are transient. In particular, scripted indicators are excluded from
 //! the persisted layout and layer changes precede the saved-layer snapshot.
 use crate::remove_chart::Intent as ChartMenu;
-use quantick_control_handlers::wire::{
+use quantick_control_wire::{
     launch_calls::{self, LaunchCall},
-    launch_values as values,
+    launch_values as values, workspace,
 };
-use quantick_control_handlers::{desk, layout};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
 use quantick_paper::report::{
@@ -335,7 +334,7 @@ impl Scenario<'_> {
             if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
                 let (tab, _) = desk.flow_address();
                 if let Some(call) =
-                    quantick_control_handlers::orderflow_settings::launch_open(tab, section)
+                    quantick_control_wire::orderflow_settings::launch_open(tab, section)
                 {
                     desk.apply(Op::Call(call));
                 }
@@ -451,12 +450,12 @@ impl Scenario<'_> {
         self.when_one(
             desk,
             "QUANTICK_PANE_COLLAPSED",
-            layout::COLLAPSE_CAPABILITY_ID,
+            workspace::COLLAPSE_CAPABILITY_ID,
         );
         self.when_one(
             desk,
             "QUANTICK_FLOW_PANE_COLLAPSED",
-            layout::FLOW_COLLAPSE_CAPABILITY_ID,
+            workspace::FLOW_COLLAPSE_CAPABILITY_ID,
         );
         let upper = self.var("QUANTICK_CONTEXT_UPPER_COLLAPSED");
         let lower = self.var("QUANTICK_CONTEXT_LOWER_COLLAPSED");
@@ -468,7 +467,7 @@ impl Scenario<'_> {
         self.when_one(
             desk,
             "QUANTICK_WORKSPACE_SAVE",
-            desk::DESK_SAVE_CAPABILITY_ID,
+            workspace::DESK_SAVE_CAPABILITY_ID,
         );
         if let Some((slot, row)) = self
             .var("QUANTICK_PANE_MENU")

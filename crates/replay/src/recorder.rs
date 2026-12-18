@@ -54,6 +54,29 @@ pub const FLUSH_EVERY_MS: i64 = 1_000;
 /// counter had barely started when the recording did.
 pub const FROM_OPEN_MAX_DEALS: u64 = 1_000;
 
+/// The directory under the cockpit home when nothing overrides it.
+pub const DEALS_DIR: &str = "deals";
+
+/// Where recordings go this run: the operator's one-run override
+/// (`QUANTICK_DEALS_DIR`, read by the window), then the configured folder,
+/// then [`DEALS_DIR`] under the cockpit home, then [`DEALS_DIR`] relative to
+/// the launch directory for a run with no home. Blank values do not count.
+/// `home` is asked only when nothing before it answers.
+#[must_use]
+pub fn resolve_dir(
+    explicit: Option<&str>,
+    configured: Option<&str>,
+    home: impl FnOnce() -> Option<PathBuf>,
+) -> PathBuf {
+    fn given(value: Option<&str>) -> Option<&str> {
+        value.map(str::trim).filter(|value| !value.is_empty())
+    }
+    if let Some(dir) = given(explicit).or_else(|| given(configured)) {
+        return PathBuf::from(dir);
+    }
+    home().map_or_else(|| PathBuf::from(DEALS_DIR), |home| home.join(DEALS_DIR))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordingHook {
     /// Start recording as soon as the feed can count, whatever the default.

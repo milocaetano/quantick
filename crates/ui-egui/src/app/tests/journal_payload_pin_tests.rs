@@ -39,7 +39,7 @@ fn act(app: &mut QuantickApp, id: &str, input: Value) -> Value {
     app.control_action(
         id,
         quantick_control_handlers::trade::CAPABILITY_VERSION,
-        crate::control::ActionOrigin::Human,
+        quantick_control_wire::local_invoke::ActionOrigin::Human,
         input,
     )
     .unwrap_or_else(|error| panic!("{id} dispatches: {error:?}"))
@@ -121,7 +121,7 @@ fn a_spent_notification_budget_refuses_in_its_pinned_words() {
             app.control_action(
                 "notify.toast",
                 quantick_control_handlers::trade::CAPABILITY_VERSION,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 json!({ "message": "pin" }),
             )
             .err()

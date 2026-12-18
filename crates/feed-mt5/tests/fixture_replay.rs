@@ -9,6 +9,7 @@
 //! 2. **Golden**: the mapping of this committed file is frozen (counts and
 //!    endpoints), so any change to the tick-rule/mapping semantics fails
 //!    loudly here instead of silently reshaping bars.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Duration;
 

@@ -17,6 +17,7 @@
 //! Grep guards are blunt: they cannot see through a re-export or an alias.
 //! They are also the earliest and cheapest place to catch the mistake, which
 //! is why the workspace uses them anyway.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
 use std::path::Path;

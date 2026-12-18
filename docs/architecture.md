@@ -4,8 +4,7 @@ quantick is a Cargo workspace of small crates in `crates/`. This page is the
 newcomer's map: how the crates stack, where a new feature goes, how a trade
 reaches the chart and where tests live. Deeper design notes are in
 [architecture/](architecture/). [AGENTS.md](../AGENTS.md) says what every crate
-owns, [development.md](development.md) groups them by area, and the
-[glossary](START_HERE.md#glossary) defines the terms used here.
+owns, and the [glossary](glossary.md) defines the terms used here.
 
 ## The layers
 
@@ -13,7 +12,8 @@ Higher crates use lower ones, never the reverse. This diagram is copied from
 `RANK` in `crates/guards/src/graph.rs`, which is the authority.
 
 ```text
-rank 8  ui-egui                         the desktop window (egui painting, input)
+rank 9  ui-egui                         the desktop window (egui painting, input)
+rank 8  shell-runtime                   the window's non-egui runtime (workers, sound, homes)
 rank 7  gateway  ui-model  cli          control listener, UI logic, headless shell
 rank 6  control-handlers                what each control call does
 rank 5  control-wire  session  backtest

@@ -4,6 +4,7 @@
 //! model — from the anchor bar onward, `vwap = Σ(src·vol)/Σvol`, band
 //! `±k·σ` with the volume-weighted `σ² = Σ(src²·vol)/Σvol − vwap²` — with
 //! binary-exact numbers so the expected CSV is checkable by hand.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::TickBarBuilder;
 use quantick_indicators::native::AnchoredVwap;

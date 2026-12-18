@@ -2,9 +2,9 @@
 //! rule decides before anything is set, and a refused call edits nothing.
 
 use super::*;
-use crate::wire::bubble_scale::BubbleScaleResult;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::bubble_scale::BubbleScaleResult;
 use serde_json::json;
 
 const T: bool = true;
@@ -168,7 +168,7 @@ fn call(pane: &mut Pane, target: &str, scale: Value) -> Result<Value, ControlErr
     let input = json!({"tab_id": "1", "pane_id": "2", "target": target, "scale": scale});
     let input: BubbleScaleInput = serde_json::from_value(input).map_err(crate::invalid)?;
     let scale = input.validated_scale()?;
-    answer(pane, input, scale)
+    crate::call::answer(&apply_pane(pane, input, scale)?)
 }
 
 #[test]

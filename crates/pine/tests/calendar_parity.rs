@@ -1,4 +1,5 @@
 //! C21: supplied timestamps, fixed offsets, and preview/commit stability.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_indicators::{Ctx, Indicator, IndicatorBar, PlotId};
 use quantick_pine::{ScriptIndicator, calendar::CalendarTimezone, compile};
 

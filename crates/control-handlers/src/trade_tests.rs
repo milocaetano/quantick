@@ -3,7 +3,7 @@
 //! and journals who asked. What a call states and what the desk answers are
 //! `quantick_session::paper`'s tests (`paper_wire_tests.rs`, `paper_gate_tests.rs`).
 
-use quantick_control::wire::ActorKind;
+use quantick_control::envelope::ActorKind;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::TRADE_EFFECT_ID;
 use quantick_sources::sync::{Desync, LinkState, SyncLimits, SyncReading};
@@ -371,7 +371,7 @@ fn a_closed_trade_reads_back_whose_order_opened_it() {
     );
     let trades = window.desk.account.session_trades().iter();
     let origins: Vec<_> = (trades.chain([&unstamped]))
-        .map(crate::wire::session::closed_trade_origin)
+        .map(quantick_control_wire::session::closed_trade_origin)
         .map(|origin| origin.map(|origin| serde_json::to_value(origin).expect("encodes")))
         .collect();
     assert_eq!(

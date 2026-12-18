@@ -242,7 +242,11 @@ impl LiquidityHistory {
     #[must_use]
     pub fn heat_scale_at(&self, time_ms: i64) -> Option<HeatScale> {
         match self.config.intensity_mode {
-            IntensityMode::Fixed(maximum) => HeatScale::pinned(maximum, self.config.gamma),
+            IntensityMode::Fixed(maximum) => HeatScale::pinned(
+                maximum,
+                self.config.gamma,
+                self.config.heat_profile.band_ranks,
+            ),
             IntensityMode::VisibleP99 => self.heat_scales.at(time_ms),
         }
     }
@@ -270,16 +274,24 @@ impl LiquidityHistory {
         self.aggressions.len()
     }
 
-    /// Quantity that maps to a full-size bubble, on the session print scale.
-    ///
-    /// The automatic modes read the scale accumulated since the session (or last
-    /// structural reset) began, ignoring viewport and retention ([`SessionScale`]).
-    /// `Fixed` reads the quantity the user pinned.
+    /// Quantity that maps to a full-size bubble now, on the session print scale
+    /// ([`Self::bubble_size_reference_at`] the newest instant).
     #[must_use]
     pub fn bubble_size_reference(&self) -> Decimal {
+        self.bubble_size_reference_at(i64::MAX)
+    }
+
+    /// Quantity that maps to a full-size bubble begun at `time_ms`.
+    ///
+    /// The automatic modes read the session scale accumulated since the session
+    /// (or last structural reset) began, ignoring viewport and retention
+    /// ([`SessionScale`]), as it stood at `time_ms`: later prints never resize a
+    /// bubble already drawn. `Fixed` reads the quantity the user pinned.
+    #[must_use]
+    pub fn bubble_size_reference_at(&self, time_ms: i64) -> Decimal {
         match self.config.bubbles.size_reference {
-            BubbleSizeReference::VisibleP99 => self.scale.p99(),
-            BubbleSizeReference::VisibleMax => self.scale.max(),
+            BubbleSizeReference::VisibleP99 => self.scale.p99_at(time_ms),
+            BubbleSizeReference::VisibleMax => self.scale.max_at(time_ms),
             BubbleSizeReference::Fixed => self
                 .config
                 .bubbles
@@ -288,13 +300,21 @@ impl LiquidityHistory {
         }
     }
 
-    /// Quantity that maps to a full-size summary pie, on the session scale of
-    /// per-minute level totals (see [`SummaryScale`]); `Fixed` reads the pinned quantity.
+    /// Quantity that maps to a full-size summary pie now
+    /// ([`Self::bubble_summary_reference_at`] the newest instant).
     #[must_use]
     pub fn bubble_summary_reference(&self) -> Decimal {
+        self.bubble_summary_reference_at(i64::MAX)
+    }
+
+    /// Quantity that maps to a full-size summary pie begun at `time_ms`, on the
+    /// session scale of per-minute level totals (see [`SummaryScale`]) as it
+    /// stood then; `Fixed` reads the pinned quantity.
+    #[must_use]
+    pub fn bubble_summary_reference_at(&self, time_ms: i64) -> Decimal {
         match self.config.bubbles.size_reference {
-            BubbleSizeReference::VisibleP99 => self.summary_scale.p99(),
-            BubbleSizeReference::VisibleMax => self.summary_scale.max(),
+            BubbleSizeReference::VisibleP99 => self.summary_scale.p99_at(time_ms),
+            BubbleSizeReference::VisibleMax => self.summary_scale.max_at(time_ms),
             BubbleSizeReference::Fixed => self
                 .config
                 .bubbles

@@ -1,5 +1,7 @@
 //! The route session over a connector double: when the venue is built,
 //! what a staged capture shows and what a named call is answered.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
 
@@ -228,6 +230,37 @@ fn a_staged_lost_link_arms_over_a_replay_then_drops_and_disarms() {
     assert!(!staged.borrow().severed);
     session.frame(&mut host);
     assert!(staged.borrow().severed, "armed, the staged link drops");
+}
+
+#[test]
+fn a_staged_route_stands_in_only_on_the_armed_chart() {
+    let scene = Scene::parse(Some("real"), None, None);
+    let replay = SourceFacts {
+        broker_enabled: true,
+        source_routes: false,
+        replay: true,
+    };
+    let (mut session, _configured) = session(Some(TradeMode::Demo), None);
+    let staged = Rc::new(RefCell::new(Wiring::default()));
+    let mut host = StagedHost(Host::new(replay), scene, Rc::clone(&staged));
+    session.frame(&mut host);
+    assert_eq!(
+        session.read(&host).route,
+        Route::Real,
+        "armed over the stand-in"
+    );
+    host.0.tabs.active = 2;
+    session.frame(&mut host);
+    assert_eq!(
+        session.read(&host).route,
+        Route::Real,
+        "another tab never disarms"
+    );
+    assert_eq!(
+        host.0.tabs.account(2).and_then(PaperAccount::entry_block),
+        Some(crate::account::STANDBY_ENTRY_BLOCK),
+        "the other tab keeps its own source and stands by"
+    );
 }
 
 #[test]

@@ -7,8 +7,9 @@ use serde_json::json;
 
 use super::*;
 use crate::deal_recorder::DealRecorder;
-use crate::settings::{SettingsReadings, SettleError};
+use crate::settings::SettleError;
 use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control_wire::settings_sections::SettingsReadings;
 
 /// One call, as its docked handler runs it.
 fn run<C: Call<H>, H: DeskHost + ?Sized>(

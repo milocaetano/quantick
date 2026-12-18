@@ -21,9 +21,10 @@ use std::sync::Arc;
 use eframe::egui;
 
 use crate::chart::PriceScale;
-use crate::drawings::{DrawingBand, px_rect};
-use crate::indicators::IndicatorViews;
+use crate::drawings::px_rect;
 use crate::plot_area::PlotAreas;
+use quantick_chart::indicator_views::IndicatorViews;
+use quantick_drawings::DrawingBand;
 pub use quantick_drawings::gesture::{
     Band, BandLabel, Bands, band_at, band_of, drawing_in_band, label_for, pane_key,
 };
@@ -57,7 +58,7 @@ pub struct PriceBand {
 /// range the renderer actually drew — and never from `last_auto` alone, which
 /// is only the auto-fit before the trader's own zoom.
 ///
-/// Per-frame cost: one pass over at most [`crate::indicators::MAX_PANES`]
+/// Per-frame cost: one pass over at most [`quantick_chart::indicator_views::MAX_PANES`]
 /// panes; a handful of `f32`, one `Arc` refcount bump per band, and no heap
 /// allocation at all when `out` is reused. Nothing here is on the per-trade
 /// or per-depth path.
@@ -78,7 +79,7 @@ pub fn carve(
         label: Arc::clone(price_label),
         refusal: (price.range.is_none()).then_some(WARMING_BAND_REFUSAL),
     });
-    let collapsed: [bool; crate::indicators::MAX_PANES] = std::array::from_fn(|i| {
+    let collapsed: [bool; quantick_chart::indicator_views::MAX_PANES] = std::array::from_fn(|i| {
         areas
             .indicator_panes
             .get(i)
@@ -144,19 +145,6 @@ pub(crate) fn drawing_area(chart: egui::Rect, candles_right: Option<f32>) -> egu
         .unwrap_or(chart.right())
         .clamp(chart.left(), chart.right());
     egui::Rect::from_min_max(chart.min, egui::pos2(right, chart.bottom()))
-}
-#[cfg(any(feature = "drawing-harness", test))]
-pub(crate) fn samples_at(indicators: &IndicatorViews, slot: usize) -> Vec<(DrawingBand, f64)> {
-    indicators
-        .visible_panes()
-        .filter_map(|view| {
-            let value = view
-                .columns
-                .iter()
-                .find_map(|column| column.get(slot).copied().filter(|v| v.is_finite()))?;
-            Some((DrawingBand::Indicator(pane_key(view)), value))
-        })
-        .collect()
 }
 pub(crate) fn selected_value_per_px(
     drawings: &crate::drawings::Drawings,

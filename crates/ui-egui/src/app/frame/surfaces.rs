@@ -10,14 +10,14 @@ use std::time::Instant;
 
 use crate::app::arrangement_host::ArrangementHost;
 use crate::app::chart_settings_wiring as settings;
-use crate::app::indicator_manager::IndicatorState;
 use crate::canvas_layout::MAX_CANVAS_PANES;
-use crate::footprint_config::FootprintConfig;
 use crate::pane::PaneSide;
 use crate::style::ChartStyle;
 use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces, indicator_picker};
 use quantick_chart::bar_progress::BarProgressReading;
+use quantick_stores::footprint_config::FootprintConfig;
 use quantick_strategy::presets::StoredPreset;
+use quantick_ui_model::indicator_manager::IndicatorManager;
 use quantick_ui_model::indicator_settings::State as SettingsState;
 use quantick_ui_model::late_effects::LateEffects;
 
@@ -51,9 +51,9 @@ pub(super) fn open_requested_strategy_popups(
 /// What the surfaces' environment is read from.
 pub(super) struct SurfaceOwners<'a> {
     pub display_offset_minutes: i32,
-    pub alerts: &'a super::super::alerts_runtime::Runtime,
-    pub indicators: &'a mut IndicatorState,
-    pub store: &'a crate::workspace_store::LayoutStore,
+    pub alerts: &'a quantick_shell_runtime::alerts_host::Runtime,
+    pub indicators: &'a mut IndicatorManager,
+    pub store: &'a quantick_workspace::layout_store::LayoutStore,
     pub alert_failure: Option<&'a str>,
     pub style: &'a ChartStyle,
     pub footprint_config: &'a FootprintConfig,
@@ -113,7 +113,7 @@ pub(super) fn draw_surfaces(
     let (editor_pane, pinned) =
         settings::prepare(ctx, registry, tabs, focused_side, style, footprint_config);
     let alert_context = (staging || registry.alerts.is_open()).then(|| {
-        super::super::alerts_runtime::context(
+        quantick_shell_runtime::alerts_host::context(
             focused_tab,
             focused_pane,
             tabs.active_id(),
@@ -157,7 +157,7 @@ pub(super) fn draw_surfaces(
         now,
     );
     if let Some(request) = late.bar_switch.take() {
-        apply_bar_switch(tabs, &mut registry.toast, request);
+        apply_bar_switch(tabs, &mut registry.toast, request, now);
     }
     late
 }
@@ -169,11 +169,12 @@ fn apply_bar_switch(
     tabs: &mut ArrangementHost,
     toast: &mut crate::surfaces::ToastSurface,
     request: crate::surfaces::BarSwitchRequest,
+    now: Instant,
 ) {
     if let Some(tab) = tabs.by_id_mut(request.tab)
         && let Err(error) = tab.set_pane_bar_spec(request.side.index(), request.config)
     {
-        crate::surfaces::toast::note(toast, format!("Bars not changed: {error}"), Instant::now());
+        crate::surfaces::toast::note(toast, format!("Bars not changed: {error}"), now);
     }
 }
 

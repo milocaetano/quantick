@@ -6,6 +6,7 @@
 //! were three files under `crates/ui-egui/tests/`. Nothing about the enforcement
 //! moved — only the four minutes of `quantick-ui-egui` that used to stand between
 //! an author and the answer.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_guards::{GUARDS, remedies, workspace_root};
 
@@ -17,7 +18,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 18] = [
+const TESTED: [&str; 19] = [
     "size",
     "language",
     "encoding",
@@ -36,6 +37,7 @@ const TESTED: [&str; 18] = [
     "direct-paint",
     "panic-hygiene",
     "test-modules",
+    "ui-tests",
 ];
 
 /// Run one named guard and fail with everything it found.
@@ -178,6 +180,13 @@ fn no_file_gains_a_panic_site_or_string_error_past_its_recorded_count() {
 #[test]
 fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
     assert_clean(TESTED[17]);
+}
+
+/// The UI crate's test code does not grow in total, and no test file in it
+/// passes 1,000 lines without a signed exception that only falls.
+#[test]
+fn the_ui_crate_test_code_stays_within_its_ceilings() {
+    assert_clean(TESTED[18]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
@@ -332,7 +341,7 @@ fn the_report_names_every_single_consumer_crate() {
         .expect("the count row is printed");
     assert_eq!(listed.len().to_string(), counted, "{listed:?}");
     assert!(
-        listed.contains(&"single_consumer.feed	ui-egui"),
+        listed.contains(&"single_consumer.shell-runtime	ui-egui"),
         "{listed:?}"
     );
 }
@@ -536,8 +545,20 @@ fn the_cli_delta_checks_the_type_size_ratchets() {
         let source = format!("pub struct Tab {{\n{body}}}\n");
         std::fs::write(root.join("crates/ui-egui/src/tab.rs"), source).unwrap();
         let baseline = format!("!budget {width}\nui-egui::Tab {width}\n");
-        std::fs::write(root.join(fields::BASELINE_FILE), baseline).unwrap();
-        std::fs::write(root.join(spread::BASELINE_FILE), "!budget 0\n").unwrap();
+        quantick_guards::guard_manifest::write_section(
+            root.path(),
+            fields::BASELINE_FILE,
+            fields::POLICY.section,
+            &baseline,
+        )
+        .unwrap();
+        quantick_guards::guard_manifest::write_section(
+            root.path(),
+            spread::BASELINE_FILE,
+            spread::POLICY.section,
+            "!budget 0\n",
+        )
+        .unwrap();
         root
     };
     let (base, head) = (tree("delta-cli-base", 30), tree("delta-cli-head", 31));
@@ -550,6 +571,6 @@ fn the_cli_delta_checks_the_type_size_ratchets() {
         .expect("the guards binary runs");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    let unsigned = "struct-width-baseline.txt: baseline changed outside a downward fold";
+    let unsigned = "crates/guards/manifest.txt: baseline changed outside a downward fold";
     assert!(stderr.contains(unsigned), "{stderr}");
 }

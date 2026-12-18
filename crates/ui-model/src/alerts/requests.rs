@@ -6,8 +6,7 @@ use super::{Intent, Model, Request, State};
 use crate::error::ModelError;
 use crate::Model as _;
 use quantick_alerts::DurableDrawingRef;
-use quantick_control_handlers::alerts::AlertDefinitionsPort;
-use quantick_control_handlers::wire::alerts::DrawingSelector;
+use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_workspace::drawing_identity;
 use quantick_workspace::market_settings::DrawingKey;
 
@@ -91,8 +90,16 @@ pub enum Located {
     Ambiguous,
 }
 
-/// What an alert request needs of the window beyond the alert port.
-pub trait RequestHost: AlertDefinitionsPort {
+/// What an alert request needs of the window.
+pub trait RequestHost {
+    /// The durable identity `selector` names, as the alert port resolves it.
+    ///
+    /// # Errors
+    /// The target is missing, ambiguous or unavailable.
+    fn alert_resolve_target(
+        &mut self,
+        selector: DrawingSelector,
+    ) -> Result<DurableDrawingRef, TargetResolveError>;
     /// Show the dock, collapsed, so the manager has its edge.
     fn reveal_dock(&mut self);
     fn shown_panes(&self) -> Vec<ShownPane>;

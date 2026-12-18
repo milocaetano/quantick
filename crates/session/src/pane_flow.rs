@@ -128,6 +128,9 @@ macro_rules! orderflow_pane {
             /// This frame's bubbles as the depth pass placed them, kept for its
             /// bubble pass, under the address of the frame they were placed for.
             pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
+            /// The price axis the last depth pass painted the book on, so the
+            /// pointer reads its rows where they were painted.
+            pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
@@ -174,6 +177,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             past_dots: Default::default(),
             past_heat: Default::default(),
             placed: Default::default(),
+            painted_axis: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
             prefix_len: 0,
@@ -384,6 +388,20 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let before = self.config.clone();
         self.config.projection_demand = wanted;
         self.commit_config_changes(before);
+    }
+
+    /// State the heat profile the pane's asset reads in, from the app config's
+    /// `symbol_heat_profiles`. The tab says it every frame; only a change
+    /// reaches the book worker. Not a setting: the asset's look does not
+    /// file it, and no other write takes it back
+    /// ([`Self::apply_config`]).
+    pub fn set_heat_profile(&mut self, profile: quantick_orderflow::HeatProfile) {
+        if self.config.heat_profile == profile {
+            return;
+        }
+        let before = self.config.clone();
+        self.config.heat_profile = profile;
+        self.send_config(before);
     }
 
     /// Latest exchange timestamp for which live book state is known, while the
@@ -769,6 +787,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// A setting changed: the asset on screen files it at the next frame.
     pub fn commit_config_changes(&mut self, before: HeatmapConfig) -> bool {
+        self.config.heat_profile = before.heat_profile;
         if quantick_chart::orderflow_layers::drops_frame(&before, &self.config) {
             // Drop the local frame immediately; the worker clears its own.
             self.published.frame = None;
@@ -798,7 +817,15 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// The same without a setting: a gesture, or an asset's settings worn.
+    /// The heat profile stays the one the tab stated, whatever config a
+    /// draft or a worn look carried in.
     fn apply_config(&mut self, before: HeatmapConfig) -> bool {
+        self.config.heat_profile = before.heat_profile;
+        self.send_config(before)
+    }
+
+    /// Send the config on screen to the book worker as changed from `before`.
+    fn send_config(&mut self, before: HeatmapConfig) -> bool {
         self.config.sanitize();
         let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;

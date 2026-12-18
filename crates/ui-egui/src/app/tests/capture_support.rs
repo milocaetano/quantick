@@ -46,7 +46,7 @@ pub(super) fn loaded_observer_workspace(bars: u64) -> (QuantickApp, mpsc::Receiv
         };
         let column = (0..bars).map(|bar| bar as f64).collect::<Vec<_>>();
         pane.indicators
-            .apply(crate::indicator_worker::event_fixture::rebuilt(
+            .apply(crate::indicator_event_fixture::rebuilt(
                 slot,
                 descriptor,
                 vec![column],
@@ -69,11 +69,11 @@ pub(super) fn loaded_observer_workspace(bars: u64) -> (QuantickApp, mpsc::Receiv
         let flow = &mut app.active_tab_mut().flow_pane;
         flow.drawings.place_with(
             drawing_tool("horizontal-line"),
-            &drawings::DrawingBand::Price,
+            &quantick_drawings::DrawingBand::Price,
             ChartPoint::at_time(slot as f32 + 0.5, price, time),
             |tool| {
-                drawings::NewDrawing::explicit(
-                    drawings::DrawingStyle::default(),
+                quantick_drawings::NewDrawing::explicit(
+                    quantick_drawings::DrawingStyle::default(),
                     tool.default_payload(),
                 )
             },
@@ -364,8 +364,8 @@ pub(super) fn capture_with_screenshot(
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
     payload: serde_json::Value,
-    image: crate::control::RawScreenshot,
-) -> quantick_control::wire::ResponseEnvelope {
+    image: quantick_control_wire::evidence::RawScreenshot,
+) -> quantick_control::envelope::ResponseEnvelope {
     let request_id = client
         .send("evidence.capture", payload)
         .expect("the request is sent");
@@ -431,7 +431,10 @@ pub(super) const REPLY_WAIT_FRAMES: usize = 600;
 /// for anything about size: it makes every bundle a single chunk and hides
 /// the paging path entirely. This one is noise from a fixed generator —
 /// reproducible, and it compresses to nothing.
-pub(super) fn incompressible_screenshot(width: u32, height: u32) -> crate::control::RawScreenshot {
+pub(super) fn incompressible_screenshot(
+    width: u32,
+    height: u32,
+) -> quantick_control_wire::evidence::RawScreenshot {
     let mut state = 0x2545_F491_4F6C_DD1D_u64;
     let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
     for _ in 0..(width as usize * height as usize) {
@@ -442,25 +445,28 @@ pub(super) fn incompressible_screenshot(width: u32, height: u32) -> crate::contr
         let sample = state.wrapping_mul(0x2545_F491_4F6C_DD1D).to_le_bytes();
         rgba.extend_from_slice(&[sample[0], sample[1], sample[2], 0xff]);
     }
-    crate::control::RawScreenshot {
+    quantick_control_wire::evidence::RawScreenshot {
         window_id: None,
         source_window_id: None,
         width_px: width,
         height_px: height,
         pixels_per_point: 1.0,
-        rgba: crate::control::ScreenshotPixels::new(move || rgba),
+        rgba: quantick_control_wire::evidence::ScreenshotPixels::new(move || rgba),
     }
 }
 
 /// A window's worth of opaque pixels, the shape the platform hands over.
-pub(super) fn test_screenshot(width: u32, height: u32) -> crate::control::RawScreenshot {
-    crate::control::RawScreenshot {
+pub(super) fn test_screenshot(
+    width: u32,
+    height: u32,
+) -> quantick_control_wire::evidence::RawScreenshot {
+    quantick_control_wire::evidence::RawScreenshot {
         window_id: None,
         source_window_id: None,
         width_px: width,
         height_px: height,
         pixels_per_point: 1.0,
-        rgba: crate::control::ScreenshotPixels::new(move || {
+        rgba: quantick_control_wire::evidence::ScreenshotPixels::new(move || {
             (0..(width as usize * height as usize))
                 .flat_map(|index| {
                     let shade = u8::try_from(index % 251).unwrap_or(0);

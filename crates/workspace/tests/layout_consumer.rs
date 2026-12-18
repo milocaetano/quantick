@@ -1,4 +1,5 @@
 //! A second consumer of the public port, with its own indicator runtime.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_workspace::{
     indicator_document::{SavedIndicator, SavedKind},
     layout_document::{LayoutBook, LayoutId},

@@ -1,10 +1,12 @@
 //! The Help pages the `⋮` menu opens, and which window Settings and Help are on.
 
 use eframe::egui;
-use quantick_control_handlers::wire::window_menu as menu;
-use quantick_control_handlers::wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
+use quantick_control_wire::window_menu as menu;
+use quantick_control_wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
+use quantick_shell_runtime::ui_commands::commands;
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 
-use super::super::QuantickApp;
+use super::super::{GatewayPort as _, QuantickApp};
 use super::{
     CLOSE_TAB_SHORTCUT, DOCK_SHORTCUT, HOME_SHORTCUT, LEGEND_SHORTCUT, NEW_TAB_SHORTCUT,
     NEXT_TAB_SHORTCUT, PREVIOUS_TAB_SHORTCUT, REPLAY_SHORTCUT, SAVE_WORKSPACE_SHORTCUT,
@@ -34,7 +36,14 @@ pub(super) fn show(app: &mut QuantickApp, ctx: &egui::Context) {
     }
     if menu.windows_viewport == Some(ctx.viewport_id()) {
         if app.surfaces.settings_window.model_state.shown().is_some() {
-            super::super::chrome::settings::draw(&mut workspace_calls!(bound app), ctx);
+            for act in super::super::chrome::settings::draw(&mut app.workspace_calls().bound(), ctx)
+            {
+                if let Err(error) = commands(app.as_window()).send(UiCommand::Settings(act)) {
+                    (app.surfaces.settings_window).update(
+                        quantick_ui_model::settings_window::Intent::ThemeFailed(error.message),
+                    );
+                }
+            }
         }
         show_help(&mut app.chrome.window_menu, ctx);
     }

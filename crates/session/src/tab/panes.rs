@@ -3,8 +3,9 @@
 //! layout switch builds and a bar spec change re-cuts — and the panes as the
 //! session reads them and installs a prefix into.
 
-use quantick_drawings::DrawingId;
+use quantick_drawings::{DrawingEffect, DrawingId, DrawingIntent, DrawingTool, Drawings};
 use quantick_engine::DealSample;
+use quantick_workspace::arrangement::Arrangement;
 use std::borrow::BorrowMut;
 
 use super::{CanvasCollapseRestore, LegendFold, Tab};
@@ -71,6 +72,16 @@ impl<S: TabShell> Tab<S> {
     /// See [`Self::stack`].
     pub fn stack_mut(&mut self) -> PaneStackMut<'_, S::Pane> {
         self.stack_beside_core().1
+    }
+
+    /// Hand every context chart the grid the flow pane's tape captures at now,
+    /// collapsed panes and hidden footprint layers included: one market, one
+    /// price grid ([`PaneStackMut::follow_footprint_group`]).
+    pub fn follow_market_footprint_group(&mut self) {
+        if let Some(tape) = self.flow_pane.orderflow.as_mut() {
+            let base = tape.capture_grouping_now();
+            self.stack_mut().follow_footprint_group(base);
+        }
     }
 
     /// The pane stack and the tab's core, borrowed apart.
@@ -441,11 +452,52 @@ impl<S: TabShell> Tab<S> {
     /// swept with it. A pane that has since gone is left alone: a stale
     /// context slot would otherwise resolve to the flow pane.
     pub fn undo_drawing(&mut self, side: PaneSide) {
-        if !self.sides().any(|s| s == side) {
-            return;
+        if self.sides().any(|s| s == side) {
+            drop(self.apply_drawing_intent(side, DrawingIntent::Undo));
         }
-        self.pane_mut(side).drawings.undo();
-        self.sweep_strategy_orphans(side);
+    }
+
+    /// Fold `intent` into `side`'s marks; whatever rode a mark that went is
+    /// let go here, the other effects are the caller's.
+    pub fn apply_drawing_intent(
+        &mut self,
+        side: PaneSide,
+        intent: DrawingIntent,
+    ) -> Vec<DrawingEffect> {
+        let effects = quantick_drawings::update(&mut self.pane_mut(side).drawings, intent);
+        if DrawingEffect::any_strand_riders(&effects) {
+            self.sweep_strategy_orphans(side);
+        }
+        effects
+    }
+
+    /// Fold a keyboard `intent` into the active tab's drawing pane. Undo and
+    /// Redo empty that pane's history first, then step the pane, on any tab,
+    /// holding the newest step ([`Drawings::last_undo_seq`]); the active tab
+    /// never changes.
+    pub fn apply_drawing_intent_on(
+        tabs: &mut Arrangement<Self>,
+        intent: DrawingIntent,
+    ) -> Vec<DrawingEffect> {
+        let current = (tabs.active_id(), tabs[tabs.active_index()].drawing_side());
+        let top: fn(&Drawings<DrawingTool>) -> Option<u64> = match intent {
+            DrawingIntent::Undo => Drawings::last_undo_seq,
+            DrawingIntent::Redo => Drawings::last_redo_seq,
+            _ => |_| None,
+        };
+        let held = |tab: &Self, side| top(&tab.pane(side).drawings);
+        let newest = tabs
+            .iter_with_ids()
+            .flat_map(|(id, tab)| {
+                tab.sides()
+                    .filter_map(move |s| Some((held(tab, s)?, (id, s))))
+            })
+            .max_by_key(|(seq, _)| *seq);
+        let mine = held(&tabs[tabs.active_index()], current.1).is_some();
+        let (id, side) = newest.filter(|_| !mine).map_or(current, |(_, at)| at);
+        tabs.by_id_mut(id)
+            .map(|tab| tab.apply_drawing_intent(side, intent))
+            .unwrap_or_default()
     }
 
     /// See [`PaneStack::sweep_strategy_orphans`].

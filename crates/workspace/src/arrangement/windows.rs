@@ -3,6 +3,7 @@
 //! The arrangement retains every runtime. These lists order presentations, so
 //! transferring a tab never removes, clones, closes or reconstructs a runtime.
 use super::TabId;
+use crate::invariant::Invariant;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(pub u64);
@@ -154,7 +155,7 @@ impl TabWindows {
             .windows
             .iter_mut()
             .find(|window| window.id == self.presented)
-            .expect("a live presentation owns newly opened tabs");
+            .invariant("a live presentation owns newly opened tabs");
         window.tabs.push(tab);
         window.selected = tab;
         self.changed();
@@ -167,7 +168,7 @@ impl TabWindows {
                     .tabs
                     .iter()
                     .position(|id| *id == window.selected)
-                    .unwrap();
+                    .invariant("the selected tab is in its window");
                 window.tabs.remove(index);
                 if !window.tabs.is_empty() {
                     // Preserve the existing close policy: keep the position,
@@ -335,7 +336,7 @@ impl TabWindows {
         self.revision = self
             .revision
             .checked_add(1)
-            .expect("window revision exhausted");
+            .invariant("window revision exhausted");
     }
 }
 

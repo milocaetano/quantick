@@ -8,6 +8,7 @@
 //! script is the reference: if the account the chart trades through ever
 //! fills, closes or prices a trade differently from the harness, the two
 //! lists below stop being equal and this test says which trade moved.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod scratch {
     quantick_test_support::scratch!();

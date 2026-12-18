@@ -2,19 +2,22 @@
 //! frame stage's work lives here, one call from its arm in `frame.rs`.
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
 use super::frame_tail::TailOutcome;
-use super::layout_wiring::Tabs;
 #[cfg(test)]
 use super::paper_wiring::panel_effects::paper_panel_steps;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
-use crate::{control::ActionOrigin, toolbar::ToolbarAction, toolrail::ToolRailExt as _};
+use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
-use quantick_control_handlers::alerts::AlertDefinitionsPort;
-use quantick_control_handlers::recovery::journal_reload;
-use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
+use quantick_control_wire::local_invoke::ActionOrigin;
+use quantick_shell_runtime::metrics::instant_now;
+use quantick_shell_runtime::ui_commands::{
+    HandJournal, commands, hand_call, record_hand_event, settle_auto_rolls, settle_market_palette,
+};
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
 use quantick_workspace::market_list::PaletteIntent;
 use quantick_workspace::workspace_commit::DeskWrite;
@@ -23,8 +26,6 @@ use std::time::Instant;
 pub(super) trait FrameCalls: GatewayPort {
     /// One toolbar side effect, which only the window carries out.
     fn toolbar_action(&mut self, action: ToolbarAction);
-    /// Run one desk write over the live window; `true` once it reached the disk.
-    fn commit_desk(&mut self, write: DeskWrite) -> bool;
 
     fn expire_history_notes(&mut self, now: Instant) {
         for tab in self.workspace_calls().runtime.tabs.iter_mut() {
@@ -37,33 +38,31 @@ pub(super) trait FrameCalls: GatewayPort {
     fn service_indicator_requests(&mut self) {
         let mut wiring = self.workspace_calls().bound().into_wiring();
         let guides = wiring.service_indicator_requests();
-        let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
+        let id = quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
         for input in guides {
-            let _ = self.control_action(id, 1, crate::control::ActionOrigin::Human, input);
-        }
-    }
-    #[cfg(any(feature = "control-harness", test))]
-    fn enable_scenario_control(&mut self, ctx: &egui::Context) {
-        let control = self.workspace_calls().control;
-        if control.scenarios.take_enable()
-            && let Some(access) = control.control_access.as_mut()
-        {
-            access.enable(ctx);
+            let _ = self.control_action(
+                id,
+                1,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
+                input,
+            );
         }
     }
     /// The gateway's frame work, lent the window, when it has any.
     fn service_gateway(&mut self, ctx: &egui::Context) {
         super::control_host::lend_gateway(self, |access, desk| {
             if access.needs_frame_service() {
-                access.begin_frame(desk.as_window(), ctx);
+                access.begin_frame(desk.as_window(), &|| ctx.request_repaint());
             }
         });
     }
     /// The health line, from the counters over the bound workspace.
     fn emit_summary(&mut self, now: Instant, ctx: &egui::Context) {
         let calls = self.workspace_calls();
-        let (surface, view) = (calls.chrome.surface.as_ref(), &calls.presentation.binding);
-        (calls.health).maybe_emit_summary(now, ctx, calls.runtime.bound_mut(view), surface);
+        let surface = calls.chrome.surface.as_ref();
+        let window = super::window_health::WindowReads { ctx, surface };
+        let runtime = calls.runtime.bound_mut(&calls.presentation.binding);
+        (calls.health).maybe_emit_summary(now, &window, runtime);
     }
     fn window_housekeeping(&mut self, now: Instant, ctx: &egui::Context) {
         self.emit_summary(now, ctx);
@@ -103,7 +102,7 @@ pub(super) trait FrameCalls: GatewayPort {
     fn settle_tail(&mut self, (unsupported, reload): TailOutcome) -> Vec<SurfaceResponse> {
         if let Some(reloaded) = reload {
             let mut calls = self.workspace_calls();
-            calls.as_hand(|_, to| journal_reload(to, &reloaded));
+            calls.as_hand(|_, to| record_hand_event(to, HandJournal::Reload(&reloaded)));
         }
         unsupported
     }
@@ -131,7 +130,7 @@ pub(super) trait FrameCalls: GatewayPort {
         if let Some(cue) = late.test_alert
             && let Some(note) = self.workspace_calls().audio.play(&[cue])
         {
-            self.as_window().attention().show_toast(note);
+            _ = commands(self.as_window()).send(UiCommand::ShowToast(note));
         }
         if let Some(request) = late.arm_strategy {
             let calls = self.workspace_calls();
@@ -161,12 +160,9 @@ pub(super) trait FrameCalls: GatewayPort {
     /// Each hand call through its capability, answered to the surface that asked.
     fn hand_calls(&mut self, calls: Vec<quantick_ui_model::HandCall>) {
         for call in calls {
-            let (id, version, human) = (call.capability, call.version, ActionOrigin::Human);
-            let answer = self.control_action(id, version, human, call.input);
-            let surfaces = self.workspace_calls().surfaces;
-            match call.reply {
-                quantick_ui_model::CallReply::AlertEditor => surfaces.alerts.settle_call(answer),
-            }
+            let (id, input) = hand_call(&call);
+            let answer = self.control_action(id, 1, ActionOrigin::Human, input);
+            self.workspace_calls().surfaces.alerts.settle_call(answer);
         }
     }
     /// What the replay browser asked for. A folder the trader just pointed it
@@ -200,7 +196,7 @@ pub(super) trait FrameCalls: GatewayPort {
         }
         let toolrail = &mut self.workspace_calls().surfaces.toolrail;
         if let Some(on) = toolrail.take_magnet_request() {
-            crate::control::flip_rail_magnet(self, on);
+            super::drawing_magnet::flip_rail_magnet(self, on);
         }
     }
     /// The dock's effects begin, then the alert manager draws: it draws every
@@ -217,7 +213,7 @@ pub(super) trait FrameCalls: GatewayPort {
             calls.runtime.route(calls.config).press(press);
         }
         if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
-            _ = AlertDefinitionsPort::alert_open(&mut self.workspace_calls().bound());
+            _ = commands(self.as_window()).send(UiCommand::OpenAlerts);
         }
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);
@@ -242,8 +238,7 @@ pub(super) trait FrameCalls: GatewayPort {
         runtime.paper_settings().poll_trades_dir_picker();
         #[cfg(test)]
         paper_panel_steps::record("bundle-picker-poll");
-        let mut calls = self.workspace_calls();
-        bundle_adapter!(calls).poll_picker();
+        self.workspace_calls().into_bundle_adapter().poll_picker();
     }
     /// Floating drawing controls are registered after the opaque central
     /// canvas so they stay in front of the chart. That is why the drawing
@@ -270,9 +265,12 @@ pub(super) trait FrameCalls: GatewayPort {
         let mut calls = self.workspace_calls();
         let surfaces = &mut *calls.surfaces;
         let (toast, popup) = (&mut surfaces.toast, &mut surfaces.agent_popup);
-        let scripts = super::alerts_runtime::deliver(calls.runtime, calls.audio, toast, popup);
+        let (alerts, tabs) = (&mut calls.runtime.alerts, &mut calls.runtime.tabs);
+        let frame = alerts.deliver(tabs, calls.audio);
+        super::alerts_runtime::notify(toast, popup, frame.notices);
+        let scripts = frame.scripts;
         if !scripts.is_empty() {
-            calls.as_hand(|_, to| journal(to, &scripts));
+            calls.as_hand(|_, to| record_hand_event(to, HandJournal::ScriptAlarms(&scripts)));
         }
     }
     #[cfg(any(feature = "control-harness", test))]
@@ -283,8 +281,7 @@ pub(super) trait FrameCalls: GatewayPort {
         }
     }
     fn apply_palette_intent(&mut self, intent: PaletteIntent) {
-        let outcome = quantick_control_handlers::market_palette::settle(self.as_window(), intent)
-            .map_err(|refusal| ModelError::host(refusal.to_string()));
+        let outcome = settle_market_palette(self.as_window(), intent);
         let owners = self.workspace_calls();
         let (palette, toast) = (
             &mut owners.surfaces.market_palette,
@@ -295,11 +292,11 @@ pub(super) trait FrameCalls: GatewayPort {
             |intent| {
                 palette.update(intent);
             },
-            |note| crate::surfaces::toast::note(toast, note, std::time::Instant::now()),
+            |note| crate::surfaces::toast::note(toast, note, instant_now()),
         );
     }
     fn apply_feed_switch(&mut self) {
-        let settled = quantick_control_handlers::contract_roll::settle_auto_rolls(self.as_window());
+        let settled = settle_auto_rolls(self.as_window());
         if !settled.is_empty() {
             self.workspace_calls()
                 .as_hand(|_, journal| settled.journal(journal));
@@ -323,9 +320,6 @@ impl FrameCalls for QuantickApp {
     fn toolbar_action(&mut self, action: ToolbarAction) {
         self.apply_toolbar_action(action);
     }
-    fn commit_desk(&mut self, write: DeskWrite) -> bool {
-        QuantickApp::commit_desk(self, write)
-    }
 }
 
 impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_> {
@@ -337,12 +331,7 @@ impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_>
             runtime.workspace.files.layouts(),
         );
         let reload = quantick_ui_model::script_reload::reload_changed;
-        reload(
-            &mut runtime.indicators,
-            panes,
-            store,
-            std::time::Instant::now(),
-        );
+        reload(&mut runtime.indicators, panes, store, instant_now());
     }
     fn apply_pending_indicator_state(&mut self) {
         self.layout().apply_pending_indicator_state();

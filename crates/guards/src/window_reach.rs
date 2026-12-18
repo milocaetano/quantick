@@ -37,7 +37,7 @@ use crate::size;
 use crate::type_size::lex;
 
 /// The one signed ceiling and its budget.
-pub const BASELINE_FILE: &str = "crates/guards/window-reach-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The baseline entry holding the ceiling.
 pub const LABEL: &str = "window-reach";
@@ -61,7 +61,7 @@ pub const REMEDY: &str = "The window reaches further into crates/ui-egui than it
     methods: no new impl block for QuantickApp or ControlWindow, no new function taking either by \
     reference, no new struct holding either. Give the behaviour its owner instead. A deliberate \
     raise is a new file in crates/guards/window-reach-baseline.d/ named for the branch, \
-    `window-reach +N` and `!budget +N` with a comment saying why, never an edit to the baseline. \
+    `window-reach +N` with a comment saying why, never an edit to the baseline. \
     A reach that fell needs no argument: `cargo run -p quantick-guards -- --tighten` writes the \
     new ceiling.";
 
@@ -83,6 +83,7 @@ pub const UNMEASURED_REMEDY: &str = "The window's reach could not be taken: a pa
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "window-reach",
     // Zero: with no entry, any reach is unsigned.
     threshold: 0,
     // Zero both ways: one more impl on the window is a precedent, not noise.

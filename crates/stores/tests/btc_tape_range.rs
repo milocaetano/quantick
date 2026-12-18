@@ -1,6 +1,7 @@
 //! The shipped BTC tape looks over unchanged, attributed Binance recordings.
 //! Native cells are admitted only after their 100 ms window closes, so every
 //! measured group has the same causal history as an incrementally drawn tape.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr as _;
@@ -127,12 +128,7 @@ impl Recording {
             0,
             &bars,
             Some(&partial),
-            Some(LiveEdge {
-                now_ms: start_ms + WINDOW_MS,
-                window_ms: WINDOW_MS,
-                reference_ms: WINDOW_MS,
-                on_newest_bar: true,
-            }),
+            Some(LiveEdge::new(start_ms + WINDOW_MS, WINDOW_MS)),
         )
         .with_full_lane_coverage();
         let prices = PriceWindow::new(

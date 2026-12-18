@@ -33,6 +33,18 @@ pub fn load_operator(
     load_from(override_path.map(PathBuf::from))
 }
 
+/// Write `file` where the operator's optional path resolves ([`operator_path`]).
+///
+/// # Errors
+///
+/// As [`save_to`].
+pub fn save_operator(
+    override_path: Option<&std::ffi::OsStr>,
+    file: &BubblePresetFile,
+) -> Result<PathBuf, StoreError> {
+    save_to(operator_path(override_path), file)
+}
+
 /// Built-in presets, compiled in so the app works with no external file.
 const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/bubbles.toml");
 

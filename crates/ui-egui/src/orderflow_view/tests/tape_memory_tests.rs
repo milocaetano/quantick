@@ -1,4 +1,6 @@
 //! The live painter owns a persistent display history within each pane.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
 use quantick_orderflow::projection::{
@@ -42,29 +44,16 @@ fn paint(
 ) -> Vec<(egui::Pos2, f32)> {
     view.set_replay_clock_at(now_ms, Some(now_ms), None);
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 400.0));
-    let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
-        view.draw_aggressions(
-            &ctx.layer_painter(egui::LayerId::background()),
-            rect,
-            &Viewport::new(),
-            1,
-            shown,
-            egui::Color32::BLACK,
-            rect.width(),
-            false,
-            (prices, true),
-        );
-    });
-    let mut discs: Vec<_> = output
-        .shapes
-        .iter()
-        .filter_map(|shape| match &shape.shape {
-            egui::Shape::Circle(circle) if circle.fill != egui::Color32::TRANSPARENT => {
-                Some((circle.center, circle.radius))
-            }
-            _ => None,
-        })
-        .collect();
+    let mut discs: Vec<_> =
+        crate::orderflow_view::tests::aggression_shapes(view, shown, rect, prices)
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Circle(circle) if circle.fill != egui::Color32::TRANSPARENT => {
+                    Some((circle.center, circle.radius))
+                }
+                _ => None,
+            })
+            .collect();
     discs.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
     discs
 }

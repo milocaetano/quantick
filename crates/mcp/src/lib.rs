@@ -1,7 +1,3 @@
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
 //! MCP adapter for the Quantick control plane.
 //!
 //! `quantick-mcp` is a local STDIO server that an MCP client (Codex, Claude

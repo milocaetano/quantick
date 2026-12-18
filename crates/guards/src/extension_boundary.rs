@@ -17,7 +17,7 @@ use crate::ratchet::{Policy, SHAPE_DIRECTIVE, directive};
 
 /// The root caps with their `!budget`, and one `!shape <target>\t<shape>`
 /// line per protected declaration with its amendment notes beside it.
-pub const BASELINE_FILE: &str = "crates/guards/extension-roots-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 /// The source trees the protected roots live in: the window, and the
 /// headless chart crate `ChartState` moved to. Both are walked as one tree,
 /// so a root keeps its cap and its shape wherever its declaration sits.
@@ -28,6 +28,7 @@ const REMEDY: &str = "Keep focused operation code behind its existing port. Rest
 
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "extension-boundary",
     threshold: 0,
     slack: 0,
     budget_slack: 0,
@@ -132,12 +133,11 @@ fn walk(root: &Path, relative: &str, paths: &mut Vec<String>) -> Result<(), Guar
 }
 
 fn shapes(root: &Path) -> Result<BTreeMap<String, String>, GuardError> {
-    let text = fs::read_to_string(root.join(BASELINE_FILE)).map_err(|error| {
-        GuardError::located(BASELINE_FILE, format!("unreadable baseline: {error}"))
-    })?;
+    let lines = crate::guard_manifest::read_section(root, BASELINE_FILE, POLICY.section)?;
     let mut result = BTreeMap::new();
-    for (line, content) in text.lines().enumerate() {
-        let Some(content) = directive(content, SHAPE_DIRECTIVE) else {
+    for section_line in &lines {
+        let line = section_line.line;
+        let Some(content) = directive(&section_line.raw, SHAPE_DIRECTIVE) else {
             continue;
         };
         let (name, shape) = content.split_once('\t').ok_or_else(|| {

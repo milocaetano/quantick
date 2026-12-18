@@ -127,7 +127,7 @@ pub(super) fn execute(
                     let low = rank.floor() as usize;
                     nums[low] + (nums[rank.ceil() as usize] - nums[low]) * rank.fract()
                 }
-                _ => unreachable!("numeric operation"),
+                _ => crate::invariant::broken("numeric operation"),
             }
         }
     };

@@ -41,8 +41,8 @@ use crate::JournalAccess;
 use crate::invalid;
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
-use crate::wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
+use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
+use quantick_control_wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const ARM_CAPABILITY_ID: &str = "strategy.script.arm";
 pub const LIST_CAPABILITY_ID: &str = "strategy.script.list";
@@ -160,9 +160,6 @@ pub struct ScriptStrategy {
     /// Absent for an alarm.
     pub gain: Option<String>,
 }
-
-/// The word [`ScriptStrategy::quantity`] uses for the ticket's quantity.
-pub const TICKET_QUANTITY: &str = "ticket";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -523,26 +520,9 @@ pub fn signal_action(
             )),
         };
     }
-    let quantity = quantity.ok_or_else(|| {
-        invalid(format!(
-            "an order needs a quantity: a size or `{TICKET_QUANTITY}`"
-        ))
-    })?;
-    let quantity = if quantity.trim().eq_ignore_ascii_case(TICKET_QUANTITY) {
-        OrderQuantity::Ticket
-    } else {
-        OrderQuantity::Fixed(quantity.trim().parse().map_err(|_| {
-            invalid(format!(
-                "`quantity` must be a size or `{TICKET_QUANTITY}`, got `{quantity}`"
-            ))
-        })?)
-    };
-    let distance = |field, text: Option<&str>| text.map_or(Ok(Decimal::ZERO), |t| price(field, t));
-    Ok(SignalAction::Order(SignalOrder {
-        quantity,
-        stop: distance("stop", stop)?,
-        gain: distance("gain", gain)?,
-    }))
+    SignalOrder::parse(quantity, stop, gain)
+        .map(SignalAction::Order)
+        .map_err(invalid)
 }
 
 /// `action` as the wire words it: what fires, then an order's quantity,
@@ -555,7 +535,7 @@ pub(crate) fn action_words(
     };
     let quantity = match order.quantity {
         OrderQuantity::Fixed(count) => count.normalize().to_string(),
-        OrderQuantity::Ticket => TICKET_QUANTITY.to_owned(),
+        OrderQuantity::Ticket => OrderQuantity::TICKET_WORD.to_owned(),
     };
     let word = |distance: Decimal| Some(distance.normalize().to_string());
     (
@@ -566,10 +546,8 @@ pub(crate) fn action_words(
     )
 }
 
-fn price(field: &str, text: &str) -> Result<Decimal, ControlError> {
-    text.trim()
-        .parse()
-        .map_err(|_| invalid(format!("`{field}` must be a decimal price, got `{text}`")))
+fn price(field: &'static str, text: &str) -> Result<Decimal, ControlError> {
+    SignalOrder::parse_price(field, text).map_err(invalid)
 }
 
 fn place_of(placement: &Placement) -> Result<ScriptPlacement<DrawingId>, ControlError> {

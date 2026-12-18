@@ -6,27 +6,21 @@
 //! A band's start orders it as its x does: the lane's clock gives each
 //! millisecond its own x, and only a lane that holds that is capped here.
 
-use std::cmp::Reverse;
-
 use rust_decimal::Decimal;
 
 use super::run_cache::LaneRuns;
 use crate::grouping::GroupingWindow;
-use crate::projection::heat_cells::{DraftCell, PriceRows};
+use crate::projection::heat_cells::{CapKey, DraftCell, PriceRows};
 use crate::timeline::BarTimeline;
 
-/// Where a fresh band stands among bands tied on quantity, generation,
-/// bucket and start, as the drafts list them: a run's band (`0`) by the
-/// run's start, end and side and the band's part, the current book's rows
-/// (`1`) after every run, by their position.
+/// Where a band stands among bands tied on quantity, generation, bucket
+/// and start, as the drafts list them: a run's band (`0`) by the run's
+/// start, end and side and the band's part, the current book's rows (`1`)
+/// after every run, by their position.
 pub(super) type Tie = (u8, i64, i64, bool, usize);
 
 /// A band built this pass: its tie, the instant its band begins, the band.
 pub(super) type Fresh = (Tie, i64, DraftCell);
-
-/// The cap's order: biggest quantity first, then generation, bucket, start
-/// and tie.
-type Key = (Reverse<Decimal>, u64, Decimal, i64, Tie);
 
 /// The lane window the bands are placed in.
 pub(super) struct LaneCut<'a> {
@@ -67,11 +61,11 @@ pub(super) fn select(
     if total <= cut.cap {
         return None;
     }
-    let mut fresh: Vec<(Key, DraftCell)> = fresh
+    let mut fresh: Vec<(CapKey<Decimal, Tie>, DraftCell)> = fresh
         .into_iter()
         .map(|(tie, from_ms, draft)| {
-            let key = (
-                Reverse(draft.quantity),
+            let key = CapKey::new(
+                draft.quantity,
                 draft.generation,
                 draft.price_bucket,
                 from_ms,
@@ -88,7 +82,9 @@ pub(super) fn select(
             .map(|position| position.normalized)
     };
     let mut kept = Vec::with_capacity(cut.cap);
-    for &(Reverse(quantity), generation, price_bucket, from_ms, to_ms, ask, peak) in runs.ranked() {
+    for (key, peak, since_ms) in runs.ranked() {
+        let (_, from_ms, to_ms, ask, _) = key.tie;
+        let (quantity, generation, price_bucket) = (key.quantity.0, key.generation, key.bucket);
         if kept.len() == cut.cap {
             break;
         }
@@ -98,15 +94,8 @@ pub(super) fn select(
         let Some((y0, y1)) = rows.get(price_bucket) else {
             continue;
         };
-        let key = (
-            Reverse(quantity),
-            generation,
-            price_bucket,
-            from_ms,
-            (0, from_ms, to_ms, ask, 0),
-        );
         while kept.len() < cut.cap
-            && let Some((_, draft)) = fresh.next_if(|(other, _)| *other < key)
+            && let Some((_, draft)) = fresh.next_if(|(other, _)| other < key)
         {
             kept.push(draft);
         }
@@ -123,12 +112,12 @@ pub(super) fn select(
             },
             price_bucket,
             quantity,
-            peak,
+            peak: *peak,
             x0,
             x1,
             y0,
             y1,
-            at_ms: runs.since((generation, ask, price_bucket), from_ms),
+            at_ms: *since_ms,
             carried: false,
             time_averaged: false,
             current_book: false,

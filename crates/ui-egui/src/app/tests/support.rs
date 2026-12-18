@@ -25,8 +25,24 @@ impl WorkspaceState<'_> {
 
 /// The window's test doors: its entry point and its read views.
 impl QuantickApp {
+    /// Put `workspace`'s tabs and chrome on the window, as a launch does.
+    pub(crate) fn restore_workspace(&mut self, workspace: ui_state::Workspace) {
+        let spawn = arrangement_adapter::spawn_feed;
+        self.arrangement_adapter()
+            .restore_workspace(workspace, spawn);
+    }
+    /// Open `feed_id`/`symbol` in a new tab, as the palette does.
+    pub(crate) fn open_tab(
+        &mut self,
+        feed_id: String,
+        symbol: String,
+        spec: Option<crate::state::BarConfiguration>,
+    ) {
+        let spawn = arrangement_adapter::spawn_feed;
+        (self.arrangement_adapter()).open_market(feed_id, symbol, spec, None, spawn);
+    }
     pub(crate) fn workspace_state(&self) -> WorkspaceState<'_> {
-        let arrangement = arrangement_adapter::ArrangementRead {
+        let arrangement = quantick_ui_model::tab_record::ArrangementRead {
             tabs: &self.runtime.tabs,
             config: &self.config,
             toolrail: &self.surfaces.toolrail.model_state,
@@ -70,9 +86,17 @@ impl QuantickApp {
             spec,
             feed,
             ui_state::Workspace::default(),
-            AppLaunch::default(),
+            with_control(AppLaunch::default()),
         )
     }
+}
+
+fn with_control(mut launch: AppLaunch) -> AppLaunch {
+    use quantick_ui_model::strategy_describe::conversation::Provider as _;
+    launch.control_access = launch
+        .control_access
+        .or_else(|| crate::control::launch_access(launch.describe.available()));
+    launch
 }
 
 /// Run a tab operation that needs the config, splitting the borrow the
@@ -87,10 +111,10 @@ pub(super) fn with_config<R>(
 
 /// A minimal one-feed, two-symbol config for the app tests.
 pub(super) fn test_config() -> AppConfig {
-    AppConfig {
-        default_feed: "binance".to_string(),
-        default_symbol: "TESTUSDT".to_string(),
-        feeds: vec![FeedConfig {
+    AppConfig::with_feeds(
+        "binance",
+        "TESTUSDT",
+        vec![FeedConfig {
             // The fixtures' fake feeds never say they connected and drain on
             // made-up clocks (`|| 0`): no connect or tape age limit, so only
             // an offline link and the latency pause entries here.
@@ -106,12 +130,7 @@ pub(super) fn test_config() -> AppConfig {
                 &["TESTUSDT", "ETHUSDT"],
             )
         }],
-        broker: Default::default(),
-        metatrader: Default::default(),
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-    }
+    )
 }
 
 /// A launch-hook lookup over a fixed table instead of the process
@@ -155,7 +174,11 @@ impl AgentCall for QuantickApp {
         capability_id: &str,
         input: serde_json::Value,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-        self.agent_action(capability_id, input, crate::control::ActionOrigin::Remote)
+        self.agent_action(
+            capability_id,
+            input,
+            quantick_control_wire::local_invoke::ActionOrigin::Remote,
+        )
     }
 }
 
@@ -183,7 +206,7 @@ pub(super) fn test_app_with_workspace_and_launch(
     // scratch home this bumps to, so two apps built on one thread never
     // restore each other's arrangement — the isolation the per-call
     // counters used to give, kept even under `--test-threads=1`.
-    crate::store_home::next_test_home();
+    quantick_stores::home::next_test_home();
     let (evt_tx, evt_rx) = mpsc::channel(64);
     let (book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
@@ -202,7 +225,7 @@ pub(super) fn test_app_with_workspace_and_launch(
             replay: None,
         },
         workspace,
-        launch,
+        with_control(launch),
     );
     (app, evt_tx, cmd_rx, book_tx)
 }
@@ -519,7 +542,7 @@ pub(super) fn symbols_scratch(name: &str) -> std::path::PathBuf {
 /// back the dialog's side of the channel.
 pub(super) fn pending_picker(
     app: &mut QuantickApp,
-    pick: crate::workspace_store::WorkspacePick,
+    pick: quantick_shell_runtime::workspace_picker::WorkspacePick,
 ) -> std::sync::mpsc::Sender<Option<std::path::PathBuf>> {
     let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
     app.runtime.workspace.picker_mut().hold(pick, dialog);

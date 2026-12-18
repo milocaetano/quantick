@@ -1,7 +1,7 @@
 //! Toolbar state and availability, independent of painting and host effects.
-use quantick_control_handlers::window_act::WindowAct;
 use quantick_engine::Side;
 use quantick_session::paper::TradeCommand;
+use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_sources::candles::OlderCandles;
 use quantick_sources::config::FeedCapabilities;
@@ -74,6 +74,8 @@ pub enum ToolbarAction {
     OpenAccountList,
     /// The day card's "Discipline rules…": open the Discipline window.
     OpenDiscipline,
+    /// The day card's "Lock now": `trade.lock.lock_now` on the active chart.
+    LockNow,
 }
 
 pub use ToolbarAction as Action;
@@ -100,6 +102,7 @@ impl ToolbarAction {
             Self::PaperSell => Some(TradeCommand::Market { side: Side::Sell }),
             Self::PaperClose => Some(TradeCommand::Close),
             Self::PaperReverse => Some(TradeCommand::Reverse),
+            Self::LockNow => Some(TradeCommand::LockNow),
             _ => None,
         }
     }
@@ -111,9 +114,9 @@ impl ToolbarAction {
         match self {
             Self::ToggleDock => Some(WindowAct::ToggleDock),
             Self::OpenIndicatorSettings(slot) => Some(WindowAct::OpenIndicatorSettings(slot)),
-            Self::OpenDiscipline => Some(WindowAct::Open(
-                quantick_control_handlers::wire::windows::DISCIPLINE,
-            )),
+            Self::OpenDiscipline => {
+                Some(WindowAct::Open(quantick_control_wire::windows::DISCIPLINE))
+            }
             _ => None,
         }
     }
@@ -176,7 +179,7 @@ impl RevertSlot {
     /// What the slot does when pressed: none while empty.
     #[must_use]
     pub fn press(&self) -> Option<RevertPress<'_>> {
-        use quantick_control_handlers::workspace_book as calls;
+        use quantick_control_wire::workspace_calls as calls;
         let (action, hover, capability) = match self {
             Self::Empty => return None,
             Self::Revert(hover) => (

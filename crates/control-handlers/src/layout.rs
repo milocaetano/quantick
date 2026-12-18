@@ -20,29 +20,30 @@ use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
 use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use crate::owner_fault::OwnerFault;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
-use crate::wire::{chart, workspace};
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
 use quantick_chart::state::{BarConfiguration, BarKind, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::registry::IdempotencyPolicy::{self, Optional};
 use quantick_control::{
-    error::ControlError,
-    registry::RegistryError,
-    wire::{ActorKind, WireU64},
+    envelope::ActorKind, error::ControlError, registry::RegistryError, wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};
+use quantick_control_wire::readback::{
+    EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
+};
+use quantick_control_wire::{chart, workspace};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use crate::wire::workspace::{
+use quantick_control_host::authority::LAYOUT_MODULE_ID;
+pub use quantick_control_wire::workspace::{
     BAR_SPEC_CAPABILITY_ID, LayoutTabSnapshot, TAB_CREATE_CAPABILITY_ID, TAB_SWITCH_CAPABILITY_ID,
 };
-use quantick_control_host::authority::LAYOUT_MODULE_ID;
+use quantick_control_wire::workspace::{COLLAPSE_CAPABILITY_ID, FLOW_COLLAPSE_CAPABILITY_ID};
 
 mod stack;
 pub(crate) mod v2;
@@ -50,9 +51,7 @@ pub(crate) mod v2;
 pub const APPLY_PRESET_CAPABILITY_ID: &str = "layout.preset.apply";
 pub const MOVE_PANE_CAPABILITY_ID: &str = "layout.pane.move";
 pub const RESIZE_CAPABILITY_ID: &str = "layout.pane.resize";
-pub const COLLAPSE_CAPABILITY_ID: &str = "layout.pane.collapse";
 pub const EXPAND_CAPABILITY_ID: &str = "layout.pane.expand";
-pub const FLOW_COLLAPSE_CAPABILITY_ID: &str = "layout.flow.collapse";
 pub const FLOW_EXPAND_CAPABILITY_ID: &str = "layout.flow.expand";
 pub const FOCUS_CAPABILITY_ID: &str = "layout.focus.set";
 pub const INTERVAL_CAPABILITY_ID: &str = "layout.pane.set_interval";
@@ -897,32 +896,38 @@ pub const READBACK: Readback = Readback {
     capability: RESIZE_PAIR_CAPABILITY_ID,
     policy: IdempotencyPolicy::Optional,
     read: SNAPSHOT_CAPABILITY_ID,
-    scope: Some(crate::wire::scene::CONTROLS_SCOPE_ID),
+    scope: Some(quantick_control_wire::scene::CONTROLS_SCOPE_ID),
     event: None,
     field: "controls[].bounds",
     applied_when: "the addressed context divider's bounds reflect the applied vertical position",
     proven_by: &["every_reachable_optional_row_replays_a_dropped_answer_and_begins_once"],
-    replay: Some(crate::wire::readback::Replay::Stateful),
+    replay: Some(quantick_control_wire::readback::Replay::Stateful),
 };
 
-pub const LAYOUT_TEST: &str = "a_dropped_layout_answer_is_replayed_and_the_layout_is_made_once";
-
-/// Version 2 of the layout calls answers through the gateway, exactly.
-pub const LAYOUT_V2_TEST: &str = "layout_v2_answers_with_the_exact_share_and_v1_is_still_there";
-
-/// A version-1 answer the wire refuses says the call may have acted.
-pub const LAYOUT_V1_REFUSAL_TEST: &str =
-    "a_v1_layout_answer_the_wire_refuses_says_the_call_may_have_acted";
+/// Version 2 of the layout calls answers the share exactly, and v1 stays.
+pub const LAYOUT_V2_TEST: &str = "every_v2_layout_call_answers_the_share_as_a_decimal_string";
 
 pub const LAYOUT_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST, LAYOUT_V2_TEST];
 
-/// Collapse is also the call the v1 refusal test drives.
-pub const LAYOUT_COLLAPSE_PROOF: &[&str] =
-    &[EVERY_OPTIONAL_TEST, LAYOUT_V2_TEST, LAYOUT_V1_REFUSAL_TEST];
+/// A version-1 answer the wire refuses still reaches its client, as the
+/// refusal that says the call may have acted; collapse is the call that
+/// answers one.
+pub const LAYOUT_COLLAPSE_PROOF: &[&str] = &[
+    EVERY_OPTIONAL_TEST,
+    LAYOUT_V2_TEST,
+    "an_answer_the_wire_refuses_reaches_the_client_as_a_may_have_acted_refusal",
+    "an_unencodable_answer_says_the_call_may_have_acted",
+];
+
+/// Resize's v2 takes its share as an exact decimal and refuses one it could
+/// not store as sent.
+pub const RESIZE_PROOF: &[&str] = &[
+    EVERY_OPTIONAL_TEST,
+    "a_v2_resize_answers_the_share_it_stored_and_refuses_one_it_cannot",
+];
 
 /// The layout-tab calls have one version and are not called by the v2 test.
 pub const LAYOUT_TAB_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST];
-pub const FLOW_COLLAPSE_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST];
 
 /// `layout.pane.set_bar_spec` has a v2, which the every-optional-row test
 /// drives; the v2 test predates it and does not call it.
@@ -963,7 +968,7 @@ pub const READBACKS: &[Readback] = &[
         workspace::SCOPE_ID,
         "tabs[].flow_collapsed",
         "the tab's flow pane reads collapsed",
-        FLOW_COLLAPSE_PROOF,
+        LAYOUT_PROOF,
     ).replays_stateful(),
     snapshot(
         FLOW_EXPAND_CAPABILITY_ID,
@@ -971,7 +976,7 @@ pub const READBACKS: &[Readback] = &[
         workspace::SCOPE_ID,
         "tabs[].flow_collapsed",
         "the tab's flow pane no longer reads collapsed",
-        FLOW_COLLAPSE_PROOF,
+        LAYOUT_PROOF,
     ).replays_stateful(),
     snapshot(
         "layout.pane.move",
@@ -987,7 +992,7 @@ pub const READBACKS: &[Readback] = &[
         workspace::SCOPE_ID,
         "tabs[].split_fraction",
         "the tab's split is the share asked for",
-        LAYOUT_PROOF,
+        RESIZE_PROOF,
     ).replays_stateful(),
     snapshot(
         "layout.pane.set_interval",
@@ -1019,7 +1024,7 @@ pub const READBACKS: &[Readback] = &[
         workspace::SCOPE_ID,
         "layouts[].name",
         "one more layout than the pre-call reading listed",
-        &[LAYOUT_TEST, EVERY_OPTIONAL_TEST, UNKNOWN_OUTCOME_TEST],
+        &[EVERY_OPTIONAL_TEST, UNKNOWN_OUTCOME_TEST],
     ).replays_stateful(),
     snapshot(
         "layout.tab.rename",

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
 
-use super::config::{DisplayGrouping, HeatmapConfig};
+use super::config::{DisplayGrouping, HeatmapConfig, IntensityMode};
 use super::grouping::{EffectiveGrouping, GroupedLiquidity, GroupingWindow, sweep_grouped_runs};
 use super::history::{LiquidityHistory, RestingSide};
 pub use super::interaction::LiquidityEvidence;
@@ -32,6 +32,7 @@ mod past_heat;
 mod past_tape;
 mod pending;
 mod pending_overlay;
+mod price_shift;
 mod reduction_band;
 mod tape;
 mod tape_display;
@@ -76,6 +77,7 @@ pub use model::{
 pub use past_heat::{PastHeat, PlacedPastHeat, project_past_heat};
 pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
 pub use pending::PendingTape;
+pub use price_shift::PriceShift;
 pub use reduction_band::{EventBand, marker_band};
 pub use tape::{TapeDotGeometry, merge_tape_dots, position_tape_at};
 pub use tape_display::TapeBubbleDisplay;
@@ -102,7 +104,9 @@ pub use tape_seal::{TapeLineage, TapeOverlay, TapeSeal, draws_bubble};
 use dots::DotHorizon;
 use fold::{FoldOrder, fold_to_budget, pane_budgets};
 use model::event_cap_key;
-use tiers::{TierClusters, TierCut, TierGrouping, cluster_tier, refine_tier, tier_primitives};
+use tiers::{
+    SizeScale, TierClusters, TierCut, TierGrouping, cluster_tier, refine_tier, tier_primitives,
+};
 
 pub use crate::history::HeatScale;
 #[cfg(test)]
@@ -380,7 +384,7 @@ pub fn project_settled(
     let key = HeatKey {
         reference: liquidity_reference,
         scales: heat_scale.map(|_| history),
-        levels: heat_cells::band_levels(config, effective_grouping),
+        row_levels: heat_cells::row_levels(config, effective_grouping),
     };
     let (cells, dropped_cells) = finish_cells(drafts, key, config);
 
@@ -451,12 +455,13 @@ pub fn project_settled(
         None => Vec::new(),
     };
     correlate_tier(&mut events, &mut settled, config, summarizing);
-    let dropped_liquidity_events = filter_events(&mut events, config, liquidity_reference);
+    let dropped_liquidity_events = filter_events(&mut events, history, liquidity_reference);
 
+    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (settled_marks, floored_quantity) = refine_tier(
         settled,
         config,
-        aggression_reference,
+        prints_scale,
         timeline,
         effective_grouping,
         summarizing,
@@ -476,8 +481,7 @@ pub fn project_settled(
         settled_marks,
         timeline,
         prices,
-        aggression_reference,
-        summary_reference,
+        (prints_scale, slots_scale),
         dots,
     );
     let (chart_budget, _) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
@@ -491,7 +495,7 @@ pub fn project_settled(
             FoldOrder::SmallestFirst,
             // The scale the marks were drawn on: summary pies folded against the print
             // scale would all peg at the largest radius.
-            summary_reference,
+            slots_scale,
             Some(timeline),
         );
     }
@@ -691,11 +695,12 @@ pub fn project_live_folded(
             (events, None)
         }
     };
-    let dropped_liquidity_events = filter_events(&mut events, config, settled.liquidity_reference);
+    let dropped_liquidity_events = filter_events(&mut events, history, settled.liquidity_reference);
+    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (mut marks, mut floored_quantity) = refine_tier(
         tier,
         config,
-        settled.aggression_reference,
+        prints_scale,
         timeline,
         settled.effective_grouping,
         summarizing,
@@ -742,16 +747,10 @@ pub fn project_live_folded(
             native.dots,
         )
     });
-    let (mut tape_marks, mut slot_marks): (Vec<_>, Vec<_>) = tier_primitives(
-        marks,
-        timeline,
-        prices,
-        settled.aggression_reference,
-        settled.summary_reference,
-        dots,
-    )
-    .into_iter()
-    .partition(|mark| mark.live);
+    let (mut tape_marks, mut slot_marks): (Vec<_>, Vec<_>) =
+        tier_primitives(marks, timeline, prices, (prints_scale, slots_scale), dots)
+            .into_iter()
+            .partition(|mark| mark.live);
     let before = tape_marks.len() + slot_marks.len();
     let (chart_budget, lane_budget) =
         pane_budgets(config.max_aggression_primitives, &config.live_lane);
@@ -761,7 +760,7 @@ pub fn project_live_folded(
             &mut tape_marks,
             lane_budget,
             FoldOrder::OldestFirst,
-            settled.aggression_reference,
+            prints_scale,
             None,
         );
     }
@@ -773,7 +772,7 @@ pub fn project_live_folded(
             &mut slot_marks,
             chart_budget,
             FoldOrder::SmallestFirst,
-            settled.summary_reference,
+            slots_scale,
             Some(timeline),
         );
     }
@@ -844,23 +843,37 @@ fn correlate_tier(
 /// took with them.
 fn filter_events(
     events: &mut Vec<LiquidityEvent>,
-    config: &HeatmapConfig,
+    history: &LiquidityHistory,
     liquidity_reference: Decimal,
 ) -> usize {
+    let config = history.config();
     // Display floors: an unattributed pull must be deep (fraction of its level, or a
-    // full pull) AND big (share of the visible reference) to draw. Aligned reductions
+    // full pull) AND big (share of the book's reference) to draw. Aligned reductions
     // are exempt, and the cap below keeps them ahead of unattributed ones, so a
     // bubble can only point at a hidden event in the extreme case where aligned
     // events alone exceed the cap (reported via dropped counters).
-    let pull_floor = Decimal::from_f32(config.min_unattributed_pull_share)
-        .map(|share| liquidity_reference * share)
-        .unwrap_or(Decimal::ZERO);
+    //
+    // The size floor reads the scale the book had when the pull happened
+    // ([`LiquidityHistory::heat_scale_at`]), never the visible slice's P99: keyed to
+    // the screen, a pan or a zoom moved the floor and the same pull blinked in and
+    // out. The visible reference stands in only before any book was measured.
+    let share = Decimal::from_f32(config.min_unattributed_pull_share).unwrap_or(Decimal::ZERO);
+    let pull_floor = |timestamp_ms: i64| {
+        let reference = match config.intensity_mode {
+            IntensityMode::Fixed(_) => liquidity_reference,
+            IntensityMode::VisibleP99 => history
+                .heat_scale_at(timestamp_ms)
+                .and_then(|scale| scale.top_size())
+                .unwrap_or(liquidity_reference),
+        };
+        reference * share
+    };
     events.retain(|event| {
         if matches!(event.evidence, LiquidityEvidence::AggressionAligned) {
             return true;
         }
         (event.full_removal || event.fraction >= config.min_unattributed_reduction)
-            && event.removed >= pull_floor
+            && event.removed >= pull_floor(event.timestamp_ms)
     });
 
     // Per-layer display switches, applied after correlation so bubbles keep

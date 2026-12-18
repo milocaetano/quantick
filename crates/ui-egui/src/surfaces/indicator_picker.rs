@@ -41,7 +41,7 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
-        if crate::hooks::captured::var("QUANTICK_INDICATOR_PICKER").is_some_and(|v| v == "1") {
+        if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER").is_some_and(|v| v == "1") {
             Some(Intent::Open((env.active_tab, env.picker_pane_id)))
         } else {
             None
@@ -238,7 +238,7 @@ fn draw_active(ui: &mut egui::Ui, entries: &[ActiveEntry], intents: &mut Vec<Int
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_INDICATOR_PICKER"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_INDICATOR_PICKER"];
 
 pub(crate) fn effects(effects: Vec<Effect>) -> SurfaceResponse {
     SurfaceResponse::effect_if(

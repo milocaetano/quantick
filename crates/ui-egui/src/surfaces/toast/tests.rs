@@ -14,7 +14,7 @@ fn the_capture_hook_reads_the_stated_input_not_the_environment() {
         ("plain", "Workspace saved.", false),
         ("undo", "Trend line deleted.", true),
     ] {
-        crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_TOAST", value)]));
+        quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_TOAST", value)]));
         let mut registry = super::super::Surfaces::default();
         let _ = ctx.test_pass(Default::default(), |ctx| {
             assert_eq!(
@@ -43,10 +43,10 @@ fn the_capture_hook_reads_the_stated_input_not_the_environment() {
             "hook and Tick share a time coordinate and hook runs once"
         );
     }
-    crate::hooks::captured::set_on_this_thread(Some(&[]));
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[]));
     let mut unstated = new();
     assert_eq!(unstated.view.apply_env_hook(&env(now)), None);
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     assert_eq!(
         unstated.model_state.message(),
         None,

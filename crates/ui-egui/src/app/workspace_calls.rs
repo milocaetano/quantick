@@ -1,35 +1,38 @@
 //! The desk, Settings, REC, workspace book and the layout, paper and route
-//! owners over the window fields they span, built by `workspace_calls!` and
-//! lent to the control plane through `WorkspaceLender` and each family's blanket host.
+//! owners over the window fields they span, built by `QuantickApp::workspace_calls`
+//! and lent to the control plane through `WorkspaceLender` and each family's blanket host.
 
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
-use std::time::Instant;
 
 use eframe::egui;
 use quantick_chart_interaction::pane::MenuIntent;
-use quantick_control::{error::ControlError, wire::WireU64};
-use quantick_control_handlers::annotate::{
-    AnnotateOwner, AnnotatedPane, PaneSide as AnnotatedSide, annotated_side, pane_side,
-};
-use quantick_control_handlers::desk::{DeskAct, DeskOwner};
-use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
-use quantick_control_handlers::owner_fault::OwnerFault;
-use quantick_control_handlers::pane_menu::{NO_OWNER, UNKNOWN_PANE};
-use quantick_control_handlers::tab_index;
-use quantick_control_handlers::window_act::{WindowAct, WindowOwner};
-use quantick_control_handlers::workspace_book::{self as ops, PersistError, WorkspaceOwner};
-use quantick_engine::bar_registry::BarConfiguration;
-use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
-use quantick_stores::workspaces::WorkspaceBookStore;
-use quantick_ui_model::pane_menu_apply::{MenuWindow, apply_menu};
+use quantick_control::error::ControlError;
+use quantick_control_handlers::annotate::AnnotateOwner;
+use quantick_control_handlers::desk::DeskOwner;
+use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner;
+use quantick_control_handlers::pane_menu::NO_OWNER;
+use quantick_control_handlers::window_act::WindowOwner;
+use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
+use quantick_control_wire::settings_sections::DeskAct;
+use quantick_session::window_act::WindowAct;
+use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
-use crate::drawings::{DrawingTool, NewDrawing};
 use crate::toolrail::ToolRailExt as _;
 
+use super::arrangement_adapter::ArrangementLender;
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
+
+/// The surface-free owners over the window's workspace, lending its
+/// arrangement chrome; their owner is `shell-runtime`.
+pub(crate) type WorkspaceOwners<'a> = quantick_shell_runtime::workspace_owners::WorkspaceOwners<
+    'a,
+    crate::shell::EguiShell,
+    ArrangementLender<'a>,
+>;
 
 /// The window's fields the workspace calls reach, borrowed apart.
 pub(crate) struct WorkspaceCalls<'a> {
@@ -37,11 +40,11 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) presentation: &'a WindowPresentation,
     pub(super) chrome: &'a mut super::chrome::ChromeState,
     pub(super) pane_ids: &'a mut crate::canvas_layout::PaneIdAllocator,
-    pub(super) config: &'a mut crate::config::AppConfig,
+    pub(super) config: &'a mut quantick_stores::config::AppConfig,
     pub(super) added_symbols: &'a mut quantick_stores::symbols_file::AddedSymbols,
     pub(super) control: &'a mut super::control_host::ControlState,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
-    pub(super) health: &'a mut super::health::HealthCounters,
+    pub(super) health: &'a mut quantick_shell_runtime::health::HealthCounters,
     pub(super) drawings: &'a mut super::drawing_controller::DrawingController,
     pub(super) audio: &'a mut super::replay_and_history::AlertState,
 }
@@ -99,7 +102,7 @@ impl<'a> WorkspaceCalls<'a> {
     }
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
-        layout_adapter!(runtime, self.surfaces)
+        super::layout_adapter(runtime, self.surfaces)
     }
 
     fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
@@ -108,40 +111,37 @@ impl<'a> WorkspaceCalls<'a> {
     }
 
     fn require_pane(&self, tab: u64, pane: u64) -> Result<(), ControlError> {
-        let tabs = &self.runtime.tabs;
-        quantick_control_handlers::chart_settings::require_pane(self, tab, pane, |index, pane| {
-            (tabs.get(index)).is_some_and(|tab| tab.panes().any(|(held, _)| held.id == pane))
-        })
+        self.runtime.require_pane(tab, pane)
     }
 
     /// Run one desk write over the live window; `true` once it reached the disk.
-    fn commit_desk(&mut self, write: DeskWrite) -> bool {
-        arrangement_adapter!(self).commit_desk(&self.surfaces.replay_browser, write)
+    pub(super) fn commit_desk(&mut self, write: DeskWrite) -> bool {
+        self.owners_mut().commit_desk(write)
     }
 
     /// What the frame owes the book, once its panes are built and seeded; with
     /// autosave on, the quiet edits are written through.
     pub(super) fn maintain(&mut self) {
         self.layout().ops().own_copies();
-        let upkeep = book_upkeep::maintain(self, Instant::now());
+        let upkeep = book_upkeep::maintain(&mut self.owners_mut(), instant_now());
         self.runtime.workspace.files.book().save_upkeep(upkeep.save);
         let due = upkeep.write_through;
         if !due.is_empty() {
-            self.as_hand(|calls, to| ops::write_through(calls, to, &due));
+            self.as_hand(|calls, to| ops::write_through(&mut calls.owners_mut(), to, &due));
         }
     }
 
     /// Run `act` journaled as the trader's hand, toasting each note it answers.
     pub(super) fn as_hand<I: IntoIterator<Item = String>>(
         &mut self,
-        act: impl FnOnce(&mut Self, ops::Journal<'_, crate::control::ControlAccess>) -> I,
+        act: impl FnOnce(&mut Self, ops::Journal<'_, super::control_host::ControlAccess>) -> I,
     ) {
         let mut access = self.control.control_access.take();
         let hand = access.as_mut().and_then(|access| access.hand_actor());
         let notes = act(self, access.as_mut().zip(hand.as_ref()));
         self.control.control_access = access;
         for message in notes {
-            crate::surfaces::toast::note(&mut self.surfaces.toast, message, Instant::now());
+            crate::surfaces::toast::note(&mut self.surfaces.toast, message, instant_now());
         }
     }
 
@@ -149,28 +149,14 @@ impl<'a> WorkspaceCalls<'a> {
     /// active tab shows now, journaled as the trader's hand.
     pub(super) fn apply_workspace_command(&mut self, command: WorkspaceCommand) {
         let tab = self.runtime.tabs.active_id();
-        book_upkeep::watch_tab(self, tab, Instant::now());
+        book_upkeep::watch_tab(&mut self.owners_mut(), tab, instant_now());
         let symbol = self.runtime.active_tab().core.symbol.clone();
         let mut menu = std::mem::take(&mut self.chrome.window_menu.tab_workspace);
         self.as_hand(|calls, to| {
-            ops::apply_row_command(calls, to, &mut menu, tab, &symbol, command)
+            let owners = &mut calls.owners_mut();
+            ops::apply_row_command(owners, to, &mut menu, tab, &symbol, command)
         });
         self.chrome.window_menu.tab_workspace = menu;
-    }
-
-    /// Close the market tab at `index` without asking.
-    fn close_tab_at(&mut self, index: usize) -> bool {
-        let close = crate::tabstrip::TabAction::Close(index);
-        let asked = arrangement_adapter!(self).apply_tab_action(close);
-        let closed = asked.1.is_some();
-        super::menu_bar::settle_strip(&mut self.surfaces.market_palette, self.runtime.tz, asked);
-        closed
-    }
-}
-
-impl quantick_control_handlers::appearance::AppearanceRead for WorkspaceRuntime {
-    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
-        &self.appearance
     }
 }
 
@@ -212,7 +198,10 @@ impl DeskOwner for WorkspaceCalls<'_> {
             DeskAct::PickImport => {
                 let picker = self.runtime.workspace.picker_mut();
                 let free = !picker.is_open();
-                crate::workspace_picker::open_import(picker);
+                quantick_shell_runtime::workspace_picker::open_import(
+                    picker,
+                    crate::store_home::home,
+                );
                 free
             }
             DeskAct::ReadReopen => self.runtime.workspace.files.session().save_on_exit(),
@@ -245,76 +234,10 @@ impl WindowOwner for WorkspaceCalls<'_> {
             }
             WindowAct::OpenIndicatorSettings(slot) => return self.wiring().open_settings(slot),
             WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
-            WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
-            WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),
+            WindowAct::OpenRecentDesk(path) => self.bundle_adapter().import_workspace_from(&path),
+            WindowAct::RevealDesk => self.bundle_adapter().reveal_cockpit_home(),
         }
         true
-    }
-}
-
-impl WorkspaceOwner for WorkspaceCalls<'_> {
-    fn persist_workspace_layouts(&mut self) -> Result<bool, PersistError> {
-        quantick_stores::market_settings::commit_layouts(self.runtime.workspace.files.layouts_mut())
-            .map_err(|error| PersistError::failed(error.to_string()))
-    }
-    fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
-        let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
-        Some(*pane.series.state.spec())
-    }
-    fn creation_layout(&mut self, tab: u64, apply: bool) -> Result<(), OwnerFault> {
-        self.layout()
-            .workspace_starter(tab, apply)
-            .map_err(|error| OwnerFault::new(error.to_string()))?;
-        if !apply {
-            book_upkeep::observe_tab(self, tab);
-        }
-        Ok(())
-    }
-    fn workspace_store(&mut self) -> Option<&mut WorkspaceBookStore> {
-        Some(self.runtime.workspace.files.book_mut())
-    }
-    fn workspace_store_ref(&self) -> Option<&WorkspaceBookStore> {
-        Some(self.runtime.workspace.files.book())
-    }
-    fn show_tab_recipe(&mut self, tab: u64, recipe: &quantick_stores::workspaces::WorkspaceRecipe) {
-        book_upkeep::show_recipe(self, tab, recipe);
-        self.layout().follow_market_changes(Instant::now());
-    }
-    fn follow_workspace_owner(&mut self, _tab: u64) {
-        self.layout().follow_market_changes(Instant::now());
-    }
-    fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), PersistError> {
-        (self.commit_desk(DeskWrite::AutoSave(on)))
-            .then_some(())
-            .ok_or_else(|| PersistError::failed("the desk file was not written"))
-    }
-    fn close_market_tab(&mut self, tab: u64, close: bool) -> bool {
-        let index = self.runtime.tabs.position(tab);
-        // Without asking; with `close` false it only answers whether it would.
-        let Some(index) = index else { return false };
-        if !close {
-            return self.runtime.tabs.plan_close(index).is_ok();
-        }
-        self.close_tab_at(index)
-    }
-    fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
-        let dark = self.runtime.appearance.resolved().dark;
-        Some((&mut self.chrome.window_menu.tab_workspace, dark))
-    }
-    fn tab_symbols(&self, tabs: &[u64]) -> Vec<String> {
-        quantick_ui_model::tab_record::symbols_of(&self.runtime.tabs, tabs)
-    }
-}
-
-impl quantick_control_handlers::TabDirectory for WorkspaceCalls<'_> {
-    fn active_tab_index(&self) -> usize {
-        self.runtime.tabs.active_index()
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        self.runtime.tabs.position(tab_id)
-    }
-    fn tab_id_at(&self, index: usize) -> u64 {
-        self.runtime.tabs.id_at(index)
     }
 }
 
@@ -330,7 +253,7 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
             .apply_spec_changes();
     }
     fn follow_market(&mut self) {
-        self.layout().follow_market_changes(Instant::now());
+        self.layout().follow_market_changes(instant_now());
     }
     fn open_tabs(&self) -> usize {
         self.runtime.tabs.len()
@@ -348,33 +271,21 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     }
 }
 
-/// The annotate tier's tabs and panes, and the preset bank new objects open with.
-impl AnnotateOwner for WorkspaceCalls<'_> {
-    fn tab_count(&self) -> usize {
-        self.runtime.tabs.len()
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WorkspaceOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
-    fn drawing_side(&self, index: usize) -> AnnotatedSide {
-        annotated_side(self.runtime.tabs[index].drawing_side())
+}
+
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn AnnotateOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
-    fn time_pane_count(&self, index: usize) -> usize {
-        self.runtime.tabs[index].time_panes.len()
-    }
-    fn sides(&self, index: usize) -> Vec<AnnotatedSide> {
-        self.runtime.tabs[index]
-            .sides()
-            .map(annotated_side)
-            .collect()
-    }
-    fn new_drawing(&self, index: usize, side: AnnotatedSide, tool: DrawingTool) -> NewDrawing {
-        let pane = &self.runtime.tabs[index].pane(pane_side(side)).drawings;
-        pane.preset_context(&self.drawings.presets)
-            .new_drawing(tool)
-    }
-    fn pane_mut(&mut self, index: usize, side: AnnotatedSide) -> &mut dyn AnnotatedPane {
-        self.runtime
-            .tabs
-            .runtime_mut(index)
-            .pane_mut(pane_side(side))
+}
+
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn OrderflowSettingsOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
 }
 
@@ -384,33 +295,9 @@ impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost 
     }
 }
 
-impl quantick_control_handlers::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
+impl quantick_control_wire::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {
         self.surfaces.toolrail.model_state.switch_rail_magnet(on)
-    }
-}
-
-/// The order-flow panel's calls resolve the tab among the workspace's own and
-/// read the lights from its theme.
-impl OrderflowSettingsOwner for WorkspaceCalls<'_> {
-    fn panel_seat(&mut self, tab: u64) -> Result<PanelSeat<'_>, ControlError> {
-        let index = tab_index(&*self, Some(WireU64::new(tab)))?;
-        let lights_offered = self.runtime.theme().has_lit_flow();
-        let (tab, folds) = (self.runtime.tabs.with_panel_folds(index))
-            .ok_or_else(|| ControlError::invalid_request("the tab closed while the call ran"))?;
-        let flow_shown = crate::orderflow_panel::flow_pane_shown(tab);
-        let view = tab
-            .flow_pane
-            .orderflow
-            .as_mut()
-            .ok_or_else(|| ControlError::invalid_request("the flow pane has no tape"))?;
-        Ok(PanelSeat {
-            panel: &mut view.settings_panel,
-            folds,
-            asset: &tab.core.symbol,
-            flow_shown,
-            lights_offered,
-        })
     }
 }
 
@@ -430,22 +317,17 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
     }
     fn apply_chart_settings(
         &mut self,
-        input: quantick_control_handlers::wire::chart_settings::ChartSettingsInput,
+        input: quantick_control_wire::chart_settings::ChartSettingsInput,
     ) -> Result<
-        quantick_control_handlers::wire::chart_settings::ChartSettingsResult,
+        quantick_control_wire::chart_settings::ChartSettingsResult,
         quantick_stores::candle_presets::PresetError,
     > {
         self.layer_wiring().chart_settings(input)
     }
     fn switch_chart_layer(&mut self, tab_id: u64, pane_id: u64, layer_id: &str, visible: bool) {
-        let Some(index) = self.runtime.tabs.position(tab_id) else {
-            return;
-        };
-        let tab = self.runtime.tabs.get(index);
-        let found = tab.and_then(|tab| tab.panes().find(|(pane, _)| pane.id == pane_id));
-        let layer =
-            found.and_then(|(pane, side)| Some((side, pane.layers.registry().resolve(layer_id)?)));
-        if let Some((side, layer)) = layer {
+        if let Some((index, side, layer)) =
+            self.runtime.resolve_chart_layer(tab_id, pane_id, layer_id)
+        {
             self.layer_wiring().set_visible(index, side, layer, visible);
         }
     }
@@ -455,20 +337,13 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
         pane: u64,
         choice: MenuIntent,
     ) -> Result<(), ControlError> {
-        let index = tab_index(&*self, Some(WireU64::new(tab)))?;
-        let (runtime, presets) = (&mut *self.runtime, &self.drawings.presets);
-        let tab = runtime.tabs.runtime_mut(index);
-        let mut panes = std::iter::once(&mut tab.flow_pane).chain(&mut tab.time_panes);
-        let refuse = ControlError::invalid_request;
-        let pane = panes
-            .find(|held| held.id == pane)
-            .ok_or_else(|| refuse(UNKNOWN_PANE))?;
-        let settings = runtime.workspace.files.canvas_settings();
-        let seat = (&mut tab.core.market.strategies, &mut *tab.paper);
-        let window = MenuWindow::new(settings, seat, presets, false, Instant::now());
-        let missed = apply_menu(pane.menu_write(), window, choice).missed;
+        let (index, missed) =
+            self.runtime
+                .invoke_pane_menu(&self.drawings.presets, tab, pane, choice)?;
         self.layer_wiring().apply_actions(Some(index));
-        (!missed).then_some(()).ok_or_else(|| refuse(NO_OWNER))
+        (!missed)
+            .then_some(())
+            .ok_or_else(|| ControlError::invalid_request(NO_OWNER))
     }
 }
 
@@ -478,12 +353,6 @@ impl<'a> quantick_control_handlers::market_tab::MarketTabOwner<'a> for Workspace
     }
     fn carry_market_drawings(&mut self, feed_id: &str, from: &str, to: &str) -> usize {
         self.layout().carry_market_drawings(feed_id, from, to)
-    }
-}
-
-impl quantick_control_handlers::market_tab::DrawingGestures for WorkspaceRuntime {
-    fn drawing_gesture_on(&self, feed_id: &str, from: &str, to: &str) -> bool {
-        self.layout_state().drawing_gesture_on(feed_id, from, to)
     }
 }
 
@@ -497,7 +366,7 @@ impl quantick_control_handlers::market_palette::MarketPaletteOwner for Workspace
     fn market_tabs(
         &mut self,
     ) -> Box<dyn quantick_control_handlers::market_palette::MarketTabs + '_> {
-        Box::new(arrangement_adapter!(self))
+        Box::new(self)
     }
     fn market_catalog(&mut self) -> quantick_stores::symbol_catalog::SymbolCatalog<'_> {
         quantick_stores::symbol_catalog::SymbolCatalog {

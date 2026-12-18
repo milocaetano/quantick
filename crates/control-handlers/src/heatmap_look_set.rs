@@ -4,13 +4,15 @@
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
 use crate::flow_door::{self, FlowConfigPane};
-use crate::wire::heatmap_look_set::{HEATMAP_LOOK_SET, HeatmapLookSetInput, HeatmapLookSetResult};
-use crate::wire::tape_view::SETTING_DECIMAL_PLACES;
 use quantick_control::wire::CanonicalDecimal;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::wire::canonical_f32;
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::wire::canonical_f32;
+use quantick_control_wire::heatmap_look_set::{
+    HEATMAP_LOOK_SET, HeatmapLookSetInput, HeatmapLookSetResult,
+};
+use quantick_control_wire::tape_view::SETTING_DECIMAL_PLACES;
 use serde_json::Value;
 
 pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(

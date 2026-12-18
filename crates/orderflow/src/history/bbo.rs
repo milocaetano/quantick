@@ -5,10 +5,10 @@
 //! best price or the generation moves; a gap records a book-less step, so a reader
 //! never connects the two sides of it.
 
-use std::collections::VecDeque;
-
 use quantick_orderbook::OrderBook;
 use rust_decimal::Decimal;
+
+use crate::in_force::{InForce, Timed};
 
 /// The book's top from `start_ms` until the next step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,37 +23,39 @@ pub struct BboStep {
     pub ask: Option<Decimal>,
 }
 
+impl Timed for BboStep {
+    fn start_ms(&self) -> i64 {
+        self.start_ms
+    }
+}
+
 /// Every retained [`BboStep`], oldest first, start times non-decreasing.
 #[derive(Debug, Clone, Default)]
 pub struct BboTrail {
-    steps: VecDeque<BboStep>,
+    steps: InForce<BboStep>,
 }
 
 impl BboTrail {
     pub fn steps(&self) -> impl Iterator<Item = &BboStep> {
-        self.steps.iter()
+        self.steps.steps()
     }
 
     /// The steps in force anywhere in `[from_ms, until_ms)`: the one holding
     /// at `from_ms` and every one starting before `until_ms`.
     pub fn steps_between(&self, from_ms: i64, until_ms: i64) -> impl Iterator<Item = &BboStep> {
-        let after = self.steps.partition_point(|step| step.start_ms <= from_ms);
-        self.steps
-            .range(after.saturating_sub(1)..)
-            .take_while(move |step| step.start_ms < until_ms)
+        self.steps.between(from_ms, until_ms)
     }
 
     /// The step in force at `at_ms`: the last one starting at or before it.
     #[must_use]
     pub fn step_at(&self, at_ms: i64) -> Option<&BboStep> {
-        let after = self.steps.partition_point(|step| step.start_ms <= at_ms);
-        after.checked_sub(1).and_then(|index| self.steps.get(index))
+        self.steps.at(at_ms)
     }
 
     /// Bytes the retained steps hold, for the history's byte budget.
     #[must_use]
     pub fn approximate_bytes(&self) -> usize {
-        self.steps.len() * std::mem::size_of::<BboStep>()
+        self.steps.approximate_bytes()
     }
 
     /// Record `book`'s top at `timestamp_ms` under `generation`, when it
@@ -66,35 +68,22 @@ impl BboTrail {
             bid: book.best_bid().map(|level| level.price()),
             ask: book.best_ask().map(|level| level.price()),
         };
-        let same_top = |step: &BboStep| {
-            (step.generation, step.bid, step.ask) == (next.generation, next.bid, next.ask)
-        };
-        if self.steps.back().is_some_and(same_top) {
-            return;
-        }
+        let top = (next.generation, next.bid, next.ask);
+        let moved = |step: &BboStep| (step.generation, step.bid, step.ask) != top;
         if self
             .steps
-            .back()
-            .is_some_and(|last| last.start_ms == timestamp_ms)
+            .last()
+            .is_some_and(|last| last.start_ms == timestamp_ms && moved(last))
         {
-            self.steps.pop_back();
-            if self.steps.back().is_some_and(same_top) {
-                return;
-            }
+            self.steps.pop_last();
         }
-        self.steps.push_back(next);
+        self.steps.observe(next, moved);
     }
 
     /// Drop every step that ended at or before `cutoff_ms`, keeping the one
     /// still in force there.
     pub(crate) fn truncate_before(&mut self, cutoff_ms: i64) {
-        while self
-            .steps
-            .get(1)
-            .is_some_and(|next| next.start_ms <= cutoff_ms)
-        {
-            self.steps.pop_front();
-        }
+        self.steps.prune(cutoff_ms);
     }
 
     /// Forget every step: the book they describe is gone.

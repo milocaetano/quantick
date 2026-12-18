@@ -1,4 +1,5 @@
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::{ReportHarness as _, ReportTestControls as _};
 // The paper host's window-side tests: what `crate::paper_trading` paints and
 // how it reads the window's input. What the tab's paper decides alone - the
 // reversal, the ticket's refusal, the ruler following the symbol - is tested
@@ -19,7 +20,7 @@ use crate::paper_trading::paint_ctx::cmd_preview_layout;
 use crate::paper_trading::*;
 // The desk's vocabulary and geometry, which the tests below arrange and
 // measure against; the rules themselves are tested in `quantick_paper`.
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::desk::PaperDrag;
 use quantick_paper::desk::geometry::{TAG_BUTTON_PX, TAG_GAP_PX};
 
@@ -640,12 +641,12 @@ fn a_dragged_order_keeps_its_full_statement() {
 /// the staging decides is `quantick_session::paper`'s, tested there.
 #[test]
 fn the_capture_hooks_reach_the_tabs_paper() {
-    crate::hooks::captured::set_on_this_thread(Some(&[
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[
         ("QUANTICK_PAPER_RULER_TICKS", "3"),
         ("QUANTICK_PAPER_STRATEGY_EDITOR", "1"),
     ]));
     let paper = PaperTrading::new();
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     assert_eq!(paper.ruler_ticks(), 3);
     assert!(paper.desk.strategy_editor.open);
 }
@@ -730,29 +731,33 @@ fn a_band_too_short_for_a_tag_survives_the_paint_and_the_press() {
 }
 
 // The stored-pick-vs-configured-base precedence now lives in
-// `paper_home::chosen`, tested there beside the documents default.
+// `quantick_paper::home::chosen`, tested there beside the documents default.
 
-/// The host's duty when the panel's folder picker retargets the journal:
-/// the ledger forgets what it read from the old home. The account's side
-/// (journal, toast, files left in place) and the live-file exclusion are
-/// tested in `quantick_paper::account::home_tests`.
+/// The host's duty when the panel's folder picker retargets the journal: a
+/// folder picked through the workspace's paper settings reaches each tab's
+/// hosted account, so the loaded ledger forgets the old home. The account's
+/// side is tested in `quantick_paper::account::home_tests`. Here and not over
+/// the session's test shell: that shell's desk holds the core account, which
+/// has no report to tell.
 #[test]
-fn switching_the_trades_dir_drops_the_loaded_ledger() {
-    let dir_a = crate::scratch::ScratchDir::new("paper-dir-a");
-    let dir_b = crate::scratch::ScratchDir::new("paper-dir-b");
-    let mut paper = PaperTrading::new();
+fn a_picked_trades_dir_drops_the_loaded_ledger() {
+    let (mut app, _commands) = super::bare_canvas::app_with_history(4);
+    let dir_a = crate::scratch::ScratchDir::new("picked-dir-a");
+    let dir_b = crate::scratch::ScratchDir::new("picked-dir-b");
+    let paper = &mut app.active_tab_mut().paper;
     paper
         .account
         .redirect_history_dir(dir_a.path().to_path_buf());
-    {
-        let (state, env) = paper.report_parts();
-        state.reload_ledger(&env)
-    };
+    let (state, env) = paper.report_parts();
+    state.reload_ledger(&env);
     assert!(paper.report_state().saved_rows_loaded().is_some());
-
-    paper.account.set_trades_dir(dir_b.path().to_path_buf());
+    let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
+    sender.send(Some(dir_b.path().to_path_buf())).unwrap();
+    app.runtime.workspace.trades_dir_picker().hold((), dialog);
+    app.runtime.paper_settings().poll_trades_dir_picker();
+    let report = app.active_tab().paper.report_state();
     assert!(
-        paper.report_state().saved_rows_loaded().is_none(),
+        report.saved_rows_loaded().is_none(),
         "the ledger re-reads from the new home"
     );
 }
@@ -868,7 +873,10 @@ impl PaperTrading {
     }
 
     pub(crate) fn apply_sim_command_for_tests(&mut self, command: Command) {
-        self.account_mut().apply_sim_command_for_tests(command);
+        let account = self.account_mut();
+        let events = account.dispatch(command);
+        account.handle_events(events);
+        account.follow_journal();
     }
 
     pub(crate) fn close_button_label(&self) -> Option<String> {

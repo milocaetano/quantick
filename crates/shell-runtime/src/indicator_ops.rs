@@ -1,0 +1,202 @@
+//! Headless indicator and script-editor runtime operations over
+//! [`WorkspaceRuntime`].
+use std::sync::mpsc::Receiver;
+
+use quantick_chart::indicator_session::SlotId;
+use quantick_chart::indicator_views::legend::LegendAction;
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_control_handlers::indicator_host::AttachedScript;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_session::tab::Tab;
+use quantick_session::tab_shell::TabShell;
+use quantick_stores::indicator_picker::{Entry, Picker, Request};
+use quantick_stores::script_library::{ScriptDocument, ScriptLibraryPort};
+use quantick_ui_model::error::ModelError;
+use quantick_ui_model::indicator_layout::IndicatorEdit;
+use quantick_ui_model::indicator_manager::LegendOutcome;
+use quantick_ui_model::indicator_picker::{Model as PickerModel, State as PickerState};
+use quantick_ui_model::indicator_settings::Change;
+use quantick_ui_model::script_editor_host::{self as editor_host, CompileResult, FocusedPane};
+use quantick_ui_model::tab_layout::Tabs;
+use quantick_workspace::arrangement::Arrangement;
+
+use crate::workspace_runtime::WorkspaceRuntime;
+
+/// Attach library script `index` to the active tab's focused pane, watching its
+/// file for edits, and return any layout edit that must be persisted.
+pub fn add_library_script_at<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    index: usize,
+) -> Option<IndicatorEdit> {
+    runtime.active_tab_mut().focused_pane_mut().legend_collapsed = false;
+    let target = (
+        runtime.tabs.active_id(),
+        runtime.active_tab().focused_side(),
+    );
+    let tabs = &mut runtime.tabs;
+    let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(target.1);
+    let (_, added) = runtime.indicators.add_library(&mut **pane, target, index)?;
+    runtime.indicators.watch_attachment(added.watch);
+    added.attachment.map(IndicatorEdit::Attached)
+}
+
+/// Validate `change`'s target, forward any worker command, and return any
+/// layout edit to persist.
+pub fn apply_settings_change<S: TabShell>(
+    runtime: &WorkspaceRuntime<S>,
+    change: Change,
+) -> Option<IndicatorEdit> {
+    if runtime.validate_target(change.target()).is_err() {
+        return None;
+    }
+    let worker = change.worker_target().and_then(|target| {
+        runtime
+            .tabs
+            .by_id(target.tab)
+            .map(|tab| &tab.pane(target.side).indicator_worker)
+    });
+    let (edit, command) = change.route();
+    if let (Some(worker), Some(command)) = (worker, command) {
+        worker.send(command);
+    }
+    edit
+}
+
+/// Apply one indicator legend action on `(tab_id, side)`.
+pub fn apply_legend_action<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    tab_id: u64,
+    side: PaneSide,
+    action: LegendAction,
+) -> LegendOutcome {
+    let Some(tab) = runtime.tabs.by_id_mut(tab_id) else {
+        return LegendOutcome::None;
+    };
+    let pane = tab.pane_mut(side);
+    let pane_id = pane.id;
+    let core = &mut **pane;
+    let views = &mut core.indicators;
+    let collapsed = &mut core.legend_collapsed;
+    runtime
+        .indicators
+        .legend(action, views, collapsed, (tab_id, side), pane_id)
+}
+
+/// Serve one indicator-picker control request against the focused pane.
+pub fn indicator_picker<S: TabShell>(
+    runtime: &WorkspaceRuntime<S>,
+    picker: &mut PickerState,
+    request: Request,
+) -> (Picker, Vec<Entry>) {
+    let target = (
+        runtime.tabs.active_id(),
+        runtime.active_tab().focused_pane().id,
+    );
+    PickerModel::control(
+        picker,
+        target,
+        runtime.indicators.script_library.entries(),
+        request,
+    )
+}
+
+/// Attach a script to the active tab's focused pane and return the resulting
+/// layout edit and wire descriptor.
+pub fn attach_script<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    name: String,
+    source: String,
+    by_operator: bool,
+) -> (IndicatorEdit, AttachedScript) {
+    let active = runtime.tabs.active_index();
+    let target = (
+        runtime.tabs.active_id(),
+        runtime.tabs[active].focused_side(),
+    );
+    let pane = runtime.tabs.runtime_mut(active).pane_mut(target.1);
+    let registry = &mut runtime.indicators.registry;
+    let attached = registry.attach_script(&mut **pane, target, name, source, by_operator);
+    let owner = attached.target;
+    (
+        IndicatorEdit::Attached(attached),
+        AttachedScript {
+            tab_id: owner.tab,
+            pane_side: quantick_control_handlers::tab_doors::pane_side_dto(owner.side),
+            slot: owner.slot.0,
+        },
+    )
+}
+
+/// Resolve an operator-attached script slot for removal, refusing trader-owned
+/// slots.
+pub fn detach_operator_script<S: TabShell>(
+    runtime: &WorkspaceRuntime<S>,
+    slot: u64,
+) -> Result<Option<IndicatorEdit>, IndicatorRefusal> {
+    let operator = runtime.indicators.registry.operator_target(slot);
+    let Some(target) = operator.map_err(|_| IndicatorRefusal::TradersOwn)? else {
+        return Ok(None);
+    };
+    runtime
+        .validate_target(target)
+        .map_err(|_| IndicatorRefusal::TradersOwn)?;
+    Ok(Some(IndicatorEdit::Remove(target)))
+}
+
+/// The active tab's focused pane, as the script editor reads it.
+pub fn focused_editor_pane<S: TabShell>(
+    runtime: &WorkspaceRuntime<S>,
+) -> FocusedPane<'_, Tabs<&Arrangement<Tab<S>>>> {
+    let tabs = &runtime.tabs;
+    let at = (tabs.active_id(), tabs[tabs.active_index()].focused_side());
+    FocusedPane {
+        panes: Tabs(tabs),
+        registry: &runtime.indicators.registry,
+        store: runtime.workspace.files.layouts(),
+        at,
+    }
+}
+
+/// Validate a script library id and return its library index if it is not
+/// already attached to the focused pane.
+pub fn library_script_to_add<S: TabShell + 'static>(
+    runtime: &WorkspaceRuntime<S>,
+    id: &str,
+) -> Result<Option<usize>, IndicatorRefusal> {
+    ScriptLibraryPort::read(&runtime.indicators.script_library, id)
+        .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
+    let index = runtime
+        .indicators
+        .script_library
+        .index_of(id)
+        .ok_or(IndicatorRefusal::UnknownLibraryScript)?;
+    Ok(focused_editor_pane(runtime)
+        .attached(id)
+        .is_none()
+        .then_some(index))
+}
+
+/// Spawn a detached background script validation worker for `document`.
+pub fn spawn_script_validator(
+    revision: u64,
+    document: ScriptDocument,
+) -> Result<(u64, Receiver<CompileResult>), ModelError> {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    crate::threads::spawn_detached("quantick-script-validator", move || {
+        let _ = sender.send(editor_host::validation(revision, document));
+    })
+    .map_err(|error| ModelError::host(format!("cannot validate source: {error}")))?;
+    Ok((revision, receiver))
+}
+
+/// The `indicator.guide.set` input that switches `slot`'s mouse-following line
+/// on the pane `pane_id` of tab `tab_id`.
+#[must_use]
+pub fn guide_input(tab_id: u64, pane_id: u64, slot: SlotId, enabled: bool) -> serde_json::Value {
+    serde_json::json!({
+        "tab_id": tab_id.to_string(),
+        "pane_id": pane_id.to_string(),
+        "slot_id": slot.0.to_string(),
+        "enabled": enabled,
+    })
+}

@@ -7,23 +7,23 @@
 //! shortcuts are re-exported to `super` for the tests that name them.
 
 use super::GatewayPort;
-use super::arrangement_adapter::StripAsk;
 use crate::orderflow_panel as panel;
 use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
-use crate::{chart_layers::shortcuts, tabstrip::TabAction, timezone::TzOffset};
+use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_control_handlers::wire::windows::REPLAY_BROWSER;
+use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::windows::REPLAY_BROWSER;
+use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
+use quantick_shell_runtime::arrangement_adapter::StripAsk;
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
-use std::time::Instant;
 
 use super::{ControlWindow, QuantickApp};
 pub(super) use commands::{MenuCall, MenuCommand};
 pub(in crate::app) use menus::{MenuDoor, WindowMenuState};
-use quantick_control_handlers::desk::DeskAct;
 
 mod commands;
 mod help_window;
@@ -164,10 +164,10 @@ const SETTINGS_SHORTCUT: egui::KeyboardShortcut =
 pub(super) fn settle_strip(
     palette: &mut MarketPaletteSurface,
     tz: TzOffset,
-    (open, closed): StripAsk,
+    (open, closed): StripAsk<crate::shell::EguiShell>,
 ) {
     if let Some(tab) = closed.filter(|tab| tab.link.replay.is_none()) {
-        let now = crate::metrics::wall_clock_ms();
+        let now = quantick_shell_runtime::metrics::wall_clock_ms();
         let stamp = quantick_engine::civil::fmt_offset_minute(now, tz);
         let closed = quantick_workspace::market_list::ClosedMarket {
             feed_id: tab.core.feed_id.clone(),
@@ -261,7 +261,7 @@ impl QuantickApp {
             .control
             .control_access
             .as_ref()
-            .is_some_and(crate::control::ControlAccess::is_enabled);
+            .is_some_and(super::control_host::ControlAccess::is_enabled);
         let action = super::title_bar::draw(
             ui,
             (&self.runtime, &self.config),
@@ -293,7 +293,7 @@ impl QuantickApp {
             quantick_ui_model::Slot::MenuDialogs,
             &mut ViewContext { ctx, ui: None },
             Some(&mut BorrowedSurfaceEnv::Access(AccessPanelEnv {
-                access: self.control.control_access.as_mut(),
+                access: self.control.control_access.as_mut().map(|a| a as _),
             })),
         );
     }
@@ -302,7 +302,7 @@ impl QuantickApp {
 pub(in crate::app) fn menu_shortcuts(
     ctx: &egui::Context,
 ) -> Vec<(quantick_ui_model::chrome_menu_bar::Shortcut, String)> {
-    use quantick_control_handlers::wire::window_menu::RowId;
+    use quantick_control_wire::window_menu::RowId;
     use quantick_ui_model::chrome_menu_bar::Shortcut;
     [
         RowId::SaveToWorkspace,
@@ -325,7 +325,7 @@ pub(crate) fn menu_shortcut(
     ctx: &egui::Context,
     shortcut: quantick_ui_model::chrome_menu_bar::Shortcut,
 ) -> Option<String> {
-    use quantick_control_handlers::wire::window_menu::RowId;
+    use quantick_control_wire::window_menu::RowId;
     use quantick_ui_model::chrome_menu_bar::Shortcut;
     let binding = match shortcut {
         Shortcut::Row(RowId::SaveToWorkspace) => SAVE_TO_WORKSPACE_SHORTCUT,
@@ -381,7 +381,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     }
     let viewport = ctx.viewport_id();
     // Settings and Help open on the window that asked.
-    use quantick_control_handlers::window_act::WindowAct::Open;
+    use quantick_session::window_act::WindowAct::Open;
     let help = |id: &&str| quantick_ui_model::chrome_menu_bar::HELP_PAGES.contains(id);
     if matches!(&ask, MenuCommand::Call(MenuCall::Window(Open(id))) if help(id))
         || matches!(ask, MenuCommand::OpenSettings(_))
@@ -391,7 +391,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     match ask {
         MenuCommand::Call(call) => {
             if let Err(error) = call.run(app as &mut ControlWindow) {
-                toast::note(&mut app.surfaces.toast, error.to_string(), Instant::now());
+                toast::note(&mut app.surfaces.toast, error.message, instant_now());
             }
         }
         MenuCommand::Workspace(command) => app.workspace_calls().apply_workspace_command(command),

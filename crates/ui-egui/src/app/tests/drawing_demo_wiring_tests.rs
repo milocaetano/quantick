@@ -99,13 +99,7 @@ fn stress_without_a_flow_anchor_retries_then_uses_the_real_delivery_path() {
         let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
         crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
     };
-    assert!(
-        app.surfaces
-            .drawing_chrome
-            .demos()
-            .profile_requested()
-            .is_some()
-    );
+    assert!(demos(&app).profile_requested().is_some());
     assert!(
         app.active_tab()
             .time_pane()
@@ -119,13 +113,7 @@ fn stress_without_a_flow_anchor_retries_then_uses_the_real_delivery_path() {
         let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
         crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
     };
-    assert!(
-        app.surfaces
-            .drawing_chrome
-            .demos()
-            .profile_requested()
-            .is_none()
-    );
+    assert!(demos(&app).profile_requested().is_none());
     let pane = app.active_tab().time_pane().unwrap();
     assert!(pane.series.history_prefix.len() > 24_000);
     assert_eq!(pane.drawings.items().len(), 1);
@@ -177,9 +165,9 @@ fn demo_case(case: &str, env: Env) {
                 let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_drawing_demo(o.runtime, o.surfaces)
             };
-            assert!(!app.surfaces.drawing_chrome.demos().gallery_requested());
+            assert!(!demos(&app).gallery_requested());
             let pane = &app.active_tab().flow_pane;
-            assert!(pane.drawings.items().len() >= drawings::DRAWING_TOOLS.len());
+            assert!(pane.drawings.items().len() >= quantick_drawings::DRAWING_TOOLS.len());
             if case != "recut" {
                 let first = &pane.drawings.items()[0];
                 assert_eq!(
@@ -226,11 +214,7 @@ fn demo_case(case: &str, env: Env) {
                     crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
                 };
                 assert!(
-                    app.surfaces
-                        .drawing_chrome
-                        .demos()
-                        .profile_requested()
-                        .is_some(),
+                    demos(&app).profile_requested().is_some(),
                     "stress waits for an actual time pane"
                 );
             }
@@ -240,7 +224,7 @@ fn demo_case(case: &str, env: Env) {
                     .drawings
                     .items()
                     .iter()
-                    .filter(|d| matches!(d.band, drawings::DrawingBand::Indicator(_)))
+                    .filter(|d| matches!(d.band, quantick_drawings::DrawingBand::Indicator(_)))
                     .collect();
                 assert_eq!(band_drawings.len(), 2);
                 let level = band_drawings
@@ -276,11 +260,7 @@ fn demo_case(case: &str, env: Env) {
                 crate::app::demo_hooks::apply_drawing_draft(o.runtime, o.surfaces)
             };
             assert!(
-                app.surfaces
-                    .drawing_chrome
-                    .demos()
-                    .draft_requested()
-                    .is_some(),
+                demos(&app).draft_requested().is_some(),
                 "no armed tool means retry"
             );
             let id = if case == "draft-zero" {
@@ -289,7 +269,7 @@ fn demo_case(case: &str, env: Env) {
                 "parallel-channel"
             };
             app.surfaces.toolrail.arm(Tool::Drawing(
-                drawings::DRAWING_TOOLS
+                quantick_drawings::DRAWING_TOOLS
                     .into_iter()
                     .find(|tool| tool.id() == id)
                     .unwrap(),
@@ -298,13 +278,7 @@ fn demo_case(case: &str, env: Env) {
                 let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_drawing_draft(o.runtime, o.surfaces)
             };
-            assert!(
-                app.surfaces
-                    .drawing_chrome
-                    .demos()
-                    .draft_requested()
-                    .is_none()
-            );
+            assert!(demos(&app).draft_requested().is_none());
             let pane = &app.active_tab().flow_pane;
             assert_eq!(
                 pane.drawings.draft_len(),
@@ -319,7 +293,7 @@ fn demo_case(case: &str, env: Env) {
                     egui::pos2(500.0, 300.0)
                 }
             );
-            assert_eq!(hand.constrain, drawings::Constrain::Level);
+            assert_eq!(hand.constrain, quantick_drawings::Constrain::Level);
             if case == "draft" {
                 let points = &pane.drawings.draft().unwrap().points;
                 assert_eq!(points[0], ChartPoint::at_time(141.5, 99.4, Some(15_200)));
@@ -332,23 +306,11 @@ fn demo_case(case: &str, env: Env) {
                 crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
             };
             if case == "compare-wait" {
-                assert!(
-                    app.surfaces
-                        .drawing_chrome
-                        .demos()
-                        .profile_requested()
-                        .is_some()
-                );
+                assert!(demos(&app).profile_requested().is_some());
                 assert!(app.active_tab().flow_pane.drawings.items().is_empty());
                 return;
             }
-            assert!(
-                app.surfaces
-                    .drawing_chrome
-                    .demos()
-                    .profile_requested()
-                    .is_none()
-            );
+            assert!(demos(&app).profile_requested().is_none());
             let pane = &app.active_tab().flow_pane;
             let ranges: &[(f32, f32)] = if case == "compare" {
                 &[(150.0, 174.0), (175.0, 199.0)]
@@ -373,7 +335,7 @@ fn demo_case(case: &str, env: Env) {
                 let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_avwap_demo(o.runtime, o.surfaces)
             };
-            assert!(!app.surfaces.drawing_chrome.demos().avwap_requested());
+            assert!(!demos(&app).avwap_requested());
             let pane = &app.active_tab().flow_pane;
             assert_eq!(pane.drawings.items().len(), 1);
             let drawing = &pane.drawings.items()[0];
@@ -392,26 +354,11 @@ fn demo_case(case: &str, env: Env) {
             );
         }
         "invalid" => {
-            assert!(!app.surfaces.drawing_chrome.demos().gallery_requested());
-            assert!(
-                app.surfaces
-                    .drawing_chrome
-                    .demos()
-                    .profile_requested()
-                    .is_none()
-            );
-            assert!(!app.surfaces.drawing_chrome.demos().avwap_requested());
-            assert!(
-                app.surfaces
-                    .drawing_chrome
-                    .demos()
-                    .draft_requested()
-                    .is_none()
-            );
-            assert!(
-                app.surfaces.drawing_chrome.demos().recut_requested(),
-                "recut is read independently"
-            );
+            assert!(!demos(&app).gallery_requested());
+            assert!(demos(&app).profile_requested().is_none());
+            assert!(!demos(&app).avwap_requested());
+            assert!(demos(&app).draft_requested().is_none());
+            assert!(demos(&app).recut_requested(), "recut is read independently");
             {
                 let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_drawing_demo(o.runtime, o.surfaces)
@@ -441,13 +388,7 @@ fn demo_case(case: &str, env: Env) {
                 let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
             };
-            assert!(
-                app.surfaces
-                    .drawing_chrome
-                    .demos()
-                    .profile_requested()
-                    .is_none()
-            );
+            assert!(demos(&app).profile_requested().is_none());
             let pane = app.active_tab().time_pane().unwrap();
             assert!(pane.series.history_prefix.len() > 24_000);
             assert_eq!(pane.drawings.items().len(), 1);

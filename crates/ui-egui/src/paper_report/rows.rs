@@ -13,19 +13,19 @@ use egui_phosphor::regular as icons;
 use quantick_appearance::paper::{
     DAY_PAD, RowFrame, RowKind, SIDE_GAP_PX, TRADE_GAP_PX, ledger_row,
 };
+use quantick_paper::ClosedTrade;
 use quantick_paper::pnl::SymbolPnl;
 use quantick_paper::report::fit::fit_pieces;
 use quantick_paper::report::row_scene::{
     self, Bold, Head, HeadFit, HeadStyle, HeadWords, TradeRow,
 };
-use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::{LEDGER_PAGE_TRADES, LEDGER_ROW_HEIGHT_PX, OpenRow};
 use crate::paper_calendar::CivilDate;
 use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 pub(super) use quantick_paper::report::ledger_rows::{
     GroupView, Item, LedgerRow, TradeMeta, TradeWords,

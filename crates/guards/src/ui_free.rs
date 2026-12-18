@@ -11,9 +11,10 @@
 //! This guard caps it. The quantity is the production lines `crates/ui-egui/src`
 //! charges as UI-free (below), summed, minus the files [`BASELINE_FILE`]
 //! signs for with `!exempt <path> <reason>` lines. It is recorded once, as
-//! the `crates/ui-egui` entry of that file, on the same [`Policy`] the size
-//! and cycle ratchets run on: over the ceiling fails, more than [`SLACK`] below it asks for
-//! `--tighten`, and a raise is two signed edits a reviewer can argue with.
+//! the `crates/ui-egui` entry of that file, on the same [`Policy`] the context
+//! and cycle ratchets run on: over the ceiling fails, more than [`SLACK`] below
+//! it asks for `--tighten`, and a raise is one signed fragment a reviewer can
+//! argue with.
 //!
 //! # What is charged
 //!
@@ -79,7 +80,7 @@ pub mod items;
 
 /// The recorded ceiling, its budget, and the signed exceptions:
 /// `!exempt <path> <reason>` per line.
-pub const BASELINE_FILE: &str = "crates/guards/ui-free-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The one baseline entry: the UI crate, whose UI-free total is rationed.
 pub const ENTRY: &str = "crates/ui-egui";
@@ -88,9 +89,8 @@ pub const ENTRY: &str = "crates/ui-egui";
 const SOURCE: &str = "crates/ui-egui/src/";
 
 /// How far below its ceiling the total may sit before the entry must be
-/// tightened. The size ratchet's number, for the size ratchet's reason: a
-/// ceiling that must move on every deleted line is a ceiling that turns
-/// every unrelated change into a baseline conflict.
+/// tightened: a ceiling that must move on every deleted line is a ceiling
+/// that turns every unrelated change into a baseline conflict.
 pub const SLACK: usize = 200;
 
 /// The density cut: a file with a UI line is charged per item while
@@ -105,7 +105,7 @@ pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items th
     crates/guards/src/graph.rs) — move it there, or move as many UI-free lines out \
     of crates/ui-egui in the same change. A file only `ui-egui` can hold is exempted by one \
     `!exempt <path> <reason>` line in crates/guards/ui-free-baseline.txt; a deliberate raise is a new file in \
-    crates/guards/ui-free-baseline.d/ named for the branch, `crates/ui-egui +N` and `!budget +N` with \
+    crates/guards/ui-free-baseline.d/ named for the branch, `crates/ui-egui +N` with \
     a comment saying why, never an edit to the baseline. A total that fell needs no argument: `cargo run -p quantick-guards -- \
     --tighten` writes the new number.";
 
@@ -138,6 +138,7 @@ pub const EXEMPTION_REMEDY: &str = "Every `!exempt` line in crates/guards/ui-fre
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "app-ui-free",
     // Zero: the one entry is always required, so a missing `crates/ui-egui` line
     // is a finding rather than a free pass.
     threshold: 0,
@@ -180,7 +181,14 @@ pub fn charged(production: &[&str]) -> usize {
 /// typo can never widen the list.
 fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
     let directive = Some(EXEMPT_DIRECTIVE);
-    exemption::read(root, BASELINE_FILE, directive, EXEMPTION_REMEDY, &|path| {
+    let (file, section) = if root.join(BASELINE_FILE).is_file() {
+        (BASELINE_FILE, Some(POLICY.section))
+    } else if root.join("crates/guards/ui-free-baseline.txt").is_file() {
+        ("crates/guards/ui-free-baseline.txt", None)
+    } else {
+        (BASELINE_FILE, Some(POLICY.section))
+    };
+    exemption::read(root, file, section, directive, EXEMPTION_REMEDY, &|path| {
         (!path.starts_with(SOURCE) || !path.ends_with(".rs"))
             .then(|| format!("exempts {path}, which is not under {SOURCE}"))
     })

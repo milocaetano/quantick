@@ -130,7 +130,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -425,7 +425,7 @@ checksum = "43b32313e937c8721c9d17ee9bf60699a6402b4b7c2cb6ac1bee0ffcaa4b4e5e"
 dependencies = [
  "bitflags 2.13.1",
  "polling",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "tracing",
 ]
 
@@ -448,7 +448,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a880c6498e560cfad23e5a13ef48fcbc3a30839df17a421c5d265c4d9458e26"
 dependencies = [
  "calloop 0.14.5",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "wayland-backend",
  "wayland-client",
 ]
@@ -743,7 +743,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1061,7 +1061,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1342,7 +1342,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "windows-link",
 ]
 
@@ -2252,7 +2252,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2742,7 +2742,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.45.0",
 ]
 
 [[package]]
@@ -2871,7 +2871,7 @@ dependencies = [
  "concurrent-queue",
  "hermit-abi",
  "pin-project-lite",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "windows-sys 0.61.2",
 ]
 
@@ -3091,6 +3091,7 @@ dependencies = [
  "quantick-control",
  "quantick-control-handlers",
  "quantick-control-host",
+ "quantick-control-wire",
  "quantick-engine",
  "quantick-replay",
  "quantick-session",
@@ -3134,8 +3135,8 @@ dependencies = [
  "quantick-drawings",
  "quantick-engine",
  "quantick-indicators",
+ "quantick-layers",
  "quantick-operability",
- "quantick-orderbook",
  "quantick-orderflow",
  "quantick-paper",
  "quantick-replay",
@@ -3174,9 +3175,9 @@ name = "quantick-control-local"
 version = "0.1.0"
 dependencies = [
  "dirs",
- "libc",
  "quantick-control",
  "quantick-test-support",
+ "rustix 1.1.6",
  "serde_json",
  "thiserror 2.0.19",
  "windows-sys 0.61.2",
@@ -3187,6 +3188,7 @@ name = "quantick-control-wire"
 version = "0.1.0"
 dependencies = [
  "png",
+ "proptest",
  "quantick-control",
  "quantick-control-host",
  "quantick-engine",
@@ -3202,6 +3204,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -3240,6 +3243,7 @@ dependencies = [
  "crossbeam-channel",
  "dirs",
  "futures-util",
+ "quantick-backpressure",
  "quantick-broker-mt5",
  "quantick-control-local",
  "quantick-engine",
@@ -3344,6 +3348,7 @@ dependencies = [
  "quantick-control-handlers",
  "quantick-control-host",
  "quantick-control-local",
+ "quantick-control-wire",
  "quantick-gateway",
  "serde_json",
  "thiserror 2.0.19",
@@ -3378,6 +3383,7 @@ name = "quantick-mcp"
 version = "0.1.0"
 dependencies = [
  "quantick-control",
+ "quantick-control-host",
  "quantick-control-local",
  "quantick-test-support",
  "serde",
@@ -3388,9 +3394,6 @@ dependencies = [
 [[package]]
 name = "quantick-operability"
 version = "0.1.0"
-dependencies = [
- "thiserror 2.0.19",
-]
 
 [[package]]
 name = "quantick-orderbook"
@@ -3420,6 +3423,7 @@ dependencies = [
 name = "quantick-paper"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "quantick-appearance",
  "quantick-engine",
  "quantick-sim",
@@ -3478,7 +3482,6 @@ dependencies = [
  "quantick-chart-interaction",
  "quantick-drawings",
  "quantick-engine",
- "quantick-indicators",
  "quantick-layers",
  "quantick-operability",
  "quantick-orderbook",
@@ -3497,6 +3500,45 @@ dependencies = [
  "serde_json",
  "smallvec",
  "thiserror 2.0.19",
+ "toml 0.8.20",
+ "tracing",
+]
+
+[[package]]
+name = "quantick-shell-runtime"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "getrandom 0.3.4",
+ "quantick-alerts",
+ "quantick-appearance",
+ "quantick-chart",
+ "quantick-chart-interaction",
+ "quantick-control",
+ "quantick-control-handlers",
+ "quantick-control-host",
+ "quantick-control-wire",
+ "quantick-drawings",
+ "quantick-engine",
+ "quantick-feed",
+ "quantick-gateway",
+ "quantick-indicators",
+ "quantick-layers",
+ "quantick-orderflow",
+ "quantick-paper",
+ "quantick-platform",
+ "quantick-replay",
+ "quantick-session",
+ "quantick-sources",
+ "quantick-stores",
+ "quantick-strategy",
+ "quantick-test-support",
+ "quantick-ui-model",
+ "quantick-workspace",
+ "reqwest",
+ "rust_decimal",
+ "serde_json",
+ "tokio",
  "toml 0.8.20",
  "tracing",
 ]
@@ -3532,6 +3574,7 @@ dependencies = [
  "quantick-alerts",
  "quantick-appearance",
  "quantick-chart",
+ "quantick-chart-interaction",
  "quantick-engine",
  "quantick-indicators",
  "quantick-layers",
@@ -3542,6 +3585,7 @@ dependencies = [
  "quantick-trading",
  "quantick-workspace",
  "rust_decimal",
+ "schemars",
  "serde",
  "thiserror 2.0.19",
  "toml 0.8.20",
@@ -3592,7 +3636,6 @@ dependencies = [
  "egui",
  "egui-phosphor",
  "egui_kittest",
- "getrandom 0.3.4",
  "png",
  "quantick-alerts",
  "quantick-appearance",
@@ -3603,12 +3646,10 @@ dependencies = [
  "quantick-control-handlers",
  "quantick-control-host",
  "quantick-control-local",
+ "quantick-control-wire",
  "quantick-drawings",
  "quantick-engine",
  "quantick-feed",
- "quantick-feed-binance",
- "quantick-feed-hyperliquid",
- "quantick-feed-mt5",
  "quantick-gateway",
  "quantick-indicators",
  "quantick-layers",
@@ -3619,6 +3660,7 @@ dependencies = [
  "quantick-platform",
  "quantick-replay",
  "quantick-session",
+ "quantick-shell-runtime",
  "quantick-sim",
  "quantick-sources",
  "quantick-stores",
@@ -3627,11 +3669,9 @@ dependencies = [
  "quantick-trading",
  "quantick-ui-model",
  "quantick-workspace",
- "reqwest",
  "rust_decimal",
  "serde_json",
  "smallvec",
- "thiserror 2.0.19",
  "tokio",
  "toml 0.8.20",
  "tracing",
@@ -3649,7 +3689,6 @@ dependencies = [
  "quantick-chart",
  "quantick-chart-interaction",
  "quantick-control",
- "quantick-control-handlers",
  "quantick-control-wire",
  "quantick-drawings",
  "quantick-engine",
@@ -3755,7 +3794,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4189,15 +4228,15 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.4"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags 2.13.1",
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4553,7 +4592,7 @@ dependencies = [
  "libc",
  "log",
  "memmap2",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "thiserror 2.0.19",
  "wayland-backend",
  "wayland-client",
@@ -4776,8 +4815,8 @@ dependencies = [
  "fastrand",
  "getrandom 0.4.3",
  "once_cell",
- "rustix 1.1.4",
- "windows-sys 0.61.2",
+ "rustix 1.1.6",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5430,7 +5469,7 @@ checksum = "016ccf01d1c58b6f8999612813e17c9b2390f7d70671428869913310f83f54b8"
 dependencies = [
  "cc",
  "downcast-rs",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoped-tls",
  "smallvec",
  "wayland-sys",
@@ -5443,7 +5482,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073"
 dependencies = [
  "bitflags 2.13.1",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "wayland-backend",
  "wayland-scanner",
 ]
@@ -5465,7 +5504,7 @@ version = "0.31.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a52d18780be9b1314328a3de5f930b73d2200112e3849ca6cb11822793fb34d"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "wayland-client",
  "xcursor",
 ]
@@ -5742,7 +5781,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6106,7 +6145,7 @@ dependencies = [
  "libc",
  "log",
  "os_pipe",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "thiserror 2.0.19",
  "tree_magic_mini",
  "wayland-backend",
@@ -6152,7 +6191,7 @@ dependencies = [
  "libc",
  "libloading",
  "once_cell",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "x11rb-protocol",
 ]
 
@@ -6232,7 +6271,7 @@ dependencies = [
  "hex",
  "libc",
  "ordered-stream",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "serde",
  "serde_repr",
  "tokio",

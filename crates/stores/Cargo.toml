@@ -17,6 +17,7 @@ test-paths = []
 quantick-alerts = { path = "../alerts" }
 quantick-appearance = { path = "../appearance" }
 quantick-chart = { path = "../chart" }
+quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-engine = { path = "../engine" }
 quantick-indicators = { path = "../indicators" }
 # The chart-layer vocabulary and document the visibility file stores.
@@ -27,6 +28,8 @@ quantick-sources = { path = "../sources" }
 quantick-trading = { path = "../trading" }
 quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
+# The chart settings window's tab, which the wire names as it is.
+schemars = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }

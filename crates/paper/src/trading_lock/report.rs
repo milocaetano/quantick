@@ -1,13 +1,14 @@
-//! The lock as a caller reads it: the rules, and each route's day.
+//! The lock as a caller reads it: the rules, and each route and asset's day.
 
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::route::Route;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Flattened, LockDay, LockRule, LockRules, LockRulesState, ROUTES, RouteDay, budget, fmt,
+    Flattened, LockDay, LockRefusal, LockRule, LockRules, LockRulesState, ROUTES, RouteAsset,
+    RouteDay, budget, fmt,
 };
 
 /// The rules in force, what they make of each route's day, and the rules
@@ -23,17 +24,14 @@ pub struct LockReport {
     /// the next session date, never today.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_rules: Option<LockRules>,
-    /// When an edit made now takes effect. A read names it for an edit
-    /// that is not an agent's loosening (which waits for the next session
-    /// date, or before any date is told is refused); a set's answer names
-    /// it for that set's own rules.
+    /// When an edit made now takes effect; a set's answer names it for its
+    /// own rules (an agent's loosening waits).
     pub edit_takes_effect: EditTakesEffect,
-    /// SIM, DEMO and REAL, in that order.
+    /// SIM, DEMO and REAL, in that order: a row per asset traded or shown
+    /// there, a locked one first; the route's own row without one.
     pub routes: Vec<RouteLockView>,
-    /// Whether the trader's rules file read. While it is `unreadable`
-    /// every rule is off, except the rules a day saved before the file
-    /// broke still stands under (see `rules`): the reason, and whether the
-    /// last rules that read can be restored.
+    /// Whether the trader's rules file read; while `unreadable` every rule
+    /// is off but a saved day's (see `rules`).
     pub rules_file: LockRulesState,
 }
 
@@ -42,10 +40,15 @@ pub struct LockReport {
 pub struct RouteLockView {
     /// `sim`, `demo` or `real`.
     pub route: String,
+    /// The asset; absent on the route's own row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    /// Locked by the trader (`trade.lock.lock_now`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
     /// Today's result in points times contracts, as the journal counts it.
     pub result_points: String,
-    /// The open positions' result on the route now, as their accounts told
-    /// it; `0` while flat.
+    /// The open positions' result now; `0` while flat.
     pub open_points: String,
     /// The loss the daily limit counts, by its basis, open positions
     /// included.
@@ -54,32 +57,35 @@ pub struct RouteLockView {
     /// while that rule is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget_left_points: Option<String>,
-    /// The cap on the position an entry may leave (open, working and in
-    /// flight included), by the max size and what is left of the day's
-    /// limit: `0` while entries stop, `None` while no size rule stands and
-    /// nothing stops them.
+    /// The largest position an entry may leave (working orders count):
+    /// `0` while entries stop, `None` while nothing caps it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_allowed_now: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pause_left_ms: Option<i64>,
-    /// Whether a rule stands against every entry now: refused in `refuse`
-    /// mode, warned in `warn` mode.
+    /// Whether a rule stands against every entry now.
     pub locked: bool,
-    /// The rule that stands, while one does: the day loss limit outranks a
-    /// pause running beside it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The rule that stands, while one does; null for those `why` alone
+    /// names (the cutoff, the trader's lock).
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "v1_rule")]
     pub rule: Option<LockRule>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// Losing closes in a row, as the pause rule counts them.
     pub losing_streak: u32,
-    /// The day's loss, open positions included, at which the auto-flatten
-    /// fires; `None` while it cannot fire.
+    /// The loss at which the auto-flatten fires; `None` while it cannot.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_flatten_at_points: Option<String>,
     /// The auto-flatten, once it fired this session date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_flattened: Option<Flattened>,
+}
+
+/// The rule as the v1 wire names it: the cutoff and the trader's lock are
+/// not in its union.
+fn v1_rule<S: serde::Serializer>(rule: &Option<LockRule>, wire: S) -> Result<S::Ok, S::Error> {
+    rule.filter(|rule| !matches!(rule, LockRule::Cutoff | LockRule::Manual))
+        .serialize(wire)
 }
 
 /// When an edit of the rules takes effect.
@@ -110,19 +116,40 @@ pub(super) fn of(
     day: Option<&LockDay>,
     today: bool,
     now_ms: i64,
-    open: &dyn Fn(Route) -> Decimal,
+    told: &BTreeMap<u64, String>,
+    open: &dyn Fn(RouteAsset<'_>) -> Decimal,
 ) -> LockReport {
     let rules = day.map_or(wanted, |day| &day.rules);
     let empty = RouteDay::default();
-    let routes = ROUTES
-        .iter()
-        .map(|route| {
-            let ledger = day
-                .and_then(|day| day.routes.get(route.id()))
-                .unwrap_or(&empty);
-            route_view(route.id(), rules, ledger, now_ms, open(*route))
-        })
-        .collect();
+    let keys = (day.into_iter().flat_map(|day| day.routes.keys())).chain(told.values());
+    let keys: BTreeSet<&str> = keys.map(String::as_str).collect();
+    let mut routes = Vec::new();
+    for route in ROUTES {
+        // The route's assets, then its own row while it keeps a day from
+        // before assets or has no asset yet.
+        let prefix = format!("{}:", route.id());
+        let assets = keys
+            .iter()
+            .filter_map(|key| key.strip_prefix(prefix.as_str()));
+        let mut rows: Vec<RouteLockView> = assets
+            .chain(keys.contains(route.id()).then_some(""))
+            .map(|asset| {
+                let at = RouteAsset { route, asset };
+                let rules = rules.for_asset(asset);
+                let ledger = day.and_then(|day| day.ledger(at)).unwrap_or(&empty);
+                let breach = day.and_then(|day| day.breach(at, rules, now_ms));
+                route_view(at, rules, ledger, breach, now_ms, open(at))
+            })
+            .collect();
+        if rows.is_empty() {
+            let at = RouteAsset::from(route);
+            rows.push(route_view(at, rules, &empty, None, now_ms, open(at)));
+        }
+        // A locked row first: a reader taking the route's first row sees
+        // the lock if any asset of it stands under one.
+        rows.sort_by_key(|row| !row.locked);
+        routes.extend(rows);
+    }
     LockReport {
         session_date: day.map(|day| day.session_date.clone()),
         rules: rules.clone(),
@@ -138,17 +165,17 @@ pub(super) fn of(
 }
 
 fn route_view(
-    route: &str,
+    at: RouteAsset<'_>,
     rules: &LockRules,
     ledger: &RouteDay,
+    breach: Option<LockRefusal>,
     now_ms: i64,
     open: Decimal,
 ) -> RouteLockView {
     let loss = &rules.daily_loss;
     let counted = ledger.loss_with_open(loss.basis, open);
     let left = budget::remaining(rules, ledger, open);
-    let breach =
-        (ledger.day_breach(rules, now_ms)).or_else(|| budget::standing(rules, ledger, open));
+    let breach = breach.or_else(|| budget::standing(rules, ledger, open));
     let why = breach.as_ref().map(|breach| breach.sentence.clone());
     let size_allowed_now = if why.is_some() {
         Some(fmt(Decimal::ZERO))
@@ -157,7 +184,9 @@ fn route_view(
     };
     let flattens = loss.enabled && rules.auto_flatten.enabled && ledger.flattened.is_none();
     RouteLockView {
-        route: route.to_owned(),
+        route: at.route.id().to_owned(),
+        asset: (!at.asset.is_empty()).then(|| at.asset.to_owned()),
+        manual: ledger.manual,
         result_points: fmt(ledger.net_points),
         open_points: fmt(open),
         loss_points: fmt(counted),

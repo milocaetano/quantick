@@ -5,8 +5,8 @@ use crate::panel_test_support::TestPass as _;
 
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
-use crate::surfaces::chart_settings::ChartSettingsTab;
-use crate::ui_state::PanelSection;
+use quantick_stores::candle_settings::ChartSettingsTab;
+use quantick_stores::ui_state::PanelSection;
 
 const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 700.0));
 
@@ -54,7 +54,7 @@ fn click(app: &mut QuantickApp, menu: &egui::Context, label: &str) {
             pointer_button(pos, false),
         ],
     );
-    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
+    crate::app::canvas_wiring::settle_pane_asks(app);
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn the_l2_and_bubbles_entries_open_the_gears_panel_on_their_section() {
         assert!(!app.active_tab().tape().settings_panel.is_open());
         click(&mut app, &menu, label);
         let symbol = app.active_tab().core.symbol.clone();
-        let mut folds = crate::ui_state::AssetFolds::default();
+        let mut folds = quantick_stores::ui_state::AssetFolds::default();
         let panel = &mut app.active_tab_mut().tape_mut().settings_panel;
         assert!(panel.is_open(), "{label} opens the panel");
         assert_eq!(

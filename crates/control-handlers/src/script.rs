@@ -9,18 +9,19 @@
 use crate::call::parse;
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
-use crate::wire::script::{
-    ATTACH, AttachInput, AttachResult, DETACH, DetachInput, DetachResult,
-    SCRIPT_ATTACHED_EVENT_KIND, SCRIPT_DETACHED_EVENT_KIND, declared_inputs,
-};
 use quantick_control::{
+    envelope::{ActorContext, ActorKind},
     error::ControlError,
     registry::RegistryError,
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{authority::SCRIPT_MODULE_ID, journal::NewEvent};
+use quantick_control_wire::script::{
+    ATTACH, AttachInput, AttachResult, DETACH, DetachInput, DetachResult,
+    SCRIPT_ATTACHED_EVENT_KIND, SCRIPT_DETACHED_EVENT_KIND, declared_inputs,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde::Serialize;
 use serde_json::{Value, json};

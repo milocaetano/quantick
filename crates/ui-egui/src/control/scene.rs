@@ -8,7 +8,7 @@
 
 use crate::scene_painter::EguiRect;
 use crate::toolrail::ToolRailExt as _;
-pub(crate) use quantick_control_handlers::wire::scene::*;
+pub(crate) use quantick_control_wire::scene::*;
 
 use crate::app::{ChromePort, TabsPort};
 use eframe::egui;
@@ -18,8 +18,8 @@ use quantick_control_handlers::scene::{
     DockLend, DrawnRow, FeedDrawn, FeedLend, HeaderRow, PaneRow, QuickRangeRow, SceneLens,
     SceneSource, ScreenRect, StripRow, TitleBar,
 };
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_control_handlers::workspace_book::cell_menu::CellRow;
+use quantick_control_wire::scene::SceneControlSource;
+use quantick_control_wire::settings_sections::SettingsSection;
 
 use super::types::visible_panes;
 
@@ -202,7 +202,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         }
     }
 
-    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&CellRow, ScreenRect)) {
+    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&dyn SceneControlSource, ScreenRect)) {
         for (row, rect) in self.0.chrome_reads().cell_menu() {
             visit(row, screen(*rect));
         }
@@ -244,7 +244,10 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     fn feed_status(&self) -> FeedLend<'_> {
         let (reads, chrome, tab) = (self.0.tab_reads(), self.0.chrome_reads(), self.active());
         // The wall clock is the window's to read; the stall it dates is lent.
-        let stall = tab.stall_at(reads.config(), crate::metrics::wall_clock_ms());
+        let stall = tab.stall_at(
+            reads.config(),
+            quantick_shell_runtime::metrics::wall_clock_ms(),
+        );
         FeedLend {
             word: chrome
                 .feed_word()

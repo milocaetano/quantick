@@ -15,8 +15,6 @@ pub(crate) trait DrawingChromeExt {
     fn next_drawing_paste(&mut self) -> Option<(Drawing, u32)>;
     fn set_manager_open(&mut self, open: bool);
     fn inspector_open(&self) -> bool;
-    #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-    fn carry_across_selection(&mut self);
     fn frame_facts(&mut self, text_edit: bool, surface_over: bool);
     #[cfg(any(feature = "drawing-harness", test))]
     fn note_text_note_placed(&mut self);
@@ -30,8 +28,14 @@ pub(crate) trait DrawingChromeExt {
         index: usize,
         drawing: &Drawing,
     ) -> bool;
-    fn commit_inline_text(&mut self, tabs: &mut crate::app::arrangement_host::ArrangementHost);
-    fn sync_content_editing(&self, tabs: &mut crate::app::arrangement_host::ArrangementHost);
+    fn commit_inline_text(
+        &mut self,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
+    );
+    fn sync_content_editing(
+        &self,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
+    );
     #[cfg(test)]
     fn end_inline_text_edit(&mut self) -> Option<DrawingEdit>;
     fn restore_inspector_position(&mut self, remembered: Option<[f32; 2]>);
@@ -76,8 +80,6 @@ pub(crate) trait DrawingChromeExt {
     fn inspector_pin_rect(&self) -> Option<egui::Rect>;
     #[cfg(test)]
     fn manager_action_rects(&self) -> &[(usize, &'static str, egui::Rect)];
-    #[cfg(any(feature = "drawing-harness", test))]
-    fn demos(&self) -> &quantick_ui_model::drawing_chrome::scenario::State;
     #[cfg(any(feature = "drawing-harness", test))]
     fn scenario(
         &mut self,
@@ -131,10 +133,6 @@ impl DrawingChromeExt for Owner {
     fn inspector_open(&self) -> bool {
         self.model_state.core.shared.open
     }
-    #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-    fn carry_across_selection(&mut self) {
-        borrow(self).carry_across_selection()
-    }
     fn frame_facts(&mut self, text_edit: bool, surface_over: bool) {
         borrow(self).frame_facts(text_edit, surface_over);
     }
@@ -162,10 +160,16 @@ impl DrawingChromeExt for Owner {
     ) -> bool {
         borrow(self).begin_inline_text_edit(tab, side, index, drawing)
     }
-    fn commit_inline_text(&mut self, tabs: &mut crate::app::arrangement_host::ArrangementHost) {
+    fn commit_inline_text(
+        &mut self,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
+    ) {
         borrow(self).commit_inline_text(tabs)
     }
-    fn sync_content_editing(&self, tabs: &mut crate::app::arrangement_host::ArrangementHost) {
+    fn sync_content_editing(
+        &self,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
+    ) {
         let editing = self.content_editing_target();
         for (tab_id, tab) in tabs.iter_with_ids_mut() {
             let target = editing
@@ -272,10 +276,6 @@ impl DrawingChromeExt for Owner {
     #[cfg(test)]
     fn manager_action_rects(&self) -> &[(usize, &'static str, egui::Rect)] {
         &self.view.manager_rects
-    }
-    #[cfg(any(feature = "drawing-harness", test))]
-    fn demos(&self) -> &quantick_ui_model::drawing_chrome::scenario::State {
-        &self.model_state.scenario
     }
     #[cfg(any(feature = "drawing-harness", test))]
     fn scenario(

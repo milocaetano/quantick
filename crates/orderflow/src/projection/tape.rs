@@ -614,14 +614,24 @@ pub(super) fn combine_tape_facts<'a>(
     marks: impl IntoIterator<Item = &'a AggressionPrimitive>,
 ) -> Option<AggressionPrimitive> {
     let mut marks = marks.into_iter();
-    let mut first = marks.next()?.clone();
+    let first = marks.next()?;
+    Some(combine_from(first, marks))
+}
+
+/// [`combine_tape_facts`] for a group that has a first fact by construction:
+/// the first and the rest, so no empty group is ever asked about.
+pub(super) fn combine_from<'a>(
+    first: &AggressionPrimitive,
+    rest: impl IntoIterator<Item = &'a AggressionPrimitive>,
+) -> AggressionPrimitive {
+    let mut first = first.clone();
     first.x = 0.0;
     first.y = 0.0;
     let mut moment = TapeMoment::new(first, 1.0);
-    for mark in marks {
+    for mark in rest {
         moment.absorb_fact(mark);
     }
-    Some(moment.finish(Decimal::ONE))
+    moment.finish(Decimal::ONE)
 }
 
 #[cfg(test)]

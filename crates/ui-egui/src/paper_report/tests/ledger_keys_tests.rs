@@ -1,4 +1,6 @@
+use crate::event_test_support::key_press;
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::ReportTestControls as _;
 // The ledger frame by frame through egui: the inline rename saves on Enter
 // and answers Esc only while it holds the keyboard, an edit whose row is
 // gone is gone too, and the tag strip never widens the dock.
@@ -15,7 +17,7 @@ use crate::paper_calendar::CivilDate;
 use crate::paper_report::LedgerAction;
 use crate::paper_trading::PaperTrading;
 use crate::scratch::ScratchDir;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_ui_model::paper_report::{Intent, LedgerIntent};
 
 const UTC: TzOffset = TzOffset::new(0);
@@ -56,16 +58,6 @@ fn ledger_with_two_sessions() -> (ScratchDir, PaperTrading) {
 
 fn session() -> SessionKey {
     SessionKey::parse("WINJ26/20260316-130000.csv").expect("a session key")
-}
-
-fn key(key: egui::Key) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    }
 }
 
 fn frame(ctx: &egui::Context, paper: &mut PaperTrading, events: Vec<egui::Event>) -> Frame {
@@ -126,7 +118,7 @@ fn the_inline_rename_saves_on_enter() {
         &mut paper,
         vec![egui::Event::Text("Open drive".to_owned())],
     );
-    let enter = frame(&ctx, &mut paper, vec![key(egui::Key::Enter)]);
+    let enter = frame(&ctx, &mut paper, vec![key_press(egui::Key::Enter)]);
     assert!(
         matches!(
             &enter.action,
@@ -147,7 +139,7 @@ fn the_inline_rename_answers_esc_only_while_it_holds_the_keyboard() {
     let ctx = egui::Context::default();
     frame(&ctx, &mut paper, Vec::new());
     start(&ctx, &mut paper, SessionPress::StartRename(session()));
-    let escape = frame(&ctx, &mut paper, vec![key(egui::Key::Escape)]);
+    let escape = frame(&ctx, &mut paper, vec![key_press(egui::Key::Escape)]);
     assert!(escape.keyboard_held, "the chart never heard this Esc");
     assert!(!editing(&mut paper), "Esc cancelled the rename");
     assert!(escape.action.is_none());
@@ -167,7 +159,7 @@ fn the_inline_rename_answers_esc_only_while_it_holds_the_keyboard() {
             vec![egui::Event::PointerMoved(away), click],
         );
     }
-    let escape = frame(&ctx, &mut paper, vec![key(egui::Key::Escape)]);
+    let escape = frame(&ctx, &mut paper, vec![key_press(egui::Key::Escape)]);
     assert!(
         !escape.keyboard_held,
         "nothing holds the keyboard: Esc is the chart's"

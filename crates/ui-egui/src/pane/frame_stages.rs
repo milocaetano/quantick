@@ -23,11 +23,11 @@ use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::reserved_span_ms;
 
 use crate::drawings::Drawings;
-use crate::indicators::IndicatorViews;
 use crate::orderflow_view::{LiveLane, OrderflowView, VisibleBarTimeline};
 use crate::style::CandleStyle;
 use crate::viewport::Viewport;
 use quantick_chart::footprint_scene::{LayerFrame, Sink};
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_stores::footprint_presentation::{CandleStyles, LadderSlots};
 
 use super::PaneChrome;
@@ -46,7 +46,7 @@ fn footprint_debug() -> bool {
     {
         static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *DEBUG.get_or_init(|| {
-            crate::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG")
+            quantick_feed::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG")
                 .is_some_and(|value| value == "1")
         })
     }
@@ -54,8 +54,23 @@ fn footprint_debug() -> bool {
     false
 }
 
+/// The FRVP fold budget the process was launched with, read once so a fold
+/// never touches the environment on a frame. `QUANTICK_FRVP_FOLD_BUDGET` is a
+/// capture hook (scenario harness or test only): at one bar a fold advances
+/// one bar per frame, holding the filling profile on screen for a capture.
+pub(super) fn fold_budget() -> usize {
+    static BUDGET: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        #[cfg(any(feature = "scenario-harness", test))]
+        let explicit = quantick_feed::hooks::captured::var("QUANTICK_FRVP_FOLD_BUDGET");
+        #[cfg(not(any(feature = "scenario-harness", test)))]
+        let explicit: Option<String> = None;
+        quantick_drawings::frvp::fold_budget(explicit.as_deref())
+    })
+}
+
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG", "QUANTICK_FRVP_FOLD_BUDGET"];
 
 /// The tape's share of one frame: the geometry every flow pass reads and the
 /// projection this frame got back from the book worker.
@@ -348,7 +363,7 @@ impl<'a> FlowFrame<'a> {
 }
 
 /// Bring the drawings' cached folds up to date before anything paints over
-/// the depth map: the range profiles (`crate::frvp`) and the anchored VWAPs
+/// the depth map: the range profiles (`quantick_drawings::frvp`) and the anchored VWAPs
 /// (`quantick_drawings::avwap`), both from the same series.
 ///
 /// Key-guarded inside: the common frame compares one small key per object
@@ -358,10 +373,10 @@ impl<'a> FlowFrame<'a> {
 /// object exists.
 pub(super) fn refresh_drawing_folds(
     drawings: &mut Drawings,
-    inputs: &crate::frvp::RefreshInputs<'_>,
+    inputs: &quantick_drawings::frvp::RefreshInputs<'_>,
     ctx: &egui::Context,
 ) {
-    if crate::frvp::refresh(drawings, inputs) {
+    if quantick_drawings::frvp::refresh(drawings, inputs) {
         // A range too long for one pass: paint what is folded and come
         // straight back for the next slice. Without this the fill would
         // stall wherever the tape happened to stop waking the window.

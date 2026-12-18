@@ -22,3 +22,12 @@ where
 pub(crate) fn present<T>(value: Option<T>, what: &'static str) -> T {
     value.expect(what)
 }
+
+/// A branch an earlier step rules out, naming that step.
+#[expect(
+    clippy::panic,
+    reason = "the caller names the invariant that rules this branch out"
+)]
+pub(crate) fn broken(why: &str) -> ! {
+    panic!("{why}")
+}

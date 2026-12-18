@@ -3,6 +3,14 @@ use super::{BorrowedSurfaceEnv, HostEffect, SurfaceResponse, ViewContext};
 use quantick_ui_model::access_panel::{Effects, Intent, Model};
 use quantick_ui_model::{Slot, UpdateSession};
 
+pub(crate) use super::access_panel_body::AccessPanel;
+#[cfg(test)]
+pub(crate) use super::access_panel_body::assert_native_panel_widgets;
+
+/// Take a mark of what is under the pointer (`attention.mark.create`).
+pub(crate) const MARK_SHORTCUT: eframe::egui::KeyboardShortcut =
+    eframe::egui::KeyboardShortcut::new(eframe::egui::Modifiers::CTRL, eframe::egui::Key::M);
+
 #[cfg(any(feature = "control-harness", test))]
 pub(crate) type AccessPanelSurface = super::Adapter<Model, View>;
 #[derive(Default)]
@@ -45,7 +53,7 @@ mod tests;
 const CONTROL_PANEL_DEFAULT_WIDTH_PX: f32 = 520.0;
 const CONTROL_PANEL_MAX_SCREEN_FRACTION: f32 = 0.8;
 pub(crate) fn paint_window(
-    access: &mut crate::control::ControlAccess,
+    access: &mut dyn AccessPanel,
     ctx: &eframe::egui::Context,
     session: &mut UpdateSession<'_, Model>,
 ) {
@@ -64,7 +72,10 @@ pub(crate) fn paint_window(
     let id = eframe::egui::Id::unique("control_access_panel");
     crate::popup::centred(eframe::egui::Window::new("Local agent access"), id, ctx)
         .open(&mut open)
-        .default_width(crate::popup::window_width(ctx, CONTROL_PANEL_DEFAULT_WIDTH_PX))
+        .default_width(crate::popup::window_width(
+            ctx,
+            CONTROL_PANEL_DEFAULT_WIDTH_PX,
+        ))
         .resizable(true)
         // A scrolling window stops sizing itself to its content, so the
         // default height has to be asked for as well: without it egui

@@ -9,8 +9,8 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::Side;
+use quantick_paper::EntryKind;
 use quantick_session::paper::{SharedChange, TradeCommand};
-use quantick_trading::EntryKind;
 use rust_decimal::Decimal;
 
 use quantick_paper::desk::ticket::context_entries;
@@ -22,7 +22,7 @@ use super::{
 use crate::paper_chrome::{caption, financial_text, pill_toggle, pnl_mode_switch, points_color};
 use crate::paper_report::LedgerAction;
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 mod entry_pair;
 mod position_card;
@@ -505,13 +505,14 @@ impl PaperTrading {
         live: &[std::path::PathBuf],
     ) -> Option<LedgerAction> {
         let (report, env) = self.paper.account.report_parts();
-        report.draw_trades_tab(ui, tz, &env, live)
+        self.report_window
+            .draw_trades_tab(report, ui, tz, &env, live)
     }
 
     /// The performance report window, computed from what is on disk.
     pub fn draw_report_window(&mut self, ctx: &egui::Context, tz: TzOffset) {
         let (report, env) = self.paper.account.report_parts();
-        let asked = report.draw_window(ctx, tz, &env);
+        let asked = self.report_window.draw_window(report, ctx, tz, &env);
         // The report can decide a folder picker should open; opening one is
         // this host's job, because the import copies into *its* journal.
         if asked.start_import {

@@ -370,7 +370,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
     let painted = app.chrome_reads().feed_drawn().reconnect;
     assert!(painted.is_some(), "Reconnect stands beside the tape cell");
     let scene = crate::control::scene_snapshot(&app);
-    let named = quantick_control_handlers::wire::scene::FEED_RECONNECT_CONTROL_ID;
+    let named = quantick_control_wire::scene::FEED_RECONNECT_CONTROL_ID;
     let reconnect = (scene.controls.iter())
         .find(|control| control.control_id == named)
         .expect("the scene names the tape cell's Reconnect");
@@ -795,35 +795,6 @@ fn candle_appearance_change_is_render_only() {
         matches!(cmd_rx.try_recv(), Err(mpsc::error::TryRecvError::Empty)),
         "appearance changes must not restart or reconfigure market data"
     );
-}
-
-/// The BARS selectors read the pane's own fields, so restoring the state
-/// without them would give the trader a chart whose controls disagree with
-/// it — and snap it back to a rule they never chose on first touch.
-#[test]
-fn a_restored_bar_rule_moves_the_selector_that_edits_it() {
-    let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab::new(
-                "binance",
-                "TESTUSDT",
-                crate::config::DeclaredLayout::Flow,
-                "tick:377",
-            )],
-            None,
-        ));
-    let pane = &app.active_tab().flow_pane;
-    assert_eq!(pane.series.state.spec(), &BarSpec::Tick(377));
-    assert_eq!(
-        pane.spec.retained(crate::state::BarKind::Tick),
-        &crate::state::BarSpec::Tick(377),
-        "the selector moved with the rule"
-    );
-    assert_eq!(pane.spec.selected_id(), "tick");
 }
 
 /// The interval a reply carries is tagged rather than assumed. A base this

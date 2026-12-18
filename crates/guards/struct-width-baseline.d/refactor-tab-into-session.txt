@@ -1,5 +1,0 @@
-# #1783 moved the tab into session. Its field cap moves with it: the stale
-# ui-egui::Tab entry goes and session::Tab takes the same ceiling of 10.
-ui-egui::Tab -10
-session::Tab +10
-!budget +0

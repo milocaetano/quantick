@@ -2,14 +2,14 @@
 //! opens, reads back what its window paints, and closes.
 use super::asset_bubbles_tests::shipped_config;
 use super::*;
-use crate::control::ActionOrigin;
+use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
 use serde_json::{Value, json};
 
 /// The shipped Binance BTCUSDT tab, holding a book and a tape.
 fn live_btc_tab() -> QuantickApp {
-    crate::store_home::next_test_home();
+    quantick_stores::home::next_test_home();
     let (evt_tx, evt_rx) = mpsc::channel(64);
     let (_book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, mut cmd_rx) = mpsc::channel(16);

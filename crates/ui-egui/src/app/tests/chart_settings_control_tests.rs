@@ -3,8 +3,8 @@
 //! points, and the named call — all landing on the one window.
 use super::*;
 use crate::style::{CandlePreset, ChartStyle};
-use crate::surfaces::ChartSettingsTab;
 use quantick_layers::OrderflowSwitch;
+use quantick_stores::candle_settings::ChartSettingsTab;
 
 const CAPABILITY: &str = "chart.settings.set";
 
@@ -17,12 +17,12 @@ fn settings_call(
 }
 
 fn addressed_style(app: &mut QuantickApp) -> ChartStyle {
-    use quantick_control_handlers::wire::chart_settings::ChartSettingsInput;
+    use quantick_control_wire::chart_settings::ChartSettingsInput;
     let inspected = app
         .layers()
         .chart_settings(ChartSettingsInput::Inspect { target: None })
         .unwrap();
-    quantick_control_handlers::wire::chart_settings::style_wire::decode(
+    quantick_control_wire::chart_settings::style_wire::decode(
         inspected.effective_style.expect("live pane style"),
     )
     .unwrap()
@@ -75,9 +75,7 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
     let inspected = app
         .layers()
         .chart_settings(
-            quantick_control_handlers::wire::chart_settings::ChartSettingsInput::Inspect {
-                target: None,
-            },
+            quantick_control_wire::chart_settings::ChartSettingsInput::Inspect { target: None },
         )
         .unwrap();
     assert_eq!(
@@ -101,7 +99,7 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
     // The pane's layer menu, drained by the window.
     let footprint = quantick_chart_interaction::pane_ask::PaneAsk::FootprintSettings;
     app.active_tab_mut().flow_pane.model.ask(footprint);
-    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
+    crate::app::canvas_wiring::settle_pane_asks(&mut app);
     assert!(
         app.surfaces
             .chart_settings
@@ -117,7 +115,7 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
         ),
         &mut quantick_layers::LayerActions::default(),
     );
-    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
+    crate::app::canvas_wiring::settle_pane_asks(&mut app);
     assert!(
         app.surfaces
             .chart_settings
@@ -125,9 +123,9 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
             .is_open_on(ChartSettingsTab::Footprint)
     );
     // Settings → Appearance… flips the same window to the Candles tab.
-    let appearance = quantick_control_handlers::settings::SettingsAct::OpenAppearance;
+    let appearance = quantick_control_wire::settings_sections::SettingsAct::OpenAppearance;
     quantick_control_handlers::settings::SettingsOwner::settle(
-        &mut workspace_calls!(app),
+        &mut app.workspace_calls(),
         appearance,
     )
     .unwrap();
@@ -145,7 +143,7 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
 #[test]
 fn a_named_style_change_leaves_the_appearance_log_line() {
     use super::control_hook_wiring_tests::RecordedEvents;
-    use quantick_control_handlers::wire::chart_settings::ChartSettingsInput;
+    use quantick_control_wire::chart_settings::ChartSettingsInput;
     use tracing_subscriber::prelude::*;
     // Keep the general callsite-interest path while subscriber-less test threads
     // register this same log site. This dispatcher is never installed.
@@ -251,10 +249,9 @@ fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
     );
     let save = json!({"action":"save_candle_preset", "name":"night", "target":target});
     success_result(&settings_call(app, &mut cockpit, save));
-    let night: ChartStyle =
-        quantick_control_handlers::wire::chart_settings::style_wire::decode(style)
-            .unwrap()
-            .into();
+    let night: ChartStyle = quantick_control_wire::chart_settings::style_wire::decode(style)
+        .unwrap()
+        .into();
     assert_eq!(
         quantick_stores::candle_presets::CandlePresetStore::load(&crate::store_home::path(
             quantick_stores::candle_presets::PRESETS_FILE
@@ -302,8 +299,8 @@ fn the_frame_publishes_chart_and_new_drawing_defaults_together() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(20);
     run_frame(&mut app, &ctx);
-    let tool = crate::drawings::DrawingTool::by_id("text").unwrap();
-    let old = crate::drawings::PresetContext::new(
+    let tool = quantick_drawings::DrawingTool::by_id("text").unwrap();
+    let old = quantick_drawings::PresetContext::new(
         &app.drawings.presets,
         quantick_appearance::ChartSurface::Paper.into(),
     )
@@ -324,7 +321,7 @@ fn the_frame_publishes_chart_and_new_drawing_defaults_together() {
     );
     assert_eq!(app.runtime.style.candles.bull_fill, old_fill);
     assert_eq!(app.runtime.style.candles.wick_width, 3.0);
-    let new = crate::drawings::PresetContext::new(
+    let new = quantick_drawings::PresetContext::new(
         &app.drawings.presets,
         quantick_appearance::ChartSurface::Paper.into(),
     )

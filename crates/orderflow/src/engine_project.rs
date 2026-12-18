@@ -200,6 +200,7 @@ impl BookEngine {
         let live_started = clock();
         let mut projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
         projection.lane_ms = timeline.lane_bounds_ms();
+        projection.price_window = Some(prices);
         self.last_live_ms = elapsed_ms(live_started, clock());
         self.last_projection_aggressions = projection.mark_count();
         self.last_projection_liquidity_events = projection.liquidity_events.len();

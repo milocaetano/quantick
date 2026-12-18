@@ -11,6 +11,7 @@ use quantick_engine::Side;
 use quantick_strategy::presets::{DEFAULT_ALARM_PLAY_SECS, StoredPreset};
 
 use super::StrategyDemoMode;
+use crate::invariant::Invariant;
 
 /// Fewest closed bars before the scene stages: enough for the shipped
 /// 20-body window to be warm and the rectangle to have tape to span.
@@ -155,7 +156,7 @@ fn form(alarm: bool, alarm_only: bool) -> StoredPreset {
         // would silently photograph the system-sound caveat instead.
         let clip = AlertSound::in_category(SoundCategory::Standard)
             .next()
-            .expect("the shipped library has a standard clip");
+            .invariant("the shipped library has a standard clip");
         form.alarm_sound = clip.token().to_owned();
         form.alarm_play_secs = Some(DEFAULT_ALARM_PLAY_SECS);
     }

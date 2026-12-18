@@ -104,7 +104,7 @@ fn the_look_is_set_clamped_read_back_and_refused_without_a_view() {
 #[test]
 fn the_readback_scope_is_the_heatmap_scope() {
     assert_eq!(
-        crate::wire::heatmap_look_set::HEATMAP_SCOPE,
+        quantick_control_wire::heatmap_look_set::HEATMAP_SCOPE,
         crate::orderflow::HEATMAP_SCOPE_ID
     );
 }

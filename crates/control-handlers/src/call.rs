@@ -13,10 +13,10 @@
 
 use crate::ids::Invariant as _;
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
     registry::{CapabilityDescriptor, RegistryError},
-    wire::ActorContext,
 };
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};
@@ -217,6 +217,97 @@ fn erased<C: Call<H>, H: ?Sized, A: JournalAccess>(
         access.record_event(NewEvent::by(C::SPEC.spec.module, kind, actor, entry));
     }
     Ok(answer)
+}
+
+/// Register a typed action handler under `spec`, deriving its input and output
+/// schemas from `I` and `O`.
+///
+/// # Errors
+///
+/// The capability is already registered.
+pub fn register_typed<I, O, H, A>(
+    registry: &mut ActionRegistry<H, A>,
+    spec: &Spec,
+    handler: quantick_control_host::actions::ActionHandler<H, A>,
+) -> Result<(), RegistryError>
+where
+    I: DeserializeOwned + JsonSchema,
+    O: Serialize + JsonSchema,
+    H: ?Sized,
+{
+    registry.register(spec_descriptor::<I, O>(spec), handler)
+}
+
+/// [`register_typed`], excluded from replay traces.
+///
+/// # Errors
+///
+/// The capability is already registered.
+pub fn register_typed_outside_replay<I, O, H, A>(
+    registry: &mut ActionRegistry<H, A>,
+    spec: &Spec,
+    handler: quantick_control_host::actions::ActionHandler<H, A>,
+) -> Result<(), RegistryError>
+where
+    I: DeserializeOwned + JsonSchema,
+    O: Serialize + JsonSchema,
+    H: ?Sized,
+{
+    registry.register_outside_replay(spec_descriptor::<I, O>(spec), handler)
+}
+
+/// Parse `input` as `I`, run `run(host, parsed)`, and encode `O` as JSON.
+///
+/// # Errors
+///
+/// Input parsing fails, `run` refuses, or output serialization fails.
+pub fn run_typed<I, O, H: ?Sized>(
+    host: &mut H,
+    input: &Value,
+    run: impl FnOnce(&mut H, I) -> Result<O, ControlError>,
+) -> Result<Value, ControlError>
+where
+    I: DeserializeOwned,
+    O: Serialize,
+{
+    answer(&run(host, parse(input)?)?)
+}
+
+/// Parse `input` as `I`, validate and extract the pane address via `prepare`
+/// before resolving the pane, run `run(pane, parsed, prepared)`, and encode
+/// `O` as JSON.
+///
+/// # Errors
+///
+/// Input parsing fails, `prepare` refuses, the pane cannot be resolved, `run`
+/// refuses, or output serialization fails.
+pub fn run_addressed_pane<I, V, O, H>(
+    host: &mut H,
+    input: &Value,
+    prepare: impl FnOnce(
+        &I,
+    ) -> Result<
+        (
+            quantick_control::wire::WireU64,
+            quantick_control::wire::WireU64,
+            V,
+        ),
+        ControlError,
+    >,
+    run: impl FnOnce(&mut H::Pane, I, V) -> Result<O, ControlError>,
+) -> Result<Value, ControlError>
+where
+    I: DeserializeOwned,
+    O: Serialize,
+    H: crate::addressed_pane::AddressedPanePort + ?Sized,
+{
+    let parsed: I = parse(input)?;
+    let (tab_id, pane_id, prepared) = prepare(&parsed)?;
+    answer(&run(
+        host.addressed_pane(tab_id, pane_id)?,
+        parsed,
+        prepared,
+    )?)
 }
 
 #[cfg(test)]

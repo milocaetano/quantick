@@ -105,7 +105,7 @@ pub(crate) fn seek_track(ui: &mut egui::Ui, progress: f32, scrub: &mut Option<f3
 pub(crate) use quantick_replay::deals::thousands;
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_REPLAY_GET_DATA"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_REPLAY_GET_DATA"];
 
 #[cfg(test)]
 mod tests;

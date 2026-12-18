@@ -4,9 +4,9 @@
 
 use quantick_chart::loading::LoadingTracker;
 use quantick_chart_interaction::drawing_model::DrawingId;
+use quantick_control::system::{BuildIdentity, BuiltBy};
 use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_host::journal::NewEvent;
-use quantick_control_host::system::{BuildIdentity, BuiltBy};
 use quantick_drawings::{DrawingTool, Drawings, PresetHost};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::strategy_reading::ArmedReading;
@@ -31,17 +31,17 @@ use crate::orderflow::{OrderflowPaneEntry, OrderflowPort, PanelVisit};
 use crate::scene::SceneLens;
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
-use crate::wire::bubble_scale::BubbleScaleTarget;
-use crate::wire::chart::ViewportSnapshot;
-use crate::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
-use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
-use crate::wire::opening_scale::OpeningScaleTarget;
-use crate::wire::scene::SceneSnapshot;
 use crate::workspace::{
     WorkspacePaneRead, WorkspaceScopePort, WorkspaceScopeTab, WorkspaceTabReading,
     WorkspaceWindowReading,
 };
 use crate::{JournalAccess, OpenTabs, TabDirectory};
+use quantick_control_wire::bubble_scale::BubbleScaleTarget;
+use quantick_control_wire::chart::ViewportSnapshot;
+use quantick_control_wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
+use quantick_control_wire::interaction::{CursorSnapshot, SelectionSnapshot};
+use quantick_control_wire::opening_scale::OpeningScaleTarget;
+use quantick_control_wire::scene::SceneSnapshot;
 
 /// The host, its tab, pane, workspace, lent calls, access and lens at once.
 pub(crate) enum Unreached {}
@@ -81,7 +81,7 @@ impl JournalAccess for Unreached {
     fn now_unix_ms(&self) -> i64 {
         match *self {}
     }
-    fn recorded_actor(&self) -> Option<(quantick_control::wire::ActorKind, &str)> {
+    fn recorded_actor(&self) -> Option<(quantick_control::envelope::ActorKind, &str)> {
         match *self {}
     }
 }
@@ -89,7 +89,7 @@ impl JournalAccess for Unreached {
 impl crate::notify::NotifyAccess for Unreached {
     fn allow_notification(
         &mut self,
-        _: &quantick_control::wire::ActorContext,
+        _: &quantick_control::envelope::ActorContext,
     ) -> Result<(), std::time::Duration> {
         match *self {}
     }
@@ -123,7 +123,7 @@ lends!(
     crate::canvas::owner::CanvasOwner,
     crate::chart_settings::ChartStyleOwner,
     crate::desk::DeskOwner,
-    crate::drawing_magnet::RailMagnetPort,
+    quantick_control_wire::drawing_magnet::RailMagnetPort,
     crate::indicator_host::IndicatorOwner,
     crate::layout::LayoutOwner,
     crate::market_palette::MarketPaletteOwner,
@@ -151,8 +151,8 @@ impl From<Unreached> for &mut dyn PresetHost {
 impl crate::strategy_describe::DescribeOwner for Unreached {
     fn describe(
         &mut self,
-        _: crate::strategy_describe::Command,
-    ) -> Result<crate::strategy_describe::Status, ControlError> {
+        _: quantick_control_wire::strategy_describe::Command,
+    ) -> Result<quantick_control_wire::strategy_describe::Status, ControlError> {
         match *self {}
     }
 }

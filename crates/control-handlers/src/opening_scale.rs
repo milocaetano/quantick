@@ -3,13 +3,12 @@
 //! an order-flow view — lives here; the port reads that fact and keeps the
 //! preference.
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::parse;
-use crate::wire::opening_scale::{
+use crate::call::{register_typed, run_addressed_pane};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::opening_scale::{
     OPENING_SCALE, OpeningScaleInput, OpeningScaleResult, OpeningScaleTarget,
 };
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
 /// The opening-scale capability's narrow port on the pane.
@@ -28,10 +27,7 @@ pub trait OpeningScalePort {
 pub fn register<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<OpeningScaleInput, OpeningScaleResult>(&OPENING_SCALE),
-        set,
-    )
+    register_typed::<OpeningScaleInput, OpeningScaleResult, _, _>(registry, &OPENING_SCALE, set)
 }
 
 fn set<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
@@ -40,14 +36,18 @@ fn set<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: OpeningScaleInput = parse(input)?;
-    answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
+    run_addressed_pane(
+        host,
+        input,
+        |parsed: &OpeningScaleInput| Ok((parsed.tab_id, parsed.pane_id, ())),
+        |pane, input, ()| apply_pane(pane, input),
+    )
 }
 
-fn answer<P: OpeningScalePort + ?Sized>(
+fn apply_pane<P: OpeningScalePort + ?Sized>(
     pane: &mut P,
     input: OpeningScaleInput,
-) -> Result<Value, ControlError> {
+) -> Result<OpeningScaleResult, ControlError> {
     if input.target == OpeningScaleTarget::Candle && !pane.tick_flow_active()? {
         return Err(crate::invalid(
             "regional opening scale requires active tick FLOW bubbles",
@@ -55,7 +55,7 @@ fn answer<P: OpeningScalePort + ?Sized>(
     }
     let ignore = input.ignore_opening_burst_in_scale;
     let changed = pane.set_opening_scale(input.target, ignore)?;
-    crate::call::answer(&input.result(changed))
+    Ok(input.result(changed))
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};

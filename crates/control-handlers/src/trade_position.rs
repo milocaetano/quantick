@@ -13,10 +13,10 @@
 //! is the docking, the refusals' codes and the journal; the family's posture
 //! and permission are `crate::trade`'s.
 
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use quantick_control::registry::RegistryError;
-use quantick_control::wire::ActorContext;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID};
@@ -31,8 +31,8 @@ use serde_json::{Value, json};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::trade::{PaperHost, PaperOwner, RISK_REDUCING, TRADE, no_chart_open};
-use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, snapshot};
-use crate::wire::session::PAPER_SCOPE_ID;
+use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, snapshot};
+use quantick_control_wire::session::PAPER_SCOPE_ID;
 
 pub const CLOSE_CAPABILITY_ID: &str = "trade.position.close";
 

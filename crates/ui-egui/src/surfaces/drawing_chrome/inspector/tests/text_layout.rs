@@ -1,9 +1,10 @@
 //! Real inspector hosts must stay narrow even when the chart note is wide.
 #![cfg(test)]
-use crate::panel_test_support::TestPass as _;
 use super::*;
-use crate::drawings::{ChartPoint, DrawingTool, Drawings, StyleColor32};
+use crate::drawings::{Drawings, StyleColor32};
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::drawing_chrome::SelectedDrawing;
+use quantick_drawings::{ChartPoint, DrawingTool};
 use quantick_drawings::{FontFamily, NullPresetHost, TextPayload, text::MAX_WRAP_PX};
 use quantick_ui_model::drawing_chrome::InspectorTab;
 
@@ -69,7 +70,8 @@ fn inspect_long_text(pinned: bool) {
                         |ctx| {
                             let width = if pinned {
                                 ctx.root_ui(|ui| draw_pinned(&mut chrome, ui, &env));
-                                screen.width() - ctx.root_ui(|ui| ui.available_rect_before_wrap()).width()
+                                screen.width()
+                                    - ctx.root_ui(|ui| ui.available_rect_before_wrap()).width()
                             } else {
                                 draw_floating(&mut chrome, ctx, &env);
                                 chrome.view.inspector.size.unwrap().x

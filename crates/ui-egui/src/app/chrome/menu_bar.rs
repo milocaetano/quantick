@@ -4,11 +4,11 @@ use crate::app::{
     menu_bar::{MenuCall, MenuCommand, MenuDoor},
 };
 use eframe::egui;
-use quantick_control_handlers::strategy_describe::{Command, StrategyDescribeHost};
-use quantick_control_handlers::window_act::WindowAct;
-use quantick_control_handlers::wire::window_menu::{self as menu, RowId};
-use quantick_control_handlers::{desk::DeskAct, notify::AttentionHost};
+use quantick_control_wire::settings_sections::DeskAct;
+use quantick_control_wire::window_menu::{self as menu, RowId};
+use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
+use quantick_ui_model::command::window_act_of_row;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
 use crate::toolrail::ToolRailExt as _;
@@ -51,7 +51,7 @@ pub(in crate::app) fn draw(
                 app.chrome.window_menu.close();
             }
             for action in effect.actions {
-                settle(app as &mut crate::app::ControlWindow, action, commands);
+                settle(action, commands);
             }
         }
     }
@@ -138,23 +138,14 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
             .files
             .recent_on_disk()
             .iter()
-            .map(|path| (path.clone(), crate::workspace_bundle::recent_label(path)))
+            .map(|path| (path.clone(), quantick_stores::bundle::recent_label(path)))
             .collect(),
     }
 }
-fn settle<W: StrategyDescribeHost + AttentionHost + ?Sized>(
-    app: &mut W,
-    action: Action,
-    commands: &mut Vec<MenuCommand>,
-) {
+fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
     use crate::layout_strip::StripAction;
     let command = match action {
-        Action::DescribeStrategy => {
-            if let Err(error) = app.describe(Command::Open) {
-                app.attention().show_toast(error.message);
-            }
-            return;
-        }
+        Action::DescribeStrategy => MenuCommand::Call(MenuCall::DescribeStrategy),
         Action::Row(id) => return settle_row(id, commands),
         Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
         Action::Workspace(command) => MenuCommand::Workspace(command),
@@ -181,12 +172,12 @@ fn settle<W: StrategyDescribeHost + AttentionHost + ?Sized>(
     commands.push(command);
 }
 fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
-    use quantick_control_handlers::wire::settings_sections::SettingsSection;
+    use quantick_control_wire::settings_sections::SettingsSection;
     if let Some(section) = menu::panel_section_of(id) {
         commands.push(MenuCommand::Call(MenuCall::OpenOrderFlowPanel(section)));
         return;
     }
-    if let Some(act) = WindowAct::of_row(id) {
+    if let Some(act) = window_act_of_row(id) {
         commands.push(MenuCommand::window(act));
         return;
     }

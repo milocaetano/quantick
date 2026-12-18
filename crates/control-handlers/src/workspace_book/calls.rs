@@ -12,27 +12,23 @@
 //! `changed: false` and journals nothing, bar a delete, which is refused with
 //! `workspace.unknown`.
 
-use crate::wire::workspace::{BOOK_WRITE, MODULE_ID, TAB_CHANGE};
 use quantick_control_host::authority::{
     DESK_PERMISSIONS, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, Spec, TAB_MODULE_ID,
     spec_descriptor,
 };
+use quantick_control_wire::workspace::{BOOK_WRITE, MODULE_ID, TAB_CHANGE};
 use std::marker::PhantomData;
 
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::workspaces::{RenameOutcome, WorkspaceColour, WorkspaceRefusal};
 use quantick_workspace::workspace_book::RevertOutcome;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::manage_wire::{
-    WORKSPACE_DELETE_UNDO, WORKSPACE_DIALOG_OPEN, WorkspaceDeleteUndoInput,
-    WorkspaceDeleteUndoResult, WorkspaceDialogOpenInput, WorkspaceDialogOpenResult,
-};
-use super::shapes::*;
 use super::{
     WorkspaceBookHost, WorkspaceOwner, autosave_journaled, book, close_tab, colour_journaled,
     colour_popover, colour_word, delete_journaled, manage, new_journaled, refused,
@@ -41,11 +37,16 @@ use super::{
 };
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use crate::wire::workspace_colour::{
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use quantick_control_wire::workspace_calls::*;
+use quantick_control_wire::workspace_colour::{
     ColourWarningDto, WORKSPACE_COLOUR_PALETTE, WORKSPACE_COLOUR_POPOVER,
     WorkspaceColourPaletteInput, WorkspaceColourPaletteResult, WorkspaceColourPopoverInput,
     WorkspaceColourPopoverResult,
+};
+use quantick_control_wire::workspace_manage::{
+    WORKSPACE_DELETE_UNDO, WORKSPACE_DIALOG_OPEN, WorkspaceDeleteUndoInput,
+    WorkspaceDeleteUndoResult, WorkspaceDialogOpenInput, WorkspaceDialogOpenResult,
 };
 
 /// A workspace call: its spec, and what it runs on the book the host lends.

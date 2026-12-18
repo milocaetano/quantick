@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::feed_source::SourceSwitchRefusal;
@@ -7,6 +9,7 @@ use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::PersistError;
 use quantick_control::error::codes;
+use quantick_control_wire::market_palette::default_bar_size;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
@@ -655,9 +658,10 @@ fn a_workspace_pick_that_would_drop_edits_is_refused_before_the_switch() {
     let mut host = Host::new();
     host.book.set_autosave(false);
     host.book.open_tab(5);
-    let edited = quantick_stores::workspaces::WorkspaceRecipe {
-        footprint_style: Some("heatmap".to_owned()),
-        ..Default::default()
+    let edited = {
+        let mut recipe = quantick_stores::workspaces::WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, "heatmap".into());
+        recipe
     };
     host.book.observe(5, &edited).unwrap();
     let picked = SwitchChoice {
@@ -667,7 +671,7 @@ fn a_workspace_pick_that_would_drop_edits_is_refused_before_the_switch() {
     let reason = settle(&mut host, PaletteIntent::Switch(picked))
         .unwrap_err()
         .to_string();
-    let expected = crate::wire::window_menu::switch_keeps_edits("Default", "Swing");
+    let expected = quantick_control_wire::window_menu::switch_keeps_edits("Default", "Swing");
     assert_eq!(reason, expected);
     assert!(host.tab.switches.is_empty(), "the tab stays where it was");
     assert_eq!(host.book.tab_state(5).unwrap().workspace, "Default");
@@ -702,9 +706,10 @@ fn a_workspace_pick_writes_a_pending_autosave_edit_first() {
     host.book.set_autosave(true);
     host.book.open_tab(5);
     host.book.save_as(5, "Shared").unwrap();
-    let edited = quantick_stores::workspaces::WorkspaceRecipe {
-        footprint_style: Some("heatmap".to_owned()),
-        ..Default::default()
+    let edited = {
+        let mut recipe = quantick_stores::workspaces::WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, "heatmap".into());
+        recipe
     };
     host.book.observe(5, &edited).unwrap();
     let picked = SwitchChoice {
@@ -714,7 +719,9 @@ fn a_workspace_pick_writes_a_pending_autosave_edit_first() {
     settle(&mut host, PaletteIntent::Switch(picked)).unwrap();
     let shared = host.book.recipe("Shared").unwrap();
     assert_eq!(
-        shared.footprint_style.as_deref(),
+        shared
+            .setting(0, "footprint_style")
+            .and_then(|style| style.as_str()),
         Some("heatmap"),
         "written"
     );

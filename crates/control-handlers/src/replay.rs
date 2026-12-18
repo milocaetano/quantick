@@ -16,6 +16,7 @@ pub mod wire;
 use crate::ids::Invariant as _;
 use std::path::{Path, PathBuf};
 
+use quantick_control::wire::canonical_f32;
 use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
@@ -26,7 +27,6 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
     LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, REPLAY_MODULE_ID, Spec, TRANSIENT,
 };
-use quantick_control_host::wire::canonical_f32;
 pub use quantick_replay::clock::ReplayTransport;
 use quantick_replay::clock::{MAX_SPEED, MIN_SPEED, ReplayControl};
 use quantick_replay::library::{self, Library, MAX_DEPTH, MAX_FOLDER_NAMES, MAX_SCANNED_ENTRIES};
@@ -42,7 +42,7 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
 use crate::spec_text::spec_text;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
-use crate::wire::session::RATIO_DECIMAL_PLACES;
+use quantick_control_wire::session::RATIO_DECIMAL_PLACES;
 
 /// The details code of a transport call on a tab playing no recording.
 pub const NOT_ACTIVE_CODE: &str = "replay.not_active";

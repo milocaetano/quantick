@@ -180,6 +180,33 @@ pub fn pane_switch_entry(id: &str, label: &str, hint: &str, on: bool) -> Entry {
     )
     .hint(hint)
 }
+/// A pane choice's radio submenu over `choices`, `(value, label)` in menu
+/// order: the value `picked` is in force, and a click on it changes nothing.
+pub fn pane_choice_entry<'a>(
+    id: &str,
+    label: &str,
+    hint: &str,
+    choices: impl IntoIterator<Item = (&'a str, &'a str)>,
+    picked: &str,
+) -> Entry {
+    let rows = choices.into_iter().map(|(value, label)| {
+        let selected = value == picked;
+        let choice = MenuIntent::SetPaneChoice {
+            id: id.to_owned(),
+            value: value.to_owned(),
+        };
+        let weak = false;
+        Entry::new(
+            label,
+            Kind::Select {
+                selected,
+                choice: (!selected).then_some(choice),
+                weak,
+            },
+        )
+    });
+    Entry::new(label, Kind::Submenu(rows.collect())).hint(hint)
+}
 /// The axis menu's first row: the forming bar's progress on the last-price
 /// tag, a setting of the market the pane shows.
 pub fn bar_progress_entry(on: bool) -> Entry {

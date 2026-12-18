@@ -7,9 +7,10 @@ use schemars::JsonSchema;
 use crate::analysis::DRAWINGS_SCOPE_ID;
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::registry::IdempotencyPolicy::Optional;
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
 use serde::{Deserialize, Serialize};
 
@@ -179,3 +180,16 @@ pub const READBACKS: &[Readback] = &[
         &[EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
 ];
+
+/// The drawing rail's magnet switch, implemented by the tool rail's state.
+pub trait RailMagnetPort {
+    /// Turn the rail magnet on or off; answers whether it moved.
+    fn switch_rail_magnet(&mut self, on: bool) -> bool;
+}
+
+/// A rail lent as it is converts to the port the handlers take.
+impl<'a, T: RailMagnetPort + 'a> From<T> for Box<dyn RailMagnetPort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}

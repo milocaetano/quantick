@@ -1,6 +1,6 @@
 use quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS;
 use quantick_operability::registry::NOT_A_BEHAVIOUR;
-use quantick_operability::{Source, drift, registered_capability_ids};
+use quantick_operability::{Source, drift};
 
 use super::sources;
 
@@ -12,7 +12,15 @@ use super::sources;
 /// fail, so it prints every finding rather than the first.
 #[test]
 fn the_matrix_covers_every_registered_behaviour() {
-    let capabilities = registered_capability_ids().expect("the control registry builds");
+    let capabilities = quantick_shell_runtime::control_hosting::docs::standard_contract::<
+        crate::app::ControlWindow,
+        crate::control::registry::Lens,
+    >()
+    .expect("the control registry builds")
+    .registry()
+    .capabilities()
+    .map(|descriptor| descriptor.id.as_str().to_owned())
+    .collect();
     let findings = drift(
         UI_BEHAVIOURS,
         &sources::registered(),

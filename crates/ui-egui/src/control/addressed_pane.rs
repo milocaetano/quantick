@@ -7,7 +7,7 @@ use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_handlers::axis_pane::{AxisPane, NativeTape};
 use quantick_control_handlers::pane_marks::PaneMarks;
 use quantick_control_handlers::tab_index;
-use quantick_control_handlers::wire::chart::ViewportSnapshot;
+use quantick_control_wire::chart::ViewportSnapshot;
 use quantick_drawings::{DrawingTool, Drawings};
 
 pub(super) fn invalid(error: impl ToString) -> ControlError {
@@ -47,7 +47,7 @@ impl AxisPane for ChartPane {
         self.live_centre(zoom_in)
     }
     fn framing(&self) -> ViewportSnapshot {
-        super::chart::viewport_snapshot(self)
+        quantick_control_handlers::chart::tab_pane::viewport_snapshot(self)
     }
     fn native_tape(&mut self) -> Option<&mut dyn NativeTape> {
         let tape = self.orderflow.as_deref_mut();

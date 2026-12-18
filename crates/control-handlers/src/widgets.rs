@@ -15,17 +15,17 @@ use quantick_control_host::authority::{WIDGET_MODULE_ID, spec_descriptor};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use crate::wire::widget::{
-    MAX_READ_TEXTS, WIDGET_CHANGED_EVENT_KIND, WIDGET_CLOSE, WIDGET_OPEN, WIDGET_READ, WidgetChip,
-    WidgetInput, WidgetRead, WidgetState,
-};
 use quantick_chart::widgets::big_trades::{BigTradesLayout, NotionalUnit, big_trades_view};
 use quantick_chart::widgets::depth::{
     DEPTH_RESTING_BAR_SHARE, DEPTH_VOLUME_BAR_SHARE, depth_rows_per_side, depth_view,
 };
 use quantick_chart::widgets::scene::WidgetScene;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::widget::{
+    MAX_READ_TEXTS, WIDGET_CHANGED_EVENT_KIND, WIDGET_CLOSE, WIDGET_OPEN, WIDGET_READ, WidgetChip,
+    WidgetInput, WidgetRead, WidgetState,
+};
 use quantick_engine::civil::TzOffset;
 use quantick_engine::trade_tape::TradeTape;
 use quantick_orderflow::engine::BookLadder;

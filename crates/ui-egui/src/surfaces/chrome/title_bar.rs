@@ -4,7 +4,7 @@ use crate::surfaces::{HostEffect, SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::theme;
 use eframe::egui;
 use quantick_appearance::chrome_scene::{self, WindowButton};
-use quantick_control_handlers::wire::window_menu::{
+use quantick_control_wire::window_menu::{
     AGENT_PILL_CONTROL, AGENT_PILL_LABEL, KEBAB_CONTROL,
 };
 use quantick_ui_model::chrome_title_bar::{Action, Effects, Intent, Model, State};

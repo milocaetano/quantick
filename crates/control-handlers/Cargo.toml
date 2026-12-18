@@ -31,8 +31,9 @@ quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
 # The native catalog and input specs the native indicator edit validates against.
 quantick-indicators = { path = "../indicators" }
+# The layer catalog a pane's registered layers are read back under.
+quantick-layers = { path = "../layers" }
 quantick-operability = { path = "../operability" }
-quantick-orderbook = { path = "../orderbook" }
 # The published book, health and heatmap setup the order-flow scopes read.
 quantick-orderflow = { path = "../orderflow" }
 # The trades journal's sessions: the listing, the filter and the edits the

@@ -56,12 +56,7 @@ impl Fixture {
                 0,
                 &[],
                 Some(&bar(epoch, now)),
-                Some(crate::LiveEdge {
-                    now_ms: now,
-                    window_ms: 15_000,
-                    reference_ms: 15_000,
-                    on_newest_bar: true,
-                }),
+                Some(crate::LiveEdge::new(now, 15_000)),
             )
             .with_full_lane_coverage(),
             dots,
@@ -70,15 +65,10 @@ impl Fixture {
     }
 
     fn current(&self) -> Vec<AggressionPrimitive> {
-        tier_primitives(
-            TierClusters {
-                tape: self.clusters.clone(),
-                slot: Vec::new(),
-                tape_facts: None,
-            },
+        tape_tier(
+            self.clusters.clone(),
             &self.timeline,
             self.prices,
-            dec("100"),
             dec("100"),
             Some(&self.dots),
         )
@@ -132,12 +122,7 @@ impl Fixture {
             0,
             &[],
             Some(&bar(from, now)),
-            Some(crate::LiveEdge {
-                now_ms: now,
-                window_ms: 15_000,
-                reference_ms: 15_000,
-                on_newest_bar: true,
-            }),
+            Some(crate::LiveEdge::new(now, 15_000)),
         )
         .with_full_lane_coverage();
     }

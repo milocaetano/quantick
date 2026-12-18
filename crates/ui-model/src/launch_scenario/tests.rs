@@ -53,8 +53,8 @@ fn a_layout_tab_switches_to_a_persisted_name_and_creates_a_missing_one() {
     let mut window = Window::default();
     let existing = window.layouts.active().name.clone();
     for (name, id) in [
-        (existing.as_str(), layout::TAB_SWITCH_CAPABILITY_ID),
-        ("Scalp", layout::TAB_CREATE_CAPABILITY_ID),
+        (existing.as_str(), workspace::TAB_SWITCH_CAPABILITY_ID),
+        ("Scalp", workspace::TAB_CREATE_CAPABILITY_ID),
     ] {
         Scenario(&captured(&[("QUANTICK_LAYOUT_TAB", name)])).layout(&mut window);
         let [Op::Call((actual, input))] = window.ops.as_slice() else {
@@ -133,7 +133,7 @@ fn price_range_and_absent_scenarios_target_only_the_requested_pane() {
     };
     assert_eq!(
         *id,
-        quantick_control_handlers::wire::price_axis::PRICE_AXIS_CAPABILITY_ID
+        quantick_control_wire::price_axis::PRICE_AXIS_CAPABILITY_ID
     );
     assert_eq!(input["tab_id"], "13");
     assert_eq!(input["pane_id"], "72");
@@ -168,8 +168,7 @@ fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
             .iter()
             .map(|op| match op {
                 Op::Call((id, input)) => {
-                    let layers =
-                        quantick_control_handlers::wire::layers::SET_VISIBILITY_CAPABILITY_ID;
+                    let layers = quantick_control_wire::layers::SET_VISIBILITY_CAPABILITY_ID;
                     assert_eq!(*id, layers, "{pairs:?}");
                     assert_eq!(
                         (&input["tab_id"], &input["pane_id"]),
@@ -197,7 +196,7 @@ fn a_dock_tab_naming_a_panel_section_opens_it_through_the_panel_call() {
     };
     assert_eq!(
         *id,
-        quantick_control_handlers::orderflow_settings::OPEN_CAPABILITY_ID
+        quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID
     );
     assert_eq!(input["tab_id"], "13");
     assert_eq!(input["section"], "bubbles");

@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{FakePane, loading};
 use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
 use crate::attention::MarkTab;
@@ -6,9 +7,10 @@ use crate::deal_recorder::{DealRecorder, DealRefusal};
 use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed, SourceOutcome};
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
-use crate::wire::interaction::CursorSnapshot;
+use quantick_control::annotation::PaneSideDto;
 use quantick_control::wire::WireU64;
-use quantick_control_host::wire::{PaneSideDto, unavailable};
+use quantick_control::wire::unavailable;
+use quantick_control_wire::interaction::CursorSnapshot;
 use quantick_replay::recorder::{DealRecordingAction, RecordingView};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;

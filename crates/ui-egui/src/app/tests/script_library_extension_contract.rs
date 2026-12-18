@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use eframe::egui;
-use quantick_control::{error::ControlError, wire::ActorContext};
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, ScriptEditorPort};
+use quantick_control::{envelope::ActorContext, error::ControlError};
+use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort, ScriptOrigin,
 };
@@ -74,7 +75,7 @@ impl ScriptEditorPort for FakeEditor {
         &mut self,
         _id: &str,
         _name: &str,
-        _value: quantick_control_handlers::script_editor_wire::NumericValue,
+        _value: quantick_control_wire::script_editor::NumericValue,
     ) -> Result<(), IndicatorRefusal> {
         Err(IndicatorRefusal::NotAttached)
     }
@@ -85,7 +86,7 @@ impl ScriptEditorPort for FakeEditor {
         &self,
         _offset: usize,
         _limit: usize,
-    ) -> quantick_control_handlers::script_editor_wire::EditorResult {
+    ) -> quantick_control_wire::script_editor::EditorResult {
         Default::default()
     }
     fn script_editor(
@@ -144,7 +145,7 @@ fn control_dispatch(
 fn actor() -> ActorContext {
     use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
     ActorContext {
-        actor_kind: quantick_control::wire::ActorKind::Agent,
+        actor_kind: quantick_control::envelope::ActorKind::Agent,
         principal_id: PrincipalId::from_bytes(
             [1; quantick_control::limits::CONTROL_RUNTIME_ID_BYTES],
         ),
@@ -162,9 +163,9 @@ fn actor() -> ActorContext {
 fn script_library_extension_contract() {
     let mut registry: ActionRegistry<FakeEditor, ()> = ActionRegistry::new();
     let mut descriptor = spec_descriptor::<
-        quantick_control_handlers::wire::indicator_picker::PickerInput,
-        quantick_control_handlers::wire::indicator_picker::PickerResult,
-    >(&quantick_control_handlers::wire::indicator_picker::PICKER);
+        quantick_control_wire::indicator_picker::PickerInput,
+        quantick_control_wire::indicator_picker::PickerResult,
+    >(&quantick_control_wire::indicator_picker::PICKER);
     descriptor.id = quantick_control::id::CapabilityId::new("indicator.fake_editor").unwrap();
     descriptor.input_schema = quantick_control::schema::generated_schema::<Value>();
     descriptor.output_schema = quantick_control::schema::generated_schema::<Value>();

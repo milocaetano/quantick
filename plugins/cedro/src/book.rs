@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::book_clock::BookClock;
+use crate::book_hold::CrossHold;
 use crate::protocol::{BookDeleteKind, BookSide, RawBookEntry};
 
 /// One order (`BQT`) or price level (`SAB`) at its queue position. An order
@@ -360,6 +362,55 @@ fn diff_levels(
         }
     }
     changed.iter().map(wire).collect()
+}
+
+/// One symbol's book and everything the bridge tracks beside it, so an
+/// unsubscribe or a reconnect resets it in one place.
+#[derive(Debug, Default)]
+pub struct SymbolBook {
+    /// The book; `None` until subscribed (or a line arrives) and after an unsubscribe.
+    pub book: Option<OrderBookState>,
+    /// Changed since the last flush: the stamp from the moment the window's
+    /// first change arrived. Survives an unsubscribe and a reconnect.
+    pub dirty_since_ms: Option<i64>,
+    /// The tape's clock the book is stamped on. Never reset: stamps never rewind.
+    pub clock: BookClock,
+    /// The last book message's sequence number. Survives a reconnect.
+    seq: u64,
+    /// How long the book has been held crossed, and when it may resync.
+    pub hold: Option<CrossHold>,
+    /// Being resubscribed: its lines are dropped until the `GTC` sent after
+    /// `UBQ` answers, so no line of the old subscription lands in the fresh image.
+    pub barrier: bool,
+    /// Its resync was announced to the host; cleared by the fresh image.
+    /// Survives a reconnect.
+    pub resync_announced: bool,
+}
+
+impl SymbolBook {
+    pub fn next_seq(&mut self) -> u64 {
+        self.seq = self.seq.saturating_add(1);
+        self.seq
+    }
+
+    /// The Cedro session dropped: an existing book starts empty, and no hold
+    /// or barrier outlives the stream it watched.
+    pub fn reset_on_reconnect(&mut self) {
+        if let Some(book) = self.book.as_mut() {
+            *book = OrderBookState::new();
+        }
+        self.hold = None;
+        self.barrier = false;
+    }
+
+    /// The host dropped the book; the clock and a pending dirty stamp stay.
+    pub fn clear_on_unsubscribe(&mut self) {
+        self.book = None;
+        self.seq = 0;
+        self.hold = None;
+        self.barrier = false;
+        self.resync_announced = false;
+    }
 }
 
 #[cfg(test)]

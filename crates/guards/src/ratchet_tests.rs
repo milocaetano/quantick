@@ -3,6 +3,7 @@ use std::fs;
 
 const POLICY: Policy = Policy {
     baseline_file: "baseline.txt",
+    section: "",
     threshold: 100,
     slack: 10,
     budget_slack: 50,
@@ -105,12 +106,43 @@ fn a_file_that_shrank_past_the_slack_asks_for_a_tighter_entry() {
 
 #[test]
 fn a_missing_budget_line_is_a_finding_rather_than_a_default() {
-    let dir = workspace("src/a.md 40\n");
+    let dir = workspace("src/a.md 40\nsrc/b.md 30\n");
     let recorded = POLICY.baseline(dir.path()).expect("baseline parses");
     let finding = POLICY
         .budget_verdict(&recorded, 0)
         .expect("no budget is a finding");
     assert!(finding.line.contains("nothing caps it"), "{}", finding.line);
+}
+
+/// One entry is its own budget, raised and cut with it; a `!budget` raise
+/// against it is refused, and an entry only a raise names mints no budget.
+#[test]
+fn one_entry_is_its_own_budget() {
+    let dir = workspace("src/a.md 90\n");
+    raise(&dir, "feat-x.txt", "src/a.md +20\n");
+    let recorded = POLICY.baseline(dir.path()).expect("baseline parses");
+    let budget = recorded.budget.as_ref().expect("the entry is the budget");
+    assert_eq!((budget.allowed, budget.line), (110, None));
+    assert!(POLICY.budget_verdict(&recorded, 0).is_none());
+
+    let counts = [("src/a.md".to_owned(), 40)];
+    let applied = POLICY.tighten(dir.path(), &counts, 0).expect("tightens");
+    assert_eq!(
+        applied,
+        ["  src/a.md: 110 -> 40"],
+        "no budget cut of its own"
+    );
+    let recorded = POLICY.baseline(dir.path()).expect("the cut parses");
+    assert_eq!(recorded.budget.expect("budget").allowed, 40);
+
+    raise(&dir, "feat-y.txt", "src/a.md +5\n!budget +5\n");
+    let problem = POLICY.baseline(dir.path()).expect_err("no budget line");
+    assert!(problem.to_string().contains("its own budget"), "{problem}");
+
+    let dir = workspace("# empty\n");
+    raise(&dir, "x.txt", "src/a.md +5\n");
+    let recorded = POLICY.baseline(dir.path()).expect("baseline parses");
+    assert!(recorded.budget.is_none(), "a fragment minted a budget");
 }
 
 #[test]
@@ -351,6 +383,24 @@ fn a_cut_to_zero_drops_the_entry() {
             .against(&recorded, &[], 0, &|path| path == "src/a.md")
             .is_empty()
     );
+}
+
+/// A lone entry tightened to zero is a budget of zero, not a missing budget:
+/// the next file to grow fails on the cap, and a fold writes `!budget 0`.
+#[test]
+fn a_lone_entry_cut_to_zero_leaves_a_budget_of_zero() {
+    let dir = workspace("src/a.md 90\n");
+    POLICY
+        .tighten(dir.path(), &[("src/a.md".into(), 0)], 0)
+        .expect("tightens");
+    let recorded = POLICY.baseline(dir.path()).expect("the cut parses");
+    assert!(recorded.entries.is_empty(), "{:?}", recorded.entries);
+    assert_eq!(recorded.budget.as_ref().expect("budget").allowed, 0);
+    assert!(POLICY.budget_verdict(&recorded, 0).is_none());
+    let finding = POLICY
+        .budget_verdict(&recorded, 1)
+        .expect("growth past zero is over budget");
+    assert_eq!(finding.remedy, "budget");
 }
 
 #[test]

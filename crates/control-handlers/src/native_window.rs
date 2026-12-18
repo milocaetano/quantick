@@ -1,10 +1,10 @@
 //! Native presentation requests through a headless host port.
 use crate::call::{answer, parse};
 use crate::market_windows::NativeWindowHost;
-use crate::wire::native_window::{WINDOW_STATE, WindowInput, WindowResult};
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::native_window::{WINDOW_STATE, WindowInput, WindowResult};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
 

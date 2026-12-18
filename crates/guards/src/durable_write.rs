@@ -27,8 +27,11 @@ use std::path::Path;
 
 use crate::{Finding, headless};
 
-/// The crates whose production source writes the trader's state.
-pub const SCANNED_CRATES: &[&str] = &["stores", "paper", "workspace", "ui-egui"];
+/// The crates whose production source writes the trader's state: the store
+/// owners, and every crate of the shell layer ([`crate::graph::SHELL_LAYER`]),
+/// so a raw write that moves out of `ui-egui` into the shell's runtime does
+/// not leave the scan. A test holds the two lists together.
+pub const SCANNED_CRATES: &[&str] = &["stores", "paper", "workspace", "ui-egui", "shell-runtime"];
 
 /// One raw write call: how a finding names it, the identifier sequence that
 /// finds it, and what it gets wrong.
@@ -90,7 +93,8 @@ pub const RAW_WRITES: &[RawWrite] = &[
 ];
 
 /// Where the signed exceptions live.
-pub const ALLOWLIST_FILE: &str = "crates/guards/durable-write-allowlist.txt";
+pub const ALLOWLIST_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
+pub const ALLOWLIST_SECTION: &str = "durable-write";
 
 /// What the guard asks for when production source writes a file by hand.
 pub const REMEDY: &str = "Replace the trader's files through the one durable helper: in \
@@ -119,12 +123,13 @@ struct Allowed {
 fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
     let mut allowed: Vec<Allowed> = Vec::new();
     let mut findings = Vec::new();
-    let Ok(text) = fs::read_to_string(root.join(ALLOWLIST_FILE)) else {
+    let Ok(lines) = crate::guard_manifest::read_section(root, ALLOWLIST_FILE, ALLOWLIST_SECTION)
+    else {
         return (allowed, findings);
     };
-    for (index, raw) in text.lines().enumerate() {
-        let line = index + 1;
-        let content = raw.trim();
+    for section_line in &lines {
+        let line = section_line.line + 1;
+        let content = section_line.raw.trim();
         if content.is_empty() || content.starts_with('#') {
             continue;
         }

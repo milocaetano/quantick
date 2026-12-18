@@ -1,7 +1,7 @@
 use super::*;
-use crate::indicator_worker::IndicatorWorker;
-use crate::orderflow_worker::{BookCommand, BookWorker};
-use crate::worker_progress::{Phase, WorkerProgress, test_support::Gate};
+use quantick_backpressure::progress::{Phase, WorkerProgress, test_support::Gate};
+use quantick_chart::indicator_session::IndicatorWorker;
+use quantick_orderflow::book_worker::{BookCommand, BookWorker};
 use std::io::Write;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -17,22 +17,6 @@ impl Write for LogWriter {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
-}
-
-#[test]
-fn summary_cadence_and_counter_reset_survive_disabled_logging() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let initial = app.health.last_summary;
-    let ctx = egui::Context::default();
-    app.health.trades_since_summary = 7;
-    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-        app.maybe_emit_summary(initial + Duration::from_millis(1999), &ctx);
-        assert_eq!(app.health.last_summary, initial);
-        assert_eq!(app.health.trades_since_summary, 7);
-        app.maybe_emit_summary(initial + Duration::from_secs(2), &ctx);
-        assert_eq!(app.health.last_summary, initial + Duration::from_secs(2));
-        assert_eq!(app.health.trades_since_summary, 0);
-    });
 }
 
 #[test]
@@ -93,11 +77,15 @@ fn existing_summary_entrypoint_emits_owned_normal_degraded_and_recovered_workers
         let normal_at = app.health.last_summary + Duration::from_secs(2);
         app.maybe_emit_summary(normal_at, &ctx);
         let worker = &app.runtime.tabs[1].flow_pane.indicator_worker;
-        worker.send(crate::indicator_worker::WorkerCommand::Flush(first_tx));
+        worker.send(quantick_chart::indicator_session::WorkerCommand::Flush(
+            first_tx,
+        ));
         let thread = std::thread::spawn(run_indicator);
         indicator_hold.reached();
         indicator_clock.at(10);
-        worker.send(crate::indicator_worker::WorkerCommand::Flush(ack_tx));
+        worker.send(quantick_chart::indicator_session::WorkerCommand::Flush(
+            ack_tx,
+        ));
         indicator_clock.at(40);
         app.maybe_emit_summary(normal_at + Duration::from_secs(2), &ctx);
         indicator_hold.release();

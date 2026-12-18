@@ -39,7 +39,7 @@ manifest also records `source_tag` and has the pinned raw-byte SHA-256
 
 Treat both directories as immutable release evidence. The existing
 `regenerate_public_contracts` and `regenerate_observer_schemas` regeneration
-tests (ignored; run by name) write only their existing files directly under `schemas/control`; neither writes
+tests (ignored; run by name) write directly under `schemas/control`, where git ignores every file not already committed; neither writes
 the release directory or manifest. A future release needs its own explicitly
 reviewed baseline and provenance. Updating current snapshots is not permission
 to replace this baseline. Hash pins detect accidental drift; repository review
@@ -120,7 +120,7 @@ Both new suites are unignored and run in normal `cargo test --workspace` and CI.
 Before every commit, run `cargo fmt --all -- --check`,
 `cargo clippy --workspace --all-targets`, `cargo build --workspace`, then
 `cargo test --workspace` in that order. Run `cargo test -p quantick-guards`
-after each edit batch.
+after each group of edits.
 
 The implementation base is `origin/campaign/architecture-a` at
 `c3a92d58bb8a41ec4d78d73e60312b5f765b4da5`. Issue #333 and its PR retain the

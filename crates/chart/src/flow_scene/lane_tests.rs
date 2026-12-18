@@ -3,9 +3,9 @@
 
 use quantick_appearance::scene::ScenePrim;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::projection::BboPath;
+use quantick_orderflow::projection::{BboPath, LaneShift, PriceShift, PriceWindow};
 use quantick_orderflow::{
-    DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveLaneStyle, RestingSide,
+    DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveEdge, LiveLaneStyle, RestingSide,
 };
 use rust_decimal::Decimal;
 use std::sync::Arc;
@@ -170,4 +170,51 @@ fn a_line_from_the_tape_opening_stays_on_the_tape_with_the_candles_panned() {
         (xs[0] - lane).abs() < 0.5 && xs.iter().all(|x| (lane - 0.5..=600.0).contains(x)),
         "the opening maps to the divider through the tape, not the candles: {xs:?} vs {lane}"
     );
+}
+
+/// A frame the worker built before a pan: its tape on market time `0..6_000`
+/// and prices `100..200`, painted on a clock reading `1_500..7_500` and an
+/// axis of `125..225`. Its best bid at `3_000` and `150` lands where the
+/// bubbles place that print now, not where the frame was projected.
+#[test]
+fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
+    let viewport = Viewport::new();
+    let mut projection = projection();
+    projection.lane_ms = Some((0, 6_000));
+    projection.price_window = PriceWindow::new(Decimal::from(100), Decimal::from(200));
+    projection.bbo_lines = Arc::new(vec![BboPath {
+        side: RestingSide::Bid,
+        carried: false,
+        points: vec![[0.75, 0.5], [1.0, 0.5]],
+    }]);
+    let edge = LiveEdge {
+        now_ms: 7_500,
+        window_ms: 6_000,
+        reference_ms: 6_000,
+        on_newest_bar: true,
+    };
+    let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 1, 0, 2, 400.0)
+        .with_lane_shift(LaneShift::between(&projection, Some(edge), 2))
+        .with_price_shift(PriceShift::between(&projection, (125.0, 225.0)));
+    let style = OrderflowRenderStyle::default();
+    let frame = FlowFrame {
+        projection: &projection,
+        layout,
+        style: &style,
+        current_book_live: true,
+    };
+    let scene = bbo_lines(frame, true).expect("shown");
+    let Some(ScenePrim::Line(points, _)) = scene.prims.last() else {
+        panic!("a line: {:?}", scene.prims);
+    };
+    let lift = quantick_orderflow::projection::bbo_outward_offset_px(
+        RestingSide::Bid,
+        quantick_orderflow::config::painting::BBO_LINE_WIDTH_PX,
+        true,
+    );
+    // A quarter of the 400 px tape past the divider at 200; `150` on
+    // `125..225` is three quarters down the 400 px axis.
+    let [x, y] = points[0];
+    assert!((x - 300.0).abs() < 0.5, "time: {x}");
+    assert!((y - (300.0 + lift)).abs() < 0.5, "price: {y}");
 }

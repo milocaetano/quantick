@@ -1,4 +1,5 @@
 use super::*;
+use quantick_chart::indicator_registry::TabSlot;
 use quantick_stores::indicator_state::SavedPlotStyleExt;
 
 fn selected_cvd_line() -> (AppHarness, usize, egui::Pos2) {
@@ -16,7 +17,7 @@ fn selected_cvd_line() -> (AppHarness, usize, egui::Pos2) {
     h.run_steps(2);
     assert!(matches!(
         h.state().active_tab().drawing_pane().drawings.items()[index].band,
-        drawings::DrawingBand::Indicator(_)
+        quantick_drawings::DrawingBand::Indicator(_)
     ));
     (h, index, anchor)
 }
@@ -140,7 +141,10 @@ fn a_click_in_an_indicator_pane_draws_on_that_band() {
     let placed = &app.active_tab().flow_pane.drawings;
     assert_eq!(placed.items().len(), 1, "the click placed one object");
     assert!(
-        matches!(placed.items()[0].band, drawings::DrawingBand::Indicator(_)),
+        matches!(
+            placed.items()[0].band,
+            quantick_drawings::DrawingBand::Indicator(_)
+        ),
         "an anchor dropped in the CVD pane is a CVD level, not a price"
     );
 }
@@ -160,8 +164,7 @@ fn opening_a_workspace_keeps_the_indicator_set_being_saved() {
     let file = crate::scratch::ScratchFile::new("app-persist", "workspace.qws.toml");
     app.workspace_bundle_adapter().export_workspace_to(&file);
     // A market the live tab is not on, so the import replaces the strip.
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     app.workspace_bundle_adapter().import_workspace_from(&file);
 
     assert!(
@@ -224,7 +227,8 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
         ],
     );
 
-    app.layout_adapter().reload_layouts(&[]);
+    app.layout_adapter()
+        .reload_layouts(&[], &crate::app::layout_wiring::legacy_indicator_state());
     assert_eq!(
         app.runtime.layout_state().layouts().active().name,
         "Layout 1",
@@ -254,12 +258,8 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
     );
 
     // A user edit, settled: the file must match the live set.
-    let target = (
-        app.runtime.tabs.active_id(),
-        app.active_tab().focused_side(),
-    );
-    app.layout_adapter()
-        .note_indicator_edit_at(target.0, target.1);
+    let now = quantick_shell_runtime::metrics::instant_now();
+    app.layout_adapter().store.mark_changed(now);
     // Let the worker answer the adds, so the views the snapshot reads
     // exist — a settled edit reads what is on screen.
     app.active_tab_mut().flow_pane.indicator_worker.flush();
@@ -303,26 +303,25 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
 fn both_panes_reopen_with_the_legend_the_trader_folded() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab {
-                split_fraction: Some(0.5),
-                focus: Some(ui_state::SavedFocus::Flow),
-                time_bars: Some("time:1m".to_owned()),
-                flow_legend_collapsed: true,
-                time_legend_collapsed: true,
-                ..ui_state::SavedTab::new(
-                    "binance",
-                    "TESTUSDT",
-                    crate::config::DeclaredLayout::TimeAndFlow,
-                    "tick:50",
-                )
-            }],
-            None,
-        ));
+    app.restore_workspace(ui_state::Workspace::new(
+        true,
+        None,
+        0,
+        vec![ui_state::SavedTab {
+            split_fraction: Some(0.5),
+            focus: Some(ui_state::SavedFocus::Flow),
+            time_bars: Some("time:1m".to_owned()),
+            flow_legend_collapsed: true,
+            time_legend_collapsed: true,
+            ..ui_state::SavedTab::new(
+                "binance",
+                "TESTUSDT",
+                quantick_stores::config::DeclaredLayout::TimeAndFlow,
+                "tick:50",
+            )
+        }],
+        None,
+    ));
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
 
@@ -437,9 +436,9 @@ fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
 
     let result = app
         .control_action(
-            crate::control::INDICATOR_GUIDE_CAPABILITY_ID,
+            quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID,
             1,
-            crate::control::ActionOrigin::Human,
+            quantick_control_wire::local_invoke::ActionOrigin::Human,
             serde_json::json!({
                 "tab_id": tab_id.to_string(),
                 "pane_id": pane_id.to_string(),
@@ -639,7 +638,7 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
     assert_eq!(app.active_tab().focused_side(), PaneSide::Flow);
 
     let target = TabSlot {
-        workspace: crate::app::WORKSPACE_ID,
+        workspace: quantick_shell_runtime::workspace_runtime::WORKSPACE_ID,
         pane: app.active_tab().pane(PaneSide::Time(0)).id,
         tab: app.runtime.tabs.active_id(),
         side: PaneSide::Time(0),
@@ -924,7 +923,8 @@ fn a_workspace_naming_a_native_this_build_lacks_restores_an_error_slot() {
             plot_styles: Vec::new(),
         }],
     );
-    app.layout_adapter().reload_layouts(&[]);
+    app.layout_adapter()
+        .reload_layouts(&[], &crate::app::layout_wiring::legacy_indicator_state());
     settle_indicators(&mut app);
 
     assert_eq!(

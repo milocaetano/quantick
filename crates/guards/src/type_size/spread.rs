@@ -76,7 +76,7 @@ use crate::size;
 use super::{SOURCE, UNMEASURED_REMEDY, lex};
 
 /// The one signed ceiling and its budget.
-pub const BASELINE_FILE: &str = "crates/guards/impl-spread-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The baseline entry holding the ceiling: the most files any one type's
 /// inherent impls may span in a qualifying crate.
@@ -96,7 +96,7 @@ pub const REMEDY: &str = "A type whose inherent impl blocks span more files than
     the new behaviour an owner type of its own, or a trait the type implements at a port in the \
     module that needs it, or fold the new impl into a file that already holds one. A deliberate \
     raise is a new file in crates/guards/impl-spread-baseline.d/ named for the branch, \
-    `impl-spread +N` and `!budget +N` with a comment saying why, never an edit to the baseline. \
+    `impl-spread +N` with a comment saying why, never an edit to the baseline. \
     A spread that fell needs no argument: `cargo run -p quantick-guards -- --tighten` writes the \
     new ceiling.";
 
@@ -113,6 +113,7 @@ pub const BASELINE_REMEDY: &str = "crates/guards/impl-spread-baseline.txt could 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "impl-spread",
     // Zero: with no entry, any qualifying type with an impl is unsigned.
     threshold: 0,
     // Zero both ways: one file is a design decision, not noise to absorb.

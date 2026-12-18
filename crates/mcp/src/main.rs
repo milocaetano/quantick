@@ -10,7 +10,7 @@ use std::{
     process::ExitCode,
 };
 
-use quantick_control::id::{InstanceId, PermissionId};
+use quantick_control::id::{InstanceId, PermissionId, static_id};
 use quantick_control_local::client::ConnectOptions;
 use quantick_mcp::{
     link::LocalLink,
@@ -347,7 +347,8 @@ fn connect_options(
         } else {
             &[]
         })
-        .map(|id| PermissionId::new(*id).expect("static scope IDs are valid"))
+        // The scope IDs are static strings that a unit test validates.
+        .map(|id| static_id(PermissionId::new(*id)))
         .collect();
     ConnectOptions::for_profile(
         profile,

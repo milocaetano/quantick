@@ -1,5 +1,6 @@
 //! Real TCP decoding, availability checks, image diffs and publication cost.
 //! Run the identical fixture on both revisions; the receiver drains each event.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Instant;
 

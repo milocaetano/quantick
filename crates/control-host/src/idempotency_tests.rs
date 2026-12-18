@@ -1,5 +1,5 @@
 use quantick_control::{
-    error::codes, handshake::CURRENT_PROTOCOL_VERSION, id::RequestId, wire::RequestEnvelope,
+    envelope::RequestEnvelope, error::codes, handshake::CURRENT_PROTOCOL_VERSION, id::RequestId,
 };
 use serde_json::{Value, json};
 

@@ -1,6 +1,8 @@
 //! The named trade calls, decided where the tab decides them: what each
 //! input states, and what the desk answers. The control plane only decodes
 //! and journals (`quantick_control_handlers::trade`).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use crate::error::SessionError;
 use std::path::PathBuf;

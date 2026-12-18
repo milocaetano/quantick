@@ -1,4 +1,5 @@
 //! Golden test for volume bars, including the large-trade boundary case.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{VolumeBarBuilder, fixture, golden};
 use rust_decimal::Decimal;

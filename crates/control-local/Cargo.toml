@@ -16,11 +16,14 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-# Verify descriptor ownership against the effective user on Unix platforms.
-libc = { workspace = true }
+# Verify descriptor ownership against the effective user, and probe process
+# liveness, on Unix platforms through safe calls. Already in the lock through
+# the Linux window stack, so it adds no crate.
+rustix = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-# Verify descriptor ownership, ACLs, and reparse-point safety on Windows.
+# Verify descriptor ownership, ACLs, and reparse-point safety on Windows. The
+# raw calls live in `discovery/sys.rs` alone, behind safe functions.
 windows-sys = { workspace = true }
 
 [dev-dependencies]

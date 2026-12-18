@@ -2,9 +2,6 @@
 //! carried out through one host port. Runtime ownership stays in workspace.
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::wire::native_window::{WindowInput, WindowState};
-use crate::wire::readback::{Readback, snapshot};
-use crate::wire::workspace::{MarketWindowSnapshot, NativeObservation, PhysicalPlacement};
 use quantick_control::{
     error::ControlError,
     registry::{IdempotencyPolicy, RegistryError},
@@ -15,6 +12,11 @@ use quantick_control_host::authority::{
     LAYOUT_MODULE_ID, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
 };
 use quantick_control_host::projection::ProjectionRegistry;
+use quantick_control_wire::native_window::{WindowInput, WindowState};
+use quantick_control_wire::readback::{Readback, snapshot};
+use quantick_control_wire::workspace::{
+    MarketWindowSnapshot, NativeObservation, PhysicalPlacement,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::arrangement::{
     Arrangement, TabId, TabRuntime,
@@ -48,10 +50,10 @@ pub trait NativeWindowHost {
     ) -> Result<quantick_control::wire::WireU64, ControlError> {
         self.pin_capture_window(Some(window))
     }
-    fn capture_scene(&self) -> Option<&crate::wire::scene::SceneSnapshot> {
+    fn capture_scene(&self) -> Option<&quantick_control_wire::scene::SceneSnapshot> {
         None
     }
-    fn set_capture_scene(&mut self, _: Option<crate::wire::scene::SceneSnapshot>) {}
+    fn set_capture_scene(&mut self, _: Option<quantick_control_wire::scene::SceneSnapshot>) {}
 
     fn request_targeted_native_window(
         &mut self,
@@ -90,7 +92,7 @@ pub fn register_scope<H: NativeWindowHost + ?Sized + 'static>(
 ) -> Result<(), quantick_control_host::projection::ProjectionRegistryError> {
     registry.register_scope(
         crate::ids::registry_id(quantick_control::id::SnapshotScopeId::new(WINDOWS_SCOPE_ID))?,
-        crate::ids::registry_id(quantick_control::id::ModuleId::new(crate::wire::workspace::MODULE_ID))?,
+        crate::ids::registry_id(quantick_control::id::ModuleId::new(quantick_control_wire::workspace::MODULE_ID))?,
         1, "Market windows",
         "Bounded windows, stable IDs, ordered tabs, independent selections, staged gesture state and observed native geometry. Join tab IDs with workspace.summary, chart.summary, health.summary and session.replay for runtime and processing continuity. Observations are independent of accepted requests.",
         &["observe", "observe.workspace"], project,

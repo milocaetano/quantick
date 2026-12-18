@@ -163,4 +163,9 @@ fn an_invalid_reference_falls_back_to_the_named_quantity() {
         assert_eq!(style.reference_quantity, super::FALLBACK_REFERENCE_QUANTITY);
         assert_eq!(style.reference(), rust_decimal::Decimal::from(40));
     }
+    assert_eq!(
+        rust_decimal::prelude::FromPrimitive::from_f64(super::FALLBACK_REFERENCE_QUANTITY),
+        Some(super::FALLBACK_REFERENCE),
+        "the decimal fallback is the named quantity"
+    );
 }

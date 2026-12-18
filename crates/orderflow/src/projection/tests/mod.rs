@@ -19,6 +19,7 @@ mod candle_dots_tests;
 mod dots_tests;
 mod heat_colour_tests;
 mod mark_order_tests;
+mod past_size_tests;
 mod pending_tests;
 mod tier_geometry_tests;
 
@@ -26,15 +27,31 @@ fn dec(value: &str) -> Decimal {
     Decimal::from_str(value).unwrap()
 }
 
+/// Live `tape` marks placed as one tier, both scales fixed at `reference`:
+/// no settled marks, no tape facts.
+fn tape_tier(
+    tape: Vec<crate::interaction::AggressionCluster>,
+    timeline: &BarTimeline,
+    prices: PriceWindow,
+    reference: Decimal,
+    dots: Option<&VolumeDots>,
+) -> Vec<AggressionPrimitive> {
+    let tier = crate::projection::tiers::TierClusters {
+        tape,
+        slot: Vec::new(),
+        tape_facts: None,
+    };
+    let scale = SizeScale::Fixed(reference);
+    crate::projection::tiers::tier_primitives(tier, timeline, prices, (scale, scale), dots)
+}
+
 /// The live edge as the chart supplies it while the newest bar is on
 /// screen: the lane shows the recent bars' typical duration, unzoomed.
 fn live(now_ms: i64, closed: &[Bar]) -> Option<crate::LiveEdge> {
-    Some(crate::LiveEdge {
+    Some(crate::LiveEdge::new(
         now_ms,
-        window_ms: crate::reserved_span_ms(closed),
-        reference_ms: crate::reserved_span_ms(closed),
-        on_newest_bar: true,
-    })
+        crate::reserved_span_ms(closed),
+    ))
 }
 
 fn level(price: &str, quantity: &str) -> BookLevel {
@@ -106,17 +123,8 @@ fn the_reduction_cap_is_one_budget_for_both_halves() {
         .unwrap();
 
     let closed: Vec<Bar> = (0..4).map(|i| bar(i * 1_000, i * 1_000 + 999)).collect();
-    let timeline = BarTimeline::from_bars(
-        0,
-        &closed,
-        None,
-        Some(crate::LiveEdge {
-            now_ms: 3_900,
-            window_ms: 1_500,
-            reference_ms: 1_500,
-            on_newest_bar: true,
-        }),
-    );
+    let timeline =
+        BarTimeline::from_bars(0, &closed, None, Some(crate::LiveEdge::new(3_900, 1_500)));
     let projection = project(
         &history,
         &timeline,
@@ -167,17 +175,8 @@ fn the_budget_is_split_between_the_panes() {
         });
     }
     let closed: Vec<Bar> = (0..4).map(|i| bar(i * 1_000, i * 1_000 + 999)).collect();
-    let timeline = BarTimeline::from_bars(
-        0,
-        &closed,
-        None,
-        Some(crate::LiveEdge {
-            now_ms: 3_900,
-            window_ms: 1_500,
-            reference_ms: 1_500,
-            on_newest_bar: true,
-        }),
-    );
+    let timeline =
+        BarTimeline::from_bars(0, &closed, None, Some(crate::LiveEdge::new(3_900, 1_500)));
     let projection = project(
         &history,
         &timeline,
@@ -244,17 +243,8 @@ fn regions_fold_the_settled_half_and_leave_the_tape_alone() {
         });
     }
     let closed: Vec<Bar> = (0..4).map(|i| bar(i * 1_000, i * 1_000 + 999)).collect();
-    let timeline = BarTimeline::from_bars(
-        0,
-        &closed,
-        None,
-        Some(crate::LiveEdge {
-            now_ms: 3_900,
-            window_ms: 1_500,
-            reference_ms: 1_500,
-            on_newest_bar: true,
-        }),
-    );
+    let timeline =
+        BarTimeline::from_bars(0, &closed, None, Some(crate::LiveEdge::new(3_900, 1_500)));
     let projection = project(
         &history,
         &timeline,
@@ -306,17 +296,8 @@ fn regions_never_move_volume_across_a_bar_boundary() {
         });
     }
     let closed: Vec<Bar> = (0..4).map(|i| bar(i * 1_000, i * 1_000 + 999)).collect();
-    let timeline = BarTimeline::from_bars(
-        0,
-        &closed,
-        None,
-        Some(crate::LiveEdge {
-            now_ms: 3_900,
-            window_ms: 1_500,
-            reference_ms: 1_500,
-            on_newest_bar: true,
-        }),
-    );
+    let timeline =
+        BarTimeline::from_bars(0, &closed, None, Some(crate::LiveEdge::new(3_900, 1_500)));
     let projection = project(
         &history,
         &timeline,
@@ -367,14 +348,9 @@ fn the_seam_between_the_halves_neither_splits_a_bar_nor_doubles_a_print() {
             0,
             &closed,
             None,
-            Some(crate::LiveEdge {
-                now_ms,
-                // A lane wide enough to cover more than one bar, which is
-                // what makes the seam fall inside a bar rather than on it.
-                window_ms: 1_500,
-                reference_ms: 1_500,
-                on_newest_bar: true,
-            }),
+            // A lane wide enough to cover more than one bar, which is
+            // what makes the seam fall inside a bar rather than on it.
+            Some(crate::LiveEdge::new(now_ms, 1_500)),
         );
         let projection = project(&history, &timeline, prices);
 
@@ -740,6 +716,66 @@ fn unattributed_reduction_floor_hides_small_pulls_only() {
     );
 }
 
+/// The size floor reads the book's own scale, never the visible slice: the
+/// same pull is shown or hidden whatever window the chart pans or zooms to.
+/// Keyed to the visible P99, the far wall at 110 entering the price window,
+/// or the bar that held it entering the time window, raised the floor and
+/// the 30-lot pull at 101 blinked out.
+#[test]
+fn a_pull_is_shown_or_hidden_whatever_the_window() {
+    let mut history = LiquidityHistory::new(HeatmapConfig {
+        display_grouping: DisplayGrouping::Native,
+        ..config()
+    });
+    let book = BookSnapshot::new(
+        10,
+        vec![level("99", "2"), level("100", "3")],
+        vec![level("101", "34"), level("102", "60"), level("110", "200")],
+        BookCoverage::Full,
+    );
+    history.install_snapshot(100, 1, book).unwrap();
+    let deltas = [
+        (500, vec![level("110", "0")]),
+        (1_200, vec![level("101", "4")]),
+        (1_500, vec![level("102", "0")]),
+        (1_900, vec![]),
+    ];
+    for (update, (at_ms, asks)) in (11..).zip(deltas) {
+        history
+            .apply_delta(at_ms, &BookDelta::new(update, update, vec![], asks))
+            .unwrap();
+    }
+    let bars = [bar(0, 1_000), bar(1_000, 2_000)];
+    let narrow = PriceWindow::new(dec("98"), dec("103")).unwrap();
+    let wide = PriceWindow::new(dec("98"), dec("115")).unwrap();
+    // (both bars or the newest alone, price window)
+    let windows = [
+        (BarTimeline::from_bars(0, &bars, None, None), narrow),
+        (BarTimeline::from_bars(0, &bars, None, None), wide),
+        (BarTimeline::from_bars(1, &bars[1..], None, None), narrow),
+        (BarTimeline::from_bars(1, &bars[1..], None, None), wide),
+    ];
+    let shown: Vec<Vec<(i64, Decimal)>> = windows
+        .iter()
+        .map(|(timeline, prices)| {
+            project(&history, timeline, *prices)
+                .liquidity_events
+                .iter()
+                .filter(|event| event.timestamp_ms >= 1_000)
+                .map(|event| (event.timestamp_ms, event.price_bucket))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        shown[0],
+        vec![(1_500, dec("102"))],
+        "the full 60-lot pull shows, the 30-lot one stays under the book's floor"
+    );
+    for (index, set) in shown.iter().enumerate() {
+        assert_eq!(set, &shown[0], "window {index} showed another set");
+    }
+}
+
 #[test]
 fn compatible_aggression_rescues_a_small_reduction_from_the_floor() {
     let mut history = LiquidityHistory::new(config());
@@ -1001,17 +1037,7 @@ fn a_bar_slot_summarizes_the_book_while_the_tape_keeps_the_runs() {
     // the bar is still a wall of three, as the tape drew it.
     let summarized = project(
         &history,
-        &BarTimeline::from_bars(
-            0,
-            &closed,
-            None,
-            Some(crate::LiveEdge {
-                now_ms: 20_000,
-                window_ms: 5_000,
-                reference_ms: 5_000,
-                on_newest_bar: true,
-            }),
-        ),
+        &BarTimeline::from_bars(0, &closed, None, Some(crate::LiveEdge::new(20_000, 5_000))),
         prices,
     );
     // Three regions: two bar slots and the tape. The run only touches the
@@ -1047,17 +1073,7 @@ fn slot_band_after(steps: &[(i64, &str)]) -> Decimal {
     let closed = [bar(0, 10_000), bar(10_000, 20_000)];
     let projection = project(
         &history,
-        &BarTimeline::from_bars(
-            0,
-            &closed,
-            None,
-            Some(crate::LiveEdge {
-                now_ms: 20_000,
-                window_ms: 5_000,
-                reference_ms: 5_000,
-                on_newest_bar: true,
-            }),
-        ),
+        &BarTimeline::from_bars(0, &closed, None, Some(crate::LiveEdge::new(20_000, 5_000))),
         PriceWindow::new(dec("99.5"), dec("100.5")).unwrap(),
     );
     projection
@@ -1590,10 +1606,8 @@ fn a_confirmed_unchanged_book_reaches_the_edge_on_a_short_tape() {
         });
         // A one-second tape ending at the newest print.
         let edge = crate::LiveEdge {
-            now_ms: print_ms,
-            window_ms: 1_000,
-            reference_ms: 1_000,
             on_newest_bar: false,
+            ..crate::LiveEdge::new(print_ms, 1_000)
         };
         let timeline = BarTimeline::from_bars(0, &closed, None, Some(edge));
         project(&history, &timeline, prices)
@@ -2535,12 +2549,7 @@ fn crowded_timeline() -> BarTimeline {
         0,
         &closed,
         Some(&partial),
-        Some(crate::LiveEdge {
-            now_ms: 18_100,
-            window_ms: 3_000,
-            reference_ms: 3_000,
-            on_newest_bar: true,
-        }),
+        Some(crate::LiveEdge::new(18_100, 3_000)),
     )
 }
 
@@ -2820,10 +2829,8 @@ fn changing_the_tape_window_leaves_every_chart_primitive_alone() {
             &closed,
             Some(&partial),
             Some(crate::LiveEdge {
-                now_ms: 18_100,
-                window_ms,
                 reference_ms: 3_000,
-                on_newest_bar: true,
+                ..crate::LiveEdge::new(18_100, window_ms)
             }),
         );
         project(&history, &timeline, prices)
@@ -2885,10 +2892,8 @@ fn conservation_holds_across_every_grouping_and_every_tape_speed() {
                     &closed,
                     Some(&partial),
                     Some(crate::LiveEdge {
-                        now_ms: 18_100,
-                        window_ms,
                         reference_ms: 3_000,
-                        on_newest_bar: true,
+                        ..crate::LiveEdge::new(18_100, window_ms)
                     }),
                 );
                 let projection = project(&history, &timeline, prices);
@@ -2988,10 +2993,8 @@ fn returning_to_a_window_or_a_speed_returns_its_frame() {
             &closed,
             Some(&partial),
             Some(crate::LiveEdge {
-                now_ms: 18_100,
-                window_ms,
                 reference_ms: 3_000,
-                on_newest_bar: true,
+                ..crate::LiveEdge::new(18_100, window_ms)
             }),
         );
         project(&history, &timeline, prices).aggressions
@@ -3067,12 +3070,7 @@ fn bench_projection_over_a_dense_tape() {
         0,
         &closed,
         Some(&partial),
-        Some(crate::LiveEdge {
-            now_ms: 1_000_100,
-            window_ms: 5_000,
-            reference_ms: 5_000,
-            on_newest_bar: true,
-        }),
+        Some(crate::LiveEdge::new(1_000_100, 5_000)),
     );
     let prices = PriceWindow::new(dec("90"), dec("520")).unwrap();
 
@@ -3141,12 +3139,7 @@ fn bench_the_live_half_under_the_live_lane_pie_preset() {
         0,
         &closed,
         Some(&partial),
-        Some(crate::LiveEdge {
-            now_ms: 1_000_100,
-            window_ms: 5_000,
-            reference_ms: 5_000,
-            on_newest_bar: true,
-        }),
+        Some(crate::LiveEdge::new(1_000_100, 5_000)),
     );
     let prices = PriceWindow::new(dec("90"), dec("520")).unwrap();
 

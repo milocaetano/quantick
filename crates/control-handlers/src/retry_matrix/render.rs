@@ -1,4 +1,4 @@
-//! `docs/control-plane/retry-matrix.md`, rendered from the registry and the
+//! The retry matrix document, rendered on demand from the registry and the
 //! declared rows.
 //!
 //! Row order is the registry's, not the table's: the renderer walks the
@@ -8,10 +8,10 @@
 use super::drift::read_needs;
 
 use super::readback;
-use crate::wire::readback::Readback;
-use crate::wire::retry_matrix::{GENERATED_MARKER, Holder, holder};
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
 use quantick_control_host::contract::CapabilityContract;
+use quantick_control_wire::readback::Readback;
+use quantick_control_wire::retry_matrix::{GENERATED_MARKER, Holder, holder};
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -43,8 +43,7 @@ pub struct RenderedRow<'a> {
     holder: Holder,
 }
 
-/// Render the committed contents of `docs/control-plane/retry-matrix.md`
-/// for the registry `contract` serves; [`super::drift::drift`] says first
+/// Render the retry matrix document for the registry `contract` serves; [`super::drift::drift`] says first
 /// whether the rows and that registry agree.
 #[must_use]
 pub fn render<P>(contract: &CapabilityContract<P>) -> String {
@@ -101,10 +100,8 @@ pub const PREAMBLE: &str = concat!(
     "  > docs/control-plane/retry-matrix.md\n",
     "```\n",
     "\n",
-    "`cargo test -p quantick-ui-egui retry_matrix` compares this file with the\n",
-    "generator and every row with the registry; `cargo test -p quantick-guards`\n",
-    "compares it with the [capability inventory](capability-inventory.md) in a\n",
-    "second.\n",
+    "`cargo test -p quantick-control-handlers --lib -- retry_matrix` holds\n",
+    "every row to the registry.\n",
     "\n",
     "## Reading a row\n",
     "\n",
@@ -146,8 +143,11 @@ pub const PREAMBLE: &str = concat!(
     "path within it, `[]` stepping into an array. **Applied when** says what the\n",
     "field shows if the call took effect. **Proven by** names the tests that\n",
     "exercise the row: transport tests under `crates/ui-egui/src/app/tests/` that\n",
-    "drive it through the real local gateway, or a `control-handlers` test that\n",
-    "drives its handler through a fake host.\n",
+    "drive it through the real local gateway, a `control-handlers` test that\n",
+    "drives its handler through a fake host, or a test in the crate that owns\n",
+    "the rule the row relies on: the key policy in `control`, the grants and\n",
+    "refusals in `control-host`, the answer the wire refuses in `gateway`, the\n",
+    "feed state in `session`.\n",
     "\n",
     "To reconcile, take the reading *before* the call — the scope's value, or\n",
     "an `events.read` cursor at `latest` — and compare it with the same read\n",

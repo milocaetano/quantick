@@ -1,10 +1,11 @@
 //! Presentation lifecycle and semantic input over the authoritative workspace palette.
 #[path = "market_palette/scene.rs"]
 pub mod scene;
+use crate::invariant::Invariant;
 use crate::error::ModelError;
 use std::sync::Arc;
 
-use quantick_control_handlers::market_palette::default_bar_size;
+use quantick_control_wire::market_palette::default_bar_size;
 use quantick_workspace::market_list::{
     ClosedMarket, MarketListing, MarketPalette, MarketSnapshot, PaletteFocus, PaletteIntent,
     PaletteKey, RecentMarkets, SwitchTarget,
@@ -25,7 +26,7 @@ impl State {
     }
     /// Projection used only while the palette is open.
     pub fn palette(&self) -> &MarketPalette {
-        self.open.as_ref().expect("open palette during paint")
+        self.open.as_ref().invariant("open palette during paint")
     }
     pub fn bar_parts(&self) -> ((String, String), bool) {
         (

@@ -1,9 +1,13 @@
 //! Intent-driven UI state. Domain decisions remain in their owning crates.
 //! Time, snapshots and completion results arrive as intents; no clock is read.
+
+pub mod canvas_capabilities;
 pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;
+pub mod cell_menu;
 pub mod colour_palette;
+pub mod command;
 pub mod discipline;
 pub mod error;
 pub mod frame_settlement;
@@ -11,6 +15,7 @@ pub mod frame_settlement;
 pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
+mod invariant;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_scenario;
@@ -34,6 +39,7 @@ pub mod script_reload;
 pub mod store_home;
 pub mod strategy_describe_contract;
 pub mod strategy_desk;
+pub mod tab_layout;
 pub mod tab_lifetime;
 pub mod tab_record;
 #[cfg(any(test, feature = "test-support"))]
@@ -45,20 +51,16 @@ mod windows_tests;
 pub mod workspace_menu;
 pub mod workspace_menu_scene;
 
-/// A surface's act that is a registered capability. The host runs it as the
-/// trader's hand, through the door an agent's call takes, and hands the
-/// answer to [`Self::reply`]; the next such act needs no host arm.
+/// A surface's act that is a registered capability, in its owner's words.
+/// The host turns it into its capability's input, runs it as the trader's
+/// hand through the door an agent's call takes, and hands the answer back to
+/// the surface that asked. A new [`quantick_alerts::AlertCommand`] variant
+/// needs no host arm; a new kind of hand call needs its own arm in the
+/// host's dispatch (`ui-egui`'s `frame_calls::hand_calls`).
 #[derive(Debug, Clone, PartialEq)]
-pub struct HandCall {
-    pub capability: &'static str,
-    pub version: u32,
-    pub input: serde_json::Value,
-    pub reply: CallReply,
-}
-/// The surface a [`HandCall`]'s answer settles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallReply {
-    AlertEditor,
+pub enum HandCall {
+    /// An alert definition change; its answer settles the alert editor.
+    Alert(Box<quantick_alerts::AlertCommand>),
 }
 
 /// A deterministic transition over cached presentation state.

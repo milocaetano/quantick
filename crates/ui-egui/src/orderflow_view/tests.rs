@@ -4,10 +4,10 @@ use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
 
-use crate::bubble_presets::{BubblePreset, PresetSource, embedded};
 use crate::chart::PriceScale;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_stores::bubble_presets::{BubblePreset, PresetSource, embedded};
 
 impl OrderflowView {
     pub(crate) fn published_capture_grouping_for_test(&self) -> Decimal {
@@ -474,7 +474,7 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
                     background,
                     300.0,
                     false,
-                    ((0.0, 1.0), false),
+                    ((98.0, 102.0), false),
                 );
             });
             let painted = format!("{:?}", output.shapes).contains("Current book preview");
@@ -504,13 +504,6 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
             (false, false),
             "averaging {averaging}: the cursor reads the strip the painter drew"
         );
-    }
-}
-
-impl OrderflowView {
-    /// Open on `loaded`, as a launch does, without a process-global presets file.
-    pub(crate) fn open_look_for_test(&mut self, loaded: LoadedPresets) {
-        self.look = BubbleLook::open(loaded, &mut self.config);
     }
 }
 
@@ -576,4 +569,29 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
         })
         .collect();
     assert_eq!(colors, [*pane]);
+}
+
+/// The shapes one aggression pass paints of `frame` over one bar filling
+/// `rect`, its lane the whole width, prices `prices` on a tick chart.
+pub(super) fn aggression_shapes(
+    view: &OrderflowView,
+    frame: &quantick_orderflow::engine::VisibleOrderflow,
+    rect: egui::Rect,
+    prices: (f64, f64),
+) -> Vec<egui::epaint::ClippedShape> {
+    let ctx = egui::Context::default();
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        view.draw_aggressions(
+            &ctx.layer_painter(egui::LayerId::background()),
+            rect,
+            &Viewport::new(),
+            1,
+            frame,
+            egui::Color32::BLACK,
+            rect.width(),
+            false,
+            (prices, true),
+        );
+    });
+    output.shapes
 }

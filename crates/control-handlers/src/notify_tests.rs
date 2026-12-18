@@ -117,3 +117,28 @@ fn only_the_sound_asks_for_its_own_scope() {
         assert_eq!(needs_sound, id == SOUND_CAPABILITY_ID, "{id}");
     }
 }
+
+/// Every channel journals the caller's message, the field a client that lost
+/// the answer reads back to learn whether it was raised.
+#[test]
+fn every_channel_journals_the_message_it_raised() {
+    let mut registry = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut registry).expect("the notify descriptors are valid");
+    for (capability, channel) in [
+        ("notify.popup", "popup"),
+        ("notify.sound", "sound"),
+        ("notify.toast", "toast"),
+    ] {
+        let (mut window, mut access) = (FakeWindow::new(Vec::new()), FakeAccess::with_budget(1));
+        let action = registry.lookup(capability, 1).expect("registered");
+        let message = format!("{channel} message");
+        let input = json!({ "message": message });
+        (action.handler)(&mut window, &mut access, &FakeWindow::assistant(), &input)
+            .unwrap_or_else(|error| panic!("{capability}: {error:?}"));
+        let [event] = &access.events[..] else {
+            panic!("{capability}: one journaled event");
+        };
+        assert_eq!(event.payload["channel"], channel, "{capability}");
+        assert_eq!(event.payload["message"], message, "{capability}");
+    }
+}

@@ -16,16 +16,12 @@
 //! choice at all.
 
 use crate::call::parse;
-use crate::wire::recovery::{
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
+use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::recovery::{
     RECONNECT, RECONNECT_CAPABILITY_ID, RECOVERY_MODULE_ID, RELOAD, RELOAD_CAPABILITY_ID,
     RELOAD_EVENT_KIND, RecoveryInput, RecoveryResult,
 };
-use quantick_control::{
-    error::ControlError,
-    registry::RegistryError,
-    wire::{ActorContext, WireU64},
-};
-use quantick_control_host::journal::NewEvent;
 use quantick_sources::recovery::Recovery;
 use serde_json::{Value, json};
 
@@ -114,18 +110,6 @@ pub fn journal_reload<A: NotifyAccess>(
     std::iter::empty()
 }
 
-/// What a reload of tab `tab_id` showing `symbol` did: a respawn threw the
-/// timeline away, one with nothing to respawn kept it.
-#[must_use]
-pub fn reloaded(tab_id: u64, symbol: String, respawned: bool) -> RecoveryResult {
-    RecoveryResult {
-        tab_id: WireU64::new(tab_id),
-        symbol,
-        respawned,
-        timeline_kept: !respawned,
-    }
-}
-
 fn encode(result: &RecoveryResult) -> Result<Value, ControlError> {
     serde_json::to_value(result).map_err(|error| {
         ControlError::invalid_request(format!("the recovery result could not be encoded: {error}"))
@@ -150,7 +134,7 @@ fn recover<H: MarketTabHost + ?Sized>(
     // for.
     let lent = app.market_tab_mut(index).ok_or_else(tab_closed)?;
     let recovered = lent.tab.recover(lent.config, recovery);
-    let mut result = reloaded(tab_id, recovered.symbol, recovered.respawned);
+    let mut result = RecoveryResult::reloaded(tab_id, recovered.symbol, recovered.respawned);
     result.timeline_kept |= recovery == Recovery::Reconnect;
     Ok(result)
 }

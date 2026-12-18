@@ -225,9 +225,10 @@ rail_edge_hover = "#5F6670"
 rail_grip_hover = "#000000"
 
 # TradingView's axis widths and label sizes, in logical pixels; the gutter
-# excludes the plot's 16 px right margin, and the strip counts its top rule.
+# holds a 999999.99 label at its size and its chip, and the strip counts its
+# top rule.
 [chart_axes]
-price_gutter = 76.0
+price_gutter = 72.0
 time_strip = 30.0
 price_label_size = 11.5
 time_label_size = 11.5

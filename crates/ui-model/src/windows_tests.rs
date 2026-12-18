@@ -1,10 +1,9 @@
-//! A window added to the table in test code only reaches the menu row, the
-//! act, `window.open` and the harness hook with no other edit.
+//! A window added to the table in test code only reaches the menu row and the
+//! harness hook with no other edit; `window.open` is the handlers' test.
 use crate::chrome_menu_bar::{Action, Node, window_rows};
 use crate::harness::window_hook;
-use quantick_control_handlers::window_act::WindowAct;
-use quantick_control_handlers::window_surface::open_act;
-use quantick_control_handlers::wire::windows::{MenuSection, Window};
+use quantick_control_wire::windows::{MenuSection, Window};
+use quantick_session::window_act::WindowAct;
 
 /// A window added in test code only.
 static TABLE: &[Window] = &[Window {
@@ -16,7 +15,7 @@ static TABLE: &[Window] = &[Window {
 }];
 
 #[test]
-fn a_new_row_reaches_the_menu_the_act_the_call_and_the_hook() {
+fn a_new_row_reaches_the_menu_and_the_hook() {
     let open = WindowAct::Open("test_window");
     let rows = window_rows(TABLE, MenuSection::Help);
     let [Node::Row(row)] = &rows[..] else {
@@ -30,21 +29,13 @@ fn a_new_row_reaches_the_menu_the_act_the_call_and_the_hook() {
         window_rows(TABLE, MenuSection::Root).is_empty(),
         "its section only"
     );
-    assert_eq!(WindowAct::open("test_window", TABLE), Some(open.clone()));
-    assert_eq!(open_act("test_window", TABLE).ok(), Some(open.clone()));
-    let refused = open_act("nowhere", TABLE).expect_err("an unknown id");
-    assert!(
-        refused.message.contains("test_window"),
-        "{}",
-        refused.message
-    );
     let hooked = window_hook(Some(" test_window, nowhere ".into()), None, TABLE);
     assert_eq!(hooked, [open]);
 }
 
 #[test]
 fn the_discipline_alias_still_opens_its_window() {
-    let table = quantick_control_handlers::wire::windows::WINDOWS;
+    let table = quantick_control_wire::windows::WINDOWS;
     let opened = window_hook(None, Some("window"), table);
     assert_eq!(opened, [WindowAct::Open("discipline")]);
     assert!(

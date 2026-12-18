@@ -83,21 +83,20 @@ impl OrderflowView {
         inverted: bool,
         bubbles: ((f64, f64), bool),
     ) {
-        let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
-        let (layout, style) = (
-            layout.with_inverted(inverted),
-            self.style(painter, canvas_background),
-        );
-        let held = self.held_heat(frame);
+        let layout = self
+            .projected((chart_rect, viewport, total_bars), frame, lane_width_px)
+            .with_inverted(inverted);
+        let style = self.style(painter, canvas_background);
         let placed = self.place_bubbles(&self.bubble_pass(frame, layout, style.clone(), bubbles));
         let layers = pane::depth_layers(&pane::DepthPass {
             frame,
             layout,
             style: &style,
-            held: held.as_deref(),
+            held: self.held_heat(frame).as_deref(),
             tape_live: self.tape_end().is_live(),
             pointer: painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]),
-            bbo_lines: super::layers::bbo_lines_drawn(self.cached_config()),
+            bbo_lines: quantick_chart::orderflow_layers::bbo_lines_drawn(self.cached_config()),
+            price_range: bubbles.0,
             bubbles: placed.as_deref(),
         });
         paint_layers(painter, &layers);

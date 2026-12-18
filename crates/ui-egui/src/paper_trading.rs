@@ -28,7 +28,8 @@ use quantick_paper::format::{kind_word, side_word_upper};
 
 use crate::chart::PriceScale;
 // One date law for every trade surface - see `paper_calendar`.
-pub(crate) use crate::paper_account::{Leg, side_word};
+pub(crate) use quantick_paper::account::{Leg, side_word};
+use quantick_shell_runtime::paper_account::PaperAccount;
 // The desk's values, under the names the app's callers already use.
 pub(crate) use quantick_paper::desk::{
     ArmedPlacement, CmdEntryKind, CmdModifier, CmdTradingSettings,
@@ -82,11 +83,14 @@ pub struct PaperTrading {
     /// the export threads beside it; everything the ticket, the dock and the
     /// control plane call by name — `market`, `flatten`, the ruler, the risk
     /// read — is the tab's, reached through `Deref`.
-    paper: TabPaper<crate::paper_account::PaperAccount>,
+    paper: TabPaper<PaperAccount>,
+    /// What the report window and the trades ledger keep between frames,
+    /// beside the account's report state they paint.
+    report_window: crate::paper_report::ReportWindow,
 }
 
 impl std::ops::Deref for PaperTrading {
-    type Target = TabPaper<crate::paper_account::PaperAccount>;
+    type Target = TabPaper<PaperAccount>;
 
     fn deref(&self) -> &Self::Target {
         &self.paper
@@ -131,11 +135,25 @@ impl PaperTrading {
             allow(clippy::let_and_return)
         )]
         let host = Self {
-            paper: TabPaper::new(crate::paper_account::PaperAccount::with_trades_dir(dir)),
+            paper: TabPaper::new(crate::paper_account::with_trades_dir(dir)),
+            report_window: crate::paper_report::ReportWindow::default(),
         };
         #[cfg(any(feature = "scenario-harness", test))]
         let host = host.with_launch_hooks();
         host
+    }
+
+    /// Arm the report window's wheel probe (`QUANTICK_REPORT_SCROLL`).
+    #[cfg(any(feature = "scenario-harness", test))]
+    pub(crate) fn arm_report_scroll_probe(&mut self, value: &str) {
+        self.report_window.arm_scroll_probe(value);
+    }
+
+    /// Feed the armed wheel probe's input for this frame.
+    #[cfg(any(feature = "scenario-harness", test))]
+    pub(crate) fn push_report_scroll_probe(&mut self, input: &mut eframe::egui::RawInput) {
+        self.report_window
+            .push_scroll_probe(&self.paper.account.report, input);
     }
 
     /// The ticket's capture hooks, applied over the defaults: the staged
@@ -144,7 +162,7 @@ impl PaperTrading {
     /// (or under test).
     #[cfg(any(feature = "scenario-harness", test))]
     fn with_launch_hooks(mut self) -> Self {
-        let var = crate::hooks::captured::var;
+        let var = quantick_feed::hooks::captured::var;
         let on = |name| var(name).is_some_and(|value| value == "1");
         let (preview, orders, ticks) = (
             var("QUANTICK_CMD_PREVIEW"),
@@ -171,7 +189,7 @@ impl PaperTrading {
 }
 
 impl quantick_session::pane_live_trade::PrintPaper for PaperTrading {
-    type Account = crate::paper_account::PaperAccount;
+    type Account = PaperAccount;
     fn on_print(&mut self, trade: &Trade) {
         self.on_trade(trade);
     }
@@ -207,7 +225,7 @@ fn test_scratch_dir() -> PathBuf {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks![
+quantick_feed::hooks::declare_hooks![
     "QUANTICK_CMD_PREVIEW",
     "QUANTICK_PAPER_ORDERS",
     "QUANTICK_PAPER_ORDER_BRACKET",

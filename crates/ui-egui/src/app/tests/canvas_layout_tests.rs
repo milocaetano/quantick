@@ -3,6 +3,7 @@
 use super::*;
 
 use crate::canvas_layout::{CANVAS_DIVIDER_PX, LAYOUT_PRESETS};
+use quantick_shell_runtime::workspace_owners::live_recipe;
 use quantick_workspace::canvas::CanvasRect;
 
 /// `rect` less half a divider on every edge inside `area`: the seam the
@@ -295,7 +296,7 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
         .expect("the scene names the rail");
     assert_eq!(
         control.capability_id.as_deref(),
-        Some(quantick_control_handlers::canvas::item_capability(
+        Some(quantick_ui_model::canvas_capabilities::item_capability(
             quantick_workspace::canvas::PaneMenuItem::Restore
         ))
     );
@@ -453,9 +454,7 @@ fn one_grid_chart_folded_keeps_the_other_legends() {
     assert!(tab.shows_context_charts());
     assert!(!tab.reading().collapsed, "the context is not collapsed");
     assert_eq!(tab.canvas.folds(), (false, false));
-    let recipe =
-        crate::app::tab_workspaces::live_recipe(&app.runtime, app.runtime.tabs.active_id())
-            .expect("an open tab");
+    let recipe = live_recipe(&app.runtime, app.runtime.tabs.active_id()).expect("an open tab");
     assert!(!recipe.context_collapsed, "a save writes no column fold");
 }
 

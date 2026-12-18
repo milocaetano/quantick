@@ -1,6 +1,7 @@
 //! [`TradeTape`]: the chart's retained tape, and what an append may cost.
 //! The oracle is a `Vec<Trade>`: every read must answer as the vector does across chunk
 //! boundaries; other tests pin no print moves, one unused chunk at most, one slice per chunk.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::trade_tape::{CHUNK_TRADES, TradeSeq, TradeTape};
 use quantick_engine::{Side, Trade, fixture::parse_trades};

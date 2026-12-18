@@ -1,6 +1,7 @@
 //! The indicator worker's test-side reach: its lane probe, its traffic
 //! counters and its barrier, for this crate's tests and, under the
 //! `test-support` feature, for the tests of a crate that drives it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{IndicatorWorker, WorkerCommand, WorkerProgress};
 use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;

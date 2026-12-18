@@ -19,7 +19,7 @@ use crate::HistoryPolicy;
 use crate::feed_state::FeedState;
 use crate::live_sync::LiveSync;
 use crate::pane_live_trade::StackPrint;
-use crate::pane_stack::{PaneStackMut, TabPane};
+use crate::pane_stack::{PaneStackMut, StackPane as _, TabPane};
 use crate::tab_core::TabCore;
 use crate::tab_core::book::{self, BookFacts, BookOwners};
 use crate::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
@@ -400,6 +400,14 @@ impl<S: TabShell> Tab<S> {
         for stage in stages {
             match stage {
                 TabDrainStage::ReceiveSource => {
+                    // Before the source drains, so a newly selected market's
+                    // first book is read in its own profile.
+                    let profile = config.heat_profile(&self.core.feed_id, &self.core.symbol);
+                    for pane in self.panes_mut() {
+                        if let Some(orderflow) = pane.core_mut().orderflow.as_mut() {
+                            orderflow.set_heat_profile(profile);
+                        }
+                    }
                     self.drain_feed_with_stages(
                         tab_id,
                         quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages(),
@@ -573,6 +581,11 @@ impl<S: TabShell> Tab<S> {
     /// [`FeedState::tape_age_at`].
     pub fn tape_age_at(&self, now_ms: i64) -> Option<i64> {
         self.link.tape_age_at(self.tape().last_event_ms(), now_ms)
+    }
+
+    /// How many depth events wait on the feed's book channel.
+    pub fn book_queue_len(&self) -> usize {
+        self.port.book_queue_len()
     }
 
     /// Data-honesty label for how each print is known, and its hover, on the

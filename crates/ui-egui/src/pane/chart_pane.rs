@@ -10,17 +10,16 @@ use quantick_chart::pane_header::{
     BubbleSample, Capsule, CapsuleSide, FlowHeaderState, HeaderIntent, LayerGlyph, LayerToggle,
 };
 use quantick_chart::side_label::SideLabel;
-use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as target};
+use quantick_control_handlers::bubble_scale::BubbleScalePane;
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
-use quantick_session::pane_stack::TabPane;
+use quantick_session::pane_layers::PaneLayerRead;
+use quantick_session::pane_stack::{DrawnChart, TabPane};
 use std::collections::BTreeMap;
 
 use crate::bands;
 use crate::chart::PriceScale;
-use crate::config::FeedCapabilities;
 use crate::drawings::{self, Drawings};
-use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
@@ -28,8 +27,10 @@ use crate::scene_painter::{EguiRect, pixel_rect};
 use crate::state::{BarConfiguration, BarSpec};
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
-use crate::worker_progress::OsThreads;
 use quantick_chart::geometry::PixelRect;
+use quantick_chart::indicator_views::PaneSizing;
+use quantick_feed::worker_threads::OsThreads;
+use quantick_stores::config::FeedCapabilities;
 
 use super::context_menu::ContextPress;
 use super::menus::{PaneMenuHosts, PaneMenuIntent};
@@ -119,6 +120,15 @@ impl TabPane for ChartPane {
     fn drawn_area(&self) -> Option<PixelRect> {
         self.frame.area
     }
+    fn drawn_chart(&self) -> Option<DrawnChart> {
+        Some(DrawnChart {
+            area: self.frame.chart_area?,
+            candles_right: self.frame.candles_right,
+        })
+    }
+    fn auto_range(&self) -> Option<(f64, f64)> {
+        self.frame.auto_range
+    }
     fn forget_lane_divider(&mut self) {
         self.frame.lane_divider_x = None;
     }
@@ -132,16 +142,6 @@ impl TabPane for ChartPane {
 }
 
 impl ChartPane {
-    /// The candle view on screen: the stored one, or on a tape-only pane the
-    /// live edge, a copy, so the stored one waits for the candles untouched.
-    pub(crate) fn shown_viewport(&self) -> crate::viewport::Viewport {
-        let mut view = self.model.viewport;
-        if self.tape_modes().0 {
-            view.snap_to_live();
-        }
-        view
-    }
-
     /// The jump-to-live chip this pane offers on the candles' published time strip. On a
     /// tape-only pane the stored view waits unseen, so there is no way back to offer.
     pub(super) fn shown_live_chip(&self) -> Option<egui::Rect> {
@@ -178,26 +178,8 @@ impl ChartPane {
         }
     }
 
-    /// The layer switches — see [`layers::PaneLayerWrite`].
-    pub(crate) fn layer_write(&mut self) -> layers::PaneLayerWrite<'_> {
-        self.menu_write().layer
-    }
     pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
-        PaneMenuWrite {
-            layer: layers::PaneLayerWrite {
-                pane: self.core.id,
-                layers: &mut self.core.layers,
-                orderflow: self.core.orderflow.as_mut(),
-                state: &self.core.series.state,
-                presentation: &mut self.core.presentation,
-                drawings: &mut self.core.drawings,
-            },
-            model: &mut self.core.model,
-            gestures: &mut self.core.gestures,
-            price_view: &mut self.core.price_view,
-            series: self.core.series.read(&self.core.spec),
-            drawings_key: self.core.layout.drawings_key.as_ref(),
-        }
+        PaneMenuWrite::of(&mut self.core)
     }
     // The hot layer calls, each one line onto the view that owns its rule.
     pub(crate) fn layer_facts(&self, capabilities: Option<FeedCapabilities>) -> LayerFacts {
@@ -205,9 +187,6 @@ impl ChartPane {
     }
     pub fn layer_switched_on(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
         self.layer_read().switched_on(layer, style)
-    }
-    pub fn set_layer_visible(&mut self, layer: ChartLayer, on: bool, out: &mut LayerActions) {
-        quantick_layers::set_visible(&mut self.layer_write(), layer, on, out);
     }
     /// The last frame's geometry, lent out for a hit test — see
     /// [`PaneHitTest`].
@@ -255,7 +234,7 @@ impl ChartPane {
     fn new(id: u64, spec: impl Into<BarConfiguration>, orderflow: Option<OrderflowView>) -> Self {
         let lit = orderflow.as_ref().map(|of| of.settings_panel.lights_on());
         let drawings = Drawings::on_canvas(quantick_appearance::ChartSurface::pane(lit).into());
-        let worker = crate::indicator_worker::spawn();
+        let worker = quantick_shell_runtime::indicator_worker::spawn();
         let layers = quantick_layers::LayerState::new(render_registry::standard().layers());
         Self {
             core: PaneCore::new(id, spec.into(), orderflow, worker, drawings, layers),
@@ -278,15 +257,15 @@ impl ChartPane {
             .iter()
             .map(|drawing| drawing.tool)
             .chain(self.drawings.draft().map(|draft| draft.tool))
-            .any(|tool| tool.id() == crate::frvp::TOOL_ID)
+            .any(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
     }
 
     /// The footprint setup this chart draws with: its own once configured
     /// here, else the window's last one. See [`PaneFootprint::config`].
     pub fn footprint_config<'a>(
         &'a self,
-        window: &'a crate::footprint_config::FootprintConfig,
-    ) -> &'a crate::footprint_config::FootprintConfig {
+        window: &'a quantick_stores::footprint_config::FootprintConfig,
+    ) -> &'a quantick_stores::footprint_config::FootprintConfig {
         self.presentation.footprint.config.resolve(window)
     }
 
@@ -295,7 +274,7 @@ impl ChartPane {
     /// does when a knob moves on it.
     pub fn set_footprint_override(
         &mut self,
-        config: Option<crate::footprint_config::FootprintConfig>,
+        config: Option<quantick_stores::footprint_config::FootprintConfig>,
     ) {
         self.presentation.footprint.config.set_own(config);
     }
@@ -330,7 +309,7 @@ impl ChartPane {
     /// This pane's regions inside `area`, carved once so the input handler and
     /// the renderer can never disagree about a boundary; `lay_out` puts the strip on the trail.
     pub(super) fn plot_areas(&self, area: egui::Rect, capabilities: FeedCapabilities) -> PlotAreas {
-        let mut sizing = [PaneSizing::Auto; crate::indicators::MAX_PANES];
+        let mut sizing = [PaneSizing::Auto; quantick_chart::indicator_views::MAX_PANES];
         let mut areas = plot_split_with_metrics(
             area,
             gutter_strip_px(self.plot_lane_view(), self.live_strip_width(capabilities)),
@@ -343,7 +322,10 @@ impl ChartPane {
 
     /// Why a call takes no anchor on `band`: the last carve's collapse, else the shared rule.
     /// Warming refuses only the hand; a call brings its own values.
-    pub(crate) fn band_refusal(&self, band: &drawings::DrawingBand) -> Option<&'static str> {
+    pub(crate) fn band_refusal(
+        &self,
+        band: &quantick_drawings::DrawingBand,
+    ) -> Option<&'static str> {
         let carved = self.frame.bands.iter().find(|carved| carved.key == *band);
         (carved.and_then(|carved| carved.refusal) == Some(bands::COLLAPSED_BAND_REFUSAL))
             .then_some(bands::COLLAPSED_BAND_REFUSAL)
@@ -541,7 +523,7 @@ impl ChartPane {
             .parked_hand
             .map(|hand| (hand.constrain, hand.position));
         #[cfg(not(any(feature = "drawing-harness", test)))]
-        let hand: Option<(drawings::Constrain, quantick_drawings::Px)> = None;
+        let hand: Option<(quantick_drawings::Constrain, quantick_drawings::Px)> = None;
         let options = gesture::PlacementOptions {
             tool: chrome
                 .toolrail
@@ -550,9 +532,9 @@ impl ChartPane {
                 .filter(|_| self.layout.drawing_scope_ready()),
             magnet: chrome.toolrail.magnet(),
             constrain: if ui.input(|input| input.modifiers.shift) {
-                drawings::Constrain::Level
+                quantick_drawings::Constrain::Level
             } else {
-                hand.map_or(drawings::Constrain::Free, |hand| hand.0)
+                hand.map_or(quantick_drawings::Constrain::Free, |hand| hand.0)
             },
             parked_position: hand.map(|hand| hand.1),
         };
@@ -595,7 +577,7 @@ impl ChartPane {
 }
 
 #[cfg(test)]
-use crate::indicator_worker::SlotId;
+use quantick_chart::indicator_session::SlotId;
 
 #[cfg(test)]
 impl ChartPane {
@@ -634,7 +616,7 @@ impl ChartPane {
         PaneMenuRead<'a, OrderflowView>,
     ) {
         let pane = MenuPane {
-            layers: layers::PaneLayerRead {
+            layers: PaneLayerRead {
                 layers: &self.core.layers,
                 orderflow: self.core.orderflow.as_ref(),
                 state: &self.core.series.state,
@@ -766,7 +748,7 @@ impl ChartPane {
             paper: &mut **chrome.paper,
             presets: chrome.presets,
             repeat: chrome.toolrail.repeat(),
-            now: std::time::Instant::now(),
+            now: quantick_shell_runtime::metrics::instant_now(),
         };
         let outcome = apply_menu(self.menu_write(), window, choice);
         if outcome.arm_pointer {
@@ -978,10 +960,10 @@ impl ChartPane {
         let owner = self.orderflow.as_ref()?;
         let facts = self.bubble_scale_facts()?;
         let scale = |sample: BubbleSample| {
-            let target = target(sample);
+            let target = sample.target();
             facts
-                .may_scale(target)
-                .then(|| owner.bubble_display_scale(target.into()))
+                .may_scale(target.into())
+                .then(|| owner.bubble_display_scale(target))
         };
         Some(FlowHeaderState::of(
             &owner.cached_config().live_lane,

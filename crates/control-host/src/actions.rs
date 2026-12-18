@@ -6,11 +6,11 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use quantick_control::{
+    envelope::ActorContext,
     error::ControlError,
     id::CapabilityId,
     registry::{CapabilityDescriptor, RegistryError},
     schema::CompiledSchema,
-    wire::ActorContext,
 };
 use serde_json::Value;
 

@@ -7,12 +7,11 @@
 //! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
 //! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
-pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
+pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, LIVE_EDGE_FRACTION};
 use crate::geometry::PriceScale;
 use quantick_chart_interaction::pane_axis::ScaleAction;
 use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Bar;
-use quantick_workspace::workspace_recipe::FLOW_PANE;
 use rust_decimal::prelude::ToPrimitive as _;
 
 /// The vertical price view: auto-fit or a manual price range, either way up.
@@ -29,8 +28,11 @@ pub struct PriceView {
     /// An expanding gutter drag past the threshold flips the chart; off, the
     /// drag is a plain zoom ([`Self::drag_flip_span`]).
     flip_on_drag: bool,
-    /// Which closed trades the pane paints; persisted as pane switches.
+    /// Which closed trades the pane paints; persisted as pane settings.
     trades: TradeDisplay,
+    /// The manual range came from a return to live ([`Self::centre_on`]) and
+    /// no trader framing since: only such a frame slides with the last price.
+    follows_last: bool,
 }
 
 impl Default for PriceView {
@@ -41,6 +43,7 @@ impl Default for PriceView {
             flip_parked: false,
             flip_on_drag: true,
             trades: TradeDisplay::default(),
+            follows_last: false,
         }
     }
 }
@@ -51,20 +54,14 @@ impl PriceView {
         Self::default()
     }
 
-    /// A pane's view as it opens: the flow pane, or a context pane, with
-    /// each pane switch at its default there ([`crate::pane_switch`]).
+    /// A pane's view as it opens: the flow pane zooms far out on a drag
+    /// (to read resting liquidity) where a context pane flips.
     #[must_use]
     pub fn for_pane(flow: bool) -> Self {
-        let index = FLOW_PANE + usize::from(!flow);
-        let mut view = Self::default();
-        let nothing_kept = quantick_workspace::workspace_recipe::WorkspaceRecipe::default();
-        crate::pane_switch::apply(
-            &nothing_kept,
-            index,
-            &mut view,
-            crate::pane_switch::PANE_SWITCHES,
-        );
-        view
+        Self {
+            flip_on_drag: !flow,
+            ..Self::default()
+        }
     }
 
     #[must_use]
@@ -84,6 +81,7 @@ impl PriceView {
             return false;
         }
         self.manual = Some((low, high));
+        self.follows_last = false;
         true
     }
 
@@ -97,15 +95,56 @@ impl PriceView {
             .iter()
             .all(|value| value.is_finite());
         let half = (price - auto.0).abs().max((auto.1 - price).abs());
-        finite && half > 0.0 && self.set_manual_range(price - half, price + half)
+        let framed = finite && half > 0.0 && self.set_manual_range(price - half, price + half);
+        self.follows_last |= framed;
+        framed
     }
 
-    /// [`Self::centre_on`] the close of `newest`, the series' last price;
-    /// `false` without a bar.
-    pub fn centre_on_close(&mut self, newest: Option<&Bar>, auto: (f64, f64)) -> bool {
-        newest
-            .and_then(|bar| bar.close.to_f64())
-            .is_some_and(|price| self.centre_on(price, auto))
+    /// Let the manual frame follow the last price as [`Self::centre_on`]'s
+    /// does, where it stands: the tape's double click back to live, which
+    /// leaves the frame where the trader put it until the price nears an edge.
+    pub fn follow_last(&mut self) {
+        self.follows_last = self.manual.is_some();
+    }
+
+    /// Slide a frame [`Self::centre_on`] or [`Self::follow_last`] set, span unchanged, just far enough
+    /// that `price` sits at least [`LIVE_EDGE_FRACTION`] of the span inside
+    /// either edge: a live view keeps its last price on screen without
+    /// recentring it. Auto-fit already holds every visible bar, and a frame
+    /// the trader set, panned or zoomed is theirs, so both are left alone.
+    /// Answers whether the range moved; a non-finite price moves nothing.
+    pub fn keep_in_view(&mut self, price: f64) -> bool {
+        let followed = self.follows_last && price.is_finite();
+        let Some((lo, hi)) = self.manual.filter(|_| followed) else {
+            return false;
+        };
+        let edge = (hi - lo) * LIVE_EDGE_FRACTION;
+        let shift = if price > hi - edge {
+            price - (hi - edge)
+        } else if price < lo + edge {
+            price - (lo + edge)
+        } else {
+            return false;
+        };
+        self.manual = Some((lo + shift, hi + shift));
+        true
+    }
+
+    /// The frame's live framing of `newest`'s close, the series' last price:
+    /// [`Self::centre_on`] it when a return to live asked (`centre`), else
+    /// [`Self::keep_in_view`] while the pane shows live (`live`). Answers
+    /// whether the range moved; `false` without a bar.
+    pub fn follow(
+        &mut self,
+        centre: bool,
+        live: bool,
+        newest: Option<&Bar>,
+        auto: (f64, f64),
+    ) -> bool {
+        let Some(price) = newest.and_then(|bar| bar.close.to_f64()) else {
+            return false;
+        };
+        (centre && self.centre_on(price, auto)) || (live && self.keep_in_view(price))
     }
 
     #[must_use]
@@ -213,6 +252,7 @@ impl PriceView {
         }
         let (lo, hi) = self.resolve(auto);
         self.manual = Some((lo + delta, hi + delta));
+        self.follows_last = false;
     }
 
     /// Pan by a screen drag instead of a price delta: positive `delta_px`
@@ -243,6 +283,7 @@ impl PriceView {
         let center = f64::midpoint(lo, hi);
         let half = ((hi - lo) / 2.0 * factor).max(1e-9);
         self.manual = Some((center - half, center + half));
+        self.follows_last = false;
     }
 
     /// [`Self::zoom`] for the gutter drag: expanding to [`FLIP_SPAN_FACTOR`]

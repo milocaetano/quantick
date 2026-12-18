@@ -2,7 +2,7 @@
 //! menu's "Show trades" rows.
 //!
 //! Contract: a pane keeps one [`TradeDisplay`]; its five values persist as
-//! pane switches under the `TRADES_*` ids (`quantick_chart::pane_switch`), so
+//! pane settings under the `TRADES_*` ids (`quantick_stores::pane_setting`), so
 //! a workspace saves and reopens them and the wire sets a source with
 //! `set_pane_switch`. The scope is [`TradeScope`], set as one choice
 //! (`MenuIntent::SetTradeScope`) because it moves two switches together.

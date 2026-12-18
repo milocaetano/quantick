@@ -7,7 +7,6 @@
 use eframe::egui;
 
 use crate::app::arrangement_host::ArrangementHost;
-use crate::config::AppConfig;
 use crate::loading::LoadingTask;
 use crate::replay_view::ReplayAction;
 use crate::shell::Tab;
@@ -15,6 +14,7 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
 use crate::surfaces::{HostEffect, Surfaces, ViewContext};
+use quantick_stores::config::AppConfig;
 use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
 
 /// The browser window and, while the *active* tab plays a session, its
@@ -145,6 +145,9 @@ pub(super) fn draw_dock(
     )
 }
 
+/// What a loud centring on a trade the flow chart's bars do not reach says.
+const OFF_TAPE: &str = "This trade is outside the bars on the flow chart - nothing to centre on.";
+
 /// The ledger's jump-to-trade: center the flow pane on the round trip's
 /// midpoint, the object manager's own "select and centre".
 ///
@@ -183,10 +186,7 @@ pub(in crate::app) fn center_flow_on_trade(tab: &mut Tab, opened: i64, closed: i
                 "jump-to-trade refused: the flow chart has no bar for the fills"
             );
             if loud {
-                tab.paper.show_toast(
-                    "This trade is outside the bars on the flow chart - nothing to centre on."
-                        .to_owned(),
-                );
+                tab.paper.show_toast(OFF_TAPE.to_owned());
             }
         }
     }
@@ -198,7 +198,7 @@ pub(in crate::app) fn center_flow_on_trade(tab: &mut Tab, opened: i64, closed: i
 pub(super) fn observe_connections(
     ctx: &egui::Context,
     tabs: &mut ArrangementHost,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
     now_ms: i64,
     active_stall: Option<&quantick_sources::recovery::Stall>,
 ) {

@@ -2,6 +2,7 @@
 //! adapters with one declared dependency hoisted: each swap does visible
 //! harm, which is what the declaration exists to refuse.
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::ReportHarness as _;
 
 use super::frame::FrameStage;
 use super::*;
@@ -465,14 +466,11 @@ fn the_pinned_inspector_before_the_demo_misses_the_selection_it_made() {
         );
         for _ in 0..8 {
             staged_frame(&mut app, &ctx, order);
-            if !app.surfaces.drawing_chrome.demos().gallery_requested() {
+            if !demos(&app).gallery_requested() {
                 break;
             }
         }
-        assert!(
-            !app.surfaces.drawing_chrome.demos().gallery_requested(),
-            "the demo ran"
-        );
+        assert!(!demos(&app).gallery_requested(), "the demo ran");
         assert!(
             app.active_tab()
                 .drawing_pane()
@@ -841,10 +839,10 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         app.runtime.workspace.trades_dir_picker().hold((), dialog);
         let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
         sender.send(None).unwrap();
-        app.runtime
-            .workspace
-            .picker_mut()
-            .hold(crate::workspace_picker::WorkspacePick::Import, dialog);
+        app.runtime.workspace.picker_mut().hold(
+            quantick_shell_runtime::workspace_picker::WorkspacePick::Import,
+            dialog,
+        );
     }
 
     let ctx = egui::Context::default();

@@ -2,10 +2,10 @@
 //! framing on the addressed pane ([`crate::axis_pane::AxisPane`]), over the
 //! same pane state as their gestures.
 use crate::call::{answer, parse};
-use crate::wire::price_axis::{PriceAxisInput, PriceAxisResult};
-use crate::wire::tape_view::{TapeViewInput, TapeViewResult};
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::price_axis::{PriceAxisInput, PriceAxisResult};
+use quantick_control_wire::tape_view::{TapeViewInput, TapeViewResult};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
 
@@ -25,16 +25,16 @@ pub fn register<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
 ) -> Result<(), RegistryError> {
     registry.register(
         spec_descriptor::<
-            crate::wire::price_axis::PriceAxisInput,
-            crate::wire::price_axis::PriceAxisResult,
-        >(&crate::wire::price_axis::PRICE_AXIS),
+            quantick_control_wire::price_axis::PriceAxisInput,
+            quantick_control_wire::price_axis::PriceAxisResult,
+        >(&quantick_control_wire::price_axis::PRICE_AXIS),
         set_price,
     )?;
     registry.register(
         spec_descriptor::<
-            crate::wire::tape_view::TapeViewInput,
-            crate::wire::tape_view::TapeViewResult,
-        >(&crate::wire::tape_view::TAPE_VIEW),
+            quantick_control_wire::tape_view::TapeViewInput,
+            quantick_control_wire::tape_view::TapeViewResult,
+        >(&quantick_control_wire::tape_view::TAPE_VIEW),
         set_tape,
     )
 }

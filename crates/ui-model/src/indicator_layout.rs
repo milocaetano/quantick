@@ -24,12 +24,13 @@
 //! attached to and out of every layout: they are an agent's overlay, removed
 //! by the agent, and were never part of what a trader keeps.
 
+use crate::invariant::Invariant;
 use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
-use quantick_control_handlers::indicator_host::IndicatorRefusal;
-use quantick_control_handlers::native_indicator_wire as wire;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::native_indicator as wire;
 use quantick_indicators::InputValue;
 use quantick_stores::indicator_state::{SavedInputExt as _, SavedPlotStyleExt as _};
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary, script_title};
@@ -172,7 +173,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                     values: Vec::new(),
                 };
                 let slot = self.panes.host(at)?.add(source);
-                let owner = self.slot_at(at, slot).expect("existing indicator pane");
+                let owner = self.slot_at(at, slot).invariant("existing indicator pane");
                 self.registry.register_restored(owner, kind.clone());
                 return Some(slot);
             }
@@ -223,7 +224,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 views.show_unloaded_script(name, script_title(name), message)
             }
         };
-        let owner = self.slot_at(at, slot).expect("existing indicator pane");
+        let owner = self.slot_at(at, slot).invariant("existing indicator pane");
         self.registry.register_restored(owner, kind.clone());
         if let (Some(index), Some((_, mtime))) = (index, file_info) {
             self.registry.watch_script(owner, index, mtime);
@@ -234,7 +235,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
     /// Take every layout slot off one pane, view and worker alike.
     pub fn remove_layout_indicators(&mut self, at: PaneAt) {
         for slot in self.registry.layout_slots_at(at.0, at.1) {
-            let target = self.slot_at(at, slot).expect("existing indicator pane");
+            let target = self.slot_at(at, slot).invariant("existing indicator pane");
             self.remove_silently(target);
         }
     }
@@ -251,7 +252,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
             let Some(slot) = self.add(at, entry.kind) else {
                 continue;
             };
-            let owner = self.slot_at(at, slot).expect("existing indicator pane");
+            let owner = self.slot_at(at, slot).invariant("existing indicator pane");
             match entry.inputs {
                 SavedInputs::Bind(values) => {
                     self.panes
@@ -460,7 +461,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
         let Some(at) = self.locate(tab, pane) else {
             return false;
         };
-        let origin = self.slot_at(at, slot).expect("addressed indicator pane");
+        let origin = self.slot_at(at, slot).invariant("addressed indicator pane");
         if self.edit_coordinates(origin).is_none() || !self.set_guide_view(origin, enabled) {
             return false;
         }
@@ -565,7 +566,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 IndicatorEdit::Hidden(owner)
             }
             wire::Prepared::Remove => IndicatorEdit::Remove(owner),
-            wire::Prepared::Add(_) => unreachable!("add dispatched above"),
+            wire::Prepared::Add(_) => crate::invariant::broken("add dispatched above"),
         };
         self.apply(edit);
         Ok(slot.0)

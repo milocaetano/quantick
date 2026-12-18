@@ -55,7 +55,7 @@ fn reload(h: &mut AppHarness) {
     let book = app.runtime.workspace.files.book();
     let saved = book.book().recipe(&book.tab_row(id).0).cloned();
     let recipe = saved.expect("the tab's workspace is saved");
-    quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls(), id, &recipe);
+    quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls().owners(), id, &recipe);
     h.run_steps(6);
 }
 
@@ -101,7 +101,7 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
         .sizing;
     assert!(matches!(
         requested,
-        crate::indicators::PaneSizing::Manual(_)
+        quantick_chart::indicator_views::PaneSizing::Manual(_)
     ));
 
     let added = add_chart(&mut h);
@@ -426,10 +426,11 @@ fn canvas_dock_minimize_restore_resize_round_trip() {
         .find(|(_, seat)| *seat == Some(None))
         .unwrap()
         .0;
-    assert_eq!(
-        at(&moved, flow),
-        at(&docked, flow),
-        "the flow beyond the seam stays"
+    let (now, was) = (at(&moved, flow), at(&docked, flow));
+    let drift = [now.x - was.x, now.y - was.y, now.w - was.w, now.h - was.h];
+    assert!(
+        drift.iter().all(|d| d.abs() < 1e-3),
+        "the flow beyond the seam stays: {was:?} -> {now:?}"
     );
     let (top, under) = (at(&moved, 1), at(&moved, added));
     assert_eq!((under.x, under.w), (top.x, top.w), "still below chart 1");

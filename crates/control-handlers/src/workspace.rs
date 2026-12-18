@@ -10,18 +10,19 @@
 
 use crate::ids::Invariant as _;
 use crate::tabs::OpenTabs;
-use crate::wire::workspace::{
-    CanvasView, LayoutTabSnapshot, MODULE_ID, SCHEMA_VERSION, SCOPE_ID,
-    SPLIT_FRACTION_DECIMAL_PLACES, WorkspacePane, WorkspaceSnapshot, WorkspaceTab,
-};
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, canonical_f32, wire_usize},
 };
 use quantick_control_host::{
     projection::{CaptureContext, ProjectionRegistry, ProjectionRegistryError},
-    wire::{CanvasLayoutDto, PaneSideDto, canonical_f32, wire_usize},
+    wire::CanvasLayoutDto,
+};
+use quantick_control_wire::workspace::{
+    CanvasView, LayoutTabSnapshot, MODULE_ID, SCHEMA_VERSION, SCOPE_ID,
+    SPLIT_FRACTION_DECIMAL_PLACES, WorkspacePane, WorkspaceSnapshot, WorkspaceTab,
 };
 use quantick_engine::civil::TzOffset;
 use quantick_session::HistorySettings;

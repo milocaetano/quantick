@@ -1,31 +1,12 @@
 //! Bounded live appearance, with a host-selected persistence destination.
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
-use quantick_control::{registry::IdempotencyPolicy, schema::generated_schema, wire::WireU64};
-use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
+use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub const APPEARANCE_CAPABILITY_ID: &str = "appearance.apply";
 pub const SCOPE_ID: &str = "appearance.state";
 pub const MODULE_ID: &str = "appearance";
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ApplyInput {
-    /// Versioned TOML; schema maxLength is 65536 Unicode characters.
-    /// Runtime additionally caps UTF-8 bytes at 65536 before parsing.
-    #[schemars(length(max = 65536))]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    /// Select dark or light instead of source. Exactly one is required.
-    /// Durable choices preserve the original file using a sibling choice store.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(regex(pattern = "^(dark|light)$"))]
-    pub builtin: Option<String>,
-    /// False is session-only. True writes the selected store before publication.
-    #[serde(default)]
-    pub persist: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct AppearanceSnapshot {
@@ -45,44 +26,54 @@ pub struct AppearanceSnapshot {
     pub load_failed: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct ApplyResult {
-    pub state: AppearanceSnapshot,
-    /// Semantic palette/typography change; source/durability may change without it.
-    pub changed: bool,
-}
-
-pub const APPEARANCE: Spec = Spec {
-    id: APPEARANCE_CAPABILITY_ID,
-    module: MODULE_ID,
-    title: "Apply appearance configuration",
-    description: "Apply exactly one of source (version 1 TOML) or builtin (dark/light). Session-only by default. persist=true saves before publication; builtin choices preserve the original file in a sibling choice store, which becomes the active persistence destination. Saves-off refuses persistent changes. Input never selects a path. Invalid candidates/write failures preserve state. Inspect appearance.state; keyed retries replay without another write. External files are not polled.",
-    permissions: LAYOUT_PERMISSIONS,
-    stale_input_safety: Some(
-        "The whole candidate replaces the prior theme. No expected revision is checked; inspect appearance.state before applying. Existing authored chart, drawing and preset overrides are preserved.",
-    ),
-    posture: DURABLE,
-    pagination: None,
-};
-
-pub const READBACKS: &[Readback] = &[snapshot(
-    APPEARANCE_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    SCOPE_ID,
-    "source",
-    "the active source matches the candidate; durable reports the last successful load/save",
-    &[EVERY_OPTIONAL_TEST],
-)
-.replays(
-    1,
-    Expect::Moves,
-    r#"{"source": "version = 1\nname = 'Retry appearance'"}"#,
-)];
-
-/// Published wire documents, owned beside their shapes.
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    vec![(
-        "observer-appearance-state-v1.schema.json",
-        generated_schema::<AppearanceSnapshot>(),
-    )]
+crate::define_capability! {
+    pub const APPEARANCE_CAPABILITY_ID: &str = "appearance.apply";
+    input: struct ApplyInput {
+        /// Versioned TOML; schema maxLength is 65536 Unicode characters.
+        /// Runtime additionally caps UTF-8 bytes at 65536 before parsing.
+        #[schemars(length(max = 65536))]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub source: Option<String>,
+        /// Select dark or light instead of source. Exactly one is required.
+        /// Durable choices preserve the original file using a sibling choice store.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex(pattern = "^(dark|light)$"))]
+        pub builtin: Option<String>,
+        /// False is session-only. True writes the selected store before publication.
+        #[serde(default)]
+        pub persist: bool,
+    },
+    result: struct ApplyResult {
+        pub state: AppearanceSnapshot,
+        /// Semantic palette/typography change; source/durability may change without it.
+        pub changed: bool,
+    },
+    spec: APPEARANCE = {
+        module: MODULE_ID,
+        title: "Apply appearance configuration",
+        description: "Apply exactly one of source (version 1 TOML) or builtin (dark/light). Session-only by default. persist=true saves before publication; builtin choices preserve the original file in a sibling choice store, which becomes the active persistence destination. Saves-off refuses persistent changes. Input never selects a path. Invalid candidates/write failures preserve state. Inspect appearance.state; keyed retries replay without another write. External files are not polled.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "The whole candidate replaces the prior theme. No expected revision is checked; inspect appearance.state before applying. Existing authored chart, drawing and preset overrides are preserved.",
+        ),
+        posture: DURABLE,
+    },
+    readbacks: [
+        snapshot(
+            APPEARANCE_CAPABILITY_ID,
+            IdempotencyPolicy::Optional,
+            SCOPE_ID,
+            "source",
+            "the active source matches the candidate; durable reports the last successful load/save",
+            &[EVERY_OPTIONAL_TEST],
+        )
+        .replays(
+            1,
+            Expect::Moves,
+            r#"{"source": "version = 1\nname = 'Retry appearance'"}"#,
+        ),
+    ],
+    documents: [
+        ("observer-appearance-state-v1.schema.json", AppearanceSnapshot),
+    ],
 }

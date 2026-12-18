@@ -15,9 +15,11 @@ fn tree_at(lines: usize, ceiling: usize) -> ScratchDir {
         "fn line() {}\n".repeat(lines),
     )
     .unwrap();
-    fs::write(
-        root.join(app_lines::BASELINE_FILE),
-        format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
+    crate::guard_manifest::write_section(
+        root.path(),
+        app_lines::BASELINE_FILE,
+        app_lines::POLICY.section,
+        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     )
     .unwrap();
     root
@@ -33,7 +35,8 @@ fn guard() -> &'static Guard {
 fn fragment(root: &Path, name: &str, content: &str) {
     let dir = root.join(app_lines::POLICY.raises_dir());
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join(name), content).unwrap();
+    let prefix = app_lines::POLICY.raise_prefix().unwrap_or_default();
+    fs::write(dir.join(format!("{prefix}{name}")), content).unwrap();
 }
 
 #[test]
@@ -83,14 +86,30 @@ fn missing_corrupt_and_rewritten_bases_fail_closed() {
     assert!(!check(head.path(), base.path(), guard()).is_empty());
     fs::remove_file(base.join(app_lines::BASELINE_FILE)).unwrap();
     assert!(!check(head.path(), base.path(), guard()).is_empty());
+    // Lost its baseline and has no fragments either: still closed.
+    fs::remove_dir_all(base.join(app_lines::POLICY.raises_dir())).unwrap();
+    fs::remove_dir_all(head.join(app_lines::POLICY.raises_dir())).unwrap();
+    assert!(!check(head.path(), base.path(), guard()).is_empty());
+}
+
+#[test]
+fn an_existing_ratchet_with_no_trace_in_the_base_fails_closed() {
+    let base = tree(10);
+    let head = tree(10);
+    fs::remove_file(base.join(app_lines::BASELINE_FILE)).unwrap();
+    assert!(!base.join(app_lines::POLICY.raises_dir()).exists());
+    assert!(!head.join(app_lines::POLICY.raises_dir()).exists());
+    assert!(!check(head.path(), base.path(), guard()).is_empty());
 }
 
 #[test]
 fn changed_baseline_cannot_forge_a_raise() {
     let base = tree(500);
     let head = tree(501);
-    fs::write(
-        head.join(app_lines::BASELINE_FILE),
+    crate::guard_manifest::write_section(
+        head.path(),
+        app_lines::BASELINE_FILE,
+        app_lines::POLICY.section,
         "!budget 1001\ncrates/ui-egui 1001\n",
     )
     .unwrap();
@@ -157,8 +176,10 @@ fn fold_never_authorizes_new_growth() {
     let base = tree(500);
     let head = tree(501);
     fragment(base.path(), "old.txt", "crates/ui-egui +10\n!budget +10\n");
-    fs::write(
-        head.join(app_lines::BASELINE_FILE),
+    crate::guard_manifest::write_section(
+        head.path(),
+        app_lines::BASELINE_FILE,
+        app_lines::POLICY.section,
         "!budget 1010\ncrates/ui-egui 1010\n",
     )
     .unwrap();
@@ -189,8 +210,10 @@ fn downward_rewrite_cannot_hide_an_existing_fragment_edit() {
     let head = tree(500);
     fragment(base.path(), "old.txt", "crates/ui-egui +10\n!budget +10\n");
     fragment(head.path(), "old.txt", "crates/ui-egui +5\n!budget +5\n");
-    fs::write(
-        head.join(app_lines::BASELINE_FILE),
+    crate::guard_manifest::write_section(
+        head.path(),
+        app_lines::BASELINE_FILE,
+        app_lines::POLICY.section,
         "!budget 900\ncrates/ui-egui 900\n",
     )
     .unwrap();
@@ -201,7 +224,6 @@ fn downward_rewrite_cannot_hide_an_existing_fragment_edit() {
 fn delta_keeps_the_absolute_file_ceiling() {
     let base = tree(1500);
     let head = tree(1500);
-    fs::write(head.join(crate::size::BASELINE_FILE), "!budget 0\n").unwrap();
     let size_guard = crate::GUARDS.iter().find(|g| g.name == "size").unwrap();
     assert!(check(head.path(), base.path(), size_guard).is_empty());
     fs::write(
@@ -248,7 +270,13 @@ fn a_directive_amendment_beside_a_raise_passes_but_a_number_edit_does_not() {
     let head = tree(501);
     let signed = |root: &Path, shape: &str, ceiling: usize| {
         let text = format!("!shape Root\t{shape}\n!budget {ceiling}\ncrates/ui-egui {ceiling}\n");
-        fs::write(root.join(app_lines::BASELINE_FILE), text).unwrap();
+        crate::guard_manifest::write_section(
+            root,
+            app_lines::BASELINE_FILE,
+            app_lines::POLICY.section,
+            &text,
+        )
+        .unwrap();
     };
     signed(base.path(), "pub|struct |a : u8", 1000);
     fragment(head.path(), "branch.txt", "crates/ui-egui +1\n!budget +1\n");

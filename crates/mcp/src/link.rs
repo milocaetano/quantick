@@ -14,9 +14,9 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use quantick_control::{
+    envelope::ResponseEnvelope,
     error::{ControlError, codes},
     id::{ErrorCode, IdempotencyKey, InstanceId, static_id},
-    wire::ResponseEnvelope,
 };
 use quantick_control_local::{
     client::{ConnectOptions, LiveInstances, LocalClient, discover, discover_in},

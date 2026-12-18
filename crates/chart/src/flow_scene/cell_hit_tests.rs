@@ -57,16 +57,7 @@ fn projection(cells: Vec<HeatmapCell>) -> Arc<HeatmapProjection> {
 
 /// A frame of one candle and the lane, a candle cell of 1 and a lane cell of 2.
 fn frame() -> VisibleOrderflow {
-    VisibleOrderflow {
-        projection: projection(vec![cell(0.0, 0.5, 1), cell(0.5, 1.0, 2)]),
-        first_bar_index: 0,
-        slot_count: 2,
-        live_edge: None,
-        on_newest_bar: true,
-        volume_dots: None,
-        tape_overlay: None,
-        current_book_live: true,
-    }
+    VisibleOrderflow::fixture(projection(vec![cell(0.0, 0.5, 1), cell(0.5, 1.0, 2)]), 2)
 }
 
 /// Capture on, both depth switches on, a 300 px lane.
@@ -100,6 +91,7 @@ fn hit_at(config: &HeatmapConfig, position: (f32, f32)) -> Option<Decimal> {
     let probe = CellProbe {
         layout: layout(&viewport),
         position,
+        axis: None,
     };
     flow_cell_at(probe, config, &frame(), || None).map(|hit| hit.quantity)
 }
@@ -153,6 +145,7 @@ fn the_topmost_cell_wins_where_cells_overlap() {
     let probe = CellProbe {
         layout: layout(&viewport),
         position: centre(layout(&viewport), &cell(0.0, 0.5, 1)),
+        axis: None,
     };
     let hit = flow_cell_at(probe, &config(), &frame, || None).unwrap();
     assert_eq!(hit.quantity, Decimal::from(3), "the last painted is on top");
@@ -174,6 +167,7 @@ fn the_held_book_is_read_only_in_the_lane_and_carries_its_end() {
         let probe = CellProbe {
             layout: layout(&viewport),
             position,
+            axis: None,
         };
         let hit = flow_cell_at(probe, &config(), &frame(), || {
             asked.set(asked.get() + 1);
@@ -191,6 +185,7 @@ fn the_held_book_is_read_only_in_the_lane_and_carries_its_end() {
     let probe = CellProbe {
         layout: layout(&viewport),
         position: lane,
+        axis: None,
     };
     let hit = flow_cell_at(probe, &lane_off, &frame(), || {
         asked.set(asked.get() + 1);
@@ -210,6 +205,7 @@ fn a_cell_edge_is_inside() {
         let probe = CellProbe {
             layout: layout(&viewport),
             position,
+            axis: None,
         };
         flow_cell_at(probe, &config(), &frame, || None).map(|hit| hit.quantity)
     };
@@ -228,5 +224,32 @@ fn a_cell_edge_is_inside() {
         ("just right", (rect.right + 0.01, rect.bottom), None),
     ] {
         assert_eq!(hit(position), expected, "{row}");
+    }
+}
+
+/// A frame placed on prices `100..200` and painted on an axis of `125..225`
+/// is read where it was painted: the pointer and the paint agree while the
+/// worker catches up with a vertical pan.
+#[test]
+fn the_pointer_reads_a_stale_row_on_the_axis_it_was_painted_on() {
+    let viewport = Viewport::new();
+    let mut frame = frame();
+    let mut moved = (*frame.projection).clone();
+    moved.price_window =
+        quantick_orderflow::projection::PriceWindow::new(Decimal::from(100), Decimal::from(200));
+    frame.projection = Arc::new(moved);
+    let axis = Some((125.0, 225.0));
+    let painted = centre(layout(&viewport).on_frame(&frame, axis), &cell(0.0, 0.5, 1));
+    for (row, axis, expected) in [
+        ("on the painted axis", axis, Some(Decimal::ONE)),
+        ("where it was projected", None, None),
+    ] {
+        let probe = CellProbe {
+            layout: layout(&viewport),
+            position: painted,
+            axis,
+        };
+        let hit = flow_cell_at(probe, &config(), &frame, || None);
+        assert_eq!(hit.map(|hit| hit.quantity), expected, "{row}");
     }
 }

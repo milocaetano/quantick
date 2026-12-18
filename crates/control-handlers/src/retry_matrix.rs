@@ -1,7 +1,7 @@
 //! The retry matrix's judgement over the registry: [`drift`] compares the rows
-//! `crate::wire::retry_matrix` declares with the registry a
-//! contract serves, and [`render`] turns the two into
-//! `docs/control-plane/retry-matrix.md` once they agree.
+//! `quantick_control_wire::retry_matrix` declares with the registry a
+//! contract serves, and [`render`] turns the two into the retry matrix
+//! document once they agree.
 //!
 //! The row type, the reach a grant has and the generated marker are the wire
 //! vocabulary and stay in `crate::wire`; what this module adds is the join of

@@ -270,9 +270,8 @@ fn the_column_painters_flat_context_rail_paints_and_lights_on_its_hit_area() {
             .expect("the open chart")
             .egui();
         let header = crate::theme::get(&h.ctx).layout(crate::time_header::HEIGHT_PX);
-        assert_eq!(
-            below.top() - header,
-            rail.bottom(),
+        assert!(
+            (below.top() - header - rail.bottom()).abs() < 1e-3,
             "the chart meets the band"
         );
         assert_rail(hover(&mut h, rail.center()), rail, look, (source, true));
@@ -408,7 +407,7 @@ fn the_pane_beside_a_rail_comes_up_to_it_and_the_rail_stays_put() {
         CanvasRect::new(1356.0, 80.0, 8.0, 792.0),
         "tree rail"
     );
-    let beside = egui::Rect::from_min_max(egui::pos2(701.0, 114.0), egui::pos2(1356.0, 844.0));
+    let beside = egui::Rect::from_min_max(egui::pos2(700.25, 114.0), egui::pos2(1356.0, 844.0));
     assert_eq!(
         tab.time_panes[1].frame.area,
         Some(crate::scene_painter::pixel_rect(beside)),

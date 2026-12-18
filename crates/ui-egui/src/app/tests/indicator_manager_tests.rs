@@ -1,8 +1,9 @@
 use super::*;
 use crate::app::tests::update_indicator_settings;
 use crate::app::tests::{click_at, pane_point, settle_indicators, split_harness};
-use crate::app::{QuantickApp, TabSlot};
+use crate::app::{GatewayPort as _, QuantickApp};
 use crate::toolbar::ToolbarAction;
+use quantick_chart::indicator_registry::TabSlot;
 use quantick_indicators::InputValue;
 use quantick_ui_model::indicator_settings::Intent;
 
@@ -12,7 +13,7 @@ fn dialog_app() -> QuantickApp {
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     settle_indicators(app);
     let target = TabSlot {
-        workspace: crate::app::WORKSPACE_ID,
+        workspace: quantick_shell_runtime::workspace_runtime::WORKSPACE_ID,
         pane: app.active_tab().pane(PaneSide::Time(0)).id,
         tab: app.runtime.tabs.active_id(),
         side: PaneSide::Time(0),

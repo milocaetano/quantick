@@ -1,4 +1,6 @@
 //! Before-extraction characterizations through the actual bounded worker.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::indicator_session::{IndicatorSource, SlotId};
 use quantick_backpressure::progress::{Phase, test_support::Gate};

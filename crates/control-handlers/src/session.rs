@@ -9,18 +9,17 @@
 //! while a recording is linked — the replay as a [`ReplayReading`]. Everything the
 //! two scopes decide from those is here.
 
-pub use crate::wire::session::*;
+pub use quantick_control_wire::session::*;
 
 use quantick_control::{
     id::{ModuleId, SnapshotScopeId},
     limits::{CONTROL_SNAPSHOT_MAX_CLOSED_TRADES, CONTROL_SNAPSHOT_MAX_WORKING_ORDERS},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, canonical_decimal, canonical_f32, unavailable, wire_usize},
 };
 use quantick_control_host::{
     projection::{CaptureContext, ProjectionRegistryError},
     trace::ReplayTraceFile,
-    wire::{canonical_decimal, canonical_f32, unavailable, wire_usize},
 };
 use quantick_paper::{format::PositionSummary, risk_sizing::RiskState};
 use quantick_replay::Session;

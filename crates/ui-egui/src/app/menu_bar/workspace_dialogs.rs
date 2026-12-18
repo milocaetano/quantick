@@ -1,7 +1,6 @@
 //! Manage workspaces and the name dialogs: `manage_workspaces` sheets on the
 //! one painter the menu uses; their state, keys and answers are headless.
 use eframe::egui::{self, Key, Modifiers as Mods, Order};
-use quantick_control_handlers::workspace_book::manage::fill_create;
 use quantick_session::colour_popover::Key as PopKey;
 use quantick_session::manage_workspaces::{ManageKey, ManageKeys};
 use quantick_session::workspace_menu::{WorkspaceCommand as Command, WorkspaceMenuState as Menu};
@@ -9,7 +8,7 @@ use quantick_ui_model::manage_workspaces as marks;
 
 use super::MenuCommand;
 use super::workspace_rows::{Drawn, Pen, sheet};
-use crate::app::{GatewayPort as _, QuantickApp};
+use crate::app::QuantickApp;
 
 type Measure<'a> = &'a dyn Fn(&str, f32) -> f32;
 
@@ -23,7 +22,13 @@ pub(super) fn dialogs(
     let (tab, mut drawn) = (app.runtime.tabs.active_id(), Vec::new());
     let mut menu = std::mem::take(&mut app.chrome.window_menu.tab_workspace);
     menu.follow_staged(tab, !app.chrome.title_bar.surface.is_home());
-    fill_create(&app.workspace_calls(), &mut menu);
+    let book = app.runtime.workspace.files.book().book();
+    let interval = menu
+        .dialog
+        .as_ref()
+        .and_then(|dialog| app.runtime.tabs.by_id(dialog.tab))
+        .and_then(|tab| tab.focused_pane().series.state.spec().time_interval_ms());
+    menu.fill_create(book, interval);
     let theme = crate::theme::get(ctx);
     let ink = |t: Option<_>| t.map_or(egui::Color32::TRANSPARENT, |t| *theme.get(t));
     let dark = theme.resolved.dark;
@@ -79,7 +84,7 @@ fn manage(
 ) -> Option<Command> {
     let keyed = menu.dialog.is_none();
     let dialog = menu.manage.as_mut().filter(|dialog| dialog.tab == tab)?;
-    let now_ms = crate::metrics::wall_clock_ms();
+    let now_ms = quantick_shell_runtime::metrics::wall_clock_ms();
     if dialog.tick(now_ms) {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }

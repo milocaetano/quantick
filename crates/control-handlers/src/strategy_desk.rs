@@ -28,8 +28,8 @@ use quantick_engine::{Bar, Side};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
-    self as desk, Asset, DeskAction, DeskLink, DeskOutcome, DeskTab, InstanceRef,
-    StrategyDeskCommand, StrategyDeskView, StrategyDetail,
+    self as desk, Asset, DeskAction, DeskCommand as Command, DeskLink, DeskOutcome,
+    DeskSent as Sent, DeskTab, InstanceRef, StrategyDeskCommand, StrategyDeskView, StrategyDetail,
 };
 use quantick_stores::script_library::ScriptLibrary;
 use quantick_trading::ActionSide;
@@ -44,16 +44,17 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
 use crate::market_tab::MarketTabHost;
+use crate::notify::AttentionHost;
 use crate::script_strategy::{
     DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptPane,
     ScriptStrategyHost, ScriptTab, action_words, footprint_warmup, placement, signal_action,
 };
 use crate::session::SessionTab;
 use crate::tabs::{tab_closed, tab_index};
-use crate::wire::readback::{
+use quantick_control_wire::readback::{
     EVERY_FORBIDDEN_TEST, Expect, Readback, TRADE_UNREACHABLE_TEST, journal,
 };
-use crate::wire::script::{SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
+use quantick_control_wire::script::{SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const LIST_CAPABILITY_ID: &str = "strategy.desk.list";
 pub const DETAIL_CAPABILITY_ID: &str = "strategy.desk.detail";
@@ -78,10 +79,6 @@ pub const EVERY_DESK_ACTION_TEST: &str = "every_desk_action_has_a_call";
 
 /// The handler test that sets a script's action and reads it back.
 pub const ACTION_SET_TEST: &str = "script_action_set_reads_back_through_list";
-
-pub type Command = StrategyDeskCommand<DrawingId>;
-/// One command for the tab it names.
-pub type Sent = (u64, Command);
 
 /// The longest symbol or bar type an asset call may give.
 pub const ASSET_TEXT_MAX_BYTES: usize = 64;
@@ -746,6 +743,31 @@ const fn capability(command: &Command) -> &'static str {
         StrategyDeskCommand::SaveAs { .. } => SAVE_AS_CAPABILITY_ID,
         StrategyDeskCommand::Duplicate(_) => DUPLICATE_CAPABILITY_ID,
         StrategyDeskCommand::SetAction { .. } => ACTION_SET_CAPABILITY_ID,
+    }
+}
+
+/// Send `sent` as the trader's hand sends it, and post what the trader must
+/// read: the session's refusal or the library file a save wrote.
+pub fn send_by_hand<H: StrategyDeskHost + AttentionHost + ?Sized>(host: &mut H, sent: Sent) {
+    let (tab_id, command) = sent;
+    let answer = send(host, tab_id, command, TRADER_MAY_START_ORDERS);
+    if let Some(toast) = hand_toast(answer) {
+        host.attention().show_toast(toast);
+    }
+}
+
+/// The trader may start a drawn instance's paper orders again; an agent
+/// through `strategy.desk.*` may not.
+const TRADER_MAY_START_ORDERS: bool = true;
+
+/// What the trader reads after a send answered `answer`; `None` when nothing
+/// needs saying.
+fn hand_toast(answer: Result<CommandResult, ControlError>) -> Option<String> {
+    match answer {
+        Ok(result) => result
+            .saved_as
+            .map(|file| format!("saved to the library as {file}")),
+        Err(refused) => Some(refused.message),
     }
 }
 

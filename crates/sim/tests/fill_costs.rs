@@ -2,6 +2,7 @@
 //! commission on both sides of each round trip, and conservative limits
 //! that need a print one tick through. The tick is 5, as on the mini index.
 //! Free costs are the fill model every other test in this crate pins.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{Side, Trade};
 use quantick_sim::Simulator;

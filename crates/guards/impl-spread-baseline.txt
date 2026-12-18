@@ -1,4 +1,0 @@
-# One ceiling: the most files one type's inherent impl blocks may span.
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/type_size/spread.rs.
-!budget 4
-impl-spread 4

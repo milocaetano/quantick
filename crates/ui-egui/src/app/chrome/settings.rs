@@ -1,14 +1,13 @@
 //! Feed the Settings model its owners' values and carry out what its rows ask.
 use eframe::egui;
-use quantick_control_handlers::settings::SettleError;
-use quantick_control_handlers::settings::{SettingsAct, SettingsOwner, SettingsReadings};
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
+use quantick_control_handlers::settings::{SettingsOwner, SettleError};
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings, SettingsSection};
 use quantick_ui_model::settings_window::{Action, AgentNote, Effects, Facts, Intent, Model};
 use quantick_ui_model::{HostEffect, Slot};
 
 use crate::app::chart_layers_wiring::LayerWiring;
 use crate::app::{deal_recording_wiring as deals, workspace_calls::WorkspaceCalls};
-use crate::control::ControlAccess;
+use crate::surfaces::access_panel::AccessPanel;
 use crate::surfaces::{Adapter, ViewContext, settings_window::View};
 
 /// Bring Settings up on `section`, on this window.
@@ -22,22 +21,28 @@ pub(in crate::app) fn open(
     settings.update(Intent::Open(section));
 }
 
-/// Draw Settings, which is up, on the window that owns it.
-pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) {
+/// Draw Settings, which is up, on the window that owns it; returns any row acts
+/// for the caller to send through [`quantick_ui_model::command::UiCommandPort`].
+pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Vec<SettingsAct> {
     let access = desk.control.control_access.as_ref();
     let facts = Box::new(Facts {
         readings: desk.readings(),
-        agent: access.map(ControlAccess::panel_facts).unwrap_or_default(),
+        agent: access.map(AccessPanel::panel_facts).unwrap_or_default(),
         agent_note: access.and_then(|gate| AgentNote::of(gate.start_error(), gate.status_note())),
     });
     desk.surfaces.settings_window.update(Intent::Observe(facts));
     let response =
         (desk.surfaces).draw_slot_unscoped(Slot::Settings, &mut ViewContext { ctx, ui: None });
+    let mut row_acts = Vec::new();
     for effect in response.model_effects {
         if let HostEffect::SettingsWindow(Effects { action: Some(act) }) = effect {
-            settle(desk, ctx, act);
+            match act {
+                Action::Row(row) => row_acts.push(row),
+                other => settle(desk, ctx, other),
+            }
         }
     }
+    row_acts
 }
 
 /// Carry out what a row asked. The Agent access acts are the window's own: the
@@ -76,7 +81,7 @@ impl SettingsOwner for WorkspaceCalls<'_> {
             SettingsAct::OpenAppearance => {
                 let chart_settings = &mut self.surfaces.chart_settings.model_state;
                 (LayerWiring::of(self.runtime, chart_settings))
-                    .open_settings(crate::surfaces::ChartSettingsTab::Candles);
+                    .open_settings(quantick_stores::candle_settings::ChartSettingsTab::Candles);
             }
             SettingsAct::Timezone(tz) => self.runtime.tz = tz,
             SettingsAct::PerfReadings(on) => self.health.show_perf = on,

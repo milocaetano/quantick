@@ -7,15 +7,15 @@
 //! what a toolbar looks like.
 
 use eframe::egui;
-use quantick_control_handlers::market_palette;
-use quantick_control_handlers::window_act::WindowOwner as _;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
+use quantick_shell_runtime::ui_commands::commands;
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 
-use crate::app::indicator_manager::IndicatorEdit;
-use crate::indicator_worker::SlotId;
 use crate::toolbar::{self, ToolbarAction};
+use quantick_chart::indicator_session::SlotId;
 use quantick_session::tab::layout;
+use quantick_ui_model::indicator_layout::IndicatorEdit;
 
 use crate::app::{GatewayPort, QuantickApp};
 
@@ -23,8 +23,8 @@ use crate::app::{GatewayPort, QuantickApp};
 // The history button retries those retained pages through its ordinary action.
 fn toolbar_caps(
     tab: &crate::shell::Tab,
-    config: &crate::config::AppConfig,
-) -> crate::config::FeedCapabilities {
+    config: &quantick_stores::config::AppConfig,
+) -> quantick_stores::config::FeedCapabilities {
     let mut caps = tab.capabilities(config);
     caps.history_paging |= tab.panes().any(|(pane, _)| pane.history_failed());
     caps
@@ -74,7 +74,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
         egui::Popup::open_id(ctx, popup);
     }
     #[cfg(any(feature = "scenario-harness", test))]
-    super::discipline_window::harness(app.workspace_calls().bound(), ctx);
+    super::discipline_window::harness(app, ctx);
     let scope = app.runtime.tabs.windows().presented().0;
     app.surfaces
         .retain_slot_scopes(quantick_ui_model::Slot::Toolbar, |scope| {
@@ -164,14 +164,14 @@ impl QuantickApp {
             return self.trade(command);
         }
         if let Some(act) = action.window_act() {
-            _ = self.workspace_calls().bound().act(act);
+            _ = commands(self.as_window()).send(UiCommand::Window(act));
             return;
         }
         match action {
             ToolbarAction::LoadHistory(reach) => self.tabs_mut().press_active_history(reach),
             ToolbarAction::CancelHistory => _ = self.active_tab_mut().cancel_history(),
             ToolbarAction::SwitchMarket => {
-                _ = market_palette::show(self as &mut super::super::ControlWindow, "", true);
+                _ = commands(self.as_window()).send(UiCommand::switch_market());
             }
             ToolbarAction::DealRecording(action) => {
                 self.workspace_calls().bound().apply_deal_recording(action);
@@ -202,7 +202,7 @@ impl QuantickApp {
                 let tabs = &mut self.runtime.tabs;
                 let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(target.1);
                 let registry = &mut self.runtime.indicators.registry;
-                let attached = registry.attach_native(pane, target, id);
+                let attached = registry.attach_native(&mut pane.core, target, id);
                 self.indicator_wiring()
                     .apply_indicator_edit(IndicatorEdit::Attached(attached));
             }

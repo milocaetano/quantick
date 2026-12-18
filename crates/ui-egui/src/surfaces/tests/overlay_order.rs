@@ -194,8 +194,8 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
             model_effects: vec![
                 HostEffect::First(effect),
                 HostEffect::StrategyPopup(quantick_ui_model::strategy_popup::Effects {
-                    test_alert: Some(crate::audio::Cue::new(
-                        crate::audio::AlertSound::default(),
+                    test_alert: Some(quantick_strategy::sound::Cue::new(
+                        quantick_strategy::sound::AlertSound::default(),
                         Some(1),
                     )),
                     ..Default::default()
@@ -213,8 +213,8 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
             model_effects: vec![
                 HostEffect::Second(effect),
                 HostEffect::StrategyPopup(quantick_ui_model::strategy_popup::Effects {
-                    test_alert: Some(crate::audio::Cue::new(
-                        crate::audio::AlertSound::default(),
+                    test_alert: Some(quantick_strategy::sound::Cue::new(
+                        quantick_strategy::sound::AlertSound::default(),
                         Some(2),
                     )),
                     ..Default::default()
@@ -228,7 +228,7 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         .update(quantick_ui_model::strategy_popup::Intent::Open {
             tab: 0,
             side: crate::pane::PaneSide::Flow,
-            drawing: crate::drawings::DrawingId(1),
+            drawing: quantick_drawings::DrawingId(1),
             form: Box::new(quantick_strategy::presets::StoredPreset::starting_point(
                 quantick_engine::Side::Buy,
             )),
@@ -295,8 +295,8 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         .partition(|effect| matches!(effect, HostEffect::StrategyPopup(_)));
     assert_eq!(
         quantick_ui_model::late_effects::LateEffects::fold(auditions).test_alert,
-        Some(crate::audio::Cue::new(
-            crate::audio::AlertSound::default(),
+        Some(quantick_strategy::sound::Cue::new(
+            quantick_strategy::sound::AlertSound::default(),
             Some(1)
         ))
     );

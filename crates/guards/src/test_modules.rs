@@ -1,11 +1,11 @@
-//! Inline test modules in production code, rationed per file.
+//! Inline test modules in production code, banned.
 //!
 //! Tests live in a sibling `<module>_tests.rs` declared `#[cfg(test)] mod
 //! <module>_tests;`, so the production file stays the size of its behaviour
 //! and a test edit never touches it. A file that still carries a
 //! `#[cfg(test)] mod x { .. }` body is a shape to drain, and the nearest
-//! precedent an agent copies. So each file's count may only fall, and a file
-//! absent from the baseline must count zero.
+//! precedent an agent copies. None is left, so none may come back: there is
+//! no exception list.
 //!
 //! In every `crates/<crate>/src` file that is not a test file it counts one
 //! for a `#[cfg(test)]` module declared with a body. `mod x;` (the sibling
@@ -13,63 +13,33 @@
 //! file with two bodies still counts one, so the total is a count of files.
 //! The scan is lexical over [`lex::mask`]: comments and literal contents are
 //! blanked first.
-//!
-//! Each file's count must stay at its own entry in [`BASELINE_FILE`], on the
-//! shared [`Policy`], with the slack at zero.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
-use crate::error::GuardError;
-use crate::ratchet::{Policy, Unmeasured, complete_total};
+use crate::ratchet::Unmeasured;
 use crate::size;
 use crate::type_size::lex;
 use crate::window_reach::{self, is_ident, skip_space, words};
-
-/// One ceiling per file and the budget over them.
-pub const BASELINE_FILE: &str = "crates/guards/test-modules-baseline.txt";
 
 /// The tree the modules are counted in.
 const SOURCE: &str = "crates";
 
 /// What the guard asks for when a file gains an inline test module.
-pub const REMEDY: &str = "A production file declares a `#[cfg(test)] mod x { .. }` body past its \
-    signed ceiling. Put the tests in a sibling `<module>_tests.rs` declared \
-    `#[cfg(test)] mod <module>_tests;` and keep `use super::*` in it. A deliberate raise is a new \
-    file in crates/guards/test-modules-baseline.d/ named for the branch, `<path> +N` and \
-    `!budget +N` with a comment saying why, never an edit to the baseline. A count that fell \
-    needs no argument: `cargo run -p quantick-guards -- --tighten` writes the new ceiling.";
+pub const REMEDY: &str = "A production file declares a `#[cfg(test)] mod x { .. }` body, and none \
+    may. Put the tests in a sibling `<module>_tests.rs` declared `#[cfg(test)] mod <module>_tests;` \
+    and keep `use super::*` in it. There is no exception list to add the file to.";
 
-/// What the guard asks for when the budget sits above the ceilings.
-pub const BUDGET_SLACK_REMEDY: &str = "The test-modules ceilings fell and the !budget has not \
-    caught up. Nothing has to be argued: `cargo run -p quantick-guards -- --tighten` writes the \
-    new total, and only ever downward.";
-
-/// What the guard asks for when the baseline itself cannot be read as data.
-pub const BASELINE_REMEDY: &str = "crates/guards/test-modules-baseline.txt could not be read as \
-    data, so inline test modules were not checked. Every line is blank, a `#` comment, the one \
-    `!budget <count>` directive, or `<path> <count>`. Fix the line the finding names.";
+/// The one verdict, shared by the scan and the edit-time hook.
+fn verdict(path: &str, count: usize) -> Option<Finding> {
+    Finding::over_cap(path, count, 0, "inline test modules", REMEDY)
+}
 
 /// What the guard asks for when the tree could not be scanned whole.
 pub const UNMEASURED_REMEDY: &str = "Inline test modules could not be counted: a path under \
     crates/ could not be listed, read or decoded. Fix the path the finding names. Until then the \
     guard is not reporting a clean tree; it is reporting that it could not look.";
-
-/// This guard's ratchet: the shared mechanism, with this guard's wording.
-pub const POLICY: Policy = Policy {
-    baseline_file: BASELINE_FILE,
-    // Zero: a file with no entry may not declare an inline test module.
-    threshold: 0,
-    slack: 0,
-    budget_slack: 0,
-    budget_headroom: 0,
-    unit: "inline test modules",
-    remedy: REMEDY,
-    budget_remedy: REMEDY,
-    budget_slack_remedy: BUDGET_SLACK_REMEDY,
-    baseline_remedy: BASELINE_REMEDY,
-};
 
 /// Whether a workspace-relative path is production code under a crate's
 /// `src/`.
@@ -173,59 +143,31 @@ pub fn counts(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     }
 }
 
-/// Every file with an inline test module under `crates/`, summed.
-pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
-    complete_total(&counts(root)?, &[])
-}
-
-/// Every way the tree and the recorded ceilings disagree.
+/// Every counted file over the ban.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let recorded = match POLICY.baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
-    let counts = match counts(root) {
-        Ok(counts) => counts,
-        Err(unmeasured) => {
-            return vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)];
-        }
-    };
-    let seen = |path: &str| counts.iter().any(|(counted, _)| counted == path);
-    POLICY.against(&recorded, &counts, 0, &seen)
+    match counts(root) {
+        Ok(counts) => counts
+            .iter()
+            .filter_map(|(path, count)| verdict(path, *count))
+            .collect(),
+        Err(unmeasured) => vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)],
+    }
 }
 
-/// The edit-time question: one counted file against its own ceiling, or the
-/// whole check for an edit to the baseline or its raises.
+/// The edit-time question: one counted file against the ban.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if POLICY.owns(relative) {
-        return check(root);
-    }
     if !counted(relative) {
         return Vec::new();
     }
-    let recorded = match POLICY.baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
     match fs::read(root.join(relative)).map(String::from_utf8) {
-        Ok(Ok(source)) => POLICY
-            .verdict(recorded.entry(relative), relative, bodies_in(&source))
-            .into_iter()
-            .collect(),
-        // A deleted file's entry is the whole check's to call stale.
+        Ok(Ok(source)) => verdict(relative, bodies_in(&source)).into_iter().collect(),
+        // A deleted file holds nothing.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         _ => vec![Finding::new(
             format!("  {relative}: could not be read as UTF-8"),
             UNMEASURED_REMEDY,
         )],
     }
-}
-
-/// Lower each ceiling to its file's count, and the budget with them.
-pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    let counts =
-        counts(root).map_err(|unmeasured| GuardError::unmeasured("test-modules", unmeasured))?;
-    POLICY.tighten(root, &counts, 0)
 }
 
 #[cfg(test)]

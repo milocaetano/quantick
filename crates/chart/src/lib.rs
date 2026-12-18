@@ -47,7 +47,6 @@ pub mod pane_bands;
 pub mod pane_header;
 pub mod pane_scene;
 pub mod pane_split;
-pub mod pane_switch;
 pub mod paper_scene;
 pub mod price_axis_fit;
 pub mod price_grid;
@@ -63,6 +62,7 @@ pub mod venue_history;
 pub mod viewport;
 pub mod widgets;
 pub use quantick_engine::work_meter;
+pub use quantick_indicators::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
 
 #[cfg(test)]
 #[path = "tests/live_envelope/mod.rs"]

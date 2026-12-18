@@ -83,7 +83,9 @@ impl Eval<'_> {
                     }
                 }
                 Instruction::Advance(node) => self.advance_skipped(*node)?,
-                Instruction::Enter(_) => unreachable!("compiler flattens entry operations"),
+                Instruction::Enter(_) => {
+                    crate::invariant::broken("compiler flattens entry operations")
+                }
                 Instruction::Coerce(id) => self.coerce_register::<false>(*id),
                 Instruction::CollectionCoerce(id) => self.coerce_register::<true>(*id),
                 Instruction::Return(_) => return Ok(self.register(entry)),
@@ -290,9 +292,7 @@ impl Eval<'_> {
             | I::Return(_)
             | I::Coerce(_)
             | I::CollectionCoerce(_)
-            | I::Initialized(..) => {
-                unreachable!("control instruction")
-            }
+            | I::Initialized(..) => crate::invariant::broken("control instruction"),
         };
         self.set_register(id, value);
         Ok(())
@@ -354,7 +354,7 @@ impl Eval<'_> {
                 BinOp::Mul => Value::Num(l * r),
                 BinOp::Div => Value::Num(if r == 0.0 { f64::NAN } else { l / r }),
                 BinOp::Mod => Value::Num(if r == 0.0 { f64::NAN } else { l % r }),
-                _ => unreachable!("logical branch instruction"),
+                _ => crate::invariant::broken("logical branch instruction"),
             });
         }
         let left = self.register(lhs);
@@ -393,7 +393,7 @@ impl Eval<'_> {
             BinOp::Mul => Value::Num(l * r),
             BinOp::Div => Value::Num(if r == 0.0 { f64::NAN } else { l / r }),
             BinOp::Mod => Value::Num(if r == 0.0 { f64::NAN } else { l % r }),
-            _ => unreachable!("logical and equality instructions handled separately"),
+            _ => crate::invariant::broken("logical and equality instructions handled separately"),
         })
     }
 }
