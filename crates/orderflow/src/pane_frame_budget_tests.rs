@@ -36,7 +36,7 @@ fn unpublished(session: &Session, agg_id: u64, offset_ms: i64) -> Trade {
         timestamp_ms: session.latest_ms + offset_ms,
         price: Decimal::from(MID + i64::try_from(agg_id % 4).unwrap() * TICK - TICK),
         quantity: Decimal::from(1 + i64::try_from(agg_id % 7).unwrap()),
-        side: if agg_id % 2 == 0 {
+        side: if agg_id.is_multiple_of(2) {
             Side::Buy
         } else {
             Side::Sell
@@ -63,6 +63,7 @@ fn repaint(
     session: &mut Session,
     config: &HeatmapConfig,
     print_every: i64,
+    pending_prints: i64,
     mut paint: impl FnMut(&VisibleOrderflow, i64),
 ) -> Repaints {
     let bars = session.bars.len();
@@ -86,7 +87,7 @@ fn repaint(
     );
     let mut pane = PaneTape::default();
     let mut agg_id = session.agg_id + 10_000;
-    for offset in 1..=PENDING_PRINTS {
+    for offset in 1..=pending_prints {
         pane.record(&unpublished(session, agg_id, offset), config);
         agg_id += 1;
     }
@@ -99,7 +100,7 @@ fn repaint(
     // The first frame folds the pending prints once.
     pane.complete_frame(config, &ask, Some(&published));
     for frame in 1..=FRAMES {
-        let now_ms = session.latest_ms + PENDING_PRINTS + frame * FRAME_MS;
+        let now_ms = session.latest_ms + pending_prints + frame * FRAME_MS;
         let new = u64::from(print_every > 0 && frame % print_every == 0);
         if new > 0 {
             pane.record(
@@ -126,7 +127,20 @@ fn repaint(
 #[test]
 fn an_idle_frame_over_the_full_depth_tape_does_constant_work() {
     let mut session = session(3, false, 15_000);
-    let idle = repaint(&mut session, &config(false, 15_000), 0, |_, _| {});
+    let idle = repaint(
+        &mut session,
+        &config(false, 15_000),
+        0,
+        PENDING_PRINTS,
+        |_, _| {},
+    );
+    let lagging = repaint(
+        &mut session,
+        &config(false, 15_000),
+        0,
+        4 * PENDING_PRINTS,
+        |_, _| {},
+    );
     let worst = idle.bytes.iter().copied().max().unwrap();
     let total: u64 = idle.bytes.iter().sum();
     eprintln!(
@@ -144,12 +158,23 @@ fn an_idle_frame_over_the_full_depth_tape_does_constant_work() {
         "an idle frame allocated {worst} bytes over {} published cells",
         idle.published_cells
     );
+    assert_eq!(
+        lagging.bytes.iter().max(),
+        Some(&worst),
+        "an idle frame copies none of the pending prints"
+    );
 }
 
 #[test]
 fn a_frame_with_new_prints_costs_what_its_prints_cost() {
     let mut session = session(3, false, 15_000);
-    let busy = repaint(&mut session, &config(false, 15_000), 4, |_, _| {});
+    let busy = repaint(
+        &mut session,
+        &config(false, 15_000),
+        4,
+        PENDING_PRINTS,
+        |_, _| {},
+    );
     assert_eq!(busy.overlaid, FRAMES as usize, "no frame rebuilds the tape");
     for (frame, (bytes, new)) in busy.bytes.iter().zip(&busy.new_prints).enumerate() {
         assert!(
@@ -232,7 +257,7 @@ fn the_overlay_paints_the_complete_tape_over_depth_evidence() {
     let mut session = session(3, false, 15_000);
     let (mut sealed, mut complete) = (TapeDotMemory::default(), TapeDotMemory::default());
     let mut linked = 0;
-    repaint(&mut session, &config, 4, |frame, now_ms| {
+    repaint(&mut session, &config, 4, PENDING_PRINTS, |frame, now_ms| {
         let (overlaid, reference) =
             paint_both(frame, &config, now_ms, (&mut sealed, &mut complete));
         assert_eq!(overlaid.marks, reference.marks, "the tape at {now_ms}");
