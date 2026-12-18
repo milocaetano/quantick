@@ -32,8 +32,9 @@ pub trait Provider {
 
 /// The focused chart a conversation pins, and the tab it saves onto.
 pub trait Chart {
-    /// Capture the focused chart's pane, placement and closed history.
-    fn capture(&mut self) -> Context;
+    /// Capture the focused chart's pane, placement and closed history, or
+    /// `None` when no market window selects a live tab.
+    fn capture(&mut self) -> Option<Context>;
     /// Whether the focused chart is still the one `context` pinned.
     fn shows(&self, context: &Context) -> bool;
     /// The conversation window opened on the captured chart.
@@ -41,10 +42,20 @@ pub trait Chart {
     /// Whether the selected alarm region on the pinned tab can still arm.
     fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), ModelError>;
     /// The pinned tab's closes since its live seam, which warm a saved alarm.
-    fn warm_history(&self, context: &Context) -> Vec<HistoricalClose>;
+    ///
+    /// # Errors
+    ///
+    /// The pinned tab is no longer open.
+    fn warm_history(&self, context: &Context) -> Result<Vec<HistoricalClose>, ModelError>;
     /// Publish the source to the script library under `id`.
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError>;
-    fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId>;
+    /// The pinned tab's strategies, which a save arms.
+    ///
+    /// # Errors
+    ///
+    /// The pinned tab is no longer open.
+    fn strategies(&mut self, context: &Context)
+    -> Result<&mut TabStrategies<DrawingId>, ModelError>;
 }
 
 fn retarget(state: &mut State, provider: &impl Provider, chart: &impl Chart) {
@@ -69,7 +80,9 @@ pub fn dispatch(
     }
     let opened = match &intent {
         Intent::Command(Command::Open) => {
-            let context = chart.capture();
+            let context = chart
+                .capture()
+                .ok_or_else(|| ControlError::invalid_request("No chart is focused"))?;
             provider
                 .validate_chart(&context)
                 .map_err(ControlError::invalid_request)?;
@@ -157,7 +170,7 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
     if let Some(drawing) = context.placement.drawing() {
         chart.check_region(context, drawing)?;
     }
-    let warm = chart.warm_history(context);
+    let warm = chart.warm_history(context)?;
     let prepared = script_draft::prepare(DraftInput {
         id: &id,
         source,
@@ -171,7 +184,7 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
         ))
     })?;
     chart.store(&id, source)?;
-    script_draft::commit(chart.strategies(context), context.pane, prepared);
+    script_draft::commit(chart.strategies(context)?, context.pane, prepared);
     Ok(id)
 }
 
