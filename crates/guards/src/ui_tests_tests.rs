@@ -47,21 +47,25 @@ fn tree(big: usize, ceiling: usize, exception: usize) -> ScratchDir {
         &lines(5000),
     );
     put(&root, "crates/ui-egui-core/src/lib_tests.rs", &lines(5000));
-    put(
-        &root,
+    crate::guard_manifest::write_section(
+        root.path(),
         LINES_BASELINE,
+        LINES_POLICY.section,
         &format!("!budget {ceiling}\n{ENTRY} {ceiling}\n"),
-    );
+    )
+    .expect("lines baseline is writable");
     let signed = if exception == 0 {
         String::new()
     } else {
         format!("crates/ui-egui/src/app/tests/big_tests.rs {exception}\n")
     };
-    put(
-        &root,
+    crate::guard_manifest::write_section(
+        root.path(),
         FILES_BASELINE,
+        FILES_POLICY.section,
         &format!("!budget {exception}\n{signed}"),
-    );
+    )
+    .expect("files baseline is writable");
     root
 }
 
@@ -199,7 +203,13 @@ fn tighten_never_raises_the_total() {
 #[test]
 fn a_missing_entry_or_crate_is_a_finding_not_a_free_pass() {
     let root = tree(500, total(500), 0);
-    put(&root, LINES_BASELINE, "!budget 596\n");
+    crate::guard_manifest::write_section(
+        root.path(),
+        LINES_BASELINE,
+        LINES_POLICY.section,
+        "!budget 596\n",
+    )
+    .expect("lines baseline is writable");
     let findings = check(root.path());
     assert!(
         findings.iter().any(|f| f.remedy == BASELINE_REMEDY),
@@ -263,11 +273,13 @@ fn a_moves_only_split_keeps_the_total_without_a_fragment() {
     );
     // The new file is test code the baseline never saw; record it first.
     let before = measured(root.path()).unwrap();
-    put(
-        &root,
+    crate::guard_manifest::write_section(
+        root.path(),
         LINES_BASELINE,
+        LINES_POLICY.section,
         &format!("!budget {before}\n{ENTRY} {before}\n"),
-    );
+    )
+    .expect("lines baseline is writable");
     assert!(
         check(root.path()).is_empty(),
         "{}",
@@ -489,7 +501,7 @@ fn an_introduced_ratchet_with_an_absent_base_passes_only_without_a_fragment() {
     assert!(findings.is_empty(), "{}", text(&findings));
     put(
         &head,
-        &format!("{}/b.txt", LINES_POLICY.raises_dir()),
+        &format!("{}/ui-test-lines--b.txt", LINES_POLICY.raises_dir()),
         &format!("{ENTRY} +1\n!budget +1\n"),
     );
     assert!(!crate::delta::check(head.path(), base.path(), guard()).is_empty());
@@ -507,14 +519,13 @@ fn a_base_without_these_ratchets_is_not_a_raise() {
     let base = tree(1200, total(1200), 1200);
     let head = tree(1200, total(1200), 1200);
     fs::remove_file(base.join(LINES_BASELINE)).unwrap();
-    fs::remove_file(base.join(FILES_BASELINE)).unwrap();
     let findings = crate::delta::check(head.path(), base.path(), guard());
     assert!(findings.is_empty(), "{}", text(&findings));
     // A head that signs a fragment against a base with no baseline does not
     // pass as new.
     put(
         &head,
-        &format!("{}/b.txt", FILES_POLICY.raises_dir()),
+        &format!("{}/ui-test-files--b.txt", FILES_POLICY.raises_dir()),
         "!budget +1\n",
     );
     assert!(!crate::delta::check(head.path(), base.path(), guard()).is_empty());
@@ -544,7 +555,7 @@ fn growth_against_the_merge_base_needs_a_signed_fragment() {
     // reviewer sees; the baseline itself stays as the base recorded it.
     put(
         &head,
-        &format!("{}/b.txt", LINES_POLICY.raises_dir()),
+        &format!("{}/ui-test-lines--b.txt", LINES_POLICY.raises_dir()),
         &format!("{ENTRY} +5\n!budget +5\n"),
     );
     assert!(

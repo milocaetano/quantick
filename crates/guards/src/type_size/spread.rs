@@ -76,7 +76,7 @@ use crate::size;
 use super::{SOURCE, UNMEASURED_REMEDY, lex};
 
 /// The one signed ceiling and its budget.
-pub const BASELINE_FILE: &str = "crates/guards/impl-spread-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The baseline entry holding the ceiling: the most files any one type's
 /// inherent impls may span in a qualifying crate.
@@ -113,6 +113,7 @@ pub const BASELINE_REMEDY: &str = "crates/guards/impl-spread-baseline.txt could 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "impl-spread",
     // Zero: with no entry, any qualifying type with an impl is unsigned.
     threshold: 0,
     // Zero both ways: one file is a design decision, not noise to absorb.

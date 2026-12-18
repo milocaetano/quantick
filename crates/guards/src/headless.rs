@@ -255,7 +255,8 @@ pub const FORBIDDEN: &[Forbidden] = &[
 ];
 
 /// Where the signed exceptions live.
-pub const ALLOWLIST_FILE: &str = "crates/guards/headless-allowlist.txt";
+pub const ALLOWLIST_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
+pub const ALLOWLIST_SECTION: &str = "headless";
 
 /// The rule every finding from this guard cites.
 const RULE: &str = "CLAUDE.md: Architecture, headless";
@@ -294,12 +295,13 @@ struct Allowed {
 fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
     let mut allowed = Vec::new();
     let mut findings = Vec::new();
-    let Ok(text) = fs::read_to_string(root.join(ALLOWLIST_FILE)) else {
+    let Ok(lines) = crate::guard_manifest::read_section(root, ALLOWLIST_FILE, ALLOWLIST_SECTION)
+    else {
         return (allowed, findings);
     };
-    for (index, line) in text.lines().enumerate() {
-        let number = index + 1;
-        let trimmed = line.trim();
+    for section_line in &lines {
+        let number = section_line.line + 1;
+        let trimmed = section_line.raw.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }

@@ -1,3 +1,0 @@
-# One ceiling: the most files one type's inherent impl blocks may span.
-# The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/type_size/spread.rs.
-impl-spread 8

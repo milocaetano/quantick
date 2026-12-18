@@ -105,7 +105,7 @@ A failing guard names the file, the rule and the fix. The common ones:
 | language | text outside English landed | translate it; proper names and recorded fixtures are exempt |
 | string errors | a `Result<_, String>` in production | return a typed error |
 
-Some limits are **ratchets**: they only go down. If you made something smaller, run `cargo run -p quantick-guards -- --tighten` and commit the file it writes. If you must raise one, add a file named for your branch in that limit's `.d/` folder, such as `crates/guards/app-lines-baseline.d/<branch>.txt` holding `crates/ui-egui +N` and a comment saying why. Never edit the baseline file itself. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
+Some limits are **ratchets**: they only go down. All baselines, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections, and branch-local deltas live in `crates/guards/raises/` named `<policy>--<branch>.txt`. If you made something smaller, run `cargo run -p quantick-guards -- --tighten` and commit the file it writes. If you must raise one, add `crates/guards/raises/<policy>--<branch>.txt` (such as `crates/guards/raises/app-lines--<branch>.txt` holding `crates/ui-egui +N` and a comment saying why). Never edit `crates/guards/manifest.txt` directly for a raise. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
 
 ## What CI runs
 

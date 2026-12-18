@@ -195,6 +195,9 @@ impl Baseline {
 pub struct Policy {
     /// The recorded ceilings, as a workspace-relative path.
     pub baseline_file: &'static str,
+    /// The `[section]` inside [`Policy::baseline_file`], and the `<section>--`
+    /// filename prefix inside `raises/`. Empty for standalone test files.
+    pub section: &'static str,
     /// The measurement above which a file must carry a baseline entry. Files
     /// below it are not the problem the guard exists for, and tracking them
     /// would turn every ordinary edit into a baseline update — the reliable
@@ -242,13 +245,13 @@ impl Policy {
     /// [`BUDGET_DIRECTIVE`] line, because a typo silently dropping an entry
     /// would leave a file unguarded and looking green.
     pub fn baseline(&self, root: &Path) -> Result<Baseline, GuardError> {
-        let file = root.join(self.baseline_file);
-        let text =
-            fs::read_to_string(&file).map_err(|e| GuardError::unreadable(file.display(), e))?;
+        let lines = crate::guard_manifest::read_section(root, self.baseline_file, self.section)?;
         let name = self.baseline_file;
         let mut entries = Vec::new();
         let mut budget: Option<Budget> = None;
-        for (line, raw) in text.lines().enumerate() {
+        for section_line in &lines {
+            let line = section_line.line;
+            let raw = section_line.raw.as_str();
             let content = raw.split('#').next().unwrap_or("").trim();
             if content.is_empty() || foreign(raw) {
                 continue;
@@ -340,6 +343,12 @@ impl Policy {
     /// The directory of raise files beside [`Policy::baseline_file`],
     /// workspace-relative.
     pub fn raises_dir(&self) -> String {
+        if !self.section.is_empty() {
+            return match self.baseline_file.rsplit_once('/') {
+                Some((dir, _)) => format!("{dir}/raises"),
+                None => "raises".to_owned(),
+            };
+        }
         let stem = self
             .baseline_file
             .strip_suffix(".txt")
@@ -347,14 +356,29 @@ impl Policy {
         format!("{stem}{RAISES_SUFFIX}")
     }
 
+    /// The filename prefix a raise file in [`Policy::raises_dir`] carries for
+    /// this policy (`<section>--`), or `None` for a standalone baseline.
+    pub fn raise_prefix(&self) -> Option<String> {
+        (!self.section.is_empty()).then(|| format!("{}--", self.section))
+    }
+
     /// Whether a workspace-relative path is this ratchet's data — the
     /// baseline or one of its raise files — so an edit to either asks the
     /// edit-time hook the whole question.
     pub fn owns(&self, relative: &str) -> bool {
-        relative == self.baseline_file
-            || relative
-                .strip_prefix(&self.raises_dir())
-                .is_some_and(|rest| rest.starts_with('/'))
+        if relative == self.baseline_file {
+            return true;
+        }
+        let Some(rest) = relative
+            .strip_prefix(&self.raises_dir())
+            .and_then(|rest| rest.strip_prefix('/'))
+        else {
+            return false;
+        };
+        match self.raise_prefix() {
+            Some(prefix) => rest.starts_with(&prefix),
+            None => true,
+        }
     }
 
     /// Add every raise file's deltas to the entries and the budget, in file
@@ -382,14 +406,37 @@ impl Policy {
         // branch name has a slash, would otherwise be a signed raise the
         // guard silently does not apply.
         let mut names = Vec::new();
+        let prefix = self.raise_prefix();
         for item in listing {
             let item = item.map_err(|e| GuardError::unreadable(&dir, e))?;
             let name = item.file_name().to_string_lossy().into_owned();
             if !item.path().is_file() || !name.ends_with(".txt") {
-                return Err(GuardError::located(
-                    format!("{dir}/{name}"),
-                    "a raise file is a flat `<branch>.txt`, with any `/` in the branch spelled `-`",
-                ));
+                let expected = if prefix.is_some() {
+                    "a raise file is a flat `<policy>--<branch>.txt`, with any `/` in the branch spelled `-`"
+                } else {
+                    "a raise file is a flat `<branch>.txt`, with any `/` in the branch spelled `-`"
+                };
+                return Err(GuardError::located(format!("{dir}/{name}"), expected));
+            }
+            if let Some(prefix) = &prefix {
+                let stem = name.strip_suffix(".txt").unwrap_or(&name);
+                let Some((policy_name, branch)) = stem.split_once("--") else {
+                    return Err(GuardError::located(
+                        format!("{dir}/{name}"),
+                        "a raise file must be named `<policy>--<branch>.txt`",
+                    ));
+                };
+                if branch.is_empty()
+                    || !crate::guard_manifest::RATCHET_SECTIONS.contains(&policy_name)
+                {
+                    return Err(GuardError::located(
+                        format!("{dir}/{name}"),
+                        format!("unknown ratchet policy `{policy_name}` in raise filename"),
+                    ));
+                }
+                if !name.starts_with(prefix) {
+                    continue;
+                }
             }
             names.push(name);
         }
@@ -724,7 +771,11 @@ impl Policy {
         }
         let dir = root.join(self.raises_dir());
         fs::create_dir_all(&dir).map_err(|e| GuardError::unwritable(dir.display(), e))?;
-        let file = dir.join(format!("{}.txt", branch_slug(root)));
+        let filename = match self.raise_prefix() {
+            Some(prefix) => format!("{prefix}{}.txt", branch_slug(root)),
+            None => format!("{}.txt", branch_slug(root)),
+        };
+        let file = dir.join(filename);
         let mut text = fs::read_to_string(&file).unwrap_or_default();
         text.push_str("# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.\n");
         for cut in cuts {
