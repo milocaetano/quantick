@@ -367,11 +367,10 @@ fn decode(words: &[u64], cursor: &mut usize) -> Value {
             }
             bytes.truncate(length);
             *cursor += count;
-            #[allow(
-                clippy::expect_used,
-                reason = "the bytes were written from a `String` by this arena"
-            )]
-            let text = String::from_utf8(bytes).expect("stored UTF-8");
+            // The bytes were written from a `String` by this arena.
+            let Ok(text) = String::from_utf8(bytes) else {
+                crate::invariant::broken("stored UTF-8")
+            };
             Value::Str(Rc::new(text))
         }
         12 => Value::Tuple(Rc::new(

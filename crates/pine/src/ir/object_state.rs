@@ -15,9 +15,12 @@ const REVISION: usize = 23;
 fn index(word: u64) -> usize {
     crate::invariant::narrow::<_, usize>(word)
 }
-#[allow(clippy::expect_used, reason = "the checker fixes the field as numeric")]
+/// A field the checker fixes as numeric.
 fn num(value: &Value) -> f64 {
-    value.as_num().expect("object numeric field")
+    let Some(number) = value.as_num() else {
+        crate::invariant::broken("object numeric field")
+    };
+    number
 }
 fn color(value: &Value) -> Rgba8 {
     let Value::Color(c) = value else {
