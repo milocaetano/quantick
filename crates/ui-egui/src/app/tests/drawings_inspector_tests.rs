@@ -303,10 +303,7 @@ fn the_inspector_hook_survives_the_demo_that_runs_before_it() {
     for _ in 0..4 {
         run_frame(&mut app, &ctx);
     }
-    assert!(
-        !app.surfaces.drawing_chrome.demos().gallery_requested(),
-        "the demo has run"
-    );
+    assert!(!demos(&app).gallery_requested(), "the demo has run");
     assert!(
         app.active_tab()
             .drawing_pane()

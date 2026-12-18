@@ -41,6 +41,7 @@ pub mod local_invoke;
 pub mod owner_fault;
 mod spec_text;
 pub mod tab_doors;
+pub mod tab_views;
 pub mod ui_behaviour_matrix;
 pub mod window_act;
 

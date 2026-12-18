@@ -50,6 +50,10 @@ use quantick_shell_runtime::metrics;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_stores::config::{AppConfig, FeedCapabilities, FeedConfig, ProviderKind};
 use quantick_ui_model::drawing_chrome::scenario::DrawingsDemo;
+
+fn demos(app: &QuantickApp) -> &quantick_ui_model::drawing_chrome::scenario::State {
+    &app.surfaces.drawing_chrome.model_state.scenario
+}
 use quantick_ui_model::harness::ContextMenuPane;
 use quantick_workspace::canvas_layout::CanvasLayout;
 use rust_decimal::Decimal;
