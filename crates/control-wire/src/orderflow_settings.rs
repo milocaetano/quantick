@@ -1,8 +1,9 @@
-//! The order-flow panel by name, on the wire: its calls' ids and inputs, the
-//! section a call names, and what each call's readback reads.
+//! The order-flow panel by name, on the wire: its calls' ids, inputs, answer
+//! and specs, the section a call names, and what each call's readback reads.
 
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::WireU64;
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID};
 use quantick_stores::ui_state::PanelSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -10,12 +11,10 @@ use serde::{Deserialize, Serialize};
 use crate::launch_calls::LaunchCall;
 use crate::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 
-pub const OPEN_CAPABILITY_ID: &str = "orderflow.settings.open";
-pub const CLOSE_CAPABILITY_ID: &str = "orderflow.settings.close";
-pub const SECTION_CAPABILITY_ID: &str = "orderflow.settings.section.set";
-pub const LIGHTS_CAPABILITY_ID: &str = "orderflow.settings.lights.set";
 /// The panel's state, read off the tab: no paint needed, unlike the scene's controls.
 pub const SETTINGS_SCOPE_ID: &str = "orderflow.settings";
+
+const BY_TAB: &str = "A stable tab ID selects the panel; repeating a call has no further effect, and the result and the orderflow.settings scope report the state.";
 
 /// A section of the panel, as a call names it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -53,35 +52,106 @@ impl From<SettingsSection> for PanelSection {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsOpenInput {
-    pub tab_id: WireU64,
-    /// Expand this section and scroll it into view.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub section: Option<SettingsSection>,
+crate::define_capability! {
+    call;
+    pub const OPEN_CAPABILITY_ID: &str = "orderflow.settings.open";
+    input:
+    #[derive(Eq)]
+    struct SettingsOpenInput {
+        pub tab_id: WireU64,
+        /// Expand this section and scroll it into view.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub section: Option<SettingsSection>,
+    },
+    result:
+    /// The panel after a call, whichever one it was.
+    #[derive(Eq)]
+    struct SettingsResult {
+        pub tab_id: WireU64,
+        /// The asset whose sections these are.
+        pub asset: String,
+        pub open: bool,
+        pub l2_open: bool,
+        pub bubbles_open: bool,
+        /// The flow pane paints lit now: the lights are saved on and the theme
+        /// authors a lit surface (Light).
+        #[serde(default)]
+        pub lights_on: bool,
+        /// The lights as saved with the tab, whatever the theme paints.
+        #[serde(default)]
+        pub lights_saved: bool,
+        pub changed: bool,
+    },
+    spec: OPEN = {
+        module: ORDERFLOW_MODULE_ID,
+        title: "Open the order-flow settings panel",
+        description: "Opens the panel attached to the tab's flow pane, holding the L2 and Bubbles settings. With a section (l2 or bubbles) it also expands that section and scrolls to it. Refused on a tab not showing its flow pane. Presentation only: looking is not enabling, so no layer switches.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(BY_TAB),
+        posture: DURABLE,
+    },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsCloseInput {
-    pub tab_id: WireU64,
+crate::define_capability! {
+    call;
+    pub const CLOSE_CAPABILITY_ID: &str = "orderflow.settings.close";
+    input:
+    #[derive(Eq)]
+    struct SettingsCloseInput {
+        pub tab_id: WireU64,
+    },
+    spec: CLOSE = {
+        module: ORDERFLOW_MODULE_ID,
+        title: "Close the order-flow settings panel",
+        description: "Closes the panel attached to the tab's flow pane, and the chart takes back its width. Presentation only.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(BY_TAB),
+        posture: DURABLE,
+    },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsSectionInput {
-    pub tab_id: WireU64,
-    pub section: SettingsSection,
-    pub open: bool,
+crate::define_capability! {
+    call;
+    pub const SECTION_CAPABILITY_ID: &str = "orderflow.settings.section.set";
+    input:
+    #[derive(Eq)]
+    struct SettingsSectionInput {
+        pub tab_id: WireU64,
+        pub section: SettingsSection,
+        pub open: bool,
+    },
+    spec: SECTION = {
+        module: ORDERFLOW_MODULE_ID,
+        title: "Fold or open a section of the order-flow settings panel",
+        description: "Folds or opens the L2 or the Bubbles section for the asset the tab shows; every tab on that asset reads the same. Whether or not the panel is open. Presentation only.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "A stable tab ID selects the asset; repeating a value has no further effect, and the result and the orderflow.settings scope report it, the panel open or not.",
+        ),
+        posture: DURABLE,
+    },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsLightsInput {
-    pub tab_id: WireU64,
-    /// On paints the flow pane on the theme's lit surface; off, its dark island.
-    pub on: bool,
+crate::define_capability! {
+    call;
+    pub const LIGHTS_CAPABILITY_ID: &str = "orderflow.settings.lights.set";
+    input:
+    #[derive(Eq)]
+    struct SettingsLightsInput {
+        pub tab_id: WireU64,
+        /// On paints the flow pane on the theme's lit surface; off, its dark island.
+        pub on: bool,
+    },
+    spec: LIGHTS = {
+        module: ORDERFLOW_MODULE_ID,
+        title: "Switch the order-flow pane's lights",
+        description: "Sets the bulb beside the order-flow band's gear. On, the flow pane (Trail and Tape) paints on the theme's lit surface: a white plot, liquidity in grey with only the wall in plum, flat rimmed bubbles, and drawings, VWAP and plot inks in the theme's own paper colours. Off, it keeps its dark island. Switching on is refused while the theme authors no lit surface (Dark); off is always taken and clears a choice saved under another theme. lights_on reports what paints now, lights_saved what is kept with the tab and restored on restart. Presentation only: executions, the book and the layers are untouched.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "A stable tab ID selects the tab; repeating a value has no further effect, and the result and the orderflow.settings scope report it.",
+        ),
+        posture: DURABLE,
+    },
 }
 
 const fn readback(
