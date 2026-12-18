@@ -436,7 +436,7 @@ fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
 
     let result = app
         .control_action(
-            crate::control::INDICATOR_GUIDE_CAPABILITY_ID,
+            quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID,
             1,
             quantick_control_wire::local_invoke::ActionOrigin::Human,
             serde_json::json!({

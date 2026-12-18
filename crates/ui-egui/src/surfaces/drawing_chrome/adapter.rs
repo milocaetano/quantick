@@ -30,8 +30,14 @@ pub(crate) trait DrawingChromeExt {
         index: usize,
         drawing: &Drawing,
     ) -> bool;
-    fn commit_inline_text(&mut self, tabs: &mut crate::app::arrangement_host::ArrangementHost);
-    fn sync_content_editing(&self, tabs: &mut crate::app::arrangement_host::ArrangementHost);
+    fn commit_inline_text(
+        &mut self,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
+    );
+    fn sync_content_editing(
+        &self,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
+    );
     #[cfg(test)]
     fn end_inline_text_edit(&mut self) -> Option<DrawingEdit>;
     fn restore_inspector_position(&mut self, remembered: Option<[f32; 2]>);
@@ -162,10 +168,16 @@ impl DrawingChromeExt for Owner {
     ) -> bool {
         borrow(self).begin_inline_text_edit(tab, side, index, drawing)
     }
-    fn commit_inline_text(&mut self, tabs: &mut crate::app::arrangement_host::ArrangementHost) {
+    fn commit_inline_text(
+        &mut self,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
+    ) {
         borrow(self).commit_inline_text(tabs)
     }
-    fn sync_content_editing(&self, tabs: &mut crate::app::arrangement_host::ArrangementHost) {
+    fn sync_content_editing(
+        &self,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
+    ) {
         let editing = self.content_editing_target();
         for (tab_id, tab) in tabs.iter_with_ids_mut() {
             let target = editing

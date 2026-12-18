@@ -1,5 +1,5 @@
-use crate::panel_test_support::TestPass as _;
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::{HostIntent, Surfaces};
 
 fn frame(

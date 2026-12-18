@@ -215,7 +215,7 @@ impl super::View<Model> for View {
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
         use quantick_ui_model::strategy_describe::conversation::Provider as _;
         if self.worker.available()
-            && crate::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE").as_deref() == Some("1")
+            && quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE").as_deref() == Some("1")
         {
             self.command = Some(Command::Open);
         }
@@ -229,4 +229,4 @@ pub(crate) fn effects(effect: Effects) -> SurfaceResponse {
     )
 }
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_STRATEGY_DESCRIBE"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_DESCRIBE"];

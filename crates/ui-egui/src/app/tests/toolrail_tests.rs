@@ -133,7 +133,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         .toolrail
         .take_magnet_request()
         .expect("one magnet request");
-    crate::control::flip_rail_magnet(&mut app, requested);
+    crate::app::drawing_magnet::flip_rail_magnet(&mut app, requested);
     assert_eq!(
         app.surfaces.toolrail.take_magnet_request(),
         None,

@@ -59,12 +59,12 @@ fn the_scene_names_the_trading_tab_with_the_route_the_panel_paints() {
 
     // The staged REAL scene a capture launches: armed as the trader would,
     // over a fake bridge, the chart's tape standing in for a live one.
-    crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_ACCOUNT_ROUTE", "real")]));
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_ACCOUNT_ROUTE", "real")]));
     app.runtime.broker = quantick_shell_runtime::workspace_runtime::broker_session(&app.config);
     for _ in 0..3 {
         app.runtime.route(&app.config).frame();
     }
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     let painted = app.runtime.broker.sheet().expect("a broker route is shown");
     assert_eq!(painted.title, "TRADING · REAL");
     assert_eq!(trading_label(&app), painted.title);

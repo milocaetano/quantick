@@ -60,7 +60,7 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        let mode = crate::hooks::captured::var("QUANTICK_ALERTS")?;
+        let mode = quantick_feed::hooks::captured::var("QUANTICK_ALERTS")?;
         let subview = match mode.as_str() {
             "editor" => Some(Subview::Conditions),
             "editor-message" => Some(Subview::Message),
@@ -193,7 +193,7 @@ pub(crate) fn new_surface() -> AlertSurface {
 fn ready_fixture<'a>(state: &State, env: &SurfaceEnv<'a>) -> Option<&'a Context> {
     state.pending_fixture()?;
     let context = env.alert_context?;
-    let replay_requested = crate::hooks::captured::var("QUANTICK_REPLAY_AUTOSTART")
+    let replay_requested = quantick_feed::hooks::captured::var("QUANTICK_REPLAY_AUTOSTART")
         .is_some_and(|mode| mode == "1" || mode == "paused");
     let replay_ready = context.price.is_some()
         && matches!(
@@ -219,4 +219,4 @@ fn show_storage_error(ui: &mut egui::Ui, problem: &AlertError) {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_ALERTS"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_ALERTS"];

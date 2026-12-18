@@ -40,12 +40,7 @@ use std::collections::BTreeSet;
 // depend on the other or on this crate. This module is still where the
 // registry is: the owner tables, `NOT_HOOKS` and the startup warning are all
 // below.
-pub(crate) use quantick_feed::hooks::{HookSpec, declare_hooks};
-
-/// Scenario hook values the composition root captured; owners ask it by name
-/// rather than reading the process environment.
-#[cfg(any(feature = "scenario-harness", test))]
-pub(crate) use quantick_feed::hooks::captured;
+pub(crate) use quantick_feed::hooks::HookSpec;
 
 /// `QUANTICK_*` variables that are deliberately **not** launch hooks.
 ///
@@ -228,7 +223,7 @@ pub(crate) fn capture_scenario(
     lookup: impl FnMut(&str) -> Option<std::ffi::OsString>,
 ) -> ScenarioInputs {
     let inputs = ScenarioInputs::capture(SCENARIO_OWNERS, lookup);
-    captured::install(&inputs);
+    quantick_feed::hooks::captured::install(&inputs);
     inputs
 }
 

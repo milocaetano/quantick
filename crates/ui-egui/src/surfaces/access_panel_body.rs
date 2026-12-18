@@ -13,11 +13,11 @@ use std::collections::BTreeSet;
 
 use quantick_control::id::PermissionId;
 use quantick_control::registry::PermissionDescriptor;
-use quantick_shell_runtime::control_hosting::gateway::PermissionTier;
+use quantick_shell_runtime::control_hosting::gateway::{ControlAccess, PermissionTier};
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::access_panel::{Effects, Facts, Intent, LocalOperation, Model, Phase};
 
-use super::{ControlAccess, MARK_SHORTCUT};
+use super::access_panel::MARK_SHORTCUT;
 
 /// The gap between the panel's sections.
 const CONTROL_PANEL_SECTION_SPACING_PX: f32 = 6.0;
@@ -91,7 +91,7 @@ pub(crate) trait AccessPanel {
     );
 }
 
-impl AccessPanel for ControlAccess {
+impl<H: ?Sized + 'static> AccessPanel for ControlAccess<H> {
     fn panel_facts(&self) -> Facts {
         ControlAccess::panel_facts(self)
     }

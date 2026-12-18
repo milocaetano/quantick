@@ -1076,18 +1076,4 @@ pub(super) fn hand(r: &egui::Response, row: bool) -> Hand {
     Hand::of([r.drag_started(), r.dragged(), r.drag_stopped()], delta)
 }
 
-/// Whether a rail lights by the workspace's rule, hovered only where `painter`'s layer is on top.
-pub(crate) fn rail_hot(painter: &egui::Painter, hits: &[egui::Rect]) -> bool {
-    let (ctx, layer) = (painter.ctx(), painter.layer_id());
-    let on = |at: Option<egui::Pos2>| at.is_some_and(|at| hits.iter().any(|hit| hit.contains(at)));
-    let (hover, press) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.press_origin()));
-    let top = hover.and_then(|at| ctx.layer_id_at(at)) == Some(layer);
-    quantick_workspace::canvas::rail_lit(on(hover) && top, on(press), ctx.dragged_id().is_some())
-}
-
-/// A folded side's rail: the workspace's marks for `look`, lit while `hot`.
-pub(crate) fn paint_rail(painter: &egui::Painter, rail: egui::Rect, look: RailLook, hot: bool) {
-    let palette = theme::get(painter.ctx());
-    let prims = canvas_chrome_scene::rail(model_rect(rail), look, hot);
-    scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
-}
+use crate::pane::lane_rail::{paint_rail, rail_hot};

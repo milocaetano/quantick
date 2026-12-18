@@ -66,7 +66,7 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
         }
     }
     fn settle(&mut self, effects: DrawingEffects) {
-        crate::control::journal_own_magnet_flip(self.0, effects.own_magnet);
+        super::super::drawing_magnet::journal_own_magnet_flip(self.0, effects.own_magnet);
         let owners = self.0.workspace_calls().bound();
         if effects.inspector_moved {
             let files = &mut owners.runtime.workspace.files;

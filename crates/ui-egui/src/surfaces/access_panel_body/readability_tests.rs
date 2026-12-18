@@ -1,4 +1,5 @@
 use super::*;
+use crate::control::ControlAccess;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use eframe::egui;

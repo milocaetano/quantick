@@ -12,8 +12,11 @@ use super::super::{
     PRICE_DRAG_STEPS, RecordingPresetHost,
 };
 use crate::drawings::{self, Drawing};
-use quantick_drawings::{DrawingTool, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX, MIN_DRAWING_WIDTH_PX, PresetContext, PresetHost};
 use crate::theme;
+use quantick_drawings::{
+    DrawingTool, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX, MIN_DRAWING_WIDTH_PX, PresetContext,
+    PresetHost,
+};
 use quantick_ui_model::drawing_chrome::RowKind;
 
 /// Everything the inspector shows for the selected object, shared by the

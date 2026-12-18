@@ -13,6 +13,7 @@ mod bar_extension_fixture;
 
 mod add_widget;
 mod app;
+mod boot;
 // The headless chart model, under its old module names.
 use quantick_chart::geometry as chart;
 #[cfg(test)]
@@ -90,7 +91,7 @@ mod widgets;
 
 /// Everything before a window exists lives in [`launch::boot`].
 fn main() -> eframe::Result {
-    launch::boot::run()
+    boot::run()
 }
 
 // The test binary counts heap work per thread (`work_meter`); production

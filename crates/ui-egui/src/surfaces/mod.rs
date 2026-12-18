@@ -34,8 +34,9 @@ pub(crate) struct IndicatorPanelEnv<'a> {
     pub presets_path: &'a std::path::Path,
 }
 /// The access host is optional during initialization and teardown.
+mod access_panel_body;
 pub(crate) struct AccessPanelEnv<'a> {
-    pub access: Option<&'a mut crate::control::ControlAccess>,
+    pub access: Option<&'a mut dyn access_panel::AccessPanel>,
 }
 /// A pass lends one domain facet; models and responses never retain it.
 pub(crate) enum BorrowedSurfaceEnv<'a> {
@@ -81,7 +82,7 @@ pub(crate) struct SurfaceEnv<'a> {
     pub style_surface: quantick_appearance::ChartSurface,
     /// Which pane has focus, so a window editing "the focused chart" can say
     /// in its title which chart that is.
-    pub focused_side: crate::pane::PaneSide,
+    pub focused_side: quantick_chart_interaction::pane::PaneSide,
     /// What "Open a market" lists. Built by the host **only while the
     /// palette is open**; `None` otherwise.
     pub markets: Option<&'a std::sync::Arc<quantick_workspace::market_list::MarketSnapshot>>,
@@ -100,7 +101,7 @@ pub(crate) struct SurfaceEnv<'a> {
     /// An adaptive rule closes on a condition, and there is no share of it to
     /// wait for; the alarm can only speak at the close. Built by the host
     /// only while the dialog that reads it is open, like the open markets.
-    pub counted_bar_sides: &'a [crate::pane::PaneSide],
+    pub counted_bar_sides: &'a [quantick_chart_interaction::pane::PaneSide],
     /// Why the last sound could not be played, if it could not. Shown under
     /// the alarm controls, so a trader auditioning a clip learns immediately
     /// that the signal would have been silent too.
@@ -127,7 +128,7 @@ impl SurfaceEnv<'static> {
             indicator_preview_area: None,
             focused_chart_area: None,
             style_surface: quantick_appearance::ChartSurface::Paper,
-            focused_side: crate::pane::PaneSide::Flow,
+            focused_side: quantick_chart_interaction::pane::PaneSide::Flow,
             markets: None,
             active_tab: 0,
             counted_bar_sides: &[],

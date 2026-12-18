@@ -22,7 +22,7 @@ pub(crate) fn staged(
         "QUANTICK_ACCOUNT_LIST",
         "QUANTICK_ACCOUNT_HOLD",
     ];
-    let [route, list, hold] = hooks.map(crate::hooks::captured::var);
+    let [route, list, hold] = hooks.map(quantick_feed::hooks::captured::var);
     let magic = config.broker.metatrader.magic;
     let values = [route.as_deref(), list.as_deref(), hold.as_deref()];
     quantick_paper::route::Scene::stage(values, mark, |demo, entry| {
@@ -128,7 +128,7 @@ fn draw_row(
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks![
+quantick_feed::hooks::declare_hooks![
     "QUANTICK_ACCOUNT_HOLD",
     "QUANTICK_ACCOUNT_LIST",
     "QUANTICK_ACCOUNT_ROUTE"

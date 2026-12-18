@@ -12,29 +12,14 @@ use crate::shell::EguiShell;
 
 use super::interaction::{selection_identity, selection_snapshot};
 
-mod panel;
-pub(crate) use panel::AccessPanel;
-#[cfg(test)]
-pub(crate) use panel::assert_native_panel_widgets;
-mod screenshot;
-#[cfg(test)]
-pub(crate) use screenshot::deliver_screenshot;
-pub(crate) use screenshot::{harvest_screenshot, request_capture};
-
 /// Wake `ctx` when the gateway's workers have something for it.
-#[cfg(test)]
 pub(crate) fn repaint(ctx: &eframe::egui::Context) -> impl Fn() + Send + Sync + 'static {
     let ctx = ctx.clone();
     move || ctx.request_repaint()
 }
 
 /// The access over this window.
-pub(crate) type ControlAccess =
-    quantick_shell_runtime::control_hosting::gateway::ControlAccess<ControlWindow>;
-
-/// Take a mark of what is under the pointer (`attention.mark.create`).
-pub(crate) const MARK_SHORTCUT: eframe::egui::KeyboardShortcut =
-    eframe::egui::KeyboardShortcut::new(eframe::egui::Modifiers::CTRL, eframe::egui::Key::M);
+pub(crate) type ControlAccess = crate::app::control_host::ControlAccess;
 
 impl GatewayWindow for dyn ControlPort {
     type Shell = EguiShell;

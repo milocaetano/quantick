@@ -220,7 +220,7 @@ pub(super) fn read_shortcuts(
     if chart_on_screen && pressed(&LEGEND_SHORTCUT) {
         commands.push(MenuCommand::window(WindowAct::ToggleLegend));
     }
-    if pressed(&crate::control::MARK_SHORTCUT) {
+    if pressed(&crate::surfaces::access_panel::MARK_SHORTCUT) {
         commands.push(MenuCommand::Call(MenuCall::TakeMark));
     }
     if pressed(&SAVE_WORKSPACE_SHORTCUT) {

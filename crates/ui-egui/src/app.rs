@@ -15,7 +15,6 @@
 #[cfg(any(feature = "drawing-harness", feature = "quick-range-harness", test))]
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_shell_runtime::metrics::instant_now;
-use quantick_ui_model::strategy_describe::conversation::Provider as _;
 #[cfg(test)]
 use std::time::Instant;
 
@@ -157,13 +156,15 @@ pub(crate) mod arrangement_host;
 use arrangement_host::ArrangementHost;
 mod chart_layers_wiring;
 mod chart_settings_wiring;
-mod chrome;
+pub(crate) mod chrome;
 pub(crate) mod control_host;
 pub(crate) use control_host::{ChromePort, ControlWindow, GatewayPort, TabsPort};
 pub(crate) mod deal_recording_wiring;
 #[allow(clippy::expect_used, reason = "dev-only demo stager")]
 mod demo_hooks;
 pub(crate) mod drawing_controller;
+mod drawing_magnet;
+pub(crate) mod screenshot;
 
 mod frame;
 mod frame_calls;
@@ -232,8 +233,9 @@ pub struct QuantickApp {
 #[derive(Default)]
 pub(crate) struct AppLaunch {
     pub describe: quantick_shell_runtime::strategy_describe::Worker,
+    pub control_access: Option<control_host::ControlAccess>,
     #[cfg(any(feature = "scenario-harness", test))]
-    pub scenario: crate::hooks::ScenarioInputs,
+    pub scenario: quantick_feed::hooks::CapturedInputs,
     #[cfg(any(feature = "control-harness", test))]
     pub control: control_host::ControlLaunch,
     #[cfg(any(feature = "scenario-harness", test))]
@@ -366,7 +368,7 @@ impl QuantickApp {
             added_symbols,
             config,
             control: control_host::ControlState {
-                control_access: crate::control::launch_access(launch.describe.available()),
+                control_access: launch.control_access,
                 #[cfg(any(feature = "control-harness", test))]
                 scenarios: Default::default(),
             },

@@ -62,7 +62,7 @@ fn paint(
 fn screenshot(ctx: &egui::Context, window: WindowId, color: egui::Color32) -> Vec<egui::Event> {
     let viewport = super::super::native_windows::viewport(window);
     let image = Arc::new(egui::ColorImage::filled([32, 24], color));
-    crate::control::deliver_screenshot(ctx, viewport, image);
+    crate::app::screenshot::deliver_screenshot(ctx, viewport, image);
     Vec::new()
 }
 

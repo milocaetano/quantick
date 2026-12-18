@@ -26,7 +26,7 @@ impl TabHooks for EguiShell {
         window: &quantick_stores::footprint_config::FootprintConfig,
         visit: &mut dyn FnMut(&[quantick_control_handlers::orderflow::OrderflowPaneEntry<'_>]),
     ) {
-        crate::pane::visit_orderflow_panes(tab, window, visit);
+        crate::shell::visit_orderflow_panes(tab, window, visit);
     }
 }
 

@@ -109,7 +109,7 @@ fn history(ui: &mut egui::Ui, (caption, marks): (String, Vec<f32>)) {
 #[cfg(any(feature = "scenario-harness", test))]
 fn hooked<H: UiCommandHost + ?Sized>(host: &mut H, ctx: &egui::Context) {
     let done = egui::Id::unique("strategy_window_hooked");
-    if let Some(page) = crate::hooks::captured::var("QUANTICK_STRATEGY_WINDOW")
+    if let Some(page) = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_WINDOW")
         && ctx.data(|data| data.get_temp::<bool>(done)).is_none()
         && let Some(window) = desk::first_window(host, Page::parse(&page))
     {
@@ -119,4 +119,4 @@ fn hooked<H: UiCommandHost + ?Sized>(host: &mut H, ctx: &egui::Context) {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_STRATEGY_WINDOW"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_WINDOW"];

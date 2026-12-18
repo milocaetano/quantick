@@ -15,7 +15,7 @@ use quantick_control_handlers::widgets::{
 use quantick_control_wire::widget::WidgetRead;
 use quantick_engine::civil::TzOffset;
 
-use crate::app::arrangement_host::ArrangementHost;
+type ArrangementHost = quantick_workspace::arrangement::Arrangement<crate::shell::Tab>;
 use crate::pane::PaneSide;
 use quantick_stores::config::AppConfig;
 
@@ -194,11 +194,11 @@ impl WidgetSurfaces {
     /// Open what `QUANTICK_WIDGETS` lists, once, on the first frame.
     fn apply_hook(&mut self) {
         if !std::mem::replace(&mut self.hooked, true) {
-            let ids = crate::hooks::captured::var("QUANTICK_WIDGETS").unwrap_or_default();
+            let ids = quantick_feed::hooks::captured::var("QUANTICK_WIDGETS").unwrap_or_default();
             self.deck.open_listed(&WIDGET_SURFACES, &ids);
         }
     }
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_WIDGETS"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_WIDGETS"];

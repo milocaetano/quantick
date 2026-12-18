@@ -1,9 +1,7 @@
 //! Window-level wiring for deal recorders.
 
 use quantick_control_handlers::deal_recorder::DealRecordingPort;
-use quantick_shell_runtime::operator_home::operator_paths;
-
-use quantick_replay::recorder::{self, DealRecorder};
+use quantick_replay::recorder;
 use quantick_stores::config::AppConfig;
 
 use super::ArrangementHost;
@@ -11,49 +9,24 @@ use super::chrome::ChromeState;
 use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime;
 
-fn recorder_for(
-    chrome: &ChromeState,
-    config: &AppConfig,
-    (feed_id, symbol): (&str, &str),
-    day_cache: recorder::DayCache,
-) -> DealRecorder {
+/// Ensure every tab owns a recorder for its current feed and symbol.
+pub(super) fn ensure(runtime: &mut WorkspaceRuntime, chrome: &ChromeState, config: &AppConfig) {
     #[cfg(any(feature = "scenario-harness", test))]
     let scripted = chrome.harness.deal_recording_default();
     #[cfg(not(any(feature = "scenario-harness", test)))]
     let scripted = None;
-    let default_on = config.records_by_default(scripted.or(chrome.record_deals), feed_id);
-    let dir = match crate::store_home::SCRATCH {
-        Some(scratch) => scratch(recorder::DEALS_DIR),
-        None => recorder::resolve_dir(
-            operator_paths().deals_dir.as_deref(),
-            config.deals_dir(),
-            crate::store_home::home,
-        ),
-    };
-    DealRecorder::with_cache(symbol, dir, default_on, day_cache).for_feed(feed_id)
-}
-
-/// Ensure every tab owns a recorder for its current feed and symbol.
-pub(super) fn ensure(runtime: &mut WorkspaceRuntime, chrome: &ChromeState, config: &AppConfig) {
-    let tz_minutes = runtime.tz.minutes();
-    for index in 0..runtime.tabs.len() {
-        let tab = runtime.tabs.runtime_mut(index);
-        let market = (tab.core.active.0.as_str(), tab.core.active.1.as_str());
-        let available = tab.link.feed_capabilities.deal_counter;
-        tab.core
-            .deal_recorder
-            .retarget(market, tz_minutes, available, |day_cache| {
-                recorder_for(chrome, config, market, day_cache)
-            });
-    }
+    quantick_shell_runtime::deal_recording::ensure(
+        &mut runtime.tabs,
+        runtime.tz.minutes(),
+        scripted.or(chrome.record_deals),
+        config,
+        crate::store_home::SCRATCH,
+    );
 }
 
 /// Save the default and apply it to undecided recorders.
 pub(crate) fn set_default(saved: &mut Option<bool>, tabs: &mut ArrangementHost, on: bool) {
-    *saved = Some(on);
-    for tab in tabs.iter_mut() {
-        tab.core.deal_recorder.set_default(on);
-    }
+    quantick_shell_runtime::deal_recording::set_default(saved, tabs, on);
 }
 
 impl WorkspaceCalls<'_> {

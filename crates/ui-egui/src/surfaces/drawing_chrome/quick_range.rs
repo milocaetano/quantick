@@ -3,12 +3,12 @@
 
 use super::{DrawingChromeAsk, DrawingEnv};
 use crate::drawings;
-use quantick_drawings::{ChartPoint, DrawingBand, NewDrawing};
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use core::PRICE_ONLY_REASON;
 use eframe::egui;
 pub(crate) use quantick_chart_interaction::quick_range::Action;
 use quantick_chart_interaction::quick_range::{self as core, Phase};
+use quantick_drawings::{ChartPoint, DrawingBand, NewDrawing};
 
 // Gated inside the file (`#![cfg]`), so the file itself says it is harness.
 mod launch;
@@ -275,9 +275,7 @@ impl std::ops::Deref for Read<'_> {
 impl Read<'_> {
     pub fn controls(&self, tab: u64) -> Option<[Control; ACTION_COUNT]> {
         let view = self.state.view()?;
-        if view.context.owner.tab != tab
-            || view.phase == Phase::Dragging
-        {
+        if view.context.owner.tab != tab || view.phase == Phase::Dragging {
             return None;
         }
         let controls = Action::ALL
@@ -385,4 +383,4 @@ impl QuickRange<'_> {
 }
 
 #[cfg(any(feature = "quick-range-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_QUICK_RANGE_DEMO"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_QUICK_RANGE_DEMO"];

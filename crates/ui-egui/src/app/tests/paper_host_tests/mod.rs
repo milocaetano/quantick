@@ -641,12 +641,12 @@ fn a_dragged_order_keeps_its_full_statement() {
 /// the staging decides is `quantick_session::paper`'s, tested there.
 #[test]
 fn the_capture_hooks_reach_the_tabs_paper() {
-    crate::hooks::captured::set_on_this_thread(Some(&[
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[
         ("QUANTICK_PAPER_RULER_TICKS", "3"),
         ("QUANTICK_PAPER_STRATEGY_EDITOR", "1"),
     ]));
     let paper = PaperTrading::new();
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     assert_eq!(paper.ruler_ticks(), 3);
     assert!(paper.desk.strategy_editor.open);
 }

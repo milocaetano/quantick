@@ -4,6 +4,7 @@
 //! spawn first lives here, beside the launch inputs it reads.
 
 use quantick_feed as feed;
+use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
 /// Write a rendered dump, or fail loudly without writing a byte.
 ///
@@ -85,7 +86,7 @@ pub(crate) fn run() -> eframe::Result {
     // thread, a window or an owner exists. Configuration is always read;
     // each harness family's scenario inputs exist only in a build with its
     // feature.
-    let startup = super::LaunchConfig::capture(|name| std::env::var_os(name));
+    let startup = crate::launch::LaunchConfig::capture(|name| std::env::var_os(name));
     quantick_shell_runtime::operator_home::install(startup.env.paths.clone());
     // `describe` and `window` are set once the config and the native options
     // exist; a field no harness feature captured stays at its default.
@@ -121,10 +122,11 @@ pub(crate) fn run() -> eframe::Result {
     let environment: Vec<String> = std::env::vars_os()
         .filter_map(|(name, _)| name.into_string().ok())
         .collect();
-    if let Some(reason) = super::persistence_refusal(
+    let unknown = crate::hooks::unknown_hooks(
         environment.iter().map(String::as_str),
         &crate::hooks::declared_names(),
-    ) {
+    );
+    if let Some(reason) = crate::launch::persistence_refusal(unknown) {
         quantick_workspace::write_refusal::refuse_writes(reason);
     }
 
@@ -196,6 +198,7 @@ pub(crate) fn run() -> eframe::Result {
     {
         launch.window = startup.window.into_window_state();
     }
+    launch.control_access = crate::control::launch_access(launch.describe.available());
     let control_access = startup.env.control_access;
     let ran = eframe::run_native(
         "quantick",
@@ -223,8 +226,7 @@ pub(crate) fn run() -> eframe::Result {
             // only the frame's gateway service serves requests.
             if control_access && let Some(access) = crate::app::GatewayPort::gateway_slot(&mut app)
             {
-                let ctx = cc.egui_ctx.clone();
-                access.enable(move || ctx.request_repaint());
+                access.enable(crate::control::repaint(&cc.egui_ctx));
             }
             Ok(Box::new(app))
         }),
