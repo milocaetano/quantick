@@ -32,6 +32,7 @@ use crate::metrics::{instant_now, wall_clock_ms};
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_store::WorkspaceStore;
 
+mod calls;
 mod reads;
 mod route;
 

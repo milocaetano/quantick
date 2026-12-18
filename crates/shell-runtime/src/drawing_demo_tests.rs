@@ -1,5 +1,6 @@
 use super::*;
 use quantick_drawings::{ChartPoint, DrawingBand};
+use quantick_ui_model::drawing_chrome::scenario::{DrawingDraft, DrawingsDemo, FrvpDemo};
 
 fn facts() -> SeriesFacts {
     SeriesFacts {
@@ -103,14 +104,13 @@ fn draft_adapter_maps_the_normalized_hand_and_applies_empty_plan() {
     let mut target = RefusingRecipient::default();
     plan.apply(&mut target);
     assert!(target.points.is_empty());
-    let chart = eframe::egui::Rect::from_min_size(
-        eframe::egui::pos2(100.0, 100.0),
-        eframe::egui::vec2(800.0, 400.0),
-    );
-    assert_eq!(
-        plan.hand(chart).position,
-        crate::drawings::px(eframe::egui::pos2(660.0, 240.0))
-    );
+    let chart = PixelRect {
+        left: 100.0,
+        right: 900.0,
+        top: 100.0,
+        bottom: 500.0,
+    };
+    assert_eq!(plan.hand(chart).position, Px { x: 660.0, y: 240.0 });
     assert_eq!(
         plan.hand(chart).constrain,
         quantick_drawings::Constrain::Level
@@ -148,7 +148,10 @@ fn profile_executor_selects_after_each_pair_even_when_placement_fails() {
     let scenario::Effect::Profile(geometry) = effect else {
         panic!("profile geometry")
     };
-    let mut plan = geometry.plan(DrawingTool::by_id(quantick_drawings::frvp::TOOL_ID).unwrap(), None);
+    let mut plan = geometry.plan(
+        DrawingTool::by_id(quantick_drawings::frvp::TOOL_ID).unwrap(),
+        None,
+    );
     plan.project_times(|slot| Some(slot as i64));
     let mut target = RefusingRecipient::default();
     plan.apply(&mut target);

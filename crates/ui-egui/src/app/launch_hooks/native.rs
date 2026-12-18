@@ -2,7 +2,6 @@
 use super::GatewayPort;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::paper_report::ReportHarness;
-use quantick_chart::indicator_session::IndicatorSource;
 use quantick_stores::indicator_state::SavedKind;
 use quantick_ui_model::launch_scenario::{self, Op};
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -53,42 +52,14 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
     fn apply(&mut self, op: Op) {
         let desk = &mut *self.0;
         let owners = desk.workspace_calls().bound();
+        let Some(op) = quantick_shell_runtime::launch_ops::apply_runtime_op(owners.runtime, op)
+        else {
+            return;
+        };
         let runtime = owners.runtime;
         let tz = runtime.tz;
         let tab = runtime.active_tab_mut();
         match op {
-            Op::Bubbles => tab
-                .tape_mut()
-                .hold_for_run(|held| held.bubbles = Some(true)),
-            Op::Invert => {
-                for pane in tab.panes_mut() {
-                    pane.price_view.set_inverted(true);
-                }
-            }
-            Op::Window(window) => tab
-                .tape_mut()
-                .hold_for_run(|held| held.window = Some(window)),
-            Op::Style(style) => runtime.footprint_config.style = style,
-            Op::CandleWidth(px) => tab.flow_pane.model.viewport.open_at_px_per_bar(px),
-            Op::Budget(n) => {
-                for tab in runtime.tabs.iter_mut() {
-                    tab.tape_mut().set_primitive_budget(n);
-                }
-            }
-            Op::Starve(ms) => {
-                for tab in runtime.tabs.iter_mut() {
-                    tab.tape_mut().set_starve_tape_after_ms(ms);
-                }
-            }
-            Op::Native(id) => {
-                tab.flow_pane.add_indicator(IndicatorSource::Native {
-                    id: id.to_owned(),
-                    values: Vec::new(),
-                });
-            }
-            Op::CollapseLegend => {
-                tab.focused_pane_mut().legend_collapsed = true;
-            }
             Op::Call((id, input)) => {
                 desk.run_hook_action(
                     id,
@@ -126,8 +97,6 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             Op::LedgerPages(pages) => tab.paper.account_mut().report.autostart_ledger_pages(pages),
             Op::FoldLedger => report_op(tab, |report, env| report.autostart_folded_days(tz, env)),
             Op::ReportList(open) => tab.paper.account_mut().report.set_report_list_open(open),
-            Op::Layout(layout) => tab.set_layout(layout),
-            Op::FoldContext(upper) => tab.canvas.fold_context_pane(upper),
             Op::PaneMenu(intent) => {
                 owners
                     .surfaces
@@ -138,11 +107,18 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             Op::Import(path) => desk
                 .workspace_file()
                 .import_workspace_from(Path::new(&path)),
-            Op::Toast(text) => runtime
-                .tabs
-                .runtime_mut(0)
-                .paper
-                .show_toast(text.to_owned()),
+            Op::Bubbles
+            | Op::Invert
+            | Op::Window(_)
+            | Op::Style(_)
+            | Op::CandleWidth(_)
+            | Op::Budget(_)
+            | Op::Starve(_)
+            | Op::Native(_)
+            | Op::CollapseLegend
+            | Op::Layout(_)
+            | Op::FoldContext(_)
+            | Op::Toast(_) => {}
         }
     }
 }
