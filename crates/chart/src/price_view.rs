@@ -259,6 +259,17 @@ impl PriceView {
         }
     }
 
+    /// The canvas drag's vertical part: [`Self::pan_pixels`], but only a
+    /// `price` drag (one that set off up or down) is the trader framing the
+    /// price. A time pan's wobble keeps a followed frame following, and from
+    /// auto-fit, which a live view already follows, arms the frame it makes,
+    /// so the last price stays on screen while live.
+    pub fn pan_drag(&mut self, delta_px: f64, height: f64, auto: (f64, f64), price: bool) {
+        let follows = !price && (self.follows_last || self.is_auto());
+        self.pan_pixels(delta_px, height, auto);
+        self.follows_last |= follows && !self.is_auto();
+    }
+
     /// Zoom the price span by `factor` around its centre: `> 1` expands the span
     /// (smaller candles), `< 1` compresses it (bigger candles).
     pub fn zoom(&mut self, factor: f64, auto: (f64, f64)) {

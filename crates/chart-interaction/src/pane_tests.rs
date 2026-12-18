@@ -486,3 +486,53 @@ fn clear_requires_a_live_question_and_nonempty_store() {
         .is_empty()
     );
 }
+/// Any lane past the divider is the tape's, whatever look fills it; tape
+/// only is the tape everywhere.
+#[test]
+fn the_lane_past_the_divider_is_the_tape() {
+    for (name, tape_only, divider, x, over) in [
+        ("past the divider", false, Some(100.0), 150.0, true),
+        ("on the candles", false, Some(100.0), 50.0, false),
+        ("no lane", false, None, 150.0, false),
+        ("tape only", true, None, 10.0, true),
+    ] {
+        assert_eq!(over_lane(tape_only, divider, x), over, "{name}");
+    }
+}
+/// A drag over the lane pans the tape, not the candles; its price wobble
+/// stops the live follow only once the press set off up or down.
+#[test]
+fn a_lane_drag_pans_the_tape_and_only_a_price_drag_stops_the_follow() {
+    let pan = Intent::Pan {
+        delta: [5.0, 2.0],
+        total: 100,
+        tape: true,
+        span_px: Some(300.0),
+        height: 600.0,
+        auto: Some((100.0, 110.0)),
+    };
+    let price_pan = |price| Effect::PanPrice {
+        delta_px: 2.0,
+        height: 600.0,
+        auto: (100.0, 110.0),
+        price,
+    };
+    let mut model = Model::default();
+    let right = model.viewport.right_edge_bar(100);
+    model.tape_drag.moves_time(Some(1.0), [8.0, 1.0]);
+    let tape = Effect::PanTape {
+        delta_px: 5.0,
+        span_px: 300.0,
+    };
+    assert_eq!(
+        update(&mut model, pan.clone()),
+        [tape.clone(), price_pan(false)]
+    );
+    assert_eq!(
+        model.viewport.right_edge_bar(100),
+        right,
+        "candles untouched"
+    );
+    model.tape_drag.moves_time(Some(2.0), [1.0, 8.0]);
+    assert_eq!(update(&mut model, pan), [tape, price_pan(true)]);
+}
