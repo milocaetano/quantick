@@ -25,6 +25,8 @@ pub(crate) enum EguiShell {}
 pub(crate) type Tab = quantick_session::tab::Tab<EguiShell>;
 
 pub(crate) mod canvas;
+mod orderflow_read;
+pub(crate) use orderflow_read::visit_orderflow_panes;
 
 /// What the painter and the pointer keep of one tab's canvas between frames:
 /// the floating charts, the pane menus, the bands drawn last and the pane a
@@ -70,7 +72,7 @@ impl CanvasUi {
     pub(crate) fn hold_from_hook(&mut self, canvas: &quantick_session::tab::layout::TabCanvas) {
         let held = quantick_shell_runtime::canvas_hooks::hold_from_hook(
             &canvas.state,
-            || crate::hooks::captured::var("QUANTICK_CANVAS_HOLD").unwrap_or_default(),
+            || quantick_feed::hooks::captured::var("QUANTICK_CANVAS_HOLD").unwrap_or_default(),
             canvas.last_canvas,
             self.floats.pinned.is_some(),
         );
@@ -163,4 +165,4 @@ pub(crate) fn play_detached(tab: &mut Tab, recording: quantick_feed::ReplayLink)
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_CANVAS_HOLD"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_CANVAS_HOLD"];

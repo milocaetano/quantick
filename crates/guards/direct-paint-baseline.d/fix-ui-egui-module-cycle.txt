@@ -1,0 +1,3 @@
+# Moved screenshot.rs from control/gateway/ to app/ to break the app <-> control module cycle (net 0).
+crates/ui-egui/src/control/gateway/screenshot.rs -1
+crates/ui-egui/src/app/screenshot.rs +1

@@ -14,7 +14,6 @@
 //! frame settles in, `quantick_ui_model::frame_settlement`. What stays here
 //! paints through this module's own children, which never see the window.
 
-use super::control_host::ControlWindow;
 use super::layout_wiring::{draw_layout_delete_confirm as delete_confirm, draw_layout_strips};
 use super::{FrameCalls as _, GatewayPort as _, resolve_drawing_response};
 use crate::strategy_desk;
@@ -350,9 +349,9 @@ impl QuantickApp {
     }
 
     fn draw_dock_stage(&mut self, ui: &mut egui::Ui) {
-        let rail = strategy_desk::settle(self as &mut ControlWindow, ui.ctx());
-        let response = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, rail.as_ref());
-        self.settle_dock(ui, response)
+        let rail = strategy_desk::settle(self.surfaces.dock.tab(), self.as_window(), ui.ctx());
+        let dock = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, rail.as_ref());
+        self.settle_dock(ui, dock)
     }
 
     /// The chart takes whatever the panels left.

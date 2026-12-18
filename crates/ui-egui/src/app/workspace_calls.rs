@@ -164,7 +164,7 @@ impl<'a> WorkspaceCalls<'a> {
     /// Run `act` journaled as the trader's hand, toasting each note it answers.
     pub(super) fn as_hand<I: IntoIterator<Item = String>>(
         &mut self,
-        act: impl FnOnce(&mut Self, ops::Journal<'_, crate::control::ControlAccess>) -> I,
+        act: impl FnOnce(&mut Self, ops::Journal<'_, super::control_host::ControlAccess>) -> I,
     ) {
         let mut access = self.control.control_access.take();
         let hand = access.as_mut().and_then(|access| access.hand_actor());

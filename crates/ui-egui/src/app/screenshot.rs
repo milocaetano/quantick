@@ -5,7 +5,7 @@
 //! same renderer readback as the root Screenshot path. No callbacks or GPU
 //! reads run idle. The waiters and the frames they wait on are the gateway's,
 //! in `quantick_shell_runtime::control_hosting::gateway`.
-use super::ControlAccess;
+use super::control_host::ControlAccess;
 use crate::app::ControlWindow;
 use eframe::egui;
 use quantick_control::wire::WireU64;

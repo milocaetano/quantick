@@ -243,12 +243,11 @@ fn alert_action(
                 .clicked()
             {
                 let readbacks = ask.readbacks.get_or_insert_with(Default::default);
-                readbacks.alert_target =
-                    Some(quantick_control_wire::alerts::DrawingSelector {
-                        tab_id: env.facts.tab,
-                        pane_id: env.facts.pane_id,
-                        drawing_id,
-                    });
+                readbacks.alert_target = Some(quantick_control_wire::alerts::DrawingSelector {
+                    tab_id: env.facts.tab,
+                    pane_id: env.facts.pane_id,
+                    drawing_id,
+                });
             }
         });
 }

@@ -5,7 +5,6 @@
 //! that tab after it drew: the one overlay over the panes with no bars, and the
 //! recovery popup the status word opens.
 
-use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
 use quantick_sources::recovery::Stall;
 
@@ -13,6 +12,7 @@ use crate::feed_notice;
 use crate::floating_panes::screen_rect;
 use crate::loading;
 use crate::shell::Tab;
+use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 
 /// Synchronize the existing canvas owners before painting or accepting input.
 pub(super) fn prepare(

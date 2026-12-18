@@ -93,6 +93,26 @@ impl PaperAccount {
             import_rx: Default::default(),
         }
     }
+
+    /// An account journaling to `dir` with optional launch hooks applied; a
+    /// refused risk specification is logged.
+    #[must_use]
+    pub fn with_trades_dir_and_hooks(dir: PathBuf, risk: Option<&str>, demo: bool) -> Self {
+        let core = Core::with_trades_dir(dir);
+        let (core, rejected) = core.with_launch_hooks(risk, demo);
+        if let Some(rejected) = rejected {
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "PAPER_RISK_HOOK_REJECTED",
+                value = %rejected.value,
+                action = "risk_left_off",
+                "{}",
+                quantick_paper::risk_sizing::HookRejected::GRAMMAR
+            );
+        }
+        Self::new(core)
+    }
 }
 
 impl PaperAccount {
@@ -155,4 +175,64 @@ impl PaperAccount {
         let Self { report, core, .. } = self;
         (report, core.report_env())
     }
+}
+
+/// The trades folder and every file any tab is still journaling to.
+pub fn journal_scope<S>(
+    tabs: &quantick_workspace::arrangement::Arrangement<quantick_session::tab::Tab<S>>,
+) -> quantick_paper::report::session_edit::JournalScope
+where
+    S: quantick_session::tab_shell::TabShell,
+    S::Desk: quantick_session::pane_live_trade::PrintPaper<Account = PaperAccount>,
+{
+    let active = &*tabs[tabs.active_index()].paper;
+    quantick_session::paper::journal_scope(active, tabs.iter().map(|tab| &*tab.paper))
+}
+
+/// Share close notifications before the dock reads its tab's cached ledger.
+pub fn follow_journals<S>(
+    tabs: &mut quantick_workspace::arrangement::Arrangement<quantick_session::tab::Tab<S>>,
+) where
+    S: quantick_session::tab_shell::TabShell,
+    S::Desk: quantick_session::pane_live_trade::PrintPaper<Account = PaperAccount>,
+{
+    let writers: Vec<_> = tabs
+        .iter_with_ids_mut()
+        .filter_map(|(id, tab)| tab.paper.account_mut().take_journal_write().then_some(id))
+        .collect();
+    for (id, tab) in tabs.iter_with_ids_mut() {
+        if quantick_session::paper::rereads_journal(&writers, &id) {
+            tab.paper.account_mut().invalidate_history();
+        }
+    }
+}
+
+/// One session edit, from a ledger gesture or a capability alike: every
+/// tab's live file is refused, a done edit has every ledger and report
+/// re-read the folder — a refused one changed nothing to re-read — and the
+/// toast lands on the active tab either way.
+pub fn apply_journal_edit_across<S>(
+    tabs: &mut quantick_workspace::arrangement::Arrangement<quantick_session::tab::Tab<S>>,
+    edit: &quantick_paper::report::session_edit::JournalEdit,
+) -> Result<
+    quantick_paper::report::session_edit::JournalEditOutcome,
+    quantick_paper::report::session_edit::SessionEditError,
+>
+where
+    S: quantick_session::tab_shell::TabShell,
+    S::Desk: quantick_session::pane_live_trade::PrintPaper<Account = PaperAccount>,
+{
+    use quantick_paper::report::session_edit::{apply_journal_edit, edit_toast};
+    let outcome = apply_journal_edit(&journal_scope(tabs), edit);
+    if outcome.is_ok() {
+        for tab in tabs.iter_mut() {
+            let (report, env) = tab.paper.account_mut().report_parts();
+            report.journal_edited(&env);
+        }
+    }
+    let index = tabs.active_index();
+    tabs.runtime_mut(index)
+        .paper
+        .show_toast(edit_toast(&outcome));
+    outcome
 }

@@ -52,37 +52,7 @@ impl<'a> DrawingReadAccess<'a> {
     }
 }
 /// The drawing pane's facts the chrome reads, lent by value each frame.
-///
-/// A new pane fact is a field here and a line in [`DrawingReadAccess::chrome_facts`];
-/// readers take it from `DrawingEnv::facts` and tests start from `Default`.
-#[derive(Default)]
-pub(crate) struct ChromeFacts {
-    /// The **stable id** of the tab on screen. An inline edit outlives a tab
-    /// switch and must not write into whatever now sits at its index.
-    pub tab: u64,
-    pub side: PaneSide,
-    pub pane_id: u64,
-    /// The drawing pane's chart rectangle, `None` before it has been laid out.
-    pub chart_area: Option<eframe::egui::Rect>,
-    /// The *focused* pane's rectangle, which is not always the one above: a
-    /// shared mark can be selected from the chart it is mirrored on. The
-    /// object manager opens beside the toolbox button that opened it, and that
-    /// button is on the focused pane.
-    pub focused_chart_area: Option<eframe::egui::Rect>,
-    /// Where the live lane begins. Every popup keeps clear of it: that strip
-    /// is where the price the trader is reading is being formed.
-    pub candles_right: Option<f32>,
-    /// Measured footprint of the stacked flow and indicator legends.
-    pub legends: Option<eframe::egui::Rect>,
-    /// The visible price range, which is what makes a coordinate drag move at
-    /// the same speed on a two-dollar symbol and a hundred-thousand one.
-    pub auto_range: Option<(f64, f64)>,
-    /// What the pane's Pointer gesture picked for the press in flight:
-    /// `Some(None)` is empty canvas, `None` a press the chart never saw.
-    pub press_pick: Option<Option<usize>>,
-    /// Text spacing on the selected object's band, from the pane's bands.
-    pub text_spacing: TextSpacing,
-}
+pub(crate) use crate::surfaces::drawing_chrome::ChromeFacts;
 impl DrawingReadAccess<'_> {
     pub(super) fn drawings(&self) -> &drawings::Drawings {
         &self.pane().drawings

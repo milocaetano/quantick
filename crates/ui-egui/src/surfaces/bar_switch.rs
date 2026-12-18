@@ -93,7 +93,7 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
-        crate::hooks::captured::var("QUANTICK_BAR_SWITCH")
+        quantick_feed::hooks::captured::var("QUANTICK_BAR_SWITCH")
             .filter(|query| !query.is_empty())
             .map(|query| Intent::Open {
                 tab: env.active_tab,
@@ -180,7 +180,7 @@ pub(crate) fn effects(request: Option<BarSwitchRequest>) -> SurfaceResponse {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_BAR_SWITCH"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_BAR_SWITCH"];
 
 #[cfg(test)]
 #[path = "tests/bar_switch.rs"]

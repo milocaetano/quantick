@@ -288,13 +288,13 @@ fn capture_frame(app: &mut QuantickApp, ctx: &egui::Context, before: bool) {
         .control
         .control_access
         .as_ref()
-        .is_some_and(crate::control::ControlAccess::needs_window_frame)
+        .is_some_and(super::control_host::ControlAccess::needs_window_frame)
     {
         return;
     }
     super::control_host::lend_gateway(app, |access, app| {
         if before {
-            crate::control::harvest_screenshot(access, app, ctx);
+            super::screenshot::harvest_screenshot(access, app, ctx);
         } else {
             let reads = super::window_health::WindowReads { ctx, surface: None };
             access.finish_window_frame(app, &reads);

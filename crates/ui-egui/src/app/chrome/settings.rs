@@ -7,7 +7,7 @@ use quantick_ui_model::{HostEffect, Slot};
 
 use crate::app::chart_layers_wiring::LayerWiring;
 use crate::app::{deal_recording_wiring as deals, workspace_calls::WorkspaceCalls};
-use crate::control::AccessPanel;
+use crate::surfaces::access_panel::AccessPanel;
 use crate::surfaces::{Adapter, ViewContext, settings_window::View};
 
 /// Bring Settings up on `section`, on this window.

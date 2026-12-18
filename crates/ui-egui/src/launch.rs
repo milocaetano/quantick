@@ -24,7 +24,6 @@ use std::ffi::OsString;
 use quantick_stores::launch_env::{LaunchEnv, restore_size};
 
 // Gated inside the file (`#![cfg]`): the window hooks are harness.
-pub(super) mod boot;
 pub(crate) mod window;
 
 /// The commit this binary was built from, when the build said so. Build
@@ -98,11 +97,9 @@ impl LaunchConfig {
 /// real cockpit (decision DS7). Refusing the session's writes, rather than
 /// guessing which variable meant what, is the one answer that cannot write
 /// half of it. Only the prefix is spelled here: no hook name is.
-pub(crate) fn persistence_refusal<'a>(
-    environment: impl Iterator<Item = &'a str>,
-    registered: &std::collections::BTreeSet<&'static str>,
+pub(crate) fn persistence_refusal(
+    unknown: Vec<String>,
 ) -> Option<quantick_workspace::write_refusal::WritesRefused> {
-    let unknown = crate::hooks::unknown_hooks(environment, registered);
     if unknown.is_empty() {
         return None;
     }
@@ -119,7 +116,7 @@ pub(crate) fn persistence_refusal<'a>(
     Some(quantick_workspace::write_refusal::WritesRefused { hooks: unknown })
 }
 
-crate::hooks::declare_hooks![
+quantick_feed::hooks::declare_hooks![
     "QUANTICK_BOOK_DEPTH",
     "QUANTICK_BUBBLES",
     "QUANTICK_CONFIG",

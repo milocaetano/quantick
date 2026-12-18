@@ -1,5 +1,5 @@
-use crate::panel_test_support::TestPass as _;
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use std::time::Instant;
 
 #[test]
@@ -16,7 +16,7 @@ fn registered_preview_paints_words_and_authoritative_geometry_in_same_frame() {
     ] {
         let ctx = egui::Context::default();
         let mut registry = super::super::Surfaces::default();
-        crate::hooks::captured::set_on_this_thread(Some(&[(
+        quantick_feed::hooks::captured::set_on_this_thread(Some(&[(
             "QUANTICK_INDICATOR_PREVIEW",
             if forced { "1" } else { "0" },
         )]));
@@ -30,7 +30,7 @@ fn registered_preview_paints_words_and_authoritative_geometry_in_same_frame() {
                 },
             );
         });
-        crate::hooks::captured::set_on_this_thread(None);
+        quantick_feed::hooks::captured::set_on_this_thread(None);
         let painted = output
             .shapes
             .iter()

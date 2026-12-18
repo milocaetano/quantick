@@ -115,7 +115,7 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
     // Reverse the measured body bounds to recover the chart anchor. Navigation changes this
     // projection every frame; the editor must never clamp or flip at an edge.
     let anchor = quantick_drawings::text::anchor_from_bounds(
-        crate::drawings::px_rect(bbox.shrink(crate::pane::DRAWING_ANCHOR_RADIUS_PX)),
+        crate::drawings::px_rect(bbox.shrink(quantick_drawings::gesture::DRAWING_ANCHOR_RADIUS_PX)),
         payload.appearance,
     );
     let bounds =

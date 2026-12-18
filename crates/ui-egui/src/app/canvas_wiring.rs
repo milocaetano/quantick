@@ -19,7 +19,7 @@ use quantick_workspace::canvas_layout::recipe_canvas;
 /// dialog's answer, each as the act its capability takes.
 pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     for input in settle_pane_asks(app) {
-        let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
+        let id = quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
         let _ = app.control_action(
             id,
             1,
@@ -61,7 +61,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let monitor = |rect| crate::floating_panes::monitor_of(rect, ctx.pixels_per_point());
     #[cfg(any(feature = "scenario-harness", test))]
     let hooked = {
-        let var = crate::hooks::captured::var;
+        let var = quantick_feed::hooks::captured::var;
         let (open, acts) = quantick_shell_runtime::canvas_hooks::canvas_hooks(
             app.active_tab().canvas.last_canvas.w > 0.0,
             &mut app.chrome.add_menu.hooked,
@@ -243,4 +243,4 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_ADD_MENU", "QUANTICK_CANVAS_ACTS"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_ADD_MENU", "QUANTICK_CANVAS_ACTS"];

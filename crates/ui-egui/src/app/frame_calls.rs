@@ -40,7 +40,7 @@ pub(super) trait FrameCalls: GatewayPort {
     fn service_indicator_requests(&mut self) {
         let mut wiring = self.workspace_calls().bound().into_wiring();
         let guides = wiring.service_indicator_requests();
-        let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
+        let id = quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
         for input in guides {
             let _ = self.control_action(
                 id,
@@ -198,7 +198,7 @@ pub(super) trait FrameCalls: GatewayPort {
         }
         let toolrail = &mut self.workspace_calls().surfaces.toolrail;
         if let Some(on) = toolrail.take_magnet_request() {
-            crate::control::flip_rail_magnet(self, on);
+            super::drawing_magnet::flip_rail_magnet(self, on);
         }
     }
     /// The dock's effects begin, then the alert manager draws: it draws every

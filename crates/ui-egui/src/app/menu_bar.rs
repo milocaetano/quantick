@@ -261,7 +261,7 @@ impl QuantickApp {
             .control
             .control_access
             .as_ref()
-            .is_some_and(crate::control::ControlAccess::is_enabled);
+            .is_some_and(super::control_host::ControlAccess::is_enabled);
         let action = super::title_bar::draw(
             ui,
             (&self.runtime, &self.config),
@@ -293,7 +293,7 @@ impl QuantickApp {
             quantick_ui_model::Slot::MenuDialogs,
             &mut ViewContext { ctx, ui: None },
             Some(&mut BorrowedSurfaceEnv::Access(AccessPanelEnv {
-                access: self.control.control_access.as_mut(),
+                access: self.control.control_access.as_mut().map(|a| a as _),
             })),
         );
     }

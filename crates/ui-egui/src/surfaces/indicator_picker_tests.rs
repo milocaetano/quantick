@@ -49,7 +49,7 @@ fn text_rect(output: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
 fn registered_hook_opens_before_paint_and_captures_the_next_frame() {
     let ctx = egui::Context::default();
     let mut registry = crate::surfaces::Surfaces::default();
-    crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_INDICATOR_PICKER", "1")]));
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_INDICATOR_PICKER", "1")]));
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         registry.capture_keyboard(ctx);
         assert!(
@@ -67,7 +67,7 @@ fn registered_hook_opens_before_paint_and_captures_the_next_frame() {
         );
         assert!(!registry.indicator_picker.model_state.focus_requested);
     });
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     let _ = ctx.test_pass(
         egui::RawInput {
             events: vec![egui::Event::Text("ema".into())],
