@@ -164,6 +164,13 @@ impl<'a> DrawingAccess<'a> {
             self.tabs[self.tabs.active_index()].drawing_side(),
         )
     }
+    /// Ctrl+Z or Ctrl+Y: see `quantick_session::tab::history`. `true` when
+    /// the step landed on a chart other than the one being drawn on.
+    pub(super) fn step_history(&mut self, intent: quantick_drawings::DrawingIntent) -> bool {
+        let current = self.target();
+        quantick_session::tab::history::step_drawing_history(self.tabs, intent)
+            .is_some_and(|stepped| stepped != current)
+    }
     /// Esc on a loading History button: cancel the active tab's run.
     pub(super) fn cancel_history(&mut self) -> bool {
         let active = self.tabs.active_index();

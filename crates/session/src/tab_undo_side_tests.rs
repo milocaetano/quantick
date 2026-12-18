@@ -57,3 +57,70 @@ fn undo_on_the_deleted_side_restores_that_marks_not_the_selection_holders() {
         "the flow pane's history was not touched"
     );
 }
+
+/// Steps `intent` the way Ctrl+Z does from `current`, answering the pane stepped.
+fn step(
+    tabs: &mut [(u64, TestTab)],
+    current: (u64, PaneSide),
+    intent: fn() -> quantick_drawings::DrawingIntent,
+) -> Option<(u64, PaneSide)> {
+    let target = crate::tab::history::history_target(
+        tabs.iter().map(|(id, tab)| (*id, tab)),
+        current,
+        &intent(),
+    )?;
+    let (_, tab) = tabs.iter_mut().find(|(id, _)| *id == target.0)?;
+    tab.step_drawing_history(target.1, intent());
+    Some(target)
+}
+
+/// Window 1 draws A1, window 2 draws B1, window 1 draws A2. From window 1,
+/// Ctrl+Z takes A2 and A1 before it reaches B1, the newest step elsewhere;
+/// Ctrl+Y then puts back window 1's own first, then window 2's.
+#[test]
+fn undo_empties_the_current_window_before_stepping_the_newest_elsewhere() {
+    use quantick_drawings::DrawingIntent::{Redo, Undo};
+    let (mine, other) = ((1, PaneSide::Flow), (2, PaneSide::Flow));
+    let mut tabs = [(1, tab()), (2, tab())];
+    place_selected(&mut tabs[0].1, PaneSide::Flow);
+    place_selected(&mut tabs[1].1, PaneSide::Flow);
+    place_selected(&mut tabs[0].1, PaneSide::Flow);
+
+    let undo = || Undo;
+    let order: Vec<_> = (0..4).map(|_| step(&mut tabs, mine, undo)).collect();
+    assert_eq!(order, [Some(mine), Some(mine), Some(other), None]);
+    assert_eq!(marks(&tabs[0].1, PaneSide::Flow), 0);
+    assert_eq!(marks(&tabs[1].1, PaneSide::Flow), 0);
+
+    let redo = || Redo;
+    let order: Vec<_> = (0..4).map(|_| step(&mut tabs, mine, redo)).collect();
+    assert_eq!(order, [Some(mine), Some(mine), Some(other), None]);
+    assert_eq!(marks(&tabs[0].1, PaneSide::Flow), 2);
+    assert_eq!(marks(&tabs[1].1, PaneSide::Flow), 1);
+}
+
+/// With nothing left on any chart of its own window, Ctrl+Z picks the pane
+/// holding the newest step, not the first one found.
+#[test]
+fn undo_elsewhere_takes_the_newest_step_across_windows_and_panes() {
+    let mut first = tab();
+    first
+        .time_panes
+        .push(TestPane::time(100, DEFAULT_TIME_INTERVAL_MS));
+    let mut tabs = [(1, first), (2, tab())];
+    place_selected(&mut tabs[0].1, PaneSide::Time(0));
+    place_selected(&mut tabs[1].1, PaneSide::Flow);
+    place_selected(&mut tabs[0].1, PaneSide::Time(0));
+
+    let undo = || quantick_drawings::DrawingIntent::Undo;
+    let from = (1, PaneSide::Flow);
+    let order: Vec<_> = (0..3).map(|_| step(&mut tabs, from, undo)).collect();
+    assert_eq!(
+        order,
+        [
+            Some((1, PaneSide::Time(0))),
+            Some((2, PaneSide::Flow)),
+            Some((1, PaneSide::Time(0))),
+        ]
+    );
+}
