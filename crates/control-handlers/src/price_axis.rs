@@ -1,18 +1,16 @@
 //! `chart.price_axis.set` and `chart.tape_view.set`: named price and tape
 //! framing on the addressed pane ([`crate::axis_pane::AxisPane`]), over the
 //! same pane state as their gestures.
-use crate::call::{answer, parse};
-use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
-use quantick_control_host::authority::spec_descriptor;
-use quantick_control_wire::price_axis::{PriceAxisInput, PriceAxisResult};
-use quantick_control_wire::tape_view::{TapeViewInput, TapeViewResult};
-use quantick_operability::{Mapping, Source, UiBehaviour};
-use serde_json::Value;
-
 use crate::addressed_pane::AddressedPanePort;
 use crate::axis_pane::AxisPane;
+use crate::call::{register_typed, run_addressed_pane};
 use crate::invalid;
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::price_axis::{PRICE_AXIS, PriceAxisInput, PriceAxisResult};
+use quantick_control_wire::tape_view::{TAPE_VIEW, TapeViewInput, TapeViewResult};
+use quantick_operability::{Mapping, Source, UiBehaviour};
+use serde_json::Value;
 
 const NO_NATIVE_TAPE: &str = "the pane draws no native tape";
 
@@ -23,20 +21,8 @@ const NO_NATIVE_TAPE: &str = "the pane draws no native tape";
 pub fn register<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<
-            quantick_control_wire::price_axis::PriceAxisInput,
-            quantick_control_wire::price_axis::PriceAxisResult,
-        >(&quantick_control_wire::price_axis::PRICE_AXIS),
-        set_price,
-    )?;
-    registry.register(
-        spec_descriptor::<
-            quantick_control_wire::tape_view::TapeViewInput,
-            quantick_control_wire::tape_view::TapeViewResult,
-        >(&quantick_control_wire::tape_view::TAPE_VIEW),
-        set_tape,
-    )
+    register_typed::<PriceAxisInput, PriceAxisResult, _, _>(registry, &PRICE_AXIS, set_price)?;
+    register_typed::<TapeViewInput, TapeViewResult, _, _>(registry, &TAPE_VIEW, set_tape)
 }
 
 fn set_price<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
@@ -45,18 +31,22 @@ fn set_price<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: PriceAxisInput = parse(value)?;
-    let range = input.mode.range()?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    match range {
-        Some((low, high)) => pane.frame_price_range(low, high),
-        None => pane.fit_prices(),
-    }
-    answer(&PriceAxisResult {
-        tab_id: input.tab_id,
-        pane_id: input.pane_id,
-        viewport: pane.framing(),
-    })
+    run_addressed_pane(
+        host,
+        value,
+        |input: &PriceAxisInput| Ok((input.tab_id, input.pane_id, input.mode.range()?)),
+        |pane, input, range| {
+            match range {
+                Some((low, high)) => pane.frame_price_range(low, high),
+                None => pane.fit_prices(),
+            }
+            Ok(PriceAxisResult {
+                tab_id: input.tab_id,
+                pane_id: input.pane_id,
+                viewport: pane.framing(),
+            })
+        },
+    )
 }
 
 /// The window first, so a past end is clamped against the window it shows.
@@ -66,22 +56,26 @@ fn set_tape<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TapeViewInput = parse(value)?;
-    let (end, window) = input.request()?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let tape = pane.native_tape().ok_or_else(|| invalid(NO_NATIVE_TAPE))?;
-    if let Some(window) = window {
-        tape.move_tape_window(window, input.file);
-    }
-    if let Some(end) = end {
-        tape.move_tape_end(end);
-    }
-    let tape = tape.tape_frame().ok_or_else(|| invalid("no native tape"))?;
-    answer(&TapeViewResult {
-        tab_id: input.tab_id,
-        pane_id: input.pane_id,
-        tape,
-    })
+    run_addressed_pane(
+        host,
+        value,
+        |input: &TapeViewInput| Ok((input.tab_id, input.pane_id, input.request()?)),
+        |pane, input, (end, window)| {
+            let tape = pane.native_tape().ok_or_else(|| invalid(NO_NATIVE_TAPE))?;
+            if let Some(window) = window {
+                tape.move_tape_window(window, input.file);
+            }
+            if let Some(end) = end {
+                tape.move_tape_end(end);
+            }
+            let tape = tape.tape_frame().ok_or_else(|| invalid("no native tape"))?;
+            Ok(TapeViewResult {
+                tab_id: input.tab_id,
+                pane_id: input.pane_id,
+                tape,
+            })
+        },
+    )
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.

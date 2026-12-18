@@ -1,9 +1,8 @@
 //! Native presentation requests through a headless host port.
-use crate::call::{answer, parse};
+use crate::call::{register_typed_outside_replay, run_typed};
 use crate::market_windows::NativeWindowHost;
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::native_window::{WINDOW_STATE, WindowInput, WindowResult};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
@@ -11,10 +10,7 @@ use serde_json::Value;
 pub fn register<H: NativeWindowHost + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(
-        spec_descriptor::<WindowInput, WindowResult>(&WINDOW_STATE),
-        set,
-    )
+    register_typed_outside_replay::<WindowInput, WindowResult, _, _>(registry, &WINDOW_STATE, set)
 }
 
 fn set<H: NativeWindowHost + ?Sized, A>(
@@ -23,11 +19,12 @@ fn set<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: WindowInput = parse(value)?;
-    let window_id = app.request_targeted_native_window(input)?;
-    answer(&WindowResult {
-        requested: input.state,
-        window_id: Some(window_id),
+    run_typed(app, value, |app, input: WindowInput| {
+        let window_id = app.request_targeted_native_window(input)?;
+        Ok(WindowResult {
+            requested: input.state,
+            window_id: Some(window_id),
+        })
     })
 }
 
