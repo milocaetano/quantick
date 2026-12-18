@@ -26,7 +26,7 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_indicators::Rgba8;
+use quantick_chart::Rgba8;
 
 use crate::chart;
 use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX};
@@ -328,7 +328,7 @@ fn draw_row(
                         .filter(|(spec, value)| {
                             crate::indicator_panel::split_section(spec.title()).0
                                 == crate::indicator_panel::DISPLAY_SECTION
-                                && **value == quantick_indicators::InputValue::Bool(false)
+                                && **value == quantick_chart::InputValue::Bool(false)
                         })
                         .count();
                     if layers_off > 0 {

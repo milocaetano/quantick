@@ -26,7 +26,7 @@ pub(in crate::pane) struct PaperPass<'a> {
 pub(in crate::pane) struct TradesPass<'a> {
     pub painter: &'a egui::Painter,
     pub frame: &'a TradeFrame<'a>,
-    pub trades: &'a [quantick_trading::ClosedTrade],
+    pub trades: &'a [quantick_paper::ClosedTrade],
     pub selected: Option<usize>,
     pub slot: &'a dyn Fn(i64) -> Option<usize>,
     pub x: &'a dyn Fn(usize) -> f32,

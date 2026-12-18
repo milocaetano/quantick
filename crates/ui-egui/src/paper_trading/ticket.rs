@@ -9,8 +9,8 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::Side;
+use quantick_paper::EntryKind;
 use quantick_session::paper::{SharedChange, TradeCommand};
-use quantick_trading::EntryKind;
 use rust_decimal::Decimal;
 
 use quantick_paper::desk::ticket::context_entries;
