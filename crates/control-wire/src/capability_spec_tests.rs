@@ -389,6 +389,62 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             "workspace-delete-result-v1.schema.json",
             generated_schema::<crate::workspace_calls::WorkspaceDeleteResult>(),
         ),
+        (
+            "window-surface-input-v1.schema.json",
+            generated_schema::<crate::window_surface::SurfaceInput>(),
+        ),
+        (
+            "window-dock-tab-input-v1.schema.json",
+            generated_schema::<crate::window_surface::DockTabInput>(),
+        ),
+        (
+            "window-open-input-v1.schema.json",
+            generated_schema::<crate::window_surface::WindowOpenInput>(),
+        ),
+        (
+            "window-indicator-settings-input-v1.schema.json",
+            generated_schema::<crate::window_surface::IndicatorSettingsInput>(),
+        ),
+        (
+            "window-toolbox-dock-input-v1.schema.json",
+            generated_schema::<crate::window_surface::ToolboxDockInput>(),
+        ),
+        (
+            "window-surface-result-v1.schema.json",
+            generated_schema::<crate::window_surface::SurfaceResult>(),
+        ),
+        (
+            "orderflow-settings-open-input-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsOpenInput>(),
+        ),
+        (
+            "orderflow-settings-open-result-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsResult>(),
+        ),
+        (
+            "orderflow-settings-close-input-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsCloseInput>(),
+        ),
+        (
+            "orderflow-settings-close-result-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsResult>(),
+        ),
+        (
+            "orderflow-settings-section-set-input-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsSectionInput>(),
+        ),
+        (
+            "orderflow-settings-section-set-result-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsResult>(),
+        ),
+        (
+            "orderflow-settings-lights-set-input-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsLightsInput>(),
+        ),
+        (
+            "orderflow-settings-lights-set-result-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsResult>(),
+        ),
     ];
 
     for (file, schema) in cases {
