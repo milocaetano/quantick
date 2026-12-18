@@ -19,8 +19,6 @@
     test
 ))]
 
-#[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 #[cfg(any(feature = "drawing-harness", test))]
 use crate::toolrail::ToolRailExt as _;
 
@@ -284,7 +282,8 @@ pub(super) fn apply_strategy_demo(
     let Some(mode) = harness.strategy_demo() else {
         return;
     };
-    match stage_strategy_demo(runtime, mode, alerts) {
+    let chrome = &mut surfaces.drawing_chrome.model_state;
+    match stage_strategy_demo(runtime, chrome, mode, alerts) {
         StrategyStageOutcome::Pending => {}
         StrategyStageOutcome::Unavailable => harness.strategy_demo_staged(),
         StrategyStageOutcome::Staged { popup } => {
@@ -301,7 +300,6 @@ pub(super) fn apply_strategy_demo(
                     form: open.form,
                 });
             }
-            surfaces.drawing_chrome.carry_across_selection();
         }
     }
 }

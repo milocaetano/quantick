@@ -15,8 +15,6 @@ pub(crate) trait DrawingChromeExt {
     fn next_drawing_paste(&mut self) -> Option<(Drawing, u32)>;
     fn set_manager_open(&mut self, open: bool);
     fn inspector_open(&self) -> bool;
-    #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-    fn carry_across_selection(&mut self);
     fn frame_facts(&mut self, text_edit: bool, surface_over: bool);
     #[cfg(any(feature = "drawing-harness", test))]
     fn note_text_note_placed(&mut self);
@@ -134,10 +132,6 @@ impl DrawingChromeExt for Owner {
     }
     fn inspector_open(&self) -> bool {
         self.model_state.core.shared.open
-    }
-    #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-    fn carry_across_selection(&mut self) {
-        borrow(self).carry_across_selection()
     }
     fn frame_facts(&mut self, text_edit: bool, surface_over: bool) {
         borrow(self).frame_facts(text_edit, surface_over);

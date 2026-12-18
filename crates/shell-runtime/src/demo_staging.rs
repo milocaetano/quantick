@@ -7,6 +7,10 @@ use quantick_drawings::DrawingId;
 use quantick_session::tab_shell::TabShell;
 use quantick_strategy::anchors::AlarmMark;
 use quantick_strategy::presets::StoredPreset;
+use quantick_ui_model::Model as _;
+use quantick_ui_model::drawing_chrome::{
+    Intent as ChromeIntent, Model as ChromeModel, State as ChromeState,
+};
 use quantick_ui_model::harness::StrategyDemoMode;
 use quantick_ui_model::harness::strategy_demo::{self, DEMO_REGION, Finish};
 
@@ -35,6 +39,7 @@ pub enum StrategyStageOutcome {
 /// active tab's flow pane.
 pub fn stage_strategy_demo<S: TabShell>(
     runtime: &mut WorkspaceRuntime<S>,
+    chrome: &mut ChromeState,
     mode: StrategyDemoMode,
     alerts: &mut dyn AlertSink,
 ) -> StrategyStageOutcome {
@@ -115,5 +120,6 @@ pub fn stage_strategy_demo<S: TabShell>(
         let pane = runtime.active_tab_mut().pane_mut(PaneSide::Flow);
         pane.drawings.select(None);
     }
+    ChromeModel::update(chrome, ChromeIntent::CarrySelection);
     StrategyStageOutcome::Staged { popup }
 }

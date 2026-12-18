@@ -341,16 +341,6 @@ impl Chrome<'_> {
     }
 
     /// Carry an open inspector across a selection the host is about to make.
-    ///
-    /// One method rather than the line copied into each hook, because the
-    /// omission is silent: the demo that forgets it produces a screenshot
-    /// that looks merely uninteresting, and that is how three of these hooks
-    /// came to disagree about it.
-    #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-    pub fn carry_across_selection(&mut self) {
-        self.emit(Intent::CarrySelection);
-    }
-
     /// The window's facts: a placed note wants the caret; Alerts owns the pointer.
     pub fn frame_facts(&mut self, text_edit: bool, surface_over: bool) {
         self.emit(Intent::FrameFacts {
