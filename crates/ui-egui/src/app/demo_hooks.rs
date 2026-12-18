@@ -25,9 +25,7 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::toolrail::ToolRailExt as _;
 
 #[cfg(any(feature = "scenario-harness", test))]
-use crate::pane;
-#[cfg(any(feature = "scenario-harness", test))]
-use quantick_ui_model::harness::strategy_demo::{self, DEMO_REGION, Finish};
+use quantick_shell_runtime::demo_staging::{StrategyStageOutcome, stage_strategy_demo};
 
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 use super::workspace_calls::WorkspaceCalls;
@@ -35,12 +33,13 @@ use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime;
 #[cfg(any(feature = "drawing-harness", test))]
 use crate::pane::ChartPane;
-#[cfg(any(feature = "drawing-harness", test))]
-use crate::surfaces::drawing_chrome::demo::{
-    self, DraftHost, GalleryHost, ProfileFacts, ProfileHost, ProfilePreparation, SeriesFacts,
-};
 #[cfg(any(feature = "control-harness", test))]
 use eframe::egui;
+#[cfg(any(feature = "drawing-harness", test))]
+use quantick_shell_runtime::drawing_demo::{
+    self as demo, DraftHost, GalleryHost, ProfileFacts, ProfileHost, ProfilePreparation,
+    SeriesFacts,
+};
 #[cfg(any(feature = "drawing-harness", test))]
 use quantick_ui_model::drawing_chrome::scenario::{
     Effect as ScenarioEffect, Intent as ScenarioIntent,
@@ -296,95 +295,26 @@ pub(super) fn apply_strategy_demo(
     let Some(mode) = harness.strategy_demo() else {
         return;
     };
-    let pane = &mut runtime.active_tab_mut().flow_pane;
-    let closed = pane.closed_slots();
-    let newest = closed.checked_sub(1).and_then(|slot| pane.closed_bar(slot));
-    let close = newest.and_then(|bar| rust_decimal::prelude::ToPrimitive::to_f64(&bar.close));
-    let Some(plan) = strategy_demo::plan(mode, closed, close) else {
-        return;
-    };
-    let Some(rectangle) = quantick_drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)
-    else {
-        // No rectangle in the registry: staging can never succeed, so
-        // the flag is consumed rather than retried forever.
-        harness.strategy_demo_staged();
-        return;
-    };
-    for point in plan.points(|slot| pane.slot_open_time(slot)) {
-        pane.drawings.place_with(
-            rectangle,
-            &quantick_drawings::DrawingBand::Price,
-            point,
-            |tool| {
-                quantick_drawings::NewDrawing::explicit(Default::default(), tool.default_payload())
-            },
-        );
-    }
-    let index = pane.drawings.items().len().saturating_sub(1);
-    pane.drawings.rename_at(index, DEMO_REGION);
-    let drawing_id = pane.drawings.items()[index].id;
-    // Staged: the rectangle exists, so the hook is consumed.
-    harness.strategy_demo_staged();
-    if let Some(name) = plan.armed_as {
-        let index = runtime.tabs.active_index();
-        let _ = runtime.tabs.runtime_mut(index).arm_strategy_instance(
-            alerts,
-            pane::PaneSide::Flow,
-            drawing_id,
-            &plan.form,
-            name.to_owned(),
-        );
-    }
-    let (pane, strategies) = runtime
-        .active_tab_mut()
-        .pane_with_strategies(pane::PaneSide::Flow);
-    let drawing = pane.drawings.index_of(drawing_id);
-    match plan.finish {
-        Finish::Armed => {}
-        Finish::PreviewBadge => {
-            if let Some(instance) = strategies.anchors.for_drawing_mut(drawing_id) {
-                instance.mark = quantick_strategy::anchors::AlarmMark::Preview;
-            }
-        }
-        Finish::EndAt { behind_bar } => {
-            if let Some(index) = drawing {
-                for point in &mut pane.drawings.items_mut()[index].points {
-                    point.bar = point.bar.min(behind_bar);
+    match stage_strategy_demo(runtime, mode, alerts) {
+        StrategyStageOutcome::Pending => {}
+        StrategyStageOutcome::Unavailable => harness.strategy_demo_staged(),
+        StrategyStageOutcome::Staged { popup } => {
+            harness.strategy_demo_staged();
+            if let Some(open) = popup {
+                let surface = &mut surfaces.strategy_popup;
+                if open.sound_picker {
+                    surface.update(quantick_ui_model::strategy_popup::Intent::StageSoundPicker);
                 }
+                surface.update(quantick_ui_model::strategy_popup::Intent::Open {
+                    tab: open.tab,
+                    side: open.side,
+                    drawing: open.drawing,
+                    form: open.form,
+                });
             }
-        }
-        Finish::OffSeries => {
-            if let Some(index) = drawing {
-                pane.drawings.items_mut()[index].off_series = true;
-            }
-        }
-        Finish::Popup { sound_picker } => {
-            let popup = &mut surfaces.strategy_popup;
-            if sound_picker {
-                popup.update(quantick_ui_model::strategy_popup::Intent::StageSoundPicker);
-            }
-            popup.update(quantick_ui_model::strategy_popup::Intent::Open {
-                tab: runtime.tabs.active_id(),
-                side: pane::PaneSide::Flow,
-                drawing: drawing_id,
-                form: Box::new(plan.form),
-            });
+            surfaces.drawing_chrome.carry_across_selection();
         }
     }
-    if !matches!(plan.finish, Finish::Armed | Finish::Popup { .. }) {
-        // Placing a drawing selects it, and a selected drawing raises the
-        // context bar across its own top edge, which is where the badge
-        // this scene exists to photograph sits.
-        let pane = runtime.active_tab_mut().pane_mut(pane::PaneSide::Flow);
-        pane.drawings.select(None);
-    }
-    // This demo places its rectangle, which selects it, which closes a
-    // panel the launch may have asked for: keep a
-    // `QUANTICK_DRAWING_INSPECTOR=1` request alive across it, as every
-    // placing demo does.
-    surfaces.drawing_chrome.carry_across_selection();
 }
 
 #[cfg(any(feature = "drawing-harness", test))]
@@ -484,9 +414,7 @@ pub(super) fn apply_drawing_draft(
     let pane = &mut runtime.active_tab_mut().flow_pane;
     plan.project_times(|slot| pane.slot_open_time(slot));
     plan.apply(&mut pane.drawings);
-    pane.gestures.parked_hand = Some(plan.hand(crate::scene_painter::EguiRect::egui(
-        chart.expect("model requires chart"),
-    )));
+    pane.gestures.parked_hand = Some(plan.hand(chart.expect("model requires chart")));
 }
 #[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_frvp_demo(

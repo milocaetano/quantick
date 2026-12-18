@@ -22,6 +22,7 @@ quick-range-harness = []
 drawing-harness = [
     "quantick-drawings/drawing-harness",
     "quantick-session/drawing-harness",
+    "quantick-shell-runtime/drawing-harness",
     "quantick-ui-model/drawing-harness",
 ]
 control-harness = ["quantick-shell-runtime/control-harness"]
@@ -86,7 +87,7 @@ egui-phosphor = { workspace = true }
 
 [dev-dependencies]
 # The recording alert sink, the wall-clock pin and the layouts redirect.
-quantick-shell-runtime = { path = "../shell-runtime", features = ["test-support"] }
+quantick-shell-runtime = { path = "../shell-runtime", features = ["test-support", "scenario-harness", "drawing-harness"] }
 tokio = { workspace = true }
 # Drives the whole app frame by frame: input, the clock, widget lookup by label.
 egui_kittest = { workspace = true }

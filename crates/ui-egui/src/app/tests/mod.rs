@@ -23,7 +23,6 @@ use crate::scene_painter::EguiRect as _;
 use crate::state::BarSpec;
 use crate::statusbar;
 use crate::style::CandlePreset;
-use crate::surfaces::drawing_chrome::demo::DrawingsDemo;
 use crate::surfaces::drawing_chrome::inline_editor::INLINE_TEXT_HINT;
 use crate::surfaces::drawing_chrome::{
     DRAWING_INSPECTOR_DEFAULT_POSITION, DRAWING_MANAGER_GAP_PX, INSPECTOR_AUTO_PIN_CHART_WIDTH_PX,
@@ -50,6 +49,7 @@ use quantick_session::pane_stack::TabPane;
 use quantick_shell_runtime::metrics;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_stores::config::{AppConfig, FeedCapabilities, FeedConfig, ProviderKind};
+use quantick_ui_model::drawing_chrome::scenario::DrawingsDemo;
 use quantick_ui_model::harness::ContextMenuPane;
 use quantick_workspace::canvas_layout::CanvasLayout;
 use rust_decimal::Decimal;

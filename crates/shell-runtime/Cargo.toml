@@ -15,8 +15,14 @@ test-support = ["quantick-workspace/test-support", "quantick-gateway/test-suppor
 # The control plane's launch hooks: scoped grants, local reads and the
 # harness's own capture.
 control-harness = []
+# The drawing harness demo stagers (gallery, draft, FRVP, AVWAP).
+drawing-harness = [
+    "quantick-drawings/drawing-harness",
+    "quantick-session/drawing-harness",
+    "quantick-ui-model/drawing-harness",
+]
 # The launch scenarios' hook that names the layout a pane opens on.
-scenario-harness = ["quantick-session/scenario-harness"]
+scenario-harness = ["quantick-session/scenario-harness", "quantick-ui-model/scenario-harness"]
 
 [dependencies]
 quantick-alerts = { path = "../alerts" }
@@ -75,6 +81,8 @@ quantick-session = { path = "../session", features = ["test-support"] }
 quantick-sources = { path = "../sources" }
 # Scratch folders the tests own and remove.
 quantick-test-support = { path = "../test-support" }
+quantick-drawings = { path = "../drawings", features = ["drawing-harness"] }
+quantick-ui-model = { path = "../ui-model", features = ["scenario-harness", "drawing-harness"] }
 toml = { workspace = true }
 
 [lints]

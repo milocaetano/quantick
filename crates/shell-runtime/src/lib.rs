@@ -20,9 +20,15 @@ pub mod canvas_hooks;
 pub mod chart_settings;
 pub mod control_hosting;
 pub mod deal_recording;
+#[cfg(any(feature = "scenario-harness", test))]
+pub mod demo_staging;
+#[cfg(any(feature = "drawing-harness", test))]
+pub mod drawing_demo;
 pub mod health;
 pub mod indicator_ops;
 pub mod indicator_worker;
+#[cfg(any(feature = "scenario-harness", test))]
+pub mod launch_ops;
 pub mod layout_adapter;
 pub mod metrics;
 pub mod operator_home;

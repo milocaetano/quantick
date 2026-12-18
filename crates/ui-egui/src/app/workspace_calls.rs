@@ -7,17 +7,16 @@ use quantick_ui_model::layout_ops::LayoutPanes as _;
 
 use eframe::egui;
 use quantick_chart_interaction::pane::MenuIntent;
-use quantick_control::{error::ControlError, wire::WireU64};
+use quantick_control::error::ControlError;
 use quantick_control_handlers::annotate::AnnotateOwner;
+use quantick_control_handlers::desk::DeskOwner;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner;
-use quantick_control_handlers::pane_menu::{NO_OWNER, UNKNOWN_PANE};
+use quantick_control_handlers::pane_menu::NO_OWNER;
 use quantick_control_handlers::window_act::WindowOwner;
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
-use quantick_control_handlers::{desk::DeskOwner, tab_index};
 use quantick_control_wire::settings_sections::DeskAct;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
-use quantick_ui_model::pane_menu_apply::{MenuWindow, apply_menu};
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
@@ -112,10 +111,7 @@ impl<'a> WorkspaceCalls<'a> {
     }
 
     fn require_pane(&self, tab: u64, pane: u64) -> Result<(), ControlError> {
-        let tabs = &self.runtime.tabs;
-        quantick_control_handlers::chart_settings::require_pane(tabs, tab, pane, |index, pane| {
-            (tabs.get(index)).is_some_and(|tab| tab.panes().any(|(held, _)| held.id == pane))
-        })
+        self.runtime.require_pane(tab, pane)
     }
 
     /// Run one desk write over the live window; `true` once it reached the disk.
@@ -329,14 +325,9 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
         self.layer_wiring().chart_settings(input)
     }
     fn switch_chart_layer(&mut self, tab_id: u64, pane_id: u64, layer_id: &str, visible: bool) {
-        let Some(index) = self.runtime.tabs.position(tab_id) else {
-            return;
-        };
-        let tab = self.runtime.tabs.get(index);
-        let found = tab.and_then(|tab| tab.panes().find(|(pane, _)| pane.id == pane_id));
-        let layer =
-            found.and_then(|(pane, side)| Some((side, pane.layers.registry().resolve(layer_id)?)));
-        if let Some((side, layer)) = layer {
+        if let Some((index, side, layer)) =
+            self.runtime.resolve_chart_layer(tab_id, pane_id, layer_id)
+        {
             self.layer_wiring().set_visible(index, side, layer, visible);
         }
     }
@@ -346,20 +337,13 @@ impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCal
         pane: u64,
         choice: MenuIntent,
     ) -> Result<(), ControlError> {
-        let index = tab_index(&self.runtime.tabs, Some(WireU64::new(tab)))?;
-        let (runtime, presets) = (&mut *self.runtime, &self.drawings.presets);
-        let tab = runtime.tabs.runtime_mut(index);
-        let mut panes = std::iter::once(&mut tab.flow_pane).chain(&mut tab.time_panes);
-        let refuse = ControlError::invalid_request;
-        let pane = panes
-            .find(|held| held.id == pane)
-            .ok_or_else(|| refuse(UNKNOWN_PANE))?;
-        let settings = runtime.workspace.files.canvas_settings();
-        let seat = (&mut tab.core.market.strategies, &mut *tab.paper);
-        let window = MenuWindow::new(settings, seat, presets, false, instant_now());
-        let missed = apply_menu(pane.menu_write(), window, choice).missed;
+        let (index, missed) =
+            self.runtime
+                .invoke_pane_menu(&self.drawings.presets, tab, pane, choice)?;
         self.layer_wiring().apply_actions(Some(index));
-        (!missed).then_some(()).ok_or_else(|| refuse(NO_OWNER))
+        (!missed)
+            .then_some(())
+            .ok_or_else(|| ControlError::invalid_request(NO_OWNER))
     }
 }
 

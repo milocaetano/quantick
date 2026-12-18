@@ -9,9 +9,7 @@
 mod adapter;
 pub(crate) use adapter::DrawingChromeExt;
 pub(crate) mod context_bar;
-// `demo` and `launch` are drawing-harness scenarios, gated inside their own
-// files (`#![cfg]`) so each file says what it is.
-pub(crate) mod demo;
+// `launch` is a drawing-harness scenario, gated inside its own file (`#![cfg]`).
 pub(crate) mod inline_editor;
 pub(crate) mod inspector;
 pub(crate) mod launch;
