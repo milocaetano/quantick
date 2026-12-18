@@ -5,7 +5,6 @@
 use quantick_appearance::orderflow::OrderflowAppearance;
 use quantick_chart::style::ChartStyle;
 use quantick_control_handlers::orderflow::{OrderflowPort, PanelVisit};
-use quantick_control_handlers::tab_doors::TabHooks;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::appearance::AppearanceStore;
 
@@ -47,14 +46,16 @@ impl<S: TabShell> quantick_control_handlers::bubble_pane::BubbleTheme<OrderflowA
 /// The order-flow tab jobs: the workspace walks its tabs with its footprint
 /// setup, its theme's lights and the panel folds, and lets each tab's panes
 /// (read by the shell that owns them) and panel answer.
-impl<S: TabHooks> OrderflowPort for WorkspaceRuntime<S> {
+impl<S: TabShell> OrderflowPort for WorkspaceRuntime<S> {
     fn visit_orderflow_tabs(
         &self,
         visit: &mut dyn FnMut(u64, &[quantick_control_handlers::orderflow::OrderflowPaneEntry<'_>]),
     ) {
         let window = self.footprint_config();
         for (tab_id, tab) in self.tabs().iter_with_ids() {
-            S::visit_orderflow_panes(tab, window, &mut |entries| visit(tab_id, entries));
+            quantick_control_handlers::tab_doors::visit_orderflow_panes(tab, window, |entries| {
+                visit(tab_id, entries);
+            });
         }
     }
     fn visit_orderflow_panels(&self, visit: &mut PanelVisit<'_>) {
