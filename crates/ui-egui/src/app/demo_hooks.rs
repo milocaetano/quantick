@@ -66,9 +66,7 @@ where
     // borrowed leaves the hook pending rather than dropping it silently.
     let lent = super::control_host::lend_gateway(desk, |access, desk| {
         let control = desk.workspace_calls().bound().control;
-        let capture = control
-            .prepare_evidence(access)
-            .expect("the hook was pending one line above");
+        let capture = control.prepare_evidence(access)?;
         if capture.screenshot_not_granted {
             tracing::warn!(
                 target: "quantick::control",
