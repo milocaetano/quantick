@@ -529,3 +529,35 @@ fn the_wheel_over_the_ordinary_lane_zooms_its_window_not_the_candles() {
         "and leaves the candles alone"
     );
 }
+
+/// Held in the past, the tape's time strip offers the candles' "» live"
+/// chip; one click is the tape's double click, and the chip leaves with it.
+#[test]
+fn the_tape_live_chip_returns_a_held_tape_to_live() {
+    let (mut h, tape, _) = tape_split();
+    let lane_chips = |h: &AppHarness| -> Vec<egui::Rect> {
+        let strip = (h.state().active_tab().flow_pane.frame.lane_time_strip)
+            .expect("the tape's strip")
+            .egui();
+        (h.output().shapes.iter())
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == "» live" => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .filter(|chip| strip.contains_rect(*chip))
+            .collect()
+    };
+    assert!(lane_chips(&h).is_empty(), "a live tape offers no chip");
+    drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
+    h.run_steps(2);
+    assert!(!h.state().active_tab().tape().tape_end().is_live());
+    let [chip] = lane_chips(&h)[..] else {
+        panic!("a held tape offers one chip on its strip");
+    };
+    click_at(&mut h, chip.center());
+    h.run_steps(2);
+    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
+    assert!(lane_chips(&h).is_empty(), "back live, the chip is gone");
+}

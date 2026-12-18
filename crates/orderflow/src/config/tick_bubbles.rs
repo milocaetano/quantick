@@ -45,6 +45,18 @@ impl super::HeatmapConfig {
         self.native_tape() && self.live_lane.stable_size && !self.volume_dots.auto_full
     }
 
+    /// Whether a change only navigates the tape: how much market time it
+    /// shows and how wide it is, with every other setting the same. The
+    /// wheel and the divider send one per notch or drag frame, so it must
+    /// not cost what a setting does.
+    #[must_use]
+    pub fn same_but_tape_navigation(&self, other: &Self) -> bool {
+        let mut compared = other.clone();
+        compared.live_lane.width_share = self.live_lane.width_share;
+        compared.live_lane.window = self.live_lane.window;
+        self.same_tape_settings(&compared)
+    }
+
     /// Whether a change keeps the tape's painted groups
     /// ([`TapeDotMemory`](crate::projection::TapeDotMemory)): the same tape
     /// settings but for the lane's width share. Native tape groups also survive
