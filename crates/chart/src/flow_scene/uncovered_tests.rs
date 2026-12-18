@@ -17,7 +17,7 @@ use super::bubble_support::rect;
 use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{DepthPass, depth_layers};
 use super::uncovered::{Uncovered, newest_book_cells, uncovered_bands, uncovered_depth};
-use crate::flow_geometry::ProjectedLayout;
+use crate::flow_geometry::{ProjectedLayout, overscan};
 use crate::viewport::Viewport;
 
 const SYMBOL: &str = "TEST";
@@ -390,5 +390,40 @@ fn venue_bars_before_capture_read_as_no_book() {
         let before = Uncovered::NoBook(gap_label(BEFORE_CAPTURE));
         assert_eq!(kinds(shown, &frame), [before]);
         assert!(unexplained(shown, &frame).is_empty());
+    }
+}
+
+/// A wheel zoom out and a small pan, each drawn with the frame built for the
+/// view before it — the worker has not rebuilt yet: over the overscanned
+/// slice ([`overscan`]) no stretch reads pending, where a frame built over
+/// the visible slice alone left the newly exposed bars a pending band.
+#[test]
+fn a_wheel_zoom_inside_the_overscan_shows_no_pending_band() {
+    fn pending(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> bool {
+        kinds(layout, frame).contains(&Uncovered::Pending)
+    }
+    for asset in [btc(), win()] {
+        let mut engine = asset.engine();
+        let mut viewport = viewport();
+        viewport.pan_pixels(300.0, BARS);
+        viewport.clamp_to_window(WIDTH, BARS);
+        let (start, end) = visible(&viewport, BARS);
+        let exact = frame(&mut engine, asset, (start, end), 0);
+        let held = frame(&mut engine, asset, overscan(start, end, BARS), 1);
+        viewport.zoom(0.85);
+        assert!(
+            pending(layout(&viewport, BARS, &exact), &exact),
+            "the visible slice alone leaves the zoomed-out bars pending",
+        );
+        for (step, dx) in [0.0, 30.0, -30.0].into_iter().enumerate() {
+            viewport.pan_pixels(dx, BARS);
+            let shown = layout(&viewport, BARS, &held);
+            assert!(
+                !pending(shown, &held),
+                "step {step}: {:?}",
+                kinds(shown, &held)
+            );
+            assert_eq!(unexplained(shown, &held), Vec::<f32>::new(), "step {step}");
+        }
     }
 }

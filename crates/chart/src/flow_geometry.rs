@@ -114,8 +114,8 @@ pub struct FlowWindowInputs<'a> {
     /// The visible `start..end` slots, global (prefix included).
     pub start: usize,
     pub end: usize,
-    /// The global slot of the first closed bar the frame reads.
-    pub closed_start: usize,
+    /// Prefix and closed bars: the forming bar's global slot.
+    pub closed_total: usize,
     /// The whole flow canvas, lane included.
     pub chart: FlowRect,
     /// The candles' own pane: the one right edge candles and flow layers share.
@@ -135,10 +135,14 @@ pub struct FlowWindow {
     /// The visible slots relative to the first state bar, saturating inside
     /// the venue prefix.
     pub slots: Range<usize>,
+    /// The global `start..end` slots the book worker projects: the visible
+    /// slice widened by [`overscan`], so a small wheel zoom or pan lands on
+    /// slots the published frame already holds.
+    pub projected: (usize, usize),
     /// Where the projection's timeline starts. Only the engine's own bars
-    /// carry tape, so it is the first *state* bar's global slot: when the
-    /// window straddles the venue seam (a time-cutting flow pane, audit S1),
-    /// that is the seam itself, not the window's first slot.
+    /// carry tape, so it is the first *state* bar's global slot of
+    /// [`Self::projected`]: when it straddles the venue seam (a time-cutting
+    /// flow pane, audit S1), that is the seam itself, not its first slot.
     pub first_state_slot: usize,
     /// The projected slots' size on screen: their width and the canvas height.
     pub pixels: (f32, f32),
@@ -148,7 +152,7 @@ pub struct FlowWindow {
     pub trail_strip_px: f32,
     /// Whether the projection builds a lane.
     pub lane: bool,
-    /// Whether the visible slice reaches the newest bar.
+    /// Whether the projected slice reaches the newest bar.
     pub on_newest_bar: bool,
     px_per_bar: f32,
     lane_width_px: f32,
@@ -163,7 +167,7 @@ impl FlowWindow {
             prefix_len,
             start,
             end,
-            closed_start,
+            closed_total,
             chart,
             history,
             lane_width_px,
@@ -172,14 +176,16 @@ impl FlowWindow {
         let slots = start.saturating_sub(prefix_len)..end.saturating_sub(prefix_len);
         let right = viewport.right_edge_bar(total) as f64 + 1.0 - prefix_len as f64;
         let left = right - history.width() as f64 / px_per_bar as f64;
+        let projected = overscan(start, end, total);
         Self {
             pixels: (slots.len() as f32 * px_per_bar, chart.height()),
             slots,
-            first_state_slot: closed_start.max(prefix_len),
+            projected,
+            first_state_slot: projected.0.min(closed_total).max(prefix_len),
             clip: (left, right),
             trail_strip_px: chart.right - lane_width_px - history.right,
             lane: lane_width_px > 0.0,
-            on_newest_bar: end == total,
+            on_newest_bar: projected.1 == total,
             px_per_bar,
             lane_width_px,
         }
@@ -202,6 +208,36 @@ impl FlowWindow {
             lane_bars: lane_bars(closed, partial, window_ms),
         }
     }
+}
+
+/// The fewest slots [`overscan`] widens a side by.
+const OVERSCAN_MIN_BLOCK: usize = 4;
+
+/// The global slots to project for the visible `start..end` of `total`.
+///
+/// A published frame covers only the slots it was built over, and a settled
+/// rebuild takes the worker hundreds of milliseconds on a deep book, so a
+/// frame built over exactly the visible slice left every zoom-out or pan a
+/// pending band until the next one arrived. Each side is widened by at least
+/// one block of a quarter of the slice, and both ends snap to that block, so
+/// the request stays identical — no rebuild — while the view moves inside it,
+/// and a slice up to a block wider still lands on the frame on screen. The
+/// block is a power of two, so a zoom changes it only at doublings. The right
+/// end is never widened past the newest slot.
+#[must_use]
+pub fn overscan(start: usize, end: usize, total: usize) -> (usize, usize) {
+    let end = end.min(total);
+    let start = start.min(end);
+    let block = ((end - start) / 4)
+        .max(OVERSCAN_MIN_BLOCK)
+        .next_power_of_two();
+    let low = (start / block).saturating_sub(1) * block;
+    let high = end
+        .div_ceil(block)
+        .saturating_add(1)
+        .saturating_mul(block)
+        .min(total);
+    (low, high)
 }
 
 /// Mapping between normalized projection coordinates and the chart viewport.
