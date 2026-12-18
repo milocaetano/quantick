@@ -229,6 +229,71 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
     pub(super) fn arrangement_adapter(&mut self) -> arrangement_adapter::ArrangementAdapter<'_> {
         self.reborrow().into_bundle_adapter().arrangement
     }
+
+    /// The owners that paint nothing, over the same workspace, bound.
+    pub(crate) fn owners(self) -> workspace_calls::WorkspaceOwners<'a> {
+        workspace_calls::WorkspaceOwners {
+            runtime: self.runtime.bound_mut(&self.presentation.binding),
+            config: self.config,
+            presets: &self.drawings.presets,
+            layers: crate::pane::registered_layers,
+            pane_ids: self.pane_ids,
+            show_perf: &mut self.health.show_perf,
+            record_deals: &mut self.chrome.record_deals,
+            strip: &mut self.chrome.title_bar.surface,
+            replay: &self.surfaces.replay_browser.model_state,
+            chrome: arrangement_adapter::ArrangementLender {
+                layout: layout_wiring::LayoutLender {
+                    drawing_chrome: &mut self.surfaces.drawing_chrome,
+                    toast: &mut self.surfaces.toast,
+                    dialogs: &mut self.surfaces.layout_dialogs,
+                    indicator_settings: &mut self.surfaces.indicator_settings,
+                },
+                toolrail: &mut self.surfaces.toolrail,
+                dock: &mut self.surfaces.dock,
+                palette: &mut self.surfaces.market_palette,
+                workspace_menu: &mut self.chrome.window_menu.tab_workspace,
+                #[cfg(any(feature = "scenario-harness", test))]
+                harness: &self.chrome.harness,
+            },
+        }
+    }
+
+    /// The same owners reborrowed, for a call that keeps the lent calls.
+    pub(crate) fn owners_mut(&mut self) -> workspace_calls::WorkspaceOwners<'_> {
+        self.reborrow().owners()
+    }
+}
+
+impl GatewayPort for QuantickApp {
+    fn gateway_slot(&mut self) -> &mut Option<control_host::ControlAccess> {
+        &mut self.control.control_access
+    }
+    fn as_window(&mut self) -> &mut ControlWindow {
+        self
+    }
+    fn workspace(&self) -> &workspace_runtime::WorkspaceRuntime {
+        self.runtime.bound(&self.presentation.binding)
+    }
+    fn workspace_calls(&mut self) -> workspace_calls::WorkspaceCalls<'_> {
+        workspace_calls::WorkspaceCalls {
+            runtime: &mut self.runtime,
+            presentation: &self.presentation,
+            chrome: &mut self.chrome,
+            pane_ids: &mut self.pane_ids,
+            config: &mut self.config,
+            added_symbols: &mut self.added_symbols,
+            control: &mut self.control,
+            surfaces: &mut self.surfaces,
+            health: &mut self.health,
+            drawings: &mut self.drawings,
+            audio: &mut self.audio,
+        }
+    }
+    #[cfg(any(feature = "scenario-harness", test))]
+    fn workspace_file(&mut self) -> arrangement_adapter::WorkspaceBundleAdapter<'_> {
+        self.workspace_bundle_adapter()
+    }
 }
 
 impl QuantickApp {

@@ -688,37 +688,6 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn IndicatorOwner + 'a> {
     }
 }
 
-impl GatewayPort for QuantickApp {
-    fn gateway_slot(&mut self) -> &mut Option<ControlAccess> {
-        &mut self.control.control_access
-    }
-    fn as_window(&mut self) -> &mut ControlWindow {
-        self
-    }
-    fn workspace(&self) -> &WorkspaceRuntime {
-        self.runtime.bound(&self.presentation.binding)
-    }
-    fn workspace_calls(&mut self) -> WorkspaceCalls<'_> {
-        WorkspaceCalls {
-            runtime: &mut self.runtime,
-            presentation: &self.presentation,
-            chrome: &mut self.chrome,
-            pane_ids: &mut self.pane_ids,
-            config: &mut self.config,
-            added_symbols: &mut self.added_symbols,
-            control: &mut self.control,
-            surfaces: &mut self.surfaces,
-            health: &mut self.health,
-            drawings: &mut self.drawings,
-            audio: &mut self.audio,
-        }
-    }
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn workspace_file(&mut self) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_> {
-        self.workspace_bundle_adapter()
-    }
-}
-
 #[cfg(any(feature = "control-harness", test))]
 pub(crate) use quantick_shell_runtime::control_hosting::launch::ControlLaunch;
 #[cfg(any(feature = "control-harness", test))]
