@@ -4,7 +4,6 @@
 
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID, Spec};
 use quantick_stores::ui_state::{
     AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
 };
@@ -15,51 +14,31 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::lent_host;
 use quantick_control_wire::orderflow_settings::{
-    CLOSE_CAPABILITY_ID, LIGHTS_CAPABILITY_ID, OPEN_CAPABILITY_ID, SECTION_CAPABILITY_ID,
-    SettingsCloseInput, SettingsLightsInput, SettingsOpenInput, SettingsSectionInput,
+    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, LIGHTS_CAPABILITY_ID, OPEN, OPEN_CAPABILITY_ID, SECTION,
+    SECTION_CAPABILITY_ID, SettingsCloseInput, SettingsLightsInput, SettingsOpenInput,
+    SettingsResult, SettingsSectionInput,
 };
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 
-/// The panel after a call, whichever one it was.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct SettingsResult {
-    pub tab_id: WireU64,
-    /// The asset whose sections these are.
-    pub asset: String,
-    pub open: bool,
-    pub l2_open: bool,
-    pub bubbles_open: bool,
-    /// The flow pane paints lit now: the lights are saved on and the theme
-    /// authors a lit surface (Light).
-    #[serde(default)]
-    pub lights_on: bool,
-    /// The lights as saved with the tab, whatever the theme paints.
-    #[serde(default)]
-    pub lights_saved: bool,
-    pub changed: bool,
-}
-
-impl SettingsResult {
-    /// What `panel` and `folds` say now about `asset`, under a theme that
-    /// does or does not offer the lights.
-    #[must_use]
-    pub fn read(
-        tab_id: WireU64,
-        asset: &str,
-        (panel, lights_offered): (&OrderFlowPanel, bool),
-        folds: &AssetFolds,
-        changed: bool,
-    ) -> Self {
-        Self {
-            tab_id,
-            asset: asset.to_owned(),
-            open: panel.is_open(),
-            l2_open: folds.section_open(asset, PanelSection::L2),
-            bubbles_open: folds.section_open(asset, PanelSection::Bubbles),
-            lights_on: panel.lights_on() && lights_offered,
-            lights_saved: panel.lights_on(),
-            changed,
-        }
+/// What `panel` and `folds` say now about `asset`, under a theme that does
+/// or does not offer the lights.
+#[must_use]
+pub fn read(
+    tab_id: WireU64,
+    asset: &str,
+    (panel, lights_offered): (&OrderFlowPanel, bool),
+    folds: &AssetFolds,
+    changed: bool,
+) -> SettingsResult {
+    SettingsResult {
+        tab_id,
+        asset: asset.to_owned(),
+        open: panel.is_open(),
+        l2_open: folds.section_open(asset, PanelSection::L2),
+        bubbles_open: folds.section_open(asset, PanelSection::Bubbles),
+        lights_on: panel.lights_on() && lights_offered,
+        lights_saved: panel.lights_on(),
+        changed,
     }
 }
 
@@ -97,7 +76,7 @@ impl TabSettingsSnapshot {
         (panel, lights_offered): (&OrderFlowPanel, bool),
         folds: &AssetFolds,
     ) -> Self {
-        let read = SettingsResult::read(tab_id, asset, (panel, lights_offered), folds, false);
+        let read = read(tab_id, asset, (panel, lights_offered), folds, false);
         Self {
             tab_id: read.tab_id,
             asset: read.asset,
@@ -199,38 +178,13 @@ lent_host! {
     impl From;
 }
 
-/// Every panel call: the cockpit's layout tier, nothing journaled. A tab
-/// saves its panel and the window its asset's folds.
-const fn spec(
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
-    stale_input_safety: &'static str,
-) -> CallSpec {
-    CallSpec::traced(Spec {
-        id,
-        module: ORDERFLOW_MODULE_ID,
-        title,
-        description,
-        permissions: LAYOUT_PERMISSIONS,
-        stale_input_safety: Some(stale_input_safety),
-        posture: DURABLE,
-        pagination: None,
-    })
-}
-
-const BY_TAB: &str = "A stable tab ID selects the panel; repeating a call has no further effect, and the result and the orderflow.settings scope report the state.";
-
+// Every panel call: the cockpit's layout tier, nothing journaled. A tab
+// saves its panel and the window its asset's folds.
 impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsOpenInput {
     type Input = Self;
     type Answer = SettingsResult;
 
-    const SPEC: CallSpec = spec(
-        OPEN_CAPABILITY_ID,
-        "Open the order-flow settings panel",
-        "Opens the panel attached to the tab's flow pane, holding the L2 and Bubbles settings. With a section (l2 or bubbles) it also expands that section and scrolls to it. Refused on a tab not showing its flow pane. Presentation only: looking is not enabling, so no layer switches.",
-        BY_TAB,
-    );
+    const SPEC: CallSpec = CallSpec::traced(OPEN);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -248,12 +202,7 @@ impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsCloseInput {
     type Input = Self;
     type Answer = SettingsResult;
 
-    const SPEC: CallSpec = spec(
-        CLOSE_CAPABILITY_ID,
-        "Close the order-flow settings panel",
-        "Closes the panel attached to the tab's flow pane, and the chart takes back its width. Presentation only.",
-        BY_TAB,
-    );
+    const SPEC: CallSpec = CallSpec::traced(CLOSE);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -271,12 +220,7 @@ impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsSectionInput {
     type Input = Self;
     type Answer = SettingsResult;
 
-    const SPEC: CallSpec = spec(
-        SECTION_CAPABILITY_ID,
-        "Fold or open a section of the order-flow settings panel",
-        "Folds or opens the L2 or the Bubbles section for the asset the tab shows; every tab on that asset reads the same. Whether or not the panel is open. Presentation only.",
-        "A stable tab ID selects the asset; repeating a value has no further effect, and the result and the orderflow.settings scope report it, the panel open or not.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(SECTION);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -297,12 +241,7 @@ impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsLightsInput {
     type Input = Self;
     type Answer = SettingsResult;
 
-    const SPEC: CallSpec = spec(
-        LIGHTS_CAPABILITY_ID,
-        "Switch the order-flow pane's lights",
-        "Sets the bulb beside the order-flow band's gear. On, the flow pane (Trail and Tape) paints on the theme's lit surface: a white plot, liquidity in grey with only the wall in plum, flat rimmed bubbles, and drawings, VWAP and plot inks in the theme's own paper colours. Off, it keeps its dark island. Switching on is refused while the theme authors no lit surface (Dark); off is always taken and clears a choice saved under another theme. lights_on reports what paints now, lights_saved what is kept with the tab and restored on restart. Presentation only: executions, the book and the layers are untouched.",
-        "A stable tab ID selects the tab; repeating a value has no further effect, and the result and the orderflow.settings scope report it.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(LIGHTS);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -324,7 +263,7 @@ impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsLightsInput {
 
 fn answer(tab: WireU64, seat: &PanelSeat<'_>, changed: bool) -> SettingsResult {
     let panel = (&*seat.panel, seat.lights_offered);
-    SettingsResult::read(tab, seat.asset, panel, seat.folds, changed)
+    read(tab, seat.asset, panel, seat.folds, changed)
 }
 
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>

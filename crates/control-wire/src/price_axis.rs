@@ -5,24 +5,60 @@ use quantick_control::{
     registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
-use quantick_control_host::authority::{LAYOUT_PERMISSIONS, Spec, TRANSIENT};
+use quantick_control_host::authority::{LAYOUT_PERMISSIONS, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::chart::{MODULE_ID, SCOPE_ID, ViewportSnapshot};
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
+use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
 
-pub const PRICE_AXIS_CAPABILITY_ID: &str = "chart.price_axis.set";
-
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PriceAxisInput {
-    pub tab_id: WireU64,
-    pub pane_id: WireU64,
-    pub mode: PriceAxisMode,
+crate::define_capability! {
+    pub const PRICE_AXIS_CAPABILITY_ID: &str = "chart.price_axis.set";
+    input: struct PriceAxisInput {
+        pub tab_id: WireU64,
+        pub pane_id: WireU64,
+        pub mode: PriceAxisMode,
+    },
+    result: struct PriceAxisResult {
+        pub tab_id: WireU64,
+        pub pane_id: WireU64,
+        pub viewport: ViewportSnapshot,
+    },
+    spec: PRICE_AXIS = {
+        module: MODULE_ID,
+        title: "Set a pane's price axis",
+        description: "Sets an explicit manual price range or resumes the pane's own automatic fit. Applies to the chart or independent tape without changing its time window or other panes.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "Stable tab and pane IDs select one price axis; setting the same range or automatic mode is harmless, and the result reports the actual framing.",
+        ),
+        posture: TRANSIENT,
+    },
+    readbacks: [
+        snapshot(
+            PRICE_AXIS_CAPABILITY_ID,
+            IdempotencyPolicy::Optional,
+            SCOPE_ID,
+            "panes[].viewport",
+            "The target pane reports manual framing with the requested price_range, or automatic fitting after reset.",
+            &[
+                EVERY_OPTIONAL_TEST,
+                "the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_moving_the_left_pane",
+            ],
+        )
+        .replays(
+            1,
+            Expect::Moves,
+            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "mode": {"kind": "manual", "low": "80", "high": "120"}}"#,
+        ),
+    ],
+    documents: [
+        ("chart-price-axis-input-v1.schema.json", PriceAxisInput),
+        ("chart-price-axis-result-v1.schema.json", PriceAxisResult),
+    ],
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PriceAxisMode {
     /// Resume the pane's own automatic price fit.
@@ -62,51 +98,4 @@ impl PriceAxisMode {
         }
         Ok(Some((low, high)))
     }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PriceAxisResult {
-    pub tab_id: WireU64,
-    pub pane_id: WireU64,
-    pub viewport: ViewportSnapshot,
-}
-
-pub const PRICE_AXIS: Spec = Spec {
-    id: PRICE_AXIS_CAPABILITY_ID,
-    module: MODULE_ID,
-    title: "Set a pane's price axis",
-    description: "Sets an explicit manual price range or resumes the pane's own automatic fit. Applies to the chart or independent tape without changing its time window or other panes.",
-    permissions: LAYOUT_PERMISSIONS,
-    stale_input_safety: Some(
-        "Stable tab and pane IDs select one price axis; setting the same range or automatic mode is harmless, and the result reports the actual framing.",
-    ),
-    posture: TRANSIENT,
-    pagination: None,
-};
-
-pub const READBACKS: &[Readback] = &[snapshot(
-    PRICE_AXIS_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    SCOPE_ID,
-    "panes[].viewport",
-    "The target pane reports manual framing with the requested price_range, or automatic fitting after reset.",
-    &[
-        EVERY_OPTIONAL_TEST,
-        "the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_moving_the_left_pane",
-    ],
-).replays(1, Expect::Moves, r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "mode": {"kind": "manual", "low": "80", "high": "120"}}"#)];
-
-/// Published schemas of the price axis.
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as schema;
-    vec![
-        (
-            "chart-price-axis-input-v1.schema.json",
-            schema::<PriceAxisInput>(),
-        ),
-        (
-            "chart-price-axis-result-v1.schema.json",
-            schema::<PriceAxisResult>(),
-        ),
-    ]
 }

@@ -121,9 +121,9 @@ fn the_result_reads_the_panel_and_the_assets_folds() {
     let mut panel = OrderFlowPanel::default();
     panel.open_on(None);
     let tab = WireU64::new(1);
-    let read = SettingsResult::read(tab, "BTCUSDT", (&panel, true), &folds, true);
-    assert!(read.open && !read.l2_open && read.bubbles_open && read.changed);
-    let other = SettingsResult::read(tab, "ETHUSDT", (&panel, true), &folds, false);
+    let btc = read(tab, "BTCUSDT", (&panel, true), &folds, true);
+    assert!(btc.open && !btc.l2_open && btc.bubbles_open && btc.changed);
+    let other = read(tab, "ETHUSDT", (&panel, true), &folds, false);
     assert!(other.l2_open, "a fold belongs to its asset");
 }
 
