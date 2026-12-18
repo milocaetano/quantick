@@ -117,6 +117,24 @@ pub(crate) trait GatewayPort {
     fn layers(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
         self.workspace_calls().layers()
     }
+    fn workspace_bundle_adapter(
+        &mut self,
+    ) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_> {
+        self.workspace_calls().into_bundle_adapter()
+    }
+    fn arrangement_adapter(&mut self) -> super::arrangement_adapter::ArrangementAdapter<'_> {
+        self.workspace_calls().into_bundle_adapter().arrangement
+    }
+    fn layout_adapter(&mut self) -> super::layout_wiring::LayoutAdapter<'_> {
+        self.workspace_calls().into_layout()
+    }
+    fn indicator_wiring(&mut self) -> super::indicator_wiring::IndicatorWiring<'_> {
+        self.workspace_calls().bound().into_wiring()
+    }
+    /// Run one desk write over the live window; `true` once it reached the disk.
+    fn commit_desk(&mut self, write: quantick_workspace::workspace_commit::DeskWrite) -> bool {
+        self.workspace_calls().commit_desk(write)
+    }
 
     /// Invoke one registered control action from inside the application,
     /// attributed to the human at this window (or to automation when a
@@ -667,25 +685,6 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn quantick_control_handlers::notify:
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn IndicatorOwner + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
         Box::new(calls.into_wiring())
-    }
-}
-
-impl GatewayPort for QuantickApp {
-    fn gateway_slot(&mut self) -> &mut Option<ControlAccess> {
-        &mut self.control.control_access
-    }
-    fn as_window(&mut self) -> &mut ControlWindow {
-        self
-    }
-    fn workspace(&self) -> &WorkspaceRuntime {
-        self.runtime.bound(&self.presentation.binding)
-    }
-    fn workspace_calls(&mut self) -> WorkspaceCalls<'_> {
-        workspace_calls!(self)
-    }
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn workspace_file(&mut self) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_> {
-        self.workspace_bundle_adapter()
     }
 }
 

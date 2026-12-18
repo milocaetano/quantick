@@ -1,6 +1,6 @@
 //! The desk, Settings, REC, workspace book and the layout, paper and route
-//! owners over the window fields they span, built by `workspace_calls!` and
-//! lent to the control plane through `WorkspaceLender` and each family's blanket host.
+//! owners over the window fields they span, built by `QuantickApp::workspace_calls`
+//! and lent to the control plane through `WorkspaceLender` and each family's blanket host.
 
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
@@ -23,6 +23,7 @@ use quantick_workspace::workspace_commit::DeskWrite;
 
 use crate::toolrail::ToolRailExt as _;
 
+use super::arrangement_adapter::ArrangementLender;
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
 
@@ -31,27 +32,8 @@ use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
 pub(crate) type WorkspaceOwners<'a> = quantick_shell_runtime::workspace_owners::WorkspaceOwners<
     'a,
     crate::shell::EguiShell,
-    super::arrangement_adapter::ArrangementLender<'a>,
+    ArrangementLender<'a>,
 >;
-
-/// The surface-free owners over `$calls`' workspace, bound, lending its
-/// arrangement chrome and the window fields a desk write records.
-macro_rules! workspace_owners {
-    ($calls:ident) => {
-        WorkspaceOwners {
-            runtime: $calls.runtime.bound_mut(&$calls.presentation.binding),
-            config: &*$calls.config,
-            presets: &$calls.drawings.presets,
-            layers: crate::pane::registered_layers,
-            pane_ids: &mut *$calls.pane_ids,
-            show_perf: &mut $calls.health.show_perf,
-            record_deals: &mut $calls.chrome.record_deals,
-            strip: &mut $calls.chrome.title_bar.surface,
-            replay: &$calls.surfaces.replay_browser.model_state,
-            chrome: arrangement_lender!($calls.surfaces, $calls.chrome),
-        }
-    };
-}
 
 /// The window's fields the workspace calls reach, borrowed apart.
 pub(crate) struct WorkspaceCalls<'a> {
@@ -108,14 +90,6 @@ impl<'a> WorkspaceCalls<'a> {
         let chart_settings = &mut self.surfaces.chart_settings.model_state;
         super::chart_layers_wiring::LayerWiring::of(self.runtime, chart_settings)
     }
-    /// The owners that paint nothing, over the same workspace, bound.
-    pub(crate) fn owners(self) -> WorkspaceOwners<'a> {
-        workspace_owners!(self)
-    }
-    /// The same owners reborrowed, for a call that keeps the lent calls.
-    pub(crate) fn owners_mut(&mut self) -> WorkspaceOwners<'_> {
-        workspace_owners!(self)
-    }
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut quantick_drawings::presets::PresetStore {
         &mut self.drawings.presets
@@ -129,7 +103,7 @@ impl<'a> WorkspaceCalls<'a> {
     }
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
-        layout_adapter!(runtime, self.surfaces)
+        super::layout_adapter(runtime, self.surfaces)
     }
 
     fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
@@ -264,8 +238,8 @@ impl WindowOwner for WorkspaceCalls<'_> {
             }
             WindowAct::OpenIndicatorSettings(slot) => return self.wiring().open_settings(slot),
             WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
-            WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
-            WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),
+            WindowAct::OpenRecentDesk(path) => self.bundle_adapter().import_workspace_from(&path),
+            WindowAct::RevealDesk => self.bundle_adapter().reveal_cockpit_home(),
         }
         true
     }

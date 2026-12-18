@@ -22,128 +22,6 @@ use eframe::egui;
 
 use crate::canvas_layout::PaneIdAllocator;
 
-// Before the modules: these are expanded inside them.
-/// The arrangement ports over `$app`'s own fields, borrowed one by one so a
-/// caller can lend a sibling field (the replay view) beside them.
-macro_rules! arrangement_adapter {
-    ($app:expr) => {{
-        $app.runtime
-            .resolve(&$app.presentation.binding)
-            .expect("bound workspace");
-        $crate::app::arrangement_adapter::ArrangementAdapter {
-            tabs: &mut $app.runtime.tabs,
-            config: &$app.config,
-            style: &mut $app.runtime.style,
-            pane_ids: &mut $app.pane_ids,
-            workspace: &mut $app.runtime.workspace,
-            indicators: &mut $app.runtime.indicators,
-            tz: &mut $app.runtime.tz,
-            show_perf: &mut $app.health.show_perf,
-            record_deals: &mut $app.chrome.record_deals,
-            history: &mut $app.runtime.history,
-            surface: &mut $app.chrome.title_bar.surface,
-            chrome: arrangement_lender!($app.surfaces, $app.chrome),
-        }
-    }};
-}
-
-/// The arrangement's chrome over the window's `$surfaces` and `$chrome`,
-/// field by field.
-macro_rules! arrangement_lender {
-    ($surfaces:expr, $chrome:expr) => {
-        $crate::app::arrangement_adapter::ArrangementLender {
-            layout: $crate::app::layout_wiring::LayoutLender {
-                drawing_chrome: &mut $surfaces.drawing_chrome,
-                toast: &mut $surfaces.toast,
-                dialogs: &mut $surfaces.layout_dialogs,
-                indicator_settings: &mut $surfaces.indicator_settings,
-            },
-            toolrail: &mut $surfaces.toolrail,
-            dock: &mut $surfaces.dock,
-            palette: &mut $surfaces.market_palette,
-            workspace_menu: &mut $chrome.window_menu.tab_workspace,
-            #[cfg(any(feature = "scenario-harness", test))]
-            harness: &$chrome.harness,
-        }
-    };
-}
-
-/// The workspace file owner over `$app`'s own fields.
-macro_rules! bundle_adapter {
-    ($app:expr) => {
-        $crate::app::arrangement_adapter::WorkspaceBundleAdapter {
-            arrangement: arrangement_adapter!($app),
-            alerts: &mut $app.runtime.alerts.core,
-            replay: &$app.surfaces.replay_browser.model_state,
-            added_symbols: &mut $app.added_symbols,
-            drawing_presets: &mut $app.drawings.presets,
-            footprint_config: &mut $app.runtime.footprint_config,
-            chart_settings: &mut $app.surfaces.chart_settings.model_state,
-            home: $crate::store_home::COCKPIT_HOME,
-            spawn: $crate::app::arrangement_adapter::spawn_feed,
-            layers: $crate::pane::registered_layers,
-        }
-    };
-}
-
-/// The desk, Settings, REC and workspace owner over `$app`'s own fields: the
-/// `DeskHost` and `WorkspaceBookHost` doors' answer, and what the window's own
-/// Settings draw and workspace rows act through. `bound` first checks the
-/// window shows its workspace, as the desk and Settings always have.
-macro_rules! workspace_calls {
-    (bound $app:expr) => {
-        workspace_calls!($app, $app.runtime.bound_mut(&$app.presentation.binding))
-    };
-    ($app:expr) => {
-        workspace_calls!($app, &mut $app.runtime)
-    };
-    ($app:expr, $runtime:expr) => {
-        $crate::app::workspace_calls::WorkspaceCalls {
-            runtime: $runtime,
-            presentation: &$app.presentation,
-            chrome: &mut $app.chrome,
-            pane_ids: &mut $app.pane_ids,
-            config: &mut $app.config,
-            added_symbols: &mut $app.added_symbols,
-            control: &mut $app.control,
-            surfaces: &mut $app.surfaces,
-            health: &mut $app.health,
-            drawings: &mut $app.drawings,
-            audio: &mut $app.audio,
-        }
-    };
-}
-
-/// Borrow fields separately so callers can keep sibling alert and surface ports.
-/// Arguments are field places; the bundle supplies its already-split ports.
-macro_rules! layout_adapter {
-    ($runtime:expr, $surfaces:expr) => {
-        layout_adapter!(
-            $runtime,
-            $surfaces.drawing_chrome,
-            $surfaces.toast,
-            $surfaces.layout_dialogs,
-            $surfaces.indicator_settings
-        )
-    };
-    ($runtime:expr, $drawing_chrome:expr, $toast:expr, $dialogs:expr, $settings:expr) => {{
-        let (store, book) = $runtime.workspace.files.layouts_with_book();
-        $crate::app::layout_wiring::LayoutAdapter {
-            active: $runtime.tabs.active_index(),
-            tabs: &mut $runtime.tabs,
-            indicators: &mut $runtime.indicators,
-            store,
-            book,
-            chrome: $crate::app::layout_wiring::LayoutLender {
-                drawing_chrome: &mut $drawing_chrome,
-                toast: &mut $toast,
-                dialogs: &mut $dialogs,
-                indicator_settings: &mut $settings,
-            },
-        }
-    }};
-}
-
 pub(crate) mod alerts_runtime;
 mod arrangement_adapter;
 mod canvas_owner;
@@ -151,6 +29,7 @@ pub(crate) mod canvas_wiring;
 mod workspace_calls;
 mod workspace_runtime;
 use quantick_shell_runtime::workspace_runtime::FIRST_TAB_ID;
+#[cfg(test)]
 use quantick_workspace::workspace_commit::DeskWrite;
 pub(crate) mod arrangement_host;
 use arrangement_host::ArrangementHost;
@@ -249,27 +128,175 @@ pub(crate) struct AppLaunch {
         quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch,
 }
 
-impl QuantickApp {
-    pub(crate) fn workspace_bundle_adapter(
-        &mut self,
-    ) -> arrangement_adapter::WorkspaceBundleAdapter<'_> {
-        bundle_adapter!(self)
+fn layout_adapter_with<'a>(
+    runtime: &'a mut workspace_runtime::WorkspaceRuntime,
+    chrome: layout_wiring::LayoutLender<'a>,
+) -> layout_wiring::LayoutAdapter<'a> {
+    let (store, book) = runtime.workspace.files.layouts_with_book();
+    layout_wiring::LayoutAdapter {
+        active: runtime.tabs.active_index(),
+        tabs: &mut runtime.tabs,
+        indicators: &mut runtime.indicators,
+        store,
+        book,
+        chrome,
     }
-    pub(crate) fn arrangement_adapter(&mut self) -> arrangement_adapter::ArrangementAdapter<'_> {
-        arrangement_adapter!(self)
-    }
-    fn layout_adapter(&mut self) -> layout_wiring::LayoutAdapter<'_> {
-        let runtime = self.runtime.bound_mut(&self.presentation.binding);
-        layout_adapter!(runtime, self.surfaces)
-    }
-    fn indicator_wiring(&mut self) -> indicator_wiring::IndicatorWiring<'_> {
-        self.workspace_calls().bound().into_wiring()
-    }
-    /// Run one desk write over the live window; `true` once it reached the disk.
-    pub(crate) fn commit_desk(&mut self, write: DeskWrite) -> bool {
-        workspace_calls!(self).commit_desk(write)
+}
+
+fn layout_adapter<'a>(
+    runtime: &'a mut workspace_runtime::WorkspaceRuntime,
+    surfaces: &'a mut crate::surfaces::Surfaces,
+) -> layout_wiring::LayoutAdapter<'a> {
+    let chrome = layout_wiring::LayoutLender {
+        drawing_chrome: &mut surfaces.drawing_chrome,
+        toast: &mut surfaces.toast,
+        dialogs: &mut surfaces.layout_dialogs,
+        indicator_settings: &mut surfaces.indicator_settings,
+    };
+    layout_adapter_with(runtime, chrome)
+}
+
+impl<'a> workspace_calls::WorkspaceCalls<'a> {
+    pub(super) fn reborrow(&mut self) -> workspace_calls::WorkspaceCalls<'_> {
+        workspace_calls::WorkspaceCalls {
+            runtime: self.runtime,
+            presentation: self.presentation,
+            chrome: self.chrome,
+            pane_ids: self.pane_ids,
+            config: self.config,
+            added_symbols: self.added_symbols,
+            control: self.control,
+            surfaces: self.surfaces,
+            health: self.health,
+            drawings: self.drawings,
+            audio: self.audio,
+        }
     }
 
+    pub(super) fn into_bundle_adapter(self) -> arrangement_adapter::WorkspaceBundleAdapter<'a> {
+        let runtime = self.runtime.bound_mut(&self.presentation.binding);
+        let chrome = arrangement_adapter::ArrangementLender {
+            layout: layout_wiring::LayoutLender {
+                drawing_chrome: &mut self.surfaces.drawing_chrome,
+                toast: &mut self.surfaces.toast,
+                dialogs: &mut self.surfaces.layout_dialogs,
+                indicator_settings: &mut self.surfaces.indicator_settings,
+            },
+            toolrail: &mut self.surfaces.toolrail,
+            dock: &mut self.surfaces.dock,
+            palette: &mut self.surfaces.market_palette,
+            workspace_menu: &mut self.chrome.window_menu.tab_workspace,
+            #[cfg(any(feature = "scenario-harness", test))]
+            harness: &self.chrome.harness,
+        };
+        let arrangement = arrangement_adapter::ArrangementAdapter {
+            tabs: &mut runtime.tabs,
+            config: self.config,
+            style: &mut runtime.style,
+            pane_ids: self.pane_ids,
+            workspace: &mut runtime.workspace,
+            indicators: &mut runtime.indicators,
+            tz: &mut runtime.tz,
+            show_perf: &mut self.health.show_perf,
+            record_deals: &mut self.chrome.record_deals,
+            history: &mut runtime.history,
+            surface: &mut self.chrome.title_bar.surface,
+            chrome,
+        };
+        arrangement_adapter::WorkspaceBundleAdapter {
+            arrangement,
+            alerts: &mut runtime.alerts.core,
+            replay: &self.surfaces.replay_browser.model_state,
+            added_symbols: self.added_symbols,
+            drawing_presets: &mut self.drawings.presets,
+            footprint_config: &mut runtime.footprint_config,
+            chart_settings: &mut self.surfaces.chart_settings.model_state,
+            home: crate::store_home::COCKPIT_HOME,
+            spawn: arrangement_adapter::spawn_feed,
+            layers: crate::pane::registered_layers,
+        }
+    }
+
+    pub(super) fn bundle_adapter(&mut self) -> arrangement_adapter::WorkspaceBundleAdapter<'_> {
+        self.reborrow().into_bundle_adapter()
+    }
+
+    pub(super) fn into_layout(self) -> layout_wiring::LayoutAdapter<'a> {
+        let runtime = self.runtime.bound_mut(&self.presentation.binding);
+        layout_adapter(runtime, self.surfaces)
+    }
+
+    pub(super) fn arrangement_adapter(&mut self) -> arrangement_adapter::ArrangementAdapter<'_> {
+        self.reborrow().into_bundle_adapter().arrangement
+    }
+
+    /// The owners that paint nothing, over the same workspace, bound.
+    pub(crate) fn owners(self) -> workspace_calls::WorkspaceOwners<'a> {
+        workspace_calls::WorkspaceOwners {
+            runtime: self.runtime.bound_mut(&self.presentation.binding),
+            config: self.config,
+            presets: &self.drawings.presets,
+            layers: crate::pane::registered_layers,
+            pane_ids: self.pane_ids,
+            show_perf: &mut self.health.show_perf,
+            record_deals: &mut self.chrome.record_deals,
+            strip: &mut self.chrome.title_bar.surface,
+            replay: &self.surfaces.replay_browser.model_state,
+            chrome: arrangement_adapter::ArrangementLender {
+                layout: layout_wiring::LayoutLender {
+                    drawing_chrome: &mut self.surfaces.drawing_chrome,
+                    toast: &mut self.surfaces.toast,
+                    dialogs: &mut self.surfaces.layout_dialogs,
+                    indicator_settings: &mut self.surfaces.indicator_settings,
+                },
+                toolrail: &mut self.surfaces.toolrail,
+                dock: &mut self.surfaces.dock,
+                palette: &mut self.surfaces.market_palette,
+                workspace_menu: &mut self.chrome.window_menu.tab_workspace,
+                #[cfg(any(feature = "scenario-harness", test))]
+                harness: &self.chrome.harness,
+            },
+        }
+    }
+
+    /// The same owners reborrowed, for a call that keeps the lent calls.
+    pub(crate) fn owners_mut(&mut self) -> workspace_calls::WorkspaceOwners<'_> {
+        self.reborrow().owners()
+    }
+}
+
+impl GatewayPort for QuantickApp {
+    fn gateway_slot(&mut self) -> &mut Option<control_host::ControlAccess> {
+        &mut self.control.control_access
+    }
+    fn as_window(&mut self) -> &mut ControlWindow {
+        self
+    }
+    fn workspace(&self) -> &workspace_runtime::WorkspaceRuntime {
+        self.runtime.bound(&self.presentation.binding)
+    }
+    fn workspace_calls(&mut self) -> workspace_calls::WorkspaceCalls<'_> {
+        workspace_calls::WorkspaceCalls {
+            runtime: &mut self.runtime,
+            presentation: &self.presentation,
+            chrome: &mut self.chrome,
+            pane_ids: &mut self.pane_ids,
+            config: &mut self.config,
+            added_symbols: &mut self.added_symbols,
+            control: &mut self.control,
+            surfaces: &mut self.surfaces,
+            health: &mut self.health,
+            drawings: &mut self.drawings,
+            audio: &mut self.audio,
+        }
+    }
+    #[cfg(any(feature = "scenario-harness", test))]
+    fn workspace_file(&mut self) -> arrangement_adapter::WorkspaceBundleAdapter<'_> {
+        self.workspace_bundle_adapter()
+    }
+}
+
+impl QuantickApp {
     /// The active tab beside the config it reads.
     ///
     /// Split here, once, because almost every tab operation needs both and

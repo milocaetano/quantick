@@ -36,7 +36,8 @@ pub(super) fn show(app: &mut QuantickApp, ctx: &egui::Context) {
     }
     if menu.windows_viewport == Some(ctx.viewport_id()) {
         if app.surfaces.settings_window.model_state.shown().is_some() {
-            for act in super::super::chrome::settings::draw(&mut workspace_calls!(bound app), ctx) {
+            for act in super::super::chrome::settings::draw(&mut app.workspace_calls().bound(), ctx)
+            {
                 if let Err(error) = commands(app.as_window()).send(UiCommand::Settings(act)) {
                     (app.surfaces.settings_window).update(
                         quantick_ui_model::settings_window::Intent::ThemeFailed(error.message),
