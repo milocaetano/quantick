@@ -120,7 +120,7 @@ Both new suites are unignored and run in normal `cargo test --workspace` and CI.
 Before every commit, run `cargo fmt --all -- --check`,
 `cargo clippy --workspace --all-targets`, `cargo build --workspace`, then
 `cargo test --workspace` in that order. Run `cargo test -p quantick-guards`
-after each edit batch.
+after each group of edits.
 
 The implementation base is `origin/campaign/architecture-a` at
 `c3a92d58bb8a41ec4d78d73e60312b5f765b4da5`. Issue #333 and its PR retain the
