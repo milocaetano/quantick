@@ -9,7 +9,11 @@ fn workspace(file: &str, source: &str, allowlist: &str) -> ScratchDir {
         .expect("scratch dirs are creatable");
     fs::write(&path, source).expect("the source is writable");
     fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
-    fs::write(root.join(ALLOWLIST_FILE), allowlist).expect("the allowlist is writable");
+    fs::write(
+        root.join(ALLOWLIST_FILE),
+        format!("[{ALLOWLIST_SECTION}]\n{allowlist}"),
+    )
+    .expect("the allowlist is writable");
     root
 }
 
@@ -131,19 +135,19 @@ fn a_malformed_or_stale_entry_is_a_finding() {
     let cases = [
         (
             "crates/stores/src/m.rs fs::write\n",
-            ":1: `crates/stores/src/m.rs fs::write` signs no reason",
+            ":2: `crates/stores/src/m.rs fs::write` signs no reason",
         ),
         (
             "crates/stores/src/m.rs fs::read a reason\n",
-            ":1: `fs::read` is not a call this guard scans for",
+            ":2: `fs::read` is not a call this guard scans for",
         ),
         (
             "crates/stores/src/m.rs fs::write a\ncrates/stores/src/m.rs fs::write b\n",
-            ":2: crates/stores/src/m.rs fs::write is already signed on line 1",
+            ":3: crates/stores/src/m.rs fs::write is already signed on line 2",
         ),
         (
             "crates/stores/src/m.rs fs::write a\ncrates/stores/src/m.rs fs::rename b\n",
-            ":2: signs `fs::rename` in crates/stores/src/m.rs, which no longer calls it",
+            ":3: signs `fs::rename` in crates/stores/src/m.rs, which no longer calls it",
         ),
     ];
     for (allowlist, expected) in cases {

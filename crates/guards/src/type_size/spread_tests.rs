@@ -135,9 +135,11 @@ fn tree(files: usize, ceiling: usize) -> ScratchDir {
     let root = ScratchDir::new("impl-spread");
     fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
     add_crate(&root, "big", files, QUALIFYING_LINES + 1);
-    fs::write(
-        root.join(BASELINE_FILE),
-        format!("!budget {ceiling}\n{LABEL} {ceiling}\n"),
+    crate::guard_manifest::write_section(
+        root.path(),
+        BASELINE_FILE,
+        POLICY.section,
+        &format!("!budget {ceiling}\n{LABEL} {ceiling}\n"),
     )
     .expect("baseline is writable");
     root
@@ -146,7 +148,7 @@ fn tree(files: usize, ceiling: usize) -> ScratchDir {
 fn raise(root: &Path, text: &str) {
     let dir = root.join(POLICY.raises_dir());
     fs::create_dir_all(&dir).expect("raises dir is creatable");
-    fs::write(dir.join("feat-spread.txt"), text).expect("raise is writable");
+    fs::write(dir.join("impl-spread--feat-spread.txt"), text).expect("raise is writable");
 }
 
 #[test]
@@ -279,7 +281,8 @@ fn same_named_types_of_different_modules_count_apart() {
 #[test]
 fn a_qualifying_spread_with_no_entry_is_unsigned() {
     let root = tree(3, 3);
-    fs::write(root.join(BASELINE_FILE), "!budget 0\n").expect("writable");
+    crate::guard_manifest::write_section(root.path(), BASELINE_FILE, POLICY.section, "!budget 0\n")
+        .expect("writable");
     let found = lines(&check(&root));
     assert!(found.contains("absent from the baseline"), "{found}");
 }
@@ -287,9 +290,11 @@ fn a_qualifying_spread_with_no_entry_is_unsigned() {
 #[test]
 fn any_entry_but_the_ceiling_is_stale() {
     let root = tree(3, 3);
-    fs::write(
-        root.join(BASELINE_FILE),
-        format!("!budget 4\n{LABEL} 3\napp::Hub 1\n"),
+    crate::guard_manifest::write_section(
+        root.path(),
+        BASELINE_FILE,
+        POLICY.section,
+        &format!("!budget 4\n{LABEL} 3\napp::Hub 1\n"),
     )
     .expect("writable");
     let found = lines(&check(&root));

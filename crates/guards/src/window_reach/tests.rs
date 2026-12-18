@@ -69,7 +69,8 @@ fn tree(app: &str, baseline: &str) -> ScratchDir {
         "impl QuantickApp {}\n",
     )
     .unwrap();
-    fs::write(root.join(BASELINE_FILE), baseline).unwrap();
+    crate::guard_manifest::write_section(root.path(), BASELINE_FILE, POLICY.section, baseline)
+        .unwrap();
     root
 }
 

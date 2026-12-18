@@ -84,7 +84,7 @@ pub const THRESHOLD: usize = 0;
 pub const SLACK: usize = 0;
 
 /// The recorded ceilings, workspace-relative.
-pub const BASELINE_FILE: &str = "crates/guards/cycle-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// Both budget tolerances are zero for [`SLACK`]'s reason: this total
 /// counts defects, and every movement in it is deliberate.
@@ -116,6 +116,7 @@ pub const BASELINE_REMEDY: &str = "The cycle baseline could not be read as data,
 
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "cycle",
     threshold: THRESHOLD,
     slack: SLACK,
     budget_slack: BUDGET_SLACK,

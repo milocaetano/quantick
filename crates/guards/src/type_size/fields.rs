@@ -41,7 +41,7 @@ use crate::size;
 use super::{SOURCE, UNMEASURED_REMEDY};
 
 /// The recorded field counts and their budget.
-pub const BASELINE_FILE: &str = "crates/guards/struct-width-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// How many fields a struct must carry to be called wide, and so to need an
 /// entry.
@@ -76,6 +76,7 @@ pub const BASELINE_REMEDY: &str = "crates/guards/struct-width-baseline.txt could
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "struct-width",
     // A struct *at* the width needs an entry; the policy asks `over`.
     threshold: WIDE_STRUCT_FIELDS - 1,
     // Zero both ways: one field is a design decision, not noise to absorb.

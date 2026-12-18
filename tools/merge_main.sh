@@ -16,7 +16,7 @@
 # is never resolved by hand: main's side is taken, then overwritten.
 #
 # Baseline raises need nothing here: they live one file per branch under
-# crates/guards/*-baseline.d/ and never conflict.
+# crates/guards/raises/ and never conflict.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"

@@ -32,9 +32,11 @@ fn tree(total: usize, ceiling: usize) -> ScratchDir {
     // A sibling whose name starts with `ui-egui` is not the UI crate.
     fs::write(root.join("crates/ui-egui-core/src/lib.rs"), lines(500))
         .expect("sibling is writable");
-    fs::write(
-        root.join(BASELINE_FILE),
-        format!("!budget {ceiling}\n{ENTRY} {ceiling}\n"),
+    crate::guard_manifest::write_section(
+        root.path(),
+        BASELINE_FILE,
+        POLICY.section,
+        &format!("!budget {ceiling}\n{ENTRY} {ceiling}\n"),
     )
     .expect("baseline is writable");
     root
@@ -76,7 +78,13 @@ fn a_shrink_past_the_slack_asks_for_the_ceiling_to_follow_it() {
 #[test]
 fn a_missing_entry_is_a_finding_not_a_free_pass() {
     let root = tree(10, 10);
-    fs::write(root.join(BASELINE_FILE), "!budget 10\n").expect("baseline is writable");
+    crate::guard_manifest::write_section(
+        root.path(),
+        BASELINE_FILE,
+        POLICY.section,
+        "!budget 10\n",
+    )
+    .expect("baseline is writable");
     assert!(!check(root.path()).is_empty());
 }
 

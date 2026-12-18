@@ -80,7 +80,7 @@ pub mod items;
 
 /// The recorded ceiling, its budget, and the signed exceptions:
 /// `!exempt <path> <reason>` per line.
-pub const BASELINE_FILE: &str = "crates/guards/ui-free-baseline.txt";
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The one baseline entry: the UI crate, whose UI-free total is rationed.
 pub const ENTRY: &str = "crates/ui-egui";
@@ -138,6 +138,7 @@ pub const EXEMPTION_REMEDY: &str = "Every `!exempt` line in crates/guards/ui-fre
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "app-ui-free",
     // Zero: the one entry is always required, so a missing `crates/ui-egui` line
     // is a finding rather than a free pass.
     threshold: 0,
@@ -180,7 +181,14 @@ pub fn charged(production: &[&str]) -> usize {
 /// typo can never widen the list.
 fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
     let directive = Some(EXEMPT_DIRECTIVE);
-    exemption::read(root, BASELINE_FILE, directive, EXEMPTION_REMEDY, &|path| {
+    let (file, section) = if root.join(BASELINE_FILE).is_file() {
+        (BASELINE_FILE, Some(POLICY.section))
+    } else if root.join("crates/guards/ui-free-baseline.txt").is_file() {
+        ("crates/guards/ui-free-baseline.txt", None)
+    } else {
+        (BASELINE_FILE, Some(POLICY.section))
+    };
+    exemption::read(root, file, section, directive, EXEMPTION_REMEDY, &|path| {
         (!path.starts_with(SOURCE) || !path.ends_with(".rs"))
             .then(|| format!("exempts {path}, which is not under {SOURCE}"))
     })
