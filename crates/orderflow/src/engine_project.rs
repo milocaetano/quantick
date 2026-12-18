@@ -33,6 +33,14 @@ pub(super) struct ProjectionCache {
     live_key: Option<LiveKey>,
 }
 
+impl ProjectionCache {
+    /// Draw the next frame again over this settled half, even for an
+    /// unchanged request: the lane's window moved under it.
+    pub(super) fn forget_live_frame(&mut self) {
+        self.live_key = None;
+    }
+}
+
 /// Everything the live half reads besides the settled half it joins: the
 /// request, the history and configuration versions, and where the tape is held.
 /// The engine reads no clock, so equal keys build equal frames.
@@ -241,7 +249,9 @@ impl BookEngine {
     ) -> Option<Arc<VisibleOrderflow>> {
         let cache = self.projection_cache.as_ref()?;
         let layout = request.layout();
+        // A frame drawn since the last change, never one from before it.
         (!request.on_newest_bar
+            && cache.live_key.is_some()
             && cache.layout != layout
             && cache.layout.same_rows_and_lane(&layout)
             && cache.timeline_revision == request.timeline_revision
