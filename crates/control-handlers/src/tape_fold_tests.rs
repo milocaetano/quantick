@@ -16,7 +16,10 @@ const FOLDS: [(&str, TapeFold); 3] = [
 
 fn call(pane: &mut FlowPane, fold: Value) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "0", "fold": fold});
-    answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
+    crate::call::answer(&apply_pane(
+        pane,
+        serde_json::from_value(input).map_err(crate::invalid)?,
+    )?)
 }
 
 /// Every word goes through from every view, and repeating one changes nothing.

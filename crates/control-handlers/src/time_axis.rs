@@ -1,9 +1,8 @@
 //! `chart.time_axis.reset`: a time strip's, or open canvas's, double- and
 //! triple-click by name, on the addressed pane
 //! ([`crate::axis_pane::AxisPane`]).
-use crate::call::{answer, parse};
+use crate::call::{register_typed, run_addressed_pane};
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::time_axis::{
     TimeAxis, TimeAxisResetInput, TimeAxisResetResult, TimeAxisTarget,
 };
@@ -22,11 +21,9 @@ use quantick_control_host::actions::ActionRegistry;
 pub fn register<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<
-            quantick_control_wire::time_axis::TimeAxisResetInput,
-            quantick_control_wire::time_axis::TimeAxisResetResult,
-        >(&quantick_control_wire::time_axis::TIME_AXIS_RESET),
+    register_typed::<TimeAxisResetInput, TimeAxisResetResult, _, _>(
+        registry,
+        &quantick_control_wire::time_axis::TIME_AXIS_RESET,
         reset_time,
     )
 }
@@ -39,21 +36,26 @@ fn reset_time<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TimeAxisResetInput = parse(value)?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let tape = input.axis == TimeAxis::Tape;
-    let applied = match input.to {
-        TimeAxisTarget::Opening => pane.reset_time_strip(tape),
-        TimeAxisTarget::LiveOverview => !tape && pane.show_live_overview(),
-        centre => !tape && pane.centre_live(centre == TimeAxisTarget::LiveCentreZoomIn),
-    };
-    input.to.outcome(applied).map_err(invalid)?;
-    answer(&TimeAxisResetResult {
-        tab_id: input.tab_id,
-        pane_id: input.pane_id,
-        viewport: pane.framing(),
-        price_centre_pending: input.to.centres(),
-    })
+    run_addressed_pane(
+        host,
+        value,
+        |input: &TimeAxisResetInput| Ok((input.tab_id, input.pane_id, ())),
+        |pane, input, ()| {
+            let tape = input.axis == TimeAxis::Tape;
+            let applied = match input.to {
+                TimeAxisTarget::Opening => pane.reset_time_strip(tape),
+                TimeAxisTarget::LiveOverview => !tape && pane.show_live_overview(),
+                centre => !tape && pane.centre_live(centre == TimeAxisTarget::LiveCentreZoomIn),
+            };
+            input.to.outcome(applied).map_err(invalid)?;
+            Ok(TimeAxisResetResult {
+                tab_id: input.tab_id,
+                pane_id: input.pane_id,
+                viewport: pane.framing(),
+                price_centre_pending: input.to.centres(),
+            })
+        },
+    )
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.

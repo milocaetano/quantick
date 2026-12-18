@@ -10,7 +10,10 @@ use serde_json::json;
 
 fn call(pane: &mut FlowPane, view: Value) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "0", "view": view});
-    answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
+    crate::call::answer(&apply_pane(
+        pane,
+        serde_json::from_value(input).map_err(crate::invalid)?,
+    )?)
 }
 
 const VIEWS: [(&str, TapeView); 3] = [
