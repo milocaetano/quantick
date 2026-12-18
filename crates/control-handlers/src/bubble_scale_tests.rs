@@ -168,7 +168,7 @@ fn call(pane: &mut Pane, target: &str, scale: Value) -> Result<Value, ControlErr
     let input = json!({"tab_id": "1", "pane_id": "2", "target": target, "scale": scale});
     let input: BubbleScaleInput = serde_json::from_value(input).map_err(crate::invalid)?;
     let scale = input.validated_scale()?;
-    answer(pane, input, scale)
+    crate::call::answer(&apply_pane(pane, input, scale)?)
 }
 
 #[test]
