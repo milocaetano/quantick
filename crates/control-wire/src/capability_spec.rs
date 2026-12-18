@@ -2,15 +2,19 @@
 //!
 //! Keeps one capability's wire contract — identifier constant, input/result
 //! structs (`deny_unknown_fields` on input, `JsonSchema` on both), `Spec`,
-//! `READBACKS`, and `documents()` — in a single block.
+//! `READBACKS`, and `documents()` — in a single block. Attributes written on
+//! a struct or a field pass through, so doc comments still become schema
+//! descriptions; they follow the derives, so `#[serde]`, `#[schemars]` and an
+//! extra `#[derive]` all apply.
 //!
 //! # Complete example
 //!
 //! ```ignore
 //! crate::define_capability! {
 //!     pub const EXAMPLE_ID: &str = "example.toggle.set";
-//!     input: struct ExampleInput { pub tab_id: WireU64, pub enabled: bool },
-//!     result: struct ExampleResult { pub tab_id: WireU64, pub enabled: bool, pub changed: bool },
+//!     input: /// Toggle the example.
+//!     struct ExampleInput { pub tab_id: WireU64, pub enabled: bool },
+//!     result: #[derive(Eq)] struct ExampleResult { pub tab_id: WireU64, pub changed: bool },
 //!     spec: EXAMPLE = {
 //!         module: MODULE_ID,
 //!         title: "Toggle example",
@@ -33,19 +37,38 @@
 //! Pair in `quantick-control-handlers` with `crate::call::{register_typed,
 //! register_typed_outside_replay, run_typed, run_addressed_pane}` and a plain
 //! `pub const BEHAVIOURS: &[UiBehaviour]` slice when backed by a UI control.
+//!
+//! # Wire-only form
+//!
+//! Led by `call;`, a block emits the identifier, the `Spec` and whichever of
+//! the two structs it names — no `READBACKS`, no `documents()` — for a
+//! `Call` impl (`dock_call`) to reference. Several such blocks may share one
+//! module, and a call whose input or result another block defines leaves that
+//! struct out; the family keeps its own readbacks and documents.
+//!
+//! ```ignore
+//! crate::define_capability! {
+//!     call;
+//!     pub const EXAMPLE_UNDO_ID: &str = "example.toggle.undo";
+//!     result: struct ExampleUndoResult { pub changed: bool },
+//!     spec: EXAMPLE_UNDO = { /* as above */ },
+//! }
+//! ```
 
 /// Define one capability's wire identifier, input/result structs, `Spec`,
-/// `READBACKS`, and `documents()` from a single spec block.
+/// `READBACKS`, and `documents()` from a single spec block; led by `call;`,
+/// only the identifier, the structs it names and the `Spec`.
 #[macro_export]
 macro_rules! define_capability {
     (
+        call;
         pub const $id_const:ident: &str = $id_str:expr;
-        input: struct $input:ident {
+        $(input: $(#[$in_meta:meta])* struct $input:ident {
             $( $(#[$in_attr:meta])* pub $in_field:ident: $in_ty:ty ),* $(,)?
-        },
-        result: struct $result:ident {
+        },)?
+        $(result: $(#[$out_meta:meta])* struct $result:ident {
             $( $(#[$out_attr:meta])* pub $out_field:ident: $out_ty:ty ),* $(,)?
-        },
+        },)?
         spec: $spec_const:ident = {
             module: $module:expr,
             title: $title:expr,
@@ -53,22 +76,26 @@ macro_rules! define_capability {
             permissions: $permissions:expr,
             stale_input_safety: $stale_input_safety:expr,
             posture: $posture:expr $(,)?
-        },
-        readbacks: [ $($readback:expr),* $(,)? ],
-        documents: [ $( ($doc_file:expr, $doc_ty:ty) ),* $(,)? ] $(,)?
+        } $(,)?
     ) => {
         pub const $id_const: &str = $id_str;
 
-        #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-        #[serde(deny_unknown_fields)]
-        pub struct $input {
-            $( $(#[$in_attr])* pub $in_field: $in_ty, )*
-        }
+        $(
+            #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+            #[serde(deny_unknown_fields)]
+            $(#[$in_meta])*
+            pub struct $input {
+                $( $(#[$in_attr])* pub $in_field: $in_ty, )*
+            }
+        )?
 
-        #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-        pub struct $result {
-            $( $(#[$out_attr])* pub $out_field: $out_ty, )*
-        }
+        $(
+            #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+            $(#[$out_meta])*
+            pub struct $result {
+                $( $(#[$out_attr])* pub $out_field: $out_ty, )*
+            }
+        )?
 
         pub const $spec_const: quantick_control_host::authority::Spec =
             quantick_control_host::authority::Spec {
@@ -81,6 +108,22 @@ macro_rules! define_capability {
                 posture: $posture,
                 pagination: None,
             };
+    };
+    (
+        pub const $id_const:ident: &str = $id_str:expr;
+        input: $(#[$in_meta:meta])* struct $input:ident { $($in_body:tt)* },
+        result: $(#[$out_meta:meta])* struct $result:ident { $($out_body:tt)* },
+        spec: $spec_const:ident = { $($spec:tt)* },
+        readbacks: [ $($readback:expr),* $(,)? ],
+        documents: [ $( ($doc_file:expr, $doc_ty:ty) ),* $(,)? ] $(,)?
+    ) => {
+        $crate::define_capability! {
+            call;
+            pub const $id_const: &str = $id_str;
+            input: $(#[$in_meta])* struct $input { $($in_body)* },
+            result: $(#[$out_meta])* struct $result { $($out_body)* },
+            spec: $spec_const = { $($spec)* },
+        }
 
         pub const READBACKS: &[$crate::readback::Readback] = &[$($readback),*];
 
