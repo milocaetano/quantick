@@ -514,6 +514,7 @@ impl RowList<'_, '_> {
                         Some(LedgerAction::Navigate(trade.opened_ms, trade.closed_ms));
                 } else if response.clicked {
                     presses.input.select = Some((!is_selected).then_some(*trade_index));
+                    presses.input.navigate = (!is_selected).then_some(LedgerAction::centre(trade));
                 }
                 if let Some(row) = response.response {
                     self.trade_menu(&row, *meta, presses, || TradePick::Live(*trade_index));
@@ -528,6 +529,9 @@ impl RowList<'_, '_> {
                 if response.clicked {
                     presses.input.select_saved =
                         Some(if is_selected { None } else { pick.clone() });
+                    // Another market's row never moves this chart.
+                    let here = !is_selected && *symbol == self.chart;
+                    presses.input.navigate = here.then_some(LedgerAction::centre(trade));
                 }
                 if let Some(row) = response.response {
                     self.trade_menu(&row, *meta, presses, || TradePick::Saved(pick.clone()));

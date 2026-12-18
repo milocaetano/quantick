@@ -17,6 +17,7 @@ test-paths = []
 quantick-alerts = { path = "../alerts" }
 quantick-appearance = { path = "../appearance" }
 quantick-chart = { path = "../chart" }
+quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-engine = { path = "../engine" }
 quantick-indicators = { path = "../indicators" }
 # The chart-layer vocabulary and document the visibility file stores.

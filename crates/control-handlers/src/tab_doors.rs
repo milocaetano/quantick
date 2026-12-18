@@ -13,6 +13,7 @@ use quantick_control::annotation::PaneSideDto;
 use quantick_control::envelope::ActorKind;
 use quantick_control_host::wire::CanvasLayoutDto;
 use quantick_drawings::DrawingId;
+use quantick_paper::report::chart_trades::ChartPick;
 use quantick_replay::recorder::{DealRecordingAction, RecordingView};
 use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::pane_layers::FlowLayers;
@@ -49,11 +50,9 @@ use crate::semantic::SelectionIdentity;
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
 use crate::workspace::{WorkspacePaneRead, WorkspaceScopeTab, WorkspaceTabReading};
-use quantick_control::wire::{WireU64, unavailable, wire_usize};
+use quantick_control::wire::{WireU64, unavailable};
 use quantick_control_wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
-use quantick_control_wire::interaction::{
-    CursorSnapshot, PaperTradeSelectionSnapshot, SelectionSnapshot,
-};
+use quantick_control_wire::interaction::{CursorSnapshot, SelectionSnapshot};
 
 /// The reads a tab's control scopes need from the shell it runs in: what
 /// its last paint laid out, and where the launch keeps its files.
@@ -445,7 +444,7 @@ pub fn visit_orderflow_panes<S: TabShell>(
 pub fn selection_identity<S: TabShell>(
     tab: &Tab<S>,
     active_tab_id: u64,
-    paper_trade_row: Option<usize>,
+    pick: Option<ChartPick<'_>>,
 ) -> SelectionIdentity {
     let focused_side = tab.focused_side();
     let drawing_pane = tab.pane(tab.drawing_side());
@@ -458,7 +457,11 @@ pub fn selection_identity<S: TabShell>(
             .selected()
             .and_then(|index| drawing_pane.drawings.items().get(index))
             .map(|drawing| (drawing_pane.id, drawing.id.0)),
-        paper_trade_row,
+        paper_trade_row: match pick {
+            Some(ChartPick::Session(row)) => Some(row),
+            _ => None,
+        },
+        journaled_trade: crate::interaction::journaled_trade_selection(pick),
     }
 }
 
@@ -467,7 +470,7 @@ pub fn selection_identity<S: TabShell>(
 pub fn selection_snapshot<S: TabShell>(
     tab: &Tab<S>,
     active_tab_id: u64,
-    paper_trade_row: Option<usize>,
+    pick: Option<ChartPick<'_>>,
 ) -> SelectionSnapshot {
     let focused_side = tab.focused_side();
     let focused_pane = tab.pane(focused_side);
@@ -491,10 +494,8 @@ pub fn selection_snapshot<S: TabShell>(
         focused_pane_id: WireU64::new(focused_pane.id),
         focused_pane_side: pane_side_dto(focused_side),
         drawing,
-        paper_trade_row: paper_trade_row.map(|row_index| PaperTradeSelectionSnapshot {
-            row_index: wire_usize(row_index),
-            provenance: "paper_trading_session_ledger".to_owned(),
-        }),
+        paper_trade_row: crate::interaction::session_trade_selection(pick),
+        journaled_trade: crate::interaction::journaled_trade_selection(pick),
         event_row: unavailable("event_stream_selection_is_not_available"),
     }
 }

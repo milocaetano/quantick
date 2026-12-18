@@ -26,18 +26,24 @@ use quantick_control_host::authority::{
     COCKPIT_JOURNAL_DELETE_PERMISSION_ID, COCKPIT_PERMISSION_ID, JOURNAL_DELETE_EFFECT_ID,
     SESSION_REMOVED_RISK_FLAG,
 };
-use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Posture, Spec};
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Posture, Spec, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::interaction::JournaledTradeSelectionSnapshot;
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 
 pub const JOURNAL_SESSIONS_CAPABILITY_ID: &str = "session.journal.set";
 
 pub const JOURNAL_DELETE_CAPABILITY_ID: &str = "session.journal.delete";
 
+pub const JOURNAL_PICK_CAPABILITY_ID: &str = "session.journal.pick";
+
 /// What every rename, tag, view change and delete journals.
 pub const JOURNAL_SESSIONS_EVENT_KIND: &str = "session.journal.changed";
+
+/// What every pick and clear of a ledger row journals.
+pub const JOURNAL_PICK_EVENT_KIND: &str = "session.journal.picked";
 
 /// Most sessions one listing returns; the count says how many matched.
 pub const MAX_LISTED_SESSIONS: usize = 200;
@@ -151,6 +157,33 @@ pub struct JournalSessionFold {
 pub struct JournalDeleteInput {
     /// `<symbol folder>/<file>.csv`, as a listing names it.
     pub session: String,
+}
+
+/// `session.journal.pick`'s input: the row to pick, named as
+/// `interaction.selection` reports a pick. Neither field clears the pick.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalPickInput {
+    /// A journaled row, exactly as `interaction.selection` reports
+    /// `journaled_trade`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journaled_trade: Option<JournaledTradeSelectionSnapshot>,
+    /// A row of this session, as `interaction.selection` reports
+    /// `paper_trade_row.row_index`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_trade_row: Option<WireU64>,
+}
+
+/// The pick after a `session.journal.pick` call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JournalPickResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journaled_trade: Option<JournaledTradeSelectionSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_trade_row: Option<WireU64>,
+    /// Whether the flow chart was asked to centre on the trade: false for a
+    /// clear and for another market's row.
+    pub centred: bool,
 }
 
 /// One session, as a listing or an edit reports it.
@@ -275,6 +308,19 @@ pub const JOURNAL_DELETE: Spec = Spec {
     pagination: None,
 };
 
+pub const JOURNAL_PICK: Spec = Spec {
+    id: JOURNAL_PICK_CAPABILITY_ID,
+    module: crate::session::MODULE_ID,
+    title: "Pick a Trades ledger row, or clear the pick",
+    description: "A click on a Trades ledger row, without the mouse: the row is selected, the chart marks its trade whatever its Show trades choice says, and the flow chart centres on it quietly; another market's row never moves the chart. Name a journaled row by `journaled_trade` (`session`, `opened_unix_ms`, `closed_unix_ms`, `nth`) or a row of this session by `paper_trade_row`, exactly as `interaction.selection` reports them; with neither, the pick is cleared. A journaled row must be one the ledger has loaded for its scope. Refusals carry `details.code`: invalid_session, trade_not_found (control.invalid_request), no_ledger (control.capability_unavailable). Every pick and clear journals `session.journal.picked`; an observer reads the pick in `snapshot.read` scope `interaction.selection`.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
+        "The call names its row rather than toggling it: repeating it leaves the same pick and centres again. It writes no file, order or setting.",
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
+
 /// How a client reconciles an interrupted edit or delete.
 pub const READBACKS: &[Readback] = &[
     journal(
@@ -293,6 +339,14 @@ pub const READBACKS: &[Readback] = &[
         "an event after the pre-call cursor names the deleted session and where its file moved",
         &[EVERY_OPTIONAL_TEST],
     ).replays(1, Expect::Stays, r#"{"session": "WINJ26/no-such-session.csv"}"#),
+    journal(
+        JOURNAL_PICK_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        JOURNAL_PICK_EVENT_KIND,
+        "payload.journal_pick",
+        "an event after the pre-call cursor names the row the call picked, or neither row for a clear",
+        &[EVERY_OPTIONAL_TEST],
+    ).replays(1, Expect::Moves, "{}"),
 ];
 
 /// Published schemas of the session journal.
@@ -306,6 +360,14 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         (
             "session-journal-result-v1.schema.json",
             schema::<JournalSessionsResult>(),
+        ),
+        (
+            "session-journal-pick-input-v1.schema.json",
+            schema::<JournalPickInput>(),
+        ),
+        (
+            "session-journal-pick-result-v1.schema.json",
+            schema::<JournalPickResult>(),
         ),
     ]
 }

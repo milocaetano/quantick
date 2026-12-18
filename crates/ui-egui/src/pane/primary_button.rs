@@ -23,6 +23,7 @@ use crate::toolrail::Tool;
 use super::{PaneChrome, SharedPointer};
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
+use quantick_session::trade_scene;
 use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 /// What the paper arbitration reads off the pane: the projection its handles
@@ -34,6 +35,8 @@ pub(super) struct PaperArbitration<'a> {
     pub(super) layer_visible: bool,
     /// The lane divider's grip, or a folded side's rail: chrome, never an aim.
     pub(super) lane_handle: Option<egui::Rect>,
+    /// Where the last draw put the picked trade's marks.
+    pub(super) picked_trade: Option<[[f32; 2]; 2]>,
 }
 
 impl PaperArbitration<'_> {
@@ -146,6 +149,12 @@ impl PaperArbitration<'_> {
             }
             false
         };
+        // A plain click off the pick that no paper line took drops it, as Escape does.
+        let aim = pointer_position.filter(|at| aim_area.contains(*at) && !paper_gesture);
+        let off = aim.is_some_and(|at| trade_scene::off_pick(self.picked_trade, [at.x, at.y]));
+        if off && !on_chrome && !tool_armed && ui.input(|input| input.pointer.primary_clicked()) {
+            chrome.paper.account_mut().report.clear_selected_trade();
+        }
         // The paper lines announce their grabbability (audit paper M3/M4):
         // drawings get hover cursors in `handle_pointer_tool`, and a draggable stop must not
         // feel deader than an annotation — nor may the entry line's blocked

@@ -502,16 +502,16 @@ impl PaperAccount {
         &self.session_journal_paths
     }
 
-    /// Where each of this session's closed trades was journaled,
-    /// index-aligned with [`Self::session_trades`]; `None` where no file
+    /// Where each of this session's simulator closes was journaled,
+    /// index-aligned with [`Self::simulator_trades`]; `None` where no file
     /// under the trades folder holds the close.
     #[must_use]
     pub fn session_trade_at(&self) -> &[Option<JournaledTrade>] {
         &self.session_trade_at
     }
 
-    /// The source each of this session's closed trades closed under,
-    /// index-aligned with [`Self::session_trades`].
+    /// The source each of this session's simulator closes closed under,
+    /// index-aligned with [`Self::simulator_trades`].
     #[must_use]
     pub fn session_trade_sources(&self) -> &[history::SessionSource] {
         &self.session_trade_sources
@@ -702,9 +702,10 @@ impl PaperAccount {
         ))
     }
 
-    /// This session's closed round trips, oldest first — the trades whose
-    /// fills the current tape can prove, and so the only ones the chart
-    /// paints marks for.
+    /// This session's closed round trips on the venue orders go to, oldest
+    /// first: the simulator's, or the broker's while it is routed. The chart's
+    /// marks read each source on its own (`simulator_trades`, the broker
+    /// journal), not this.
     #[must_use]
     pub fn session_trades(&self) -> &[ClosedTrade] {
         self.venue.closed_trades()

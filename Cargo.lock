@@ -3574,6 +3574,7 @@ dependencies = [
  "quantick-alerts",
  "quantick-appearance",
  "quantick-chart",
+ "quantick-chart-interaction",
  "quantick-engine",
  "quantick-indicators",
  "quantick-layers",

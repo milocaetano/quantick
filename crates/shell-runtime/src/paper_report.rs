@@ -115,7 +115,7 @@ impl ReportState {
     }
 
     pub fn clear_selected_trade(&mut self) -> bool {
-        let selected = self.selected_trade().is_some();
+        let selected = self.chart_pick().is_some();
         self.update(Intent::Ledger(LedgerIntent::ClearSelection));
         selected
     }

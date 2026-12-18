@@ -279,3 +279,27 @@ fn a_read_drops_a_setting_held_at_its_default() {
     );
     assert!(!read.panes[CONTEXT].settings.contains_key(FLIP_ON_DRAG.id));
 }
+
+/// A pane's "Show trades" choice is kept by the recipe a workspace saves and
+/// put back on the pane that reopens it; the recipe names only what moved.
+#[test]
+fn show_trades_survives_a_workspace_save_and_reopen() {
+    use quantick_chart_interaction::trade_display::TradeScope;
+    let mut pane = opened(CONTEXT);
+    pane.view.trades_mut().set_scope(TradeScope::Session);
+    pane.view.trades_mut().broker = true;
+    let mut recipe = pair();
+    capture(&mut recipe, CONTEXT, pane.read(), PANE_SETTINGS);
+    let kept: Vec<_> = recipe.panes[CONTEXT]
+        .settings
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        kept,
+        ["footprint_style", "trades_broker", "trades_journaled"]
+    );
+    let mut reopened = opened(CONTEXT);
+    apply(&recipe, CONTEXT, &mut reopened.write(), PANE_SETTINGS);
+    assert_eq!(reopened.view.trades(), pane.view.trades());
+}

@@ -128,6 +128,9 @@ where
         price_auto_fit: core.price_view.is_auto(),
         price_axis_inverted: core.price_view.is_inverted(),
         price_axis_flip_on_drag: Some(core.price_view.flips_on_drag()),
+        trades: Some(crate::pane_menu::trade_display_snapshot(
+            core.price_view.trades(),
+        )),
         price_range: price_range.and_then(|(low, high)| {
             Some(DecimalRange {
                 low: canonical_f64(low, PRICE_DECIMAL_PLACES)?,

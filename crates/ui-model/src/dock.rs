@@ -33,18 +33,34 @@ pub struct PaperPanelEffects {
     pub close_replay: bool,
     pub open_replay_browser: bool,
     pub navigate_to_trade: Option<(i64, i64)>,
+    /// A picked row's trade, centred on quietly.
+    pub centre_on_trade: Option<(i64, i64)>,
     pub journal_edit: Option<quantick_paper::report::session_edit::JournalEdit>,
     pub pick_trades_dir: bool,
     /// A press on the account route block.
     pub route: Option<quantick_paper::route::RoutePress>,
 }
 impl PaperPanelEffects {
+    /// Take what a Trades-ledger gesture asked for; answers whether it opens
+    /// the ticket, which is the dock's own move.
+    pub fn ledger(&mut self, action: Option<crate::paper_report::LedgerAction>) -> bool {
+        use crate::paper_report::LedgerAction::{Centre, Edit, Navigate, OpenTicket};
+        match action {
+            Some(Navigate(opened, closed)) => self.navigate_to_trade = Some((opened, closed)),
+            Some(Centre(opened, closed)) => self.centre_on_trade = Some((opened, closed)),
+            Some(Edit(edit)) => self.journal_edit = Some(edit),
+            Some(OpenTicket) => return true,
+            None => {}
+        }
+        false
+    }
     /// Fold a later pass in: a set flag stays set, the first value wins.
     pub fn merge(&mut self, other: Self) {
         self.open_alerts |= other.open_alerts;
         self.close_replay |= other.close_replay;
         self.open_replay_browser |= other.open_replay_browser;
         self.navigate_to_trade = self.navigate_to_trade.or(other.navigate_to_trade);
+        self.centre_on_trade = self.centre_on_trade.or(other.centre_on_trade);
         self.journal_edit = self.journal_edit.take().or(other.journal_edit);
         self.pick_trades_dir |= other.pick_trades_dir;
         self.route = self.route.or(other.route);
@@ -71,7 +87,9 @@ impl PaperPanelEffects {
             host.close_replay();
         }
         if let Some((opened, closed)) = self.navigate_to_trade {
-            host.navigate_to_trade(opened, closed);
+            host.navigate_to_trade(opened, closed, true);
+        } else if let Some((opened, closed)) = self.centre_on_trade {
+            host.navigate_to_trade(opened, closed, false);
         }
         if self.pick_trades_dir {
             host.open_trades_dir_picker();
@@ -90,8 +108,9 @@ pub trait PaperPanelOpen {
 /// What [`PaperPanelEffects::finish`] asks of the window, on the active tab.
 pub trait PaperPanelSettle {
     fn close_replay(&mut self);
-    /// Centre the flow pane on the trade opened and closed at these times.
-    fn navigate_to_trade(&mut self, opened: i64, closed: i64);
+    /// Centre the flow pane on the trade opened and closed at these times;
+    /// `say_off_bars` toasts when its bars do not reach the fills.
+    fn navigate_to_trade(&mut self, opened: i64, closed: i64, say_off_bars: bool);
     fn open_trades_dir_picker(&mut self);
     /// Persist the paper settings queued this frame.
     fn share_pending(&mut self);

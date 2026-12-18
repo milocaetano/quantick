@@ -145,6 +145,8 @@ pub(super) fn draw_dock(
     )
 }
 
+const OFF_TAPE: &str = "This trade is outside the bars on the flow chart - nothing to centre on.";
+
 /// The ledger's jump-to-trade: center the flow pane on the round trip's
 /// midpoint, the object manager's own "select and centre".
 ///
@@ -156,8 +158,8 @@ pub(super) fn draw_dock(
 ///
 /// The message names the flow chart rather than "the chart": in a split tab
 /// the time pane keeps its own, longer window, so the same round trip can be
-/// off this one and painted on that one.
-pub(in crate::app) fn center_flow_pane_on_trade(tab: &mut Tab, opened: i64, closed: i64) {
+/// off this one and painted on that one. A quiet ask (a picked row) leaves it to the corner.
+pub(in crate::app) fn center_flow_on_trade(tab: &mut Tab, opened: i64, closed: i64, loud: bool) {
     let covered = tab
         .flow_pane
         .covering_slot_at_time(opened)
@@ -182,10 +184,9 @@ pub(in crate::app) fn center_flow_pane_on_trade(tab: &mut Tab, opened: i64, clos
                 closed_ms = closed,
                 "jump-to-trade refused: the flow chart has no bar for the fills"
             );
-            tab.paper.show_toast(
-                "This trade is outside the bars on the flow chart - nothing to centre on."
-                    .to_owned(),
-            );
+            if loud {
+                tab.paper.show_toast(OFF_TAPE.to_owned());
+            }
         }
     }
 }

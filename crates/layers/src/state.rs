@@ -144,7 +144,6 @@ impl LayerState {
             && [
                 ChartLayer::Footprint,
                 ChartLayer::Drawings,
-                ChartLayer::TradePaint,
                 ChartLayer::Heatmap,
                 ChartLayer::Bubbles,
                 ChartLayer::CandleAggression,

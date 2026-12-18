@@ -449,6 +449,7 @@ impl ChartPane {
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
             lane_handle: super::lane_rail::lane_handle(self, areas.chart),
+            picked_trade: self.frame.picked_trade,
         }
         .handle(ui, chrome, &areas, &bands, &pointer, tool_armed);
         // Any strategy instance bound to a drawing holds it, armed or not:
@@ -628,6 +629,7 @@ impl ChartPane {
             on_tape: self.core.model.menu.on_tape,
             lane_reference_ms: self.frame.lane_reference_ms,
             drawings_key: self.core.layout.drawings_key.as_ref(),
+            price_view: &self.core.price_view,
         };
         let view = menu_read(pane, market, strategies, capabilities, style);
         (&mut self.context_menu, &mut self.core.model, view)

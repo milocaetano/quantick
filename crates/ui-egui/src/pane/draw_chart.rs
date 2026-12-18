@@ -43,6 +43,7 @@ use quantick_chart::price_tag::TimeChip;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
+use quantick_session::trade_scene;
 use quantick_stores::config::FeedCapabilities;
 
 use super::draw_frame::{AxisChips, DrawFrame};
@@ -293,12 +294,13 @@ impl ChartPane {
             self.core.series.state.partial_footprint(),
         );
 
+        self.frame.picked_trade = None;
         if layout.tape_only {
             carved.clear();
         } else {
             self.paint_drawings_over(&frame, &layout, &mut carved, chrome);
             self.paint_band_hint(painter);
-            self.paint_trade_marks(&frame, chrome);
+            self.frame.picked_trade = self.paint_trade_marks(&frame, chrome);
         }
         self.frame.bands = carved;
         super::lane_rail::paint_lane_rail(self, painter, chart_rect);
@@ -873,9 +875,13 @@ impl ChartPane {
         }
     }
 
-    /// The session's closed-trade marks, between the drawings and the live
-    /// paper lines, on the bars this pane's tape actually reaches.
-    pub(super) fn paint_trade_marks(&self, frame: &DrawFrame<'_>, chrome: &PaneChrome<'_>) {
+    /// The closed trades the pane's "Show trades" and the ledger's pick ask for, between the
+    /// drawings and the live paper lines; answers where the picked trade's marks stand.
+    pub(super) fn paint_trade_marks(
+        &self,
+        frame: &DrawFrame<'_>,
+        chrome: &PaneChrome<'_>,
+    ) -> Option<[[f32; 2]; 2]> {
         let &DrawFrame {
             painter,
             chart_rect,
@@ -885,43 +891,39 @@ impl ChartPane {
             canvas_background,
             ..
         } = frame;
-        // Closed-trade marks sit between the drawings and the live paper
-        // lines: history under the orders that are still working. Only the
-        // session's trades paint — the tape on screen proves their fills;
-        // rows loaded from earlier sessions stay in the ledger. And only
-        // where this pane's own bars reach the fill's instant, which is why
-        // the mapping handed over is `covering_slot_at_time` and not the
-        // clamping `slot_at_time`: a trade the tape has not got to yet has
-        // no bar to stand on, and standing it on the edge one is the pile-up
-        // a replay seek used to draw.
-        if self.layer_visible(ChartLayer::TradePaint, chrome.style) {
-            let palette = crate::theme::get(painter.ctx());
-            let frame = quantick_session::trade_scene::TradeFrame {
-                chart: crate::scene_painter::flow_rect(chart_rect),
-                scale: &scale,
-                background: crate::scene_painter::premultiplied(canvas_background),
-                pointer: self.hover_pos.map(|at| [at.x, at.y]),
-                tz: chrome.tz,
-                pnl: chrome.paper.account().symbol_pnl(),
-                theme: &palette.resolved,
-            };
-            // The window once, not once per fill: `draw` asks about every
-            // closed round trip of the session, twice each, every frame.
-            let covered = self.covered_window();
-            self.layer_renderers
-                .trades(&mut super::render_registry::TradesPass {
-                    painter,
-                    frame: &frame,
-                    trades: chrome.paper.session_trades(),
-                    selected: chrome.paper.account().selected_trade_index(),
-                    slot: &|ms| {
-                        covered
-                            .filter(|(oldest, newest)| ms >= *oldest && ms <= *newest)
-                            .and_then(|_| self.slot_at_time(ms))
-                    },
-                    x: &|slot| self.model.viewport.x_center(slot, right, total),
-                });
-        }
+        let account = chrome.paper.account();
+        let (trades, selected) = account.chart_trades(self.price_view.trades());
+        let palette = crate::theme::get(painter.ctx());
+        let frame = trade_scene::TradeFrame {
+            chart: crate::scene_painter::flow_rect(chart_rect),
+            scale: &scale,
+            background: crate::scene_painter::premultiplied(canvas_background),
+            pointer: self.hover_pos.map(|at| [at.x, at.y]),
+            tz: chrome.tz,
+            pnl: account.symbol_pnl(),
+            theme: &palette.resolved,
+        };
+        // Only where this pane's own bars reach the fill's instant, never the
+        // clamping `slot_at_time`: a trade the tape has not got to has no bar
+        // to stand on. The window once, not once per fill.
+        let covered = self.covered_window();
+        let axes = trade_scene::TradeAxes {
+            slot_at_time: &|ms| {
+                covered
+                    .filter(|(oldest, newest)| ms >= *oldest && ms <= *newest)
+                    .and_then(|_| self.slot_at_time(ms))
+            },
+            x_at_slot: &|slot| self.model.viewport.x_center(slot, right, total),
+        };
+        self.layer_renderers
+            .trades(&mut super::render_registry::TradesPass {
+                painter,
+                frame: &frame,
+                trades: &trades,
+                selected,
+                axes: &axes,
+            });
+        trade_scene::picked_marks(&frame, &trades, selected, &axes)
     }
 
     /// This frame's time labels, laid out once for the strip and the

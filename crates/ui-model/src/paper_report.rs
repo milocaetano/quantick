@@ -9,6 +9,7 @@ use quantick_paper::rates::{Currency, RateStore, StoredRates, USD};
 use quantick_paper::report::calendar::{
     CalendarState, DayIndex, DayPick, DaySelection, DaySet, MonthPicker,
 };
+use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::ledger_rows::LedgerScope;
 use quantick_paper::report::ledger_state::{
     LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, SessionPress,
@@ -141,9 +142,21 @@ impl Default for State {
 /// The existing ledger host actions, also used by the native ticket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerAction {
+    /// The jump-to-chart link: centre the flow chart on the trade opened and
+    /// closed at these times, and say so when its bars do not reach it.
     Navigate(i64, i64),
+    /// A row picked: centre on its trade quietly. A trade the bars do not
+    /// reach is said only in the chart's corner.
+    Centre(i64, i64),
     OpenTicket,
     Edit(JournalEdit),
+}
+impl LedgerAction {
+    /// The quiet centring a picked row of `trade` asks for.
+    #[must_use]
+    pub const fn centre(trade: &quantick_trading::ClosedTrade) -> Self {
+        Self::Centre(trade.opened_ms, trade.closed_ms)
+    }
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum Load {
@@ -578,6 +591,51 @@ impl State {
     pub fn selected_trade(&self) -> Option<usize> {
         self.selected_trade
     }
+    /// Moves on every journal write, edit, import or folder change this
+    /// report hears of, for what reads the journals beside it.
+    pub fn journal_generation(&self) -> u64 {
+        self.sessions.journal_generation
+    }
+    /// The selected ledger row, journaled or of this session, as the chart
+    /// highlights it.
+    pub fn chart_pick(&self) -> Option<ChartPick<'_>> {
+        let saved = self.sessions.selected_saved.as_ref();
+        (self.selected_trade.map(ChartPick::Session))
+            .or_else(|| saved.map(|(session, trade)| ChartPick::Journaled(session, *trade)))
+    }
+    /// What a named pick does, as the ledger's own gestures do it: `None`
+    /// clears the pick; a row picks it and centres the chart on its trade
+    /// quietly, unless it is another market's — that never moves this
+    /// chart. A journaled row is found among the loaded ledger rows.
+    ///
+    /// # Errors
+    ///
+    /// [`PickRefusal::UnknownTrade`] when the ledger holds no such row.
+    pub fn pick(
+        &self,
+        pick: Option<ChartPick<'_>>,
+        live: LiveCloses<'_>,
+        chart: &str,
+    ) -> Result<Intent, PickRefusal> {
+        let mut input = RowInput::default();
+        let (symbol, trade) = match pick {
+            None => return Ok(Intent::Ledger(LedgerIntent::ClearSelection)),
+            Some(ChartPick::Session(index)) => {
+                input.select = Some(Some(index));
+                (chart, live.trades.get(index))
+            }
+            Some(ChartPick::Journaled(session, at)) => {
+                input.select_saved = Some(Some((session.clone(), at)));
+                let rows = self.history_cache.iter().flat_map(|cache| &cache.rows);
+                let mut rows = rows.filter(|row| row.trade_ref == at);
+                let row = rows.find(|row| row.session.as_ref() == Some(session));
+                row.map_or((chart, None), |row| (&row.symbol, Some(&row.trade)))
+            }
+        };
+        let trade = trade.ok_or(PickRefusal::UnknownTrade)?;
+        input.navigate = (symbol == chart).then_some(LedgerAction::centre(trade));
+        Ok(Intent::Ledger(LedgerIntent::Rows(Box::new(input))))
+    }
     pub fn sessions(&self) -> &LedgerState {
         &self.sessions
     }
@@ -795,8 +853,9 @@ impl crate::Model for Model {
                 state.calendar.open = false;
             }
             Intent::ReloadReport => return state.report_load(),
-            Intent::JournalChanged => {
+            Intent::JournalChanged | Intent::JournalEdited => {
                 state.history_cache = None;
+                state.sessions.journal_generation += 1;
                 if state.report_open {
                     return state.report_load();
                 }
@@ -804,6 +863,7 @@ impl crate::Model for Model {
             Intent::DirectoryChanged | Intent::HistoryImported => {
                 let directory = matches!(intent, Intent::DirectoryChanged);
                 state.history_cache = None;
+                state.sessions.journal_generation += 1;
                 state.ledger_pages = 1;
                 if directory {
                     state.report = None;
@@ -816,12 +876,6 @@ impl crate::Model for Model {
             Intent::SymbolChanged => {
                 state.history_cache = None;
                 state.selected_trade = None;
-            }
-            Intent::JournalEdited => {
-                state.history_cache = None;
-                if state.report_open {
-                    return state.report_load();
-                }
             }
             Intent::LoadedReport(loaded) => {
                 state.report = Some(loaded.history);
@@ -987,7 +1041,10 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
         }
         LedgerIntent::Timezone(tz) => state.ledger_tz = tz,
         LedgerIntent::Pages(pages) => state.ledger_pages = pages.max(1),
-        LedgerIntent::ClearSelection => state.selected_trade = None,
+        LedgerIntent::ClearSelection => {
+            state.selected_trade = None;
+            state.sessions.selected_saved = None;
+        }
         LedgerIntent::FoldDay(day, collapsed) => {
             if collapsed {
                 state.collapsed_days.insert(day.day_number());

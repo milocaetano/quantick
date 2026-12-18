@@ -47,6 +47,9 @@ pub struct PaperAccount {
     /// paper trading, which owns its own state (`ReportState`). Its numbers
     /// are cut in `quantick_paper::report`; this is the window around them.
     pub report: ReportState,
+    /// The journaled trades the chart marks beside this session's, re-read
+    /// as the report's journal generation moves.
+    pub journaled: quantick_paper::report::chart_trades::JournaledTrades,
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.
@@ -90,6 +93,7 @@ impl PaperAccount {
             core,
             journal_written: false,
             report: ReportState::default(),
+            journaled: Default::default(),
             import_rx: Default::default(),
         }
     }
@@ -123,6 +127,7 @@ impl PaperAccount {
     pub fn settle(&mut self) {
         self.poll_import();
         self.follow_journal();
+        (self.journaled).follow_account(&self.core, self.report.journal_generation());
     }
 
     pub fn follow_journal(&mut self) {
@@ -146,19 +151,43 @@ impl PaperAccount {
     /// picker. Files already written stay exactly where they are; the next
     /// close opens a new session file under the new folder, and the ledger
     /// and report re-read from the new home.
+    /// Pick a ledger row through the transition a row click takes; the
+    /// ledger's answer, `None` when the pick moved nothing.
+    ///
+    /// # Errors
+    /// The pick names no row the ledger lists.
+    pub fn pick_ledger_trade(
+        &mut self,
+        pick: Option<quantick_paper::report::chart_trades::ChartPick<'_>>,
+    ) -> Result<
+        Option<quantick_ui_model::paper_report::LedgerAction>,
+        quantick_paper::report::chart_trades::PickRefusal,
+    > {
+        let (report, env) = self.report_parts();
+        report.saved_rows(&env);
+        let intent = report.pick(pick, env.live_closes(), env.symbol)?;
+        Ok(report.update(intent).ledger)
+    }
+
+    /// The closed trades a pane showing `display` marks, and which of them
+    /// the ledger picked.
+    #[must_use]
+    pub fn chart_trades(
+        &self,
+        display: quantick_chart_interaction::trade_display::TradeDisplay,
+    ) -> (
+        Vec<quantick_session::trade_scene::ShownTrade<'_>>,
+        Option<usize>,
+    ) {
+        let pick = self.report.chart_pick();
+        quantick_session::trade_scene::account_trades(display, &self.core, &self.journaled, pick)
+    }
+
     pub fn set_trades_dir(&mut self, dir: PathBuf) {
         if self.core.set_trades_dir(dir) {
             let (report, env) = self.report_parts();
             report.trades_dir_changed(&env);
         }
-    }
-
-    /// Index (into the session's closed trades) of the ledger's selected
-    /// trade, for the chart to emphasize; `None` while nothing is selected.
-    #[must_use]
-    pub fn selected_trade_index(&self) -> Option<usize> {
-        self.core
-            .ledger_chart_selection(self.report.selected_trade())
     }
 }
 

@@ -5,11 +5,11 @@
 pub(super) mod panel_effects;
 
 use quantick_control_handlers::session_journal_export::ExportRefusal;
-use quantick_control_handlers::trade::PaperOwner;
+use quantick_control_handlers::trade::{ChartPick, PaperOwner, PickRefusal};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
-use quantick_shell_runtime::paper_account::ExportFailure;
+use quantick_ui_model::paper_report::LedgerAction;
 
 pub(crate) use quantick_session::paper::SharedChange as PaperSettingsChange;
 pub(super) use quantick_shell_runtime::paper_account::{
@@ -32,8 +32,7 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     }
     fn active_desk_mut(&mut self) -> Option<&mut dyn quantick_control_handlers::trade::TradeDesk> {
         let tabs = &mut self.runtime.tabs;
-        let active = tabs.active_index();
-        Some(&mut tabs.get_mut(active)?.paper)
+        Some(&mut tabs.get_mut(tabs.active_index())?.paper)
     }
     fn persist(&mut self, change: PaperSettingsChange) {
         self.runtime.paper_settings().persist(change);
@@ -43,16 +42,10 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     }
     fn export_journal(&mut self) -> Result<(std::path::PathBuf, usize), ExportRefusal> {
         let tabs = &mut self.runtime.tabs;
-        let active = tabs.active_index();
-        tabs.get_mut(active)
-            .ok_or(ExportRefusal::NoChart)?
-            .paper
-            .account
-            .export_now()
-            .map_err(|failure| match failure {
-                ExportFailure::Nothing => ExportRefusal::Nothing,
-                ExportFailure::Write(reason) => ExportRefusal::Write(reason),
-            })
+        let tab = tabs
+            .get_mut(tabs.active_index())
+            .ok_or(ExportRefusal::NoChart)?;
+        Ok(tab.paper.account.export_now()?)
     }
     fn journal_scope(&self) -> JournalScope {
         journal_scope(&self.runtime.tabs)
@@ -62,5 +55,13 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     }
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
         apply_journal_edit_across(&mut self.runtime.tabs, edit)
+    }
+    fn pick_ledger_trade(&mut self, pick: Option<ChartPick<'_>>) -> Result<bool, PickRefusal> {
+        let tab = self.runtime.active_tab_mut();
+        let ledger = tab.paper.account_mut().pick_ledger_trade(pick)?;
+        if let Some(LedgerAction::Centre(from, to)) = ledger {
+            super::frame::panels::center_flow_on_trade(tab, from, to, false);
+        }
+        Ok(ledger.is_some())
     }
 }

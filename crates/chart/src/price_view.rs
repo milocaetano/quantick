@@ -10,6 +10,7 @@
 pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, LIVE_EDGE_FRACTION};
 use crate::geometry::PriceScale;
 use quantick_chart_interaction::pane_axis::ScaleAction;
+use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -27,6 +28,8 @@ pub struct PriceView {
     /// An expanding gutter drag past the threshold flips the chart; off, the
     /// drag is a plain zoom ([`Self::drag_flip_span`]).
     flip_on_drag: bool,
+    /// Which closed trades the pane paints; persisted as pane settings.
+    trades: TradeDisplay,
     /// The manual range came from a return to live ([`Self::centre_on`]) and
     /// no trader framing since: only such a frame slides with the last price.
     follows_last: bool,
@@ -39,6 +42,7 @@ impl Default for PriceView {
             inverted: false,
             flip_parked: false,
             flip_on_drag: true,
+            trades: TradeDisplay::default(),
             follows_last: false,
         }
     }
@@ -154,6 +158,16 @@ impl PriceView {
     /// pass through here.
     pub fn set_inverted(&mut self, inverted: bool) {
         self.inverted = inverted;
+    }
+
+    /// The pane's "Show trades" choice.
+    #[must_use]
+    pub fn trades(&self) -> TradeDisplay {
+        self.trades
+    }
+
+    pub fn trades_mut(&mut self) -> &mut TradeDisplay {
+        &mut self.trades
     }
 
     /// Whether an expanding gutter drag past the threshold flips the chart.

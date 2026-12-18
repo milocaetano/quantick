@@ -18,6 +18,7 @@ use quantick_chart_interaction::pane_menu::{
     StrategyFact, TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
     pane_choice_entry, pane_switch_entry,
 };
+use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_drawings::alert_geometry::{region_can_fire, region_pause};
 use quantick_drawings::gesture::{BandLabel, label_for};
 use quantick_drawings::{
@@ -47,6 +48,8 @@ pub struct PaneMenuRead<'a, F> {
     pub flow_settings: bool,
     /// The tape's section, `Some` when the menu was opened on a tape.
     pub tape: Option<TapeFact>,
+    /// The pane's "Show trades" choice.
+    pub trades: TradeDisplay,
 }
 
 /// The canvas menu's facts for the press `model` holds.
@@ -99,6 +102,7 @@ pub fn facts<F: FlowLayers>(read: &PaneMenuRead<'_, F>, model: &Model) -> Facts 
             })
             .collect(),
         objects: object_facts(read.drawings, |drawing| label_for(read.indicators, drawing)),
+        trades: read.trades,
     }
 }
 
