@@ -3,7 +3,7 @@
 use super::test_support::{TestPane, TestTab, tab};
 use crate::pane_stack::TabPane;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_drawings::{ChartPoint, DrawingTool, RECTANGLE_TOOL_ID};
+use quantick_drawings::{ChartPoint, DrawingIntent, DrawingTool, RECTANGLE_TOOL_ID};
 use quantick_engine::DEFAULT_TIME_INTERVAL_MS;
 
 /// A rectangle on `side`'s pane, left selected.
@@ -56,4 +56,72 @@ fn undo_on_the_deleted_side_restores_that_marks_not_the_selection_holders() {
         flow_undo_depth,
         "the flow pane's history was not touched"
     );
+}
+
+type Tabs = quantick_workspace::arrangement::Arrangement<TestTab>;
+
+/// Two windows, the first on screen; `first` is the first window's tab.
+fn two_windows(first: TestTab) -> Tabs {
+    use quantick_workspace::{arrangement::TabId, lifetime::WorkspaceId};
+    let mut tabs = Tabs::new(WorkspaceId(0), TabId(1), first);
+    let plan = tabs.plan_open();
+    tabs.append(plan, tab());
+    tabs.select(0);
+    tabs
+}
+
+/// Presses `intent` `n` times; answers how many marks each window holds
+/// after each press, so the order of what came off is visible.
+fn press(tabs: &mut Tabs, n: usize, intent: fn() -> DrawingIntent) -> Vec<(usize, usize)> {
+    let count = |tab: &TestTab| tab.sides().map(|side| marks(tab, side)).sum();
+    (0..n)
+        .map(|_| {
+            drop(TestTab::apply_drawing_intent_on(tabs, intent()));
+            (count(&tabs[0]), count(&tabs[1]))
+        })
+        .collect()
+}
+
+/// Window 1 draws A1, window 2 draws B1, window 1 draws A2. From window 1,
+/// Ctrl+Z takes A2 and A1 before it reaches B1, the newest step elsewhere;
+/// Ctrl+Y then puts back window 1's own first. Window 1 stays on screen.
+#[test]
+fn undo_empties_the_current_window_before_stepping_the_newest_elsewhere() {
+    let mut tabs = two_windows(tab());
+    place_selected(tabs.runtime_mut(0), PaneSide::Flow);
+    place_selected(tabs.runtime_mut(1), PaneSide::Flow);
+    place_selected(tabs.runtime_mut(0), PaneSide::Flow);
+    let on_screen = tabs.active_id();
+
+    let undone = press(&mut tabs, 4, || DrawingIntent::Undo);
+    assert_eq!(undone, [(1, 1), (0, 1), (0, 0), (0, 0)]);
+    let redone = press(&mut tabs, 4, || DrawingIntent::Redo);
+    assert_eq!(redone, [(1, 0), (2, 0), (2, 1), (2, 1)]);
+    assert_eq!(
+        tabs.active_id(),
+        on_screen,
+        "the other window never comes forward"
+    );
+}
+
+/// With nothing left on the pane being drawn on, Ctrl+Z takes the newest
+/// step held anywhere, here a sibling pane of the same window, not the
+/// first pane found.
+#[test]
+fn undo_elsewhere_takes_the_newest_step_across_windows_and_panes() {
+    let mut first = tab();
+    first
+        .time_panes
+        .push(TestPane::time(100, DEFAULT_TIME_INTERVAL_MS));
+    let mut tabs = two_windows(first);
+    place_selected(tabs.runtime_mut(0), PaneSide::Time(0));
+    place_selected(tabs.runtime_mut(1), PaneSide::Flow);
+    place_selected(tabs.runtime_mut(0), PaneSide::Time(0));
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        tabs.runtime_mut(0).pane_mut(side).drawings.select(None);
+    }
+    assert_eq!(tabs[0].drawing_side(), PaneSide::Flow);
+
+    let undone = press(&mut tabs, 3, || DrawingIntent::Undo);
+    assert_eq!(undone, [(1, 1), (1, 0), (0, 0)]);
 }

@@ -139,6 +139,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         UndoEntry {
             items: self.items.clone(),
             all_hidden: self.all_hidden,
+            seq: 0,
         }
     }
 
@@ -161,6 +162,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
             return;
         }
         self.revision += 1;
+        before.seq = crate::store::next_history_seq();
         self.undo.push(before);
         if self.undo.len() > UNDO_HISTORY_LIMIT {
             self.undo.remove(0);
@@ -258,11 +260,31 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.settle_selection();
     }
 
+    fn stamped_snapshot(&self) -> UndoEntry<T> {
+        UndoEntry {
+            seq: crate::store::next_history_seq(),
+            ..self.snapshot()
+        }
+    }
+
+    /// When the step [`Self::undo`] would take joined the history; across
+    /// panes the larger is the newer. `None` with nothing to undo.
+    #[must_use]
+    pub fn last_undo_seq(&self) -> Option<u64> {
+        self.undo.last().map(|entry| entry.seq)
+    }
+
+    /// [`Self::last_undo_seq`] for [`Self::redo`].
+    #[must_use]
+    pub fn last_redo_seq(&self) -> Option<u64> {
+        self.redo.last().map(|entry| entry.seq)
+    }
+
     pub fn undo(&mut self) -> bool {
         let Some(entry) = self.undo.pop() else {
             return false;
         };
-        self.redo.push(self.snapshot());
+        self.redo.push(self.stamped_snapshot());
         self.restore(entry);
         true
     }
@@ -271,7 +293,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         let Some(entry) = self.redo.pop() else {
             return false;
         };
-        self.undo.push(self.snapshot());
+        self.undo.push(self.stamped_snapshot());
         self.restore(entry);
         true
     }
