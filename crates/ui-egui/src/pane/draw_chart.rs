@@ -1088,7 +1088,8 @@ impl ChartPane {
         } = frame;
         // The way back from history (audit F6), painted over the strip's
         // labels on the same geometry the input path registered.
-        if let Some(chip) = self.shown_live_chip() {
+        let tape_chip = super::lane_rail::tape_live_chip(self);
+        for chip in self.shown_live_chip().into_iter().chain(tape_chip) {
             draw_live_chip(painter, chip);
         }
         // Panned off the data (or a rebuild re-cut the series under the

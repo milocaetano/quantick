@@ -12,9 +12,9 @@
 //!
 //! Rate class: a human or an agent changing a preference. Never per trade.
 
+use crate::call::register_typed_outside_replay;
 use crate::trade::no_chart_open;
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::pnl_display::{
     PNL_DISPLAY, PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput,
@@ -36,8 +36,9 @@ where
     H: PaperHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register_outside_replay(
-        spec_descriptor::<SetPnlDisplayInput, PnlDisplayResult>(&PNL_DISPLAY),
+    register_typed_outside_replay::<SetPnlDisplayInput, PnlDisplayResult, _, _>(
+        registry,
+        &PNL_DISPLAY,
         pnl_display,
     )
 }

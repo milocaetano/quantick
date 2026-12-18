@@ -1,0 +1,3 @@
+# The tape's "» live" chip: its hit region, click and paint are egui input and drawing over
+# the existing tape end and ReturnToLive path; the candles' chip click was shared to pay most of it.
+crates/ui-egui +15

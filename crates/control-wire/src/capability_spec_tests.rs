@@ -66,6 +66,137 @@ fn define_capability_generates_wire_types_spec_readbacks_and_schemas() {
     assert!(parsed.enabled);
 }
 
+mod attributed {
+    use super::*;
+
+    crate::define_capability! {
+        pub const NOTE_ID: &str = "sample.note.set";
+        input:
+        /// Write the note.
+        #[derive(Default)]
+        #[schemars(extend("x-sample" = "kept"))]
+        struct NoteInput {
+            #[serde(default)]
+            pub text: String,
+        },
+        result:
+        /// The note as stored.
+        #[derive(Eq)]
+        struct NoteResult {
+            pub text: String,
+        },
+        spec: NOTE = {
+            module: "sample",
+            title: "Set the note",
+            description: "Writes the note.",
+            permissions: LAYOUT_PERMISSIONS,
+            stale_input_safety: None,
+            posture: DURABLE,
+        },
+        readbacks: [],
+        documents: [("sample-note-input-v1.schema.json", NoteInput)],
+    }
+}
+
+#[test]
+fn struct_attributes_reach_the_type_and_its_schema() {
+    assert_eq!(
+        (attributed::NOTE.id, attributed::NOTE_ID),
+        ("sample.note.set", "sample.note.set")
+    );
+    assert!(attributed::READBACKS.is_empty());
+    let schema = &attributed::documents()[0].1;
+    assert_eq!(schema["description"], "Write the note.");
+    assert_eq!(schema["x-sample"], "kept");
+    assert_eq!(schema["additionalProperties"], serde_json::json!(false));
+    let empty: attributed::NoteInput = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(empty, attributed::NoteInput::default());
+    let result = generated_schema_of::<attributed::NoteResult>();
+    assert_eq!(result["description"], "The note as stored.");
+    fn is_eq<T: Eq>() {}
+    is_eq::<attributed::NoteResult>();
+}
+
+/// Two wire-only blocks share one module: the second defines no struct and
+/// reuses the first's, and neither emits readbacks or documents.
+mod family {
+    use super::*;
+
+    crate::define_capability! {
+        call;
+        pub const SHOW_ID: &str = "sample.show";
+        input: struct ShowInput { pub tab_id: WireU64 },
+        result: struct ShowResult { pub shown: bool },
+        spec: SHOW = {
+            module: "sample",
+            title: "Show",
+            description: "Shows the tab.",
+            permissions: LAYOUT_PERMISSIONS,
+            stale_input_safety: Some("A repeat changes nothing."),
+            posture: DURABLE,
+        },
+    }
+
+    crate::define_capability! {
+        call;
+        pub const HIDE_ID: &str = "sample.hide";
+        spec: HIDE = {
+            module: "sample",
+            title: "Hide",
+            description: "Hides the tab.",
+            permissions: LAYOUT_PERMISSIONS,
+            stale_input_safety: None,
+            posture: DURABLE,
+        },
+    }
+
+    crate::define_capability! {
+        call;
+        pub const PEEK_ID: &str = "sample.peek";
+        result: struct PeekResult { pub shown: bool },
+        spec: PEEK = {
+            module: "sample",
+            title: "Peek",
+            description: "Reads the tab.",
+            permissions: LAYOUT_PERMISSIONS,
+            stale_input_safety: None,
+            posture: DURABLE,
+        },
+    }
+}
+
+#[test]
+fn the_wire_only_form_emits_the_id_the_named_structs_and_the_spec() {
+    assert_eq!(
+        (family::SHOW.id, family::SHOW_ID),
+        ("sample.show", "sample.show")
+    );
+    assert_eq!(
+        family::SHOW.stale_input_safety,
+        Some("A repeat changes nothing.")
+    );
+    assert_eq!(
+        (family::HIDE.id, family::HIDE.title),
+        ("sample.hide", "Hide")
+    );
+    assert_eq!(family::PEEK.id, "sample.peek");
+    assert!(family::PEEK.pagination.is_none());
+    let stranger = serde_json::json!({"tab_id": "1", "extra": 1});
+    assert!(serde_json::from_value::<family::ShowInput>(stranger).is_err());
+    let input = generated_schema_of::<family::ShowInput>();
+    assert_eq!(input["additionalProperties"], serde_json::json!(false));
+    assert_ne!(
+        family::ShowResult { shown: true },
+        family::ShowResult { shown: false }
+    );
+    let result = generated_schema_of::<family::PeekResult>();
+    assert_eq!(result.get("additionalProperties"), None);
+}
+
+fn generated_schema_of<T: schemars::JsonSchema>() -> serde_json::Value {
+    quantick_control::schema::generated_schema::<T>()
+}
+
 #[test]
 fn migrated_capabilities_emit_byte_identical_released_schemas() {
     use quantick_control::schema::generated_schema;
@@ -93,6 +224,170 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
         (
             "observer-appearance-state-v1.schema.json",
             generated_schema::<crate::appearance::AppearanceSnapshot>(),
+        ),
+        (
+            "chart-tape-view-input-v1.schema.json",
+            generated_schema::<crate::tape_view::TapeViewInput>(),
+        ),
+        (
+            "chart-tape-view-result-v1.schema.json",
+            generated_schema::<crate::tape_view::TapeViewResult>(),
+        ),
+        (
+            "chart-time-axis-reset-input-v1.schema.json",
+            generated_schema::<crate::time_axis::TimeAxisResetInput>(),
+        ),
+        (
+            "chart-time-axis-reset-result-v1.schema.json",
+            generated_schema::<crate::time_axis::TimeAxisResetResult>(),
+        ),
+        (
+            "orderflow-tape-fold-set-input-v1.schema.json",
+            generated_schema::<crate::tape_fold::TapeFoldInput>(),
+        ),
+        (
+            "orderflow-tape-fold-set-result-v1.schema.json",
+            generated_schema::<crate::tape_fold::TapeFoldResult>(),
+        ),
+        (
+            "orderflow-tape-market-fold-set-input-v1.schema.json",
+            generated_schema::<crate::tape_market_fold::TapeMarketFoldInput>(),
+        ),
+        (
+            "orderflow-tape-market-fold-set-result-v1.schema.json",
+            generated_schema::<crate::tape_market_fold::TapeMarketFoldResult>(),
+        ),
+        (
+            "orderflow-tape-view-set-input-v1.schema.json",
+            generated_schema::<crate::tape_view_set::TapeViewSetInput>(),
+        ),
+        (
+            "orderflow-tape-view-set-result-v1.schema.json",
+            generated_schema::<crate::tape_view_set::TapeViewSetResult>(),
+        ),
+        (
+            "orderflow-tick-bubbles-input-v1.schema.json",
+            generated_schema::<crate::tick_bubbles::TickBubblesInput>(),
+        ),
+        (
+            "orderflow-tick-bubbles-result-v1.schema.json",
+            generated_schema::<crate::tick_bubbles::TickBubblesResult>(),
+        ),
+        (
+            "chart-price-axis-input-v1.schema.json",
+            generated_schema::<crate::price_axis::PriceAxisInput>(),
+        ),
+        (
+            "chart-price-axis-result-v1.schema.json",
+            generated_schema::<crate::price_axis::PriceAxisResult>(),
+        ),
+        (
+            "chart-price-tag-progress-input-v1.schema.json",
+            generated_schema::<crate::price_tag_progress::PriceTagProgressInput>(),
+        ),
+        (
+            "chart-price-tag-progress-result-v1.schema.json",
+            generated_schema::<crate::price_tag_progress::PriceTagProgressResult>(),
+        ),
+        (
+            "alerts-script-history-input-v1.schema.json",
+            generated_schema::<crate::script_alarms::Input>(),
+        ),
+        (
+            "alerts-script-history-result-v1.schema.json",
+            generated_schema::<crate::script_alarms::History>(),
+        ),
+        (
+            "alerts-script-fired-event-v1.schema.json",
+            generated_schema::<crate::script_alarms::ScriptAlarm>(),
+        ),
+        (
+            "session-pnl-display-set-input-v1.schema.json",
+            generated_schema::<crate::pnl_display::SetPnlDisplayInput>(),
+        ),
+        (
+            "session-pnl-display-set-result-v1.schema.json",
+            generated_schema::<crate::pnl_display::PnlDisplayResult>(),
+        ),
+        (
+            "tab-workspace-set-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::TabWorkspaceSetInput>(),
+        ),
+        (
+            "tab-workspace-set-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::TabWorkspaceSetResult>(),
+        ),
+        (
+            "workspace-tab-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceTabInput>(),
+        ),
+        (
+            "workspace-save-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceSaveResult>(),
+        ),
+        (
+            "workspace-revert-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceRevertResult>(),
+        ),
+        (
+            "workspace-save-as-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceSaveAsInput>(),
+        ),
+        (
+            "workspace-new-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceNewInput>(),
+        ),
+        (
+            "workspace-new-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceNewResult>(),
+        ),
+        (
+            "workspace-autosave-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceAutosaveInput>(),
+        ),
+        (
+            "workspace-autosave-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceAutosaveResult>(),
+        ),
+        (
+            "workspace-rename-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceRenameInput>(),
+        ),
+        (
+            "workspace-rename-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceRenameResult>(),
+        ),
+        (
+            "workspace-colour-set-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceColourSetInput>(),
+        ),
+        (
+            "workspace-colour-set-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceColourSetResult>(),
+        ),
+        (
+            "workspace-list-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceListInput>(),
+        ),
+        (
+            "workspace-list-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceListResult>(),
+        ),
+        (
+            "tab-close-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::TabCloseInput>(),
+        ),
+        (
+            "tab-close-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::TabCloseResult>(),
+        ),
+        (
+            "workspace-delete-input-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceDeleteInput>(),
+        ),
+        (
+            "workspace-delete-result-v1.schema.json",
+            generated_schema::<crate::workspace_calls::WorkspaceDeleteResult>(),
         ),
     ];
 
