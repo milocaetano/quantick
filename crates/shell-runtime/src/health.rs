@@ -189,3 +189,47 @@ where
         high_lag_ms: quantick_feed::timing::HIGH_LAG_MS,
     }
 }
+
+/// The health-and-history read view for control-plane projections.
+#[derive(Clone, Copy)]
+pub struct HealthReads<'a> {
+    save_on_exit: bool,
+    health: &'a HealthCounters,
+    history: &'a quantick_session::HistorySettings,
+}
+
+impl<'a> HealthReads<'a> {
+    /// Construct the read view over the window's health and history roots.
+    pub fn new(
+        save_on_exit: bool,
+        health: &'a HealthCounters,
+        history: &'a quantick_session::HistorySettings,
+    ) -> Self {
+        Self {
+            save_on_exit,
+            health,
+            history,
+        }
+    }
+
+    /// Save-on-exit and the performance overlay.
+    pub fn workspace_flags(self) -> (bool, bool) {
+        (self.save_on_exit, self.health.show_perf)
+    }
+
+    /// The window's history choices, which an operator without a mouse has
+    /// to be able to read back after setting them.
+    pub fn history(self) -> &'a quantick_session::HistorySettings {
+        self.history
+    }
+
+    pub fn frame_metrics(self) -> quantick_control_handlers::health::FrameReading {
+        quantick_control_handlers::health::FrameReading {
+            wall_average_ms: self.health.frames.avg_ms(),
+            wall_worst_ms: self.health.frames.worst_ms(),
+            frames_per_second: self.health.frames.fps(),
+            cpu_average_ms: self.health.cpu_frames.avg_ms(),
+            cpu_worst_ms: self.health.cpu_frames.worst_ms(),
+        }
+    }
+}
