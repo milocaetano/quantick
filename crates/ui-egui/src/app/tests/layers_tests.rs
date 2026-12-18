@@ -492,7 +492,7 @@ fn the_trade_scope_none_stops_the_marks() {
     // One frame to settle the ranges a draw computes for the next one.
     let _ = shapes(&mut app);
     let marks_on = settled(&mut app);
-    show_trades(&mut app, false);
+    app.active_tab_mut().flow_pane.price_view.trades_mut().shown = false;
     let marks_off = settled(&mut app);
     assert!(
         marks_off < marks_on,

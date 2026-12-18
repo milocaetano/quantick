@@ -145,7 +145,6 @@ pub(super) fn draw_dock(
     )
 }
 
-/// What a loud centring on a trade the flow chart's bars do not reach says.
 const OFF_TAPE: &str = "This trade is outside the bars on the flow chart - nothing to centre on.";
 
 /// The ledger's jump-to-trade: center the flow pane on the round trip's

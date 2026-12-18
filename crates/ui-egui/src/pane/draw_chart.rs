@@ -891,10 +891,8 @@ impl ChartPane {
             canvas_background,
             ..
         } = frame;
-        let (account, display) = (chrome.paper.account(), self.price_view.trades());
-        let pick = account.report.chart_pick();
-        let (trades, selected) =
-            trade_scene::account_trades(display, account, &account.journaled, pick);
+        let account = chrome.paper.account();
+        let (trades, selected) = account.chart_trades(self.price_view.trades());
         let palette = crate::theme::get(painter.ctx());
         let frame = trade_scene::TradeFrame {
             chart: crate::scene_painter::flow_rect(chart_rect),
@@ -909,26 +907,23 @@ impl ChartPane {
         // clamping `slot_at_time`: a trade the tape has not got to has no bar
         // to stand on. The window once, not once per fill.
         let covered = self.covered_window();
-        let slot = |ms| {
-            covered
-                .filter(|(oldest, newest)| ms >= *oldest && ms <= *newest)
-                .and_then(|_| self.slot_at_time(ms))
-        };
-        let x = |slot| self.model.viewport.x_center(slot, right, total);
         let axes = trade_scene::TradeAxes {
-            slot_at_time: &slot,
-            x_at_slot: &x,
+            slot_at_time: &|ms| {
+                covered
+                    .filter(|(oldest, newest)| ms >= *oldest && ms <= *newest)
+                    .and_then(|_| self.slot_at_time(ms))
+            },
+            x_at_slot: &|slot| self.model.viewport.x_center(slot, right, total),
         };
-        let (frame, trades) = (&frame, &trades);
-        let pass = &mut super::render_registry::TradesPass {
-            painter,
-            frame,
-            trades,
-            selected,
-            axes: &axes,
-        };
-        self.layer_renderers.trades(pass);
-        trade_scene::picked_marks(frame, trades, selected, &axes)
+        self.layer_renderers
+            .trades(&mut super::render_registry::TradesPass {
+                painter,
+                frame: &frame,
+                trades: &trades,
+                selected,
+                axes: &axes,
+            });
+        trade_scene::picked_marks(&frame, &trades, selected, &axes)
     }
 
     /// This frame's time labels, laid out once for the strip and the

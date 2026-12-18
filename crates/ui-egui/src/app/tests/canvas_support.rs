@@ -90,10 +90,6 @@ pub(super) fn with_flow_pane<R>(
     body(&mut tab.flow_pane, &mut chrome)
 }
 
-pub(super) fn show_trades(app: &mut QuantickApp, on: bool) {
-    app.active_tab_mut().flow_pane.price_view.trades_mut().shown = on;
-}
-
 /// Switch a layer exactly as the menu does, including the hop the app makes
 /// for the ones a pane does not own.
 pub(super) fn switch_layer(app: &mut QuantickApp, layer: ChartLayer, visible: bool) {

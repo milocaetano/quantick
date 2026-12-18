@@ -137,13 +137,13 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
     );
 
     let ahead_of_the_tape = settled(&mut app);
-    show_trades(&mut app, false);
+    app.active_tab_mut().flow_pane.price_view.trades_mut().shown = false;
     let marks_off = settled(&mut app);
     assert_eq!(
         ahead_of_the_tape, marks_off,
         "a fill the rebuilt tape has not reached still painted: {ahead_of_the_tape} vs {marks_off}"
     );
-    show_trades(&mut app, true);
+    app.active_tab_mut().flow_pane.price_view.trades_mut().shown = true;
 
     // The tape runs on past both fills; now the marks have their bars.
     for id in [2, 4, 6] {
@@ -152,7 +152,7 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
     let covered = settled(&mut app);
-    show_trades(&mut app, false);
+    app.active_tab_mut().flow_pane.price_view.trades_mut().shown = false;
     let covered_off = settled(&mut app);
     assert_eq!(
         covered - covered_off,

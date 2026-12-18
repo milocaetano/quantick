@@ -169,6 +169,20 @@ impl PaperAccount {
         Ok(report.update(intent).ledger)
     }
 
+    /// The closed trades a pane showing `display` marks, and which of them
+    /// the ledger picked.
+    #[must_use]
+    pub fn chart_trades(
+        &self,
+        display: quantick_chart_interaction::trade_display::TradeDisplay,
+    ) -> (
+        Vec<quantick_session::trade_scene::ShownTrade<'_>>,
+        Option<usize>,
+    ) {
+        let pick = self.report.chart_pick();
+        quantick_session::trade_scene::account_trades(display, &self.core, &self.journaled, pick)
+    }
+
     pub fn set_trades_dir(&mut self, dir: PathBuf) {
         if self.core.set_trades_dir(dir) {
             let (report, env) = self.report_parts();
