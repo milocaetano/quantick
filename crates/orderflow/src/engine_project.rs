@@ -249,7 +249,9 @@ impl BookEngine {
     ) -> Option<Arc<VisibleOrderflow>> {
         let cache = self.projection_cache.as_ref()?;
         let layout = request.layout();
+        // A frame drawn since the last change, never one from before it.
         (!request.on_newest_bar
+            && cache.live_key.is_some()
             && cache.layout != layout
             && cache.layout.same_rows_and_lane(&layout)
             && cache.timeline_revision == request.timeline_revision

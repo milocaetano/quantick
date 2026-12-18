@@ -72,17 +72,22 @@ impl BookEngine {
             // A wheel notch or a divider drag over the tape. The settled half
             // is keyed on the seam, never the lane's edge, and a held past
             // tape decides itself whether it still fits the window
-            // (`PastTape::reused_at`), so both stay. The live half rebuilds on
-            // the new window; the tape's groups re-key only where a window
-            // change regroups them.
+            // (`PastTape::reused_at`), so both stay; the live half rebuilds on
+            // the new window. Two inputs still move: without volume dots the
+            // candles fold to the budget the divider splits, and a window
+            // change regroups a tape that is not native.
+            let refolds = !config.volume_dots.enabled
+                && config.live_lane.budget_share() != self.config.live_lane.budget_share();
             let regroups = !config.same_tape_grouping(&self.config);
             self.config = config;
             self.apply_non_grouping_config();
-            if let Some(cache) = &mut self.projection_cache {
+            if refolds {
+                self.invalidate_projection();
+            } else if let Some(cache) = &mut self.projection_cache {
                 cache.forget_live_frame();
             }
             if regroups {
-                self.config_revision = self.config_revision.saturating_add(1);
+                self.log_config_changed(false, "tape_navigation");
             }
             return;
         }

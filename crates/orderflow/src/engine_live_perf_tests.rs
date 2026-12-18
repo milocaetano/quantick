@@ -422,7 +422,9 @@ fn tape_navigation_rebuilds_no_settled_half() {
     let bars = held.bars.len();
     let ask = request(&held, 0, bars, 1);
     held.engine.set_tape_end(Some(held.latest_ms - 20_000));
-    held.engine.project_at(&ask, held.clock(0)).expect("a frame");
+    held.engine
+        .project_at(&ask, held.clock(0))
+        .expect("a frame");
     assert!(held.engine.view.past_tape.is_some(), "the tape is held");
     let (builds, revision) = (held.engine.projection_builds, held.engine.config_revision);
     let mut config = held.engine.config.clone();
@@ -430,7 +432,10 @@ fn tape_navigation_rebuilds_no_settled_half() {
         config.zoom_lane_window(1.25);
         config.live_lane.width_share = 0.2 + 0.01 * notch as f32;
         held.engine.apply_visual_config(config.clone());
-        assert!(held.engine.view.past_tape.is_some(), "notch {notch} keeps the held tape");
+        assert!(
+            held.engine.view.past_tape.is_some(),
+            "notch {notch} keeps the held tape"
+        );
         let frame = held
             .engine
             .project_at(&ask, held.clock(16 * notch))
@@ -442,5 +447,44 @@ fn tape_navigation_rebuilds_no_settled_half() {
         );
     }
     assert_eq!(held.engine.projection_builds, builds, "no settled rebuild");
-    assert_eq!(held.engine.config_revision, revision, "no configuration bump");
+    assert_eq!(
+        held.engine.config_revision, revision,
+        "no configuration bump"
+    );
+}
+
+/// Without volume dots the candles fold to the share of the mark budget the
+/// divider leaves them, so a divider drag draws the frame a fresh engine at
+/// the new width draws.
+#[test]
+fn a_divider_drag_without_dots_folds_the_candles_as_a_fresh_build() {
+    let mut config = config(false, 15_000);
+    config.volume_dots.enabled = false;
+    config.max_aggression_primitives = 24;
+    let mut dragged = session_with(4, config.clone());
+    let ask = request(&dragged, 0, dragged.bars.len(), 1);
+    let before = dragged
+        .engine
+        .project_at(&ask, dragged.clock(0))
+        .expect("a frame");
+    config.live_lane.width_share = 0.7;
+    dragged.engine.apply_visual_config(config.clone());
+    let after = dragged
+        .engine
+        .project_at(&ask, dragged.clock(16))
+        .expect("a frame");
+    let mut fresh = session_with(4, config);
+    let expected = fresh
+        .engine
+        .project_at(&request(&fresh, 0, fresh.bars.len(), 1), fresh.clock(0))
+        .expect("a frame");
+    assert_ne!(
+        before.projection.mark_count(),
+        expected.projection.mark_count(),
+        "the fixture's budget split moves with the divider"
+    );
+    assert_eq!(
+        after.projection.mark_count(),
+        expected.projection.mark_count()
+    );
 }
