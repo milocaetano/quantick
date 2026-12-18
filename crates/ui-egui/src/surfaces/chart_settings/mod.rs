@@ -16,7 +16,7 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
-        let on = |name: &str| crate::hooks::captured::var(name).is_some_and(|value| value == "1");
+        let on = |name: &str| quantick_feed::hooks::captured::var(name).is_some_and(|value| value == "1");
         let tab = if on("QUANTICK_FOOTPRINT_PANEL") {
             ChartSettingsTab::Footprint
         } else if on("QUANTICK_STYLE_PANEL") {
@@ -97,4 +97,4 @@ pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
     )
 }
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_STYLE_PANEL", "QUANTICK_FOOTPRINT_PANEL"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_STYLE_PANEL", "QUANTICK_FOOTPRINT_PANEL"];

@@ -59,7 +59,7 @@ impl super::View<Model> for View {
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let now = self.time(env.now);
-        match crate::hooks::captured::var("QUANTICK_TOAST").as_deref() {
+        match quantick_feed::hooks::captured::var("QUANTICK_TOAST").as_deref() {
             Some("plain") => Some(Intent::Note {
                 message: "Workspace saved.".into(),
                 now,
@@ -137,7 +137,7 @@ impl super::View<Model> for View {
     }
 }
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_TOAST"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_TOAST"];
 #[cfg(test)]
 #[path = "toast/tests.rs"]
 mod tests;

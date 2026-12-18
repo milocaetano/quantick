@@ -8,7 +8,6 @@
 mod addressed_pane;
 mod annotate;
 pub(crate) mod chart;
-mod drawing_magnet;
 mod feed;
 mod gateway;
 mod health;
@@ -28,7 +27,6 @@ mod system;
 mod types;
 mod workspace;
 
-pub(crate) use drawing_magnet::{flip_rail_magnet, journal_own_magnet_flip};
 #[cfg(test)]
 pub(crate) use quantick_control::annotation::{
     FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_ID,
@@ -36,15 +34,10 @@ pub(crate) use quantick_control::annotation::{
 };
 #[cfg(test)]
 pub(crate) use quantick_control_host::authority::SNAPSHOT_CAPABILITY_ID;
-pub(crate) use quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
 #[cfg(test)]
 pub(crate) use scene::scene_snapshot;
 
-pub(crate) use gateway::{
-    AccessPanel, ControlAccess, MARK_SHORTCUT, harvest_screenshot, request_capture,
-};
-#[cfg(test)]
-pub(crate) use gateway::{assert_native_panel_widgets, deliver_screenshot, repaint};
+pub(crate) use gateway::{ControlAccess, repaint};
 
 #[cfg(test)]
 use quantick_control_host::projection::ProjectionRegistryError;

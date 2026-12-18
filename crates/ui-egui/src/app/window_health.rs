@@ -39,7 +39,7 @@ impl WindowCapture for WindowReads<'_> {
         }
     }
     fn request_capture(&self, target: CaptureTarget<'_>) {
-        crate::control::request_capture(self.ctx, target);
+        super::screenshot::request_capture(self.ctx, target);
     }
 }
 

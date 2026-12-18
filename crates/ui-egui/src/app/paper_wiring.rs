@@ -7,13 +7,14 @@ pub(super) mod panel_effects;
 use quantick_control_handlers::session_journal_export::ExportRefusal;
 use quantick_control_handlers::trade::PaperOwner;
 use quantick_paper::report::session_edit::{
-    JournalEdit, JournalEditOutcome, JournalScope, SessionEditError, apply_journal_edit, edit_toast,
+    JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
 use quantick_shell_runtime::paper_account::ExportFailure;
 
-use super::arrangement_host::ArrangementHost;
-
 pub(crate) use quantick_session::paper::SharedChange as PaperSettingsChange;
+pub(super) use quantick_shell_runtime::paper_account::{
+    apply_journal_edit_across, follow_journals, journal_scope,
+};
 
 /// The paper settings' owner over the window's tabs.
 pub(crate) type PaperSettingsAdapter<'a> =
@@ -62,45 +63,4 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
         apply_journal_edit_across(&mut self.runtime.tabs, edit)
     }
-}
-
-/// The trades folder and every file any tab is still journaling to.
-pub(super) fn journal_scope(tabs: &ArrangementHost) -> JournalScope {
-    let active = &*tabs[tabs.active_index()].paper;
-    quantick_session::paper::journal_scope(active, tabs.iter().map(|tab| &*tab.paper))
-}
-
-/// Share close notifications before the dock reads its tab's cached ledger.
-pub(super) fn follow_journals(tabs: &mut ArrangementHost) {
-    let writers: Vec<_> = tabs
-        .iter_with_ids_mut()
-        .filter_map(|(id, tab)| tab.paper.account_mut().take_journal_write().then_some(id))
-        .collect();
-    for (id, tab) in tabs.iter_with_ids_mut() {
-        if quantick_session::paper::rereads_journal(&writers, &id) {
-            tab.paper.account_mut().invalidate_history();
-        }
-    }
-}
-
-/// One session edit, from a ledger gesture or a capability alike: every
-/// tab's live file is refused, a done edit has every ledger and report
-/// re-read the folder — a refused one changed nothing to re-read — and the
-/// toast lands on the active tab either way.
-pub(super) fn apply_journal_edit_across(
-    tabs: &mut ArrangementHost,
-    edit: &JournalEdit,
-) -> Result<JournalEditOutcome, SessionEditError> {
-    let outcome = apply_journal_edit(&journal_scope(tabs), edit);
-    if outcome.is_ok() {
-        for tab in tabs.iter_mut() {
-            let (report, env) = tab.paper.account_mut().report_parts();
-            report.journal_edited(&env);
-        }
-    }
-    let index = tabs.active_index();
-    tabs.runtime_mut(index)
-        .paper
-        .show_toast(edit_toast(&outcome));
-    outcome
 }

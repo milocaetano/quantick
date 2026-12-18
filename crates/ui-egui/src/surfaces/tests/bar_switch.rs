@@ -270,11 +270,11 @@ fn clicking_a_painted_row_routes_its_current_candidate() {
 fn captured_hook_updates_the_registered_model_before_first_paint_once() {
     let ctx = egui::Context::default();
     let mut registry = crate::surfaces::Surfaces::default();
-    crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_BAR_SWITCH", "50R")]));
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_BAR_SWITCH", "50R")]));
     let _ = ctx.test_pass(Default::default(), |ctx| {
         registry.draw_all(ctx, &SurfaceEnv::quiet(Instant::now()));
     });
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     let open = registry
         .bar_switch
         .model_state

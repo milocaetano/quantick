@@ -51,6 +51,10 @@ use quantick_control_handlers::health::FrameReading;
 /// because the projection registry is keyed on the type it reads.
 pub(crate) type ControlWindow = dyn ControlPort;
 
+/// The gateway's access seat over this window.
+pub(crate) type ControlAccess =
+    quantick_shell_runtime::control_hosting::gateway::ControlAccess<ControlWindow>;
+
 /// Every family together — what the gateway itself needs to dispatch any
 /// capability. Handlers never take this; they name their families.
 pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {}
@@ -93,7 +97,7 @@ pub(crate) trait HealthPort {
 pub(crate) trait GatewayPort {
     /// Where the gateway lives between calls: taken out for the length of
     /// one action, so the action can borrow the window.
-    fn gateway_slot(&mut self) -> &mut Option<crate::control::ControlAccess>;
+    fn gateway_slot(&mut self) -> &mut Option<ControlAccess>;
     /// This window as the object the gateway dispatches over.
     fn as_window(&mut self) -> &mut ControlWindow;
     /// The workspace this window shows, to read: its layouts and its book.
@@ -217,7 +221,7 @@ pub(crate) trait GatewayPort {
 /// back whatever the act returns; with no gateway installed nothing runs.
 pub(crate) fn lend_gateway<D: GatewayPort + ?Sized, R>(
     desk: &mut D,
-    act: impl FnOnce(&mut crate::control::ControlAccess, &mut D) -> R,
+    act: impl FnOnce(&mut ControlAccess, &mut D) -> R,
 ) -> Option<R> {
     let mut access = desk.gateway_slot().take()?;
     let outcome = act(&mut access, desk);
@@ -667,7 +671,7 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn IndicatorOwner + 'a> {
 }
 
 impl GatewayPort for QuantickApp {
-    fn gateway_slot(&mut self) -> &mut Option<crate::control::ControlAccess> {
+    fn gateway_slot(&mut self) -> &mut Option<ControlAccess> {
         &mut self.control.control_access
     }
     fn as_window(&mut self) -> &mut ControlWindow {
@@ -694,7 +698,7 @@ pub(super) use quantick_shell_runtime::control_hosting::launch::{
 
 /// The ordinary local gateway and its opt-in launch scenarios.
 pub(super) struct ControlState {
-    pub(super) control_access: Option<crate::control::ControlAccess>,
+    pub(super) control_access: Option<ControlAccess>,
     #[cfg(any(feature = "control-harness", test))]
     pub(super) scenarios: LaunchScenarios,
 }
@@ -739,7 +743,7 @@ impl ControlState {
     /// gateway holds now.
     pub(super) fn prepare_evidence(
         &mut self,
-        access: &crate::control::ControlAccess,
+        access: &ControlAccess,
     ) -> Option<quantick_shell_runtime::control_hosting::launch::EvidenceCapture> {
         self.scenarios.prepare_evidence(
             || {
@@ -755,7 +759,7 @@ impl ControlState {
 }
 
 #[cfg(any(feature = "control-harness", test))]
-crate::hooks::declare_hooks![
+quantick_feed::hooks::declare_hooks![
     "QUANTICK_CONTROL_ANNOTATE",
     "QUANTICK_CONTROL_EVIDENCE",
     "QUANTICK_CONTROL_MARK",

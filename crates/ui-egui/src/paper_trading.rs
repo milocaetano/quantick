@@ -168,7 +168,7 @@ impl PaperTrading {
     /// (or under test).
     #[cfg(any(feature = "scenario-harness", test))]
     fn with_launch_hooks(mut self) -> Self {
-        let var = crate::hooks::captured::var;
+        let var = quantick_feed::hooks::captured::var;
         let on = |name| var(name).is_some_and(|value| value == "1");
         let (preview, orders, ticks) = (
             var("QUANTICK_CMD_PREVIEW"),
@@ -231,7 +231,7 @@ fn test_scratch_dir() -> PathBuf {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks![
+quantick_feed::hooks::declare_hooks![
     "QUANTICK_CMD_PREVIEW",
     "QUANTICK_PAPER_ORDERS",
     "QUANTICK_PAPER_ORDER_BRACKET",

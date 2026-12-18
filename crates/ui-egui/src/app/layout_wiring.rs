@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use super::workspace_calls::WorkspaceCalls;
 use crate::app::arrangement_host::ArrangementHost;
-use crate::control::layout::LayoutOwner;
+use quantick_control_handlers::layout::LayoutOwner;
 
 mod bar_progress;
 mod strip;

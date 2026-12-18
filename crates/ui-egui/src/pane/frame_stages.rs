@@ -46,7 +46,7 @@ fn footprint_debug() -> bool {
     {
         static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *DEBUG.get_or_init(|| {
-            crate::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG")
+            quantick_feed::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG")
                 .is_some_and(|value| value == "1")
         })
     }
@@ -62,7 +62,7 @@ pub(super) fn fold_budget() -> usize {
     static BUDGET: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *BUDGET.get_or_init(|| {
         #[cfg(any(feature = "scenario-harness", test))]
-        let explicit = crate::hooks::captured::var("QUANTICK_FRVP_FOLD_BUDGET");
+        let explicit = quantick_feed::hooks::captured::var("QUANTICK_FRVP_FOLD_BUDGET");
         #[cfg(not(any(feature = "scenario-harness", test)))]
         let explicit: Option<String> = None;
         quantick_drawings::frvp::fold_budget(explicit.as_deref())
@@ -70,7 +70,7 @@ pub(super) fn fold_budget() -> usize {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG", "QUANTICK_FRVP_FOLD_BUDGET"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG", "QUANTICK_FRVP_FOLD_BUDGET"];
 
 /// The tape's share of one frame: the geometry every flow pass reads and the
 /// projection this frame got back from the book worker.

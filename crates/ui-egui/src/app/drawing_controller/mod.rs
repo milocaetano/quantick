@@ -6,7 +6,7 @@ mod access;
 mod input;
 mod response;
 mod view;
-pub(crate) use access::{ChromeFacts, DrawingAccess, DrawingReadAccess};
+pub(crate) use access::{DrawingAccess, DrawingReadAccess};
 #[cfg(test)]
 pub(super) use quantick_ui_model::drawing_chrome::execute::DUPLICATE_OFFSET_BARS;
 pub(crate) use response::resolve_drawing_response;

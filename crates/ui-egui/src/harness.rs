@@ -13,8 +13,8 @@
 
 #![cfg(any(feature = "scenario-harness", test))]
 
-use crate::hooks::ScenarioInputs;
 use eframe::egui;
+use quantick_feed::hooks::CapturedInputs as ScenarioInputs;
 use quantick_ui_model::harness::HookValues;
 
 /// Every window hook value, plus the egui input state their scripted clicks
@@ -166,4 +166,4 @@ impl Harness {
     }
 }
 
-crate::hooks::declare_hooks!["QUANTICK_STRESS_INPUT"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_STRESS_INPUT"];

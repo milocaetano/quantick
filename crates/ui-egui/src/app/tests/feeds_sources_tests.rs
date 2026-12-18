@@ -926,10 +926,10 @@ fn tab_shortcuts_leave_the_tabs_behind_an_open_palette_alone() {
 #[test]
 fn a_hook_opened_palette_draws_on_its_first_frame() {
     let ctx = egui::Context::default();
-    crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_MARKET_PALETTE", "1")]));
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_MARKET_PALETTE", "1")]));
     let (mut app, _cmd_rx) = app_with_history(50);
     run_frame(&mut app, &ctx);
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     assert!(app.surfaces.market_palette.model_state.is_open());
     let field = egui::Id::unique("market_palette").with("query");
     assert_eq!(ctx.memory(|memory| memory.focused()), Some(field));

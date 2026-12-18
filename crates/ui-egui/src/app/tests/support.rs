@@ -86,9 +86,17 @@ impl QuantickApp {
             spec,
             feed,
             ui_state::Workspace::default(),
-            AppLaunch::default(),
+            with_control(AppLaunch::default()),
         )
     }
+}
+
+fn with_control(mut launch: AppLaunch) -> AppLaunch {
+    use quantick_ui_model::strategy_describe::conversation::Provider as _;
+    launch.control_access = launch
+        .control_access
+        .or_else(|| crate::control::launch_access(launch.describe.available()));
+    launch
 }
 
 /// Run a tab operation that needs the config, splitting the borrow the
@@ -217,7 +225,7 @@ pub(super) fn test_app_with_workspace_and_launch(
             replay: None,
         },
         workspace,
-        launch,
+        with_control(launch),
     );
     (app, evt_tx, cmd_rx, book_tx)
 }

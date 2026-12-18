@@ -1,6 +1,6 @@
 //! A tab's panes as the order-flow scopes read them: each pane with its tab
 //! and the window's footprint setup, and its view's last published frame.
-use super::ChartPane;
+use crate::pane::ChartPane;
 use crate::shell::Tab;
 use quantick_control::annotation::PaneSideDto;
 use quantick_control_handlers::orderflow::{

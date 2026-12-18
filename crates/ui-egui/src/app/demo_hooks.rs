@@ -90,7 +90,7 @@ where
                 "QUANTICK_CONTROL_EVIDENCE asked for an image without observe.screenshot; capturing without one");
         }
         if capture.wants_screenshot {
-            crate::control::harvest_screenshot(access, desk.as_window(), ctx);
+            super::screenshot::harvest_screenshot(access, desk.as_window(), ctx);
             let reads = super::window_health::WindowReads { ctx, surface: None };
             access.service_screenshot(desk.as_window(), &reads);
         }

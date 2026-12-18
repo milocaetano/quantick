@@ -6,10 +6,10 @@ mod gallery;
 mod tests;
 
 #[cfg(test)]
-use quantick_drawings::{DRAWING_TOOLS, DrawingTool};
-#[cfg(test)]
 use gallery::Look;
 use gallery::{AnchorHost, DrawingRecipient};
+#[cfg(test)]
+use quantick_drawings::{DRAWING_TOOLS, DrawingTool};
 
 pub(crate) use gallery::{apply_recut_marker, demo_recut_count};
 
@@ -30,8 +30,9 @@ pub(crate) fn resolve_avwap(
 }
 
 // The parked draft binds the model's normalized offset to the real chart.
-use crate::{drawings, pane::ParkedHand};
+use crate::drawings;
 use eframe::egui;
+use quantick_drawings::gesture::ParkedHand;
 use scenario::DraftPlan;
 impl DraftHost for DraftPlan {
     fn project_times(&mut self, mut time: impl FnMut(usize) -> Option<i64>) {

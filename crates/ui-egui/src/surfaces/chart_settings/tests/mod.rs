@@ -430,11 +430,11 @@ fn registered_settings_hooks_pin_before_first_paint_and_run_once() {
             active_tab: 7,
             ..SurfaceEnv::quiet(Instant::now())
         };
-        crate::hooks::captured::set_on_this_thread(Some(&[(hook, "1")]));
+        quantick_feed::hooks::captured::set_on_this_thread(Some(&[(hook, "1")]));
         let _ = ctx.test_pass(Default::default(), |ctx| {
             registry.draw_all(ctx, &env);
         });
-        crate::hooks::captured::set_on_this_thread(None);
+        quantick_feed::hooks::captured::set_on_this_thread(None);
         assert!(registry.chart_settings.model_state.is_open_on(tab));
         assert_eq!(
             registry.chart_settings.model_state.editor.target,

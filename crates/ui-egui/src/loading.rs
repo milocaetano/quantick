@@ -54,7 +54,7 @@ pub fn reduced_motion() -> bool {
 
 #[cfg(any(feature = "scenario-harness", test))]
 fn hooked_reduced_motion() -> bool {
-    crate::hooks::captured::var("QUANTICK_REDUCED_MOTION").as_deref() == Some("1")
+    quantick_feed::hooks::captured::var("QUANTICK_REDUCED_MOTION").as_deref() == Some("1")
 }
 
 #[cfg(not(any(feature = "scenario-harness", test)))]
@@ -63,7 +63,7 @@ fn hooked_reduced_motion() -> bool {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_REDUCED_MOTION", "QUANTICK_FEED_PRESS_AT"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_REDUCED_MOTION", "QUANTICK_FEED_PRESS_AT"];
 
 /// Whether `QUANTICK_FEED_PRESS_AT=<seconds>` is due: the press on Reconnect a
 /// capture has no pointer for, once per run.
@@ -72,7 +72,7 @@ pub fn reconnect_press_due(now_ms: i64) -> bool {
     static START: OnceLock<i64> = OnceLock::new();
     static PRESSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let start = *START.get_or_init(|| now_ms);
-    let due = crate::hooks::captured::var("QUANTICK_FEED_PRESS_AT")
+    let due = quantick_feed::hooks::captured::var("QUANTICK_FEED_PRESS_AT")
         .and_then(|seconds| seconds.parse::<i64>().ok())
         .is_some_and(|seconds| now_ms.saturating_sub(start) >= seconds * 1_000);
     due && !PRESSED.swap(true, std::sync::atomic::Ordering::Relaxed)

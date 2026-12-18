@@ -279,9 +279,9 @@ fn local_candles_first_frame_hook_pins_only_the_opened_chart_and_captures_its_st
         &mut app,
         json!({"action":"update_candles", "target":flow, "style":expected}),
     );
-    crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_STYLE_PANEL", "1")]));
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_STYLE_PANEL", "1")]));
     let mut h = app_harness(app, TEST_WINDOW);
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     let app = h.state_mut();
     assert!(app.surfaces.chart_settings.model_state.is_open());
     assert_eq!(
@@ -493,9 +493,9 @@ fn local_candles_hooks_capture_source_before_an_immediate_retarget() {
         let ctx = egui::Context::default();
         let (mut app, _commands) = app_with_history(20);
         let selected = target(&app, 0, PaneSide::Flow);
-        crate::hooks::captured::set_on_this_thread(Some(&[(hook, "1")]));
+        quantick_feed::hooks::captured::set_on_this_thread(Some(&[(hook, "1")]));
         run_frame(&mut app, &ctx);
-        crate::hooks::captured::set_on_this_thread(None);
+        quantick_feed::hooks::captured::set_on_this_thread(None);
         // No intervening frame or control call may initialize the old context.
         app.active_tab_mut().core.symbol = "ETHUSDT".into();
         let (tab, config) = app.active_with_config();

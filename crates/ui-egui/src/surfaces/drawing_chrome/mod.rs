@@ -31,11 +31,40 @@ pub(crate) use quick_range::{
 use eframe::egui;
 use quantick_ui_model::drawing_chrome::Intent;
 
-use crate::app::drawing_controller::ChromeFacts;
 use crate::drawings::{Drawing, Drawings};
-use quantick_drawings::{PresetContext, PresetHost};
-use crate::pane::PaneSide;
 use crate::toolrail::{Tool, ToolboxDock};
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_drawings::{PresetContext, PresetHost};
+
+/// Pane facts the drawing chrome reads while painting.
+#[derive(Default)]
+pub(crate) struct ChromeFacts {
+    /// The **stable id** of the tab on screen. An inline edit outlives a tab
+    /// switch and must not write into whatever now sits at its index.
+    pub tab: u64,
+    pub side: PaneSide,
+    pub pane_id: u64,
+    /// The drawing pane's chart rectangle, `None` before it has been laid out.
+    pub chart_area: Option<eframe::egui::Rect>,
+    /// The *focused* pane's rectangle, which is not always the one above: a
+    /// shared mark can be selected from the chart it is mirrored on. The
+    /// object manager opens beside the toolbox button that opened it, and that
+    /// button is on the focused pane.
+    pub focused_chart_area: Option<eframe::egui::Rect>,
+    /// Where the live lane begins. Every popup keeps clear of it: that strip
+    /// is where the price the trader is reading is being formed.
+    pub candles_right: Option<f32>,
+    /// Measured footprint of the stacked flow and indicator legends.
+    pub legends: Option<eframe::egui::Rect>,
+    /// The visible price range, which is what makes a coordinate drag move at
+    /// the same speed on a two-dollar symbol and a hundred-thousand one.
+    pub auto_range: Option<(f64, f64)>,
+    /// What the pane's Pointer gesture picked for the press in flight:
+    /// `Some(None)` is empty canvas, `None` a press the chart never saw.
+    pub press_pick: Option<Option<usize>>,
+    /// Text spacing on the selected object's band, from the pane's bands.
+    pub text_spacing: quantick_drawings::TextSpacing,
+}
 
 /// Initial position of the selected-drawing inspector, before
 /// [`inspector::placement`] has a size and a bbox to place it from.
@@ -378,7 +407,7 @@ impl Chrome<'_> {
     /// Both ordinary close and layout-swap shells use this same drawing operation.
     pub(crate) fn commit_inline_text(
         &mut self,
-        tabs: &mut crate::app::arrangement_host::ArrangementHost,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
     ) {
         if let Some(edit) = self.end_inline_text_edit()
             && let Some(tab) = tabs.by_id_mut(edit.tab)
@@ -391,7 +420,7 @@ impl Chrome<'_> {
     }
     pub(crate) fn sync_content_editing(
         &self,
-        tabs: &mut crate::app::arrangement_host::ArrangementHost,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
     ) {
         let editing = self.content_editing_target();
         for (tab_id, tab) in tabs.iter_with_ids_mut() {
@@ -421,7 +450,11 @@ impl Chrome<'_> {
     /// because a `SidePanel` has to be declared *before* the central canvas —
     /// the canvas pays its width, and a panel declared after it would overlay
     /// the chart instead of docking beside it.
-    pub fn draw_pinned_panel(&mut self, ui: &mut egui::Ui, env: &DrawingEnv<'_>) -> DrawingChromeAsk {
+    pub fn draw_pinned_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        env: &DrawingEnv<'_>,
+    ) -> DrawingChromeAsk {
         let ask = inspector::draw_pinned(self, ui, env);
         self.emit(Intent::Ask(ask))
     }

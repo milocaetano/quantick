@@ -1,7 +1,7 @@
-use crate::event_test_support::{key_press, press_at};
-use crate::panel_test_support::TestPass as _;
-use crate::panel_test_support::ShowInRoot as _;
 use super::*;
+use crate::event_test_support::{key_press, press_at};
+use crate::panel_test_support::ShowInRoot as _;
+use crate::panel_test_support::TestPass as _;
 use quantick_workspace::market_list::{
     CatalogMarket, MarketSnapshot, PaletteIntent, Venue, VenueKind,
 };
