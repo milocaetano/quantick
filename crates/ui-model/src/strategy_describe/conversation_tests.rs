@@ -94,8 +94,8 @@ pub(in crate::strategy_describe) fn close(slot: usize, open: i64, close: i64) ->
     }
 }
 impl Chart for FakeChart {
-    fn capture(&mut self) -> Context {
-        Context {
+    fn capture(&mut self) -> Option<Context> {
+        Some(Context {
             workspace: quantick_workspace::lifetime::WorkspaceId(7),
             tab: self.tab,
             pane: 24,
@@ -107,7 +107,7 @@ impl Chart for FakeChart {
             drawings: vec![],
             availability: vec![],
             history: self.history.clone(),
-        }
+        })
     }
     fn shows(&self, context: &Context) -> bool {
         context.tab == self.tab
@@ -118,8 +118,8 @@ impl Chart for FakeChart {
     fn check_region(&self, _: &Context, _: DrawingId) -> Result<(), ModelError> {
         self.region_fault.clone().map_or(Ok(()), |fault| Err(fault.into()))
     }
-    fn warm_history(&self, _: &Context) -> Vec<HistoricalClose> {
-        self.warm.clone()
+    fn warm_history(&self, _: &Context) -> Result<Vec<HistoricalClose>, ModelError> {
+        Ok(self.warm.clone())
     }
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
         if let Some(fault) = &self.store_fault {
@@ -128,8 +128,8 @@ impl Chart for FakeChart {
         self.stored.push((id.into(), source.into()));
         Ok(())
     }
-    fn strategies(&mut self, _: &Context) -> &mut TabStrategies<DrawingId> {
-        &mut self.strategies
+    fn strategies(&mut self, _: &Context) -> Result<&mut TabStrategies<DrawingId>, ModelError> {
+        Ok(&mut self.strategies)
     }
 }
 
@@ -400,7 +400,7 @@ fn a_region_that_can_no_longer_arm_stops_the_save_before_the_store() {
         FakeChart::default(),
     );
     chart.region_fault = Some("Region was deleted".into());
-    let mut context = chart.capture();
+    let mut context = chart.capture().unwrap();
     context.placement = ScriptPlacement::Region(DrawingId(3));
     update(&mut state, Intent::Opened(context.into()));
     submit(&mut state, &mut provider, &mut chart);

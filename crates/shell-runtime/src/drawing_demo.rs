@@ -1,6 +1,5 @@
 //! Default-off drawing demo stagers, timestamp projection, and drawing writes.
 #![cfg(any(feature = "drawing-harness", test))]
-#![allow(clippy::expect_used, reason = "dev-only demo stager")]
 
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_views::IndicatorViews;
@@ -164,13 +163,13 @@ pub fn apply_recut_marker(
     }
 }
 
+/// The doubled tick count the recut demo retains, or `None` when the retained
+/// parameter is not a whole count.
 #[must_use]
-pub fn demo_recut_count(parameter: rust_decimal::Decimal) -> rust_decimal::Decimal {
+pub fn demo_recut_count(parameter: rust_decimal::Decimal) -> Option<rust_decimal::Decimal> {
     use rust_decimal::prelude::ToPrimitive;
-    quantick_ui_model::drawing_chrome::scenario::recut_count(
-        parameter.to_u64().expect("registered count"),
-    )
-    .into()
+    let count = parameter.to_u64()?;
+    Some(quantick_ui_model::drawing_chrome::scenario::recut_count(count).into())
 }
 
 impl AnchorHost for Anchor {
@@ -356,9 +355,11 @@ pub fn stage_drawing_demo<S: TabShell>(
         let base = close::<S>(pane, 0);
         apply_recut_marker(&mut pane.drawings, first, base);
         let spec = *pane.spec.retained(BarKind::Tick);
-        let value = demo_recut_count(spec.parameter());
-        pane.spec
-            .retain(spec.with_parameter("count", value).expect("positive count"));
+        let recut = demo_recut_count(spec.parameter())
+            .and_then(|value| spec.with_parameter("count", value).ok());
+        if let Some(recut) = recut {
+            pane.spec.retain(recut);
+        }
         tab.apply_spec_changes();
         tab.apply_spec_changes();
     }
@@ -388,7 +389,7 @@ pub fn stage_drawing_draft<S: TabShell>(
     let pane = &mut runtime.active_tab_mut().flow_pane;
     plan.project_times(|slot| pane.slot_open_time(slot));
     plan.apply(&mut pane.drawings);
-    Some(plan.hand(chart_area.expect("model requires chart")))
+    chart_area.map(|chart| plan.hand(chart))
 }
 
 /// Stage the fixed-range volume profile demo, calling `deliver_prefix` when
@@ -431,11 +432,11 @@ pub fn stage_frvp_demo<S: TabShell>(
     let Some(Effect::Profile(geometry)) = emit_scenario(chrome, Intent::ProfileReady(facts)) else {
         return;
     };
+    let Some(tool) = tool else {
+        return;
+    };
     let price = close::<S>(pane, geometry.close_slot);
-    let mut plan = geometry.plan(
-        tool.expect("profile tool checked before history delivery"),
-        price,
-    );
+    let mut plan = geometry.plan(tool, price);
     plan.project_times(|slot| pane.slot_open_time(slot));
     plan.apply(&mut pane.drawings);
     if plan.carries_inspector() {

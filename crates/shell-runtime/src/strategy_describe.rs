@@ -244,43 +244,37 @@ impl<'a, S: TabShell> Focused<'a, S> {
         self.opened
     }
 
-    fn pinned(&self, context: &Context) -> &S::Pane {
-        pinned_tab(self.tabs, context).focused_pane()
+    fn pinned(&self, context: &Context) -> Result<&S::Pane, ModelError> {
+        pinned_tab(self.tabs, context).map(Tab::focused_pane)
     }
 }
 
-#[allow(
-    clippy::expect_used,
-    reason = "the focused market window always selects a live tab"
-)]
-fn focused_tab<S: TabShell>(tabs: &Arrangement<Tab<S>>) -> (u64, &Tab<S>) {
+/// The focused market window's selected tab, when it is still open.
+fn focused_tab<S: TabShell>(tabs: &Arrangement<Tab<S>>) -> Option<(u64, &Tab<S>)> {
     let windows = tabs.windows();
-    windows
-        .window(windows.focused())
-        .and_then(|window| {
-            let id = window.selected().0;
-            tabs.by_id(id).map(|tab| (id, tab))
-        })
-        .expect("focused market window selects a live tab")
+    windows.window(windows.focused()).and_then(|window| {
+        let id = window.selected().0;
+        tabs.by_id(id).map(|tab| (id, tab))
+    })
 }
 
-#[allow(
-    clippy::expect_used,
-    reason = "a pinned context was validated against a live tab before the call"
-)]
-fn pinned_tab<'a, S: TabShell>(tabs: &'a Arrangement<Tab<S>>, context: &Context) -> &'a Tab<S> {
-    tabs.by_id(context.tab).expect("validated pinned tab")
+/// The refusal a pinned context meets once its tab has closed.
+fn pinned_tab_closed() -> ModelError {
+    ModelError::invalid("The pinned chart's tab is closed")
 }
 
-#[allow(
-    clippy::expect_used,
-    reason = "a pinned context was validated against a live tab before the call"
-)]
+fn pinned_tab<'a, S: TabShell>(
+    tabs: &'a Arrangement<Tab<S>>,
+    context: &Context,
+) -> Result<&'a Tab<S>, ModelError> {
+    tabs.by_id(context.tab).ok_or_else(pinned_tab_closed)
+}
+
 fn pinned_tab_mut<'a, S: TabShell>(
     tabs: &'a mut Arrangement<Tab<S>>,
     context: &Context,
-) -> &'a mut Tab<S> {
-    tabs.by_id_mut(context.tab).expect("validated pinned tab")
+) -> Result<&'a mut Tab<S>, ModelError> {
+    tabs.by_id_mut(context.tab).ok_or_else(pinned_tab_closed)
 }
 
 fn history<S: TabShell>(
@@ -298,9 +292,9 @@ fn history<S: TabShell>(
 }
 
 impl<S: TabShell> Chart for Focused<'_, S> {
-    fn capture(&mut self) -> Context {
+    fn capture(&mut self) -> Option<Context> {
         let tabs = &*self.tabs;
-        let (id, tab) = focused_tab(tabs);
+        let (id, tab) = focused_tab(tabs)?;
         let pane = tab.focused_pane();
         let facts = ChartFacts {
             workspace: tabs.owner(),
@@ -312,10 +306,14 @@ impl<S: TabShell> Chart for Focused<'_, S> {
             drawings: &pane.drawings,
             closed_slots: pane.closed_slots(),
         };
-        Context::assemble(facts, |placement| history::<S>(pane, placement, false))
+        Some(Context::assemble(facts, |placement| {
+            history::<S>(pane, placement, false)
+        }))
     }
     fn shows(&self, context: &Context) -> bool {
-        let (id, tab) = focused_tab(self.tabs);
+        let Some((id, tab)) = focused_tab(self.tabs) else {
+            return false;
+        };
         let pane = tab.focused_pane();
         context.matches_chart(
             self.tabs.owner(),
@@ -329,12 +327,13 @@ impl<S: TabShell> Chart for Focused<'_, S> {
         self.opened = true;
     }
     fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), ModelError> {
-        let pane = self.pinned(context);
+        let pane = self.pinned(context)?;
         quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, pane.closed_slots())
             .map_err(|err| ModelError::invalid(err.to_string()))
     }
-    fn warm_history(&self, context: &Context) -> Vec<HistoricalClose> {
-        history::<S>(self.pinned(context), context.placement, true)
+    fn warm_history(&self, context: &Context) -> Result<Vec<HistoricalClose>, ModelError> {
+        let pane = self.pinned(context)?;
+        Ok(history::<S>(pane, context.placement, true))
     }
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
         let paths = crate::operator_home::operator_paths();
@@ -346,8 +345,11 @@ impl<S: TabShell> Chart for Focused<'_, S> {
             .map(drop)
             .map_err(ModelError::from)
     }
-    fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId> {
-        &mut pinned_tab_mut(self.tabs, context).core.market.strategies
+    fn strategies(
+        &mut self,
+        context: &Context,
+    ) -> Result<&mut TabStrategies<DrawingId>, ModelError> {
+        Ok(&mut pinned_tab_mut(self.tabs, context)?.core.market.strategies)
     }
 }
 

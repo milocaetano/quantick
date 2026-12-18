@@ -160,7 +160,6 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     ///
     /// [`ObserverContract::prepare`]: quantick_control_handlers::observer::ObserverContract::prepare
     #[cfg(any(feature = "control-harness", feature = "test-support"))]
-    #[expect(clippy::expect_used, reason = "a worker dispatch always answers")]
     pub fn invoke_local_read(
         &mut self,
         app: &mut W,
@@ -195,7 +194,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
                     &ProtocolLimits::default(),
                     metrics::wall_clock_ms(),
                 )
-                .expect("a worker dispatch always answers on the worker path"),
+                .unwrap_or_else(|| Err(only_reads())),
             PreparedDispatch::Ui(_) => {
                 let window = prepared
                     .dispatch
@@ -237,11 +236,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
                     .into_serialized()
                     .map(|serialized| serialized.result)
             }
-            PreparedDispatch::Parked(_) | PreparedDispatch::Action(_) => Err(known_error(
-                codes::CAPABILITY_UNAVAILABLE,
-                "only registered reads are invoked from inside the application",
-                false,
-            )),
+            PreparedDispatch::Parked(_) | PreparedDispatch::Action(_) => Err(only_reads()),
         }
     }
 
@@ -280,4 +275,15 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
             metrics::wall_clock_ms(),
         ))
     }
+}
+
+/// The refusal a dispatch other than a registered read meets from inside the
+/// application.
+#[cfg(any(feature = "control-harness", feature = "test-support"))]
+fn only_reads() -> ControlError {
+    known_error(
+        codes::CAPABILITY_UNAVAILABLE,
+        "only registered reads are invoked from inside the application",
+        false,
+    )
 }
