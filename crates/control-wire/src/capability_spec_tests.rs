@@ -445,6 +445,30 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             "orderflow-settings-lights-set-result-v1.schema.json",
             generated_schema::<crate::orderflow_settings::SettingsResult>(),
         ),
+        (
+            "indicator-library-editor-input-v1.schema.json",
+            generated_schema::<crate::script_editor::EditorInput>(),
+        ),
+        (
+            "indicator-library-editor-result-v1.schema.json",
+            generated_schema::<crate::script_editor::EditorResult>(),
+        ),
+        (
+            "indicator-mouse-vertical-line-input-v1.schema.json",
+            generated_schema::<crate::indicator_guide::IndicatorGuideInput>(),
+        ),
+        (
+            "indicator-mouse-vertical-line-result-v1.schema.json",
+            generated_schema::<crate::indicator_guide::IndicatorGuideResult>(),
+        ),
+        (
+            "indicator-picker-input-v1.schema.json",
+            generated_schema::<crate::indicator_picker::PickerInput>(),
+        ),
+        (
+            "indicator-picker-result-v1.schema.json",
+            generated_schema::<crate::indicator_picker::PickerResult>(),
+        ),
     ];
 
     for (file, schema) in cases {

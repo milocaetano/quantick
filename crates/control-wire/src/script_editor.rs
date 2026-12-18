@@ -1,18 +1,17 @@
 //! Bounded editor/library control contract; stable ids are separate from titles.
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use crate::readback::{EVERY_OPTIONAL_TEST, Expect, journal};
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{
-    COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE, Spec,
+    COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE,
 };
 pub use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub const SCRIPT_EDITOR_CAPABILITY_ID: &str = "indicator.library.edit";
 pub const EVENT_KIND: &str = "indicator.library.changed";
 pub const MAX_PAGE: usize = 64;
 
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EditorOperation {
     List,
@@ -51,25 +50,70 @@ impl EditorOperation {
         })
     }
 }
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct EditorInput {
-    pub operation: EditorOperation,
-    #[serde(default)]
-    pub offset: usize,
-    #[serde(default = "default_limit")]
-    pub limit: usize,
+crate::define_capability! {
+    pub const SCRIPT_EDITOR_CAPABILITY_ID: &str = "indicator.library.edit";
+    input: struct EditorInput {
+        pub operation: EditorOperation,
+        #[serde(default)]
+        pub offset: usize,
+        #[serde(default = "default_limit")]
+        pub limit: usize,
+    },
+    result: #[derive(Default)] struct EditorResult {
+        pub document: Option<Document>,
+        pub dirty: bool,
+        pub compiling: bool,
+        pub revision: String,
+        pub diagnostics: Option<String>,
+        pub entries: Vec<LibraryEntry>,
+        pub total: usize,
+        pub next_offset: Option<usize>,
+        /// Committed numeric inputs for the open identity on the focused pane.
+        pub numeric_inputs: Vec<NumericInput>,
+    },
+    spec: SCRIPT_EDITOR = {
+        module: "indicator",
+        title: "Read, copy and edit Pine indicator source",
+        description: "List the script library (1..64 entries per page), open/read source by stable filename id, create a distinct persisted editable copy, replace the open copy's source, save, add a library identity to the focused chart, set a named numeric input on the open identity attached to the focused pane, inspect editor state or close. Numeric values use explicit int/float types (float values are canonical decimal strings) and must satisfy the current declaration bounds/options. Open/copy validates asynchronously without rewriting source. Close any settings dialog and wait for current source validation and chart declaration publication before a numeric edit; numeric_inputs is empty until ready. Built-in source is read-only. Source is limited to 256 KiB. Edits save and validate after 350 ms idle; valid edits reload existing attached instances, errors retain last-valid chart output. Inspect reports source, revision, dirty/compiling status, diagnostics and up to 64 committed numeric inputs for the open focused attachment. Saved explicit input overrides survive source edits; untouched defaults follow source live and after restart. Copy names use letters, digits, underscores or hyphens followed by .pine. Existing names are refused, never overwritten.",
+        permissions: &[
+            COCKPIT_PERMISSION_ID,
+            COCKPIT_LAYOUT_PERMISSION_ID,
+            "observe.user_text",
+        ],
+        stale_input_safety: Some(
+            "Open and replace set explicit state. Copy is exclusive: retry with the same idempotency key to recover the original result. Add-to-chart uses the existing library attachment path and is a no-op if that identity is already on the focused pane. Set-numeric-input commits through the existing settings Apply path; repeated explicit values preserve the same durable settings and inspect reconciles them. Inspect/list reconcile current state. Editing never attaches a duplicate chart indicator.",
+        ),
+        posture: DURABLE,
+    },
+    readbacks: [journal(
+        SCRIPT_EDITOR_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        EVENT_KIND,
+        "payload.script_editor",
+        "the event reports the resulting editor revision; inspect reconciles source and diagnostics",
+        &[EVERY_OPTIONAL_TEST],
+    )
+    .replays(
+        1,
+        Expect::Moves,
+        r#"{"operation": {"action": "open", "id": "ema.pine"}}"#,
+    )],
+    documents: [
+        ("indicator-library-editor-input-v1.schema.json", EditorInput),
+        ("indicator-library-editor-result-v1.schema.json", EditorResult),
+    ],
 }
+
 fn default_limit() -> usize {
     MAX_PAGE
 }
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 pub struct LibraryEntry {
     pub id: String,
     pub title: String,
     pub read_only: bool,
 }
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 pub struct Document {
     pub id: String,
     pub title: String,
@@ -86,19 +130,6 @@ impl From<ScriptDocument> for Document {
         }
     }
 }
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
-pub struct EditorResult {
-    pub document: Option<Document>,
-    pub dirty: bool,
-    pub compiling: bool,
-    pub revision: String,
-    pub diagnostics: Option<String>,
-    pub entries: Vec<LibraryEntry>,
-    pub total: usize,
-    pub next_offset: Option<usize>,
-    /// Committed numeric inputs for the open identity on the focused pane.
-    pub numeric_inputs: Vec<NumericInput>,
-}
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(
@@ -112,7 +143,7 @@ pub enum NumericValue {
     Float(quantick_control::wire::CanonicalDecimal),
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 pub struct NumericInput {
     pub name: String,
     pub value: NumericValue,
@@ -243,48 +274,6 @@ pub fn capture_numeric_inputs(
         })
         .take(MAX_PAGE)
         .collect()
-}
-
-pub const SCRIPT_EDITOR: Spec = Spec {
-    id: SCRIPT_EDITOR_CAPABILITY_ID,
-    module: "indicator",
-    title: "Read, copy and edit Pine indicator source",
-    description: "List the script library (1..64 entries per page), open/read source by stable filename id, create a distinct persisted editable copy, replace the open copy's source, save, add a library identity to the focused chart, set a named numeric input on the open identity attached to the focused pane, inspect editor state or close. Numeric values use explicit int/float types (float values are canonical decimal strings) and must satisfy the current declaration bounds/options. Open/copy validates asynchronously without rewriting source. Close any settings dialog and wait for current source validation and chart declaration publication before a numeric edit; numeric_inputs is empty until ready. Built-in source is read-only. Source is limited to 256 KiB. Edits save and validate after 350 ms idle; valid edits reload existing attached instances, errors retain last-valid chart output. Inspect reports source, revision, dirty/compiling status, diagnostics and up to 64 committed numeric inputs for the open focused attachment. Saved explicit input overrides survive source edits; untouched defaults follow source live and after restart. Copy names use letters, digits, underscores or hyphens followed by .pine. Existing names are refused, never overwritten.",
-    permissions: &[
-        COCKPIT_PERMISSION_ID,
-        COCKPIT_LAYOUT_PERMISSION_ID,
-        "observe.user_text",
-    ],
-    stale_input_safety: Some(
-        "Open and replace set explicit state. Copy is exclusive: retry with the same idempotency key to recover the original result. Add-to-chart uses the existing library attachment path and is a no-op if that identity is already on the focused pane. Set-numeric-input commits through the existing settings Apply path; repeated explicit values preserve the same durable settings and inspect reconciles them. Inspect/list reconcile current state. Editing never attaches a duplicate chart indicator.",
-    ),
-    posture: DURABLE,
-    pagination: None,
-};
-pub const READBACKS: &[Readback] = &[journal(
-    SCRIPT_EDITOR_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    EVENT_KIND,
-    "payload.script_editor",
-    "the event reports the resulting editor revision; inspect reconciles source and diagnostics",
-    &[EVERY_OPTIONAL_TEST],
-)
-.replays(
-    1,
-    Expect::Moves,
-    r#"{"operation": {"action": "open", "id": "ema.pine"}}"#,
-)];
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    vec![
-        (
-            "indicator-library-editor-input-v1.schema.json",
-            quantick_control::schema::generated_schema::<EditorInput>(),
-        ),
-        (
-            "indicator-library-editor-result-v1.schema.json",
-            quantick_control::schema::generated_schema::<EditorResult>(),
-        ),
-    ]
 }
 
 /// Pure paged projection shared by app and alternate editor hosts.
