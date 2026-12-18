@@ -5,13 +5,18 @@ use std::time::Instant;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
 
+use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::constants::{PAN_INTERVAL, PROJECTION_INTERVAL};
-use crate::{BarTimeline, LiveEdge, PriceWindow, SettledProjection, VolumeDots, project_settled};
+use crate::projection::project_settled_grouped;
+use crate::{BarTimeline, LiveEdge, SettledProjection, VolumeDots};
 
 pub(super) struct ProjectionCache {
     built_at: Instant,
     layout: ProjectionLayout,
+    /// The price rows this half was built over, held while the axis pans or
+    /// zooms inside them.
+    rows: PriceRows,
     /// Bar-boundary revision represented by this projection.
     timeline_revision: u64,
     /// Settled-history version represented by this projection.
@@ -115,7 +120,12 @@ impl BookEngine {
         mut clock: impl FnMut() -> Instant,
     ) -> Option<Arc<VisibleOrderflow>> {
         self.view.pan_held = false;
-        if let Some(frame) = self.pan_frame(request, cache_now) {
+        let rows = PriceRows::next(
+            self.projection_cache.as_ref().map(|cache| &cache.rows),
+            request.price_range,
+        );
+        let layout = request.layout(&rows);
+        if let Some(frame) = self.pan_frame(request, layout, cache_now) {
             self.view.pan_held = true;
             self.projection_cache_hits = self.projection_cache_hits.saturating_add(1);
             return Some(frame);
@@ -124,8 +134,7 @@ impl BookEngine {
         if !self.config.any_layer_enabled() {
             return None;
         }
-        let layout = request.layout();
-        let prices = PriceWindow::from_f64_range(request.price_range)?;
+        let prices = rows.window()?;
         let live_edge = self.live_edge(request);
         let timeline = BarTimeline::from_bars(
             request.first_bar_index,
@@ -165,10 +174,11 @@ impl BookEngine {
             }
             _ => {
                 let projection_started = clock();
-                let settled = Arc::new(project_settled(
+                let settled = Arc::new(project_settled_grouped(
                     &self.history,
                     &timeline,
                     prices,
+                    rows.grouping_span()?,
                     dots.as_ref(),
                 ));
                 self.last_projection_ms = elapsed_ms(projection_started, clock());
@@ -180,6 +190,7 @@ impl BookEngine {
                 self.projection_cache = Some(ProjectionCache {
                     built_at: cache_now,
                     layout,
+                    rows,
                     timeline_revision: request.timeline_revision,
                     settled_revision: self.settled_revision,
                     seam_ms: timeline.live_boundary_ms(),
@@ -242,20 +253,21 @@ impl BookEngine {
     /// settled half; the pane paints a frame at the bars it was built for, so
     /// the last one stays right, only short of the newly exposed edge, until
     /// the next build. The newest bar is never held: its prints may not wait.
+    /// A held tape is no reason to rebuild: its stretch is keyed on its own
+    /// clock, not on the bars the candles show.
     fn pan_frame(
         &self,
         request: &ProjectionRequest,
+        layout: ProjectionLayout,
         cache_now: Instant,
     ) -> Option<Arc<VisibleOrderflow>> {
         let cache = self.projection_cache.as_ref()?;
-        let layout = request.layout();
         // A frame drawn since the last change, never one from before it.
         (!request.on_newest_bar
             && cache.live_key.is_some()
             && cache.layout != layout
             && cache.layout.same_rows_and_lane(&layout)
             && cache.timeline_revision == request.timeline_revision
-            && self.view.past_tape.is_none()
             && cache_now.saturating_duration_since(cache.built_at) < PAN_INTERVAL)
             .then(|| self.last_frame.clone())
             .flatten()

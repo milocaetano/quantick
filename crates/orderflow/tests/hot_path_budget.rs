@@ -94,17 +94,21 @@ const DEPTH_BOOK: Budget = Budget {
     copy_bytes: 64.0,
 };
 /// One heatmap projection of the visible window, rebuilt: the counted frames
-/// are a projection interval apart, so the cache serves none. Calibrated at
-/// `53266e52`: 3,642.7 allocations, 5,728,389 bytes (5.46 MiB) and 2,327,929
-/// copy bytes (2.22 MiB) per rebuild. Bytes are declared at 1.46x, not 2x: a
-/// copy of the liquidity history per projection adds 4.45 MB a rebuild here
-/// (10,179,414 bytes, 1.78x), and the budget must catch it.
+/// are a projection interval apart, so the cache serves none. The frame is
+/// built over the axis padded a screen each side, so a vertical drag finds
+/// its heat already there; this book's depth sits just outside the narrow
+/// axis, so the padding holds ten times the axis' cells (36,000 against
+/// 2,984). Calibrated on `fix/price-axis-overscan`: 12,810.5 allocations,
+/// 26,234,969 bytes (25.0 MiB) and 34,892,265 copy bytes (33.3 MiB) per
+/// rebuild; 3,910.9, 5,287,000 and 3,180,293 over the axis alone. Bytes are
+/// declared at 1.12x: a copy of the liquidity history per projection adds
+/// 4.45 MB a rebuild here, and the budget must catch it.
 const FRAME_BOOK: Budget = Budget {
     path: "orderflow.frame.book",
     unit: "frame",
-    allocs: 7_000.0,
-    bytes: 8.0 * MIB,
-    copy_bytes: 4.25 * MIB,
+    allocs: 14_000.0,
+    bytes: 28.0 * MIB,
+    copy_bytes: 38.0 * MIB,
 };
 /// A live regional FLOW frame, per print. Calibrated at `3f9380bd`: 1,161.1
 /// allocations, 813,776 bytes and 991,557 copy bytes per print — about 4 MB

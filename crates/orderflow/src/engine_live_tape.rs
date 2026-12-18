@@ -66,7 +66,7 @@ impl BookEngine {
                     live_from_ms.max(start_ms.saturating_sub(end_ms.saturating_sub(start_ms)))
                 }),
         );
-        let mut projection = settled.with_live(live, &self.config);
+        let mut projection = settled.with_live(live, self.history.config());
         // A held tape draws its own lines on its own clock (`PastHeat`).
         if self.view.tape_end_ms.is_none() {
             projection.bbo_lines = Arc::new(project_bbo_paths(&self.history, timeline, prices));

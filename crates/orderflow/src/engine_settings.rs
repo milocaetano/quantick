@@ -204,7 +204,10 @@ impl BookEngine {
     }
 
     fn apply_non_grouping_config(&mut self) {
-        if let Err(error) = self.history.update_config(self.config.clone()) {
+        if let Err(error) = self
+            .history
+            .update_config(super::price_rows::history_config(&self.config))
+        {
             self.log_history_error("config_update", self.latest_generation.unwrap_or(0), &error);
         }
     }

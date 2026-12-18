@@ -725,6 +725,7 @@ impl Pane {
                 lane_width,
                 viewport,
                 total_bars: total,
+                price_range,
             },
         );
 

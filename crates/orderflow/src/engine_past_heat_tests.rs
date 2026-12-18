@@ -313,10 +313,11 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
         "the held wall keeps the colour it was read with"
     );
 
-    // Its own inputs moving does read it again.
+    // Its own inputs moving does read it again: a zoom in past the rows
+    // held around the axis.
     engine.set_tape_end(Some(end_ms));
     let mut zoomed = request(head);
-    zoomed.price_range = (92.0, 112.0);
+    zoomed.price_range = (96.0, 106.0);
     engine
         .project_at(&zoomed, Instant::now())
         .expect("projects");

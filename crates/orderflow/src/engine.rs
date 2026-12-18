@@ -23,6 +23,8 @@ mod live_tape;
 mod past_tape;
 #[path = "engine_pending.rs"]
 mod pending;
+#[path = "engine_price_rows.rs"]
+mod price_rows;
 #[path = "engine_project.rs"]
 mod project;
 #[path = "engine_published.rs"]
@@ -109,7 +111,7 @@ impl BookEngine {
         let config = HeatmapConfig::default();
         Self {
             symbol: symbol.into(),
-            history: LiquidityHistory::new(config.clone()),
+            history: LiquidityHistory::new(price_rows::history_config(&config)),
             config,
             auto_base: true,
             venue_price_step: None,
@@ -175,7 +177,7 @@ impl BookEngine {
         self.auto_base = true;
         self.venue_price_step = None;
         self.reference_price = None;
-        self.history = LiquidityHistory::new(self.config.clone());
+        self.history = LiquidityHistory::new(price_rows::history_config(&self.config));
         self.status = CaptureStatus::Disabled;
         self.generation_floor = 0;
         self.latest_generation = None;
