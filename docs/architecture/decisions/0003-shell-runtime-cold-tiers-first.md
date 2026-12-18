@@ -174,7 +174,7 @@ toolkit) follow in their own changes.
   - **Test mass.** It is mostly 70k lines of `QuantickApp` frame tests. The
     lever is the owner-first rule ("owner tests decide; the shell tests wiring
     only"), applied by moving decision tests to their headless owners. That is a
-    separate lane, measured by test lines removed from `app/tests`, not by a new
+    separate piece of work, measured by test lines removed from `app/tests`, not by a new
     crate.
   - **Dependency count.** Painting is not what holds it. ADR 0001's painter
     extraction has largely landed (#1658–#1665, #1717): the direct-paint
