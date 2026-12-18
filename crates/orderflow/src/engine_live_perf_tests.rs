@@ -411,3 +411,36 @@ fn an_unchanged_request_reuses_the_live_frame() {
         .expect("a frame");
     assert!(!Arc::ptr_eq(&moved, &later), "a new edge is drawn");
 }
+
+/// A wheel over the tape and a divider drag are navigation, not settings: ten
+/// window zooms and width changes rebuild no settled half, keep the held past
+/// tape and the configuration revision, and every next frame shows the new
+/// window.
+#[test]
+fn tape_navigation_rebuilds_no_settled_half() {
+    let mut held = session(2, false, 15_000);
+    let bars = held.bars.len();
+    let ask = request(&held, 0, bars, 1);
+    held.engine.set_tape_end(Some(held.latest_ms - 20_000));
+    held.engine.project_at(&ask, held.clock(0)).expect("a frame");
+    assert!(held.engine.view.past_tape.is_some(), "the tape is held");
+    let (builds, revision) = (held.engine.projection_builds, held.engine.config_revision);
+    let mut config = held.engine.config.clone();
+    for notch in 1..=10 {
+        config.zoom_lane_window(1.25);
+        config.live_lane.width_share = 0.2 + 0.01 * notch as f32;
+        held.engine.apply_visual_config(config.clone());
+        assert!(held.engine.view.past_tape.is_some(), "notch {notch} keeps the held tape");
+        let frame = held
+            .engine
+            .project_at(&ask, held.clock(16 * notch))
+            .expect("a frame");
+        assert_eq!(
+            frame.live_edge.map(|edge| edge.window_ms),
+            Some(config.lane_window_ms(BAR_MS)),
+            "notch {notch} draws the new window"
+        );
+    }
+    assert_eq!(held.engine.projection_builds, builds, "no settled rebuild");
+    assert_eq!(held.engine.config_revision, revision, "no configuration bump");
+}

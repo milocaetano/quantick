@@ -33,6 +33,14 @@ pub(super) struct ProjectionCache {
     live_key: Option<LiveKey>,
 }
 
+impl ProjectionCache {
+    /// Draw the next frame again over this settled half, even for an
+    /// unchanged request: the lane's window moved under it.
+    pub(super) fn forget_live_frame(&mut self) {
+        self.live_key = None;
+    }
+}
+
 /// Everything the live half reads besides the settled half it joins: the
 /// request, the history and configuration versions, and where the tape is held.
 /// The engine reads no clock, so equal keys build equal frames.
