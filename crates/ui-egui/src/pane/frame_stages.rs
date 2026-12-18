@@ -19,7 +19,6 @@ use eframe::egui;
 use quantick_chart::flow_geometry::{FlowWindow, FlowWindowInputs};
 use quantick_chart::flow_scene::legend::legend_tick_regions;
 use quantick_chart::indicator_scene::{LaneWindow, PaneFrame, PlotX};
-use quantick_chart::price_axis_fit::window_slices;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::reserved_span_ms;
 
@@ -153,13 +152,7 @@ impl<'a> FlowFrame<'a> {
             lane_width_px: self.lane_width,
         });
         let series = (frame.prefix, frame.closed, frame.partial);
-        let (_, projected, partial) = window_slices(series, window.projected);
-        let timeline = VisibleBarTimeline::new(
-            state.timeline_revision(),
-            window.first_state_slot,
-            projected,
-            partial,
-        );
+        let timeline = VisibleBarTimeline::of_window(state.timeline_revision(), &window, series);
         self.tick_chart = state.tick_membership().is_some();
         self.projection = orderflow.and_then(|orderflow| {
             orderflow.project_flow_executions(
