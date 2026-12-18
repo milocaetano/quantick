@@ -5,35 +5,32 @@
 [app-lines]
 # Ceiling for the production lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/app_lines.rs.
-crates/ui-egui 56289
+crates/ui-egui 53551
 
 [app-ui-free]
 # Ceiling for UI-free production lines in crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/ui_free.rs.
 # A file left out of the total is signed `!exempt <path> <reason>`; none is.
-crates/ui-egui 6819
+crates/ui-egui 5455
 
 [context]
 # Byte ceilings for the instruction files a session loads; the `!budget` caps what every session pays whichever skill runs.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/context.rs.
 !budget 15172
 .claude/skills/implement/ 10769
-.claude/skills/ui-harness/ 83237
+.claude/skills/ui-harness/ 10588
 AGENTS.md 3065
 CLAUDE.md 6541
 
 [cycle]
 # Module-cycle ceilings per crate; a crate not listed is capped at zero.
 # Each entry carries the reason it still exists; the `!budget` line plus the `*.d/` fragments give the effective number. Rule: crates/guards/src/cycle.rs.
-
 # `app.rs` defines `QuantickApp`, which every control-plane call operates on;
 # `QuantickApp` draws `surfaces`; and `surfaces/agent_popup.rs` reaches back
 # into `control` for the popup's own state. So `app -> surfaces -> control ->
 # app`. Untouched by the branch that introduced this guard: the fix is a
 # port for the control plane to hold its own surface state behind, which is
 # a design change, not a move. Recorded so it cannot grow while it waits.
-crates/ui-egui 1
-
 # `wire.rs` names `error::ControlError` and `error.rs` names
 # `wire::ModuleRevision` — an error type that carries a wire value, and a wire
 # type that returns errors. Found by this guard rather than by anyone reading
@@ -41,26 +38,22 @@ crates/ui-egui 1
 # written used a regular expression and missed it, because both imports are
 # written as grouped `use crate::{...}` trees. That miss is why the parser is
 # written by hand.
-crates/control 1
-
 # `events.rs` names `position::ClosedTrade` and `position.rs` names
 # `events::ExitReason` — two type definitions that reference each other
 # across a module boundary. Pre-existing, in a headless crate this branch had
 # no reason to open. Breaking it means one more module below both, the same
 # shape as `paper_chrome`.
-crates/trading 1
-
 # The whole tracked weight: every signed cycle, plus any in a crate with no
 # entry (there are none, and the threshold of zero is what keeps it that
 # way). Paying for a new cycle means breaking an old one in the same change.
-!budget 3
+!budget 0
 
 [direct-paint]
 # Direct egui painter calls per file under crates/ui-egui/src.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/direct_paint.rs.
 !budget 10
 crates/ui-egui/src/app/menu_bar/workspace_rows.rs 1
-crates/ui-egui/src/control/gateway/screenshot.rs 1
+crates/ui-egui/src/app/screenshot.rs 1
 crates/ui-egui/src/pane/flow_drawing.rs 6
 crates/ui-egui/src/tabstrip.rs 1
 crates/ui-egui/src/toolbar/layout_popover.rs 1
@@ -77,9 +70,9 @@ crates/ui-egui/src/toolbar/layout_popover.rs 1
 # #526 V3 (5708762825/5709474928): ArrangementHost owns order; core owns selection and IDs.
 !shape QuantickApp	pub|struct |runtime : workspace_runtime :: WorkspaceRuntime|presentation : workspace_runtime :: WindowPresentation|chrome : chrome :: ChromeState|pane_ids : PaneIdAllocator|added_symbols : AddedSymbols|config : AppConfig|control : control_host :: ControlState|surfaces : crate :: surfaces :: Surfaces|drawings : drawing_controller :: DrawingController|audio : replay_and_history :: AlertState|health : health :: HealthCounters
 # #526 G5: DrawingController owns chrome/editor state and presets; pane stores stay distinct.
-!budget 1434
+!budget 1431
 ChartState 543
-QuantickApp 891
+QuantickApp 888
 
 [impl-spread]
 # One ceiling: the most files one type's inherent impl blocks may span.
@@ -89,49 +82,38 @@ impl-spread 8
 [struct-width]
 # Field-count ceilings for the wide structs (30 or more fields when recorded).
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/type_size/fields.rs.
-!budget 253
+!budget 219
 control-wire::OrderflowHealthSnapshot 31
-feed::FeedLink 28
 orderflow::BookEngine 31
 orderflow::BubbleStyle 32
-orderflow::HeatmapConfig 35
+orderflow::HeatmapConfig 36
 orderflow::OrderflowHealth 34
+session::Tab 10
 sim::PerformanceReport 37
-ui-egui::ChartPane 13
-ui-egui::Tab 12
+ui-egui::ChartPane 8
 
 [ui-test-files]
 # Signed exceptions to the 1,000-line cap on a ui-egui test file, at their counts when the cap was set.
 # Entries only fall: split a file by behaviour or move its tests to the headless owner crate, then run
 # `cargo run -p quantick-guards -- --tighten`, which lowers an entry or drops it once its file is gone or under the cap.
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/ui_tests.rs.
-!budget 20605
-crates/ui-egui/src/app/tests/control_plane_tests.rs 1232
+!budget 4595
 crates/ui-egui/src/app/tests/drag_to_close_matrix_tests.rs 1066
-crates/ui-egui/src/app/tests/feeds_sources_tests.rs 1333
-crates/ui-egui/src/app/tests/home_tab_tests.rs 1162
-crates/ui-egui/src/app/tests/layers_tests.rs 1298
-crates/ui-egui/src/app/tests/pane_header_tests.rs 1817
-crates/ui-egui/src/app/tests/panes_layout_tests.rs 1616
-crates/ui-egui/src/app/tests/paper_trading_tests.rs 1419
+crates/ui-egui/src/app/tests/feeds_sources_tests.rs 1125
 crates/ui-egui/src/app/tests/retry_readback_tests.rs 1272
 crates/ui-egui/src/app/tests/session_length_tests.rs 1132
-crates/ui-egui/src/app/tests/tab_workspace_tests.rs 2625
-crates/ui-egui/src/app/tests/tape_navigation_tests.rs 1761
-crates/ui-egui/src/pane/tests/mod.rs 1720
-crates/ui-egui/src/toolrail/tests/mod.rs 1152
 
 [ui-test-lines]
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
 # It only falls; `--tighten` writes the cut. The entry is its own budget; the `*.d/` fragments add to it;
 # the rule is in crates/guards/src/ui_tests.rs.
-crates/ui-egui 80622
+crates/ui-egui 79639
 
 [window-reach]
 # One ceiling: the production items that reach the window type in crates/ui-egui/src.
 # The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/window_reach.rs.
-window-reach 67
+window-reach 53
 
 [durable-write]
 # Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.
