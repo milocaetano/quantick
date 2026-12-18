@@ -12,48 +12,6 @@ use serde::{Deserialize, Serialize};
 use crate::chart::{MODULE_ID, SCOPE_ID, ViewportSnapshot};
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum PriceAxisMode {
-    /// Resume the pane's own automatic price fit.
-    Auto,
-    /// Hold this range until the operator changes or resets it.
-    Manual {
-        low: CanonicalDecimal,
-        high: CanonicalDecimal,
-    },
-}
-
-impl PriceAxisMode {
-    /// Parse the same finite ordered bounds from a `low:high` launch value.
-    #[must_use]
-    pub fn parse_range(value: &str) -> Option<(f64, f64)> {
-        let (low, high) = value.split_once(':')?;
-        Self::Manual {
-            low: CanonicalDecimal::new(low.trim()).ok()?,
-            high: CanonicalDecimal::new(high.trim()).ok()?,
-        }
-        .range()
-        .ok()
-        .flatten()
-    }
-
-    pub fn range(&self) -> Result<Option<(f64, f64)>, ControlError> {
-        let Self::Manual { low, high } = self else {
-            return Ok(None);
-        };
-        let invalid = || {
-            ControlError::invalid_request("manual price bounds must be finite with low below high")
-        };
-        let low = low.as_str().parse::<f64>().map_err(|_| invalid())?;
-        let high = high.as_str().parse::<f64>().map_err(|_| invalid())?;
-        if !low.is_finite() || !high.is_finite() || low >= high || !(high - low).is_finite() {
-            return Err(invalid());
-        }
-        Ok(Some((low, high)))
-    }
-}
-
 crate::define_capability! {
     pub const PRICE_AXIS_CAPABILITY_ID: &str = "chart.price_axis.set";
     input: struct PriceAxisInput {
@@ -98,4 +56,46 @@ crate::define_capability! {
         ("chart-price-axis-input-v1.schema.json", PriceAxisInput),
         ("chart-price-axis-result-v1.schema.json", PriceAxisResult),
     ],
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PriceAxisMode {
+    /// Resume the pane's own automatic price fit.
+    Auto,
+    /// Hold this range until the operator changes or resets it.
+    Manual {
+        low: CanonicalDecimal,
+        high: CanonicalDecimal,
+    },
+}
+
+impl PriceAxisMode {
+    /// Parse the same finite ordered bounds from a `low:high` launch value.
+    #[must_use]
+    pub fn parse_range(value: &str) -> Option<(f64, f64)> {
+        let (low, high) = value.split_once(':')?;
+        Self::Manual {
+            low: CanonicalDecimal::new(low.trim()).ok()?,
+            high: CanonicalDecimal::new(high.trim()).ok()?,
+        }
+        .range()
+        .ok()
+        .flatten()
+    }
+
+    pub fn range(&self) -> Result<Option<(f64, f64)>, ControlError> {
+        let Self::Manual { low, high } = self else {
+            return Ok(None);
+        };
+        let invalid = || {
+            ControlError::invalid_request("manual price bounds must be finite with low below high")
+        };
+        let low = low.as_str().parse::<f64>().map_err(|_| invalid())?;
+        let high = high.as_str().parse::<f64>().map_err(|_| invalid())?;
+        if !low.is_finite() || !high.is_finite() || low >= high || !(high - low).is_finite() {
+            return Err(invalid());
+        }
+        Ok(Some((low, high)))
+    }
 }

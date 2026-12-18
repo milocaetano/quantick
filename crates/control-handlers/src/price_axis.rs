@@ -1,16 +1,17 @@
 //! `chart.price_axis.set` and `chart.tape_view.set`: named price and tape
 //! framing on the addressed pane ([`crate::axis_pane::AxisPane`]), over the
 //! same pane state as their gestures.
-use crate::addressed_pane::AddressedPanePort;
-use crate::axis_pane::AxisPane;
 use crate::call::{register_typed, run_addressed_pane};
-use crate::invalid;
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
-use quantick_control_host::actions::ActionRegistry;
-use quantick_control_wire::price_axis::{PRICE_AXIS, PriceAxisInput, PriceAxisResult};
-use quantick_control_wire::tape_view::{TAPE_VIEW, TapeViewInput, TapeViewResult};
+use quantick_control_wire::price_axis::{PriceAxisInput, PriceAxisResult};
+use quantick_control_wire::tape_view::{TapeViewInput, TapeViewResult};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::Value;
+
+use crate::addressed_pane::AddressedPanePort;
+use crate::axis_pane::AxisPane;
+use crate::invalid;
+use quantick_control_host::actions::ActionRegistry;
 
 const NO_NATIVE_TAPE: &str = "the pane draws no native tape";
 
@@ -21,8 +22,16 @@ const NO_NATIVE_TAPE: &str = "the pane draws no native tape";
 pub fn register<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    register_typed::<PriceAxisInput, PriceAxisResult, _, _>(registry, &PRICE_AXIS, set_price)?;
-    register_typed::<TapeViewInput, TapeViewResult, _, _>(registry, &TAPE_VIEW, set_tape)
+    register_typed::<PriceAxisInput, PriceAxisResult, _, _>(
+        registry,
+        &quantick_control_wire::price_axis::PRICE_AXIS,
+        set_price,
+    )?;
+    register_typed::<TapeViewInput, TapeViewResult, _, _>(
+        registry,
+        &quantick_control_wire::tape_view::TAPE_VIEW,
+        set_tape,
+    )
 }
 
 fn set_price<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
