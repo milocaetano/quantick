@@ -3,7 +3,7 @@
 //! and a whole look is dressed in the theme the workspace lends.
 use crate::addressed_pane::AddressedPanePort;
 use crate::bubble_pane::{BubbleLook, BubblePane, BubbleTheme, SphereRefusal};
-use crate::call::parse;
+use crate::call::{parse, register_typed, run_addressed_pane};
 use crate::orderflow::BubblesStateSnapshot;
 use crate::tabs::OpenTabs;
 use quantick_control::envelope::ActorContext;
@@ -160,11 +160,14 @@ fn answer<T>(
 pub fn register_tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<
-            quantick_control_wire::tick_bubbles::TickBubblesInput,
-            quantick_control_wire::tick_bubbles::TickBubblesResult,
-        >(&quantick_control_wire::tick_bubbles::TICK_BUBBLES),
+    register_typed::<
+        quantick_control_wire::tick_bubbles::TickBubblesInput,
+        quantick_control_wire::tick_bubbles::TickBubblesResult,
+        _,
+        _,
+    >(
+        registry,
+        &quantick_control_wire::tick_bubbles::TICK_BUBBLES,
         tick,
     )
 }
@@ -174,20 +177,26 @@ fn tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: quantick_control_wire::tick_bubbles::TickBubblesInput = parse(input)?;
-    let preset = input.preset.as_deref();
-    let tuning = tick_tuning(&input)?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    pane.tick_sphere_pane().admit(preset)?;
-    let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
-    let changed = owner.wear_tick(preset, tuning).map_err(crate::invalid)?;
-    let worn = owner.look_config().volume_dots.tick_bubbles;
-    crate::call::answer(&quantick_control_wire::tick_bubbles::TickBubblesResult {
-        tab_id: input.tab_id,
-        pane_id: input.pane_id,
-        changed,
-        tick_bubbles: worn.map(Into::into),
-    })
+    run_addressed_pane(
+        host,
+        input,
+        |input: &quantick_control_wire::tick_bubbles::TickBubblesInput| {
+            Ok((input.tab_id, input.pane_id, tick_tuning(input)?))
+        },
+        |pane, input, tuning| {
+            let preset = input.preset.as_deref();
+            pane.tick_sphere_pane().admit(preset)?;
+            let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
+            let changed = owner.wear_tick(preset, tuning).map_err(crate::invalid)?;
+            let worn = owner.look_config().volume_dots.tick_bubbles;
+            Ok(quantick_control_wire::tick_bubbles::TickBubblesResult {
+                tab_id: input.tab_id,
+                pane_id: input.pane_id,
+                changed,
+                tick_bubbles: worn.map(Into::into),
+            })
+        },
+    )
 }
 
 /// The tuning `input` asks of its preset, validated before any edit: an

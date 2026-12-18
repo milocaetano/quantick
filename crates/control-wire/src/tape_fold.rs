@@ -3,14 +3,12 @@
 //! [`crate::tape_view_set`], with no state of its own.
 
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
-use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 use quantick_orderflow::LaneFold;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
-
-pub const TAPE_FOLD_CAPABILITY_ID: &str = "orderflow.tape.fold.set";
+use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
 
 /// Which side of the pane is closed to a rail.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -45,21 +43,49 @@ impl From<LaneFold> for TapeFold {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TapeFoldInput {
-    pub tab_id: WireU64,
-    pub pane_id: WireU64,
-    /// `open` shows both sides at the default width share, from any view.
-    pub fold: TapeFold,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct TapeFoldResult {
-    pub tab_id: WireU64,
-    pub pane_id: WireU64,
-    pub fold: TapeFold,
-    pub changed: bool,
+crate::define_capability! {
+    pub const TAPE_FOLD_CAPABILITY_ID: &str = "orderflow.tape.fold.set";
+    input: struct TapeFoldInput {
+        pub tab_id: WireU64,
+        pub pane_id: WireU64,
+        /// `open` shows both sides at the default width share, from any view.
+        pub fold: TapeFold,
+    },
+    result: struct TapeFoldResult {
+        pub tab_id: WireU64,
+        pub pane_id: WireU64,
+        pub fold: TapeFold,
+        pub changed: bool,
+    },
+    spec: TAPE_FOLD = {
+        module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
+        title: "Close the tape or the candles",
+        description: "Sets a flow pane's view by the side it closes, as dragging the divider to that edge does, an alias over orderflow.tape.view.set: candles closes the candles, which is tape only, tape closes the tape, which is the candles alone, open shows both at the default width share. Allowed from any view; a side keeps a thin rail at its edge either way. Open also stands down the market-closed hold, as a click on the rail does. Presentation only: executions are untouched.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "Stable tab and pane IDs select the pane; repeating a word has no further effect, and the result and orderflow.bubbles report the side closed.",
+        ),
+        posture: DURABLE,
+    },
+    readbacks: [
+        snapshot(
+            TAPE_FOLD_CAPABILITY_ID,
+            IdempotencyPolicy::Optional,
+            quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
+            "tabs[].panes[].bubbles.tape_fold",
+            "the addressed pane reports which side its view closes",
+            &[
+                "the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back",
+                EVERY_OPTIONAL_TEST,
+            ],
+        )
+        .replays(
+            1,
+            Expect::Moves,
+            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "fold": "candles"}"#,
+        ),
+    ],
+    documents: [],
 }
 
 impl TapeFoldInput {
@@ -73,36 +99,6 @@ impl TapeFoldInput {
         }
     }
 }
-
-pub const TAPE_FOLD: Spec = Spec {
-    id: TAPE_FOLD_CAPABILITY_ID,
-    module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
-    title: "Close the tape or the candles",
-    description: "Sets a flow pane's view by the side it closes, as dragging the divider to that edge does, an alias over orderflow.tape.view.set: candles closes the candles, which is tape only, tape closes the tape, which is the candles alone, open shows both at the default width share. Allowed from any view; a side keeps a thin rail at its edge either way. Open also stands down the market-closed hold, as a click on the rail does. Presentation only: executions are untouched.",
-    permissions: LAYOUT_PERMISSIONS,
-    stale_input_safety: Some(
-        "Stable tab and pane IDs select the pane; repeating a word has no further effect, and the result and orderflow.bubbles report the side closed.",
-    ),
-    posture: DURABLE,
-    pagination: None,
-};
-
-pub const READBACKS: &[Readback] = &[snapshot(
-    TAPE_FOLD_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-    "tabs[].panes[].bubbles.tape_fold",
-    "the addressed pane reports which side its view closes",
-    &[
-        "the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back",
-        EVERY_OPTIONAL_TEST,
-    ],
-)
-.replays(
-    1,
-    Expect::Moves,
-    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "fold": "candles"}"#,
-)];
 
 #[cfg(test)]
 #[path = "tape_fold_tests.rs"]

@@ -2,11 +2,10 @@
 //! `LiveLaneStyle::set_view`: allowed from any view. Beside stands the market's
 //! hold down at the default width, as `orderflow.tape.fold.set` open does.
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::parse;
+use crate::call::{register_typed, run_addressed_pane};
 use crate::flow_door::{self, FlowConfigPane};
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::tape_view_set::{TAPE_VIEW_SET, TapeViewSetInput, TapeViewSetResult};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_orderflow::LaneView;
@@ -15,10 +14,7 @@ use serde_json::Value;
 pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<TapeViewSetInput, TapeViewSetResult>(&TAPE_VIEW_SET),
-        set,
-    )
+    register_typed::<TapeViewSetInput, TapeViewSetResult, _, _>(registry, &TAPE_VIEW_SET, set)
 }
 
 fn set<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
@@ -27,19 +23,23 @@ fn set<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TapeViewSetInput = parse(input)?;
-    answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
+    run_addressed_pane(
+        host,
+        input,
+        |parsed: &TapeViewSetInput| Ok((parsed.tab_id, parsed.pane_id, ())),
+        |pane, input, ()| apply_pane(pane, input),
+    )
 }
 
-fn answer<P: FlowConfigPane + ?Sized>(
+fn apply_pane<P: FlowConfigPane + ?Sized>(
     pane: &mut P,
     input: TapeViewSetInput,
-) -> Result<Value, ControlError> {
+) -> Result<TapeViewSetResult, ControlError> {
     let view = LaneView::from(input.view);
     let changed = flow_door::edit(pane, |config| {
         config.live_lane.set_view(view);
     })?;
-    crate::call::answer(&input.result(changed))
+    Ok(input.result(changed))
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
