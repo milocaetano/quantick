@@ -164,13 +164,6 @@ impl<'a> DrawingAccess<'a> {
             self.tabs[self.tabs.active_index()].drawing_side(),
         )
     }
-    /// Ctrl+Z or Ctrl+Y: see `quantick_session::tab::history`. `true` when
-    /// the step landed on a chart other than the one being drawn on.
-    pub(super) fn step_history(&mut self, intent: quantick_drawings::DrawingIntent) -> bool {
-        let current = self.target();
-        quantick_session::tab::history::step_drawing_history(self.tabs, intent)
-            .is_some_and(|stepped| stepped != current)
-    }
     /// Esc on a loading History button: cancel the active tab's run.
     pub(super) fn cancel_history(&mut self) -> bool {
         let active = self.tabs.active_index();
@@ -246,19 +239,12 @@ impl DrawingAccess<'_> {
     }
     // Each destructive operation keeps its original owner even if it clears
     // the selection. The next independent command resolves its owner afresh.
-    /// Fold one edit into the target pane's marks. Whatever rode a mark that
-    /// went is let go here; the other effects are the caller's.
+    /// See [`crate::shell::Tab::apply_drawing_intent_on`].
     pub(super) fn update(
         &mut self,
         intent: quantick_drawings::DrawingIntent,
     ) -> Vec<quantick_drawings::DrawingEffect> {
-        let tab = self.tab_mut();
-        let side = tab.drawing_side();
-        let effects = quantick_drawings::update(&mut tab.pane_mut(side).drawings, intent);
-        if quantick_drawings::DrawingEffect::any_strand_riders(&effects) {
-            tab.sweep_strategy_orphans(side);
-        }
-        effects
+        crate::shell::Tab::apply_drawing_intent_on(self.tabs, intent)
     }
     pub(super) fn delete_all_drawings(&mut self) -> usize {
         let tab = self.tab_mut();

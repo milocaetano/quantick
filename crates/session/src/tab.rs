@@ -32,7 +32,6 @@ use std::path::PathBuf;
 pub mod alerts;
 pub mod context_resize;
 mod feed;
-pub mod history;
 pub mod layout;
 mod panes;
 mod source_owners;

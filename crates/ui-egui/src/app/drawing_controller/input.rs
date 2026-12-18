@@ -91,13 +91,8 @@ impl DrawingControllerAccess<'_> {
                 // any armed instance without passing through the removal
                 // funnel; the sweep `update` runs keeps a resting bot order
                 // from outliving its badge (redo, and delete-all, share it).
-                KeyAct::Undo if host.step_history(DrawingIntent::Undo) => {
-                    effects.note("Undid the latest drawing edit on another chart.", now);
-                }
-                KeyAct::Redo if host.step_history(DrawingIntent::Redo) => {
-                    effects.note("Redid the latest drawing edit on another chart.", now);
-                }
-                KeyAct::Undo | KeyAct::Redo => {}
+                KeyAct::Undo => drop(host.update(DrawingIntent::Undo)),
+                KeyAct::Redo => drop(host.update(DrawingIntent::Redo)),
                 KeyAct::ToggleLock => drop(host.update(DrawingIntent::ToggleLockSelected)),
                 KeyAct::ToggleHide => drop(host.update(DrawingIntent::ToggleHideSelected)),
                 KeyAct::Duplicate => self.duplicate_selected_drawing(host, &mut effects, alerts),
