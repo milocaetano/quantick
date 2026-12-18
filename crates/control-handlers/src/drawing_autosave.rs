@@ -1,10 +1,9 @@
 //! Save drawing uses the same addressed owner as the chart's native checkbox.
-use crate::call::{answer, parse};
+use crate::call::{register_typed_outside_replay, run_typed};
 use crate::ids::Invariant as _;
 use crate::{JournalAccess, chart_settings::ChartStyleHost};
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::{
     chart::MODULE_ID,
@@ -26,10 +25,7 @@ pub fn unavailable(reason: String) -> ControlError {
 pub fn register<H: ChartStyleHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(
-        spec_descriptor::<Input, Output>(&wire::DRAWING_AUTOSAVE),
-        set,
-    )
+    register_typed_outside_replay::<Input, Output, _, _>(registry, &wire::DRAWING_AUTOSAVE, set)
 }
 
 fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
@@ -38,25 +34,28 @@ fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: Input = parse(input)?;
-    let (on, changed) =
-        host.style_owner()
-            .drawing_autosave(input.tab_id.get(), input.pane_id.get(), input.on)?;
-    let result = Output {
-        tab_id: input.tab_id,
-        pane_id: input.pane_id,
-        on,
-        changed,
-    };
-    if changed {
-        access.record_event(NewEvent::by(
-            MODULE_ID,
-            wire::EVENT_KIND,
-            actor,
-            json!({ "drawing_autosave": result }),
-        ));
-    }
-    answer(&result)
+    run_typed(host, input, |host, input: Input| {
+        let (on, changed) = host.style_owner().drawing_autosave(
+            input.tab_id.get(),
+            input.pane_id.get(),
+            input.on,
+        )?;
+        let result = Output {
+            tab_id: input.tab_id,
+            pane_id: input.pane_id,
+            on,
+            changed,
+        };
+        if changed {
+            access.record_event(NewEvent::by(
+                MODULE_ID,
+                wire::EVENT_KIND,
+                actor,
+                json!({ "drawing_autosave": result }),
+            ));
+        }
+        Ok(result)
+    })
 }
 
 #[cfg(test)]
