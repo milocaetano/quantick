@@ -32,7 +32,7 @@ macro_rules! control_families {
             bubble_preset { wire: [catalog, readbacks], handlers: [pub bubble_preset], actions: [register_tick, register], ui: BEHAVIOURS }
             bubble_save { wire: [readbacks], handlers: [pub bubble_save], actions: [register], ui: BEHAVIOURS }
             bubble_scale { wire: [catalog, readbacks], handlers: [pub bubble_scale], actions: [register], ui: BEHAVIOURS }
-            canvas { wire: [readbacks, handler_catalog: canvas], handlers: [pub canvas], actions: [register], ui: BEHAVIOURS }
+            canvas { wire: [catalog, readbacks], handlers: [pub canvas], actions: [register], ui: BEHAVIOURS }
             chart { wire: [], handlers: [pub chart], actions: [] }
             chart_context { wire: none, handlers: [pub chart_context], actions: [register] }
             chart_layer { wire: none, handlers: [pub chart_layer], actions: [] }

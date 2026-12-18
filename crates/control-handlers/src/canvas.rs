@@ -4,9 +4,6 @@
 //! applies it to the active tab's canvas (the model in
 //! `quantick_workspace::canvas`) and answers the canvas as it stands after.
 pub mod owner;
-mod schema;
-
-pub use schema::*;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
@@ -14,15 +11,14 @@ use crate::lend::lent_host;
 use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::{
-    CANVAS_MODULE_ID, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, Posture, READ, Spec, TRANSIENT,
-};
+use quantick_control_host::authority::Spec;
 use quantick_control_wire::canvas::{
-    ADD_WIDGET_CAPABILITY_ID, DOCK_CAPABILITY_ID, FLOAT_CAPABILITY_ID, LAYOUT_PICKER_CAPABILITY_ID,
-    MAX_SEAM_TRAVEL_PT, MAXIMIZE_CAPABILITY_ID, MINIMIZE_CAPABILITY_ID,
-    OPEN_WINDOW_MENU_CAPABILITY_ID, PARK_CAPABILITY_ID, PICK_LAYOUT_CAPABILITY_ID,
-    POP_OUT_CAPABILITY_ID, REMOVE_CAPABILITY_ID, RESIZE_CAPABILITY_ID, RESTORE_CAPABILITY_ID,
-    RETURN_CAPABILITY_ID, SEAM_DRAG_CAPABILITY_ID, SHARE_DECIMAL_PLACES,
+    ADD_WIDGET, AddWidgetInput, CanvasCorner, CanvasEdge, CanvasRectDto, CanvasResult, DOCK,
+    DockPaneInput, FLOAT, FloatPaneInput, LAYOUT_PICKER, LayoutPickerInput, MAX_SEAM_TRAVEL_PT,
+    MAXIMIZE, MINIMIZE, OPEN_WINDOW_MENU, PARK, PICK_LAYOUT, POP_OUT, PaneInput, ParkPaneInput,
+    PickLayoutInput, PopOutInput, REMOVE, RESIZE, RESTORE, RETURN, RemovePaneInput,
+    ResizePaneInput, SEAM_DRAG, SHARE_DECIMAL_PLACES, SeamDragInput, WindowMenuInput,
+    WindowMenuResult,
 };
 use quantick_control_wire::workspace::{
     CanvasDimension, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto,
@@ -91,19 +87,7 @@ pub fn register<H: CanvasHost + ?Sized, A: JournalAccess>(
 impl<H: CanvasHost + ?Sized> Call<H> for WindowMenuInput {
     type Input = Self;
     type Answer = WindowMenuResult;
-    const SPEC: CallSpec = CallSpec::untraced(Spec {
-        id: OPEN_WINDOW_MENU_CAPABILITY_ID,
-        module: CANVAS_MODULE_ID,
-        title: "Open the window menu",
-        description: "Opens the window menu below the toolbar's list door, as a click on it does: the same rows as the title bar's menu, its submenus opening rightwards.",
-        permissions: LAYOUT_PERMISSIONS,
-        stale_input_safety: Some("Opening an open menu leaves it open."),
-        posture: Posture {
-            cost: RESULT_MAX_BYTES,
-            ..TRANSIENT
-        },
-        pagination: None,
-    });
+    const SPEC: CallSpec = CallSpec::untraced(OPEN_WINDOW_MENU);
 
     fn run<A: JournalAccess>(
         _: Self,
@@ -118,19 +102,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for WindowMenuInput {
 impl<H: CanvasHost + ?Sized> Call<H> for LayoutPickerInput {
     type Input = Self;
     type Answer = LayoutPickerResult;
-    const SPEC: CallSpec = CallSpec::untraced(Spec {
-        id: LAYOUT_PICKER_CAPABILITY_ID,
-        module: CANVAS_MODULE_ID,
-        title: "Read the layout picker",
-        description: "Reads the active tab's layout picker as the toolbar's layout button draws it: the workspace, its save state (Saved: <layout> or Not saved · Ctrl+S), and every cell of the 4 x 4 grid with its preset id, display name, hint, group, row, column and whether the canvas draws it or the workspace saved it. While a pick confirms it also names Changed to <layout> and the preset Ctrl+Z restores. Pick a cell with canvas.layout.pick.",
-        permissions: &[OBSERVE_PERMISSION_ID, "observe.workspace"],
-        stale_input_safety: None,
-        posture: Posture {
-            cost: PICKER_MAX_BYTES,
-            ..READ
-        },
-        pagination: None,
-    });
+    const SPEC: CallSpec = CallSpec::untraced(LAYOUT_PICKER);
 
     fn run<A: JournalAccess>(
         _: Self,
@@ -144,11 +116,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for LayoutPickerInput {
 impl<H: CanvasHost + ?Sized> Call<H> for PickLayoutInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        PICK_LAYOUT_CAPABILITY_ID,
-        "Pick a canvas layout",
-        "Lays the docked charts out as a preset from the layout catalogue, as a cell of the layout popover does. Charts already docked keep their place where the preset has one of their kind; folds and maximize are cleared; floating charts stay.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(PICK_LAYOUT);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -167,45 +135,17 @@ pub struct OnSlot<const N: usize>;
 type SlotAct = fn(u32) -> CanvasCommand;
 
 /// Minimize, maximize, restore and return: each one's spec and act.
-const ON_SLOT: [(CallSpec, SlotAct); 4] = [
-    (
-        canvas(
-            MINIMIZE_CAPABILITY_ID,
-            "Minimize a chart",
-            "Folds a docked chart to a strip at its edge; the other charts take the space. Never asks. The last unfolded chart is refused.",
-        ),
-        |slot| CanvasCommand::Minimize { slot },
-    ),
-    (
-        canvas(
-            MAXIMIZE_CAPABILITY_ID,
-            "Maximize a chart",
-            "Fills the canvas with one docked chart until canvas.pane.restore, Esc or another maximize.",
-        ),
-        |slot| CanvasCommand::Maximize { slot },
-    ),
-    (
-        canvas(
-            RESTORE_CAPABILITY_ID,
-            "Restore a chart",
-            "Unfolds a minimized chart, or brings a maximized one back to its place.",
-        ),
-        |slot| CanvasCommand::Restore { slot },
-    ),
-    (
-        canvas(
-            RETURN_CAPABILITY_ID,
-            "Return a chart to the canvas",
-            "Brings a chart from its own window back over the canvas, floating and centred.",
-        ),
-        |slot| CanvasCommand::Return { slot },
-    ),
+const ON_SLOT: [(Spec, SlotAct); 4] = [
+    (MINIMIZE, |slot| CanvasCommand::Minimize { slot }),
+    (MAXIMIZE, |slot| CanvasCommand::Maximize { slot }),
+    (RESTORE, |slot| CanvasCommand::Restore { slot }),
+    (RETURN, |slot| CanvasCommand::Return { slot }),
 ];
 
 impl<H: CanvasHost + ?Sized, const N: usize> Call<H> for OnSlot<N> {
     type Input = PaneInput;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = ON_SLOT[N].0;
+    const SPEC: CallSpec = CallSpec::traced(ON_SLOT[N].0);
 
     fn run<A: JournalAccess>(
         input: PaneInput,
@@ -219,11 +159,7 @@ impl<H: CanvasHost + ?Sized, const N: usize> Call<H> for OnSlot<N> {
 impl<H: CanvasHost + ?Sized> Call<H> for RemovePaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        REMOVE_CAPABILITY_ID,
-        "Remove a chart",
-        "Takes a chart off the canvas. When the saved workspace holds it the call is refused unless confirm is true, as the trader's dialog asks first. Removing the last flow chart lays the rest out as a TIMEFRAMES layout; the last docked chart stays.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(REMOVE);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -238,11 +174,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for RemovePaneInput {
 impl<H: CanvasHost + ?Sized> Call<H> for AddWidgetInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        ADD_WIDGET_CAPABILITY_ID,
-        "Add a widget",
-        "Opens a new chart from the add menu's registry, floating and centred over the canvas. The result's slot names it.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(ADD_WIDGET);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -257,11 +189,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for AddWidgetInput {
 impl<H: CanvasHost + ?Sized> Call<H> for FloatPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        FLOAT_CAPABILITY_ID,
-        "Float a chart",
-        "Floats a chart over the canvas at rect: a docked chart leaves the layout, a floating one moves.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(FLOAT);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -277,11 +205,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for FloatPaneInput {
 impl<H: CanvasHost + ?Sized> Call<H> for DockPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        DOCK_CAPABILITY_ID,
-        "Dock a chart",
-        "Inserts a floating chart into the layout, as a drop does: at a canvas edge (edge), beside a docked chart (beside with side: it joins that chart's split along that side for a fair share, or that chart splits in half), or in a docked chart's place (swap_with: that chart floats where this one stood over the canvas; a chart in its own window cannot swap). A docked chart named in slot moves there instead, and swapping two docked charts trades their places. Name exactly one. The result names the preset the layout now matches, if any.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(DOCK);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -322,11 +246,7 @@ const fn edge_of(edge: CanvasEdge) -> Edge {
 impl<H: CanvasHost + ?Sized> Call<H> for ParkPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        PARK_CAPABILITY_ID,
-        "Park a chart in a corner",
-        "Snaps a chart floating over the canvas into a corner with a 12 px margin, keeping its size.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(PARK);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -342,11 +262,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for ParkPaneInput {
 impl<H: CanvasHost + ?Sized> Call<H> for PopOutInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        POP_OUT_CAPABILITY_ID,
-        "Open a chart in its own window",
-        "Moves a chart into its own OS window, as Open in new window does. It keeps its feed and its bars.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(POP_OUT);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -376,11 +292,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for PopOutInput {
 impl<H: CanvasHost + ?Sized> Call<H> for ResizePaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        RESIZE_CAPABILITY_ID,
-        "Resize a docked chart",
-        "Moves the seam between a docked chart and its neighbour, as dragging the divider between them does: the chart's branch takes share (0..1, six places) of the nearest split along dimension, held to the minimum a drag keeps. The result's panes carry each chart's width_share and height_share.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(RESIZE);
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -401,11 +313,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for ResizePaneInput {
 impl<H: CanvasHost + ?Sized> Call<H> for SeamDragInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = canvas(
-        SEAM_DRAG_CAPABILITY_ID,
-        "Drag a seam between docked charts",
-        "Runs the hand's seam drag: the seam after child index of the split at path (workspace.summary lists each tab's canvas.seams with both) moves travel points; within the collapse threshold of the pair's edge that side folds to its rail (the result's panes read railed), and travel back past it from a rail reopens it. slot names the first chart that folded or reopened. Refused with canvas.no_seam while a chart is maximized or the seam does not exist.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(SEAM_DRAG);
 
     fn run<A: JournalAccess>(
         input: Self,

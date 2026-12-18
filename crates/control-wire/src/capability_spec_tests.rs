@@ -437,6 +437,54 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             "orderflow-settings-lights-set-result-v1.schema.json",
             generated_schema::<crate::orderflow_settings::SettingsResult>(),
         ),
+        (
+            "canvas-window-menu-input-v1.schema.json",
+            generated_schema::<crate::canvas::WindowMenuInput>(),
+        ),
+        (
+            "canvas-window-menu-result-v1.schema.json",
+            generated_schema::<crate::canvas::WindowMenuResult>(),
+        ),
+        (
+            "canvas-pick-layout-input-v1.schema.json",
+            generated_schema::<crate::canvas::PickLayoutInput>(),
+        ),
+        (
+            "canvas-pane-input-v1.schema.json",
+            generated_schema::<crate::canvas::PaneInput>(),
+        ),
+        (
+            "canvas-remove-input-v1.schema.json",
+            generated_schema::<crate::canvas::RemovePaneInput>(),
+        ),
+        (
+            "canvas-add-widget-input-v1.schema.json",
+            generated_schema::<crate::canvas::AddWidgetInput>(),
+        ),
+        (
+            "canvas-float-input-v1.schema.json",
+            generated_schema::<crate::canvas::FloatPaneInput>(),
+        ),
+        (
+            "canvas-dock-input-v1.schema.json",
+            generated_schema::<crate::canvas::DockPaneInput>(),
+        ),
+        (
+            "canvas-park-input-v1.schema.json",
+            generated_schema::<crate::canvas::ParkPaneInput>(),
+        ),
+        (
+            "canvas-pop-out-input-v1.schema.json",
+            generated_schema::<crate::canvas::PopOutInput>(),
+        ),
+        (
+            "canvas-resize-input-v1.schema.json",
+            generated_schema::<crate::canvas::ResizePaneInput>(),
+        ),
+        (
+            "canvas-result-v1.schema.json",
+            generated_schema::<crate::canvas::CanvasResult>(),
+        ),
     ];
 
     for (file, schema) in cases {
