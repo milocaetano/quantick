@@ -243,6 +243,35 @@ pub fn cluster_aggressions<'a>(
     cluster_ms: i64,
 ) -> Vec<AggressionCluster> {
     let cluster_ms = cluster_ms.max(0);
+    cluster_by(aggressions, coverage, grouping, |first_ms, timestamp_ms| {
+        cluster_ms > 0 && timestamp_ms.saturating_sub(first_ms) <= cluster_ms
+    })
+}
+
+/// [`cluster_aggressions`] on a fixed time grid: a cluster holds the prints
+/// of one `cluster_ms` cell of exchange time. Where the prints begin never
+/// moves a cell, so a sliding window regroups nothing it still shows (#1869).
+#[must_use]
+pub(crate) fn cluster_aggressions_on_grid<'a>(
+    aggressions: impl IntoIterator<Item = &'a Aggression>,
+    coverage: &[CoverageSegment],
+    grouping: EffectiveGrouping,
+    cluster_ms: i64,
+) -> Vec<AggressionCluster> {
+    let cluster_ms = cluster_ms.max(0);
+    cluster_by(aggressions, coverage, grouping, |first_ms, timestamp_ms| {
+        cluster_ms > 0 && first_ms.div_euclid(cluster_ms) == timestamp_ms.div_euclid(cluster_ms)
+    })
+}
+
+/// Cluster same-key prints in time order; a print `joins` the open cluster
+/// given its first print's time and its own.
+fn cluster_by<'a>(
+    aggressions: impl IntoIterator<Item = &'a Aggression>,
+    coverage: &[CoverageSegment],
+    grouping: EffectiveGrouping,
+    joins: impl Fn(i64, i64) -> bool,
+) -> Vec<AggressionCluster> {
     let mut trades: Vec<(&Aggression, ClusterKey)> = aggressions
         .into_iter()
         .map(|trade| {
@@ -265,12 +294,8 @@ pub fn cluster_aggressions<'a>(
     let mut current: Option<ClusterBuilder> = None;
     for (trade, key) in trades {
         if let Some(cluster) = current.as_mut()
-            && cluster_ms > 0
             && cluster.key == key
-            && trade
-                .timestamp_ms
-                .saturating_sub(cluster.first_timestamp_ms)
-                <= cluster_ms
+            && joins(cluster.first_timestamp_ms, trade.timestamp_ms)
         {
             cluster.push(trade);
             continue;
@@ -543,17 +568,44 @@ pub fn merge_dust_clusters(
     dust_quantity_at: impl Fn(i64) -> Decimal,
     window_ms: i64,
 ) -> Vec<AggressionCluster> {
+    merge_dust_by(clusters, dust_quantity_at, window_ms, |_| 0)
+}
+
+/// [`merge_dust_clusters`] on a fixed time grid: a merge only holds clusters
+/// whose first print falls in one `window_ms` cell, so where the clusters
+/// begin never moves a merge (#1869).
+#[must_use]
+pub(crate) fn merge_dust_clusters_on_grid(
+    clusters: Vec<AggressionCluster>,
+    dust_quantity_at: impl Fn(i64) -> Decimal,
+    window_ms: i64,
+) -> Vec<AggressionCluster> {
+    merge_dust_by(clusters, dust_quantity_at, window_ms, |cluster| {
+        cluster.first_timestamp_ms.div_euclid(window_ms.max(1))
+    })
+}
+
+/// The dust merge, with `cell` keeping merges apart.
+fn merge_dust_by(
+    clusters: Vec<AggressionCluster>,
+    dust_quantity_at: impl Fn(i64) -> Decimal,
+    window_ms: i64,
+    cell: impl Fn(&AggressionCluster) -> i64,
+) -> Vec<AggressionCluster> {
     if window_ms <= 0 {
         return clusters;
     }
     fold_clusters(
         clusters,
         |cluster| {
-            Some(ClusterKey {
-                generation: cluster.generation,
-                side: aggressor_side_key(cluster.side),
-                price_bucket: cluster.price_bucket,
-            })
+            Some((
+                ClusterKey {
+                    generation: cluster.generation,
+                    side: aggressor_side_key(cluster.side),
+                    price_bucket: cluster.price_bucket,
+                },
+                cell(cluster),
+            ))
         },
         |cluster| {
             let dust = dust_quantity_at(cluster.first_timestamp_ms);

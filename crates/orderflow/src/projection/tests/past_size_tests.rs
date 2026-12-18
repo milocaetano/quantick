@@ -134,3 +134,72 @@ fn later_prints_never_resize_a_drawn_bubble() {
         );
     }
 }
+
+#[test]
+fn a_sliding_lane_never_regroups_or_resizes_a_bubble_it_still_shows() {
+    // The shipped `default` look: half-second clusters, dust merged over 1.5 s.
+    let config = HeatmapConfig {
+        bubble_candle_summary: true,
+        bubble_cluster_ms: 500,
+        bubble_dust_merge_ms: 1_500,
+        bubbles: BubbleStyle {
+            size_reference: BubbleSizeReference::VisibleP99,
+            min_radius: 2.1885,
+            readable_min_radius: 5.7295,
+            max_radius: 15.0,
+            ..BubbleStyle::default()
+        },
+        max_aggression_primitives: 100_000,
+        ..bubbles_only()
+    };
+    let mut history = LiquidityHistory::new(config);
+    // Dense prints on three levels, both sides, sizes from dust to readable.
+    for index in 0..400_u64 {
+        let quantity = ["1", "2", "7", "1", "30"][(index % 5) as usize];
+        let price = (99 + index % 3).to_string();
+        record(
+            &mut history,
+            index + 1,
+            1_000 + index as i64 * 70,
+            &price,
+            quantity,
+        );
+    }
+    let closed = [bar(-20_000, -10_001), bar(-10_000, -1)];
+    // What the painter reads of each lane bubble, by its prints.
+    let lane = |now_ms: i64| {
+        let timeline = BarTimeline::from_bars(0, &closed, None, live(now_ms, &closed));
+        let prices = PriceWindow::new(dec("90"), dec("110")).unwrap();
+        project(&history, &timeline, prices)
+            .aggressions
+            .iter()
+            .filter(|mark| mark.live)
+            .map(|mark| {
+                (
+                    mark.agg_ids.clone(),
+                    (
+                        mark.first_timestamp_ms,
+                        mark.size,
+                        mark.quantity,
+                        mark.buy_share,
+                    ),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let first = lane(29_000);
+    assert!(first.len() > 10, "the lane draws bubbles");
+    for step in 1..=12_i64 {
+        let now = 29_000 + step * 137;
+        let next = lane(now);
+        // Clear of the left edge, where the oldest prints leave the lane.
+        let start = next.values().map(|mark| mark.0).min().unwrap_or(i64::MAX);
+        for (ids, mark) in first.iter().filter(|(_, mark)| mark.0 > start + 3_000) {
+            assert_eq!(
+                next.get(ids),
+                Some(mark),
+                "step {step}: bubble {ids:?} keeps its prints and size"
+            );
+        }
+    }
+}

@@ -20,8 +20,8 @@ use crate::config::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
 use crate::history::{CoverageSegment, LiquidityHistory};
 use crate::interaction::{
-    AggressionCluster, cluster_aggressions, merge_dust_clusters, regionalize_clusters,
-    summarize_clusters,
+    AggressionCluster, cluster_aggressions, cluster_aggressions_on_grid, merge_dust_clusters,
+    merge_dust_clusters_on_grid, regionalize_clusters, summarize_clusters,
 };
 use crate::timeline::BarTimeline;
 
@@ -137,10 +137,12 @@ pub(super) fn cluster_tier(
         };
     }
 
-    // Separate windows keep a cluster from straddling the two views.
+    // Separate windows keep a cluster from straddling the two views. The
+    // tape's start moves with every print, so its clusters sit on a fixed
+    // grid: a bubble keeps its prints while it slides left (#1869).
     TierClusters {
         tape_facts: None,
-        tape: cluster_aggressions(
+        tape: cluster_aggressions_on_grid(
             tape_prints,
             coverage,
             grouping.lane,
@@ -220,7 +222,7 @@ pub(super) fn refine_tier(
                 .dust_quantity(prints.at(time_ms))
                 .unwrap_or_default()
         };
-        tier.tape = merge_dust_clusters(tier.tape, dust_at, config.bubble_dust_merge_ms);
+        tier.tape = merge_dust_clusters_on_grid(tier.tape, dust_at, config.bubble_dust_merge_ms);
         tier.slot = merge_dust_clusters(tier.slot, dust_at, config.bubble_dust_merge_ms);
     }
 
