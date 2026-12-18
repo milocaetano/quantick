@@ -1,13 +1,12 @@
 //! `alerts.script.history` and the `alerts.script.fired` journal event: the
 //! alarms indicator scripts raised, read from the alert runtime that keeps
 //! them and journaled as the window delivers them.
-use crate::call::{answer, parse};
+use crate::call::{register_typed, run_typed};
 use crate::ids::Invariant as _;
 use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::alerts::MODULE_ID;
 use quantick_control_wire::script_alarms::{
@@ -27,7 +26,7 @@ pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), Registr
 where
     H: AlertsHost + ?Sized,
 {
-    registry.register(spec_descriptor::<Input, History>(&wire::HISTORY), request)
+    register_typed::<Input, History, _, _>(registry, &wire::HISTORY, request)
 }
 
 fn request<H: AlertsHost + ?Sized, A>(
@@ -36,11 +35,12 @@ fn request<H: AlertsHost + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: wire::Input = parse(input)?;
-    answer(&history(
-        &host.alerts().alert_runtime().script_alarms,
-        &input,
-    ))
+    run_typed(host, input, |host, input: wire::Input| {
+        Ok(history(
+            &host.alerts().alert_runtime().script_alarms,
+            &input,
+        ))
+    })
 }
 
 fn history(log: &ScriptAlarmLog, input: &wire::Input) -> History {
