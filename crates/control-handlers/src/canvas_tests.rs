@@ -2,13 +2,13 @@
 //! reaches the host as one validated act, and answers a result its own output
 //! schema accepts.
 
-use crate::canvas::{CanvasHost, CanvasResult, refused, register};
+use crate::canvas::{CanvasHost, refused, register};
 use crate::test_support::FakeAccess;
 use quantick_control::error::ControlError;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::CAPABILITY_VERSION;
-use quantick_control_wire::canvas::CANVAS_CAPABILITY_IDS;
+use quantick_control_wire::canvas::{CANVAS_CAPABILITY_IDS, CanvasResult};
 use quantick_control_wire::workspace::{CanvasPaneDto, CanvasPaneKind, CanvasPaneMode};
 use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasState, Drawn, SplitAxis};
 use serde_json::{Value, json};

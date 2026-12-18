@@ -29,6 +29,7 @@ use quantick_control::{
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};
+use quantick_control_wire::canvas::REARRANGE_STALE;
 use quantick_control_wire::readback::{
     EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
 };
@@ -208,11 +209,6 @@ pub struct LayoutResult {
     /// the layout that is already showing is a no-op, not a failure.
     pub changed: bool,
 }
-
-/// What a stale caller can do to the canvas.
-pub const REARRANGE_STALE: Option<&str> = Some(
-    "Rearranging a canvas removes no work: a chart taken off the screen keeps its drawings, its indicators and its bars, and comes back with them. A stale caller can only show the wrong charts, which the result it gets back names.",
-);
 
 /// What a stale caller can do to the layout strip.
 const TAB_STALE: Option<&str> = Some(
