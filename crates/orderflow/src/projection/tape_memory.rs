@@ -21,6 +21,7 @@ use super::{
 use crate::config::theme::OrderflowRenderStyle;
 use crate::config::{BubbleStyle, LiveLaneStyle};
 use crate::interaction::AggressionCluster;
+use crate::scale::ReferenceLog;
 
 #[cfg(test)]
 #[path = "tests/dots_tests/tape_tests/native_fact_tests.rs"]
@@ -55,7 +56,8 @@ pub struct TapeDotFrame {
     pub marks: Vec<AggressionPrimitive>,
     pub max_radius: f32,
     /// The exact grouping reference; drawing may use the stable tape's fixed
-    /// one through [`DotSizing::draw`].
+    /// one through [`DotSizing::draw`]. Under an automatic full size each
+    /// tape mark's `size` is against the full in force when it began instead.
     pub full_quantity: Decimal,
 }
 
@@ -82,6 +84,10 @@ pub struct TapeDotMemory {
     /// adopted ([`crate::projection::TapeRebuild`]); the pass stops at the
     /// next window.
     abandoned: Option<Arc<AtomicBool>>,
+    /// The automatic full size in force over time: a dot is sized against
+    /// the one in force when it began, so a maximum that arrives or leaves
+    /// the window never resizes a dot already drawn (#1869).
+    drawn_full: ReferenceLog,
 }
 
 /// Every cell of `lineage` from `from_ms` and before `below_ms` has been
@@ -373,18 +379,31 @@ impl TapeDotMemory {
             let mut candidates = std::mem::take(&mut self.frontier);
             candidates.extend(groups);
             let quantities = reference_quantities(&candidates, opening_bursts);
+            let minimum_full = settled_reference.minimum_full(
+                &self.settled,
+                &candidates,
+                sizing,
+                (closed_at, view.window_ms),
+                opening_bursts,
+            );
+            // In force from the window's start, so its own dots read it. Logged
+            // per closed window, never per frame: a dot's size depends on the
+            // prints alone, not on which frames were drawn.
+            if sizing.typed_full.is_none() {
+                let groups = self.settled.iter().chain(&candidates);
+                let full = in_view_full(groups, view, closed_at, opening_bursts);
+                self.drawn_full.observe(window, full);
+            }
             let reference = TapeReference {
-                minimum_full: settled_reference.minimum_full(
-                    &self.settled,
-                    &candidates,
-                    sizing,
-                    (closed_at, view.window_ms),
-                    opening_bursts,
-                ),
+                minimum_full,
                 quantities: &quantities,
             };
             self.frontier = merge_groups(candidates, view, sizing, bubbles, lane, reference);
             changed = true;
+        }
+        if let Some(closed_at) = last_closed {
+            let reach = self.retained_ms.max(view.window_ms).saturating_mul(2);
+            self.drawn_full.prune(closed_at.saturating_sub(reach));
         }
         if let Some(closed_at) = last_closed
             && self.retained_bucket_ms.is_none()
@@ -488,7 +507,12 @@ impl TapeDotMemory {
             )
         });
         for mark in &mut shown {
-            mark.size = normalized_area_size(mark.quantity, full);
+            let in_force = if sizing.typed_full.is_none() {
+                self.drawn_full.at(mark.first_timestamp_ms).unwrap_or(full)
+            } else {
+                full
+            };
+            mark.size = normalized_area_size(mark.quantity, in_force);
         }
         shown.extend(marks.iter().filter(|mark| !mark.live).cloned());
         TapeDotFrame {
@@ -689,6 +713,34 @@ impl TapeDotMemory {
         } else {
             factual
         }
+    }
+}
+
+/// The automatic full size in force once a window closes at `closed_at`:
+/// the largest reference-eligible quantity in view, in time and on the price
+/// axis, else the largest factual one; zero when nothing is in view.
+fn in_view_full<'a>(
+    groups: impl Iterator<Item = &'a Group>,
+    view: TapeDotView,
+    closed_at: i64,
+    opening_bursts: &[i64],
+) -> Decimal {
+    let (eligible, factual) = groups
+        .filter(|group| group.visible_at(closed_at, view.window_ms))
+        .filter(|group| (view.prices.low..=view.prices.high).contains(&group.mark.price))
+        .fold(
+            (Decimal::ZERO, Decimal::ZERO),
+            |(eligible, factual), group| {
+                (
+                    eligible.max(group.reference_quantity(opening_bursts)),
+                    factual.max(group.mark.quantity),
+                )
+            },
+        );
+    if eligible > Decimal::ZERO {
+        eligible
+    } else {
+        factual
     }
 }
 

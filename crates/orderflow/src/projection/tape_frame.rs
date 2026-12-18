@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use super::{
     AggressionPrimitive, HeatmapProjection, PastTape, PastTapeMemory, PriceWindow, TapeDotFrame,
     TapeDotGeometry, TapeDotMemory, TapeDotView, TapeFacts, TapeOverlay, TapeSource, TapeWork,
-    draws_bubble, merge_tape_dots, position_tape_at,
+    draws_bubble, merge_tape_dots, normalized_area_size, position_tape_at,
 };
 use crate::LiveEdge;
 use crate::config::theme::OrderflowRenderStyle;
@@ -92,10 +92,15 @@ pub fn project_tape_frame_with_overlay<'a>(
     // Offscreen price vertices remain available for clipping the connecting
     // path; only on-screen discs participate in merging and volume sizing.
     marks.retain(|trade| (geometry.left_x..=geometry.right_x).contains(&trade.x));
-    let marks = merge_tape_dots(&marks, sizing, &style.bubbles, &style.live_lane, geometry);
+    let mut marks = merge_tape_dots(&marks, sizing, &style.bubbles, &style.live_lane, geometry);
+    let full_quantity =
+        sizing.full_quantity(marks.iter().filter(|mark| geometry.visible(mark)), true);
+    // The painter draws a tape mark at its own size ([`TapeDotFrame`]).
+    for mark in marks.iter_mut().filter(|mark| mark.live) {
+        mark.size = normalized_area_size(mark.quantity, full_quantity);
+    }
     Some(TapeDotFrame {
-        full_quantity: sizing
-            .full_quantity(marks.iter().filter(|mark| geometry.visible(mark)), true),
+        full_quantity,
         marks,
         max_radius: style.bubbles.max_radius,
     })

@@ -46,8 +46,10 @@ const REFERENCE_EVERY: u64 = 32;
 
 /// The reference in force over time: a step function of print time, extended
 /// only at its newest end, so the reference of a past instant never changes.
+/// Also the native tape's drawn full size
+/// ([`TapeDotMemory`](crate::projection::TapeDotMemory)).
 #[derive(Debug, Clone, Default)]
-struct ReferenceLog {
+pub(crate) struct ReferenceLog {
     /// Each reference and the instant it came into force, oldest first.
     steps: InForce<(i64, Decimal)>,
 }
@@ -55,7 +57,7 @@ struct ReferenceLog {
 impl ReferenceLog {
     /// Put `measured` in force from `from_ms` when it left the reference in
     /// force by [`REFERENCE_HYSTERESIS`]; never at or before the newest step.
-    fn observe(&mut self, from_ms: i64, measured: Decimal) {
+    pub(crate) fn observe(&mut self, from_ms: i64, measured: Decimal) {
         if measured <= Decimal::ZERO {
             return;
         }
@@ -71,8 +73,13 @@ impl ReferenceLog {
 
     /// The reference in force at `time_ms`; before the first step, the first;
     /// `None` while nothing was logged.
-    fn at(&self, time_ms: i64) -> Option<Decimal> {
+    pub(crate) fn at(&self, time_ms: i64) -> Option<Decimal> {
         self.steps.at_or_first(time_ms).map(|step| step.1)
+    }
+
+    /// Forget the steps that ended at or before `cutoff_ms`.
+    pub(crate) fn prune(&mut self, cutoff_ms: i64) {
+        self.steps.prune(cutoff_ms);
     }
 
     fn approximate_bytes(&self) -> usize {

@@ -317,6 +317,15 @@ impl<'a> Placement<'a> {
                 display: Some(display),
                 ..
             }) if trade.live => display.draw(trade.quantity),
+            // An automatic tape frame sized each mark against the full in
+            // force when it began, so a past dot keeps its radius (#1869).
+            Some(sizes)
+                if trade.live
+                    && self.resolved.merged.is_some()
+                    && sizes.sizing.typed_full.is_none() =>
+            {
+                (trade.size, style.bubbles.max_radius * trade.size)
+            }
             Some(sizes) => sizes
                 .sizing
                 .draw(&style.bubbles, &style.live_lane, trade, sizes.fulls),

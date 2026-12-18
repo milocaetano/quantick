@@ -611,3 +611,45 @@ fn an_exactly_coincident_late_execution_joins_facts_without_collapsing_every_rad
     );
     assert_one_full_area_scale(&after);
 }
+
+#[test]
+fn an_automatic_full_size_never_resizes_a_past_dot_as_the_window_advances() {
+    // What a painter reads of a dot: membership, size, time, price, colour.
+    let drawn = |frame: &TapeDotFrame, id: u64| {
+        let mark = represented(frame, &[id]);
+        (
+            source_facts(mark),
+            mark.size,
+            mark.buy_share,
+            mark.side,
+            mark.timestamp_quantity / mark.quantity,
+        )
+    };
+    let mut memory = TapeDotMemory::default();
+    // The largest dot is about to leave the window; a larger one arrives later.
+    let mut prints = vec![
+        mark(1, WIN_TIME_MS - 28_000, 187_460, 400),
+        mark(2, WIN_TIME_MS + 100, 187_500, 4),
+        mark(3, WIN_TIME_MS + 500, 187_540, 9),
+    ];
+    let first = draw(
+        &mut memory,
+        &prints,
+        view(WIN_TIME_MS + 2_000, "187450", "187550"),
+    );
+    let past = [drawn(&first, 2), drawn(&first, 3)];
+    for step in 1..=6_i64 {
+        if step == 3 {
+            prints.push(mark(4, WIN_TIME_MS + 4_020, 187_520, 4_000));
+        }
+        let now = WIN_TIME_MS + 2_000 + step * 1_000;
+        let next_view = view(now, "187450", "187550");
+        let next = draw(&mut memory, &prints, next_view);
+        assert_eq!(
+            [drawn(&next, 2), drawn(&next, 3)],
+            past,
+            "step {step}: a past dot keeps its size, time, price and colour"
+        );
+        assert_current_coordinates(represented(&next, &[2]), &next_view);
+    }
+}
