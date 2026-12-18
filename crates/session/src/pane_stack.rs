@@ -19,7 +19,7 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
 use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction};
 use quantick_engine::DealSample;
-use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_engine::bar_registry::BarDefinition;
 use quantick_engine::bar_selection::{
     BarInputAvailability, SelectionCommand, SelectionEffect, SelectionError,
 };
@@ -219,16 +219,7 @@ impl<'a, P: StackPane> PaneStack<'a, P> {
     #[must_use]
     pub fn trades_spec(self, index: PaneIndex) -> BarConfiguration {
         self.pane_at(index).map_or_else(
-            || {
-                #[allow(
-                    clippy::expect_used,
-                    reason = "`trades` is a built-in bar kind, registered at startup"
-                )]
-                BUILTIN_BARS
-                    .find(BarKind::Trades.as_ref())
-                    .expect("registered trades")
-                    .default_config()
-            },
+            || <&BarDefinition>::from(BarKind::Trades).default_config(),
             |pane| *pane.core().spec.retained(BarKind::Trades),
         )
     }
@@ -369,8 +360,10 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
             else {
                 continue;
             };
-            if interaction.begin_gesture {
-                self.owner_core(owner).drawings.begin_gesture();
+            if interaction.begin_gesture
+                && let Some(core) = self.owner_core(owner)
+            {
+                core.drawings.begin_gesture();
             }
             if let Some(edit) = interaction.edit {
                 if matches!(edit, SharedEdit::Select(_))
@@ -378,10 +371,14 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
                 {
                     pane.core_mut().drawings.select(None);
                 }
-                self.owner_core(owner).shared_marks_mut().apply_edit(edit);
+                if let Some(core) = self.owner_core(owner) {
+                    core.shared_marks_mut().apply_edit(edit);
+                }
             }
-            if interaction.commit_gesture {
-                self.owner_core(owner).drawings.commit_gesture();
+            if interaction.commit_gesture
+                && let Some(core) = self.owner_core(owner)
+            {
+                core.drawings.commit_gesture();
             }
         }
     }
@@ -399,13 +396,10 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
     }
 
     /// The core of the pane at `owner`, which the caller checked is there.
-    fn owner_core(&mut self, owner: PaneIndex) -> &mut PaneCore<P::Threads, P::Flow> {
-        let pane = self.reborrow().pane_at_mut(owner);
-        #[allow(
-            clippy::expect_used,
-            reason = "the caller checked the owner is on this stack"
-        )]
-        pane.expect("owner checked above").core_mut()
+    fn owner_core(&mut self, owner: PaneIndex) -> Option<&mut PaneCore<P::Threads, P::Flow>> {
+        self.reborrow()
+            .pane_at_mut(owner)
+            .map(|pane| pane.core_mut())
     }
 
     /// The stack, lent again for a call that consumes it.

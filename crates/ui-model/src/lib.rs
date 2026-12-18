@@ -12,10 +12,6 @@ pub mod discipline;
 pub mod error;
 pub mod frame_settlement;
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
-#[allow(
-    clippy::expect_used,
-    reason = "dev-only scenario harness: a missing fixture fails the scenario"
-)]
 pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
