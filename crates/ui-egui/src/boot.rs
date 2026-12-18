@@ -172,7 +172,14 @@ pub(crate) fn run() -> eframe::Result {
         &mut config,
         names_market,
         crate::pane::clamp_pane_fraction,
-    );
+    )
+    .unwrap_or_else(|e| {
+        fatal(
+            "STARTUP_SELECTION_ERROR",
+            &e,
+            "cannot open on the startup feed; the config does not declare it",
+        )
+    });
 
     tracing::info!(
         target: "quantick::app",
