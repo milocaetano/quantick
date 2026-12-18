@@ -2,13 +2,12 @@
 //! which bubbles a pane may size; the pane's size sliders and
 //! `orderflow.bubbles.size.set` both ask it, so they cannot disagree.
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::parse;
+use crate::call::{register_typed, run_addressed_pane};
 use crate::ids::Invariant as _;
 use quantick_control::{
     envelope::ActorContext, error::ControlError, id::PreconditionId, registry::RegistryError,
 };
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::bubble_scale::{
     BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
     DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
@@ -128,10 +127,7 @@ pub trait BubbleScalePort {
 pub fn register<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<BubbleScaleInput, BubbleScaleResult>(&BUBBLE_SCALE),
-        set,
-    )
+    register_typed::<BubbleScaleInput, BubbleScaleResult, _, _>(registry, &BUBBLE_SCALE, set)
 }
 
 fn set<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
@@ -140,24 +136,22 @@ fn set<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: BubbleScaleInput = parse(input)?;
-    let scale = input.validated_scale()?;
-    answer(
-        host.addressed_pane(input.tab_id, input.pane_id)?,
+    run_addressed_pane(
+        host,
         input,
-        scale,
+        |parsed: &BubbleScaleInput| Ok((parsed.tab_id, parsed.pane_id, parsed.validated_scale()?)),
+        apply_pane,
     )
 }
 
-/// The rule, then the pane's gain, for an input whose scale is in range.
-fn answer<P: BubbleScalePort + ?Sized>(
+fn apply_pane<P: BubbleScalePort + ?Sized>(
     pane: &mut P,
     input: BubbleScaleInput,
     scale: f32,
-) -> Result<Value, ControlError> {
+) -> Result<BubbleScaleResult, ControlError> {
     pane.bubble_scale_pane()?.admit(input.target)?;
     let (changed, kept) = pane.set_bubble_scale(input.target, scale)?;
-    crate::call::answer(&input.result(kept, changed)?)
+    input.result(kept, changed)
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
