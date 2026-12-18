@@ -21,14 +21,14 @@ mod tables;
 mod window;
 
 #[cfg(test)]
+use quantick_paper::ClosedTrade;
+#[cfg(test)]
 use quantick_paper::report::HistoryRow;
 pub(crate) use quantick_paper::report::LoadedHistory;
 pub(crate) use quantick_paper::report::ledger_rows::LedgerScope;
 pub(crate) use quantick_paper::report::snapshot::{OpenRow, ReportEnv};
 pub(crate) use quantick_paper::report::{ReportView, SourceFilter};
 pub(crate) use quantick_shell_runtime::paper_report::ReportState;
-#[cfg(test)]
-use quantick_trading::ClosedTrade;
 pub(crate) use quantick_ui_model::paper_report::LedgerAction;
 
 fn draw_history_warning(ui: &mut egui::Ui, history: &LoadedHistory) {

@@ -62,6 +62,7 @@ pub mod venue_history;
 pub mod viewport;
 pub mod widgets;
 pub use quantick_engine::work_meter;
+pub use quantick_indicators::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
 
 #[cfg(test)]
 #[path = "tests/live_envelope/mod.rs"]

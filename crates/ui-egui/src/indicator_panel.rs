@@ -11,7 +11,7 @@
 //! and Close reverts the chart to the last committed values.
 
 use eframe::egui;
-use quantick_indicators::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
+use quantick_chart::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
 
 use crate::indicator_style::{MAX_PLOT_WIDTH_PX, MIN_PLOT_WIDTH_PX, ResolvedPlot, StyleOverride};
 use crate::theme;

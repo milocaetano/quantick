@@ -25,6 +25,9 @@ pub mod fake_broker;
 
 pub use account::PaperAccount;
 pub use error::PaperError;
+pub use quantick_trading::{
+    BracketTarget, ClosedTrade, EntryKind, ExitPart, InstrumentMoney, OrderRole, Position,
+};
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

@@ -54,7 +54,6 @@ quantick-control-wire = { path = "../control-wire" }
 quantick-engine = { path = "../engine" }
 # The feed host: the FeedCommand port and the venue adapters that run it.
 quantick-feed = { path = "../feed" }
-quantick-indicators = { path = "../indicators" }
 quantick-orderflow = { path = "../orderflow" }
 # The paper account: orders, sizing, the journal and the report numbers. This
 # crate keeps the ticket that draws it and the host wiring around it.
@@ -67,7 +66,6 @@ quantick-shell-runtime = { path = "../shell-runtime" }
 # sound device, behind safe calls.
 quantick-platform = { path = "../platform" }
 quantick-replay = { path = "../replay" }
-quantick-trading = { path = "../trading" }
 # The cockpit stores: every document the chart remembers between launches.
 # Its `test-support` test home is a dev edge only: a test build injects it
 # through `store_home::SCRATCH`, so the shipped binary carries none.
@@ -118,13 +116,15 @@ quantick-ui-model = { path = "../ui-model", features = ["test-support", "scenari
 # The gate clock the worker tests park a real worker on, and the ledger
 # schedules; the same fixture the crate proves itself with.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
-# The same crate the `[dependencies]` table already carries, asking for the
-# throwaway native the docking port is tested through. Feature resolution
-# keeps a dev-dependency's features out of the normal build, so the binary
-# `cargo build --workspace` produces ships the two real natives and nothing
-# else — while the tests get a third one to prove the app never learned their
-# names. See `crates/indicators/src/native/fake.rs`.
+# The indicator descriptors, native registry and throwaway native the docking
+# port and UI tests exercise. Feature resolution keeps a dev-dependency's
+# features out of the normal build, so the binary `cargo build --workspace`
+# produces ships the two real natives and nothing else — while the tests get a
+# third one to prove the app never learned their names. See
+# `crates/indicators/src/native/fake.rs`.
 quantick-indicators = { path = "../indicators", features = ["fake-native"] }
+# The sim commands and trading types the paper and bracket tests construct.
+quantick-trading = { path = "../trading" }
 # The feed's harness hooks, for the same reason: the app's own `cfg(test)`
 # compiles its scenario owners, and their registry names the feed's slices.
 quantick-feed = { path = "../feed", features = ["harness"] }
