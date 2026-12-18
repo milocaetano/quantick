@@ -85,6 +85,12 @@ pub use timeline::{BarTimeline, LiveEdge, TimelinePosition, reserved_span_ms};
 // feed link that books trade prints, so the two lags cannot diverge.
 pub use quantick_engine::feed_lag_ms;
 
+// The budget tests count heap work per thread.
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOCATOR: quantick_engine::work_meter::Counting =
+    quantick_engine::work_meter::Counting;
+
 #[cfg(test)]
 mod pane_tape_tests;
 
