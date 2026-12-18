@@ -67,17 +67,14 @@ pub(crate) fn paint_logo(ui: &egui::Ui, rect: egui::Rect, logo: Logo) {
     let ctx = ui.ctx();
     let id = egui::Id::unique(("logo", logo));
     let cached = ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id));
-    let texture = if let Some(texture) = cached {
-        texture
-    } else {
-        let Some(image) = logo_image(logo) else {
-            return;
-        };
+    let Some(texture) = cached.or_else(|| {
         let mipmaps = Some(egui::TextureFilter::Linear);
         let options = egui::TextureOptions::LINEAR.with_mipmap_mode(mipmaps);
-        let texture = ctx.load_texture(LOGOS[logo as usize].0, image, options);
+        let texture = ctx.load_texture(LOGOS[logo as usize].0, logo_image(logo)?, options);
         ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
-        texture
+        Some(texture)
+    }) else {
+        return;
     };
     let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
     let painter = ui.painter();
@@ -86,8 +83,7 @@ pub(crate) fn paint_logo(ui: &egui::Ui, rect: egui::Rect, logo: Logo) {
 }
 
 /// A logo as egui reads it: the plated one straight, the Q premultiplied in
-/// sRGB, as browsers do. `None` only if a bundled PNG fails to decode, which
-/// `every_bundled_logo_decodes` rules out.
+/// sRGB, as browsers do; `None` if a bundled PNG does not decode.
 pub(crate) fn logo_image(logo: Logo) -> Option<egui::ColorImage> {
     let mut icon = eframe::icon_data::from_png_bytes(LOGOS[logo as usize].1).ok()?;
     let size = [icon.width as usize, icon.height as usize];

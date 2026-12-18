@@ -143,17 +143,15 @@ fn add_script(desk: &mut impl GatewayPort, name: String) {
         .add((tab, side), &SavedKind::Script { name })
     {
         let runtime = desk.workspace_calls().bound().runtime;
-        let Some(launched) = runtime.tabs.by_id(tab) else {
-            return;
-        };
-        let pane = launched.pane(side).id;
-        let slot = quantick_chart::indicator_registry::TabSlot {
-            workspace: runtime.id(),
-            pane,
-            tab,
-            side,
-            slot,
-        };
-        runtime.indicators.registry.exclude_from_layout(slot);
+        if let Some(pane) = runtime.tabs.by_id(tab).map(|at| at.pane(side).id) {
+            let slot = quantick_chart::indicator_registry::TabSlot {
+                workspace: runtime.id(),
+                pane,
+                tab,
+                side,
+                slot,
+            };
+            runtime.indicators.registry.exclude_from_layout(slot);
+        }
     }
 }

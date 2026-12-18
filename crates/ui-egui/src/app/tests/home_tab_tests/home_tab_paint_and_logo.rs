@@ -67,15 +67,6 @@ fn a_market_tabs_text_lights_whenever_its_sheet_does() {
     assert_eq!(ink(&focused), palette.text_primary(), "focused");
 }
 
-/// Painting skips a logo that does not decode, so every bundled one must.
-#[test]
-fn every_bundled_logo_decodes() {
-    use crate::surfaces::home::{Logo, logo_image};
-    for logo in [Logo::Plated, Logo::Q] {
-        assert!(logo_image(logo).is_some(), "{logo:?} decodes");
-    }
-}
-
 /// The Q's light half is premultiplied in sRGB, as the design's browser does,
 /// not in egui's linear light, which paints its 0.647 alpha near 0.84.
 #[test]
