@@ -2,6 +2,6 @@
 # The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/context.rs.
 !budget 15172
 .claude/skills/implement/ 10769
-.claude/skills/ui-harness/ 83237
+.claude/skills/ui-harness/ 10588
 AGENTS.md 3065
 CLAUDE.md 6541

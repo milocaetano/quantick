@@ -1,4 +1,4 @@
 # Ceiling for UI-free production lines in crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/ui_free.rs.
 # A file left out of the total is signed `!exempt <path> <reason>`; none is.
-crates/ui-egui 6819
+crates/ui-egui 5455
