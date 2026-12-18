@@ -1,17 +1,18 @@
-use crate::panel_test_support::ShowInRoot as _;
-use crate::panel_test_support::TestPass as _;
+use crate::panel_test_support::{ShowInRoot as _, TestPass as _};
+use crate::store_home::path;
 use crate::style::ChartStyle;
 use crate::surfaces::Surface;
 use crate::surfaces::chart_settings::*;
 use crate::surfaces::{SurfaceEnv, SurfaceResponse};
 use eframe::egui;
+use quantick_shell_runtime::chart_settings::initialize;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::chart_settings::{Intent, Model};
 use std::time::Instant;
 type ChartSettingsSurface = crate::surfaces::Adapter<Model, View>;
 fn surface() -> ChartSettingsSurface {
     let mut surface = ChartSettingsSurface::new(View::default(), effects);
-    crate::app::chart_settings_wiring::initialize(&mut surface.model_state);
+    initialize(&mut surface.model_state, path);
     surface
 }
 fn open(surface: &mut ChartSettingsSurface, tab: ChartSettingsTab, style: ChartStyle) {
@@ -423,7 +424,7 @@ fn registered_settings_hooks_pin_before_first_paint_and_run_once() {
         ("QUANTICK_FOOTPRINT_PANEL", ChartSettingsTab::Footprint),
     ] {
         let mut registry = crate::surfaces::Surfaces::default();
-        crate::app::chart_settings_wiring::initialize(&mut registry.chart_settings.model_state);
+        initialize(&mut registry.chart_settings.model_state, path);
         let ctx = egui::Context::default();
         let env = SurfaceEnv {
             picker_pane_id: 123,

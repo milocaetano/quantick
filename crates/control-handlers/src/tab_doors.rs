@@ -26,10 +26,11 @@ use quantick_sources::recovery::Recovery;
 use quantick_sources::sync::Desync;
 use quantick_sources::timing::FeedLatency;
 use quantick_stores::config::AppConfig;
+use quantick_stores::footprint_config::FootprintConfig;
 use quantick_workspace::arrangement_document::DeclaredLayout;
 use quantick_workspace::canvas_layout::{CanvasLayout, LayoutPreset, ResizeContextPair};
 
-use crate::analysis::{AnalysisPane, AnalysisPaneEntry, AnalysisTab};
+use crate::analysis::{AnalysisPane, AnalysisPaneEntry, AnalysisTab, drawing_selection};
 use crate::attention::MarkTab;
 use crate::chart::tab_pane::PaneRead;
 use crate::chart::{ChartTab, ChartTabPane};
@@ -39,13 +40,20 @@ use crate::deal_recorder::{DealRecorder, DealRefusal};
 use crate::health::{HealthTab, PaneHealthRead};
 use crate::layout::{CanvasReading, LayoutTab};
 use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
+use crate::orderflow::{
+    OpeningScaleSnapshot, OrderflowEngine, OrderflowPane as OrderflowPanePort, OrderflowPaneEntry,
+};
 use crate::owner_fault::OwnerFault;
 use crate::script_strategy::ScriptTab;
+use crate::semantic::SelectionIdentity;
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
 use crate::workspace::{WorkspacePaneRead, WorkspaceScopeTab, WorkspaceTabReading};
+use quantick_control::wire::{WireU64, unavailable, wire_usize};
 use quantick_control_wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
-use quantick_control_wire::interaction::CursorSnapshot;
+use quantick_control_wire::interaction::{
+    CursorSnapshot, PaperTradeSelectionSnapshot, SelectionSnapshot,
+};
 
 /// The reads a tab's control scopes need from the shell it runs in: what
 /// its last paint laid out, and where the launch keeps its files.
@@ -54,13 +62,6 @@ pub trait TabHooks: TabShell + Sized {
     fn cursor_snapshot(tab: &Tab<Self>, tab_id: u64, config: &AppConfig) -> CursorSnapshot;
     /// The strategy library folder the launch named, if it named one.
     fn strategy_library() -> Option<&'static str>;
-    /// Hand `visit` `tab`'s panes in its order, each read against the
-    /// window's footprint setup `window`.
-    fn visit_orderflow_panes(
-        tab: &Tab<Self>,
-        window: &quantick_stores::footprint_config::FootprintConfig,
-        visit: &mut dyn FnMut(&[crate::orderflow::OrderflowPaneEntry<'_>]),
-    );
 }
 
 /// The wire's word for `side`.
@@ -382,5 +383,118 @@ impl<S: TabShell> WorkspaceScopeTab for Tab<S> {
     }
     fn history_reach_running(&self) -> bool {
         self.core.session.history_reach_running()
+    }
+}
+
+struct OrderflowPaneRead<'a, S: TabShell> {
+    tab: &'a Tab<S>,
+    pane: &'a S::Pane,
+    window: &'a FootprintConfig,
+}
+
+impl<S: TabShell> OrderflowPanePort for OrderflowPaneRead<'_, S> {
+    fn pane_id(&self) -> u64 {
+        self.pane.id
+    }
+    fn footprint_visible(&self) -> bool {
+        self.pane.presentation.footprint.visible
+    }
+    fn footprint_overridden(&self) -> bool {
+        self.pane.presentation.footprint.config.is_own()
+    }
+    fn footprint_config(&self) -> &FootprintConfig {
+        self.pane.presentation.footprint.config.resolve(self.window)
+    }
+    fn opening_scale(&self) -> OpeningScaleSnapshot {
+        let view = self.pane.orderflow.as_ref();
+        OpeningScaleSnapshot {
+            tape: view.map(|v| v.cached_config().volume_dots.ignore_opening_burst_in_scale),
+            candle: view.is_some_and(|view| view.ignore_flow_opening()),
+        }
+    }
+    fn tape_age_at(&self, now_ms: i64) -> Option<i64> {
+        self.tab.tape_age_at(now_ms)
+    }
+    fn engine(&self) -> Option<&dyn OrderflowEngine> {
+        self.pane
+            .orderflow
+            .as_ref()
+            .map(|view| &**view as &dyn OrderflowEngine)
+    }
+}
+
+/// Hand `visit` `tab`'s panes in its order, each read against `window`.
+pub fn visit_orderflow_panes<S: TabShell>(
+    tab: &Tab<S>,
+    window: &FootprintConfig,
+    visit: impl FnOnce(&[OrderflowPaneEntry<'_>]),
+) {
+    let panes: Vec<(PaneSideDto, OrderflowPaneRead<'_, S>)> = tab
+        .panes()
+        .map(|(pane, side)| (pane_side_dto(side), OrderflowPaneRead { tab, pane, window }))
+        .collect();
+    let entries: Vec<OrderflowPaneEntry<'_>> = panes
+        .iter()
+        .map(|(side, pane)| OrderflowPaneEntry { side: *side, pane })
+        .collect();
+    visit(&entries);
+}
+
+/// Zero-allocation identity of the active tab's selection.
+#[must_use]
+pub fn selection_identity<S: TabShell>(
+    tab: &Tab<S>,
+    active_tab_id: u64,
+    paper_trade_row: Option<usize>,
+) -> SelectionIdentity {
+    let focused_side = tab.focused_side();
+    let drawing_pane = tab.pane(tab.drawing_side());
+    SelectionIdentity {
+        active_tab_id,
+        focused_pane_id: tab.pane(focused_side).id,
+        focused_pane_side: focused_side,
+        drawing: drawing_pane
+            .drawings
+            .selected()
+            .and_then(|index| drawing_pane.drawings.items().get(index))
+            .map(|drawing| (drawing_pane.id, drawing.id.0)),
+        paper_trade_row,
+    }
+}
+
+/// Owned projection of the active tab's current selection.
+#[must_use]
+pub fn selection_snapshot<S: TabShell>(
+    tab: &Tab<S>,
+    active_tab_id: u64,
+    paper_trade_row: Option<usize>,
+) -> SelectionSnapshot {
+    let focused_side = tab.focused_side();
+    let focused_pane = tab.pane(focused_side);
+    let drawing_side = tab.drawing_side();
+    let drawing_pane = tab.pane(drawing_side);
+    let drawing = drawing_pane
+        .drawings
+        .selected()
+        .and_then(|index| {
+            drawing_pane
+                .drawings
+                .items()
+                .get(index)
+                .map(|drawing| (index, drawing))
+        })
+        .map(|(index, drawing)| {
+            drawing_selection(drawing_pane.id, pane_side_dto(drawing_side), index, drawing)
+        });
+    SelectionSnapshot {
+        active_tab_id: WireU64::new(active_tab_id),
+        focused_pane_id: WireU64::new(focused_pane.id),
+        focused_pane_side: pane_side_dto(focused_side),
+        drawing,
+        paper_trade_row: paper_trade_row.map(|row_index| PaperTradeSelectionSnapshot {
+            row_index: wire_usize(row_index),
+            provenance: "paper_trading_session_ledger".to_owned(),
+        }),
+        event_row: unavailable("event_stream_selection_is_not_available"),
     }
 }

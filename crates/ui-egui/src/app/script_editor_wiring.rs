@@ -5,6 +5,7 @@ use super::workspace_runtime::WorkspaceRuntime;
 use crate::surfaces::Surfaces;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::script_editor::NumericValue;
+use quantick_shell_runtime::indicator_ops as ops;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptLibraryPort};
 use quantick_ui_model::script_editor::{Effect, Intent};
 use quantick_ui_model::script_editor_host::{self as host, EditorHost, FocusedPane};
@@ -15,18 +16,7 @@ use std::time::Instant;
 
 /// The active tab's focused pane, as the editor reads it.
 pub(super) fn focused(runtime: &WorkspaceRuntime) -> FocusedPane<'_, Tabs<&ArrangementHost>> {
-    let tabs = &runtime.tabs;
-    let at = (tabs.active_id(), tabs[tabs.active_index()].focused_side());
-    let (registry, store) = (
-        &runtime.indicators.registry,
-        runtime.workspace.files.layouts(),
-    );
-    FocusedPane {
-        panes: Tabs(tabs),
-        registry,
-        store,
-        at,
-    }
+    ops::focused_editor_pane(runtime)
 }
 
 pub(super) fn set_numeric_input(
@@ -52,13 +42,7 @@ pub(super) fn add_to_chart(
     wiring: &mut IndicatorWiring<'_>,
     id: &str,
 ) -> Result<(), IndicatorRefusal> {
-    let runtime = &*wiring.runtime;
-    ScriptLibraryPort::read(&runtime.indicators.script_library, id)
-        .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
-    let index = (runtime.indicators.script_library)
-        .index_of(id)
-        .ok_or(IndicatorRefusal::UnknownLibraryScript)?;
-    if focused(runtime).attached(id).is_none() {
+    if let Some(index) = ops::library_script_to_add(wiring.runtime, id)? {
         wiring.add_library_script_at(index);
     }
     Ok(())
@@ -114,12 +98,8 @@ impl EditorHost for EditorWiring<'_> {
         host::publish(&mut Tabs(&mut *self.tabs), registry, self.store, document);
     }
     fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), ModelError> {
-        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        quantick_shell_runtime::threads::spawn_detached("quantick-script-validator", move || {
-            let _ = sender.send(host::validation(revision, document));
-        })
-        .map_err(|error| ModelError::host(format!("cannot validate source: {error}")))?;
-        self.surfaces.script_editor.view.compilation = Some((revision, receiver));
+        self.surfaces.script_editor.view.compilation =
+            Some(ops::spawn_script_validator(revision, document)?);
         Ok(())
     }
 }

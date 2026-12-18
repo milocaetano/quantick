@@ -21,13 +21,6 @@ impl TabHooks for EguiShell {
     fn strategy_library() -> Option<&'static str> {
         operator_paths().strategies_dir.as_deref()
     }
-    fn visit_orderflow_panes(
-        tab: &Tab,
-        window: &quantick_stores::footprint_config::FootprintConfig,
-        visit: &mut dyn FnMut(&[quantick_control_handlers::orderflow::OrderflowPaneEntry<'_>]),
-    ) {
-        crate::shell::visit_orderflow_panes(tab, window, visit);
-    }
 }
 
 #[cfg(test)]

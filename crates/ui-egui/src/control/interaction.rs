@@ -9,8 +9,7 @@ use quantick_control_handlers::chart::tab_pane::bar_snapshot;
 use quantick_control_handlers::interaction::InteractionLens;
 
 pub(crate) use quantick_control_wire::interaction::{
-    CursorSnapshot, DrawingHitSnapshot, PaperTradeSelectionSnapshot, PointerSnapshot,
-    SelectionSnapshot,
+    CursorSnapshot, DrawingHitSnapshot, PointerSnapshot, SelectionSnapshot,
 };
 
 use crate::{
@@ -126,54 +125,20 @@ pub(crate) use quantick_control_handlers::semantic::SelectionIdentity;
 
 pub(crate) fn selection_identity<P: TabsPort + ?Sized>(app: &P) -> SelectionIdentity {
     let tab = active_tab(app);
-    let focused_side = tab.focused_side();
-    let drawing_pane = tab.pane(tab.drawing_side());
-    SelectionIdentity {
-        active_tab_id: app.tab_reads().tabs().active_id(),
-        focused_pane_id: tab.pane(focused_side).id,
-        focused_pane_side: focused_side,
-        drawing: drawing_pane
-            .drawings
-            .selected()
-            .and_then(|index| drawing_pane.drawings.items().get(index))
-            .map(|drawing| (drawing_pane.id, drawing.id.0)),
-        paper_trade_row: tab.paper.account().selected_trade_index(),
-    }
+    quantick_control_handlers::tab_doors::selection_identity(
+        tab,
+        app.tab_reads().tabs().active_id(),
+        tab.paper.account().selected_trade_index(),
+    )
 }
 
 pub(crate) fn selection_snapshot<P: TabsPort + ?Sized>(app: &P) -> SelectionSnapshot {
     let tab = active_tab(app);
-    let focused_side = tab.focused_side();
-    let focused_pane = tab.pane(focused_side);
-    let drawing_side = tab.drawing_side();
-    let drawing_pane = tab.pane(drawing_side);
-    let drawing = drawing_pane
-        .drawings
-        .selected()
-        .and_then(|index| {
-            drawing_pane
-                .drawings
-                .items()
-                .get(index)
-                .map(|drawing| (index, drawing))
-        })
-        .map(|(index, drawing)| {
-            let side = quantick_control_handlers::tab_doors::pane_side_dto(drawing_side);
-            drawing_selection(drawing_pane.id, side, index, drawing)
-        });
-    SelectionSnapshot {
-        active_tab_id: WireU64::new(app.tab_reads().tabs().active_id()),
-        focused_pane_id: WireU64::new(focused_pane.id),
-        focused_pane_side: quantick_control_handlers::tab_doors::pane_side_dto(focused_side),
-        drawing,
-        paper_trade_row: tab.paper.account().selected_trade_index().map(|row_index| {
-            PaperTradeSelectionSnapshot {
-                row_index: wire_usize(row_index),
-                provenance: "paper_trading_session_ledger".to_owned(),
-            }
-        }),
-        event_row: unavailable("event_stream_selection_is_not_available"),
-    }
+    quantick_control_handlers::tab_doors::selection_snapshot(
+        tab,
+        app.tab_reads().tabs().active_id(),
+        tab.paper.account().selected_trade_index(),
+    )
 }
 
 fn drawing_hit_snapshot(
@@ -198,7 +163,7 @@ fn drawing_hit_snapshot(
 
 pub(crate) use quantick_control_wire::interaction::flow_cell_snapshot;
 
-pub(crate) use quantick_control_handlers::analysis::{drawing_band_name, drawing_selection};
+pub(crate) use quantick_control_handlers::analysis::drawing_band_name;
 
 fn active_tab<P: TabsPort + ?Sized>(app: &P) -> &Tab {
     &app.tab_reads().tabs()[app.tab_reads().active_tab_index()]
