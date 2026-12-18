@@ -8,11 +8,11 @@ use eframe::egui;
 use quantick_shell_runtime::arrangement_adapter::market_shown;
 use quantick_workspace::arrangement::strip::{StripSurface, TabKeys};
 
-use super::ArrangementHost;
 use super::menu_bar::{
     CLOSE_TAB_SHORTCUT, HOME_ALT_SHORTCUT, HOME_SHORTCUT, NEW_TAB_SHORTCUT, NEXT_TAB_SHORTCUT,
     PREVIOUS_TAB_SHORTCUT,
 };
+use super::{ArrangementHost, GatewayPort as _};
 
 /// Leave Home if a route outside the strip changed the active market.
 pub(super) fn observe_market(tabs: &ArrangementHost, surface: &mut StripSurface) {
