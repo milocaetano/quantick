@@ -146,19 +146,6 @@ pub(crate) fn drawing_area(chart: egui::Rect, candles_right: Option<f32>) -> egu
         .clamp(chart.left(), chart.right());
     egui::Rect::from_min_max(chart.min, egui::pos2(right, chart.bottom()))
 }
-#[cfg(any(feature = "drawing-harness", test))]
-pub(crate) fn samples_at(indicators: &IndicatorViews, slot: usize) -> Vec<(DrawingBand, f64)> {
-    indicators
-        .visible_panes()
-        .filter_map(|view| {
-            let value = view
-                .columns
-                .iter()
-                .find_map(|column| column.get(slot).copied().filter(|v| v.is_finite()))?;
-            Some((DrawingBand::Indicator(pane_key(view)), value))
-        })
-        .collect()
-}
 pub(crate) fn selected_value_per_px(
     drawings: &crate::drawings::Drawings,
     bands: &[Band],

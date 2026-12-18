@@ -466,14 +466,11 @@ fn the_pinned_inspector_before_the_demo_misses_the_selection_it_made() {
         );
         for _ in 0..8 {
             staged_frame(&mut app, &ctx, order);
-            if !app.surfaces.drawing_chrome.demos().gallery_requested() {
+            if !demos(&app).gallery_requested() {
                 break;
             }
         }
-        assert!(
-            !app.surfaces.drawing_chrome.demos().gallery_requested(),
-            "the demo ran"
-        );
+        assert!(!demos(&app).gallery_requested(), "the demo ran");
         assert!(
             app.active_tab()
                 .drawing_pane()

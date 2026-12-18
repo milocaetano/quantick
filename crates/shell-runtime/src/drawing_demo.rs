@@ -3,11 +3,21 @@
 #![allow(clippy::expect_used, reason = "dev-only demo stager")]
 
 use quantick_chart::geometry::PixelRect;
-use quantick_drawings::gesture::ParkedHand;
+use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart::state::BarKind;
+use quantick_drawings::gesture::{ParkedHand, pane_key};
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingTool, Drawings, Px};
+use quantick_session::tab_shell::TabShell;
+use quantick_ui_model::Model as _;
 use quantick_ui_model::drawing_chrome::scenario::{
     self, Anchor, DraftPlan, Effect, GalleryPlan, Intent, Look, ProfilePlan,
 };
+use quantick_ui_model::drawing_chrome::{
+    self as chrome, Model as ChromeModel, State as ChromeState,
+};
+use quantick_workspace::canvas_layout::CanvasLayout;
+
+use crate::workspace_runtime::WorkspaceRuntime;
 
 pub use quantick_ui_model::drawing_chrome::scenario::{
     ProfileFacts, ProfilePreparation, SeriesFacts,
@@ -256,6 +266,203 @@ impl DrawingRecipient for Drawings<DrawingTool> {
     fn len(&self) -> usize {
         self.items().len()
     }
+}
+
+fn close<S: TabShell>(pane: &S::Pane, slot: usize) -> Option<f64> {
+    pane.closed_bar(slot)
+        .and_then(|bar| rust_decimal::prelude::ToPrimitive::to_f64(&bar.close))
+}
+
+fn series_facts<S: TabShell>(pane: &S::Pane, auto_range: Option<(f64, f64)>) -> SeriesFacts {
+    SeriesFacts {
+        slots: pane.slots(),
+        last_close: close::<S>(pane, pane.slots().saturating_sub(1)),
+        auto_range,
+    }
+}
+
+fn samples_at(indicators: &IndicatorViews, slot: usize) -> Vec<(DrawingBand, f64)> {
+    indicators
+        .visible_panes()
+        .filter_map(|view| {
+            let value = view
+                .columns
+                .iter()
+                .find_map(|column| column.get(slot).copied().filter(|v| v.is_finite()))?;
+            Some((DrawingBand::Indicator(pane_key(view)), value))
+        })
+        .collect()
+}
+
+fn emit_scenario(state: &mut ChromeState, intent: Intent) -> Option<Effect> {
+    ChromeModel::update(state, chrome::Intent::Scenario(intent)).take_scenario()
+}
+
+fn carry_selection(state: &mut ChromeState) {
+    ChromeModel::update(state, chrome::Intent::CarrySelection);
+}
+
+/// Stage the drawing gallery demo (and optional recut) on the active tab's
+/// flow pane.
+pub fn stage_drawing_demo<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    chrome: &mut ChromeState,
+    auto_range: Option<(f64, f64)>,
+    chart_area: Option<PixelRect>,
+) {
+    if !chrome.scenario.gallery_requested() {
+        return;
+    }
+    let slots = runtime.active_tab().flow_pane.slots();
+    let tools = DRAWING_TOOLS;
+    if !chrome.scenario.gallery_ready(slots, tools.len()) {
+        return;
+    }
+    let pane = &runtime.active_tab().flow_pane;
+    let series = series_facts::<S>(pane, auto_range);
+    let samples = chrome
+        .scenario
+        .gallery_sample_slot(slots)
+        .map_or_else(Vec::new, |slot| samples_at(&pane.indicators, slot));
+    let Some(Effect::Gallery(mut plan)) = emit_scenario(
+        chrome,
+        Intent::GalleryReady {
+            series,
+            tools: tools.to_vec(),
+            samples,
+        },
+    ) else {
+        return;
+    };
+    if plan.shared == Some(true) {
+        runtime
+            .active_tab_mut()
+            .set_layout(CanvasLayout::TimeAndFlow);
+    }
+    let pane = &mut runtime.active_tab_mut().flow_pane;
+    plan.project_times(|slot| pane.slot_open_time(slot));
+    let center = plan.apply_main(&mut pane.drawings, |intent| emit_scenario(chrome, intent));
+    if let (Some(center), Some(chart)) = (center, chart_area) {
+        pane.model
+            .viewport
+            .center_on_bar(center, chart.width(), slots);
+    }
+    plan.apply_bands(&mut pane.drawings);
+    carry_selection(chrome);
+    if chrome.scenario.recut_requested() {
+        let tab = runtime.active_tab_mut();
+        let pane = &mut tab.flow_pane;
+        let first = pane.slot_open_time(0);
+        let base = close::<S>(pane, 0);
+        apply_recut_marker(&mut pane.drawings, first, base);
+        let spec = *pane.spec.retained(BarKind::Tick);
+        let value = demo_recut_count(spec.parameter());
+        pane.spec
+            .retain(spec.with_parameter("count", value).expect("positive count"));
+        tab.apply_spec_changes();
+        tab.apply_spec_changes();
+    }
+}
+
+/// Stage the parked drawing-draft demo on the active tab's flow pane and
+/// return the parked hand when placed.
+pub fn stage_drawing_draft<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    chrome: &mut ChromeState,
+    tool: Option<DrawingTool>,
+    auto_range: Option<(f64, f64)>,
+    chart_area: Option<PixelRect>,
+) -> Option<ParkedHand> {
+    chrome.scenario.draft_requested()?;
+    let series = series_facts::<S>(&runtime.active_tab().flow_pane, auto_range);
+    let Some(Effect::Draft(mut plan)) = emit_scenario(
+        chrome,
+        Intent::DraftReady {
+            tool,
+            chart_available: chart_area.is_some(),
+            series,
+        },
+    ) else {
+        return None;
+    };
+    let pane = &mut runtime.active_tab_mut().flow_pane;
+    plan.project_times(|slot| pane.slot_open_time(slot));
+    plan.apply(&mut pane.drawings);
+    Some(plan.hand(chart_area.expect("model requires chart")))
+}
+
+/// Stage the fixed-range volume profile demo, calling `deliver_prefix` when
+/// the scenario asks for a synthetic history prefix first.
+pub fn stage_frvp_demo<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    chrome: &mut ChromeState,
+    mut deliver_prefix: impl FnMut(&mut WorkspaceRuntime<S>, i64) -> bool,
+) {
+    let Some(request) = chrome.scenario.profile_requested() else {
+        return;
+    };
+    let index = usize::from(request.stress);
+    let slots = runtime.active_tab().pane_at(index).map(|pane| pane.slots());
+    let tool = DRAWING_TOOLS
+        .into_iter()
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID);
+    match emit_scenario(
+        chrome,
+        Intent::PrepareProfile {
+            slots,
+            tool_available: tool.is_some(),
+        },
+    ) {
+        Some(Effect::ProfilePreparation(ProfilePreparation::Ready)) => {}
+        Some(Effect::ProfilePreparation(ProfilePreparation::Prefix { candles })) => {
+            if !deliver_prefix(runtime, candles) {
+                return;
+            }
+        }
+        _ => return,
+    }
+    let Some(pane) = runtime.active_tab_mut().pane_at_mut(index) else {
+        return;
+    };
+    let facts = ProfileFacts {
+        slots: pane.slots(),
+        prefix: pane.series.history_prefix.len(),
+    };
+    let Some(Effect::Profile(geometry)) = emit_scenario(chrome, Intent::ProfileReady(facts)) else {
+        return;
+    };
+    let price = close::<S>(pane, geometry.close_slot);
+    let mut plan = geometry.plan(
+        tool.expect("profile tool checked before history delivery"),
+        price,
+    );
+    plan.project_times(|slot| pane.slot_open_time(slot));
+    plan.apply(&mut pane.drawings);
+    if plan.carries_inspector() {
+        carry_selection(chrome);
+    }
+}
+
+/// Stage the anchored VWAP demo on the active tab's flow pane.
+pub fn stage_avwap_demo<S: TabShell>(runtime: &mut WorkspaceRuntime<S>, chrome: &mut ChromeState) {
+    if !chrome.scenario.avwap_requested() {
+        return;
+    }
+    let slots = runtime.active_tab().flow_pane.slots();
+    let effect = emit_scenario(chrome, Intent::AvwapReady { slots });
+    let Some((geometry, tool)) = resolve_avwap(effect, || {
+        DRAWING_TOOLS
+            .into_iter()
+            .find(|tool| tool.id() == quantick_drawings::avwap::TOOL_ID)
+    }) else {
+        return;
+    };
+    let pane = &mut runtime.active_tab_mut().flow_pane;
+    let price = close::<S>(pane, geometry.slot);
+    let mut plan = geometry.plan(tool, price);
+    plan.project_times(|slot| pane.slot_open_time(slot));
+    plan.apply(&mut pane.drawings);
+    carry_selection(chrome);
 }
 
 #[cfg(test)]
