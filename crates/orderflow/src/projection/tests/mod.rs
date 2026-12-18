@@ -716,6 +716,66 @@ fn unattributed_reduction_floor_hides_small_pulls_only() {
     );
 }
 
+/// The size floor reads the book's own scale, never the visible slice: the
+/// same pull is shown or hidden whatever window the chart pans or zooms to.
+/// Keyed to the visible P99, the far wall at 110 entering the price window,
+/// or the bar that held it entering the time window, raised the floor and
+/// the 30-lot pull at 101 blinked out.
+#[test]
+fn a_pull_is_shown_or_hidden_whatever_the_window() {
+    let mut history = LiquidityHistory::new(HeatmapConfig {
+        display_grouping: DisplayGrouping::Native,
+        ..config()
+    });
+    let book = BookSnapshot::new(
+        10,
+        vec![level("99", "2"), level("100", "3")],
+        vec![level("101", "34"), level("102", "60"), level("110", "200")],
+        BookCoverage::Full,
+    );
+    history.install_snapshot(100, 1, book).unwrap();
+    let deltas = [
+        (500, vec![level("110", "0")]),
+        (1_200, vec![level("101", "4")]),
+        (1_500, vec![level("102", "0")]),
+        (1_900, vec![]),
+    ];
+    for (update, (at_ms, asks)) in (11..).zip(deltas) {
+        history
+            .apply_delta(at_ms, &BookDelta::new(update, update, vec![], asks))
+            .unwrap();
+    }
+    let bars = [bar(0, 1_000), bar(1_000, 2_000)];
+    let narrow = PriceWindow::new(dec("98"), dec("103")).unwrap();
+    let wide = PriceWindow::new(dec("98"), dec("115")).unwrap();
+    // (both bars or the newest alone, price window)
+    let windows = [
+        (BarTimeline::from_bars(0, &bars, None, None), narrow),
+        (BarTimeline::from_bars(0, &bars, None, None), wide),
+        (BarTimeline::from_bars(1, &bars[1..], None, None), narrow),
+        (BarTimeline::from_bars(1, &bars[1..], None, None), wide),
+    ];
+    let shown: Vec<Vec<(i64, Decimal)>> = windows
+        .iter()
+        .map(|(timeline, prices)| {
+            project(&history, timeline, *prices)
+                .liquidity_events
+                .iter()
+                .filter(|event| event.timestamp_ms >= 1_000)
+                .map(|event| (event.timestamp_ms, event.price_bucket))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        shown[0],
+        vec![(1_500, dec("102"))],
+        "the full 60-lot pull shows, the 30-lot one stays under the book's floor"
+    );
+    for (index, set) in shown.iter().enumerate() {
+        assert_eq!(set, &shown[0], "window {index} showed another set");
+    }
+}
+
 #[test]
 fn compatible_aggression_rescues_a_small_reduction_from_the_floor() {
     let mut history = LiquidityHistory::new(config());

@@ -3,8 +3,10 @@
 //!
 //! `AggressionAligned` leaves a hole where an aggression met a resting wall;
 //! the bubble that took it wears the consumption mark. `DepthOnly` draws a
-//! calm violet front and fade, intentionally avoiding the word "cancel": depth
-//! alone does not reveal why displayed liquidity decreased.
+//! faint violet front and fade, intentionally avoiding the word "cancel": depth
+//! alone does not reveal why displayed liquidity decreased. It is a detail for
+//! a zoomed-in chart: it fades out as the candles' columns narrow and is gone
+//! below [`DEPTH_ONLY_HIDDEN_BELOW_PX`].
 //!
 //! Three passes, painted in this order: the holes (every reduction's, then
 //! the carve behind each consuming bubble), the depth-only tails, and the
@@ -23,6 +25,30 @@ use super::layer;
 use crate::flow_geometry::FlowRect;
 use crate::indicator_scene::SceneLayer;
 
+/// A candle column narrower than this, in pixels, draws no depth-only mark:
+/// zoomed out, a violet line per pull buries the map.
+pub const DEPTH_ONLY_HIDDEN_BELOW_PX: f32 = 4.0;
+
+/// From this column width, in pixels, depth-only marks draw at full strength;
+/// between the two they fade in linearly.
+pub const DEPTH_ONLY_FULL_FROM_PX: f32 = 8.0;
+
+/// The tail an unattributed pull leaves on the tape, in pixels: the tape has
+/// no bar columns, so its tail is one full-strength column wide.
+const TAPE_TAIL_PX: f32 = DEPTH_ONLY_FULL_FROM_PX;
+
+/// How strongly depth-only marks draw over columns `column_px` wide: `0.0`
+/// under [`DEPTH_ONLY_HIDDEN_BELOW_PX`], `1.0` from [`DEPTH_ONLY_FULL_FROM_PX`].
+#[must_use]
+pub fn depth_only_visibility(column_px: f32) -> f32 {
+    if !column_px.is_finite() {
+        return 0.0;
+    }
+    ((column_px - DEPTH_ONLY_HIDDEN_BELOW_PX)
+        / (DEPTH_ONLY_FULL_FROM_PX - DEPTH_ONLY_HIDDEN_BELOW_PX))
+        .clamp(0.0, 1.0)
+}
+
 /// The reduction marks over the chart: the holes, then the tails, then the
 /// fronts, each one mesh. `cuts` are the painted bubbles that ate liquidity
 /// ([`super::bubbles::PaintedBubbles::cuts`]).
@@ -39,9 +65,8 @@ pub fn liquidity_events(frame: FlowFrame<'_>, cuts: &[BubbleCut]) -> SceneLayer 
     let mut prims = vec![];
     add_mesh(&mut prims, hole_mesh);
 
-    // A calm violet ghost fading rightward = "the offer was pulled here": the
-    // wall's band ends, the fade marks the pull, and the dark canvas after it
-    // shows the level stayed empty. Drawn under the cap lines.
+    // A faint violet ghost fading rightward = "the offer was pulled here",
+    // one column long. Drawn under the front lines.
     let mut tail_mesh = Quads::default();
     for front in &fronts {
         front.add_tail(&pass.palette, &mut tail_mesh);
@@ -119,11 +144,28 @@ impl<'a> EventPass<'a> {
             } else {
                 style.depth_layer
             };
-            let kind_shown = match event.evidence {
-                LiquidityEvidence::AggressionAligned => style.show_aligned,
-                LiquidityEvidence::DepthOnly => style.show_unattributed,
+            let depth_only = matches!(event.evidence, LiquidityEvidence::DepthOnly);
+            let kind_shown = if depth_only {
+                style.show_unattributed
+            } else {
+                style.show_aligned
             };
             if !pane_draws_book || !kind_shown {
+                continue;
+            }
+            // A depth-only pull is a detail of a zoomed-in chart: its columns
+            // decide whether it draws at all, and how strongly.
+            let column_px = if on_tape {
+                TAPE_TAIL_PX
+            } else {
+                layout.viewport.px_per_bar()
+            };
+            let visibility = if depth_only {
+                depth_only_visibility(column_px)
+            } else {
+                1.0
+            };
+            if visibility <= 0.0 {
                 continue;
             }
             let band = layout.event_band(x, event.y0, event.y1, style.min_cell_height);
@@ -139,13 +181,14 @@ impl<'a> EventPass<'a> {
             let full = event.full_removal;
             let front = marker_band(band, reduction, full);
 
-            // A dark hole across the band's full height marks where liquidity
-            // dropped. On a busy book the level is re-stacked almost immediately;
-            // without the hole the fresh wall abuts the old one and looks
-            // continuous, hiding that it was consumed. The marker colour drawn on
-            // the hole's left edge tells aggression-aligned from unattributed apart.
+            // A dark hole across the band's full height marks where an
+            // aggression consumed liquidity. On a busy book the level is
+            // re-stacked almost immediately; without the hole the fresh wall
+            // abuts the old one and looks continuous, hiding that it was
+            // consumed. A depth-only pull carves none: its cause is unknown,
+            // and a hole per pull riddled the map.
             let hole_w = if full { 14.0 } else { 6.0 + 8.0 * reduction };
-            if !(on_tape && style.live_lane.depth_time_averaging) {
+            if !depth_only && !(on_tape && style.live_lane.depth_time_averaging) {
                 let hole = FlowRect {
                     left: band.x,
                     top: band.top,
@@ -159,12 +202,14 @@ impl<'a> EventPass<'a> {
             // book every print is one, and a front per print buried the map
             // under strokes. Its hole and the crown on the bubble that took it
             // already say where and who.
-            if matches!(event.evidence, LiquidityEvidence::DepthOnly) {
+            if depth_only {
                 fronts.push(EventFront {
                     band: front,
                     reduction,
                     full,
                     pane,
+                    tail_px: column_px,
+                    visibility,
                 });
             }
         }
@@ -208,6 +253,10 @@ struct EventFront {
     /// The pane this reduction happened in — the candles' or the tape's.
     /// Every mark it draws is clipped to it.
     pane: FlowRect,
+    /// How far right its fade reaches: one column.
+    tail_px: f32,
+    /// [`depth_only_visibility`] of its columns, multiplying every alpha.
+    visibility: f32,
 }
 
 impl EventFront {
@@ -218,15 +267,17 @@ impl EventFront {
             reduction,
             full,
             pane,
+            tail_px,
+            visibility,
         } = *self;
-        let tail = if full { 22.0 } else { 10.0 + 10.0 * reduction };
         let rect = FlowRect {
             left: band.x,
             top: band.top,
-            right: (band.x + tail).min(pane.right),
+            right: (band.x + tail_px).min(pane.right),
             bottom: band.bottom,
         };
-        let strength = if full { 0.38 } else { 0.16 + 0.18 * reduction };
+        // A third of the fade it once drew: a hint, never a stain.
+        let strength = visibility * if full { 0.13 } else { 0.05 + 0.06 * reduction };
         mesh.gradient_rect(
             corners(rect.intersect(pane)),
             palette.depth_only.gamma_multiply(strength),
@@ -238,11 +289,12 @@ impl EventFront {
     /// clipped to its pane.
     fn add_front(self, palette: &Palette<PremultipliedRgba>, mesh: &mut Quads) {
         let width = if self.full { 1.6 } else { 1.1 };
-        let strength = if self.full {
-            0.9
-        } else {
-            0.55 + 0.3 * self.reduction
-        };
+        let strength = self.visibility
+            * if self.full {
+                0.9
+            } else {
+                0.55 + 0.3 * self.reduction
+            };
         let color = palette.depth_only.gamma_multiply(strength);
         let rect = FlowRect {
             left: self.band.x - width * 0.5,
