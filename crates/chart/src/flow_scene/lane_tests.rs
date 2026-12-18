@@ -218,3 +218,47 @@ fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
     assert!((x - 300.0).abs() < 0.5, "time: {x}");
     assert!((y - (300.0 + lift)).abs() < 0.5, "price: {y}");
 }
+
+/// 600 one-tick steps of the best bid across a 600 px tape: a pixel a held
+/// price, too dense to read as steps.
+#[test]
+fn a_tape_zoomed_out_past_its_bbo_steps_says_the_lines_are_hidden_instead() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 3, 0, 4, 600.0);
+    let mut points = vec![[0.0, 0.5]];
+    let tick = |step: i32| 0.5 + f64::from(step % 2) * 0.01;
+    for step in 1..=600 {
+        let x = f64::from(step) / 600.0;
+        points.extend([[x, tick(step - 1)], [x, tick(step)]]);
+    }
+    let mut projection = projection();
+    projection.bbo_lines = Arc::new(vec![BboPath {
+        side: RestingSide::Bid,
+        carried: false,
+        points,
+    }]);
+    let style = OrderflowRenderStyle::default();
+    let frame = FlowFrame {
+        projection: &projection,
+        layout,
+        style: &style,
+        current_book_live: true,
+    };
+    let scene = bbo_lines(frame, true).expect("shown");
+    let texts: Vec<&str> = scene
+        .prims
+        .iter()
+        .map(|prim| match prim {
+            ScenePrim::Text(run) => run.text.as_str(),
+            other => panic!("no line drawn: {other:?}"),
+        })
+        .collect();
+    assert!(
+        texts
+            .iter()
+            .all(|text| text.starts_with("bid/ask lines hidden at this zoom")),
+        "the caption and its shadow: {texts:?}"
+    );
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(bbo_lines(frame, false).is_none(), "off, nothing is drawn");
+}

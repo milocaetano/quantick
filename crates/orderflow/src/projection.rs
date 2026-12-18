@@ -47,8 +47,8 @@ mod tape_seal;
 mod tiers;
 
 pub use bbo_lines::{
-    BboLine, BboPath, BboStroke, StepPoint, bbo_lines, bbo_outward_offset_px, bbo_strokes,
-    decimate_columns, past_bbo_lines, project_bbo_paths,
+    BboLine, BboPath, BboStroke, StepPoint, bbo_hidden_caption, bbo_lines, bbo_outward_offset_px,
+    bbo_strokes, bbo_zoom_needed, decimate_columns, past_bbo_lines, project_bbo_paths,
 };
 pub use candle_dots::{
     CandleDot, CandleDotFrame, CandleDotGrid, CandleDotView, CandleFootprint,
