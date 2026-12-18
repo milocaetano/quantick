@@ -285,6 +285,29 @@ pub(super) fn handle_axis_gestures(
         let id = egui::Id::unique(("lane_time_nav", pane.core.id));
         time_strip(pane, ui, lane_strip, id, true);
     }
+    // The tape's way back, registered after its strip so the click is the chip's: the
+    // tape's double click, as `chart.tape_view.set` with a live end is by name.
+    if let Some(chip) = super::lane_rail::tape_live_chip(pane) {
+        let chip = ui.interact(
+            chip,
+            pane.interaction_id("tape_to_live"),
+            egui::Sense::click(),
+        );
+        if chip.hovered() {
+            pane.hover_pos = None;
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if chip.clicked() {
+            let back = Intent::ReturnToLive {
+                tape: true,
+                tape_live: false,
+                overlay: None,
+                canvas: None,
+                repeat: None,
+            };
+            navigate(pane, back);
+        }
+    }
 
     // Right price gutter: the candles' own axis gesture. It spans their
     // height only — the bands below belong to the panes.
