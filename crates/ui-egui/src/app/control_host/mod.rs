@@ -98,7 +98,9 @@ pub(crate) trait GatewayPort {
         self.workspace_calls().tabs_mut()
     }
     /// The chart-layer owner the calls lend.
-    fn layers(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
+    fn layers(
+        &mut self,
+    ) -> quantick_shell_runtime::layer_wiring::LayerWiring<'_, crate::shell::EguiShell> {
         self.workspace_calls().layers()
     }
     fn workspace_bundle_adapter(

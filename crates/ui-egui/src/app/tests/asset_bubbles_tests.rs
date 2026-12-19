@@ -73,11 +73,11 @@ fn candle_aggression_on_a_win_tab_does_not_reach_a_btc_tab_after_a_restart() {
         .mask(&win.runtime.style);
     win.runtime.workspace.files.layers_mut().record(mask);
     switch_layer(&mut win, ChartLayer::CandleAggression, true);
-    win.layers().maintain(&egui::Context::default());
+    win.layers().maintain(false);
 
     let mut btc = app_on(shipped_config(), "binance", "BTCUSDT");
     btc.runtime.workspace.files.set_chart_layers_path(path);
-    btc.layers().restore();
+    btc.layers().restore(&crate::pane::registered_layers());
     assert!(
         !candle_aggression(&btc),
         "the BTC tab opens without WIN's candle aggression"
@@ -144,7 +144,7 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
 }
 
 pub(super) fn maintain(app: &mut QuantickApp) {
-    app.layers().maintain(&egui::Context::default());
+    app.layers().maintain(false);
 }
 
 fn source(app: &QuantickApp) -> AssetSource {

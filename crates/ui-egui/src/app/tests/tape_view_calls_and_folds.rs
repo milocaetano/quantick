@@ -90,8 +90,7 @@ fn the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back() {
 #[test]
 fn the_tape_view_window_moves_the_view_and_is_not_filed() {
     let (mut h, _, _) = tape_split();
-    let ctx = h.ctx.clone();
-    h.state_mut().layers().maintain(&ctx);
+    h.state_mut().layers().maintain(false);
     let asset_window = |app: &QuantickApp| {
         let asset = app.active_tab().tape().asset().expect("bound");
         asset.filed().look.live_lane.window
@@ -107,7 +106,7 @@ fn the_tape_view_window_moves_the_view_and_is_not_filed() {
         success_result(&response)["tape"]["window"]["fixed_ms"],
         3_000
     );
-    h.state_mut().layers().maintain(&ctx);
+    h.state_mut().layers().maintain(false);
     assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
     assert_eq!(asset_window(h.state()), filed, "the asset keeps its window");
     gateway_off(&mut h, &directory);
@@ -431,8 +430,7 @@ fn the_tape_window_selector_and_the_filing_call_are_one_setting() {
     use quantick_chart::pane_header::HeaderControl;
     use quantick_orderflow::LaneWindow;
     let (mut h, _, _) = tape_split();
-    let ctx = h.ctx.clone();
-    h.state_mut().layers().maintain(&ctx);
+    h.state_mut().layers().maintain(false);
     let directory = cockpit_gateway_on(&mut h, "tape-window-selector");
     let mut client = cockpit_client(&directory);
     // What a double click on the tape returns to: the window filed as the asset's.

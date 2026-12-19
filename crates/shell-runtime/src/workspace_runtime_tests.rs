@@ -112,6 +112,7 @@ struct Lent {
     record_deals: Option<bool>,
     strip: StripSurface,
     replay: ReplayState,
+    chart_settings: quantick_ui_model::chart_settings::State,
 }
 
 impl Lent {
@@ -127,6 +128,7 @@ impl Lent {
             record_deals: None,
             strip: StripSurface::default(),
             replay: ReplayState::default(),
+            chart_settings: Default::default(),
         }
     }
 }
@@ -170,13 +172,14 @@ impl Desk {
         WorkspaceOwners {
             runtime: &mut self.runtime,
             config: &lent.config,
-            presets: &lent.presets,
+            presets: &mut lent.presets,
             layers: LayerRegistry::default,
             pane_ids: &mut lent.pane_ids,
             show_perf: &mut lent.show_perf,
             record_deals: &mut lent.record_deals,
             strip: &mut lent.strip,
             replay: &lent.replay,
+            chart_settings: &mut lent.chart_settings,
             chrome: ArrangementChrome::default(),
         }
     }

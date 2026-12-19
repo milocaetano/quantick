@@ -338,7 +338,9 @@ impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_>
     }
     fn maintain_layers(&mut self, ctx: &egui::Context) {
         let settings = &mut self.surfaces.chart_settings.model_state;
-        super::chart_layers_wiring::LayerWiring::of(self.runtime, settings).maintain(ctx);
+        let pointer_down = ctx.input(|input| input.pointer.any_down());
+        quantick_shell_runtime::layer_wiring::LayerWiring::of(self.runtime, settings)
+            .maintain(pointer_down);
     }
 }
 

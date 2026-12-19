@@ -33,7 +33,6 @@ use quantick_shell_runtime::workspace_runtime::FIRST_TAB_ID;
 use quantick_workspace::workspace_commit::DeskWrite;
 pub(crate) mod arrangement_host;
 use arrangement_host::ArrangementHost;
-mod chart_layers_wiring;
 mod chart_settings_wiring;
 pub(crate) mod chrome;
 pub(crate) mod control_host;
@@ -185,6 +184,7 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
             dock: &mut self.surfaces.dock,
             palette: &mut self.surfaces.market_palette,
             workspace_menu: &mut self.chrome.window_menu.tab_workspace,
+            context: self.presentation.context.as_ref(),
             #[cfg(any(feature = "scenario-harness", test))]
             harness: &self.chrome.harness,
         };
@@ -234,13 +234,14 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
         workspace_calls::WorkspaceOwners {
             runtime: self.runtime.bound_mut(&self.presentation.binding),
             config: self.config,
-            presets: &self.drawings.presets,
+            presets: &mut self.drawings.presets,
             layers: crate::pane::registered_layers,
             pane_ids: self.pane_ids,
             show_perf: &mut self.health.show_perf,
             record_deals: &mut self.chrome.record_deals,
             strip: &mut self.chrome.title_bar.surface,
             replay: &self.surfaces.replay_browser.model_state,
+            chart_settings: &mut self.surfaces.chart_settings.model_state,
             chrome: arrangement_adapter::ArrangementLender {
                 layout: layout_wiring::LayoutLender {
                     drawing_chrome: &mut self.surfaces.drawing_chrome,
@@ -252,6 +253,7 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
                 dock: &mut self.surfaces.dock,
                 palette: &mut self.surfaces.market_palette,
                 workspace_menu: &mut self.chrome.window_menu.tab_workspace,
+                context: self.presentation.context.as_ref(),
                 #[cfg(any(feature = "scenario-harness", test))]
                 harness: &self.chrome.harness,
             },
@@ -430,7 +432,7 @@ impl QuantickApp {
         // What the user last had on the canvas, applied over those defaults and
         // under the autostart hooks below: an env var is an explicit request
         // for this run and must still win (see `LayerWiring::restore`).
-        app.layers().restore();
+        app.layers().restore(&crate::pane::registered_layers());
         // And the workspace itself — the tab strip, each tab's canvas, and the
         // chrome around them. After the config defaults (a saved cockpit is
         // the user's own answer to what a feed declares) and before the
