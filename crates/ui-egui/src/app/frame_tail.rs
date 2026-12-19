@@ -1,6 +1,6 @@
 //! Execute the fixed end-of-frame plan against its actual feature owners.
 use super::arrangement_host::ArrangementHost;
-use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
+use super::paper_panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use crate::{
     feed_notice,
     surfaces::{

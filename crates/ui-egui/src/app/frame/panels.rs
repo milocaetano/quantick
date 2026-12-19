@@ -119,10 +119,10 @@ pub(super) fn draw_dock(
 ) -> SurfaceResponse {
     let ctx = &ui.ctx().clone();
     let (tabs, route) = (&mut runtime.tabs, runtime.broker.sheet());
-    crate::app::paper_wiring::follow_journals(tabs);
+    quantick_shell_runtime::paper_account::follow_journals(tabs);
     let live = if surfaces.dock.model_state.tab() == Some(quantick_workspace::dock::DockTab::Trades)
     {
-        crate::app::paper_wiring::journal_scope(tabs).live
+        quantick_shell_runtime::paper_account::journal_scope(tabs).live
     } else {
         Vec::new()
     };
