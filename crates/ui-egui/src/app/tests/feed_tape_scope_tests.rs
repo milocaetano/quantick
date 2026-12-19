@@ -47,7 +47,7 @@ fn a_crypto_tab_reopens_on_its_filed_custom_look() {
     for (feed, symbol) in [("binance", "BTCUSDT"), ("hyperliquid", "BTC")] {
         let mut app = app_on(shipped_config(), feed, symbol);
         let before = customize_crypto(&mut app);
-        app.layers().maintain(&egui::Context::default());
+        app.layers().maintain(false);
         // What a restart runs for the tab it opens: the store read back.
         let path = crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE);
         let reread = quantick_stores::bubble_asset_store::AssetBubblesStore::load(path).shared();

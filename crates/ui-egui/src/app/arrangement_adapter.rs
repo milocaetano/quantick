@@ -1,8 +1,8 @@
 //! The window's side of the arrangement adapter
 //! ([`quantick_shell_runtime::arrangement_adapter`]): the surfaces it lends as
-//! the adapter's [`ArrangementChrome`] and the owners' [`TradingChrome`], and
-//! the feed a new tab opens on — spawned here, where the feed host lives, and
-//! adopted there.
+//! the adapter's [`ArrangementChrome`] and the owners' [`TradingChrome`] and
+//! [`ThemeChrome`], and the feed a new tab opens on — spawned here, where the
+//! feed host lives, and adopted there.
 use super::layout_wiring::LayoutLender;
 use super::workspace_calls::WorkspaceCalls;
 use crate::pane::PaneSide;
@@ -17,7 +17,7 @@ use quantick_feed::FeedHandle;
 use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture, StripAsk};
 use quantick_shell_runtime::layout_adapter::LayoutChrome;
-use quantick_shell_runtime::workspace_owners::TradingChrome;
+use quantick_shell_runtime::workspace_owners::{ThemeChrome, TradingChrome};
 use quantick_stores::config::{AppConfig, ProviderKind};
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
 use quantick_ui_model::tool_rail::ToolboxDock;
@@ -48,6 +48,7 @@ pub(crate) struct ArrangementLender<'a> {
     pub(super) dock: &'a mut crate::surfaces::dock::DockSurface,
     pub(super) palette: &'a mut crate::surfaces::MarketPaletteSurface,
     pub(super) workspace_menu: &'a mut WorkspaceMenuState,
+    pub(super) context: Option<&'a eframe::egui::Context>,
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) harness: &'a crate::harness::Harness,
 }
@@ -110,6 +111,14 @@ impl ArrangementChrome<EguiShell> for ArrangementLender<'_> {
 impl TradingChrome<EguiShell> for ArrangementLender<'_> {
     fn centre_flow_on_trade(&mut self, tab: &mut Tab, opened: i64, closed: i64) {
         super::frame::panels::center_flow_on_trade(tab, opened, closed, false);
+    }
+}
+
+impl ThemeChrome for ArrangementLender<'_> {
+    fn publish_theme(&mut self, appearance: &quantick_appearance::Appearance) {
+        if let Some(ctx) = self.context {
+            crate::theme::sync(ctx, appearance);
+        }
     }
 }
 

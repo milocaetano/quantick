@@ -49,10 +49,10 @@ fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
         .mask(&app.runtime.style);
     app.runtime.workspace.files.layers_mut().record(mask);
     switch_layer(&mut app, ChartLayer::Crosshair, false);
-    app.layers().maintain(&egui::Context::default());
+    app.layers().maintain(false);
     // A fresh app reads the file, then opens a second market.
     let (mut restored, _restored_ends) = test_app_on_layers_file(&path);
-    restored.layers().restore();
+    restored.layers().restore(&crate::pane::registered_layers());
     let _second = open_second_market(&mut restored);
     assert_eq!(restored.runtime.tabs.len(), 2, "the second market opened");
     assert!(

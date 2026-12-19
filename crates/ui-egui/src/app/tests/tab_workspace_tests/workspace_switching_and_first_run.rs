@@ -1,4 +1,5 @@
 use super::*;
+use quantick_ui_model::chart_settings::FootprintChange;
 
 /// The panes of a time+time+flow canvas arrive one per frame; the first run
 /// waits for all of them, so the seeded recipe is what the tab ends up showing.
@@ -56,7 +57,7 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
         .expect("more than one style");
     let change = quantick_stores::footprint_config::FootprintConfig { style, ..window };
     app.layers()
-        .apply_footprint_change(crate::surfaces::FootprintChange::Applied(Box::new(change)));
+        .apply_footprint_change(FootprintChange::Applied(Box::new(change)));
     app.layout_adapter()
         .indicator_layout()
         .show((edited, PaneSide::Flow), &[ema()]);

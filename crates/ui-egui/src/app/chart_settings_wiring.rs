@@ -1,53 +1,14 @@
 //! Thin egui-side adapter over [`quantick_shell_runtime::chart_settings`].
 use super::arrangement_host::ArrangementHost;
-use super::chart_layers_wiring::LayerWiring;
 use crate::pane::{ChartPane, PaneSide};
 use crate::shell::EguiShell;
 use crate::style::ChartStyle;
 use crate::surfaces::{HostIntent, Surfaces};
 use eframe::egui;
 use quantick_chart::pane_style::StyleTarget;
-use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
-use quantick_shell_runtime::chart_settings::{self as host, ChartSettingsHost};
-use quantick_stores::candle_presets::PresetError;
-use quantick_stores::candle_settings::ChartSettingsTab;
+use quantick_shell_runtime::chart_settings as host;
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_ui_model::chart_settings::{Intent, Persistence, State};
-
-impl LayerWiring<'_> {
-    fn settings_host(&mut self) -> ChartSettingsHost<'_, EguiShell> {
-        ChartSettingsHost {
-            tabs: self.tabs,
-            style: self.style,
-            appearance: self.appearance,
-            style_revision: self.style_revision,
-            state: self.chart_settings,
-            path: crate::store_home::path,
-        }
-    }
-    pub(crate) fn apply_editor_style(&mut self, style: ChartStyle) -> Result<(), PresetError> {
-        self.settings_host().apply_editor_style(style)
-    }
-    pub(crate) fn chart_settings(
-        &mut self,
-        input: ChartSettingsInput,
-    ) -> Result<ChartSettingsResult, PresetError> {
-        self.settings_host().chart_settings(input)
-    }
-    pub(crate) fn log_editor_style(&mut self, preset: Option<crate::style::CandlePreset>) {
-        self.settings_host().log_editor_style(preset);
-    }
-    pub(crate) fn open_target_settings(
-        &mut self,
-        tab: ChartSettingsTab,
-        requested: Option<StyleTarget>,
-    ) {
-        self.settings_host().open_target_settings(tab, requested);
-    }
-    pub(crate) fn open_settings(&mut self, tab: ChartSettingsTab) {
-        self.open_target_settings(tab, None);
-    }
-}
 
 pub(crate) fn prepare<'a>(
     ctx: &egui::Context,

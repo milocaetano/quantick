@@ -29,6 +29,7 @@ pub mod indicator_ops;
 pub mod indicator_worker;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_ops;
+pub mod layer_wiring;
 pub mod layout_adapter;
 pub mod metrics;
 pub mod operator_home;
