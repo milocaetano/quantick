@@ -1,18 +1,19 @@
 //! Shared bubble paint measurements; toolkit colors remain with the painter.
 /// Label font size as a fraction of the bubble radius, and the range it is
 /// held to.
-pub const LABEL_FONT_SCALE: f32 = 0.68;
-pub const LABEL_MIN_FONT_PX: f32 = 8.0;
-pub const LABEL_MAX_FONT_PX: f32 = 11.0;
+const LABEL_FONT_SCALE: f32 = 0.68;
+const LABEL_MIN_FONT_PX: f32 = 8.0;
+const LABEL_MAX_FONT_PX: f32 = 11.0;
 
-/// A bubble label's font size for its painted radius, snapped to whole points.
+/// A bubble label's font size for its painted radius, snapped down to whole
+/// points so a label never outgrows the fit it was sized for.
 /// Each distinct size is a new glyph size in the painter's font atlas: a
 /// continuous size grows it on every zoom step until it is wiped and rebuilt,
 /// so labels take one of the few whole sizes between the bounds instead.
 #[must_use]
 pub fn label_font_px(radius: f32) -> f32 {
     (radius * LABEL_FONT_SCALE)
-        .round()
+        .floor()
         .clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX)
 }
 

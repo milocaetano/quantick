@@ -652,6 +652,7 @@ impl<S: TabShell> Tab<S> {
             None => self.canvas.take_pending_pane(slot, ids),
         };
         let Some(mut pane) = pane else {
+            self.sync_bar_rebuild();
             return;
         };
         pane.seed_from(
@@ -819,7 +820,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Let every pane's selectors settle, then mirror the result onto the
-    /// rebuild indicator ([`Self::sync_bar_rebuild`]).
+    /// rebuild indicator (`sync_bar_rebuild`).
     pub fn apply_spec_changes(&mut self) {
         // Every pane, by address. Settling "the flow pane and the time pane"
         // left the second stacked chart's selector armed for ever: its header
