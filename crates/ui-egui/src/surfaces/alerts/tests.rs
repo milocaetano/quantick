@@ -141,7 +141,7 @@ mod confirmation {
             id: AlertId(7),
             expected_revision: 3,
         };
-        assert_eq!(commands, [Box::new(delete)]);
+        assert_eq!(commands, [delete]);
     }
 }
 fn context() -> Context {

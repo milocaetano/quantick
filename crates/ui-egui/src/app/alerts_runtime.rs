@@ -83,7 +83,7 @@ pub(super) fn after_dock(
     runtime: &mut super::workspace_runtime::WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
     ui: &mut eframe::egui::Ui,
-) -> Vec<Box<quantick_alerts::AlertCommand>> {
+) -> Vec<quantick_alerts::AlertCommand> {
     if surfaces.dock.tab().is_some() {
         surfaces.alerts.close_manager();
     }

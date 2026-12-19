@@ -111,7 +111,7 @@ fn alert_commands_keep_emission_order() {
         })
     };
     let late = LateEffects::fold([alerts(1), HostEffect::BarSwitch(None), alerts(2)]);
-    assert_eq!(late.alert_commands, [command(1), command(2)]);
+    assert_eq!(late.alert_commands, [*command(1), *command(2)]);
     assert_eq!(late.alerts, None, "a command is not a host request");
 }
 

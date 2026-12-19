@@ -158,11 +158,11 @@ pub(super) trait FrameCalls: GatewayPort {
         }
     }
     /// Each alert command as the trader's hand, answered to the editor.
-    fn alert_commands(&mut self, commands: Vec<Box<quantick_alerts::AlertCommand>>) {
+    fn alert_commands(&mut self, commands: Vec<quantick_alerts::AlertCommand>) {
         for command in commands {
             let answer = super::control_host::lend_gateway(self, |access, app| {
                 let runtime = &mut app.workspace_calls().runtime.alerts.core;
-                access.alert_by_hand(runtime, *command)
+                access.alert_by_hand(runtime, command)
             });
             let answer = answer.unwrap_or_else(super::control_host::not_installed);
             self.workspace_calls().surfaces.alerts.settle_call(answer);
