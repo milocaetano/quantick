@@ -62,7 +62,7 @@ Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes
 
 ## Your first change: add an indicator
 
-An indicator written as a Pine script is the smallest real change, and it shows the pattern every feature follows: **a new file plus one registration line**, not edits spread through the app.
+An indicator written as a Pine script is the smallest real change, and it shows the pattern every feature follows: **a new file plus a few catalog entries**, not edits spread through the app. Here that is the script, two catalog entries (step 2) and whatever a counting test names (step 3).
 
 1. Create `crates/ui-egui/scripts/<name>.pine`. Copy `ema.pine` next to it and change the logic.
 2. Register it in `crates/stores/src/script_library/catalog.rs`: one `(name, include_str!(...))` pair in `EMBEDDED_SCRIPTS`, and one `ScriptMetadata` (title, category, description) in `POPULAR_INDICATORS`.
