@@ -87,6 +87,7 @@ impl BookEngine {
             past_tape: self.view.past_tape.clone(),
             tape_retained_from_ms: self.history.tape_retained_from_ms(),
             ladder: self.ladder(),
+            rebuilds: Arc::new(self.rebuilds.clone()),
         }
     }
 

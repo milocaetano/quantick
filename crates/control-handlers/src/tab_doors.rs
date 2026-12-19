@@ -211,11 +211,16 @@ impl<S: TabShell> HealthTab for Tab<S> {
         self.paper.trade_gate()
     }
     fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = PaneHealthRead<'_>>)) {
-        visit(&mut self.panes().map(|(pane, side)| PaneHealthRead {
-            pane_id: pane.id,
-            side: pane_side_dto(side),
-            indicators: &pane.indicators,
-            orderflow: pane.orderflow.as_deref().map(OrderflowPane::cached_health),
+        visit(&mut self.panes().map(|(pane, side)| {
+            let flow = pane.orderflow.as_deref();
+            PaneHealthRead {
+                pane_id: pane.id,
+                side: pane_side_dto(side),
+                indicators: &pane.indicators,
+                orderflow: flow.map(OrderflowPane::cached_health),
+                frame_stages: flow.map_or_else(Vec::new, OrderflowPane::frame_stages),
+                rebuilds: flow.map(|flow| &*flow.published().rebuilds),
+            }
         }));
     }
 }

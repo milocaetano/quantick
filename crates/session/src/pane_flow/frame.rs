@@ -14,6 +14,7 @@ use quantick_engine::BarFootprint;
 use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
+use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks, StageReading};
 use quantick_orderflow::projection::PaneGeometry;
 use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowTapeFrame};
 use quantick_orderflow::tape_view::TapeEnd;
@@ -34,6 +35,31 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         price_range: (f64, f64),
         pane_geometry: Option<PaneGeometry>,
     ) -> Option<Arc<VisibleOrderflow>> {
+        self.project_visible_marked(
+            timeline,
+            lane,
+            on_newest_bar,
+            lane_reference_ms,
+            price_range,
+            pane_geometry,
+            &mut (),
+        )
+    }
+
+    /// [`Self::project_visible`], marking where the request and the pending
+    /// tape's frame end on `marks`. Opens the pane's next frame of stage
+    /// timings ([`Self::record_stages`]).
+    pub fn project_visible_marked(
+        &mut self,
+        timeline: VisibleBarTimeline<'_>,
+        lane: bool,
+        on_newest_bar: bool,
+        lane_reference_ms: Option<i64>,
+        price_range: (f64, f64),
+        pane_geometry: Option<PaneGeometry>,
+        marks: &mut dyn StageMarks,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        self.stage_timings.get_mut().close_frame();
         self.placed.get_mut().take();
         if !self.config.any_layer_enabled() {
             return None;
@@ -64,13 +90,29 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         // only thing a gate here could add is a bar snapshot older than the
         // prints it is supposed to place — which is how a fresh print ends up
         // outside the timeline and drawn nowhere.
+        marks.ended(FrameStage::Request, None);
         let frame = self.complete_pending_frame(&request);
+        marks.ended(
+            FrameStage::PendingTape,
+            Some(self.pane_tape.pending().len()),
+        );
         self.worker.send(BookCommand::Project(request));
         let live = self.tape_end.is_live();
         frame.map(|frame| {
             let edge = self.tape_edge(&frame).filter(|_| live);
             frame.on_clock(edge)
         })
+    }
+
+    /// Add one stage pass's laps to the frame [`Self::project_visible_marked`] opened.
+    pub fn record_stages(&self, laps: &FrameLaps) {
+        self.stage_timings.borrow_mut().absorb(laps);
+    }
+
+    /// The pane's recent frames, stage by stage, for the health summary.
+    #[must_use]
+    pub fn frame_stages(&self) -> Vec<StageReading> {
+        self.stage_timings.borrow().readings()
     }
 
     /// The published frame, with the prints the worker has not published

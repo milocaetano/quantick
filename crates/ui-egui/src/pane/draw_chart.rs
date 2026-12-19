@@ -41,6 +41,7 @@ use quantick_chart::pane_split::{self, PaneSplit};
 use quantick_chart::pointer_compass;
 use quantick_chart::price_tag::TimeChip;
 use quantick_layers::ChartLayer;
+use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
 use quantick_session::trade_scene;
@@ -262,6 +263,7 @@ impl ChartPane {
                 );
             }
             if start.footprint_paints || start.candle_aggression {
+                let mut clock = quantick_shell_runtime::metrics::StageClock::start();
                 history.footprint(
                     &mut self.core.presentation.footprint,
                     &self.core.series.state,
@@ -269,6 +271,10 @@ impl ChartPane {
                     depth_visible,
                     &start,
                 );
+                if let Some(orderflow) = self.core.orderflow.as_ref() {
+                    clock.ended(FrameStage::Footprint, None);
+                    orderflow.record_stages(clock.laps());
+                }
             }
             if flow_execution {
                 flow.regional_aggressions();
