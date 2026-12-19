@@ -12,6 +12,8 @@
 //! recorded count and no type in a large crate may spread its inherent impls
 //! over more files than the signed ceiling ([`type_size`]), the window may not
 //! reach further into the UI crate than its signed ceiling ([`window_reach`]),
+//! the UI crate may not name control-handlers more often than its signed
+//! ceiling ([`ui_handler_mentions`]),
 //! no file in the UI crate may paint through egui more directly than its
 //! signed count ([`direct_paint`]), no production file may return a
 //! `Result<_, String>` ([`panic_hygiene`]), no file may carry an inline test
@@ -91,6 +93,7 @@ mod strategy_describe_tests;
 pub mod test_modules;
 pub mod type_size;
 pub mod ui_free;
+pub mod ui_handler_mentions;
 pub mod ui_tests;
 pub mod window_reach;
 #[cfg(test)]
@@ -337,6 +340,17 @@ pub const GUARDS: &[Guard] = &[
             tighten: window_reach::tighten,
             policy: &window_reach::POLICY,
             measured: window_reach::measured,
+        }],
+    },
+    Guard {
+        name: "ui-handler-mentions",
+        check: ui_handler_mentions::check,
+        check_file: ui_handler_mentions::check_file,
+        ratchets: &[Ratchet {
+            name: "ui-handler-mentions",
+            tighten: ui_handler_mentions::tighten,
+            policy: &ui_handler_mentions::POLICY,
+            measured: ui_handler_mentions::measured,
         }],
     },
     Guard {

@@ -9,8 +9,8 @@ use std::process::Command;
 
 use quantick_guards::type_size::{fields, spread};
 use quantick_guards::{
-    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, ui_free, ui_tests,
-    window_reach,
+    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, ui_free,
+    ui_handler_mentions, ui_tests, window_reach,
 };
 use scratch_dir::ScratchDir;
 
@@ -52,6 +52,7 @@ const CAPS: &str = "!budget 8\nQuantickApp 4\nChartState 4\n";
 /// each specimen is signed at its own reach just before the CLI reads it. A
 /// tree the specimen made unreadable is left unsigned: that is its finding.
 /// These specimens therefore never test window-reach; its own tests do.
+/// The ui-handler-mentions ratchet is signed the same way, for the same reason.
 fn sign_window_reach(root: &std::path::Path) {
     let Ok(reach) = window_reach::measured(root) else {
         return;
@@ -61,6 +62,15 @@ fn sign_window_reach(root: &std::path::Path) {
         window_reach::BASELINE_FILE,
         window_reach::POLICY.section,
         &format!("!budget {reach}\nwindow-reach {reach}\n"),
+    )
+    .unwrap();
+    let mentions = ui_handler_mentions::measured(root).unwrap();
+    let section = ui_handler_mentions::LABEL;
+    quantick_guards::guard_manifest::write_section(
+        root,
+        ui_handler_mentions::POLICY.baseline_file,
+        section,
+        &format!("{section} {mentions}\n"),
     )
     .unwrap();
 }

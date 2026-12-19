@@ -29,6 +29,7 @@ pub const RATCHET_SECTIONS: &[&str] = &[
     "extension-boundary",
     "impl-spread",
     "struct-width",
+    "ui-handler-mentions",
     "ui-test-files",
     "ui-test-lines",
     "window-reach",

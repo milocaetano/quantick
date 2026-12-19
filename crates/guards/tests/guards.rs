@@ -18,7 +18,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 19] = [
+const TESTED: [&str; 20] = [
     "size",
     "language",
     "encoding",
@@ -38,6 +38,7 @@ const TESTED: [&str; 19] = [
     "panic-hygiene",
     "test-modules",
     "ui-tests",
+    "ui-handler-mentions",
 ];
 
 /// Run one named guard and fail with everything it found.
@@ -187,6 +188,13 @@ fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
 #[test]
 fn the_ui_crate_test_code_stays_within_its_ceilings() {
     assert_clean(TESTED[18]);
+}
+
+/// The UI crate names control-handlers no more often than its signed
+/// ceiling, and a count that fell has had the ceiling tightened.
+#[test]
+fn the_ui_names_control_handlers_no_more_than_the_recorded_ceiling() {
+    assert_clean(TESTED[19]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
