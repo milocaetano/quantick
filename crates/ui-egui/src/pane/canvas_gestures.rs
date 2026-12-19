@@ -153,27 +153,6 @@ impl ChartPane {
         !tape || (self.orderflow.is_some() && self.frame.lane_time_strip.is_some())
     }
 
-    /// A time axis back where it opened: the candles' spacing, or the tape's
-    /// window onto its setting. The strip's double-click and the named call
-    /// both land here; `false`, and nothing moves, on a pane without that axis.
-    pub(crate) fn reset_time_axis(&mut self, tape: bool) -> bool {
-        if !self.has_time_axis(tape) {
-            return false;
-        }
-        match self.orderflow.as_mut().filter(|_| tape) {
-            Some(orderflow) => orderflow.reset_live_lane_window(),
-            None => self.model.viewport.reset_zoom(),
-        }
-        true
-    }
-
-    /// Back to live with the last price centred — `zoom_in`, the candles twice
-    /// as wide — as the canvas's double and triple click do; `false`, and
-    /// nothing moves, in tape only, where those clicks land on the tape.
-    pub(crate) fn live_centre(&mut self, zoom_in: bool) -> bool {
-        !self.tape_modes().0 && self.model.live_centre(zoom_in)
-    }
-
     /// Up and down pans the shared price axis wherever the drag is; sideways
     /// it pans the candles, or over the tape the tape's own time: rightward
     /// reveals older prints.

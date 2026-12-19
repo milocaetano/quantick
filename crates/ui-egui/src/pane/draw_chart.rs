@@ -43,6 +43,7 @@ use quantick_chart::price_tag::TimeChip;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
+use quantick_session::pane_stack::TabPane as _;
 use quantick_session::trade_scene;
 use quantick_stores::config::FeedCapabilities;
 

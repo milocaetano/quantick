@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::paper_account::PaperAccount as HostAccount;
 use quantick_alerts::AlertError;
 use quantick_chart::state::SpecSelector;
 use quantick_chart_interaction::pane::PaneSide;
@@ -19,7 +20,7 @@ use quantick_control_handlers::{
     session::{ReplayReading, SessionTab},
     settings::{SettingsOwner, SettleError},
     strategy_describe::StrategyDescribeHost,
-    trade::{DeskReport, PaperHost, PaperOwner, TradeDesk},
+    trade::{PaperHost, PaperOwner, TradeDesk},
     widgets::WidgetError,
     window_act::{WindowHost, WindowOwner},
     workspace_book::WorkspaceBookHost,
@@ -37,12 +38,7 @@ use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::{
     PaperAccount,
-    report::{
-        ledger_state::{LedgerView, LedgerViewChange},
-        scope::PreparedReport,
-        session_edit::{JournalEdit, JournalEditOutcome, JournalScope, SessionEditError},
-        snapshot::{ReportChange, ReportReadout},
-    },
+    report::session_edit::{JournalEdit, JournalEditOutcome, JournalScope, SessionEditError},
 };
 use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
 use quantick_session::strategy_desk::{Asset, StrategyDeskCommand};
@@ -133,16 +129,18 @@ impl Default for FakeHost {
     }
 }
 
-struct FakeTradeDesk(TabPaper);
+/// A desk on the host's own account, whose report answers through it.
+struct FakeTradeDesk(TabPaper<HostAccount>);
 
 impl FakeTradeDesk {
     fn new() -> Self {
-        Self(TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new())))
+        let core = PaperAccount::with_trades_dir(PathBuf::new());
+        Self(TabPaper::new(HostAccount::new(core)))
     }
 }
 
 impl std::ops::Deref for FakeTradeDesk {
-    type Target = TabPaper;
+    type Target = TabPaper<HostAccount>;
     fn deref(&self) -> &Self::Target {
         &self.0
     }
@@ -151,20 +149,6 @@ impl std::ops::Deref for FakeTradeDesk {
 impl std::ops::DerefMut for FakeTradeDesk {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
-    }
-}
-
-impl DeskReport for FakeTradeDesk {
-    fn show_report(&mut self, _: PreparedReport) {}
-    fn reset_report(&mut self) {}
-    fn report_change(&mut self, _: Option<ReportChange>, _: TzOffset) -> ReportReadout {
-        panic!("unused in ui_commands_tests")
-    }
-    fn selected_trade_index(&self) -> Option<usize> {
-        None
-    }
-    fn ledger_view(&mut self, _: &LedgerViewChange) -> (LedgerView, bool) {
-        panic!("unused in ui_commands_tests")
     }
 }
 

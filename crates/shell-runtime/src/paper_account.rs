@@ -26,8 +26,12 @@
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 
+use quantick_control_handlers::trade::{DeskReport, ReportingAccount};
+use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount as Core;
-use quantick_paper::report::snapshot::ReportEnv;
+use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
+use quantick_paper::report::scope::PreparedReport;
+use quantick_paper::report::snapshot::{ReportChange, ReportEnv, ReportReadout};
 
 use crate::paper_report::ReportState;
 
@@ -205,6 +209,32 @@ impl PaperAccount {
         (report, core.report_env())
     }
 }
+
+/// The report half of the tab's desk: the report and the ledger are this
+/// host's state, so it answers them; every trade call is `TradeDesk`'s own
+/// over the tab's paper that holds this account.
+impl DeskReport for PaperAccount {
+    fn report_change(&mut self, change: Option<ReportChange>, tz: TzOffset) -> ReportReadout {
+        let (report, env) = self.report_parts();
+        report.change(change, tz, &env)
+    }
+    fn reset_report(&mut self) {
+        let (report, env) = self.report_parts();
+        report.reset(&env);
+    }
+    fn show_report(&mut self, report: PreparedReport) {
+        let intent = quantick_ui_model::paper_report::Intent::Scoped(Box::new(report));
+        self.report.update(intent);
+    }
+    fn selected_trade_index(&self) -> Option<usize> {
+        self.report.selected_trade()
+    }
+    fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
+        self.report_parts().0.ledger_view(change)
+    }
+}
+
+impl ReportingAccount for PaperAccount {}
 
 /// The trades folder and every file any tab is still journaling to.
 pub fn journal_scope<S>(
