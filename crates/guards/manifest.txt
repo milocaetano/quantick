@@ -4,18 +4,18 @@
 
 [app-lines]
 # Ceiling for the production lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
-# The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/app_lines.rs.
+# The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/app_lines.rs.
 crates/ui-egui 53551
 
 [app-ui-free]
 # Ceiling for UI-free production lines in crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
-# The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/ui_free.rs.
+# The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/ui_free.rs.
 # A file left out of the total is signed `!exempt <path> <reason>`; none is.
 crates/ui-egui 5455
 
 [context]
 # Byte ceilings for the instruction files a session loads; the `!budget` caps what every session pays whichever skill runs.
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/context.rs.
+# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/context.rs.
 !budget 15172
 .claude/skills/implement/ 10769
 .claude/skills/ui-harness/ 10588
@@ -24,7 +24,7 @@ CLAUDE.md 6541
 
 [cycle]
 # Module-cycle ceilings per crate; a crate not listed is capped at zero.
-# Each entry carries the reason it still exists; the `!budget` line plus the `*.d/` fragments give the effective number. Rule: crates/guards/src/cycle.rs.
+# Each entry carries the reason it still exists; the `!budget` line plus the raise files in `crates/guards/raises/` give the effective number. Rule: crates/guards/src/cycle.rs.
 # `app.rs` defines `QuantickApp`, which every control-plane call operates on;
 # `QuantickApp` draws `surfaces`; and `surfaces/agent_popup.rs` reaches back
 # into `control` for the popup's own state. So `app -> surfaces -> control ->
@@ -50,7 +50,7 @@ CLAUDE.md 6541
 
 [direct-paint]
 # Direct egui painter calls per file under crates/ui-egui/src.
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/direct_paint.rs.
+# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/direct_paint.rs.
 !budget 10
 crates/ui-egui/src/app/menu_bar/workspace_rows.rs 1
 crates/ui-egui/src/app/screenshot.rs 1
@@ -61,7 +61,7 @@ crates/ui-egui/src/toolbar/layout_popover.rs 1
 [extension-boundary]
 # Implementation-line caps for the ChartState and QuantickApp root types, and the
 # normalized declarations of the root and port shapes, one `!shape` line each.
-# The `!budget` line plus the `*.d/` fragments give the effective caps; amendment notes
+# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective caps; amendment notes
 # sit beside the shape they changed; the rule is in crates/guards/src/extension_boundary.rs.
 !shape ChartState	pub|struct |spec : BarConfiguration|timeline_revision : u64|series_revision : u64|builder : Box < dyn BarBuilder >|trades : TradeTape|backfill_trade_count : usize|backfill_done : bool|bars : Vec < Bar >|partial : Option < Bar >|backfill_boundary : Option < usize >|footprints : FootprintSeries|price_grid : PriceGrid|tape_reference_price : Option < Decimal >|footprint_enabled : bool|deal_samples : Vec < DealSample >|readings_held : bool|venue_lead : venue_lead :: VenueLead
 !shape IndicatorHost	pub|trait |fn pane_id ( & self ) -> u64 ;|fn add ( & mut self , source : IndicatorSource ) -> SlotId ;|fn remove ( & mut self , slot : SlotId ) ;
@@ -76,12 +76,12 @@ QuantickApp 877
 
 [impl-spread]
 # One ceiling: the most files one type's inherent impl blocks may span.
-# The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/type_size/spread.rs.
+# The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/type_size/spread.rs.
 impl-spread 8
 
 [struct-width]
 # Field-count ceilings for the wide structs (30 or more fields when recorded).
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/type_size/fields.rs.
+# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/type_size/fields.rs.
 !budget 219
 control-wire::OrderflowHealthSnapshot 31
 orderflow::BookEngine 31
@@ -96,7 +96,7 @@ ui-egui::ChartPane 8
 # Signed exceptions to the 1,000-line cap on a ui-egui test file, at their counts when the cap was set.
 # Entries only fall: split a file by behaviour or move its tests to the headless owner crate, then run
 # `cargo run -p quantick-guards -- --tighten`, which lowers an entry or drops it once its file is gone or under the cap.
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/ui_tests.rs.
+# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/ui_tests.rs.
 !budget 4595
 crates/ui-egui/src/app/tests/drag_to_close_matrix_tests.rs 1066
 crates/ui-egui/src/app/tests/feeds_sources_tests.rs 1125
@@ -106,13 +106,13 @@ crates/ui-egui/src/app/tests/session_length_tests.rs 1132
 [ui-test-lines]
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
-# It only falls; `--tighten` writes the cut. The entry is its own budget; the `*.d/` fragments add to it;
+# It only falls; `--tighten` writes the cut. The entry is its own budget; the raise files in `crates/guards/raises/` add to it;
 # the rule is in crates/guards/src/ui_tests.rs.
 crates/ui-egui 79639
 
 [window-reach]
 # One ceiling: the production items that reach the window type in crates/ui-egui/src.
-# The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/window_reach.rs.
+# The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/window_reach.rs.
 window-reach 53
 
 [ui-handler-mentions]

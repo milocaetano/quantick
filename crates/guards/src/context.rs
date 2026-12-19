@@ -168,7 +168,7 @@ pub const REMEDY: &str = "A context file over its ceiling is a cost every sessio
                           A skill's references/ are read on demand, so a dimension or a step that \
                           most reviews waive costs nothing until it is in scope. Raising a \
                           ceiling on purpose is still allowed: write a new file in \
-                          crates/guards/context-baseline.d/ named for the branch, `<path> +N` \
+                          crates/guards/raises/context--<branch>.txt, `<path> +N` \
                           with a comment saying why. A file \
                           that shrank needs no argument — `cargo run -p quantick-guards -- \
                           --tighten` writes the new number.";
@@ -198,7 +198,7 @@ pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceilings now total less than
 
 /// What the guard asks for when the baseline itself cannot be read as data.
 pub const BASELINE_REMEDY: &str = "The baseline could not be read as data, so no ceiling was checked at all — this is a syntax \
-     finding, not a size one. Every line in crates/guards/context-baseline.txt is blank, a `#` \
+     finding, not a size one. Every line in the [context] section of crates/guards/manifest.txt is blank, a `#` \
      comment, the one `!budget <count>` directive, or a `<path> <count>` pair. Fix the line the \
      finding names and the guard resumes. Until then it is not reporting a lean set of \
      instructions, it is reporting that it could not look.";

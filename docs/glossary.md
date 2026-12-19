@@ -13,7 +13,7 @@ The project's terms, defined once. Contributors start at [CONTRIBUTING.md](../CO
   rule breaks, such as the dependency direction or a file-size cap.
 - **Ratchet**: a guard whose limit may only go down; raising one needs a
   recorded reason. To **tighten** is to lower it to the current measurement.
-- **Baseline fragment**: a small file in a `*-baseline.d/` folder that records
+- **Raise file**: a small file in `crates/guards/raises/` that records
   one branch's change to a ratchet, so two branches never edit the same file.
 - **Docking**: adding a feature as a new file plus one registration line,
   instead of edits spread through the app.

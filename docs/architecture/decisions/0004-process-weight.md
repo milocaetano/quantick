@@ -25,7 +25,7 @@ rest and proposes what to cut.
 No CI history survives in Git, so two proxies are used, both over the 30 days
 since 2026-11-13:
 
-- **Fragments**: baseline fragments added under `crates/guards/*-baseline.d/`.
+- **Fragments**: raise files added under `crates/guards/raises/`.
   A fragment is a PR that grew past a ratchet and signed for the growth. That
   is friction a reviewer can see, not a prevented regression.
 - **Fixes**: commits whose subject says the change answers a guard's finding

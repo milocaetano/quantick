@@ -44,7 +44,7 @@ pub const SLACK: usize = crate::ui_free::SLACK;
 pub const REMEDY: &str = "Over the ceiling, the UI crate grew. New code that is not drawing \
     belongs in a crate below `ui-egui`; code that is drawing docks as a new file against an existing \
     port, and pays for itself by moving as many lines out of crates/ui-egui in the same change. A \
-    deliberate raise is a new file in crates/guards/app-lines-baseline.d/ named for the branch, \
+    deliberate raise is a new file at crates/guards/raises/app-lines--<branch>.txt, \
     `crates/ui-egui +N` with a comment saying why, never an edit to the baseline \
     every open branch would conflict on. A total that fell needs no argument: `cargo run -p quantick-guards -- --tighten` \
     writes the new number.";
@@ -55,7 +55,7 @@ pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceiling fell and the !budget
     total, and only ever downward.";
 
 /// What the guard asks for when the baseline itself cannot be read as data.
-pub const BASELINE_REMEDY: &str = "crates/guards/app-lines-baseline.txt could not be read as \
+pub const BASELINE_REMEDY: &str = "The [app-lines] section of crates/guards/manifest.txt could not be read as \
     data, so no ceiling was checked. Every line is blank, a `#` comment, the one \
     `!budget <count>` directive, or `crates/ui-egui <count>`. Fix the line the finding names.";
 

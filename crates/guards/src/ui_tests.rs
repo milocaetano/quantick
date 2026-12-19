@@ -125,8 +125,8 @@ pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceilings fell and the !budge
     total, and only ever downward.";
 
 /// What the guard asks for when a baseline cannot be read as data.
-pub const BASELINE_REMEDY: &str = "A ui-egui test baseline (crates/guards/ui-test-lines-baseline.txt \
-    or crates/guards/ui-test-files-baseline.txt) could not be read as data, so no ceiling was \
+pub const BASELINE_REMEDY: &str = "A ui-egui test baseline (the [ui-test-lines] or [ui-test-files] \
+    section of crates/guards/manifest.txt) could not be read as data, so no ceiling was \
     checked. Every line is blank, a `#` comment, the one `!budget <count>` directive, or \
     `<path> <count>`; the lines baseline holds the one `crates/ui-egui` entry. Fix the line the \
     finding names.";

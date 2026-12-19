@@ -33,7 +33,7 @@ Rates: both edited production app methods are rare attachment operations. The sc
 
 ## Exact contracts and independently measured budgets
 
-The `!shape` lines of `crates/guards/extension-roots-baseline.txt` record normalized declaration visibility, field names/types/visibility in declaration order, current IndicatorSlots lifetime, and exact IndicatorHost method signatures. These are readable token contracts, not hashes or counts. The unchanged shapes comprise QuantickApp's 24 fields, ChartState's 14, IndicatorSlots' five and IndicatorHost's two methods; those counts describe the contract and do not enforce it.
+The `!shape` lines of the [extension-boundary] section of `crates/guards/manifest.txt` record normalized declaration visibility, field names/types/visibility in declaration order, current IndicatorSlots lifetime, and exact IndicatorHost method signatures. These are readable token contracts, not hashes or counts. The unchanged shapes comprise QuantickApp's 24 fields, ChartState's 14, IndicatorSlots' five and IndicatorHost's two methods; those counts describe the contract and do not enforce it.
 
 Its entries are separate root caps. The origin scanner inventory and independent Python measurement agree on every one of 24 explicit declaration/implementation spans after sorting by `(path,start,end,root)`. Origin counts are QuantickApp **10,243**, ChartState **429**. The native adapter extraction lowers QuantickApp to **10,240**; ChartState remains **429**. The recorded combined permissions total is **10,669**, but each individual cap is enforced independently: shrinking ChartState cannot buy a QuantickApp deposit.
 

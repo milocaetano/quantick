@@ -95,7 +95,7 @@ pub const REMEDY: &str = "A type whose inherent impl blocks span more files than
     same private state, and the size ratchet cannot see that because each file stays small. Give \
     the new behaviour an owner type of its own, or a trait the type implements at a port in the \
     module that needs it, or fold the new impl into a file that already holds one. A deliberate \
-    raise is a new file in crates/guards/impl-spread-baseline.d/ named for the branch, \
+    raise is a new file at crates/guards/raises/impl-spread--<branch>.txt, \
     `impl-spread +N` with a comment saying why, never an edit to the baseline. \
     A spread that fell needs no argument: `cargo run -p quantick-guards -- --tighten` writes the \
     new ceiling.";
@@ -106,7 +106,7 @@ pub const BUDGET_SLACK_REMEDY: &str = "The impl-spread ceiling fell and the !bud
     total, and only ever downward.";
 
 /// What the guard asks for when the baseline itself cannot be read as data.
-pub const BASELINE_REMEDY: &str = "crates/guards/impl-spread-baseline.txt could not be read as \
+pub const BASELINE_REMEDY: &str = "The [impl-spread] section of crates/guards/manifest.txt could not be read as \
     data, so no spread was checked. Every line is blank, a `#` comment, the one \
     `!budget <count>` directive, or `impl-spread <files>`. Fix the line the finding names.";
 

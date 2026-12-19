@@ -51,7 +51,7 @@
 //! # The allowlist
 //!
 //! A remaining hit is legitimate only with a signed reason, in
-//! `crates/guards/headless-allowlist.txt`: the file, the identifier, and the
+//! the [headless] section of `crates/guards/manifest.txt`: the file, the identifier, and the
 //! sentence saying why. A stale entry — one naming a hit that no longer
 //! exists — is itself a finding, because an allowlist nobody prunes becomes a
 //! list of permissions granted to code that is gone, and the next author reads
@@ -146,7 +146,7 @@ const RULE_TOLD_TIME: &str = "CLAUDE.md: Architecture, `feed` owns the runtimes,
 pub const REMEDY_TOLD_TIME: &str = "The window reads a clock or starts a thread itself. Use the \
      frame's `now` its caller hands down, or call the owner in `quantick_shell_runtime` \
      (`metrics::instant_now`, `metrics::wall_clock_ms`, `threads::spawn_detached`). A site that \
-     cannot move is signed in `crates/guards/headless-allowlist.txt` with the file, the \
+     cannot move is signed in the [headless] section of `crates/guards/manifest.txt` with the file, the \
      identifier and the reason.";
 
 /// The rule a finding in a [`TOOLKIT_FREE_CRATES`] crate cites.
@@ -268,10 +268,10 @@ pub const REMEDY: &str = "Production source in a crate `CLAUDE.md` calls headles
      or `feed` own the runtime and *tell* this crate what it needs, the way `replay` and \
      `strategy` are told how much time passed, and use `BTreeMap`/`Vec` where order must be \
      stable. If the site genuinely cannot ship a wrong answer, sign it in \
-     `crates/guards/headless-allowlist.txt` with the file, the identifier and the reason.";
+     the [headless] section of `crates/guards/manifest.txt` with the file, the identifier and the reason.";
 
 /// What the guard asks for when the allowlist names something that is gone.
-pub const REMEDY_STALE: &str = "An entry in `crates/guards/headless-allowlist.txt` permits something no longer in the \
+pub const REMEDY_STALE: &str = "An entry in the [headless] section of `crates/guards/manifest.txt` permits something no longer in the \
      source. Delete the line. An allowlist nobody prunes becomes a list of permissions granted \
      to code that is gone, which the next author reads as precedent.";
 
