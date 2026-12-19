@@ -471,3 +471,63 @@ fn a_session_tripped_at_start_latches_every_simulator_on_its_first_frame() {
         "no venue is built for it"
     );
 }
+
+#[test]
+fn a_trip_builds_the_broker_venue_to_latch_it_and_a_route_armed_after_takes_no_entry() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    assert_eq!(wiring.borrow().built, 1, "the bridge must hear of it");
+    let kill = session.read(&host).kill;
+    assert!(kill.broker.expect("the loose venue").halted);
+    assert!(!kill.broker_unreached);
+    assert_eq!(
+        kill.unlocked_assets,
+        ["WINZ26"],
+        "no lock here: said, not swallowed"
+    );
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    let sent = host
+        .tabs
+        .active()
+        .place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    assert_eq!(sent, [VenueEvent::Rejected(RejectReason::KillHalted)]);
+}
+
+#[test]
+fn a_venue_built_after_the_trip_is_latched_on_the_next_frame() {
+    let (mut session, _wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(SourceFacts::default());
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    assert_eq!(
+        session.read(&host).kill.broker,
+        None,
+        "broker routes are off"
+    );
+    host.source = LIVE;
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    session.frame(&mut host);
+    assert!(session.read(&host).kill.broker.expect("built since").halted);
+    let sent = host
+        .tabs
+        .active()
+        .place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    assert_eq!(sent, [VenueEvent::Rejected(RejectReason::KillHalted)]);
+}
+
+#[test]
+fn a_trip_no_bridge_could_hear_says_so() {
+    let (mut session, _wiring) = session_without_terminal();
+    let mut host = Host::new(LIVE);
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    let kill = session.read(&host).kill;
+    assert!(kill.tripped && kill.broker_unreached && kill.broker.is_none());
+}

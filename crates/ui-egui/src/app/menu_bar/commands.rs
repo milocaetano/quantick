@@ -79,7 +79,7 @@ impl MenuCommand {
 
     /// Whether this changes or trades the chart on screen, so means nothing
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
-    /// are not the chart's.
+    /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) const fn needs_chart(&self) -> bool {
         matches!(
             self,
@@ -97,7 +97,7 @@ impl MenuCommand {
                             | WindowAct::ToggleLegend
                     )
             )
-        )
+        ) && !matches!(self, Self::Call(MenuCall::Trade(TradeCommand::Kill { .. })))
     }
 }
 

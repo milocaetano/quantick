@@ -330,23 +330,27 @@ impl PaperAccount {
         let _ = self.told_lock();
     }
 
-    /// Trip (`on`) or clear the kill switch on every venue this account
-    /// holds; a trip also locks its asset on every route for the day, once
-    /// an asset and a date are told.
-    pub fn kill(&mut self, on: bool) {
-        self.halt_all(on);
-        if let Some(lock) = self.trading_lock().filter(|_| on) {
-            let asset = self.lock_at().asset;
-            for route in crate::trading_lock::ROUTES {
-                let _ = lock.lock_now(crate::trading_lock::RouteAsset { route, asset });
-            }
-        }
+    /// Latch (`on`) or clear the kill switch on every venue this account
+    /// holds. Answers whether a venue refused it (a broker's clear, link down).
+    pub fn halt_all(&mut self, on: bool) -> bool {
+        let events = self.venue.kill(on);
+        let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+        self.handle_events(events);
+        refused
     }
 
-    /// [`Self::kill`]'s latch alone, no day locked.
-    pub fn halt_all(&mut self, on: bool) {
-        let events = self.venue.kill(on);
-        self.handle_events(events);
+    /// Lock this account's asset on every route for the rest of the session
+    /// date; `false` when it cannot: no lock, no asset or no date told yet.
+    #[must_use]
+    pub fn lock_today(&self) -> bool {
+        let Some(lock) = self.trading_lock() else {
+            return false;
+        };
+        let asset = self.lock_at().asset;
+        (crate::trading_lock::ROUTES.into_iter()).all(|route| {
+            lock.lock_now(crate::trading_lock::RouteAsset { route, asset })
+                .is_ok()
+        })
     }
 
     /// Whether the simulator's kill switch is latched, shown or not.

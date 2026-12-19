@@ -6,6 +6,8 @@
 //! are offered), what a staged capture shows, and the words painted.
 
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
+use std::collections::BTreeSet;
+
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -65,6 +67,10 @@ pub struct KillReport {
     pub simulators_halted: bool,
     /// The broker venue's latch and its bridge's, once a venue is built.
     pub broker: Option<quantick_trading::broker::KillBridge>,
+    /// Broker routes are offered but no broker venue could be built.
+    pub broker_unreached: bool,
+    /// Charts a trip could not lock for the day (no lock or date yet).
+    pub unlocked_assets: Vec<String>,
 }
 
 /// The route, the one broker venue and what builds it.
@@ -82,6 +88,8 @@ pub struct BrokerSession {
     revived_ms: Option<i64>,
     /// The kill switch is tripped.
     killed: bool,
+    /// Tripped this run: every chart's asset is locked; those that could not be.
+    locks: Option<BTreeSet<String>>,
 }
 
 /// How often a reconnecting route asks the connector to revive its link, in
@@ -107,6 +115,7 @@ impl BrokerSession {
             staged: None,
             revived_ms: None,
             killed: false,
+            locks: None,
         }
     }
 
@@ -121,7 +130,8 @@ impl BrokerSession {
     ///
     /// # Errors
     ///
-    /// [`Refusal::AgentCannotClearKill`]: only the trader clears it.
+    /// [`Refusal::AgentCannotClearKill`]: only the trader clears it;
+    /// [`Refusal::LinkDown`]: the broker could not be asked to clear.
     pub fn kill(
         &mut self,
         host: &mut dyn RouteHost,
@@ -131,23 +141,35 @@ impl BrokerSession {
         if !on && actor == Actor::Agent {
             return Err(Refusal::AgentCannotClearKill);
         }
-        self.killed = on;
-        self.desk.kill(host, on);
+        self.ensure_venue(host);
+        let refused = self.desk.kill(host, on) && !on;
+        self.killed = on || refused;
+        self.locks = (self.locks.take()).or_else(|| on.then(BTreeSet::new));
+        self.hold_kill(host);
         self.refresh(host);
-        Ok(())
+        (!refused).then_some(()).ok_or(Refusal::LinkDown)
     }
 
-    /// While tripped, latch a simulator that is not: a tab opened since.
-    fn hold_kill(&self, host: &mut dyn RouteHost) {
+    /// While tripped, latch a chart opened or a venue built since, and lock.
+    fn hold_kill(&mut self, host: &mut dyn RouteHost) {
         if !self.killed {
             return;
         }
+        if self.desk.venue(host).is_some_and(|venue| !venue.halted()) {
+            let _ = self.desk.kill(host, true);
+        }
         for key in host.tabs() {
-            if let Some(account) = host
-                .account_mut(key)
-                .filter(|account| !account.sim_halted())
-            {
-                account.halt_all(true);
+            let Some(account) = host.account_mut(key) else {
+                continue;
+            };
+            if !account.sim_halted() {
+                let _ = account.halt_all(true);
+            }
+            if let Some(unlocked) = self.locks.as_mut() {
+                unlocked.remove(account.symbol());
+                if !account.lock_today() {
+                    unlocked.insert(account.symbol().to_owned());
+                }
             }
         }
     }
@@ -278,6 +300,8 @@ impl BrokerSession {
                     .filter_map(|key| host.account(key))
                     .all(PaperAccount::sim_halted),
                 broker: self.desk.venue(host).map(BrokerVenue::kill_bridge),
+                broker_unreached: source.broker_enabled && !self.desk.has_venue(),
+                unlocked_assets: (self.locks.iter().flatten().cloned()).collect(),
             },
         }
     }

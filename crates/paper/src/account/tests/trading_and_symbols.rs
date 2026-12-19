@@ -353,7 +353,7 @@ fn a_halt_sweeps_the_simulator_and_refuses_entries_until_resumed() {
     account.handle_events(events);
     assert_eq!(account.working_orders().len(), 1);
 
-    account.kill(true);
+    assert!(!account.halt_all(true));
     assert!(account.halted());
     assert!(account.working_orders().is_empty(), "cancelled at once");
     let entry = Command::PlaceMarket {
@@ -381,7 +381,7 @@ fn a_halt_sweeps_the_simulator_and_refuses_entries_until_resumed() {
     let text = std::fs::read_to_string(file.path()).expect("readable");
     assert!(text.contains(",kill_switch,"), "{text}");
 
-    account.kill(false);
+    assert!(!account.halt_all(false));
     assert!(!account.halted());
     assert!(matches!(
         account.dispatch(entry).as_slice(),

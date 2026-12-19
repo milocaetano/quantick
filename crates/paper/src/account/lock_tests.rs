@@ -804,13 +804,11 @@ fn a_dragged_position_leg_asks_only_when_it_loosens_the_stop() {
 mod lock_budget_tests;
 
 #[test]
-fn a_kill_switch_trip_locks_the_asset_on_every_route_for_the_day_and_its_clear_lifts_none() {
+fn a_kill_switch_trip_locks_the_asset_on_every_route_for_the_day() {
     let dir = ScratchDir::new("account-kill-lock");
     let (mut win, lock) = account_under(&dir, LockRules::default());
     win.set_lock_asset("WIN");
-    win.kill(true);
-    win.kill(false);
-    assert!(!win.sim_halted(), "cleared");
+    assert!(win.lock_today());
     let report = lock.report();
     let rows = (report.routes.iter()).filter(|view| view.asset.as_deref() == Some("WIN"));
     let manual: Vec<_> = rows
@@ -818,4 +816,9 @@ fn a_kill_switch_trip_locks_the_asset_on_every_route_for_the_day_and_its_clear_l
         .collect();
     assert_eq!(manual, [("sim", true), ("demo", true), ("real", true)]);
     assert!(!win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    let unlocked = PaperAccount::with_trades_dir(dir.path().join("bare"));
+    assert!(
+        !unlocked.lock_today(),
+        "no lock and no asset: said, not swallowed"
+    );
 }

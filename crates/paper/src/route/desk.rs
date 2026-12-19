@@ -9,7 +9,7 @@
 //! home account and that chart's entries stand by. The home chart itself
 //! ceasing to route disarms. Tabs come as an [`AccountsPort`]; nothing reads a clock.
 
-use quantick_trading::{BrokerVenue, LinkState, VenueNotice};
+use quantick_trading::{BrokerVenue, LinkState, VenueEvent, VenueNotice};
 
 use super::{
     AccountKey, AccountRoute, Actor, Leave, Refusal, Route, RouteChange, RouteFacts, RouteRequest,
@@ -115,15 +115,19 @@ impl BrokerDesk {
 
     /// Latch (`on`) or clear every venue that can hold exposure: each tab's
     /// simulator and the broker venue wherever it sits, attached or not.
-    pub fn kill(&mut self, port: &mut dyn AccountsPort, on: bool) {
+    /// Answers whether a venue refused it.
+    pub fn kill(&mut self, port: &mut dyn AccountsPort, on: bool) -> bool {
+        let mut refused = false;
         for key in port.tabs() {
-            if let Some(account) = port.account_mut(key) {
-                account.kill(on);
-            }
+            refused |= port
+                .account_mut(key)
+                .is_some_and(|account| account.halt_all(on));
         }
         if let Some(loose) = self.loose.as_mut() {
-            let _ = if on { loose.halt() } else { loose.resume() };
+            let events = if on { loose.halt() } else { loose.resume() };
+            refused |= (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
         }
+        refused
     }
 
     /// The route's facts: config, the chart's source, and the broker's own report.
