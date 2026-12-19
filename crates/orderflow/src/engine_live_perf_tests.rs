@@ -13,6 +13,8 @@ use std::hint::black_box;
 mod live_reuse_tests;
 #[path = "engine_price_pan_tests.rs"]
 mod price_pan_tests;
+#[path = "engine_settled_blocks_tests.rs"]
+mod settled_blocks_tests;
 
 #[path = "pane_frame_budget_tests.rs"]
 mod pane_frame_budget_tests;

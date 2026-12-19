@@ -98,20 +98,20 @@ const DEPTH_BOOK: Budget = Budget {
 /// built over the axis padded a screen each side, so a vertical drag finds
 /// its heat already there; this book's depth sits just outside the narrow
 /// axis, so the padding holds ten times the axis' cells (36,000 against
-/// 2,984). Calibrated on `fix/deep-book-worker-cost`: 12,810.5 allocations,
-/// 28,381,261 bytes (27.1 MiB) and 15,987,925 copy bytes (15.2 MiB) per
-/// rebuild; 17,513,574 copy bytes on the ten times longer session. The
-/// drafts are sized once and the cap ranks them in place, so they are no
-/// longer copied as they grow: the copy bytes fell from 33.3 MiB, and the
-/// bytes rose by the drafts' one exact allocation. Bytes are declared at
-/// 1.03x: a copy of the liquidity history per projection adds 4.45 MB a
-/// rebuild here, and the budget must catch it.
+/// 2,984). Closed bars' heat is read from blocks swept once
+/// (`HeatBlocks`): only the open bar is swept per rebuild. Calibrated on
+/// `fix/settled-heat-blocks`: 4,312.9 allocations, 20,715,000 bytes
+/// (19.8 MiB) and 12,443,711 copy bytes (11.9 MiB) per rebuild; 4,585.3,
+/// 21,006,855 and 14,426,331 on the ten times longer session (from 12,810.5
+/// allocations, 27.1 MiB and 15.2 MiB before blocks). Bytes are declared at
+/// 1.05x the longer session: a copy of the liquidity history per projection
+/// adds 4.45 MB a rebuild here, and the budget must catch it.
 const FRAME_BOOK: Budget = Budget {
     path: "orderflow.frame.book",
     unit: "frame",
-    allocs: 14_000.0,
-    bytes: 28.0 * MIB,
-    copy_bytes: 18.0 * MIB,
+    allocs: 5_000.0,
+    bytes: 21.0 * MIB,
+    copy_bytes: 15.0 * MIB,
 };
 /// A live regional FLOW frame, per print. Calibrated at `3f9380bd`: 1,161.1
 /// allocations, 813,776 bytes and 991,557 copy bytes per print — about 4 MB

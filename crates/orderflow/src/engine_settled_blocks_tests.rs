@@ -1,0 +1,259 @@
+//! Closed bars' settled heat built once ([`crate::projection::HeatBlocks`])
+//! on the full-depth book: a depth event in the open bar sweeps no closed
+//! bar, the blocks assemble into exactly the half one sweep of the window
+//! builds, and a block built as its bar seals equals one built late.
+use super::*;
+use crate::projection::{HeatBlockStats, HeatBlocks, project_settled_grouped};
+use crate::{SettledProjection, VolumeDots};
+
+/// Market milliseconds between two requests: past the settled cadence and
+/// the pan interval, so every request that changed anything rebuilds.
+const REQUEST_STEP_MS: i64 = 250;
+
+/// The full-depth book with the candles' heat on as well as the tape's.
+fn depth_session() -> Session {
+    let mut config = config(false, 15_000);
+    config.show_depth = true;
+    session_with(4, config)
+}
+
+/// Record until the forming bar is 10 to 50 seconds old: every closed bar
+/// is past its seal, and many events fit before the bar closes.
+fn inside_open_bar(session: &mut Session) {
+    loop {
+        let age = session.latest_ms - session.bars.last().expect("bars").open_time;
+        if (10_000..50_000).contains(&age) {
+            return;
+        }
+        session.delta();
+    }
+}
+
+/// Project `request` on the session's engine at `step`, and return the
+/// settled half it holds beside the same half built with no block at all.
+fn settled_against_cold(
+    session: &mut Session,
+    request: &ProjectionRequest,
+    step: i64,
+) -> (SettledProjection, SettledProjection) {
+    session
+        .engine
+        .project_at(request, session.clock(step * REQUEST_STEP_MS))
+        .expect("a frame");
+    let engine = &session.engine;
+    let cache = engine.settled_cache.half.as_ref().expect("a settled half");
+    let timeline = engine.timeline(request, engine.live_edge(request));
+    let dots = request
+        .dot_zoom
+        .as_ref()
+        .filter(|_| engine.config.volume_dots.enabled)
+        .map(|zoom| VolumeDots::resolve(zoom, &request.closed, request.partial.as_ref()));
+    let cold = project_settled_grouped(
+        &engine.history,
+        &timeline,
+        cache.rows.window().expect("price rows"),
+        cache.rows.grouping_span().expect("a grouping span"),
+        dots.as_ref(),
+        &mut HeatBlocks::default(),
+    );
+    (SettledProjection::clone(&cache.settled), cold)
+}
+
+#[test]
+fn a_depth_event_in_the_open_bar_sweeps_no_closed_bar() {
+    let mut session = depth_session();
+    inside_open_bar(&mut session);
+    let bars = session.bars.len();
+    let newest = |session: &Session, revision| request(session, 0, bars, revision);
+    session
+        .engine
+        .project_at(&newest(&session, 0), session.clock(0))
+        .expect("a frame");
+    assert!(
+        session.engine.settled_cache.blocks.stats().blocks_built >= 3,
+        "the first build keeps a block per sealed bar"
+    );
+    let (blocks, builds) = (
+        session.engine.settled_cache.blocks.stats(),
+        session.engine.projection_builds,
+    );
+    for event in 1..=60_i64 {
+        session.delta();
+        assert_eq!(
+            session.bars.len(),
+            bars,
+            "event {event}: the bar stays open"
+        );
+        let revision = u64::try_from(event).unwrap();
+        session
+            .engine
+            .project_at(
+                &newest(&session, revision),
+                session.clock(event * REQUEST_STEP_MS),
+            )
+            .expect("a frame");
+    }
+    assert_eq!(
+        session.engine.projection_builds - builds,
+        60,
+        "every event rebuilds the settled half"
+    );
+    assert_eq!(
+        session.engine.settled_cache.blocks.stats().since(blocks),
+        HeatBlockStats::default(),
+        "no closed bar is swept again and no block is rebuilt"
+    );
+}
+
+#[test]
+fn assembled_blocks_equal_one_sweep_of_the_window() {
+    let mut session = depth_session();
+    inside_open_bar(&mut session);
+    let bars = session.bars.len();
+    assert!(bars >= 4, "the fixture spans several bars");
+    // A build before the windows, so the first window already reads blocks.
+    session
+        .engine
+        .project_at(&request(&session, 0, bars, 0), session.clock(0))
+        .expect("a frame");
+    // Three windows with the tape, a slice panned back without it (a new
+    // epoch: built cold), then that slice moved by a bar (read from blocks
+    // and stitched).
+    let windows = [
+        (0, bars, true),
+        (1, bars, true),
+        (2, bars, true),
+        (0, bars - 1, false),
+        (1, bars - 1, true),
+    ];
+    for (step, (from, to, from_blocks)) in (1..).zip(windows) {
+        session.delta();
+        let before = session.engine.settled_cache.blocks.stats();
+        let request = request(&session, from, to, u64::try_from(step).unwrap());
+        let (assembled, cold) = settled_against_cold(&mut session, &request, step);
+        assert!(!cold.cells.is_empty(), "bars {from}..{to}: heat is drawn");
+        assert_eq!(assembled, cold, "bars {from}..{to}: assembled from blocks");
+        let swept = session.engine.settled_cache.blocks.stats().since(before);
+        if from_blocks {
+            assert!(
+                swept.closed_bars_swept <= 1,
+                "bars {from}..{to}: read from blocks, swept {swept:?}"
+            );
+        }
+    }
+}
+
+/// A cap that keeps about three minutes of runs evicts behind the window
+/// while far levels stand across kept blocks, and restarts them at its
+/// cutoff: the blocks still assemble into what one sweep builds.
+#[test]
+fn blocks_follow_the_history_cap_eviction() {
+    let mut config = config(false, 15_000);
+    config.show_depth = true;
+    config.max_history_runs = 20_000;
+    let mut session = session_with(6, config);
+    inside_open_bar(&mut session);
+    let mut served = 0;
+    for step in 1..=12_i64 {
+        session.advance(5_000);
+        let bars = session.bars.len();
+        let before = session.engine.settled_cache.blocks.stats();
+        let request = request(&session, 0, bars, u64::try_from(step).unwrap());
+        let (assembled, cold) = settled_against_cold(&mut session, &request, step);
+        assert_eq!(assembled, cold, "step {step}: assembled after eviction");
+        let swept = session.engine.settled_cache.blocks.stats().since(before);
+        served += usize::from(swept.closed_bars_swept + 2 < bars as u64);
+    }
+    assert!(
+        session.engine.history.book_eviction().is_some(),
+        "the cap evicted the front of the book"
+    );
+    assert!(served > 0, "some builds read blocks");
+}
+
+#[test]
+fn a_block_built_at_its_seal_equals_one_built_late() {
+    let mut session = depth_session();
+    inside_open_bar(&mut session);
+    let mut step = 0_i64;
+    let mut project = |session: &mut Session| {
+        step += 1;
+        let bars = session.bars.len();
+        let request = request(session, 0, bars, u64::try_from(step).unwrap());
+        session
+            .engine
+            .project_at(&request, session.clock(step * REQUEST_STEP_MS))
+            .expect("a frame");
+    };
+    project(&mut session);
+    // Live through the next bar close, building as the worker does, until
+    // the bar that closed is sealed and kept.
+    let open = session.bars.last().expect("bars").open_time;
+    let built = loop {
+        for _ in 0..8 {
+            session.delta();
+        }
+        project(&mut session);
+        if session.engine.settled_cache.blocks.block(open).is_some() {
+            break session.bars.len();
+        }
+        assert!(
+            session.latest_ms - open < 2 * BAR_MS,
+            "the closed bar is sealed within a bar"
+        );
+    };
+    assert!(built > 1, "the bar closed before it was kept");
+
+    let request = request(&session, 0, built, u64::try_from(step).unwrap());
+    let engine = &session.engine;
+    let cache = engine.settled_cache.half.as_ref().expect("a settled half");
+    let timeline = engine.timeline(&request, engine.live_edge(&request));
+    let mut late = HeatBlocks::default();
+    let _ = project_settled_grouped(
+        &engine.history,
+        &timeline,
+        cache.rows.window().expect("price rows"),
+        cache.rows.grouping_span().expect("a grouping span"),
+        // A block holds heat only: no bubble, so no dot, decides it.
+        None,
+        &mut late,
+    );
+    let at_seal = engine
+        .settled_cache
+        .blocks
+        .block(open)
+        .expect("kept at its seal");
+    assert_eq!(Some(at_seal), late.block(open), "built late, block equals");
+}
+
+/// The settled step a depth event costs on the full-depth book once every
+/// closed bar is kept: what the worker pays per publication.
+#[test]
+#[ignore = "manual measurement; run in release with no concurrent compilation"]
+fn settled_step_per_depth_event_stays_within_budget() {
+    /// Milliseconds the settled step may take on average.
+    const SETTLED_STEP_MS: f64 = 15.0;
+    let mut session = session(15, false, 15_000);
+    inside_open_bar(&mut session);
+    let bars = session.bars.len();
+    session
+        .engine
+        .project_at(&request(&session, 0, bars, 0), session.clock(0))
+        .expect("a frame");
+    let mut total = 0.0;
+    for event in 1..=60_i64 {
+        session.delta();
+        session.engine.project_timed(
+            &request(&session, 0, bars, u64::try_from(event).unwrap()),
+            session.clock(event * REQUEST_STEP_MS),
+            Instant::now,
+        );
+        total += f64::from(session.engine.last_projection_ms);
+    }
+    let mean = total / 60.0;
+    println!("settled_step_ms={mean:.2} over 60 depth events, {bars} bars");
+    assert!(
+        mean <= SETTLED_STEP_MS,
+        "settled step {mean:.2} ms > {SETTLED_STEP_MS} ms"
+    );
+}

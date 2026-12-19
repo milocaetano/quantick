@@ -84,7 +84,7 @@ impl BookEngine {
             self.apply_non_grouping_config();
             if refolds {
                 self.invalidate_projection(Invalidation::Config(changed));
-            } else if let Some(cache) = &mut self.projection_cache {
+            } else if let Some(cache) = &mut self.settled_cache.half {
                 cache.forget_live_frame();
             }
             if regroups {

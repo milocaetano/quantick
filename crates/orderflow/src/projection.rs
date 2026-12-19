@@ -1,16 +1,15 @@
 //! Renderer-independent projection of RLE history into normalized primitives.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
 
 use super::config::{DisplayGrouping, HeatmapConfig, IntensityMode};
-use super::grouping::{EffectiveGrouping, GroupedLiquidity, GroupingWindow, sweep_grouped_runs};
-use super::history::{LiquidityHistory, RestingSide};
+use super::grouping::EffectiveGrouping;
+use super::history::LiquidityHistory;
 pub use super::interaction::LiquidityEvidence;
-use super::interaction::{LiquidityEvent, correlate_liquidity, liquidity_events};
+use super::interaction::{LiquidityEvent, correlate_liquidity};
 use super::timeline::BarTimeline;
 
 mod bbo_lines;
@@ -24,6 +23,7 @@ pub use depth_display::{
 mod dots;
 pub mod flow_tape;
 mod fold;
+mod heat_blocks;
 mod heat_cells;
 mod lane_heat;
 mod lane_shift;
@@ -64,6 +64,7 @@ pub use dots::{
     DotRungMemory, DotScale, DotSizing, DotZoom, PaneGeometry, VolumeDots, candle_dot_px,
     dot_level_ticks, dot_radius_range, dot_window_ms, hold_rung, lane_bars, tape_price_range,
 };
+pub use heat_blocks::{HeatBlockStats, HeatBlocks};
 pub use lane_heat::{
     BOOK_CARRY_MAX_MS, BookCarry, CARRIED_BOOK_ALPHA, LaneFold, book_carry, book_is_current,
 };
@@ -109,50 +110,10 @@ use tiers::{
 };
 
 pub use crate::history::HeatScale;
+use heat_blocks::{HeatAsk, SettledHeat};
 #[cfg(test)]
 use heat_cells::percentile_99;
-use heat_cells::{DraftCell, HeatKey, PriceRows, book_gaps, finish_cells};
-
-/// One level's resting liquidity inside one bar: every size it showed and
-/// for how long.
-///
-/// The accumulator behind a bar slot's summary band, which reads at the
-/// largest size that stood there (`standing_quantity`).
-struct SlotHeat {
-    generation: u64,
-    /// Σ quantity × milliseconds it was displayed for, inside this bar, and
-    /// Σ peak × milliseconds.
-    weighted: (Decimal, Decimal),
-    /// Each run's size, peak and the milliseconds of this bar it covered.
-    stands: Vec<(Decimal, Decimal, i64)>,
-    /// The bar's own duration.
-    span_ms: i64,
-    /// When the level last changed inside this bar: what dates its colour.
-    since_ms: i64,
-    y0: f64,
-    y1: f64,
-}
-
-impl SlotHeat {
-    /// The largest size the level held, or exceeded, for
-    /// [`constants::SLOT_WALL_STANDING_MS`] of the bar (the whole bar when it is
-    /// shorter): the wall the tape drew at its own size, not the bar's average. A level
-    /// that never stood that long reads by presence, `weighted / span_ms`, so a brief
-    /// touch stays faint. Returns the quantity and its peak.
-    fn standing_quantity(mut self) -> (Decimal, Decimal) {
-        let needed = constants::SLOT_WALL_STANDING_MS.min(self.span_ms);
-        self.stands.sort_by_key(|stand| std::cmp::Reverse(stand.0));
-        let mut stood = 0_i64;
-        for (quantity, peak, overlap) in &self.stands {
-            stood = stood.saturating_add(*overlap);
-            if stood >= needed {
-                return (*quantity, *peak);
-            }
-        }
-        let span = Decimal::from(self.span_ms);
-        (self.weighted.0 / span, self.weighted.1 / span)
-    }
-}
+use heat_cells::{HeatKey, PriceRows, book_gaps, finish_cells};
 
 /// Project retained order flow into `[0,1] × [0,1]` chart primitives.
 ///
@@ -209,12 +170,20 @@ pub fn project_settled(
     prices: PriceWindow,
     dots: Option<&VolumeDots>,
 ) -> SettledProjection {
-    project_settled_grouped(history, timeline, prices, prices.high - prices.low, dots)
+    project_settled_grouped(
+        history,
+        timeline,
+        prices,
+        prices.high - prices.low,
+        dots,
+        &mut HeatBlocks::default(),
+    )
 }
 
 /// [`project_settled`] over `prices` grouped as a `visible_span` of price
 /// asks: a window padded past the visible axis keeps the rows the axis alone
-/// would draw.
+/// would draw. Sealed bars' heat is read from `blocks`, and the bars this
+/// build seals are kept there ([`HeatBlocks`]).
 #[must_use]
 pub fn project_settled_grouped(
     history: &LiquidityHistory,
@@ -222,6 +191,7 @@ pub fn project_settled_grouped(
     prices: PriceWindow,
     visible_span: Decimal,
     dots: Option<&VolumeDots>,
+    blocks: &mut HeatBlocks,
 ) -> SettledProjection {
     let config = history.config();
     let dots = dots.filter(|_| config.volume_dots.enabled);
@@ -248,144 +218,24 @@ pub fn project_settled_grouped(
     } else {
         Vec::new()
     };
-    let grouped = if depth_enabled {
-        sweep_grouped_runs(
-            history.runs_intersecting(retained_start, time_end),
-            coverage.iter(),
-            effective_grouping,
-            GroupingWindow {
-                start_ms: retained_start,
-                end_ms: time_end,
-                open_run_end_ms,
-                price_low: prices.low,
-                price_high: prices.high,
-            },
-        )
+    let heat = if depth_enabled {
+        blocks.assemble(&HeatAsk {
+            history,
+            timeline,
+            prices,
+            grouping: effective_grouping,
+            coverage: &coverage,
+            events: config.liquidity_events_enabled(),
+            start_ms: retained_start,
+            end_ms: time_end,
+            open_run_end_ms,
+        })
     } else {
-        GroupedLiquidity::default()
+        SettledHeat::default()
     };
 
-    // Where the book is drawn, and in what form.
-    //
-    // A bar slot is timeless, so drawing sub-bar runs inside it invents a clock. With a
-    // tape on screen the tape keeps the runs themselves, and each bar slot carries one
-    // summary band per level: the largest size that stood there for a second while the
-    // bar ran. Both panes read on the same scale. Without a tape the chart draws every
-    // run where it happened.
-    let lane_view = timeline.lane_start_ms().is_some();
-    // Sized once: a summary's drafts are counted after its runs, and
-    // without a tape each run is at most one draft.
-    let mut drafts = Vec::with_capacity(if lane_view { 0 } else { grouped.runs.len() });
-    // One entry per run, so the intensity reference measures the book itself
-    // rather than how many views a level happens to be drawn in.
-    let mut run_quantities = Vec::with_capacity(grouped.runs.len());
-    let mut summary: BTreeMap<(usize, Decimal, RestingSide), SlotHeat> = BTreeMap::new();
-    let mut rows = PriceRows::new(effective_grouping, prices);
-    for run in &grouped.runs {
-        let Some((y0, y1)) = rows.get(run.price_bucket) else {
-            continue;
-        };
-        let draft = |x0: f64, x1: f64, quantity: Decimal| DraftCell {
-            generation: run.generation,
-            side: run.side,
-            price_bucket: run.price_bucket,
-            quantity,
-            peak: run.peak,
-            x0,
-            x1,
-            y0,
-            y1,
-            at_ms: run.since_ms,
-            carried: false,
-            time_averaged: false,
-            current_book: false,
-            lead_span: None,
-        };
-
-        let mut drawn = false;
-        if lane_view {
-            for span in timeline.slots_between(run.start_ms, run.end_ms) {
-                let overlap = run
-                    .end_ms
-                    .min(span.end_ms)
-                    .saturating_sub(run.start_ms.max(span.start_ms));
-                if overlap <= 0 {
-                    continue;
-                }
-                let entry = summary
-                    .entry((span.index, run.price_bucket, run.side))
-                    .or_insert(SlotHeat {
-                        generation: run.generation,
-                        weighted: (Decimal::ZERO, Decimal::ZERO),
-                        stands: Vec::new(),
-                        span_ms: (span.end_ms - span.start_ms).max(1),
-                        since_ms: run.since_ms,
-                        y0,
-                        y1,
-                    });
-                let overlap_ms = Decimal::from(overlap);
-                entry.weighted = (
-                    entry
-                        .weighted
-                        .0
-                        .saturating_add(run.quantity.saturating_mul(overlap_ms)),
-                    entry
-                        .weighted
-                        .1
-                        .saturating_add(run.peak.saturating_mul(overlap_ms)),
-                );
-                entry.stands.push((run.quantity, run.peak, overlap));
-                entry.generation = entry.generation.max(run.generation);
-                entry.since_ms = entry.since_ms.max(run.since_ms);
-                drawn = true;
-            }
-            // The run's bands on the tape are the live half's: they are read
-            // on every frame's own clock (`lane_heat`), never from a cut this
-            // half may hold for a whole projection interval. The run still
-            // counts toward the scale both panes are coloured on.
-            if let (Some(x0), Some(x1)) = (
-                timeline.locate_in_lane_clamped(run.start_ms),
-                timeline.locate_in_lane_clamped(run.end_ms),
-            ) && x1.normalized > x0.normalized
-            {
-                drawn = true;
-            }
-        } else if let (Some(x0), Some(x1)) = (
-            timeline.locate_clamped(run.start_ms),
-            timeline.locate_clamped(run.end_ms),
-        ) && x1.normalized > x0.normalized
-        {
-            drafts.push(draft(x0.normalized, x1.normalized, run.quantity));
-            drawn = true;
-        }
-        if drawn {
-            run_quantities.push(run.quantity);
-        }
-    }
-    drafts.reserve(summary.len());
-    for ((index, price_bucket, side), heat) in summary {
-        let (x0, x1) = timeline.slot_bounds(index);
-        let (generation, y0, y1, at_ms) = (heat.generation, heat.y0, heat.y1, heat.since_ms);
-        let (quantity, peak) = heat.standing_quantity();
-        drafts.push(DraftCell {
-            generation,
-            side,
-            price_bucket,
-            quantity,
-            peak,
-            x0,
-            x1,
-            y0,
-            y1,
-            at_ms,
-            carried: false,
-            time_averaged: false,
-            current_book: false,
-            lead_span: None,
-        });
-    }
-
-    let liquidity_reference = heat_cells::liquidity_reference(config, run_quantities.into_iter());
+    let liquidity_reference =
+        heat_cells::liquidity_reference(config, heat.run_quantities.into_iter());
 
     // Hidden heat is gated after the reference, so the depletion floors keyed to the
     // P99 never move with the map switch, and before the drop accounting, so the health
@@ -400,7 +250,7 @@ pub fn project_settled_grouped(
         scales: heat_scale.map(|_| history),
         row_levels: heat_cells::row_levels(config, effective_grouping),
     };
-    let (cells, dropped_cells) = finish_cells(drafts, key, config);
+    let (cells, dropped_cells) = finish_cells(heat.drafts, key, config);
 
     // A print is on the tape while inside the rolling window, and belongs to its bar's
     // slot once it ages out or, while summarizing, immediately: a summary must be
@@ -448,24 +298,13 @@ pub fn project_settled_grouped(
     // the same removed quantity is never claimed as evidence twice. Cut at the
     // same instant the prints were.
     let mut events = if config.liquidity_events_enabled() {
-        liquidity_events(&grouped.transitions)
+        heat.events
     } else {
         Vec::new()
     };
+    // In time order (`HeatBlocks::assemble`), so one cut splits them.
     let live_events = match live_from_ms {
-        Some(from) => {
-            let mut live = Vec::new();
-            let mut kept = Vec::with_capacity(events.len());
-            for event in std::mem::take(&mut events) {
-                if event.timestamp_ms >= from {
-                    live.push(event);
-                } else {
-                    kept.push(event);
-                }
-            }
-            events = kept;
-            live
-        }
+        Some(from) => events.split_off(events.partition_point(|event| event.timestamp_ms < from)),
         None => Vec::new(),
     };
     correlate_tier(&mut events, &mut settled, config, summarizing);
@@ -920,15 +759,15 @@ fn event_primitives(
     prices: PriceWindow,
     grouping: EffectiveGrouping,
 ) -> Vec<LiquidityEventPrimitive> {
+    // Each level's rows once: a busy window holds tens of thousands of
+    // reductions on a few dozen levels.
+    let mut rows = PriceRows::new(grouping, prices);
     events
         .into_iter()
         .filter_map(|event| {
             let x = timeline.locate(event.timestamp_ms)?.normalized;
-            let clipped_low = event.price_bucket.max(prices.low);
-            let clipped_high = (event.price_bucket + grouping.bucket_width).min(prices.high);
-            let y0 = prices.y(clipped_high)?;
-            let y1 = prices.y(clipped_low)?;
-            (y1 > y0).then_some(LiquidityEventPrimitive {
+            let (y0, y1) = rows.get(event.price_bucket)?;
+            Some(LiquidityEventPrimitive {
                 event_id: event.event_id,
                 generation: event.generation,
                 side: event.side,

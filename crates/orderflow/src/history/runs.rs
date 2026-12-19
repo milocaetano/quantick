@@ -156,7 +156,6 @@ impl LiquidityHistory {
     pub(super) fn prune(&mut self, now_ms: i64) {
         let cutoff = now_ms.saturating_sub(self.config.retention_ms);
         self.truncate_before(cutoff);
-        self.heat_scales.prune(cutoff);
 
         while self.archived.len() > self.config.max_history_runs {
             let Some(end_ms) = self.archived.front().and_then(|run| run.end_ms) else {
@@ -216,6 +215,9 @@ impl LiquidityHistory {
         for run in self.active.values_mut() {
             run.start_ms = run.start_ms.max(cutoff);
         }
+        // A standing run now begins at the cutoff, while one that ended
+        // keeps its start: both must read one scale, the one in force here.
+        self.heat_scales.prune(cutoff);
         self.bbo.truncate_before(cutoff);
 
         while self

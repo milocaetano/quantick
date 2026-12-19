@@ -497,6 +497,47 @@ fn a_later_book_never_changes_the_scale_of_a_past_instant() {
     assert_eq!(history.heat_scale_at(i64::MAX), Some(moved));
 }
 
+/// A cap that evicts the front of the history restarts every standing run
+/// at its cutoff while a run that ended keeps its start: any instant before
+/// the cutoff reads the scale in force at it, so both date alike, as
+/// retention's cutoff already did.
+#[test]
+fn a_capped_history_reads_the_scale_at_its_cutoff_before_it() {
+    let mut history = LiquidityHistory::new(HeatmapConfig {
+        enabled: true,
+        price_grouping: Decimal::from(5),
+        max_history_runs: 1,
+        ..HeatmapConfig::default()
+    });
+    history
+        .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
+        .unwrap();
+    let late = SCALE_WINDOW_MS + SCALE_STEP_MS;
+    let (bids, asks) = (scaled(&WIN_BIDS, 16), scaled(&WIN_ASKS, 16));
+    history
+        .install_snapshot(late, 2, win_snapshot(2, &bids, &asks))
+        .unwrap();
+    // The next book closes the second one's runs, past the cap.
+    history
+        .install_snapshot(late + 1, 3, win_snapshot(3, &bids, &asks))
+        .unwrap();
+    let cutoff = history
+        .runs_evicted_through_ms()
+        .expect("the cap evicted the second book's runs");
+    assert_ne!(
+        history.heat_scale_at(cutoff),
+        Some(win_scale()),
+        "a new scale is in force"
+    );
+    for before in [0, cutoff - 1] {
+        assert_eq!(
+            history.heat_scale_at(before),
+            history.heat_scale_at(cutoff),
+            "at {before}"
+        );
+    }
+}
+
 /// A book that only breathes (every cut within the hysteresis) keeps the
 /// scale in force: no new step, so nothing new is coloured differently.
 #[test]

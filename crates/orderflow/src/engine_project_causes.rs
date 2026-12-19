@@ -3,6 +3,7 @@
 //! and the `HEATMAP_SETTLED_REBUILT` journal line every settled rebuild writes.
 
 use super::{LiveKey, ProjectionCache, ProjectionLayout};
+use crate::projection::HeatBlockStats;
 use crate::rebuild_cause::{Invalidation, LiveCause, RequestPart, SettledCause};
 
 /// The keys a request asks the settled half for.
@@ -61,7 +62,15 @@ impl ProjectionCache {
 }
 
 /// Journal a settled rebuild of `symbol` just built.
-pub(super) fn journal_settled(symbol: &str, cause: SettledCause, projection_ms: f32, cells: usize) {
+/// `blocks` is the heat-block work this build did: closed bars it swept
+/// again and blocks it built ([`HeatBlockStats`]).
+pub(super) fn journal_settled(
+    symbol: &str,
+    cause: SettledCause,
+    projection_ms: f32,
+    cells: usize,
+    blocks: HeatBlockStats,
+) {
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,
@@ -70,6 +79,8 @@ pub(super) fn journal_settled(symbol: &str, cause: SettledCause, projection_ms: 
         cause = %cause,
         projection_ms,
         cells,
+        closed_bars_swept = blocks.closed_bars_swept,
+        blocks_built = blocks.blocks_built,
         action = "observe",
         "settled order-flow projection rebuilt"
     );
