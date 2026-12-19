@@ -182,8 +182,9 @@ pub fn project_settled(
 
 /// [`project_settled`] over `prices` grouped as a `visible_span` of price
 /// asks: a window padded past the visible axis keeps the rows the axis alone
-/// would draw. Sealed bars' heat, bubbles and reductions are read from
-/// `blocks`, and the bars this build seals are kept there ([`HeatBlocks`]).
+/// would draw. Sealed bars' heat (and, on a native tape, reductions) is
+/// read from `blocks`, and the bars this build seals are kept there
+/// ([`HeatBlocks`]).
 #[must_use]
 pub fn project_settled_grouped(
     history: &LiquidityHistory,
@@ -291,9 +292,9 @@ pub fn project_settled_grouped(
         Some(from) => events.split_off(events.partition_point(|event| event.timestamp_ms < from)),
         None => Vec::new(),
     };
-    // Each closed bar's bubbles and reductions are settled once, over the
-    // history around it, never the window ([`HeatBlocks::assemble_marks`]).
-    let marks = live_from_ms.map_or_else(SettledMarks::default, |live_from_ms| {
+    // Bubbles and reductions read the history before the window too, so its
+    // left edge settles as its middle does ([`HeatBlocks::assemble_marks`]).
+    let marks = live_from_ms.map_or_else(SettledMarks::default, move |live_from_ms| {
         blocks.assemble_marks(
             &heat_ask,
             &MarkAsk {
@@ -301,29 +302,26 @@ pub fn project_settled_grouped(
                 dots,
                 summarizing,
                 live_from_ms,
-                events: &events,
                 reductions: depth_enabled && config.liquidity_events_enabled(),
             },
+            events,
         )
     });
     let floored_quantity = marks.floored;
-    let mut settled_events = marks.events;
-    let dropped_liquidity_events = cap_reductions(
-        &mut settled_events,
-        config.max_visible_cells,
-        |(_, event)| {
+    let mut liquidity_events = marks.events;
+    let dropped_liquidity_events =
+        cap_reductions(&mut liquidity_events, config.max_visible_cells, |event| {
             (
                 event.evidence,
                 event.removed,
                 event.timestamp_ms,
                 event.event_id,
             )
-        },
-    );
-    let liquidity_events: Vec<LiquidityEventPrimitive> = settled_events
-        .into_iter()
-        .filter_map(|(drawn, event)| drawn.then_some(event))
-        .collect();
+        });
+    if !marks.off_rows.is_empty() {
+        let off_rows: std::collections::BTreeSet<u64> = marks.off_rows.into_iter().collect();
+        liquidity_events.retain(|event| !off_rows.contains(&event.event_id));
+    }
 
     // A pie carries a whole bar and a tape mark one print, so pies get their own scale,
     // as session-anchored as the print scale: the busiest minute a price level saw

@@ -9,7 +9,7 @@
 //! here) and stitches the pieces. Colour, the cell cap and the coverage gaps
 //! are never cached: the settled build reads them at assembly. A reduction
 //! id collision (a 64-bit hash) is stepped within one stretch only, where
-//! one sweep stepped it across the window. Each bar's bubbles and
+//! one sweep stepped it across the window. On a native tape each bar's
 //! reductions are kept beside its heat ([`marks`]). Owner: the
 //! settled half's build ([`super::project_settled_grouped`]).
 

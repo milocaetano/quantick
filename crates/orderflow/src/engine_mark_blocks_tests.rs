@@ -1,9 +1,7 @@
-//! Closed bars' bubbles and reductions settled once per bar
-//! ([`crate::projection::HeatBlocks`]) on the full-depth book, with bubbles
+//! Closed bars' bubbles and reductions on the full-depth book, with bubbles
 //! on the candles: a marker and its evidence are the same whichever window
-//! draws its bar, and a bar's marks kept at its seal equal ones built late.
+//! draws its bar ([`crate::projection::HeatBlocks`]).
 use super::*;
-use crate::projection::{HeatBlocks, project_settled_grouped};
 use crate::{LiquidityEventPrimitive, LiquidityEvidence, SettledProjection};
 
 /// The full-depth book with bubbles on the candles (a tape that is not
@@ -108,68 +106,5 @@ fn a_reduction_marker_holds_through_pan_and_zoom() {
     assert!(
         edge_aligned > 0,
         "some marker at a window's left edge is aligned with prints it may reach before it"
-    );
-}
-
-#[test]
-fn a_marks_block_built_at_its_seal_equals_one_built_late() {
-    let mut session = bubble_session();
-    let mut step = 0_i64;
-    let mut project = |session: &mut Session| {
-        step += 1;
-        let bars = session.bars.len();
-        let request = request(session, 0, bars, u64::try_from(step).unwrap());
-        session
-            .engine
-            .project(&request, SettledAge::Due)
-            .expect("a frame");
-    };
-    project(&mut session);
-    // Live through the next bar close, building as the worker does, until
-    // the bar that was forming is kept.
-    let open = session.bars.last().expect("bars").open_time;
-    let built = loop {
-        for _ in 0..8 {
-            session.delta();
-        }
-        project(&mut session);
-        if session
-            .engine
-            .settled_cache
-            .blocks
-            .mark_block(open)
-            .is_some()
-        {
-            break session.bars.len();
-        }
-        assert!(
-            session.latest_ms - open < 3 * BAR_MS,
-            "the bar's marks are kept once its context is past the seam"
-        );
-    };
-    assert!(built > 1, "the bar closed before it was kept");
-
-    let request = request(&session, 0, built, u64::try_from(step).unwrap());
-    let engine = &session.engine;
-    let cache = engine.settled_cache.half.as_ref().expect("a settled half");
-    let timeline = engine.timeline(&request, engine.live_edge(&request));
-    let mut late = HeatBlocks::default();
-    let _ = project_settled_grouped(
-        &engine.history,
-        &timeline,
-        cache.rows.window().expect("price rows"),
-        cache.rows.grouping_span().expect("a grouping span"),
-        None,
-        &mut late,
-    );
-    let at_seal = engine
-        .settled_cache
-        .blocks
-        .mark_block(open)
-        .expect("kept at its seal");
-    assert_eq!(
-        Some(at_seal),
-        late.mark_block(open),
-        "built late, block equals"
     );
 }

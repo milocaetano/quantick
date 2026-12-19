@@ -91,16 +91,10 @@ fn a_depth_event_in_the_open_bar_sweeps_no_closed_bar() {
         60,
         "every event rebuilds the settled half"
     );
-    // The bar before the seam settles its marks again on every build: its
-    // context is not yet complete ([`HeatBlocks::assemble_marks`]).
     assert_eq!(
         session.engine.settled_cache.blocks.stats().since(blocks),
-        HeatBlockStats {
-            closed_mark_bars: 60,
-            ..HeatBlockStats::default()
-        },
-        "no closed bar's heat is swept again, only one bar's marks settle again, \
-         and no block is rebuilt"
+        HeatBlockStats::default(),
+        "no closed bar is swept or settled again and no block is rebuilt"
     );
 }
 
@@ -186,14 +180,15 @@ fn a_block_built_at_its_seal_equals_one_built_late() {
     };
     project(&mut session);
     // Live through the next bar close, building as the worker does, until
-    // the bar that closed is sealed and kept.
+    // the bar that closed is sealed and kept, its heat and its reductions.
     let open = session.bars.last().expect("bars").open_time;
     let built = loop {
         for _ in 0..8 {
             session.delta();
         }
         project(&mut session);
-        if session.engine.settled_cache.blocks.block(open).is_some() {
+        let blocks = &session.engine.settled_cache.blocks;
+        if blocks.block(open).is_some() && blocks.mark_block(open).is_some() {
             break session.bars.len();
         }
         assert!(
@@ -207,22 +202,28 @@ fn a_block_built_at_its_seal_equals_one_built_late() {
     let engine = &session.engine;
     let cache = engine.settled_cache.half.as_ref().expect("a settled half");
     let timeline = engine.timeline(&request, engine.live_edge(&request));
+    let dots = request
+        .dot_zoom
+        .as_ref()
+        .map(|zoom| VolumeDots::resolve(zoom, &request.closed, request.partial.as_ref()));
     let mut late = HeatBlocks::default();
     let _ = project_settled_grouped(
         &engine.history,
         &timeline,
         cache.rows.window().expect("price rows"),
         cache.rows.grouping_span().expect("a grouping span"),
-        // A block holds heat only: no bubble, so no dot, decides it.
-        None,
+        dots.as_ref(),
         &mut late,
     );
-    let at_seal = engine
-        .settled_cache
-        .blocks
-        .block(open)
-        .expect("kept at its seal");
-    assert_eq!(Some(at_seal), late.block(open), "built late, block equals");
+    let blocks = &engine.settled_cache.blocks;
+    let at_seal = blocks.block(open).expect("kept at its seal");
+    assert_eq!(Some(at_seal), late.block(open), "built late, heat equals");
+    let marks = blocks.mark_block(open).expect("kept at its seal");
+    assert_eq!(
+        Some(marks),
+        late.mark_block(open),
+        "built late, marks equal"
+    );
 }
 
 /// The settled step a depth event costs on the full-depth book once every
