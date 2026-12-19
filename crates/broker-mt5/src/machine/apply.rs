@@ -183,7 +183,11 @@ impl BrokerCore {
         let ok = accepted(reply.retcode);
         let mut events = Vec::new();
         match request.pending {
-            Pending::Watch | Pending::Halt => {}
+            Pending::Watch => {}
+            Pending::Halt => {
+                self.kill.bridge |= reply.halted == Some(true);
+                self.kill.durable = reply.durable;
+            }
             Pending::Resume if reply.halted == Some(false) => {
                 // A resume sent before the latest halt clears nothing.
                 self.kill.resume_answered |= number >= self.kill.halted_from;

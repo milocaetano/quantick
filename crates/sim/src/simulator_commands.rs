@@ -16,7 +16,8 @@ impl Simulator {
     /// already queued by hand.
     pub(crate) fn latch_kill(&mut self) -> Vec<VenueEvent> {
         self.halted = true;
-        let by_hand = (self.queue.iter()).any(|action| matches!(action, QueuedAction::Close(_)));
+        let by_hand = (self.queue.iter())
+            .any(|action| matches!(action, QueuedAction::Close(ExitReason::Manual)));
         let events = self.apply(Command::Flatten);
         if let (false, Some(QueuedAction::Close(reason))) = (by_hand, self.queue.last_mut()) {
             *reason = ExitReason::KillSwitch;

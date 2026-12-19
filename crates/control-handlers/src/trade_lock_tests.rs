@@ -97,6 +97,7 @@ fn answers(rules: LockRules, day: RouteDay, levels: &Levels) -> Vec<String> {
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
         routes: [("sim".to_owned(), day)].into(),
+        killed: false,
     };
     let mut window = desk_with(rules, Some(today), |account| {
         let buy = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
@@ -241,6 +242,7 @@ fn a_tripped_cutoff_refuses_entries_and_the_read_says_why_with_the_rule_null() {
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
         routes: [("sim".to_owned(), tripped)].into(),
+        killed: false,
     };
     let mut window = desk_with(rules, Some(today), |_| {});
     let (agent, mut access) = (FakeWindow::assistant(), FakeAccess::with_budget(0));

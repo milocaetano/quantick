@@ -22,6 +22,7 @@ fn lock(rules: &LockRules, sim: &str) -> LockHandle {
             toml::from_str(sim).expect("a route's day"),
         )]
         .into(),
+        killed: false,
     };
     let lock = LockHandle::new(TradingLock::new(rules.clone(), Some(day)));
     lock.tell(

@@ -458,6 +458,7 @@ fn locked_after(
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
         routes: [("sim".to_owned(), day)].into(),
+        killed: false,
     };
     let lock = LockHandle::new(TradingLock::new(rules, Some(today)));
     lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
@@ -802,3 +803,30 @@ fn a_dragged_position_leg_asks_only_when_it_loosens_the_stop() {
 
 #[path = "lock_budget_tests.rs"]
 mod lock_budget_tests;
+
+#[test]
+fn a_kill_switch_trip_refuses_every_asset_for_the_rest_of_the_day_and_the_next_allows() {
+    let dir = ScratchDir::new("account-kill-lock");
+    let (mut win, lock) = account_under(&dir, LockRules::default());
+    assert!(win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    lock.trip_day().expect("a date is told");
+    assert!(!win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    let toast = win.take_toast().unwrap_or_default();
+    assert!(toast.contains("kill switch tripped today"), "{toast}");
+
+    // A chart opened since, on another asset, after the kill switch cleared.
+    let mut btc = PaperAccount::with_trades_dir(dir.path().join("btc"));
+    btc.set_trading_lock(lock.clone());
+    btc.set_lock_asset("BTC");
+    btc.seed(&print(0, 100));
+    assert!(!btc.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    let saved = lock.take_changed().expect("kept with the day");
+    assert!(saved.killed, "a restart keeps it");
+
+    lock.tell(
+        86_400_000,
+        CivilDate::from_ymd(2026, 12, 4),
+        ClockTime::hm(9, 0),
+    );
+    assert!(btc.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+}

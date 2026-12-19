@@ -17,7 +17,7 @@ mod tests;
 
 pub use desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
 pub use scene::Scene;
-pub use session::{BrokerSession, RouteCall, RouteHost, RouteRead, Staged};
+pub use session::{BrokerSession, KillReport, RouteCall, RouteHost, RouteRead, Staged};
 pub use sheet::{
     AccountRow, Dot, LEAVE_CHOICES, LEAVE_PROMPT, NOTICE_LEAD, RouteNotice, RouteTone, RowGesture,
     RowState, SIM_TITLE, Sheet, dock_title,
@@ -143,6 +143,7 @@ pub enum Refusal {
     LinkDown,
     NotThisAccount,
     AgentCannotArm,
+    AgentCannotClearKill,
     RealNeedsHold,
     ExposureNeedsChoice,
     AgentOrdersOff,
@@ -160,6 +161,7 @@ impl Refusal {
             Self::LinkDown => "route.link_down",
             Self::NotThisAccount => "route.not_this_account",
             Self::AgentCannotArm => "route.agent_cannot_arm",
+            Self::AgentCannotClearKill => "route.agent_cannot_clear_kill",
             Self::RealNeedsHold => "route.real_needs_hold",
             Self::ExposureNeedsChoice => "route.exposure_needs_choice",
             Self::AgentOrdersOff => "route.agent_orders_off",
@@ -179,6 +181,7 @@ impl Refusal {
             Self::LinkDown => "no link to the broker",
             Self::NotThisAccount => "the terminal is not logged into that kind of account",
             Self::AgentCannotArm => "only the trader's own hand arms a broker account",
+            Self::AgentCannotClearKill => "only the trader's own hand clears the kill switch",
             Self::RealNeedsHold => {
                 "a REAL account arms only by holding its row in the Trading panel"
             }

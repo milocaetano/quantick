@@ -31,6 +31,9 @@ use super::{ProtectInput, TabPaper};
 /// Why a reversal of no position is refused.
 pub const NOTHING_TO_REVERSE: &str = "the account is flat: there is no position to reverse";
 
+/// Why one chart's desk refuses the kill switch: it reaches every chart.
+const KILL_ELSEWHERE: &str = "the kill switch runs through the window's route, not one chart";
+
 /// One paper-trading action, said once for every surface. The two variants
 /// that carry a ladder box it, so a bare press stays a small value.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +92,12 @@ pub enum TradeCommand {
     /// The trader's Lock now: no entries on this account's route and asset
     /// for the rest of the session date (`trade.lock.lock_now`).
     LockNow,
+    /// Trip (`on`) or clear the kill switch (`trade.kill.trip`,
+    /// `trade.kill.clear`): the window's route runs it on every venue.
+    Kill {
+        /// Trip it; `false` clears it.
+        on: bool,
+    },
 }
 
 impl TradeCommand {
@@ -223,6 +232,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                     _ => TradeOutcome::default(),
                 }
             }
+            // Every venue, every chart: the route session's (`BrokerSession::kill`).
+            TradeCommand::Kill { .. } => TradeOutcome::refused(KILL_ELSEWHERE.to_owned()),
         }
     }
 

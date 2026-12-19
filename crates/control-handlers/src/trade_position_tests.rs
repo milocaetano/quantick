@@ -75,6 +75,7 @@ fn locked_day() -> LockHandle {
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
         routes: [("sim".to_owned(), past)].into(),
+        killed: false,
     };
     let lock = LockHandle::new(TradingLock::new(rules, Some(today)));
     lock.tell(

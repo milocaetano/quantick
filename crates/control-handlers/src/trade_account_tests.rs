@@ -80,6 +80,7 @@ impl PaperOwner for RouteWindow {
             accounts: Vec::new(),
             footer: None,
             leave_pending: self.route.leaving(),
+            kill: quantick_paper::route::KillReport::default(),
         })
     }
     fn request_route(&mut self, request: RouteRequest) -> Result<(), Refusal> {
@@ -222,6 +223,9 @@ impl quantick_paper::route::AccountsPort for NoTabs {
     fn account_mut(&mut self, _key: u64) -> Option<&mut quantick_paper::PaperAccount> {
         None
     }
+    fn tabs(&self) -> Vec<u64> {
+        Vec::new()
+    }
 }
 
 impl quantick_paper::route::RouteHost for NoTabs {
@@ -330,4 +334,25 @@ fn a_reconnecting_route_refuses_every_broker_order() {
             "a retry past the grace would fill on the simulator"
         );
     }
+}
+
+#[test]
+fn an_agent_trips_the_kill_switch_but_only_the_trader_clears_it() {
+    use crate::trade_kill::Kill;
+    let mut window = SessionWindow(quantick_paper::route::BrokerSession::default());
+    let mut access = FakeAccess::with_budget(0);
+    let (agent, trader) = (FakeWindow::assistant(), FakeWindow::trader());
+    let tripped = call::<Kill<true>, _>(&mut window, &mut access, &agent, &json!({}))
+        .expect("an agent may trip it");
+    assert_eq!(tripped["tripped"], true);
+    let refused = call::<Kill<false>, _>(&mut window, &mut access, &agent, &json!({}))
+        .expect_err("an agent never clears it");
+    assert_eq!(route_code(&refused), Some("route.agent_cannot_clear_kill"));
+    assert_eq!(refused.code.as_str(), codes::PERMISSION_DENIED);
+    let read = call::<AccountReadInput, _>(&mut window, &mut access, &agent, &json!({})).unwrap();
+    assert_eq!(read["kill"]["tripped"], true, "still tripped");
+    let cleared = call::<Kill<false>, _>(&mut window, &mut access, &trader, &json!({}))
+        .expect("the trader clears it");
+    assert_eq!(cleared["tripped"], false);
+    assert_eq!(cleared["broker"], serde_json::Value::Null);
 }

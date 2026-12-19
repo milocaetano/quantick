@@ -35,6 +35,9 @@ impl AccountsPort for Host {
     fn account_mut(&mut self, key: u64) -> Option<&mut PaperAccount> {
         self.tabs.account_mut(key)
     }
+    fn tabs(&self) -> Vec<u64> {
+        self.tabs.tabs()
+    }
 }
 
 impl RouteHost for Host {
@@ -164,6 +167,7 @@ fn a_named_demo_request_builds_the_venue_and_arms_for_the_trader_only() {
         sheet,
         route,
         broker_enabled,
+        ..
     } = call.read();
     assert_eq!((route, broker_enabled), (Route::Demo, true));
     assert_eq!(sheet.notice.tone, RouteTone::Demo);
@@ -186,6 +190,9 @@ impl AccountsPort for StagedHost {
     }
     fn account_mut(&mut self, key: u64) -> Option<&mut PaperAccount> {
         self.0.account_mut(key)
+    }
+    fn tabs(&self) -> Vec<u64> {
+        self.0.tabs()
     }
 }
 
@@ -412,4 +419,138 @@ fn a_reconnecting_route_revives_for_the_chart_its_venue_sits_in() {
     host.now_ms = session::REVIVE_EVERY_MS;
     session.frame(&mut host);
     assert_eq!(wiring.borrow().revived, 1, "no chart, no relaunch");
+}
+
+#[test]
+fn a_trip_latches_every_simulator_and_the_broker_armed_on_another_chart_and_only_the_trader_clears_it()
+ {
+    let (mut session, _wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    host.tabs.active = 2;
+    host.source.source_routes = false;
+    session.frame(&mut host);
+    assert!(
+        host.tabs.accounts[&2].broker().is_none(),
+        "the venue waits at home"
+    );
+
+    session
+        .kill(&mut host, true, Actor::Agent)
+        .expect("an agent may trip it");
+    let kill = session.read(&host).kill;
+    assert!(kill.tripped && kill.simulators_halted);
+    assert!(host.tabs.accounts.values().all(PaperAccount::sim_halted));
+    assert!(
+        kill.broker.expect("built").halted,
+        "latched at home, on the other chart"
+    );
+
+    let refused = session.kill(&mut host, false, Actor::Agent);
+    assert_eq!(refused, Err(Refusal::AgentCannotClearKill));
+    assert!(session.read(&host).kill.tripped);
+    session
+        .kill(&mut host, false, Actor::Trader)
+        .expect("the trader clears it");
+    let kill = session.read(&host).kill;
+    assert!(!kill.tripped && !kill.simulators_halted);
+    assert!(!kill.broker.expect("built").halted);
+}
+
+#[test]
+fn a_session_tripped_at_start_latches_every_simulator_on_its_first_frame() {
+    let (session, _wiring) = session(None, None);
+    let mut session = session.tripped(true);
+    let mut host = Host::new(SourceFacts::default());
+    session.frame(&mut host);
+    assert!(host.tabs.accounts.values().all(PaperAccount::sim_halted));
+    assert_eq!(
+        session.read(&host).kill.broker,
+        None,
+        "no venue is built for it"
+    );
+}
+
+#[test]
+fn a_trip_builds_the_broker_venue_to_latch_it_and_a_route_armed_after_takes_no_entry() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    assert_eq!(wiring.borrow().built, 1, "the bridge must hear of it");
+    let kill = session.read(&host).kill;
+    assert!(kill.broker.expect("the loose venue").halted);
+    assert!(!kill.broker_unreached);
+    assert!(kill.day_lock_pending, "no lock here: said, not swallowed");
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    let sent = host
+        .tabs
+        .active()
+        .place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    assert_eq!(sent, [VenueEvent::Rejected(RejectReason::KillHalted)]);
+}
+
+#[test]
+fn a_venue_built_after_the_trip_is_latched_on_the_next_frame() {
+    let (mut session, _wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(SourceFacts::default());
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    assert_eq!(
+        session.read(&host).kill.broker,
+        None,
+        "broker routes are off"
+    );
+    host.source = LIVE;
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    session.frame(&mut host);
+    assert!(session.read(&host).kill.broker.expect("built since").halted);
+    let sent = host
+        .tabs
+        .active()
+        .place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    assert_eq!(sent, [VenueEvent::Rejected(RejectReason::KillHalted)]);
+}
+
+#[test]
+fn a_trip_no_bridge_could_hear_says_so() {
+    let (mut session, _wiring) = session_without_terminal();
+    let mut host = Host::new(LIVE);
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    let kill = session.read(&host).kill;
+    assert!(kill.tripped && kill.broker_unreached && kill.broker.is_none());
+}
+
+#[test]
+fn a_trip_locks_the_day_through_the_lock_its_charts_share() {
+    use crate::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
+    let (mut session, _wiring) = session(None, None);
+    let mut host = Host::new(SourceFacts::default());
+    let lock = LockHandle::new(TradingLock::new(LockRules::default(), None));
+    host.tabs.active().set_trading_lock(lock.clone());
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    assert!(
+        session.read(&host).kill.day_lock_pending,
+        "no date told yet"
+    );
+    let date = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 3);
+    lock.tell(0, date, ClockTime::hm(9, 0));
+    session
+        .kill(&mut host, false, Actor::Trader)
+        .expect("cleared");
+    session.frame(&mut host);
+    assert!(!session.read(&host).kill.day_lock_pending);
+    assert!(
+        lock.take_changed().expect("saved").killed,
+        "a clear lifts none of it"
+    );
 }
