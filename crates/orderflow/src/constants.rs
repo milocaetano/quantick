@@ -18,8 +18,8 @@ pub const PROJECTION_INTERVAL: Duration = Duration::from_millis(220);
 
 /// The longest a drag along the time axis is answered with the last frame:
 /// a pan rebuilds the settled half at most this often, not once per frame.
-/// Goes away once closed bars' bubbles live in the heat blocks, which makes
-/// a pan's rebuild cheap (heat blocks PR 2): today a full-depth rebuild per
+/// Goes away once a window without the newest bar reads its last bar from
+/// blocks ([`crate::BookEngine::pan_held`]): today a full-depth rebuild per
 /// drag frame costs the worker five times what the hold does.
 pub const PAN_INTERVAL: Duration = Duration::from_millis(100);
 

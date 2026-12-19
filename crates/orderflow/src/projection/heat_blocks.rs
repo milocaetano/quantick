@@ -9,7 +9,8 @@
 //! here) and stitches the pieces. Colour, the cell cap and the coverage gaps
 //! are never cached: the settled build reads them at assembly. A reduction
 //! id collision (a 64-bit hash) is stepped within one stretch only, where
-//! one sweep stepped it across the window. Owner: the
+//! one sweep stepped it across the window. Each bar's bubbles and
+//! reductions are kept beside its heat ([`marks`]). Owner: the
 //! settled half's build ([`super::project_settled_grouped`]).
 
 use std::collections::BTreeMap;
@@ -25,6 +26,9 @@ use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, swe
 use crate::history::{CoverageSegment, LiquidityHistory, RestingSide};
 use crate::interaction::{LiquidityEvent, liquidity_events};
 use crate::timeline::{BarTimeline, SlotSpan};
+
+mod marks;
+pub(super) use marks::{MarkAsk, SettledMarks};
 
 /// Everything a block's content depends on besides its bar's span, compared
 /// by value: no revision counter, so an equal view finds its blocks again.
@@ -95,6 +99,10 @@ pub struct HeatBlockStats {
     /// Closed bars a build swept again instead of reading from a block.
     pub closed_bars_swept: u64,
     pub blocks_built: u64,
+    /// Closed bars whose bubbles and reductions a build settled again
+    /// instead of reading them from a block.
+    pub closed_mark_bars: u64,
+    pub mark_blocks_built: u64,
 }
 
 impl HeatBlockStats {
@@ -106,15 +114,23 @@ impl HeatBlockStats {
                 .closed_bars_swept
                 .saturating_sub(earlier.closed_bars_swept),
             blocks_built: self.blocks_built.saturating_sub(earlier.blocks_built),
+            closed_mark_bars: self
+                .closed_mark_bars
+                .saturating_sub(earlier.closed_mark_bars),
+            mark_blocks_built: self
+                .mark_blocks_built
+                .saturating_sub(earlier.mark_blocks_built),
         }
     }
 }
 
-/// The settled heat of sealed bars, keyed by bar open ([`HeatBlock`]).
+/// The settled heat of sealed bars, keyed by bar open ([`HeatBlock`]), and
+/// their bubbles and reductions ([`marks::MarkBlock`]).
 #[derive(Debug, Default)]
 pub struct HeatBlocks {
     epoch: Option<BlockEpoch>,
     blocks: BTreeMap<i64, Arc<HeatBlock>>,
+    marks: marks::MarkBlocks,
     stats: HeatBlockStats,
 }
 
@@ -135,16 +151,24 @@ impl HeatBlocks {
     /// Forget every block that ends after `from_ms`: a fact arrived there.
     pub(crate) fn drop_from(&mut self, from_ms: i64) {
         self.blocks.retain(|_, block| block.end_ms <= from_ms);
+        self.marks.drop_from(from_ms);
     }
 
     pub(crate) fn clear(&mut self) {
         self.blocks.clear();
+        self.marks.clear();
     }
 
     /// The block of the bar that opens at `open_ms`, if one is kept.
     #[cfg(test)]
     pub(crate) fn block(&self, open_ms: i64) -> Option<&HeatBlock> {
         self.blocks.get(&open_ms).map(Arc::as_ref)
+    }
+
+    /// The marks block of the bar that opens at `open_ms`, if one is kept.
+    #[cfg(test)]
+    pub(crate) fn mark_block(&self, open_ms: i64) -> Option<&marks::MarkBlock> {
+        self.marks.block(open_ms)
     }
 
     /// The window's heat: blocks where they exist, a sweep elsewhere, and a

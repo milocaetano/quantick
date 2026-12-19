@@ -91,10 +91,16 @@ fn a_depth_event_in_the_open_bar_sweeps_no_closed_bar() {
         60,
         "every event rebuilds the settled half"
     );
+    // The bar before the seam settles its marks again on every build: its
+    // context is not yet complete ([`HeatBlocks::assemble_marks`]).
     assert_eq!(
         session.engine.settled_cache.blocks.stats().since(blocks),
-        HeatBlockStats::default(),
-        "no closed bar is swept again and no block is rebuilt"
+        HeatBlockStats {
+            closed_mark_bars: 60,
+            ..HeatBlockStats::default()
+        },
+        "no closed bar's heat is swept again, only one bar's marks settle again, \
+         and no block is rebuilt"
     );
 }
 
@@ -225,7 +231,7 @@ fn a_block_built_at_its_seal_equals_one_built_late() {
 #[ignore = "manual measurement; run in release with no concurrent compilation"]
 fn settled_step_per_depth_event_stays_within_budget() {
     /// Milliseconds the settled step may take on average.
-    const SETTLED_STEP_MS: f64 = 15.0;
+    const SETTLED_STEP_MS: f64 = 8.0;
     let mut session = session(15, false, 15_000);
     inside_open_bar(&mut session);
     let bars = session.bars.len();

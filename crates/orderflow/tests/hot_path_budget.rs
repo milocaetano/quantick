@@ -99,19 +99,21 @@ const DEPTH_BOOK: Budget = Budget {
 /// its heat already there; this book's depth sits just outside the narrow
 /// axis, so the padding holds ten times the axis' cells (36,000 against
 /// 2,984). Closed bars' heat is read from blocks swept once
-/// (`HeatBlocks`): only the open bar is swept per rebuild. Calibrated on
-/// `fix/settled-heat-blocks`: 4,312.9 allocations, 20,715,000 bytes
-/// (19.8 MiB) and 12,443,711 copy bytes (11.9 MiB) per rebuild; 4,585.3,
-/// 21,006,855 and 14,426,331 on the ten times longer session (from 12,810.5
-/// allocations, 27.1 MiB and 15.2 MiB before blocks). Bytes are declared at
-/// 1.05x the longer session: a copy of the liquidity history per projection
-/// adds 4.45 MB a rebuild here, and the budget must catch it.
+/// (`HeatBlocks`): only the open bar is swept per rebuild, and their
+/// reductions are settled once per bar. Calibrated on
+/// `refactor/heat-blocks-reductions`: 3,710.9 allocations, 18,325,614 bytes
+/// (17.5 MiB) and 10,802,841 copy bytes (10.3 MiB) per rebuild; 4,041.7,
+/// 18,783,480 and 12,910,431 on the ten times longer session (from 4,585.3,
+/// 21,006,855 and 14,426,331 with heat blocks only, 12,810.5 allocations,
+/// 27.1 MiB and 15.2 MiB before blocks). Bytes are declared at 1.05x the
+/// longer session: a copy of the liquidity history per projection adds
+/// 4.45 MB a rebuild here, and the budget must catch it.
 const FRAME_BOOK: Budget = Budget {
     path: "orderflow.frame.book",
     unit: "frame",
-    allocs: 5_000.0,
-    bytes: 21.0 * MIB,
-    copy_bytes: 15.0 * MIB,
+    allocs: 4_400.0,
+    bytes: 19.0 * MIB,
+    copy_bytes: 13.0 * MIB,
 };
 /// A live regional FLOW frame, per print. Calibrated at `3f9380bd`: 1,161.1
 /// allocations, 813,776 bytes and 991,557 copy bytes per print — about 4 MB
