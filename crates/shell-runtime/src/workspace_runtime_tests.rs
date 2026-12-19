@@ -114,6 +114,7 @@ struct Lent {
     strip: StripSurface,
     replay: ReplayState,
     chart_settings: quantick_ui_model::chart_settings::State,
+    popovers: quantick_ui_model::canvas_popovers::State,
 }
 
 impl Lent {
@@ -131,6 +132,7 @@ impl Lent {
             strip: StripSurface::default(),
             replay: ReplayState::default(),
             chart_settings: Default::default(),
+            popovers: Default::default(),
         }
     }
 }
@@ -184,6 +186,7 @@ impl Desk {
             strip: &mut lent.strip,
             replay: &lent.replay,
             chart_settings: &mut lent.chart_settings,
+            popovers: &lent.popovers,
             chrome: ArrangementChrome::default(),
         }
     }

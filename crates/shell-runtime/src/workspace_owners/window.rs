@@ -1,38 +1,49 @@
-//! The window's surface acts and the market palette over the workspace's
-//! tabs: the `⋮` menu's acts (`WindowAct`) and the palette's list, catalog
-//! and tab moves land here. The painted things they reach, the dock, the
-//! toolbox, the windows table, the palette and the indicator settings
-//! window, are the window's [`WindowChrome`].
+//! The window's surface acts, the market palette and the canvas over the
+//! workspace's tabs: the `⋮` menu's acts (`WindowAct`), the palette's list,
+//! catalog and tab moves and the `canvas.*` calls land here. The painted
+//! things they reach, the dock, the toolbox, the windows table, the palette,
+//! the indicator settings window, the window menu, the widget panes and the
+//! floating charts' desktop, are the window's [`WindowChrome`].
 
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
+use quantick_control_handlers::canvas::owner::CanvasOwner;
 use quantick_control_handlers::market_palette::{MarketPaletteOwner, MarketTabs, TabOpening};
 use quantick_control_handlers::owner_fault::OwnerFault;
+use quantick_control_handlers::widgets::WidgetError;
 use quantick_control_handlers::window_act::WindowOwner;
+use quantick_control_wire::workspace::LayoutPickerResult;
+use quantick_engine::civil::TzOffset;
 use quantick_orderflow::ConfigDoor;
 use quantick_session::pane_layers::FlowLayers;
+use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_session::window_act::WindowAct;
+use quantick_stores::config::AppConfig;
 use quantick_stores::market_list::{MarketSnapshot, OpenChoice, SwitchTarget};
 use quantick_stores::symbol_catalog::SymbolCatalog;
 use quantick_ui_model::indicator_manager::LegendOutcome;
 use quantick_ui_model::indicator_settings::Intent as SettingsIntent;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record::{self, PaneRecordRead};
+use quantick_workspace::arrangement::Arrangement;
+use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasRefusal, CanvasState};
+use quantick_workspace::canvas::{Drawn, LayoutPreset};
+use quantick_workspace::canvas_layout::recipe_canvas;
 use quantick_workspace::dock::DockTab;
 use quantick_workspace::market_list::RecentMarkets;
 use quantick_workspace::workspace_commit::DeskWrite;
 
-use super::WorkspaceOwners;
+use super::{WorkspaceOwners, live_recipe};
 use crate::arrangement_adapter::ArrangementChrome;
 use crate::indicator_ops;
 use crate::layout_adapter::LayoutChrome;
 
-/// What the window and palette owners need of the window's painted chrome.
-pub trait WindowChrome {
+/// What the window, palette and canvas owners need of the window's painted chrome.
+pub trait WindowChrome<S: TabShell> {
     /// Show the panels dock, or hide it.
     fn toggle_dock(&mut self);
     /// Open `tab` in the panels dock.
@@ -50,13 +61,26 @@ pub trait WindowChrome {
     fn recent_markets(&self) -> &RecentMarkets;
     /// Run `intent` through the market palette.
     fn show_palette(&mut self, intent: PaletteIntent);
+    /// Open the window menu at the toolbar's list door; whether it is up.
+    fn open_window_menu(&mut self) -> bool;
+    /// The window's desktop origin, as `tab`'s floating charts last read it.
+    fn float_origin(&self, tab: &Tab<S>) -> (f32, f32);
+    /// The monitor holding `rect`, at `tab`'s floating charts' scale.
+    fn float_monitor(&self, tab: &Tab<S>, rect: CanvasRect) -> Option<String>;
+    /// Open the widget pane `id` over the active tab of `tabs`; an unknown `id` is refused.
+    fn show_widget(
+        &mut self,
+        tabs: &mut Arrangement<Tab<S>>,
+        reads: (&AppConfig, TzOffset),
+        id: &'static str,
+    ) -> Result<(), WidgetError>;
 }
 
 /// The menu's surface acts: each lands on the owner the row's click reached.
 impl<S: TabShell + 'static, C> WindowOwner for WorkspaceOwners<'_, S, C>
 where
     S::Flow: FlowLayers + ConfigDoor,
-    C: WindowChrome + ArrangementChrome<S> + LayoutChrome<S>,
+    C: WindowChrome<S> + ArrangementChrome<S> + LayoutChrome<S>,
 {
     fn act(&mut self, act: WindowAct) -> bool {
         match act {
@@ -90,7 +114,7 @@ where
 impl<S: TabShell + 'static, C> WorkspaceOwners<'_, S, C>
 where
     S::Flow: ConfigDoor,
-    C: WindowChrome + LayoutChrome<S>,
+    C: WindowChrome<S> + LayoutChrome<S>,
 {
     /// Open slot `slot`'s settings on the focused pane, as its legend row
     /// does; `true` once the settings window shows it.
@@ -118,7 +142,7 @@ impl<S: TabShell + 'static, C> MarketPaletteOwner for WorkspaceOwners<'_, S, C>
 where
     S::Pane: PaneRecordRead,
     S::Flow: ConfigDoor,
-    C: WindowChrome + ArrangementChrome<S>,
+    C: WindowChrome<S> + ArrangementChrome<S>,
 {
     fn listed_markets(&self) -> MarketSnapshot {
         let lists = (&*self.config, &*self.added_symbols);
@@ -168,5 +192,69 @@ where
     }
     fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), OwnerFault> {
         self.arrangement().set_flow_bar(tab, bar)
+    }
+}
+
+/// The active tab's canvas, its saved workspace and its layout picker.
+impl<S: TabShell + 'static, C: WindowChrome<S>> CanvasOwner for WorkspaceOwners<'_, S, C>
+where
+    S::Flow: ConfigDoor,
+{
+    fn state(&self) -> &CanvasState {
+        &self.runtime.active_tab().canvas.state
+    }
+    fn drawn(&self) -> Drawn {
+        self.runtime.active_tab().canvas.drawn()
+    }
+    fn saved(&self) -> Option<CanvasState> {
+        let book = self.runtime.workspace.files.book();
+        book.saved_recipe(self.runtime.tabs.active_id())
+            .map(recipe_canvas)
+    }
+    fn unsaved(&self) -> bool {
+        let tab = self.runtime.tabs.active_id();
+        let book = self.runtime.workspace.files.book();
+        book.unsaved(tab, live_recipe(self.runtime, tab))
+    }
+    fn origin(&self) -> (f32, f32) {
+        self.chrome.float_origin(self.runtime.active_tab())
+    }
+    fn monitor(&self, rect: CanvasRect) -> Option<String> {
+        self.chrome.float_monitor(self.runtime.active_tab(), rect)
+    }
+    fn pick_layout(&mut self, preset: &'static LayoutPreset) {
+        quantick_session::tab::layout::pick(self.runtime.active_tab_mut(), preset);
+    }
+    fn show_widget(&mut self, id: &'static str) -> Result<(), WidgetError> {
+        let reads = (&*self.config, self.runtime.tz);
+        self.chrome.show_widget(&mut self.runtime.tabs, reads, id)
+    }
+    fn act(
+        &mut self,
+        saved: Option<&CanvasState>,
+        command: CanvasCommand,
+    ) -> Result<(bool, Option<u32>), CanvasRefusal> {
+        let tab = &mut self.runtime.active_tab_mut().canvas;
+        let drawn = tab.drawn();
+        let columns = tab.column_painted();
+        tab.mirror_split(columns);
+        let acted = tab.state.execute(saved, drawn, command);
+        tab.mirror_split(false);
+        acted
+    }
+    fn open_window_menu(&mut self) -> bool {
+        self.chrome.open_window_menu()
+    }
+    fn picker_read(&self) -> LayoutPickerResult {
+        let book = self.runtime.workspace.files.book();
+        let tab = self.runtime.tabs.active_id();
+        let (workspace, _, marks) = book.canvas_layout(tab, self.state());
+        let popovers = self.popovers;
+        quantick_ui_model::layout_picker::read(
+            &workspace,
+            marks,
+            popovers.picker(),
+            popovers.projection().layout_open,
+        )
     }
 }

@@ -3,8 +3,8 @@
 //! the order-flow panel's seat, and the book's upkeep reading a tab into a
 //! recipe and putting one back, the paper desk and replay transport
 //! (`trading`), the appearance and chart style (`style`), the desk, its
-//! Settings rows and deal recorders (`desk`), and the window's surface acts
-//! and the market palette (`window`). They reach the window only through its
+//! Settings rows and deal recorders (`desk`), and the window's surface acts,
+//! the market palette and the active tab's canvas (`window`). They reach the window only through its
 //! chrome ports ([`LayoutChrome`], [`ArrangementChrome`], [`TradingChrome`],
 //! [`ThemeChrome`], [`DeskChrome`], [`WindowChrome`]); the window lends them,
 //! with the few fields of its own a desk write records, and converts its
@@ -33,6 +33,7 @@ use quantick_stores::symbols_file::AddedSymbols;
 use quantick_stores::workspaces::{
     TabRecipeSync, WorkspaceBook, WorkspaceBookStore, WorkspaceRecipe,
 };
+use quantick_ui_model::canvas_popovers::State as PopoversState;
 use quantick_ui_model::chart_settings::State as ChartSettingsState;
 use quantick_ui_model::chrome_tab_strip::Action;
 use quantick_ui_model::error::ModelError;
@@ -65,7 +66,8 @@ pub use window::WindowChrome;
 /// config and the symbols the trader added, the preset bank new objects open
 /// with, the chart layers this build registers, the feed a new tab spawns,
 /// the window's own fields a desk write records, the chart settings window's
-/// state the chart style's edits refresh, and the window's chrome.
+/// state the chart style's edits refresh, the canvas popovers' state the
+/// layout picker reads, and the window's chrome.
 pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub runtime: &'a mut WorkspaceRuntime<S>,
     pub config: &'a mut AppConfig,
@@ -79,6 +81,7 @@ pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub strip: &'a mut StripSurface,
     pub replay: &'a ReplayState,
     pub chart_settings: &'a mut ChartSettingsState,
+    pub popovers: &'a PopoversState,
     pub chrome: C,
 }
 
@@ -133,6 +136,7 @@ impl<'a, S: TabShell + 'static, C> WorkspaceOwners<'a, S, C> {
             strip: &mut *self.strip,
             replay: self.replay,
             chart_settings: &mut *self.chart_settings,
+            popovers: self.popovers,
             chrome: &mut self.chrome,
         }
     }

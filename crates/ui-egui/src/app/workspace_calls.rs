@@ -10,6 +10,7 @@ use quantick_ui_model::layout_ops::LayoutPanes as _;
 
 use quantick_control_handlers::annotate::AnnotateOwner;
 use quantick_control_handlers::appearance::AppearancePort;
+use quantick_control_handlers::canvas::owner::CanvasOwner;
 use quantick_control_handlers::chart_settings::ChartStyleOwner;
 use quantick_control_handlers::desk::DeskOwner;
 use quantick_control_handlers::market_palette::MarketPaletteOwner;
@@ -162,6 +163,14 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn DeskOwner + 'a> {
 /// The menu's surface acts land on the workspace owners
 /// (`quantick_shell_runtime::workspace_owners`).
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WindowOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
+    }
+}
+
+/// The `canvas.*` calls land on the workspace owners
+/// (`quantick_shell_runtime::workspace_owners`).
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn CanvasOwner + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
         Box::new(calls.owners())
     }
