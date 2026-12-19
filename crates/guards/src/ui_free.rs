@@ -104,8 +104,8 @@ pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items th
     links, the control listener, OS calls), in a shell-layer crate ranked below `ui-egui` (`SHELL_LAYER` in \
     crates/guards/src/graph.rs) — move it there, or move as many UI-free lines out \
     of crates/ui-egui in the same change. A file only `ui-egui` can hold is exempted by one \
-    `!exempt <path> <reason>` line in crates/guards/ui-free-baseline.txt; a deliberate raise is a new file in \
-    crates/guards/ui-free-baseline.d/ named for the branch, `crates/ui-egui +N` with \
+    `!exempt <path> <reason>` line in the [app-ui-free] section of crates/guards/manifest.txt; a deliberate raise is a new file in \
+    crates/guards/raises/app-ui-free--<branch>.txt, `crates/ui-egui +N` with \
     a comment saying why, never an edit to the baseline. A total that fell needs no argument: `cargo run -p quantick-guards -- \
     --tighten` writes the new number.";
 
@@ -117,7 +117,7 @@ pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceiling fell and the !budget
     total, and only ever downward.";
 
 /// What the guard asks for when the baseline itself cannot be read as data.
-pub const BASELINE_REMEDY: &str = "crates/guards/ui-free-baseline.txt could not be read as data, \
+pub const BASELINE_REMEDY: &str = "The [app-ui-free] section of crates/guards/manifest.txt could not be read as data, \
     so no ceiling was checked. Every line is blank, a `#` comment, the one `!budget <count>` \
     directive, an `!exempt <path> <reason>` line, or `crates/ui-egui <count>`. Fix the line the \
     finding names.";
@@ -130,7 +130,7 @@ pub const UNMEASURED_REMEDY: &str = "The UI-free total could not be taken, so no
     could not look.";
 
 /// What the guard asks for when an exemption line is malformed or stale.
-pub const EXEMPTION_REMEDY: &str = "Every `!exempt` line in crates/guards/ui-free-baseline.txt is \
+pub const EXEMPTION_REMEDY: &str = "Every `!exempt` line in the [app-ui-free] section of crates/guards/manifest.txt is \
     `!exempt <path> <reason>`: a crates/ui-egui/src file that must be UI-free and must live \
     in `ui-egui`, and why. An exemption whose file is gone or is now charged nothing permits \
     nothing — delete the line.";

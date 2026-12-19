@@ -60,7 +60,7 @@ pub const REMEDY: &str = "The window reaches further into crates/ui-egui than it
     quantick_stores::alerts::AlertRuntime. QuantickApp builds owners and implements no domain \
     methods: no new impl block for QuantickApp or ControlWindow, no new function taking either by \
     reference, no new struct holding either. Give the behaviour its owner instead. A deliberate \
-    raise is a new file in crates/guards/window-reach-baseline.d/ named for the branch, \
+    raise is a new file at crates/guards/raises/window-reach--<branch>.txt, \
     `window-reach +N` with a comment saying why, never an edit to the baseline. \
     A reach that fell needs no argument: `cargo run -p quantick-guards -- --tighten` writes the \
     new ceiling.";
@@ -71,7 +71,7 @@ pub const BUDGET_SLACK_REMEDY: &str = "The window-reach ceiling fell and the !bu
     new total, and only ever downward.";
 
 /// What the guard asks for when the baseline itself cannot be read as data.
-pub const BASELINE_REMEDY: &str = "crates/guards/window-reach-baseline.txt could not be read as \
+pub const BASELINE_REMEDY: &str = "The [window-reach] section of crates/guards/manifest.txt could not be read as \
     data, so the reach was not checked. Every line is blank, a `#` comment, the one \
     `!budget <count>` directive, or `window-reach <count>`. Fix the line the finding names.";
 

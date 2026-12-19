@@ -58,7 +58,7 @@ const INDENT: usize = 4;
 pub const REMEDY: &str = "A struct past its recorded field count absorbed a subsystem instead \
     of docking against one. Group the new state into an owner type the struct holds as one \
     field, or take as many fields out in the same change. A deliberate raise is a new file in \
-    crates/guards/struct-width-baseline.d/ named for the branch, `<crate>::<Struct> +N` and \
+    crates/guards/raises/struct-width--<branch>.txt, `<crate>::<Struct> +N` and \
     `!budget +N` with a comment saying why, never an edit to the baseline. A struct that lost fields needs no argument: `cargo run \
     -p quantick-guards -- --tighten` writes the new count.";
 
@@ -68,7 +68,7 @@ pub const BUDGET_SLACK_REMEDY: &str = "The recorded field counts fell and the !b
     new total, and only ever downward.";
 
 /// What the guard asks for when the baseline itself cannot be read as data.
-pub const BASELINE_REMEDY: &str = "crates/guards/struct-width-baseline.txt could not be read as \
+pub const BASELINE_REMEDY: &str = "The [struct-width] section of crates/guards/manifest.txt could not be read as \
     data, so no struct was checked. Every line is blank, a `#` comment, the one \
     `!budget <count>` directive, or `<crate>::<Struct> <fields>`. Fix the line the finding \
     names.";

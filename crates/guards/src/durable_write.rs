@@ -104,10 +104,10 @@ pub const REMEDY: &str = "Replace the trader's files through the one durable hel
      `durable_file::write_synced` for a staged file a later rename installs. A write that is \
      not a document replaced in place (an append-only journal, a marker that signals by \
      existing, an export the trader asked for) signs in \
-     `crates/guards/durable-write-allowlist.txt` with the file, the call and the reason.";
+     the [durable-write] section of `crates/guards/manifest.txt` with the file, the call and the reason.";
 
 /// What the guard asks for when an allowlist line is malformed or stale.
-pub const REMEDY_STALE: &str = "Every line in `crates/guards/durable-write-allowlist.txt` is \
+pub const REMEDY_STALE: &str = "Every line in the [durable-write] section of `crates/guards/manifest.txt` is \
      blank, a `#` comment, or `<path> <call> <reason>`, with `<call>` spelled as this guard \
      names it. An entry the source no longer needs permits nothing: delete the line.";
 

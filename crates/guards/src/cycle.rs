@@ -98,7 +98,7 @@ pub const REMEDY: &str = "A module cycle is two modules welded into one: neither
      by moving what they share *down* into a module below both — `plot_area` came out of \
      `pane`, `paper_chrome` out of `paper_trading` — and not by re-exporting one from the \
      other, which hides the edge without removing it. If the cycle is genuinely deliberate, \
-     write a new file in crates/guards/cycle-baseline.d/ named for the branch that raises the \
+     write a new file at crates/guards/raises/cycle--<branch>.txt that raises the \
      crate's entry (`<crate> +N`) and lowers another (`<crate> -N`), with the reason beside it.";
 
 pub const BUDGET_REMEDY: &str = "The cycle budget is every welded module pair this repository has signed for. It is the \

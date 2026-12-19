@@ -425,7 +425,7 @@ pub const GUARDS: &[Guard] = &[
     Guard {
         // No ratchet, and deliberately: the tree is clean from the commit
         // that added this guard, and every remaining site is signed in
-        // `headless-allowlist.txt` with a reason. A recorded finding count
+        // the manifest's [headless] section with a reason. A recorded finding count
         // would let the rule drift back one entry at a time.
         name: "headless",
         check: headless::check,
@@ -434,7 +434,7 @@ pub const GUARDS: &[Guard] = &[
     },
     Guard {
         // No ratchet, like `headless`: every raw write left is signed in
-        // `durable-write-allowlist.txt` with a reason, and a stale entry fails.
+        // the manifest's [durable-write] section with a reason, and a stale entry fails.
         name: "durable-write",
         check: durable_write::check,
         check_file: durable_write::check_file,

@@ -110,7 +110,7 @@ pub const REMEDY: &str = "A file in crates/ui-egui calls an egui painter directl
     builder emits the prims and crates/ui-egui/src/scene_painter.rs, the one backend, blits \
     them, as crates/ui-egui/src/pane/render_registry/axes.rs does with scene_painter::paint. \
     Emit prims instead of calling the painter. A deliberate raise is a new file in \
-    crates/guards/direct-paint-baseline.d/ named for the branch, `<path> +N` and `!budget +N` \
+    crates/guards/raises/direct-paint--<branch>.txt, `<path> +N` and `!budget +N` \
     with a comment saying why, never an edit to the baseline. A count that fell needs no \
     argument: `cargo run -p quantick-guards -- --tighten` writes the new ceiling.";
 
@@ -120,7 +120,7 @@ pub const BUDGET_SLACK_REMEDY: &str = "The direct-paint ceilings fell and the !b
     new total, and only ever downward.";
 
 /// What the guard asks for when the baseline itself cannot be read as data.
-pub const BASELINE_REMEDY: &str = "crates/guards/direct-paint-baseline.txt could not be read as \
+pub const BASELINE_REMEDY: &str = "The [direct-paint] section of crates/guards/manifest.txt could not be read as \
     data, so direct painting was not checked. Every line is blank, a `#` comment, the one \
     `!budget <count>` directive, or `<path> <count>`. Fix the line the finding names.";
 

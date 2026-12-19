@@ -69,9 +69,9 @@ pub fn foreign(line: &str) -> bool {
         .any(|name| directive(line, name).is_some())
 }
 
-/// What a baseline's raises directory is called, in place of the baseline's
-/// `.txt`: `app-lines-baseline.txt` takes its raises from
-/// `app-lines-baseline.d/`.
+/// What a standalone baseline's raises directory is called, in place of the
+/// baseline's `.txt`. A manifest section keeps its raises in
+/// `crates/guards/raises/<section>--<branch>.txt` instead.
 pub const RAISES_SUFFIX: &str = ".d";
 
 /// What a guard's own walk measured, summed.
