@@ -9,7 +9,7 @@
 //! home account and that chart's entries stand by. The home chart itself
 //! ceasing to route disarms. Tabs come as an [`AccountsPort`]; nothing reads a clock.
 
-use quantick_trading::{BrokerVenue, LinkState, VenueNotice};
+use quantick_trading::{BrokerVenue, LinkState, VenueEvent, VenueNotice};
 
 use super::{
     AccountKey, AccountRoute, Actor, Leave, Refusal, Route, RouteChange, RouteFacts, RouteRequest,
@@ -25,6 +25,8 @@ pub trait AccountsPort {
     fn account(&self, key: u64) -> Option<&PaperAccount>;
     /// The same, to act on.
     fn account_mut(&mut self, key: u64) -> Option<&mut PaperAccount>;
+    /// The key of every open tab.
+    fn tabs(&self) -> Vec<u64>;
 }
 
 /// What the trader did to the route block in the Trading panel or the
@@ -109,6 +111,23 @@ impl BrokerDesk {
             return Some(loose.as_ref());
         }
         port.account(self.home?)?.broker()
+    }
+
+    /// Latch (`on`) or clear every venue that can hold exposure: each tab's
+    /// simulator and the broker venue wherever it sits, attached or not.
+    /// Answers whether a venue refused it.
+    pub fn kill(&mut self, port: &mut dyn AccountsPort, on: bool) -> bool {
+        let mut refused = false;
+        for key in port.tabs() {
+            refused |= port
+                .account_mut(key)
+                .is_some_and(|account| account.halt_all(on));
+        }
+        if let Some(loose) = self.loose.as_mut() {
+            let events = if on { loose.halt() } else { loose.resume() };
+            refused |= (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+        }
+        refused
     }
 
     /// The route's facts: config, the chart's source, and the broker's own report.

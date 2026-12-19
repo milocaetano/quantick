@@ -72,7 +72,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             | TradeCommand::ClosePartial { .. }
             | TradeCommand::Close
             | TradeCommand::Flatten
-            | TradeCommand::LockNow => false,
+            | TradeCommand::LockNow
+            | TradeCommand::Kill { .. } => false,
         };
         grows.then(|| self.refusal()).flatten()
     }

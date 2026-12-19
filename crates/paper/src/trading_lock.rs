@@ -483,6 +483,10 @@ pub struct LockDay {
     /// id is a ledger from before assets ([`LockDay::ledger`]).
     #[serde(default)]
     pub routes: BTreeMap<String, RouteDay>,
+    /// The kill switch tripped this session date: no entry on any route or
+    /// asset until the next one, whatever clears it ([`TradingLock::trip_day`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub killed: bool,
 }
 
 impl LockDay {
@@ -609,6 +613,7 @@ impl TradingLock {
             session_date: iso,
             rules: self.wanted.clone(),
             routes: BTreeMap::new(),
+            killed: false,
         });
         self.due.clear();
         self.sent.clear();
@@ -651,6 +656,13 @@ impl TradingLock {
         let empty = RouteDay::default();
         let ledger = day.ledger(at).unwrap_or(&empty);
         let open = self.open_points(at);
+        if day.killed {
+            let sentence = "kill switch tripped today - no entries until the next session".into();
+            return Verdict::Refuse(LockRefusal {
+                rule: LockRule::Manual,
+                sentence,
+            });
+        }
         let standing =
             (day.breach(at, rules, self.now_ms)).or_else(|| budget::standing(rules, ledger, open));
         if let Some(refusal) = standing {
@@ -749,6 +761,19 @@ impl TradingLock {
             .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))?;
         let ledger = day.ledger_mut(at);
         self.changed |= !std::mem::replace(&mut ledger.manual, true);
+        Ok(())
+    }
+
+    /// The kill switch tripped: every entry on every route and asset is
+    /// refused for the rest of the session date, kept with the day.
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet: there is no day to lock.
+    pub fn trip_day(&mut self) -> Result<(), PaperError> {
+        let day = (self.day.as_mut()).filter(|_| self.dated);
+        let day = day.ok_or_else(|| PaperError::refused("no session date is told yet"))?;
+        self.changed |= !std::mem::replace(&mut day.killed, true);
         Ok(())
     }
 
@@ -974,6 +999,15 @@ impl LockHandle {
     /// No session date is told yet.
     pub fn lock_now(&self, at: RouteAsset<'_>) -> Result<(), PaperError> {
         self.0.borrow_mut().lock_now(at)
+    }
+
+    /// [`TradingLock::trip_day`].
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet.
+    pub fn trip_day(&self) -> Result<(), PaperError> {
+        self.0.borrow_mut().trip_day()
     }
 
     /// [`TradingLock::take_changed`].

@@ -257,3 +257,23 @@ fn a_shorts_stop_may_only_move_down_and_an_order_may_keep_its_price() {
     only(&sent, "sltp");
     only(&sent, "modify");
 }
+
+#[test]
+fn the_halt_reply_says_whether_the_bridge_wrote_its_halt_file() {
+    use quantick_trading::BrokerVenue;
+    let (mut venue, bridge) = connected();
+    assert_eq!(venue.kill_bridge().durable, None, "nothing answered yet");
+    venue.halt();
+    let id = only(&bridge.take_sent(), "halt")["id"].clone();
+    bridge.push(&json!({
+        "type": "reply", "id": id, "retcode": null, "halted": true, "durable": false,
+    }));
+    venue.poll();
+    let said = venue.kill_bridge();
+    assert_eq!(
+        said.durable,
+        Some(false),
+        "a bridge restart would forget it"
+    );
+    assert!(said.confirmed);
+}

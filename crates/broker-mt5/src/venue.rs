@@ -247,4 +247,8 @@ impl BrokerVenue for Mt5Venue {
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.core.is_acknowledged(id)
     }
+
+    fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {
+        self.core.kill_bridge()
+    }
 }

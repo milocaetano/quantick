@@ -1261,3 +1261,20 @@ fn a_close_queued_by_hand_before_a_halt_stays_manual() {
         .collect();
     assert_eq!(reasons, [ExitReason::Manual]);
 }
+
+#[test]
+fn a_second_halt_before_the_print_keeps_every_queued_close_the_kill_switchs() {
+    use quantick_trading::{ExitReason, TradingVenue};
+    let mut sim = seeded(100);
+    sim.apply(Command::PlaceMarket {
+        side: Side::Buy,
+        quantity: dec(1),
+        bracket: Bracket::none(),
+    });
+    sim.on_trade(&print(1, 100));
+    sim.halt();
+    sim.halt();
+    let manual =
+        (sim.queue.iter()).any(|action| matches!(action, QueuedAction::Close(ExitReason::Manual)));
+    assert!(!manual, "{:?}", sim.queue);
+}

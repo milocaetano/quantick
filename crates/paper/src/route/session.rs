@@ -7,11 +7,14 @@
 
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use super::desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
 use super::scene::Scene;
 use super::sheet::Sheet;
 use super::{AccountRoute, Actor, Refusal, Route, RouteRequest};
+use crate::PaperAccount;
 
 /// The host as the session reaches it: its tabs' accounts, and what only a
 /// window reads.
@@ -50,6 +53,22 @@ pub struct RouteRead {
     pub sheet: Sheet,
     pub route: Route,
     pub broker_enabled: bool,
+    pub kill: KillReport,
+}
+
+/// The kill switch as `trade.account.read` reports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KillReport {
+    /// A trip stands: every simulator, a chart's opened later too, is held.
+    pub tripped: bool,
+    /// Every open chart's simulator is latched.
+    pub simulators_halted: bool,
+    /// The broker venue's latch and its bridge's, once a venue is built.
+    pub broker: Option<quantick_trading::broker::KillBridge>,
+    /// Broker routes are offered but no broker venue could be built.
+    pub broker_unreached: bool,
+    /// The trip could not lock the day yet (no lock or session date told).
+    pub day_lock_pending: bool,
 }
 
 /// The route, the one broker venue and what builds it.
@@ -65,6 +84,12 @@ pub struct BrokerSession {
     staged: Option<Option<Scene>>,
     /// When a reconnecting route last asked the connector to revive.
     revived_ms: Option<i64>,
+    /// The kill switch is tripped.
+    killed: bool,
+    /// A trip whose day is not locked yet ([`TradingLock::trip_day`]).
+    ///
+    /// [`TradingLock::trip_day`]: crate::trading_lock::TradingLock::trip_day
+    day_pending: bool,
 }
 
 /// How often a reconnecting route asks the connector to revive its link, in
@@ -89,12 +114,67 @@ impl BrokerSession {
             sheet: None,
             staged: None,
             revived_ms: None,
+            killed: false,
+            day_pending: false,
+        }
+    }
+
+    /// The same, tripped from the start: a halt file the bridge left.
+    #[must_use]
+    pub fn tripped(mut self, killed: bool) -> Self {
+        self.killed = killed;
+        self
+    }
+
+    /// Trip (`on`) or clear the kill switch ([`BrokerDesk::kill`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::AgentCannotClearKill`]: only the trader clears it;
+    /// [`Refusal::LinkDown`]: the broker could not be asked to clear.
+    pub fn kill(
+        &mut self,
+        host: &mut dyn RouteHost,
+        on: bool,
+        actor: Actor,
+    ) -> Result<(), Refusal> {
+        if !on && actor == Actor::Agent {
+            return Err(Refusal::AgentCannotClearKill);
+        }
+        self.ensure_venue(host);
+        let refused = self.desk.kill(host, on) && !on;
+        self.killed = on || refused;
+        self.day_pending |= on;
+        self.hold_kill(host);
+        self.refresh(host);
+        (!refused).then_some(()).ok_or(Refusal::LinkDown)
+    }
+
+    /// While tripped, latch a chart opened or a venue built since; until the
+    /// trip's day is locked, try again.
+    fn hold_kill(&mut self, host: &mut dyn RouteHost) {
+        if self.day_pending {
+            let mut tabs = host.tabs().into_iter();
+            let lock = tabs.find_map(|key| host.account(key)?.trading_lock().cloned());
+            self.day_pending = !lock.is_some_and(|lock| lock.trip_day().is_ok());
+        }
+        if !self.killed {
+            return;
+        }
+        if self.desk.venue(host).is_some_and(|venue| !venue.halted()) {
+            let _ = self.desk.kill(host, true);
+        }
+        for key in host.tabs() {
+            if let Some(account) = host.account_mut(key).filter(|a| !a.sim_halted()) {
+                let _ = account.halt_all(true);
+            }
         }
     }
 
     /// One frame: the staged scene if any, the desk's frame, its toast, and
     /// the sheet painted until the next change.
     pub fn frame(&mut self, host: &mut dyn RouteHost) {
+        self.hold_kill(host);
         if self.staged.is_none()
             && let Some((scene, connector)) = host.staged()
         {
@@ -211,6 +291,15 @@ impl BrokerSession {
             sheet,
             route: self.desk.route().route(),
             broker_enabled: source.broker_enabled,
+            kill: KillReport {
+                tripped: self.killed,
+                simulators_halted: (host.tabs().into_iter())
+                    .filter_map(|key| host.account(key))
+                    .all(PaperAccount::sim_halted),
+                broker: self.desk.venue(host).map(BrokerVenue::kill_bridge),
+                broker_unreached: source.broker_enabled && !self.desk.has_venue(),
+                day_lock_pending: self.day_pending,
+            },
         }
     }
 
@@ -321,5 +410,14 @@ impl<'a> RouteCall<'a> {
     #[must_use]
     pub fn write_block(&self, actor: Actor) -> Option<Refusal> {
         self.session.write_block(&*self.host, actor)
+    }
+
+    /// See [`BrokerSession::kill`].
+    ///
+    /// # Errors
+    ///
+    /// An agent's clear.
+    pub fn kill(&mut self, on: bool, actor: Actor) -> Result<(), Refusal> {
+        self.session.kill(&mut *self.host, on, actor)
     }
 }

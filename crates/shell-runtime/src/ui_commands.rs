@@ -26,6 +26,7 @@ use quantick_control_handlers::{
     strategy_describe::StrategyDescribeHost,
     strategy_desk::{self, StrategyDeskHost},
     trade::PaperHost,
+    trade_kill,
     window_act::WindowHost,
     workspace_book::{self, Journal},
 };
@@ -129,6 +130,11 @@ pub fn execute<H: UiCommandHost + ?Sized>(
         }
         UiCommand::Trade(command) => {
             let mut paper = host.paper();
+            // The trader's hand, fanned out to every venue rather than one desk.
+            if let quantick_session::paper::TradeCommand::Kill { on } = command {
+                let trader = quantick_paper::route::Actor::Trader;
+                return trade_kill::kill(&mut *paper, on, trader).map(|()| true);
+            }
             let Some(desk) = paper.active_desk_mut() else {
                 return Ok(false);
             };

@@ -118,6 +118,9 @@ pub struct AccountRouteResult {
     pub footer: Option<String>,
     /// A leave with exposure waits for `leave`.
     pub leave_pending: bool,
+    /// The kill switch (`trade.kill.trip`).
+    #[serde(default)]
+    pub kill: quantick_paper::route::KillReport,
 }
 
 /// The route's judge of a caller: the trader's own hand, or anything else.
@@ -145,6 +148,7 @@ pub fn origin_of(actor: &ActorContext) -> TradeOrigin {
 pub fn refusal_error(refusal: Refusal) -> ControlError {
     let code = match refusal {
         Refusal::AgentCannotArm
+        | Refusal::AgentCannotClearKill
         | Refusal::RealNeedsHold
         | Refusal::AgentOrdersOff
         | Refusal::ParkedAtBroker => codes::PERMISSION_DENIED,
@@ -165,6 +169,7 @@ pub fn route_result(read: &RouteRead) -> AccountRouteResult {
         orders_to: sheet.notice.text.clone(),
         title: sheet.title.clone(),
         broker_enabled: read.broker_enabled,
+        kill: read.kill.clone(),
         locked: sheet.locked,
         accounts: sheet
             .rows
@@ -254,7 +259,7 @@ impl<H: PaperHost + ?Sized> Call<H> for AccountReadInput {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read where orders go",
-            description: "Reads the account route - the simulator, or the broker account the MetaTrader terminal is logged into, demo or real - with the account list the Trading panel shows, each row's facts and why a row is off. Changes nothing.",
+            description: "Reads the account route - the simulator, or the broker account the MetaTrader terminal is logged into, demo or real - with the account list the Trading panel shows, each row's facts and why a row is off, and the kill switch: whether a trip stands, whether every simulator is latched, and the broker's latch, whether its bridge confirmed its own, whether it wrote its halt file (durable) and whether it could not see own exposure elsewhere. Changes nothing.",
             permissions: &["observe", "observe.paper"],
             stale_input_safety: None,
             posture: READ,
