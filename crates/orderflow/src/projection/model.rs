@@ -358,7 +358,7 @@ pub struct HeatmapProjection {
     /// so the biggest paints on top.
     pub volume_dots: bool,
     /// Visible factual displayed-liquidity reductions.
-    pub liquidity_events: Vec<LiquidityEventPrimitive>,
+    pub liquidity_events: FrameEvents,
     /// Visible continuity gaps. Shared for the reason [`cells`](Self::cells) is.
     pub gaps: Arc<Vec<GapPrimitive>>,
     /// The tape's best bid and best ask as stepped lines
@@ -464,7 +464,7 @@ impl HeatmapProjection {
             aggressions: Vec::new(),
             tape_facts: None,
             volume_dots: false,
-            liquidity_events: Vec::new(),
+            liquidity_events: FrameEvents::default(),
             gaps: Arc::new(Vec::new()),
             bbo_lines: Arc::new(Vec::new()),
             current_book: None,
@@ -500,7 +500,8 @@ pub struct SettledProjection {
     pub cells: Arc<Vec<HeatmapCell>>,
     /// Bubbles of the bars that are done.
     pub aggressions: Vec<AggressionPrimitive>,
-    pub liquidity_events: Vec<LiquidityEventPrimitive>,
+    /// Shared with every frame built on this half ([`FrameEvents`]).
+    pub liquidity_events: Arc<Vec<LiquidityEventPrimitive>>,
     pub gaps: Arc<Vec<GapPrimitive>>,
     pub effective_grouping: EffectiveGrouping,
     pub liquidity_reference: Decimal,
@@ -572,7 +573,7 @@ impl SettledProjection {
             floored_quantity: Decimal::ZERO,
             cells: Arc::new(Vec::new()),
             aggressions: Vec::new(),
-            liquidity_events: Vec::new(),
+            liquidity_events: Arc::new(Vec::new()),
             gaps: Arc::new(Vec::new()),
             effective_grouping,
             liquidity_reference: Decimal::ZERO,
@@ -623,14 +624,22 @@ impl SettledProjection {
 
         // Both halves capped themselves; the join is capped again so the markers a
         // frame draws stay inside one budget rather than one per half.
-        let mut liquidity_events = self.liquidity_events.clone();
-        liquidity_events.extend(live.liquidity_events);
+        let joined = self.liquidity_events.len() + live.liquidity_events.len();
         let dropped_liquidity_events = self.dropped_liquidity_events
             + live.dropped_liquidity_events
-            + liquidity_events
-                .len()
-                .saturating_sub(config.max_visible_cells);
-        cap_events(&mut liquidity_events, config.max_visible_cells);
+            + joined.saturating_sub(config.max_visible_cells);
+        let liquidity_events = if joined <= config.max_visible_cells {
+            FrameEvents {
+                settled: Arc::clone(&self.liquidity_events),
+                live: live.liquidity_events,
+            }
+        } else {
+            let mut events = Vec::with_capacity(joined);
+            events.extend(self.liquidity_events.iter().cloned());
+            events.extend(live.liquidity_events);
+            cap_events(&mut events, config.max_visible_cells);
+            FrameEvents::from(events)
+        };
 
         HeatmapProjection {
             enabled: self.enabled,
@@ -666,6 +675,75 @@ impl SettledProjection {
             dropped_liquidity_events,
             unbuilt_live_marks: live.unbuilt,
         }
+    }
+}
+
+/// A frame's reductions: the settled half's, shared by every frame built on
+/// that half instead of copied into each, then the live half's. Read as one
+/// list, in that order.
+#[derive(Debug, Clone, Default)]
+pub struct FrameEvents {
+    settled: Arc<Vec<LiquidityEventPrimitive>>,
+    live: Vec<LiquidityEventPrimitive>,
+}
+
+impl FrameEvents {
+    pub fn iter(&self) -> impl Iterator<Item = &LiquidityEventPrimitive> {
+        self.settled.iter().chain(&self.live)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.settled.len() + self.live.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl From<Vec<LiquidityEventPrimitive>> for FrameEvents {
+    fn from(live: Vec<LiquidityEventPrimitive>) -> Self {
+        Self {
+            settled: Arc::default(),
+            live,
+        }
+    }
+}
+
+impl<'a> IntoIterator for &'a FrameEvents {
+    type Item = &'a LiquidityEventPrimitive;
+    type IntoIter = std::iter::Chain<
+        std::slice::Iter<'a, LiquidityEventPrimitive>,
+        std::slice::Iter<'a, LiquidityEventPrimitive>,
+    >;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.settled.iter().chain(self.live.iter())
+    }
+}
+
+impl std::ops::Index<usize> for FrameEvents {
+    type Output = LiquidityEventPrimitive;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        match index.checked_sub(self.settled.len()) {
+            None => &self.settled[index],
+            Some(live) => &self.live[live],
+        }
+    }
+}
+
+impl PartialEq for FrameEvents {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter())
+    }
+}
+
+impl PartialEq<Vec<LiquidityEventPrimitive>> for FrameEvents {
+    fn eq(&self, other: &Vec<LiquidityEventPrimitive>) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter())
     }
 }
 
@@ -765,11 +843,27 @@ pub(super) fn keep_ranked<T, K: Ord>(
     }
     // The index makes every key distinct, so unstable is the stable order.
     keys.sort_unstable();
-    let mut slots: Vec<Option<T>> = items.drain(..).map(Some).collect();
-    items.extend(
-        keys.into_iter()
-            .filter_map(|(_, index)| slots[index].take()),
-    );
+    // Reordered in place, never through a copy of the items: the rank each
+    // kept item takes, by its index, none for a dropped one.
+    let mut rank = vec![usize::MAX; items.len()];
+    for (position, &(_, index)) in keys.iter().enumerate() {
+        rank[index] = position;
+    }
+    drop(keys);
+    let mut index = 0;
+    items.retain(|_| {
+        index += 1;
+        rank[index - 1] != usize::MAX
+    });
+    rank.retain(|&position| position != usize::MAX);
+    // Each swap puts one item at its rank, so the cycles end.
+    for start in 0..rank.len() {
+        while rank[start] != start {
+            let target = rank[start];
+            items.swap(start, target);
+            rank.swap(start, target);
+        }
+    }
 }
 
 /// A decimal ranked without rescaling: as an integer on its column's
@@ -785,14 +879,18 @@ pub(super) enum DecimalKey {
 /// `values` as [`DecimalKey`] keys, ordered as the decimals are.
 pub(super) fn exact_keys(values: impl Iterator<Item = Decimal> + Clone) -> Vec<DecimalKey> {
     let scale = values.clone().map(|value| value.scale()).max().unwrap_or(0);
-    let scaled: Option<Vec<_>> = values
-        .clone()
-        .map(|value| {
-            let factor = 10_i128.checked_pow(scale - value.scale())?;
-            factor.checked_mul(value.mantissa()).map(DecimalKey::Scaled)
-        })
-        .collect();
-    scaled.unwrap_or_else(|| values.map(DecimalKey::Decimal).collect())
+    // Sized up front: collecting through an `Option` cannot see the length.
+    let mut scaled = Vec::with_capacity(values.size_hint().0);
+    for value in values.clone() {
+        let key = 10_i128
+            .checked_pow(scale - value.scale())
+            .and_then(|factor| factor.checked_mul(value.mantissa()));
+        match key {
+            Some(key) => scaled.push(DecimalKey::Scaled(key)),
+            None => return values.map(DecimalKey::Decimal).collect(),
+        }
+    }
+    scaled
 }
 
 /// How the safety cap ranks reductions, wherever it is applied: aligned

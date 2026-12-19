@@ -70,9 +70,9 @@ pub use lane_heat::{
 pub use lane_shift::LaneShift;
 pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
-    BookSource, CellHitContext, FlowCellHit, GapPrimitive, HISTORY_EVICTED, HeatmapCell,
-    HeatmapProjection, LiquidityEventPrimitive, LiveMarks, PriceWindow, SettledProjection,
-    TapeFacts, UnbuiltMarks, normalized_area_size, normalized_log_intensity,
+    BookSource, CellHitContext, FlowCellHit, FrameEvents, GapPrimitive, HISTORY_EVICTED,
+    HeatmapCell, HeatmapProjection, LiquidityEventPrimitive, LiveMarks, PriceWindow,
+    SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size, normalized_log_intensity,
 };
 pub use past_heat::{PastHeat, PlacedPastHeat, project_past_heat};
 pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
@@ -272,12 +272,14 @@ pub fn project_settled_grouped(
     // summary band per level: the largest size that stood there for a second while the
     // bar ran. Both panes read on the same scale. Without a tape the chart draws every
     // run where it happened.
-    let mut drafts = Vec::new();
+    let lane_view = timeline.lane_start_ms().is_some();
+    // Sized once: a summary's drafts are counted after its runs, and
+    // without a tape each run is at most one draft.
+    let mut drafts = Vec::with_capacity(if lane_view { 0 } else { grouped.runs.len() });
     // One entry per run, so the intensity reference measures the book itself
     // rather than how many views a level happens to be drawn in.
     let mut run_quantities = Vec::with_capacity(grouped.runs.len());
     let mut summary: BTreeMap<(usize, Decimal, RestingSide), SlotHeat> = BTreeMap::new();
-    let lane_view = timeline.lane_start_ms().is_some();
     let mut rows = PriceRows::new(effective_grouping, prices);
     for run in &grouped.runs {
         let Some((y0, y1)) = rows.get(run.price_bucket) else {
@@ -360,6 +362,7 @@ pub fn project_settled_grouped(
             run_quantities.push(run.quantity);
         }
     }
+    drafts.reserve(summary.len());
     for ((index, price_bucket, side), heat) in summary {
         let (x0, x1) = timeline.slot_bounds(index);
         let (generation, y0, y1, at_ms) = (heat.generation, heat.y0, heat.y1, heat.since_ms);
@@ -534,7 +537,7 @@ pub fn project_settled_grouped(
         floored_quantity,
         cells: Arc::new(cells),
         aggressions,
-        liquidity_events,
+        liquidity_events: Arc::new(liquidity_events),
         gaps: Arc::new(gaps),
         effective_grouping,
         liquidity_reference,

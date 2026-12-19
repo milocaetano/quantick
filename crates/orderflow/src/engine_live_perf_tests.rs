@@ -26,6 +26,9 @@ const START_MS: i64 = 1_000;
 const DELTA_MS: i64 = 33;
 /// ~90 prints a second, the rate a busy WIN morning reaches.
 const PRINTS_PER_DELTA: i64 = 3;
+/// The first level, in ticks from the touch, that no request here draws:
+/// the price rows reach a screen past the ±30-tick axis.
+const OFF_ROWS_DEPTH: i64 = 100;
 const BAR_MS: i64 = 60_000;
 
 /// A deterministic stream of numbers, so every run records the same session.
@@ -82,6 +85,8 @@ struct Session {
     update_id: u64,
     agg_id: u64,
     step: i64,
+    /// Changes per delta at levels no row draws, on top of the usual four.
+    off_rows_changes: usize,
     /// The cache clock's origin: market milliseconds are added to it.
     epoch: Instant,
 }
@@ -92,6 +97,12 @@ fn session(minutes: i64, averaging: bool, window_ms: i64) -> Session {
 
 /// [`session`] recorded under `config`.
 fn session_with(minutes: i64, config: HeatmapConfig) -> Session {
+    session_churning(minutes, config, 0)
+}
+
+/// [`session_with`], with `off_rows_changes` more changes a delta deep in
+/// the book, outside every request's price rows.
+fn session_churning(minutes: i64, config: HeatmapConfig, off_rows_changes: usize) -> Session {
     let mut engine = BookEngine::new("WINZ26");
     engine.set_enabled(true, GENERATION);
     engine.apply_visual_config(config);
@@ -118,6 +129,7 @@ fn session_with(minutes: i64, config: HeatmapConfig) -> Session {
         update_id: 11,
         agg_id: 1,
         step: 0,
+        off_rows_changes,
         epoch: Instant::now(),
     };
     session.advance(minutes * 60_000);
@@ -162,6 +174,15 @@ impl Session {
                 bid_changes.insert(MID - depth * TICK, quantity);
             } else {
                 let depth = depth.min(ASK_LEVELS - 1);
+                ask_changes.insert(MID + TICK + depth * TICK, quantity);
+            }
+        }
+        for _ in 0..self.off_rows_changes {
+            let depth = OFF_ROWS_DEPTH + random.below(BID_LEVELS - OFF_ROWS_DEPTH);
+            let quantity = 1 + random.below(300);
+            if random.below(2) == 0 {
+                bid_changes.insert(MID - depth * TICK, quantity);
+            } else {
                 ask_changes.insert(MID + TICK + depth * TICK, quantity);
             }
         }
@@ -331,6 +352,38 @@ fn full_depth_projection_cost() {
             tape_total / f64::from(tape_pans.max(1)),
         );
     }
+}
+
+/// How much more a build may cost on a book churning twelve times as much
+/// outside the price rows, over the same rows: a quarter, for timing noise.
+const OFF_ROWS_GROWTH: f64 = 1.25;
+
+/// The worker's settled and live builds cost what the rows hold, not what
+/// the rest of the book does: the same session with twelve more changes a
+/// delta outside every row costs the same per build, give or take noise.
+#[test]
+#[ignore = "manual measurement; run in release with no concurrent compilation"]
+fn build_cost_does_not_grow_with_the_book_outside_the_rows() {
+    let measured = [0, 12].map(|off_rows| {
+        let mut session = session_churning(15, config(false, 15_000), off_rows);
+        let archived = session.engine.health().archived_runs;
+        let (live_ms, settled_ms, _) = worker_loop(&mut session);
+        println!(
+            "off_rows_changes={off_rows} archived_runs={archived} live_ms={live_ms:.2} \
+             settled_ms={settled_ms:.2}"
+        );
+        (live_ms, settled_ms)
+    });
+    let [(quiet_live, quiet_settled), (deep_live, deep_settled)] = measured;
+    assert!(
+        deep_settled <= quiet_settled * OFF_ROWS_GROWTH,
+        "settled build grew with the book outside the rows: {quiet_settled:.2} ms -> \
+         {deep_settled:.2} ms"
+    );
+    assert!(
+        deep_live <= quiet_live * OFF_ROWS_GROWTH,
+        "live build grew with the book outside the rows: {quiet_live:.2} ms -> {deep_live:.2} ms"
+    );
 }
 
 /// A drag along the time axis is answered with the last frame until

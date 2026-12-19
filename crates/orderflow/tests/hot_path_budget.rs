@@ -98,17 +98,20 @@ const DEPTH_BOOK: Budget = Budget {
 /// built over the axis padded a screen each side, so a vertical drag finds
 /// its heat already there; this book's depth sits just outside the narrow
 /// axis, so the padding holds ten times the axis' cells (36,000 against
-/// 2,984). Calibrated on `fix/price-axis-overscan`: 12,810.5 allocations,
-/// 26,234,969 bytes (25.0 MiB) and 34,892,265 copy bytes (33.3 MiB) per
-/// rebuild; 3,910.9, 5,287,000 and 3,180,293 over the axis alone. Bytes are
-/// declared at 1.12x: a copy of the liquidity history per projection adds
-/// 4.45 MB a rebuild here, and the budget must catch it.
+/// 2,984). Calibrated on `fix/deep-book-worker-cost`: 12,810.5 allocations,
+/// 28,381,261 bytes (27.1 MiB) and 15,987,925 copy bytes (15.2 MiB) per
+/// rebuild; 17,513,574 copy bytes on the ten times longer session. The
+/// drafts are sized once and the cap ranks them in place, so they are no
+/// longer copied as they grow: the copy bytes fell from 33.3 MiB, and the
+/// bytes rose by the drafts' one exact allocation. Bytes are declared at
+/// 1.03x: a copy of the liquidity history per projection adds 4.45 MB a
+/// rebuild here, and the budget must catch it.
 const FRAME_BOOK: Budget = Budget {
     path: "orderflow.frame.book",
     unit: "frame",
     allocs: 14_000.0,
     bytes: 28.0 * MIB,
-    copy_bytes: 38.0 * MIB,
+    copy_bytes: 18.0 * MIB,
 };
 /// A live regional FLOW frame, per print. Calibrated at `3f9380bd`: 1,161.1
 /// allocations, 813,776 bytes and 991,557 copy bytes per print — about 4 MB
