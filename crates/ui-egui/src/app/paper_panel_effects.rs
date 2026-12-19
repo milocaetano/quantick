@@ -1,11 +1,12 @@
 //! The window's side of the paper panel's effects: the two ports
 //! `quantick_ui_model::dock::PaperPanelEffects` drives in its order, over the
 //! arrangement, the replay browser, the config and the workspace store.
-use crate::app::paper_wiring::PaperSettingsAdapter;
 use crate::app::{arrangement_host::ArrangementHost, replay_and_history};
 use crate::replay_view::ReplayAction;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use quantick_paper::report::session_edit::JournalEdit;
+use quantick_shell_runtime::paper_account::apply_journal_edit_across;
+use quantick_shell_runtime::workspace_runtime::PaperSettingsAdapter;
 use quantick_ui_model::dock::{PaperPanelOpen, PaperPanelSettle};
 
 /// The same recipient surrounds both Dock and tail painting, borrowing only
@@ -37,7 +38,7 @@ struct Open<'a>(&'a mut ArrangementHost, &'a mut ReplayBrowser);
 impl PaperPanelOpen for Open<'_> {
     fn apply_journal_edit(&mut self, edit: &JournalEdit) {
         step("journal-fanout");
-        let _ = crate::app::paper_wiring::apply_journal_edit_across(self.0, edit);
+        let _ = apply_journal_edit_across(self.0, edit);
     }
     fn open_replay_browser(&mut self) {
         step("replay-browser");
@@ -46,7 +47,7 @@ impl PaperPanelOpen for Open<'_> {
 }
 
 struct Settle<'a>(
-    PaperSettingsAdapter<'a>,
+    PaperSettingsAdapter<'a, crate::shell::EguiShell>,
     &'a quantick_stores::config::AppConfig,
 );
 

@@ -3,8 +3,8 @@
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
 use super::frame_tail::TailOutcome;
 #[cfg(test)]
-use super::paper_wiring::panel_effects::paper_panel_steps;
-use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
+use super::paper_panel_effects::paper_panel_steps;
+use super::paper_panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};

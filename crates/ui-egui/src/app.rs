@@ -57,7 +57,7 @@ mod layout_wiring;
 mod live_desk;
 mod menu_bar;
 pub(crate) mod native_windows;
-pub(crate) mod paper_wiring;
+pub(crate) mod paper_panel_effects;
 mod replay_and_history;
 mod script_editor_wiring;
 mod strategy_describe_wiring;
