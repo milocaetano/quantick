@@ -2,6 +2,7 @@
 //! reply, each pushed state and the deals inside it.
 
 use quantick_engine::Side;
+use quantick_trading::reconcile::{self, Expected, Mismatch, Observed, SymbolSummary};
 use quantick_trading::{
     Bracket, CancelReason, EntryKind, ExitReason, Fill, FillRole, Order, OrderId, OrderRole,
     Position, RejectReason, VenueEvent, VenueNotice, VenueRequest, VenueText,
@@ -270,7 +271,8 @@ impl BrokerCore {
         }
         let mut events = Vec::new();
         self.apply_account(state, &mut events);
-        if self.deals.baselined {
+        let baseline = !self.deals.baselined;
+        if !baseline {
             for deal in &state.deals {
                 if self.deals.seen.insert(deal.ticket) {
                     self.apply_deal(deal, &mut events);
@@ -281,14 +283,18 @@ impl BrokerCore {
                 .seen
                 .extend(state.deals.iter().map(|deal| deal.ticket));
             self.deals.baselined = true;
+            self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
+        if baseline {
+            self.ids.adopted.clear();
+        }
         self.apply_closed_orders(&state.closed_orders, &mut events);
-        self.own_elsewhere_unknown = state.own_elsewhere_unknown;
-        let before = std::mem::take(&mut self.own_elsewhere);
-        self.own_elsewhere = (state.own_elsewhere.iter())
+        self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
+        let before = std::mem::take(&mut self.recon.elsewhere);
+        self.recon.elsewhere = (state.own_elsewhere.iter())
             .map(|line| OwnElsewhere {
                 symbol: line.symbol.clone(),
                 net_volume: wire::decimal(&line.net_volume),
@@ -297,13 +303,87 @@ impl BrokerCore {
             })
             .collect();
         let unread = self
-            .own_elsewhere
+            .recon
+            .elsewhere
             .iter()
             // Once per unreadable line, not again on every push of it.
             .filter(|line| line.net_volume.is_none() && !before.contains(line));
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
+        let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
+        if self.has_state && !in_flight && self.entries.is_empty() && self.closing.is_empty() {
+            self.reconcile(state);
+        }
         self.has_state = true;
         events
+    }
+
+    /// Compare the deal-booked position and the tickets this session placed
+    /// with the broker's own lines; a state that cannot say what is open
+    /// elsewhere is not compared at all.
+    fn reconcile(&mut self, state: &State) {
+        if self.account_unread() {
+            return;
+        }
+        let order = |o: &Order| {
+            let ticket = (self.ids.ticket(o.id)).filter(|t| !self.ids.adopted.contains(t))?;
+            let (side, volume, price) = (o.side, o.quantity, o.price?);
+            Some(reconcile::OrderLine {
+                ticket,
+                side,
+                volume,
+                price,
+            })
+        };
+        let (ticket, net) = (self.position_ticket, self.recon.booked);
+        let expected = Expected {
+            positions: vec![reconcile::PositionLine { ticket, net }],
+            orders: self.working.iter().filter_map(order).collect(),
+        };
+        let found = reconcile::reconcile(&expected, &self.observed(state));
+        let persisting = self.recon.persisting.observe(found);
+        let keys: Vec<_> = persisting.iter().map(Mismatch::key).collect();
+        self.recon.acked.retain(|key| keys.contains(key));
+        self.recon.unreconciled = persisting;
+    }
+
+    /// The broker's own lines in `state`, and its own exposure elsewhere.
+    fn observed(&self, state: &State) -> Observed {
+        let own = |magic| magic == self.config.magic;
+        let position = |l: &PositionLine| {
+            let net = signed(wire::side(&l.side)?, wire::decimal(&l.volume)?);
+            Some(reconcile::PositionLine {
+                ticket: Some(l.ticket),
+                net,
+            })
+        };
+        let order = |l: &OrderLine| {
+            let (side, volume) = (wire::side(&l.side)?, wire::decimal(&l.volume)?);
+            let (ticket, price) = (l.ticket, wire::decimal(&l.price)?);
+            Some(reconcile::OrderLine {
+                ticket,
+                side,
+                volume,
+                price,
+            })
+        };
+        let elsewhere = |l: &OwnElsewhere| SymbolSummary {
+            symbol: l.symbol.clone(),
+            net: l.net_volume.unwrap_or_default(),
+            positions: l.positions,
+            orders: l.orders,
+        };
+        Observed {
+            watched: self.config.symbol.clone(),
+            positions: (state.positions.iter())
+                .filter(|l| own(l.magic))
+                .filter_map(position)
+                .collect(),
+            orders: (state.orders.iter())
+                .filter(|l| own(l.magic))
+                .filter_map(order)
+                .collect(),
+            elsewhere: self.recon.elsewhere.iter().map(elsewhere).collect(),
+        }
     }
 
     fn apply_account(&mut self, state: &State, events: &mut Vec<VenueEvent>) {
@@ -466,6 +546,7 @@ impl BrokerCore {
         let id = OrderId(self.next_order);
         self.next_order = self.next_order.saturating_add(1);
         self.ids.bind(id, ticket);
+        self.ids.adopted.insert(ticket);
         id
     }
 
@@ -565,6 +646,7 @@ impl BrokerCore {
             role,
         };
         events.push(VenueEvent::Filled(fill));
+        self.recon.booked += signed(side, quantity);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }
@@ -602,6 +684,13 @@ impl BrokerCore {
         if remaining.is_some_and(|left| left <= Decimal::ZERO) {
             self.remove_own(id);
         }
+    }
+}
+
+fn signed(side: Side, quantity: Decimal) -> Decimal {
+    match side {
+        Side::Buy => quantity,
+        Side::Sell => -quantity,
     }
 }
 

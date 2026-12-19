@@ -21,6 +21,7 @@ mod apply;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Side, Trade};
+use quantick_trading::reconcile::{Mismatch, MismatchKey, Persisting};
 use quantick_trading::{
     Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
     OrderIntent, OrderRole, RejectReason, VenueEvent, VenueNotice, VenueRequest,
@@ -68,6 +69,10 @@ pub const NO_CLOCK: &str =
 /// Everything open is already on its way out in a close not yet filled.
 pub const CLOSE_PENDING: &str =
     "a close for the whole position is already on its way to the broker - wait for its fill";
+/// The broker's own positions or orders disagree with the book.
+pub const UNRECONCILED: &str = "the broker's positions or orders disagree with Quantick's book - new entries are blocked until the trader acknowledges the difference; closes and cancels still go";
+/// The bridge could not read the account's own exposure on other symbols.
+pub const ACCOUNT_UNREAD: &str = "the terminal could not read this account's own exposure on other symbols - new entries are blocked until it can";
 
 /// How often the bridge pushes a state when nothing changed
 /// (`STATE_HEARTBEAT_S` in `bridge/mt5/quantick_bridge_exec.py`).
@@ -222,9 +227,6 @@ pub struct BrokerCore {
     position_ticket: Option<u64>,
     foreign: ForeignExposure,
     kill: KillSwitch,
-    own_elsewhere: Vec<OwnElsewhere>,
-    /// The bridge could not list the account in the last state.
-    own_elsewhere_unknown: bool,
     ids: Tickets,
     changing: BTreeSet<OrderId>,
     /// Cancels asked for before the order had a ticket to cancel by.
@@ -242,6 +244,21 @@ pub struct BrokerCore {
     deals: DealCursor,
     malformed_lines: usize,
     silence: Silence,
+    recon: Reconciling,
+}
+
+/// The book against the broker's snapshots (`quantick_trading::reconcile`).
+#[derive(Debug, Default)]
+struct Reconciling {
+    /// The own net position from the deals alone, set from the first state.
+    booked: Decimal,
+    persisting: Persisting,
+    unreconciled: Vec<Mismatch>,
+    acked: BTreeSet<MismatchKey>,
+    /// Own exposure on other symbols, as the last state reported it.
+    elsewhere: Vec<OwnElsewhere>,
+    /// The bridge could not list the account in the last state.
+    elsewhere_unknown: bool,
 }
 
 /// The kill switch as this side holds it.
@@ -291,6 +308,8 @@ struct Tickets {
     /// A snapshot taken a moment before the broker removed one must not
     /// bring it back.
     retired: BTreeSet<OrderId>,
+    /// Tickets adopted after the first state: the book never expects them.
+    adopted: BTreeSet<u64>,
 }
 
 impl Tickets {
@@ -338,8 +357,6 @@ impl BrokerCore {
             position_ticket: None,
             foreign: ForeignExposure::default(),
             kill: KillSwitch::default(),
-            own_elsewhere: Vec::new(),
-            own_elsewhere_unknown: false,
             ids: Tickets::default(),
             changing: BTreeSet::new(),
             cancel_on_ack: BTreeMap::new(),
@@ -351,6 +368,7 @@ impl BrokerCore {
             deals: DealCursor::default(),
             malformed_lines: 0,
             silence: Silence::default(),
+            recon: Reconciling::default(),
         }
     }
 
@@ -382,6 +400,16 @@ impl BrokerCore {
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
+            .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
+            .or_else(|| {
+                let acked = |m: &Mismatch| self.recon.acked.contains(&m.key());
+                (!self.recon.unreconciled.iter().all(acked)).then_some(UNRECONCILED)
+            })
+    }
+
+    /// Whether the last state could not say what is open elsewhere: never flat.
+    fn account_unread(&self) -> bool {
+        self.recon.elsewhere_unknown || self.recon.elsewhere.iter().any(|l| l.net_volume.is_none())
     }
 
     fn blocked(sentence: &'static str) -> Vec<VenueEvent> {
@@ -736,6 +764,11 @@ impl BrokerCore {
         self.close_tickets.clear();
         self.deals = DealCursor::default();
         self.has_state = false;
+        // The booked net restarts at the next first state; what is open
+        // elsewhere is account-wide and stays.
+        self.recon.persisting = Persisting::default();
+        self.recon.unreconciled.clear();
+        self.recon.acked.clear();
     }
 
     /// The time, handed in by a caller that owns a clock, once a frame or so.
@@ -925,20 +958,34 @@ impl BrokerCore {
             halted: self.kill.latched,
             confirmed: self.kill.bridge,
             durable: self.kill.durable,
-            own_elsewhere_unknown: self.own_elsewhere_unknown,
+            own_elsewhere_unknown: self.recon.elsewhere_unknown,
         }
     }
 
     /// Own exposure on other symbols, as the last state reported it.
     #[must_use]
     pub fn own_elsewhere(&self) -> &[OwnElsewhere] {
-        &self.own_elsewhere
+        &self.recon.elsewhere
+    }
+
+    /// Where the broker and the book disagreed in two states in a row, as of
+    /// the last state that could be compared. Never patched into the book.
+    #[must_use]
+    pub fn unreconciled(&self) -> &[Mismatch] {
+        &self.recon.unreconciled
+    }
+
+    /// Let entries through despite these mismatches, each while its key
+    /// persists: a key that goes drops its ack, a new one blocks again.
+    pub fn ack_unreconciled(&mut self, keys: &[MismatchKey]) {
+        let open: Vec<MismatchKey> = self.recon.unreconciled.iter().map(Mismatch::key).collect();
+        (self.recon.acked).extend(keys.iter().filter(|key| open.contains(key)).cloned());
     }
 
     /// Whether the last state could not say what is open elsewhere.
     #[must_use]
     pub fn own_elsewhere_unknown(&self) -> bool {
-        self.own_elsewhere_unknown
+        self.recon.elsewhere_unknown
     }
 
     #[must_use]
