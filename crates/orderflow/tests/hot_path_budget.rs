@@ -108,8 +108,10 @@ const DEPTH_BOOK: Budget = Budget {
 /// 22,055,647 and 12,904,784 on the
 /// ten times longer session (from 4,312.9, 20,715,000 and 12,443,711 on
 /// `fix/settled-heat-blocks`; 12,810.5 allocations, 27.1 MiB and 15.2 MiB
-/// before blocks). A copy of the liquidity history per projection adds
-/// 4.45 MB a rebuild here, and the bytes budget must catch it.
+/// before blocks). Bytes stay at `main`'s 21 MiB, under the 1.05x of the
+/// longer session the earlier rule gave: a copy of the liquidity history
+/// per projection adds 4.45 MB a rebuild here (about 26.2 MB), and the
+/// budget must catch it.
 const FRAME_BOOK: Budget = Budget {
     path: "orderflow.frame.book",
     unit: "frame",

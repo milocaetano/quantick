@@ -89,16 +89,18 @@ struct WindowEvents<'a> {
 
 impl WindowEvents<'_> {
     /// The reductions in `[from_ms, to_ms)`, past those already taken: runs
-    /// come in time order and overlap only before the window, so each is
-    /// taken once, and a run over the whole window moves them all.
+    /// come in time order and share no reduction (several runs in one
+    /// window settle only bar-local marks, with no context after a run), so
+    /// each is taken once, and a run over every one moves them all.
     fn take(&mut self, from_ms: i64, to_ms: i64) -> Vec<LiquidityEvent> {
         let rest = &self.events[self.taken..];
         let from = self.taken + rest.partition_point(|event| event.timestamp_ms < from_ms);
         let to = from + self.events[from..].partition_point(|event| event.timestamp_ms < to_ms);
-        self.taken = to;
         if from == 0 && to == self.events.len() {
+            self.taken = 0;
             return std::mem::take(&mut self.events);
         }
+        self.taken = to;
         self.events[from..to].to_vec()
     }
 
@@ -602,3 +604,7 @@ fn place_block(
         });
     }
 }
+
+#[cfg(test)]
+#[path = "marks_tests.rs"]
+mod tests;
