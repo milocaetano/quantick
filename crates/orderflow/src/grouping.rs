@@ -444,7 +444,8 @@ fn transition_is_inside_coverage(
     })
 }
 
-fn side_key(side: RestingSide) -> u8 {
+/// A resting side's rank in deterministic orders: bids before asks.
+pub(crate) fn side_key(side: RestingSide) -> u8 {
     match side {
         quantick_orderbook::BookSide::Bid => 0,
         quantick_orderbook::BookSide::Ask => 1,

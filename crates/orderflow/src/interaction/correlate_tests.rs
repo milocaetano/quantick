@@ -18,7 +18,7 @@ fn correlate_by_scan(
         compatible
             .entry(MatchKey {
                 generation,
-                passive_side: resting_side_key(cluster.consumed_side),
+                passive_side: side_key(cluster.consumed_side),
                 price_bucket: cluster.price_bucket,
             })
             .or_default()
@@ -30,7 +30,7 @@ fn correlate_by_scan(
         let event_ms = events[event_index].timestamp_ms;
         let key = MatchKey {
             generation: events[event_index].generation,
-            passive_side: resting_side_key(events[event_index].side),
+            passive_side: side_key(events[event_index].side),
             price_bucket: events[event_index].price_bucket,
         };
         let Some(candidates) = compatible.get(&key) else {

@@ -12,7 +12,7 @@ use quantick_orderbook::BookSide;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::grouping::{EffectiveGrouping, LiquidityTransition, bucket_for_price};
+use super::grouping::{EffectiveGrouping, LiquidityTransition, bucket_for_price, side_key};
 use super::history::{Aggression, AggressorSide, CoverageSegment, RestingSide};
 
 /// Evidence available beside a displayed-liquidity reduction.
@@ -650,7 +650,7 @@ pub fn liquidity_events(transitions: &[LiquidityTransition]) -> Vec<LiquidityEve
         a.timestamp_ms
             .cmp(&b.timestamp_ms)
             .then_with(|| a.generation.cmp(&b.generation))
-            .then_with(|| resting_side_key(a.side).cmp(&resting_side_key(b.side)))
+            .then_with(|| side_key(a.side).cmp(&side_key(b.side)))
             .then_with(|| a.price_bucket.cmp(&b.price_bucket))
     });
     let mut taken = BTreeSet::new();
@@ -745,7 +745,7 @@ pub(crate) fn correlate_carried(
         compatible
             .entry(MatchKey {
                 generation,
-                passive_side: resting_side_key(cluster.consumed_side),
+                passive_side: side_key(cluster.consumed_side),
                 price_bucket: cluster.price_bucket,
             })
             .or_default()
@@ -767,7 +767,7 @@ pub(crate) fn correlate_carried(
     for event_index in event_order {
         let key = MatchKey {
             generation: events[event_index].generation,
-            passive_side: resting_side_key(events[event_index].side),
+            passive_side: side_key(events[event_index].side),
             price_bucket: events[event_index].price_bucket,
         };
         let Some(candidates) = compatible.get(&key) else {
@@ -914,7 +914,7 @@ fn reduction_id(transition: &LiquidityTransition) -> u64 {
         .to_le_bytes()
         .into_iter()
         .chain(transition.generation.to_le_bytes())
-        .chain([resting_side_key(transition.side)])
+        .chain([side_key(transition.side)])
         .chain(transition.price_bucket.normalize().serialize())
         .fold(OFFSET, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(PRIME)
@@ -932,13 +932,6 @@ fn aggressor_side_key(side: AggressorSide) -> u8 {
     match side {
         Side::Buy => 0,
         Side::Sell => 1,
-    }
-}
-
-fn resting_side_key(side: RestingSide) -> u8 {
-    match side {
-        BookSide::Bid => 0,
-        BookSide::Ask => 1,
     }
 }
 
