@@ -1,7 +1,8 @@
 //! The window's side of the arrangement adapter
 //! ([`quantick_shell_runtime::arrangement_adapter`]): the surfaces it lends as
-//! the adapter's [`ArrangementChrome`], and the feed a new tab opens on —
-//! spawned here, where the feed host lives, and adopted there.
+//! the adapter's [`ArrangementChrome`] and the owners' [`TradingChrome`], and
+//! the feed a new tab opens on — spawned here, where the feed host lives, and
+//! adopted there.
 use super::layout_wiring::LayoutLender;
 use super::workspace_calls::WorkspaceCalls;
 use crate::pane::PaneSide;
@@ -16,6 +17,7 @@ use quantick_feed::FeedHandle;
 use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture, StripAsk};
 use quantick_shell_runtime::layout_adapter::LayoutChrome;
+use quantick_shell_runtime::workspace_owners::TradingChrome;
 use quantick_stores::config::{AppConfig, ProviderKind};
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
 use quantick_ui_model::tool_rail::ToolboxDock;
@@ -102,6 +104,12 @@ impl ArrangementChrome<EguiShell> for ArrangementLender<'_> {
     #[cfg(any(feature = "scenario-harness", test))]
     fn harness_candle_width(&self) -> Option<f32> {
         self.harness.candle_width()
+    }
+}
+
+impl TradingChrome<EguiShell> for ArrangementLender<'_> {
+    fn centre_flow_on_trade(&mut self, tab: &mut Tab, opened: i64, closed: i64) {
+        super::frame::panels::center_flow_on_trade(tab, opened, closed, false);
     }
 }
 
