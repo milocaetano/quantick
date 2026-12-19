@@ -62,6 +62,10 @@ pub struct Reply {
     /// The bridge's own refusal code, such as `kill.halted`.
     #[serde(default)]
     pub code: Option<String>,
+    /// On a `halt`: whether the latch reached its file and outlives the
+    /// bridge process.
+    #[serde(default)]
+    pub durable: Option<bool>,
 }
 
 /// One pushed snapshot of the watched symbol.
@@ -85,6 +89,9 @@ pub struct State {
     /// Own-magic exposure on every symbol but the watched one.
     #[serde(default)]
     pub own_elsewhere: Vec<OwnElsewhereLine>,
+    /// The terminal could not list the account: `own_elsewhere` says nothing.
+    #[serde(default)]
+    pub own_elsewhere_unknown: bool,
 }
 
 /// Own exposure on one other symbol: net volume (bought positive), open

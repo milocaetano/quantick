@@ -209,4 +209,9 @@ fn halt_and_resume_carry_no_deadline_and_the_state_carries_the_latch() {
         panic!("a reply");
     };
     assert_eq!(refused.code.as_deref(), Some("kill.halted"));
+    let halted = r#"{"type":"reply","id":"h-1","retcode":null,"durable":false,"halted":true,"cached":false}"#;
+    let Some(Inbound::Reply(halted)) = decode(halted) else {
+        panic!("a reply");
+    };
+    assert_eq!(halted.durable, Some(false));
 }

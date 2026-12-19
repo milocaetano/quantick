@@ -408,11 +408,28 @@ fn the_bridges_latch_and_its_own_exposure_elsewhere_are_carried_as_reported() {
         venue.core().own_elsewhere(),
         [OwnElsewhere {
             symbol: "WDOZ26".into(),
-            net_volume: dec(-2),
+            net_volume: Some(dec(-2)),
             positions: 1,
             orders: 3,
         }]
     );
+    assert!(!venue.core().own_elsewhere_unknown());
+    let malformed = venue.core().malformed_lines();
+    let mut unread = Snapshot::new().line();
+    unread["own_elsewhere"] = serde_json::json!([
+        {"symbol": "WDOZ26", "net_volume": "lots", "positions": 1, "orders": 0},
+    ]);
+    unread["own_elsewhere_unknown"] = serde_json::json!(true);
+    bridge.push(&unread);
+    venue.poll();
+    let kept = &venue.core().own_elsewhere()[0];
+    assert_eq!(
+        (kept.net_volume, kept.positions),
+        (None, 1),
+        "kept, not dropped"
+    );
+    assert_eq!(venue.core().malformed_lines(), malformed + 1);
+    assert!(venue.core().own_elsewhere_unknown());
     bridge.push(&Snapshot::new().line());
     venue.poll();
     assert!(!venue.core().bridge_halted(), "a resumed bridge says so");

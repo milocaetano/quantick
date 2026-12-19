@@ -318,11 +318,13 @@ class ExecSession(TransportMixin):
         if kind in ("halt", "resume"):
             # Never refused as expired: a late halt is still wanted, and a
             # late resume shows in the next state either way.
+            reply = {"type": "reply", "id": request["id"], "retcode": None}
             if kind == "halt":
-                self.kill.halt()
-            else:
-                self.kill.resume()
-            return {"type": "reply", "id": request["id"], "retcode": None, "halted": self.kill.latched}
+                reply["durable"] = self.kill.halt()
+            elif (kept := self.kill.resume()) is not None:
+                reply["error"] = kept
+            reply["halted"] = self.kill.latched
+            return reply
         if kind == "submit" and self.kill.latched:
             raise RequestError(self.kill.refusal(self.terminal, kind))
         symbol = request.get("symbol") if isinstance(request.get("symbol"), str) else self.symbol
@@ -546,7 +548,10 @@ class ExecSession(TransportMixin):
         another.
         """
         state = {"type": "state", "symbol": self.symbol, "account": self.account(), "halted": self.kill.latched}
-        state["own_elsewhere"] = self.kill.own_elsewhere(self.terminal, self.symbol)
+        elsewhere = self.kill.own_elsewhere(self.terminal, self.symbol)
+        state["own_elsewhere"] = elsewhere or []
+        if elsewhere is None:
+            state["own_elsewhere_unknown"] = True
         if not self.symbol:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state
@@ -784,7 +789,7 @@ def main() -> int:
         help="file holding quantick's per-run secret (quantick passes it; its log names it)",
     )
     parser.add_argument("--halt-file", default=None, help="the kill switch's sentinel file (quantick passes it)")
-    parser.add_argument("--magic", type=int, default=DEFAULT_MAGIC, help="the magic of quantick's own orders")
+    parser.add_argument("--magic", type=int, default=None, help="the magic of quantick's own orders")
     parser.add_argument("--deviation", type=int, default=DEFAULT_DEVIATION, help="slippage a kill-switch close accepts")
     args = parser.parse_args()
     if mt5 is None:
@@ -797,7 +802,10 @@ def main() -> int:
     # know whether the reply memory survived.
     instance = uuid.uuid4().hex
     cache = ReplyCache()
-    kill = KillSwitch(args.halt_file, args.magic, args.deviation)
+    if args.halt_file is None or args.magic is None:
+        warning = "a halt without --halt-file ends with this process; without --magic the default is assumed"
+        log("EXEC_KILL_SWITCH_UNCONFIGURED", halt_file=args.halt_file, magic=args.magic, warning=warning)
+    kill = KillSwitch(args.halt_file, DEFAULT_MAGIC if args.magic is None else args.magic, args.deviation)
     try:
         while True:
             # Read again before every dial: the file goes with the quantick run

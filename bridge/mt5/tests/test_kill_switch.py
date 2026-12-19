@@ -9,15 +9,19 @@ in this folder.
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness import check, run_tests  # noqa: E402  (after the path insert)
 from test_exec import MAGIC, SYMBOL, FakeBroker, exe, ns, submit  # noqa: E402
+
+import quantick_bridge_kill as kill_module  # noqa: E402  (on the path test_exec set)
 
 OTHER = "WDOZ26"
 FOREIGN = 4242
@@ -34,8 +38,10 @@ def held(ticket, symbol=SYMBOL, magic=MAGIC, side=0, volume=2.0, sl=0.0):
 
 
 def latched_session(broker, folder):
-    """A socketless session whose kill switch keeps its file in `folder`."""
-    kill = exe.KillSwitch(str(Path(folder) / "state" / "kill-switch.halt"), MAGIC, 10)
+    """A socketless session whose kill switch keeps its file in `folder`,
+    or only in memory without one."""
+    path = None if folder is None else str(Path(folder) / "state" / "kill-switch.halt")
+    kill = exe.KillSwitch(path, MAGIC, 10)
     s = exe.ExecSession(None, broker, exe.ReplyCache(), "instance-k", "0" * 64, SYMBOL, kill)
     s.lines = []
     s.send = s.lines.append
@@ -48,6 +54,12 @@ def a_folder():
     return tempfile.mkdtemp(prefix="quantick-kill-")
 
 
+def again(s):
+    """The next pass, as if the retry pause had run out."""
+    s.kill.next_sweep_at = 0.0
+    s.pump()
+
+
 def test_the_halt_file_cancels_then_closes_own_exposure_on_every_symbol():
     folder = a_folder()
     try:
@@ -58,31 +70,82 @@ def test_the_halt_file_cancels_then_closes_own_exposure_on_every_symbol():
         Path(s.kill.path).parent.mkdir(parents=True)
         Path(s.kill.path).write_text("halted\n")
         s.pump()
-        removes = [t["order"] for t in broker.sent if t["action"] == FakeBroker.TRADE_ACTION_REMOVE]
-        closes = [(t["symbol"], t["position"], t["type"]) for t in broker.sent if t["action"] == FakeBroker.TRADE_ACTION_DEAL]
-        check("own pendings on both symbols cancelled", removes == [601, 602], broker.sent)
-        check("own positions on both symbols closed the other way", closes == [(SYMBOL, 77, 1), (OTHER, 78, 0)], broker.sent)
-        check("cancels before closes", [t["action"] for t in broker.sent] == [8, 8, 1, 1], broker.sent)
-        check("foreign tickets untouched", all(t.get("order", t.get("position")) not in (603, 79) for t in broker.sent), broker.sent)
+        check("own pendings on both symbols cancelled, nothing closed yet", [(t["action"], t["order"]) for t in broker.sent] == [(8, 601), (8, 602)], broker.sent)
         check("the state says halted", s.lines[-1]["halted"] is True, s.lines[-1])
-        # The terminal refused the closes: the positions are still there, and
-        # the next pass a moment later tries again, but never in the same pass.
         sent = len(broker.sent)
         s.pump()
-        check("no resend within the retry pause", len(broker.sent) == sent, broker.sent)
-        s.kill.next_sweep_at = 0.0
+        check("nothing again within the retry pause", len(broker.sent) == sent, broker.sent)
         broker.orders = [order(603, magic=FOREIGN)]
-        s.pump()
-        check("only the closes are retried", [t["position"] for t in broker.sent[sent:]] == [77, 78], broker.sent[sent:])
-        broker.positions = [held(79, magic=FOREIGN)]
-        s.kill.next_sweep_at = 0.0
+        again(s)
+        closes = [(t["symbol"], t["position"], t["type"], t["type_filling"]) for t in broker.sent[sent:]]
+        check("then own positions on both symbols closed the other way", closes == [(SYMBOL, 77, 1, 2), (OTHER, 78, 0, 2)], closes)
+        check("foreign tickets untouched", all(t.get("order", t.get("position")) not in (603, 79) for t in broker.sent), broker.sent)
+        # The closes are still working (ticket 501): left alone, never cancelled or doubled.
+        broker.orders = [order(603, magic=FOREIGN), order(501, kind=1), order(501, OTHER, kind=0)]
         sent = len(broker.sent)
-        s.pump()
-        s.kill.next_sweep_at = 0.0
-        s.pump()
-        check("flat: nothing more is sent", len(broker.sent) == sent and not s.kill.sweeping, broker.sent[sent:])
+        again(s)
+        check("a working close is neither cancelled nor sent again", len(broker.sent) == sent, broker.sent[sent:])
+        # Gone without closing the position: sent again.
+        broker.orders = [order(603, magic=FOREIGN)]
+        again(s)
+        check("a close gone with the position still open is sent again", [t["position"] for t in broker.sent[sent:]] == [77, 78], broker.sent[sent:])
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_failed_read_is_never_taken_as_flat():
+    broker = FakeBroker()
+    broker.positions = [held(77)]
+    s = latched_session(broker, None)
+    s.kill.trip("test")
+    real = broker.positions_get
+    broker.positions_get = lambda symbol=None, ticket=None: None
+    s.pump()
+    check("nothing sent on an unknown account", broker.sent == [], broker.sent)
+    check("own exposure elsewhere unknown, not empty", s.lines[-1].get("own_elsewhere_unknown") is True, s.lines[-1])
+    broker.positions_get = real
+    again(s)
+    check("the next read sweeps", [t["position"] for t in broker.sent] == [77], broker.sent)
+
+
+def test_exposure_that_appears_later_is_swept_and_a_second_halt_looks_at_once():
+    broker = FakeBroker()
+    s = latched_session(broker, None)
+    s.answer({"type": "halt", "id": "h-1"})
+    s.pump()
+    check("flat: nothing to send", broker.sent == [], broker.sent)
+    broker.orders = [order(605, OTHER)]
+    again(s)
+    check("an own order that shows up later is cancelled", [t.get("order") for t in broker.sent] == [605], broker.sent)
+    broker.orders = []
+    broker.positions = [held(80, OTHER)]
+    s.kill.next_sweep_at = float("inf")
+    s.answer({"type": "halt", "id": "h-2"})
+    s.pump()
+    check("a second halt looks at the account at once", [t.get("position") for t in broker.sent[1:]] == [80], broker.sent)
+
+
+def test_no_price_means_no_close_until_one_comes():
+    broker = FakeBroker()
+    broker.positions = [held(77)]
+    broker.tick = None
+    s = latched_session(broker, None)
+    s.kill.trip("test")
+    s.pump()
+    check("no close without a price", broker.sent == [], broker.sent)
+    broker.tick = ns(bid=124995.0, ask=125000.0)
+    again(s)
+    check("closed once a price comes", [t["position"] for t in broker.sent] == [77], broker.sent)
+
+
+def test_a_close_uses_a_filling_the_symbol_allows():
+    broker = FakeBroker()
+    broker.positions = [held(77)]
+    broker.info = ns(digits=0, filling_mode=2, trade_exemode=2)
+    s = latched_session(broker, None)
+    s.kill.trip("test")
+    s.pump()
+    check("immediate-or-cancel where return is not allowed", broker.sent[0]["type_filling"] == 1, broker.sent)
 
 
 def test_a_submit_is_refused_while_halted():
@@ -91,7 +154,7 @@ def test_a_submit_is_refused_while_halted():
         broker = FakeBroker()
         s = latched_session(broker, folder)
         reply = s.answer({"type": "halt", "id": "h-1"})
-        check("the halt is answered", reply["halted"] is True and reply["retcode"] is None, reply)
+        check("the halt is answered, on disk", reply["halted"] is True and reply["durable"] is True and reply["retcode"] is None, reply)
         check("the halt file is written", Path(s.kill.path).exists(), s.kill.path)
         refused = s.answer(submit("market"))
         check("refused with the code", refused["code"] == "kill.halted" and refused["retcode"] is None, refused)
@@ -120,7 +183,57 @@ def test_a_stop_may_tighten_but_never_loosen_while_halted():
         check("an order's price may not move", moved.get("code") == "kill.halted", moved)
         cancel = s.answer({"type": "cancel", "id": "c-1", "order": 601})
         check("a cancel still runs", cancel["retcode"] == 10009, cancel)
+        broker.positions = [held(78, side=1, sl=125200.0)]
+
+        def short_stop(request_id, sl):
+            return s.answer({"type": "sltp", "id": request_id, "symbol": SYMBOL, "position": 78, "sl": sl, "tp": None, "magic": MAGIC})
+
+        check("a short's stop moved up is refused", short_stop("s-5", "125300").get("code") == "kill.halted", broker.sent)
+        check("a short's stop moved down runs", short_stop("s-6", "125100")["retcode"] == 10009, broker.sent)
+        unknown_side = s.kill.refusal(broker, "sltp", {"position": 78, "sl": 125100.0}, None)
+        check("an unknown side may not move a held stop", unknown_side and unknown_side.startswith("kill.halted"), unknown_side)
     finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_halt_and_a_submit_in_one_batch():
+    broker = FakeBroker()
+    s = latched_session(broker, None)
+    s.read_requests = lambda: [{"type": "halt", "id": "h-1"}, submit("market")]
+    s.pump()
+    replies = [line for line in s.lines if line["type"] == "reply"]
+    check("the halt first, in memory only without a file", replies[0]["halted"] is True and replies[0]["durable"] is False, replies)
+    check("the submit after it refused", replies[1].get("code") == "kill.halted", replies)
+    check("never sent", broker.sent == [], broker.sent)
+
+
+def test_a_halt_whose_file_cannot_be_written_says_so():
+    folder = a_folder()
+    try:
+        s = latched_session(FakeBroker(), folder)
+        Path(s.kill.path).mkdir(parents=True)  # a folder where the file should go
+        reply = s.answer({"type": "halt", "id": "h-1"})
+        check("latched, but not durable", reply["halted"] is True and reply["durable"] is False, reply)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_resume_that_cannot_remove_the_file_stays_halted():
+    folder = a_folder()
+    real = kill_module.os
+    try:
+        s = latched_session(FakeBroker(), folder)
+        s.answer({"type": "halt", "id": "h-1"})
+
+        def refuse(_path):
+            raise PermissionError("in use")
+
+        kill_module.os = types.SimpleNamespace(path=os.path, makedirs=os.makedirs, remove=refuse)
+        reply = s.answer({"type": "resume", "id": "r-1"})
+        check("still halted, and why", reply["halted"] is True and "still halted" in reply.get("error", ""), reply)
+        check("entries still refused", s.answer(submit("market")).get("code") == "kill.halted", s.lines)
+    finally:
+        kill_module.os = real
         shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -146,13 +259,17 @@ def test_the_latch_survives_a_restart_and_only_resume_clears_it():
 
 def test_state_reports_own_exposure_on_other_symbols():
     broker = FakeBroker()
-    broker.positions = [held(77), held(78, OTHER, side=1, volume=3.0), held(79, OTHER, magic=FOREIGN)]
+    broker.positions = [
+        held(77), held(78, OTHER, side=1, volume=3.0), held(79, OTHER, magic=FOREIGN),
+        held(81, "BTCUSD", volume=0.1), held(82, "BTCUSD", volume=0.205),
+    ]
     broker.orders = [order(601, OTHER), order(602, "PETR4"), order(603, "PETR4", magic=FOREIGN)]
-    state = latched_session(broker, "never-written").build_state()
+    state = latched_session(broker, None).build_state()
     check("unlatched by default", state["halted"] is False, state)
     check(
         "own exposure elsewhere, per symbol, foreign left out",
         state["own_elsewhere"] == [
+            {"symbol": "BTCUSD", "net_volume": "0.305", "positions": 2, "orders": 0},
             {"symbol": "PETR4", "net_volume": "0", "positions": 0, "orders": 1},
             {"symbol": OTHER, "net_volume": "-3", "positions": 1, "orders": 1},
         ],

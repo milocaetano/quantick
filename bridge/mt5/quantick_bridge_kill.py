@@ -1,36 +1,32 @@
 """The execution bridge's kill switch: a latch that lives outside quantick.
 
-The latch is a sentinel file (``--halt-file``). The bridge checks it every
-pass and writes it itself on a ``halt`` request, so a halt survives a restart
-of quantick or of this bridge; only a ``resume`` request removes it. While it
-is latched the bridge refuses every entry and every stop moved away from the
-price, cancels every working order with its own magic, on every symbol, then
-closes every position with its own magic at market, again on every symbol,
-and retries what is still open until nothing of its own is left. Orders and
-positions with another magic are never touched.
+The latch is a sentinel file (``--halt-file``), checked every pass, written on
+``halt`` and removed only on ``resume``, so a halt survives a restart of either
+side. What it refuses and sweeps is the "Kill switch" section of PROTOCOL.md.
 """
 from __future__ import annotations
 
 import os
 import time
+from decimal import Decimal
 
-from quantick_bridge_core import _volume_text, const, log
+from quantick_bridge_core import const, log
 
-#: Stamped on the bridge's own orders when quantick names no other. Mirrors
-#: the default `magic` of `[broker.metatrader]`.
+#: The defaults of `magic` and `deviation_points` in `[broker.metatrader]`.
 DEFAULT_MAGIC = 7_710_001
-
-#: Slippage a kill-switch close accepts, in points, when quantick names none.
-#: Mirrors the default `deviation_points` of `[broker.metatrader]`.
 DEFAULT_DEVIATION = 10
 
-#: Seconds between two sweeps while something of its own is still open: a
-#: close the terminal refused (a closed market, a requote) is tried again
-#: without flooding it.
+#: Seconds between two looks at the account while latched: a refused close
+#: is tried again without flooding the terminal.
 HALT_RETRY_S = 1.0
 
 #: The refusal every blocked request names.
 HALTED = "kill.halted"
+
+
+def exact(volume) -> Decimal:
+    """A terminal volume as the decimal it was written as, never rounded."""
+    return Decimal(repr(float(volume)))
 
 
 class KillSwitch:
@@ -41,9 +37,10 @@ class KillSwitch:
         self.magic = magic
         self.deviation = deviation
         self.latched = False
-        # While latched: something of its own may still be open.
-        self.sweeping = False
         self.next_sweep_at = 0.0
+        # The sweep's own closes still working, by position ticket: left
+        # alone while they work, sent again only once gone.
+        self.closing: dict[int, int] = {}
 
     def refresh(self) -> None:
         """Latch when the file is there; a file nobody removed stays a halt."""
@@ -52,38 +49,40 @@ class KillSwitch:
 
     def trip(self, cause: str) -> None:
         self.latched = True
-        self.sweeping = True
         self.next_sweep_at = 0.0
         log("EXEC_KILL_SWITCH_LATCHED", cause=cause, halt_file=self.path, magic=self.magic)
 
-    def halt(self) -> None:
+    def halt(self) -> bool:
+        """Latch and sweep at once; whether the latch reached its file."""
+        durable = bool(self.path)
         if self.path:
             try:
                 os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
                 with open(self.path, "w", encoding="ascii") as file:
                     file.write("halted\n")
             except OSError as error:
-                # Latched in memory all the same; only a restart would lose it.
+                durable = False
                 log("EXEC_KILL_SWITCH_FILE_UNWRITTEN", halt_file=self.path, reason=str(error))
-        if not self.latched:
-            self.trip("halt_request")
+        self.trip("halt_request")
+        return durable
 
-    def resume(self) -> None:
+    def resume(self) -> str | None:
+        """Clear the latch; why not, when its file cannot be removed."""
         if self.path and os.path.exists(self.path):
-            # Left in place when it cannot go, it latches again next pass.
             try:
                 os.remove(self.path)
             except OSError as error:
-                log("EXEC_KILL_SWITCH_FILE_KEPT", halt_file=self.path, reason=str(error))
-        self.latched = self.sweeping = False
+                log("EXEC_KILL_SWITCH_FILE_KEPT", halt_file=self.path, reason=str(error), action="stay_latched")
+                return f"the halt file could not be removed ({error}): still halted"
+        self.latched = False
+        self.closing.clear()
         log("EXEC_KILL_SWITCH_RESUMED", halt_file=self.path)
+        return None
 
     def refusal(self, terminal, kind: str, trade: dict | None = None, long: bool | None = None) -> str | None:
-        """Why a request may not run while latched, or `None` when it may.
-
-        Cancels and closes always run. A stop change runs unless it moves a
-        stop away from the price or removes it; a modify that moves an
-        order's own price is no protection and is refused."""
+        """Why a request may not run while latched, or `None` when it may:
+        no entry, no order price move, no held stop loosened, removed or
+        moved on a side it cannot name."""
         if not self.latched or kind not in ("submit", "modify", "sltp"):
             return None
         if kind == "submit":
@@ -98,67 +97,91 @@ class KillSwitch:
             current = found[0] if found else None
         held = float(current.sl) if current is not None else 0.0
         wanted = float(trade.get("sl") or 0.0)
-        loosens = held > 0.0 and (wanted == 0.0 or (long is True and wanted < held) or (long is False and wanted > held))
-        if loosens:
+        if held > 0.0 and wanted != held and (
+            wanted == 0.0 or long is None or (long and wanted < held) or (not long and wanted > held)
+        ):
             return f"{HALTED}: the kill switch is latched; a stop may only move toward the price"
         return None
 
     def sweep(self, terminal) -> None:
-        """Cancel own working orders, then close own positions, on every
-        symbol; again a moment later while any is still there."""
-        if not self.latched or not self.sweeping or time.monotonic() < self.next_sweep_at:
-            return
-        orders = [o for o in terminal.orders_get() or () if int(o.magic) == self.magic]
-        positions = [p for p in terminal.positions_get() or () if int(p.magic) == self.magic]
-        if not orders and not positions:
-            self.sweeping = False
-            log("EXEC_KILL_SWITCH_FLAT", magic=self.magic)
+        """While latched, once a second: cancel own working orders, and on a
+        symbol with none left, close own positions not already closing."""
+        if not self.latched or time.monotonic() < self.next_sweep_at:
             return
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
+        all_orders, all_positions = terminal.orders_get(), terminal.positions_get()
+        if all_orders is None or all_positions is None:
+            log("EXEC_KILL_SWITCH_READ_FAILED", mt5_error=str(terminal.last_error()), action="retry")
+            return
+        working = {int(o.ticket) for o in all_orders}
+        self.closing = {p: t for p, t in self.closing.items() if t in working}
+        mine = set(self.closing.values())
+        orders = [o for o in all_orders if int(o.magic) == self.magic and int(o.ticket) not in mine]
         for order in orders:
             self.send(terminal, {"action": const(terminal, "TRADE_ACTION_REMOVE", 8), "order": int(order.ticket)}, "cancel")
-        for position in positions:
-            closing_buy = int(position.type) != const(terminal, "POSITION_TYPE_BUY", 0)
+        waiting = {o.symbol for o in orders}
+        for position in all_positions:
+            ticket = int(position.ticket)
+            if int(position.magic) != self.magic or position.symbol in waiting or ticket in self.closing:
+                continue
             tick = terminal.symbol_info_tick(position.symbol)
             if tick is None:
-                log("EXEC_KILL_SWITCH_NO_PRICE", symbol=str(position.symbol), position=int(position.ticket), action="retry")
+                log("EXEC_KILL_SWITCH_NO_PRICE", symbol=str(position.symbol), position=ticket, action="retry")
                 continue
+            closing_buy = int(position.type) != const(terminal, "POSITION_TYPE_BUY", 0)
             trade = {
                 "action": const(terminal, "TRADE_ACTION_DEAL", 1),
                 "symbol": position.symbol,
                 "volume": float(position.volume),
                 "type": const(terminal, "ORDER_TYPE_BUY", 0) if closing_buy else const(terminal, "ORDER_TYPE_SELL", 1),
-                "position": int(position.ticket),
+                "position": ticket,
                 "price": float(tick.ask if closing_buy else tick.bid),
                 "deviation": self.deviation,
                 "magic": self.magic,
                 "comment": "quantick kill switch",
-                "type_filling": const(terminal, "ORDER_FILLING_RETURN", 2),
+                "type_filling": filling(terminal, terminal.symbol_info(position.symbol)),
             }
-            self.send(terminal, trade, "close")
+            order = self.send(terminal, trade, "close")
+            if order:
+                self.closing[ticket] = order
 
     @staticmethod
-    def send(terminal, trade: dict, what: str) -> None:
+    def send(terminal, trade: dict, what: str) -> int:
+        """Send one request and log the answer; the order ticket it left, or 0."""
         result = terminal.order_send(trade)
         retcode = None if result is None else int(result.retcode)
         comment = str(terminal.last_error()) if result is None else str(result.comment)
         ticket = trade.get("order", trade.get("position"))
         log("EXEC_KILL_SWITCH_SENT", what=what, ticket=ticket, retcode=retcode, comment=comment)
+        return 0 if result is None else int(result.order)
 
-    def own_elsewhere(self, terminal, watched: str) -> list[dict]:
-        """Own exposure on every symbol but the watched one: net volume
-        (bought positive), positions and working orders, per symbol."""
+    def own_elsewhere(self, terminal, watched: str) -> list[dict] | None:
+        """Own exposure per symbol but the watched one; `None` unknown."""
+        positions, orders = terminal.positions_get(), terminal.orders_get()
+        if positions is None or orders is None:
+            return None
         by_symbol: dict[str, list] = {}
-        for p in terminal.positions_get() or ():
+        for p in positions:
             if int(p.magic) == self.magic and p.symbol != watched:
-                line = by_symbol.setdefault(str(p.symbol), [0.0, 0, 0])
+                line = by_symbol.setdefault(str(p.symbol), [Decimal(0), 0, 0])
                 buy = int(p.type) == const(terminal, "POSITION_TYPE_BUY", 0)
-                line[0] += float(p.volume) if buy else -float(p.volume)
+                line[0] += exact(p.volume) if buy else -exact(p.volume)
                 line[1] += 1
-        for o in terminal.orders_get() or ():
+        for o in orders:
             if int(o.magic) == self.magic and o.symbol != watched:
-                by_symbol.setdefault(str(o.symbol), [0.0, 0, 0])[2] += 1
+                by_symbol.setdefault(str(o.symbol), [Decimal(0), 0, 0])[2] += 1
         return [
-            {"symbol": symbol, "net_volume": _volume_text(net), "positions": positions, "orders": orders}
-            for symbol, (net, positions, orders) in sorted(by_symbol.items())
+            {"symbol": symbol, "net_volume": format(net.normalize(), "f"), "positions": count, "orders": pending}
+            for symbol, (net, count, pending) in sorted(by_symbol.items())
         ]
+
+
+def filling(terminal, info) -> int:
+    """The filling a close may use: return on an exchange-executed symbol,
+    else the first the symbol allows (fill-or-kill, then immediate-or-cancel)."""
+    modes = int(getattr(info, "filling_mode", 0) or 0)
+    if info is None or not modes or int(getattr(info, "trade_exemode", 3)) == 3:
+        return const(terminal, "ORDER_FILLING_RETURN", 2)
+    if modes & 1:
+        return const(terminal, "ORDER_FILLING_FOK", 0)
+    return const(terminal, "ORDER_FILLING_IOC", 1)

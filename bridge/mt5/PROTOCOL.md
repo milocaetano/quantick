@@ -721,14 +721,21 @@ halt survives a restart of either side. Only `resume` removes it. While
 latched, on the bridge's own magic only and on every symbol, the bridge:
 
 1. refuses every `submit`, a `modify` that moves an order's price, and a
-   `modify` or `sltp` that moves a stop away from the price or removes it
-   (`retcode` `null`, `"code":"kill.halted"`); cancels, closes, tightened
-   stops and edited targets still run;
-2. cancels every own working order, then closes every own position at
-   market, again a second later while any is still there.
+   `modify` or `sltp` that moves a stop away from the price, removes it, or
+   moves it on a side it cannot name (`retcode` `null`,
+   `"code":"kill.halted"`); cancels, closes, tightened stops and edited
+   targets still run;
+2. every second for as long as it is latched, reads the whole account,
+   cancels every own working order, and on a symbol with none left closes
+   every own position at market. Its own closes still working are left
+   alone; one is sent again only once it is gone and the position remains.
+   A failed read is retried, never taken as flat.
 
-Orders and positions with another magic are never touched. `halt` and
-`resume` are answered `{"type":"reply","id":…,"retcode":null,"halted":true|false}`.
+Orders and positions with another magic are never touched. `halt` is
+answered `{"type":"reply","id":…,"retcode":null,"durable":true,"halted":true}`,
+`durable` false when the file could not be written (the latch then ends
+with the process). `resume` is answered `"halted":false`, or `"halted":true`
+with an `error` when the file could not be removed.
 
 ### reply (bridge → quantick)
 
@@ -795,7 +802,8 @@ every reply, and at least every two seconds.
 - `halted` — the bridge's kill switch is latched (account-wide).
 - `own_elsewhere` — own-magic exposure on every symbol but the watched one,
   read from the whole account: `net_volume` (bought positive), open
-  `positions` and working `orders`, per symbol.
+  `positions` and working `orders`, per symbol. When the terminal could not
+  list the account it is `[]` and `"own_elsewhere_unknown":true` is added.
 - `closed_orders` — orders that left the working list, once the terminal's
   history says how: `canceled`, `expired`, `rejected`, `partial`, `filled`,
   or `unknown` when no record of how it ended appeared in time (a record

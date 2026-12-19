@@ -390,6 +390,8 @@ US30 = 9103
 #                        bridge refuses entries and flattens quantick's own
 #                        orders and positions on every symbol. Unset (the
 #                        default): kill-switch.halt beside trading-lock.toml.
+#                        A relative path is taken from quantick's working
+#                        directory, which the bridge it launches inherits.
 #
 # A REAL account arms only by holding its row in the Trading panel for about
 # a second; a DEMO account and the way back to the simulator are one click.

@@ -48,7 +48,8 @@ pub struct MetaTraderBrokerSettings {
     pub exec_bridge_command: Vec<String>,
     /// The execution bridge's kill-switch file: present, the bridge refuses
     /// entries and flattens its own exposure on every symbol until resumed.
-    /// Unset: `kill-switch.halt` beside the trading lock's rules.
+    /// Unset: `kill-switch.halt` beside the trading lock's rules. A relative
+    /// path is taken from the working directory, which the bridge inherits.
     pub halt_file: Option<PathBuf>,
 }
 

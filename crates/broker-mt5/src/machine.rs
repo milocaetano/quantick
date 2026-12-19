@@ -143,8 +143,8 @@ impl ForeignExposure {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnElsewhere {
     pub symbol: String,
-    /// Bought positive, sold negative.
-    pub net_volume: Decimal,
+    /// Bought positive, sold negative; `None` when the line did not read.
+    pub net_volume: Option<Decimal>,
     pub positions: u32,
     pub orders: u32,
 }
@@ -222,6 +222,8 @@ pub struct BrokerCore {
     /// The bridge's kill switch was latched in the last state.
     bridge_halted: bool,
     own_elsewhere: Vec<OwnElsewhere>,
+    /// The bridge could not list the account in the last state.
+    own_elsewhere_unknown: bool,
     ids: Tickets,
     changing: BTreeSet<OrderId>,
     /// Cancels asked for before the order had a ticket to cancel by.
@@ -321,6 +323,7 @@ impl BrokerCore {
             foreign: ForeignExposure::default(),
             bridge_halted: false,
             own_elsewhere: Vec::new(),
+            own_elsewhere_unknown: false,
             ids: Tickets::default(),
             changing: BTreeSet::new(),
             cancel_on_ack: BTreeMap::new(),
@@ -840,6 +843,12 @@ impl BrokerCore {
     #[must_use]
     pub fn own_elsewhere(&self) -> &[OwnElsewhere] {
         &self.own_elsewhere
+    }
+
+    /// Whether the last state could not say what is open elsewhere.
+    #[must_use]
+    pub fn own_elsewhere_unknown(&self) -> bool {
+        self.own_elsewhere_unknown
     }
 
     #[must_use]
