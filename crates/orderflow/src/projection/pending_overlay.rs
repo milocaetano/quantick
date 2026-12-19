@@ -58,6 +58,8 @@ pub(super) struct OverlayCells {
     evicted_through_ms: Option<i64>,
     through: u64,
     keys: BTreeMap<(i64, Decimal), KeyCells>,
+    /// Every key's cells in order, until a key is folded again or leaves.
+    drawn: Option<Arc<[AggressionCluster]>>,
 }
 
 pub(super) struct OverlayFrame<'a> {
@@ -138,7 +140,7 @@ impl OverlayCells {
         kept: Option<Self>,
         frame: &OverlayFrame<'_>,
         trades: &std::collections::VecDeque<(u64, Trade)>,
-    ) -> (Vec<AggressionCluster>, Self) {
+    ) -> (Arc<[AggressionCluster]>, Self) {
         let basis = frame.basis(trades.front().map(|(ordinal, _)| *ordinal));
         let mut cells = kept
             .filter(|kept| {
@@ -150,9 +152,14 @@ impl OverlayCells {
                 evicted_through_ms: frame.evicted_through_ms,
                 through: 0,
                 keys: BTreeMap::new(),
+                drawn: None,
             });
         // A lane start or horizon that moved on drops whole keys.
+        let held_keys = cells.keys.len();
         cells.keys.retain(|(window, _), _| frame.reads(*window));
+        if cells.keys.len() != held_keys {
+            cells.drawn = None;
+        }
         // A lane start that moved back rereads prints already left out.
         let reached = cells.from_ms;
         let returning = trades
@@ -196,17 +203,23 @@ impl OverlayCells {
         }
         touched.sort_unstable();
         touched.dedup();
+        if !touched.is_empty() {
+            cells.drawn = None;
+        }
         for key in touched {
             if let Some(held) = cells.keys.get_mut(&key) {
                 held.folded = frame.fold(key, &held.prints);
             }
         }
-        let mut folded: Vec<AggressionCluster> = cells
-            .keys
-            .values()
-            .flat_map(|held| held.folded.iter().cloned())
-            .collect();
-        sort_clusters(&mut folded);
-        (folded, cells)
+        let keys = &cells.keys;
+        let drawn = cells.drawn.get_or_insert_with(|| {
+            let mut folded: Vec<AggressionCluster> = keys
+                .values()
+                .flat_map(|held| held.folded.iter().cloned())
+                .collect();
+            sort_clusters(&mut folded);
+            folded.into()
+        });
+        (Arc::clone(drawn), cells)
     }
 }

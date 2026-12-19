@@ -2,18 +2,23 @@
 
 use quantick_appearance::Token;
 use quantick_appearance::color::{PremultipliedRgba, RgbaExt};
-use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke};
 use quantick_orderflow::config::BubbleColors;
-use quantick_orderflow::projection::bbo_strokes;
+use quantick_orderflow::projection::{bbo_hidden_caption, bbo_strokes, bbo_zoom_needed};
 
-use super::heatmap::{FlowFrame, palette_of};
+use super::heatmap::{FlowFrame, palette_of, text_with_shadow};
 use super::layer;
 use crate::flow_geometry::ProjectedLayout;
 use crate::indicator_scene::SceneLayer;
 
+/// How far the hidden-lines caption sits in from the tape's bottom right.
+const CAPTION_INSET_PX: f32 = 8.0;
+
 /// The projected lines, over the heatmap and under the dots, clipped to the
 /// tape, as [`bbo_strokes`] lays them; `None` unless `shown`. Every vertex is
-/// a tape position, so it maps through the tape alone.
+/// a tape position, so it maps through the tape alone. Zoomed out past
+/// [`bbo_zoom_needed`] the lines give way to a caption at the tape's bottom
+/// right saying they are hidden and at what zoom they return.
 #[must_use]
 pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
     if !shown {
@@ -25,8 +30,22 @@ pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
         [c.r(), c.g(), c.b()]
     });
     let place = |[x, y]: [f64; 2]| [lane_x(layout, x), layout.y_unclamped(y)];
+    let paths = &frame.projection.bbo_lines;
+    if let Some(further) = bbo_zoom_needed(paths, place) {
+        let lane = layout.lane_rect();
+        // Bottom right, off the depth caption's top-left rows, so both read.
+        let at = [
+            lane.right - CAPTION_INSET_PX,
+            lane.bottom - CAPTION_INSET_PX,
+        ];
+        let mut prims = vec![];
+        let caption = bbo_hidden_caption(further);
+        let muted = palette_of(style).muted_text;
+        text_with_shadow(&mut prims, at, Align::BottomRight, &caption, muted);
+        return Some(layer(lane, prims));
+    }
     let high_up = layout.y_unclamped(0.0) < layout.y_unclamped(1.0);
-    let prims = bbo_strokes(&frame.projection.bbo_lines, place, high_up)
+    let prims = bbo_strokes(paths, place, high_up)
         .into_iter()
         .map(|stroke| {
             let ink = stroke

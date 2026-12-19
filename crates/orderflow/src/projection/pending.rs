@@ -34,6 +34,8 @@ pub struct PendingTape {
     protected_from_ms: Option<i64>,
     opening_bursts: RecordedOpenings,
     overlay_cells: RefCell<Option<OverlayCells>>,
+    /// `trades` as the overlay carries them, until a print arrives or leaves.
+    shared_trades: RefCell<Option<Arc<[Trade]>>>,
 }
 
 impl PendingTape {
@@ -75,6 +77,7 @@ impl PendingTape {
             .map_or(trade.timestamp_ms, |time| time.max(trade.timestamp_ms));
         self.newest_ms = Some(newest);
         self.trades.push_back((ordinal, trade.clone()));
+        self.shared_trades.get_mut().take();
         self.retained
             .push_back((ordinal, trade.timestamp_ms, newest));
         let cutoff = newest.saturating_sub(config.retention_ms);
@@ -130,7 +133,17 @@ impl PendingTape {
             .is_some_and(|(ordinal, _)| *ordinal <= through_id)
         {
             self.trades.pop_front();
+            self.shared_trades.get_mut().take();
         }
+    }
+
+    /// The pending prints as one shared slice, copied once per change.
+    fn shared_trades(&self) -> Arc<[Trade]> {
+        Arc::clone(
+            self.shared_trades.borrow_mut().get_or_insert_with(|| {
+                self.trades.iter().map(|(_, trade)| trade.clone()).collect()
+            }),
+        )
     }
 
     pub fn price_range(
@@ -204,8 +217,9 @@ impl PendingTape {
 
     /// The suffix as the native cells it touches on a sealed `published`
     /// tape: the same fold [`Self::project`] runs on those keys. `None` where
-    /// only the complete projection is exact: depth evidence, no seal, no
-    /// lane, or a non-native fold.
+    /// only the complete projection is exact: no seal, no lane, or a
+    /// non-native fold. Depth evidence travels in the folded cells; the
+    /// painter carves and rings from the tape frame drawn from them.
     pub(crate) fn overlay(
         &self,
         published: &Arc<HeatmapProjection>,
@@ -221,7 +235,7 @@ impl PendingTape {
         if facts
             .seal
             .as_ref()
-            .is_none_or(|seal| seal.evidence || seal.window_ms != dots.tape_window_ms)
+            .is_none_or(|seal| seal.window_ms != dots.tape_window_ms)
         {
             return None;
         }
@@ -249,7 +263,7 @@ impl PendingTape {
             evicted_through_ms,
             self.opening_bursts(Some(published.as_ref())),
             PendingInputs {
-                trades: self.trades.iter().map(|(_, trade)| trade.clone()).collect(),
+                trades: self.shared_trades(),
                 published: Arc::clone(published),
                 config: config.clone(),
                 timeline: timeline.clone(),

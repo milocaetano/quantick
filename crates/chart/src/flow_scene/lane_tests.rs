@@ -218,3 +218,48 @@ fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
     assert!((x - 300.0).abs() < 0.5, "time: {x}");
     assert!((y - (300.0 + lift)).abs() < 0.5, "price: {y}");
 }
+
+/// 600 one-tick steps of the best bid across a 600 px tape: a pixel a held
+/// price, too dense to read as steps.
+#[test]
+fn a_tape_zoomed_out_past_its_bbo_steps_captions_them_clear_of_the_depth_caption() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 3, 0, 4, 600.0);
+    let mut points = vec![[0.0, 0.5]];
+    let tick = |step: i32| 0.5 + f64::from(step % 2) * 0.01;
+    for step in 1..=600 {
+        let x = f64::from(step) / 600.0;
+        points.extend([[x, tick(step - 1)], [x, tick(step)]]);
+    }
+    let mut projection = projection();
+    projection.bbo_lines = Arc::new(vec![BboPath {
+        side: RestingSide::Bid,
+        carried: false,
+        points,
+    }]);
+    let style = OrderflowRenderStyle::default();
+    let frame = FlowFrame {
+        projection: &projection,
+        layout,
+        style: &style,
+        current_book_live: true,
+    };
+    let scene = bbo_lines(frame, true).expect("shown");
+    let lane = layout.lane_rect();
+    let anchors: Vec<[f32; 2]> = scene
+        .prims
+        .iter()
+        .map(|prim| match prim {
+            ScenePrim::Text(run) => run.at,
+            other => panic!("no line drawn: {other:?}"),
+        })
+        .collect();
+    // In the bottom half, clear of the depth caption's rows at the top left.
+    assert!(
+        anchors.len() == 2
+            && anchors
+                .iter()
+                .all(|[x, y]| *x > lane.left && *y > lane.top + lane.height() / 2.0),
+        "the caption and its shadow, low on the tape: {anchors:?}"
+    );
+}

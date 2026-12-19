@@ -67,6 +67,10 @@ pub const BBO_LINE_WIDTH_PX: f32 = 3.0;
 /// The dark halo under each BBO line past the stroke on either side, in the
 /// theme's label-shadow colour.
 pub const BBO_HALO_PX: f32 = 1.0;
+/// The median held-price span, in pixels, below which the BBO lines are
+/// hidden ([`crate::projection::bbo_zoom_needed`]): four stroke widths, so a
+/// held price reads as a step and not as a blot of its own verticals.
+pub const BBO_MIN_STEP_SPAN_PX: f32 = 4.0 * BBO_LINE_WIDTH_PX;
 
 /// Chart width below which the chart legend hides, in pixels.
 pub const LEGEND_MIN_CHART_WIDTH_PX: f32 = 150.0;

@@ -148,17 +148,13 @@ impl<'a> FlowFrame<'a> {
             prefix_len: self.prefix_len,
             start: frame.start,
             end: frame.end,
-            closed_start: frame.closed_start,
+            closed_total: frame.closed_total,
             chart: flow_rect(self.rect),
             history: flow_rect(self.history),
             lane_width_px: self.lane_width,
         });
-        let timeline = VisibleBarTimeline::new(
-            state.timeline_revision(),
-            window.first_state_slot,
-            frame.visible_state,
-            frame.partial_visible,
-        );
+        let series = (frame.prefix, frame.closed, frame.partial);
+        let timeline = VisibleBarTimeline::of_window(state.timeline_revision(), &window, series);
         self.tick_chart = state.tick_membership().is_some();
         self.projection = orderflow.and_then(|orderflow| {
             let mut clock = StageClock::start();
