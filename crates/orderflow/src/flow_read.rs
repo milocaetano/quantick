@@ -15,22 +15,25 @@
 //!   `skip` continues it with no item missed or repeated.
 //! - A cursor `(resume_from_ms, skip)` assumes the history did not change
 //!   between pages. If it did, the resumed read still visits a bounded page of
-//!   the history as it now stands, in order from the cursor, but items at the
-//!   cursor's instant may be missed or repeated: `skip` counts what that
-//!   instant held when the cursor was cut, and an open run's key moves with
-//!   the book. Pages of a window ending by
-//!   [`FlowReadMeta::complete_through_ms`], with nothing evicted between them,
-//!   read final facts and are exact. When retention has passed the cursor,
-//!   the read starts at the floor with `skip` reset to 0 and ends
+//!   the history as it now stands, in order from the cursor, but items near
+//!   the cursor may be missed or repeated: `skip` counts what the cursor's
+//!   instant held when it was cut, a print delivered late can land before or
+//!   at the cursor, and an open run's key moves with the book. A reduction
+//!   within the correlation window of [`FlowReadMeta::complete_through_ms`]
+//!   may still be relabelled by such a print. When retention has passed the
+//!   cursor, the read starts at the floor with `skip` reset to 0 and ends
 //!   [`FlowReadEnd::ClippedByRetention`] unless truncated again.
-//! - Sorting and correlating scale with the page, not the window: runs and
-//!   BBO steps are read lazily in key order, and prints select the page before
-//!   sorting. Linear passes remain: finding prints and runs filters what is
-//!   kept after the cursor (a late print can sit anywhere; a run is checked
-//!   against the window's end by start); gaps filter every kept gap and sort
-//!   those in the window, which are few; and each probe of a reduction read's
-//!   doubling span copies every coverage segment and filters every run kept
-//!   after the cursor, so a sparse window costs one such pass per doubling.
+//! - Sorting scales with the page, not the window: runs and BBO steps are
+//!   read lazily in key order, prints select the page before sorting, and a
+//!   reduction probe sorts its span's reductions. Linear passes remain:
+//!   finding prints and runs filters what is kept after the cursor (a late
+//!   print can sit anywhere; a run is checked against the window's end by
+//!   start); gaps filter every kept gap and sort those in the window, which
+//!   are few; each probe of a reduction read's doubling span copies every
+//!   coverage segment and filters every run kept after the cursor, so a
+//!   sparse window costs one such pass per doubling; and correlating a
+//!   reduction page filters every print kept after its first reduction less
+//!   the correlation window.
 //! - Visitors borrow; nothing in the history is cloned, and a visitor that
 //!   returns [`ControlFlow::Break`] ends the read at once.
 //! - Retention is reported, never hidden: a window reaching before
