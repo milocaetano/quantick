@@ -1,15 +1,13 @@
 //! The window's side of the workspace alert host
 //! ([`quantick_shell_runtime::alerts_host`]): the toast and popup lanes its
-//! notices land on, the dock it reveals, the control port over the window's
-//! calls, and the manager panel it paints after the dock.
-use super::workspace_calls::WorkspaceCalls;
-use quantick_alerts::{AlertError, DurableDrawingRef};
-use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
+//! notices land on, the dock it reveals, and the manager panel it paints
+//! after the dock.
+use quantick_control_wire::alerts::DrawingSelector;
 use quantick_shell_runtime::alerts_host::{AlertChrome, context};
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::alerts::requests;
 
-type Popup = crate::surfaces::Adapter<
+pub(super) type Popup = crate::surfaces::Adapter<
     quantick_ui_model::agent_popup::Model,
     crate::surfaces::agent_popup::View,
 >;
@@ -34,22 +32,6 @@ pub(super) fn notify(
                 let _ = popup.update(quantick_ui_model::agent_popup::Intent::Show(shown));
             }
         }
-    }
-}
-
-impl quantick_control_handlers::alerts::AlertDefinitionsPort for WorkspaceCalls<'_> {
-    fn alert_open(&mut self) -> Result<(), AlertError> {
-        apply_alert_request(self.wiring(), crate::surfaces::alerts::Request::opening());
-        Ok(())
-    }
-    fn alert_resolve_target(
-        &mut self,
-        selector: DrawingSelector,
-    ) -> Result<DurableDrawingRef, TargetResolveError> {
-        self.layout().resolve_alert_target(selector)
-    }
-    fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
-        &mut self.runtime.alerts.core
     }
 }
 

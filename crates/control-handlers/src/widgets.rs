@@ -328,6 +328,7 @@ lent_host! {
             None
         }
     }
+    impl From;
 }
 
 /// The widget panes' owner: the panes beside the tab they paint for.

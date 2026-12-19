@@ -20,12 +20,17 @@ use quantick_control::wire::WireU64;
 use quantick_control_handlers::annotate::{
     AnnotateOwner, AnnotatedPane, PaneSide, annotated_side, pane_side,
 };
+use quantick_control_handlers::home_tab::HomeTab;
+use quantick_control_handlers::layout::LayoutOwner;
+use quantick_control_handlers::market_tab::{LentTab, MarketTabOwner};
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
 use quantick_control_handlers::owner_fault::OwnerFault;
+use quantick_control_handlers::tab_doors::TabHooks;
+use quantick_control_handlers::tab_views::TabsMut;
 use quantick_control_handlers::workspace_book::{PersistError, WorkspaceOwner};
 use quantick_control_handlers::{TabDirectory, tab_index};
 use quantick_drawings::presets::PresetStore;
-use quantick_drawings::{DrawingTool, NewDrawing};
+use quantick_drawings::{DrawingTool, NewDrawing, PresetHost};
 use quantick_layers::LayerRegistry;
 use quantick_orderflow::ConfigDoor;
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
@@ -212,6 +217,45 @@ pub fn layout_adapter<S: TabShell + 'static, C: LayoutChrome<S>>(
         store,
         book,
         chrome,
+    }
+}
+
+/// Home over the strip, holding the market on screen.
+impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for HomeTab<'a> {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        let shown = crate::arrangement_adapter::market_shown(&owners.runtime.tabs);
+        HomeTab::new(owners.strip, shown)
+    }
+}
+
+/// The bank of saved drawing defaults and named presets.
+impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for &'a mut dyn PresetHost {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        owners.presets
+    }
+}
+
+/// The layout calls land on the layout adapter, lending the chrome.
+impl<'a, S: TabShell + 'static, C: LayoutChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
+    for Box<dyn LayoutOwner + 'a>
+{
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        Box::new(layout_adapter(owners.runtime, owners.chrome))
+    }
+}
+
+/// A market change: one tab lent with the config and History default, and
+/// the layout's drawings carried between two markets.
+impl<'a, S: TabHooks + 'static, C: LayoutChrome<S>> MarketTabOwner<'a>
+    for WorkspaceOwners<'a, S, C>
+{
+    fn lend_tab(self, index: usize) -> Option<LentTab<'a>> {
+        let runtime = self.runtime;
+        let reach = &mut runtime.history.history_reach;
+        TabsMut::new(&mut runtime.tabs, self.config, reach).lend_tab(index)
+    }
+    fn carry_market_drawings(&mut self, feed_id: &str, from: &str, to: &str) -> usize {
+        self.layout().carry_market_drawings(feed_id, from, to)
     }
 }
 

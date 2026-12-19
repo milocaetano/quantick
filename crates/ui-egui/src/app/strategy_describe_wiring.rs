@@ -5,27 +5,22 @@ use super::arrangement_host::ArrangementHost;
 use crate::shell::EguiShell;
 use crate::surfaces::Surfaces;
 use quantick_control::error::ControlError;
-use quantick_control_handlers::strategy_describe::DescribeOwner;
-use quantick_control_wire::strategy_describe::{Command, Status as Wire};
 use quantick_shell_runtime::strategy_describe::{Focused, Worker};
 use quantick_ui_model::strategy_describe::{
-    Effects, Intent, State, Status,
+    Effects, Intent, Model, State, Status,
     conversation::{self, Provider as _},
 };
 
-impl DescribeOwner for super::workspace_calls::WorkspaceCalls<'_> {
-    fn describe(&mut self, command: Command) -> Result<Wire, ControlError> {
-        let intent = Intent::Command(command);
-        dispatch(self.surfaces, &mut self.runtime.tabs, intent).map(Wire::from)
-    }
-}
+/// The conversation's window, lent to the workspace owners as their chrome.
+pub(super) type DescribeSurface =
+    crate::surfaces::Adapter<Model, crate::surfaces::strategy_describe::View>;
 
 pub(super) fn dispatch(
-    surfaces: &mut Surfaces,
+    surface: &mut DescribeSurface,
     tabs: &mut ArrangementHost,
     intent: Intent,
 ) -> Result<Status, ControlError> {
-    on_focused(surfaces, tabs, |state, worker, chart| {
+    on_focused(surface, tabs, |state, worker, chart| {
         conversation::dispatch(state, worker, chart, intent)
     })
 }
@@ -36,7 +31,7 @@ pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost, effect:
         return;
     }
     let command = surface.view.command.take();
-    let result = on_focused(surfaces, tabs, |state, worker, chart| {
+    let result = on_focused(surface, tabs, |state, worker, chart| {
         conversation::frame(state, worker, chart, command, effect)
     });
     if let Err(error) = result {
@@ -48,11 +43,10 @@ pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost, effect:
 /// Run one conversation step on the focused chart, then open the window
 /// beside the focused market window if the step asked for it.
 fn on_focused<R>(
-    surfaces: &mut Surfaces,
+    surface: &mut DescribeSurface,
     tabs: &mut ArrangementHost,
     step: impl FnOnce(&mut State, &mut Worker, &mut Focused<'_, EguiShell>) -> R,
 ) -> R {
-    let surface = &mut surfaces.strategy_describe;
     let mut chart = Focused::new(tabs, surface.view.library.as_deref());
     let result = step(
         &mut surface.model_state,

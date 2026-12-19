@@ -13,6 +13,7 @@ fn command(
     command: AlertCommand,
 ) -> Result<quantick_alerts::CommandResult, quantick_alerts::AlertError> {
     app.workspace_calls()
+        .owners()
         .alert_runtime()
         .command(command, quantick_shell_runtime::metrics::wall_clock_ms())
 }
@@ -169,6 +170,7 @@ fn alert_target_binding_end_to_end() {
     };
     assert_eq!(
         app.workspace_calls()
+            .owners()
             .alert_resolve_target(selector)
             .unwrap(),
         target
@@ -268,7 +270,7 @@ fn the_context_bar_yields_to_the_open_alert_surface() {
     );
 
     _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
-        &mut app.workspace_calls().bound(),
+        &mut app.workspace_calls().owners(),
     );
     h.run_steps(2);
     let app = h.state_mut();
@@ -436,7 +438,7 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
             app.surfaces.toolrail.arm(Tool::Pointer);
             app.drawing_pane_mut().drawings.select(Some(drawing));
             _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
-                &mut app.workspace_calls().bound(),
+                &mut app.workspace_calls().owners(),
             );
             if hide_strip {
                 app.surfaces.dock.toggle_visible();

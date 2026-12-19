@@ -54,8 +54,8 @@ pub const REMEDY: &str = "The window reaches further into crates/ui-egui than it
     The target shape is Lent Owner: the window only lends and owners do the work. A family that \
     writes through the window declares its owner port and a blanket host over the one \
     WorkspaceLender (crates/control-handlers/src/lend.rs), as PaperHost does in \
-    crates/control-handlers/src/trade.rs, and the app implements that owner on WorkspaceCalls \
-    in the family's wiring file, as crates/ui-egui/src/app/paper_wiring.rs does. A port whose \
+    crates/control-handlers/src/trade.rs, and the lent calls, shell-runtime's WorkspaceOwners, \
+    implement that owner, as crates/shell-runtime/src/workspace_owners/trading.rs does. A port whose \
     state has one owner asks for it, as AlertDefinitionsPort::alert_runtime hands over \
     quantick_stores::alerts::AlertRuntime. QuantickApp builds owners and implements no domain \
     methods: no new impl block for QuantickApp or ControlWindow, no new function taking either by \

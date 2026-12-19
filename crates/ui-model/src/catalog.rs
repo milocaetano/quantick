@@ -75,7 +75,7 @@ macro_rules! surface_catalog {
                 [] []
                 bar_switch: BarSwitch => bar_switch = "bar_switch.rs", bar_switch = "bar_switch.rs", bar_switch::effects, Overlay, Local;
                 [] []
-                agent_popup: AgentPopup => agent_popup = "agent_popup.rs", agent_popup = "agent_popup.rs", agent_popup::effects, Overlay, Host;
+                agent_popup: AgentPopup => agent_popup = "agent_popup.rs", agent_popup = "agent_popup.rs", agent_popup::effects, Overlay, Local;
                 [cfg(any(test, feature = "test-support"))] [cfg(test)]
                 chrome_title_first: ChromeTitleFirst => chrome_title_first = "chrome/probe_title_first.rs", chrome_title_first = "chrome/tests/title_first.rs", chrome_title_first::effects, TitleBar, Host;
                 [cfg(any(test, feature = "test-support"))] [cfg(test)]

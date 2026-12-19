@@ -1,9 +1,9 @@
 //! A headless test double for the control port: one tab over silent feed
-//! channels, default chrome, and recorders for the assistant's lanes.
+//! channels and default chrome.
 //!
 //! It implements the families a handler can be driven through without the
-//! window — tabs, chrome, health, alerts, scripts and the deal-recording
-//! default — and deliberately not the layer or gateway families, which hand
+//! window — tabs, chrome, health, scripts and the deal-recording default —
+//! and deliberately not the layer or gateway families, which hand
 //! out the window's own owners. A handler whose
 //! signature names only the implemented families runs against it; one that
 //! names more does not compile against it, which is the port's point.
@@ -20,15 +20,14 @@ use quantick_stores::config::{AppConfig, FeedConfig, ProviderKind};
 
 use super::super::super::arrangement_host::ArrangementHost;
 use super::super::{
-    Alerts, ChromeDrawn, ChromePort, ChromeReads, HealthPort, HealthReads, TabReads, TabsPort,
+    ChromeDrawn, ChromePort, ChromeReads, HealthPort, HealthReads, TabReads, TabsPort,
 };
 
 /// The feed and symbol the fake's one tab shows.
 pub(crate) const FAKE_FEED_ID: &str = "binance";
 pub(crate) const FAKE_SYMBOL: &str = "TESTUSDT";
 
-/// A window with one tab and nothing drawn, whose lanes record what the
-/// handler asked for.
+/// A window with one tab and nothing drawn.
 pub(crate) struct FakeWindow {
     tabs: ArrangementHost,
     config: AppConfig,
@@ -37,10 +36,8 @@ pub(crate) struct FakeWindow {
     drawing_chrome: crate::surfaces::drawing_chrome::DrawingChromeSurface,
     health: quantick_shell_runtime::health::HealthCounters,
     history: quantick_session::HistorySettings,
-    /// The assistant's popup lane, read back by the test.
-    /// The popup and the acknowledgement toast, read back by the test.
+    /// The surfaces the strategy conversation runs on.
     pub(crate) surfaces: crate::surfaces::Surfaces,
-    audio: super::super::super::replay_and_history::AlertState,
 }
 
 impl FakeWindow {
@@ -92,10 +89,6 @@ impl FakeWindow {
                 venue_lead_in: false,
             },
             surfaces: Default::default(),
-            audio: super::super::super::replay_and_history::AlertState {
-                alerts: Box::new(FakeSpeaker),
-                alert_failure: None,
-            },
         }
     }
 
@@ -136,7 +129,7 @@ impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for Fake
     > {
         let intent = quantick_ui_model::strategy_describe::Intent::Command(command);
         let wiring = super::super::super::strategy_describe_wiring::dispatch;
-        wiring(&mut self.surfaces, &mut self.tabs, intent).map(Into::into)
+        wiring(&mut self.surfaces.strategy_describe, &mut self.tabs, intent).map(Into::into)
     }
 }
 
@@ -166,20 +159,5 @@ impl ChromePort for FakeWindow {
 impl HealthPort for FakeWindow {
     fn health_reads(&self) -> HealthReads<'_> {
         HealthReads::new(false, &self.health, &self.history)
-    }
-}
-
-impl quantick_control_handlers::notify::AttentionHost for FakeWindow {
-    fn attention(&mut self) -> Box<dyn quantick_control_handlers::notify::Attention + '_> {
-        Box::new(Alerts::new(&mut self.surfaces, &mut self.audio))
-    }
-}
-
-/// A speaker that always plays.
-struct FakeSpeaker;
-
-impl quantick_alerts::delivery::AlertSink for FakeSpeaker {
-    fn play(&mut self, _cues: &[quantick_strategy::sound::Cue]) -> Result<(), &'static str> {
-        Ok(())
     }
 }

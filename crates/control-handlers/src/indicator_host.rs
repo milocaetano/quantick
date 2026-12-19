@@ -20,6 +20,7 @@ lent_host! {
         /// The owner every indicator and script call lands on.
         fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_>;
     }
+    impl From;
 }
 
 /// Every port the indicator owner serves, as one object the window lends.

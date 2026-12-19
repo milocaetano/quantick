@@ -1,22 +1,13 @@
-//! The window fields the workspace calls span, built by `QuantickApp::workspace_calls`
-//! and lent to the control plane through `WorkspaceLender` and each family's blanket host.
-//! Most families convert these calls into `shell-runtime`'s workspace owners; what
-//! stays here is the frame settlement's host, the market tab lend, the rail magnet,
-//! the drawing preset bank, and the book's upkeep and row commands, run as the
-//! trader's hand.
+//! The window fields the workspace calls span, built by `QuantickApp::workspace_calls`.
+//! The control plane is lent their bound `shell-runtime` workspace owners
+//! through `WorkspaceLender`, and each family's blanket host converts those;
+//! what stays here is the frame settlement's host, and the book's upkeep and
+//! row commands, run as the trader's hand.
 
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
 
-use quantick_control_handlers::annotate::AnnotateOwner;
-use quantick_control_handlers::appearance::AppearancePort;
-use quantick_control_handlers::canvas::owner::CanvasOwner;
-use quantick_control_handlers::chart_settings::ChartStyleOwner;
-use quantick_control_handlers::desk::DeskOwner;
-use quantick_control_handlers::market_palette::MarketPaletteOwner;
-use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner;
-use quantick_control_handlers::window_act::WindowOwner;
-use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
+use quantick_control_handlers::workspace_book as ops;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_workspace::book_upkeep;
@@ -54,11 +45,9 @@ pub(crate) struct WorkspaceCalls<'a> {
 /// The window's write lend, over the workspace it shows: each family that
 /// writes is a blanket host over it, declared through `lent_host!` (lend.rs).
 impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
-    type Calls<'a> = WorkspaceCalls<'a>;
-    fn calls(&mut self) -> WorkspaceCalls<'_> {
-        let mut calls = self.workspace_calls();
-        calls.runtime = calls.runtime.bound_mut(&calls.presentation.binding);
-        calls
+    type Calls<'a> = WorkspaceOwners<'a>;
+    fn calls(&mut self) -> WorkspaceOwners<'_> {
+        self.workspace_calls().owners()
     }
 }
 
@@ -89,10 +78,6 @@ impl<'a> WorkspaceCalls<'a> {
     /// The chart-layer owner.
     pub(crate) fn layers(self) -> LayerWiring<'a, EguiShell> {
         LayerWiring::of(self.runtime, &mut self.surfaces.chart_settings.model_state)
-    }
-    /// The bank of saved drawing defaults and named presets.
-    pub(crate) fn drawing_presets(self) -> &'a mut quantick_drawings::presets::PresetStore {
-        &mut self.drawings.presets
     }
     /// The tabs-and-panes write view over the bound workspace: the tab or
     /// pane an action targets.
@@ -152,30 +137,6 @@ impl<'a> WorkspaceCalls<'a> {
     }
 }
 
-/// `settings.open`, the `desk.*` calls, the Settings rows and the REC
-/// control land on the workspace owners (`quantick_shell_runtime::workspace_owners`).
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn DeskOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
-    }
-}
-
-/// The menu's surface acts land on the workspace owners
-/// (`quantick_shell_runtime::workspace_owners`).
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WindowOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
-    }
-}
-
-/// The `canvas.*` calls land on the workspace owners
-/// (`quantick_shell_runtime::workspace_owners`).
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn CanvasOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
-    }
-}
-
 impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     fn switch_market(&mut self) -> bool {
         let tab = self.runtime.active_tab_mut();
@@ -203,68 +164,5 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     }
     fn maintain_workspaces(&mut self) {
         self.maintain();
-    }
-}
-
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WorkspaceOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
-    }
-}
-
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn AnnotateOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
-    }
-}
-
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn OrderflowSettingsOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
-    }
-}
-
-/// `appearance.apply` lands on the workspace owners
-/// (`quantick_shell_runtime::workspace_owners`).
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn AppearancePort + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
-    }
-}
-
-/// The chart look's calls land on the workspace owners
-/// (`quantick_shell_runtime::workspace_owners`).
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn ChartStyleOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
-    }
-}
-
-impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        calls.drawing_presets()
-    }
-}
-
-impl quantick_control_wire::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
-    fn switch_rail_magnet(&mut self, on: bool) -> bool {
-        self.surfaces.toolrail.model_state.switch_rail_magnet(on)
-    }
-}
-
-impl<'a> quantick_control_handlers::market_tab::MarketTabOwner<'a> for WorkspaceCalls<'a> {
-    fn lend_tab(self, index: usize) -> Option<quantick_control_handlers::market_tab::LentTab<'a>> {
-        self.tabs_mut().lend_tab(index)
-    }
-    fn carry_market_drawings(&mut self, feed_id: &str, from: &str, to: &str) -> usize {
-        self.layout().carry_market_drawings(feed_id, from, to)
-    }
-}
-
-/// The palette's list, catalog and tab moves land on the workspace owners
-/// (`quantick_shell_runtime::workspace_owners`).
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn MarketPaletteOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
     }
 }

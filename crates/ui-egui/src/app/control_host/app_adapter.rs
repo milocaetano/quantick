@@ -1,15 +1,9 @@
 //! `QuantickApp`'s adapter onto the control-plane port families.
 
-use quantick_control_handlers::home_tab::HomeTab;
-use quantick_control_handlers::indicator_host::IndicatorOwner;
-use quantick_control_handlers::widgets::WidgetOwner;
-
 use super::{
-    Alerts, ChromeDrawn, ChromePort, ChromeReads, GatewayPort, HealthPort, HealthReads, TabReads,
-    TabsPort,
+    ChromeDrawn, ChromePort, ChromeReads, GatewayPort, HealthPort, HealthReads, TabReads, TabsPort,
 };
 use crate::app::QuantickApp;
-use crate::app::workspace_calls::WorkspaceCalls;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 
 impl TabsPort for QuantickApp {
@@ -34,25 +28,6 @@ pub(crate) fn close_widget(app: &mut QuantickApp, id: &str) {
         .is_err()
     {
         let _ = quantick_control_handlers::widgets::widget(app.as_window(), id, Some(false));
-    }
-}
-
-impl<'a> From<WorkspaceCalls<'a>> for HomeTab<'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        let shown = quantick_shell_runtime::arrangement_adapter::market_shown(&calls.runtime.tabs);
-        HomeTab::new(&mut calls.chrome.title_bar.surface, shown)
-    }
-}
-
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WidgetOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        let (surfaces, tabs) = (&mut calls.surfaces.widgets, &mut calls.runtime.tabs);
-        let reads = (&*calls.config, calls.runtime.tz);
-        Box::new(crate::widget_surfaces::WidgetDesk {
-            surfaces,
-            tabs,
-            reads,
-        })
     }
 }
 
@@ -86,19 +61,5 @@ impl HealthPort for QuantickApp {
     fn health_reads(&self) -> HealthReads<'_> {
         let save_on_exit = self.runtime.workspace.files.session().save_on_exit();
         HealthReads::new(save_on_exit, &self.health, &self.runtime.history)
-    }
-}
-
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn quantick_control_handlers::notify::Attention + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(Alerts::new(calls.surfaces, calls.audio))
-    }
-}
-
-/// The indicator and script calls land on the workspace owners
-/// (`quantick_shell_runtime::workspace_owners`).
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn IndicatorOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
     }
 }

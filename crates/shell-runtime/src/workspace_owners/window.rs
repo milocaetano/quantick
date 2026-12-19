@@ -2,19 +2,31 @@
 //! workspace's tabs: the `⋮` menu's acts (`WindowAct`), the palette's list,
 //! catalog and tab moves and the `canvas.*` calls land here. The painted
 //! things they reach, the dock, the toolbox, the windows table, the palette,
-//! the indicator settings window, the window menu, the widget panes and the
-//! floating charts' desktop, are the window's [`WindowChrome`].
+//! the indicator settings window, the window menu, the widget panes, the
+//! floating charts' desktop, the rail magnet, the alert manager, the
+//! assistant's popup and sound and the strategy conversation, are the
+//! window's [`WindowChrome`].
 
+use quantick_alerts::AlertError;
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
+use quantick_control::error::ControlError;
+use quantick_control_handlers::alerts::AlertDefinitionsPort;
 use quantick_control_handlers::canvas::owner::CanvasOwner;
 use quantick_control_handlers::market_palette::{MarketPaletteOwner, MarketTabs, TabOpening};
+use quantick_control_handlers::notify::Attention;
 use quantick_control_handlers::owner_fault::OwnerFault;
-use quantick_control_handlers::widgets::WidgetError;
+use quantick_control_handlers::strategy_describe::DescribeOwner;
+use quantick_control_handlers::widgets::{WidgetError, WidgetOwner};
 use quantick_control_handlers::window_act::WindowOwner;
+use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
+use quantick_control_wire::drawing_magnet::RailMagnetPort;
+use quantick_control_wire::notify::AgentPopup;
+use quantick_control_wire::strategy_describe::{Command, Status};
+use quantick_control_wire::widget::WidgetRead;
 use quantick_control_wire::workspace::LayoutPickerResult;
 use quantick_engine::civil::TzOffset;
 use quantick_orderflow::ConfigDoor;
@@ -69,13 +81,29 @@ pub trait WindowChrome<S: TabShell> {
     fn float_origin(&self, tab: &Tab<S>) -> (f32, f32);
     /// The monitor holding `rect`, at `tab`'s floating charts' scale.
     fn float_monitor(&self, tab: &Tab<S>, rect: CanvasRect) -> Option<String>;
-    /// Open the widget pane `id` over the active tab of `tabs`; an unknown `id` is refused.
-    fn show_widget(
+    /// Open or close the widget pane `id` when `open` says so, then what it
+    /// paints over the active tab of `tabs`; an unknown `id` is refused.
+    fn widget(
         &mut self,
         tabs: &mut Arrangement<Tab<S>>,
         reads: (&AppConfig, TzOffset),
-        id: &'static str,
-    ) -> Result<(), WidgetError>;
+        id: &str,
+        open: Option<bool>,
+    ) -> Result<WidgetRead, WidgetError>;
+    /// Turn the rail magnet on or off; whether it moved.
+    fn switch_rail_magnet(&mut self, on: bool) -> bool;
+    /// Bring the alert manager up, revealing the dock it opens beside.
+    fn open_alerts(&mut self);
+    /// Open the assistant's popup; a second replaces the first.
+    fn show_popup(&mut self, popup: AgentPopup);
+    /// Ask for the attention sound; the reason it could not be made, if not.
+    fn sound_alert(&mut self) -> Option<String>;
+    /// Run one strategy conversation `command` on the focused chart of `tabs`.
+    fn describe(
+        &mut self,
+        tabs: &mut Arrangement<Tab<S>>,
+        command: Command,
+    ) -> Result<Status, ControlError>;
 }
 
 /// The menu's surface acts: each lands on the owner the row's click reached.
@@ -226,8 +254,7 @@ where
         quantick_session::tab::layout::pick(self.runtime.active_tab_mut(), preset);
     }
     fn show_widget(&mut self, id: &'static str) -> Result<(), WidgetError> {
-        let reads = (&*self.config, self.runtime.tz);
-        self.chrome.show_widget(&mut self.runtime.tabs, reads, id)
+        self.widget(id, Some(true)).map(drop)
     }
     fn act(
         &mut self,
@@ -256,5 +283,63 @@ where
             popovers.picker(),
             popovers.projection().layout_open,
         )
+    }
+}
+
+/// The widget panes over the workspace's tabs.
+impl<S: TabShell + 'static, C: WindowChrome<S>> WidgetOwner for WorkspaceOwners<'_, S, C> {
+    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError> {
+        let reads = (&*self.config, self.runtime.tz);
+        self.chrome.widget(&mut self.runtime.tabs, reads, id, open)
+    }
+}
+
+/// The toolbox's magnet.
+impl<S: TabShell + 'static, C: WindowChrome<S>> RailMagnetPort for WorkspaceOwners<'_, S, C> {
+    fn switch_rail_magnet(&mut self, on: bool) -> bool {
+        self.chrome.switch_rail_magnet(on)
+    }
+}
+
+/// The alert book's owner, its targets resolved through the layout.
+impl<S: TabShell + 'static, C> AlertDefinitionsPort for WorkspaceOwners<'_, S, C>
+where
+    C: WindowChrome<S> + LayoutChrome<S>,
+{
+    fn alert_open(&mut self) -> Result<(), AlertError> {
+        self.chrome.open_alerts();
+        Ok(())
+    }
+    fn alert_resolve_target(
+        &mut self,
+        selector: DrawingSelector,
+    ) -> Result<quantick_alerts::DurableDrawingRef, TargetResolveError> {
+        self.layout().resolve_alert_target(selector)
+    }
+    fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
+        &mut self.runtime.alerts.core
+    }
+}
+
+/// The assistant's three lanes: its popup, the window's toast and the sound.
+impl<S: TabShell + 'static, C> Attention for WorkspaceOwners<'_, S, C>
+where
+    C: WindowChrome<S> + LayoutChrome<S>,
+{
+    fn show_popup(&mut self, popup: AgentPopup) {
+        self.chrome.show_popup(popup);
+    }
+    fn show_toast(&mut self, message: String) {
+        self.chrome.note(message, crate::metrics::instant_now());
+    }
+    fn sound_alert(&mut self) -> Option<String> {
+        self.chrome.sound_alert()
+    }
+}
+
+/// The strategy conversation, on the focused chart of the workspace's tabs.
+impl<S: TabShell + 'static, C: WindowChrome<S>> DescribeOwner for WorkspaceOwners<'_, S, C> {
+    fn describe(&mut self, command: Command) -> Result<Status, ControlError> {
+        self.chrome.describe(&mut self.runtime.tabs, command)
     }
 }

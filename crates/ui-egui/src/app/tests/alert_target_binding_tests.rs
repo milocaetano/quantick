@@ -37,12 +37,15 @@ fn alert_target_binding_bridge() {
     assert_eq!(selector.drawing_id, other_selector.drawing_id);
     let other_target = app
         .workspace_calls()
+        .owners()
         .alert_resolve_target(other_selector)
         .unwrap();
     let target = app.layout_adapter().resolve_alert_target(selector).unwrap();
     assert_ne!(target, other_target);
     assert_eq!(
-        app.workspace_calls().alert_resolve_target(selector),
+        app.workspace_calls()
+            .owners()
+            .alert_resolve_target(selector),
         Ok(target.clone())
     );
     let path = app.layout_adapter().store.market().path().to_owned();

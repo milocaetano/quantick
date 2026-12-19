@@ -15,7 +15,7 @@ trait Dispatch {
 impl Dispatch for QuantickApp {
     fn dispatch(&mut self, intent: Intent) -> Result<Status, ControlError> {
         super::strategy_describe_wiring::dispatch(
-            &mut self.surfaces,
+            &mut self.surfaces.strategy_describe,
             &mut self.runtime.tabs,
             intent,
         )
