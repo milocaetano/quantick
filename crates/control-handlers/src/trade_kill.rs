@@ -36,7 +36,9 @@ pub struct KillInput {}
 /// The route's refusal, or `route.broker_off` where the host keeps none.
 pub fn kill(paper: &mut dyn PaperOwner, on: bool, actor: Actor) -> Result<(), ControlError> {
     let route = paper.route_call().ok_or(Refusal::BrokerOff);
-    route.and_then(|mut route| route.kill(on, actor)).map_err(refusal_error)
+    route
+        .and_then(|mut route| route.kill(on, actor))
+        .map_err(refusal_error)
 }
 
 /// `trade.kill.trip` (`ON`) and `trade.kill.clear`.
