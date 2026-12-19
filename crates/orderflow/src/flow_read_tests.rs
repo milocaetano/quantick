@@ -290,13 +290,15 @@ fn a_read_before_retention_reports_the_clip() {
     );
 }
 
-/// Book 100 3 -> 1 at 1_000, ask 101 4 -> 2 at 2_000; a 1_000 ms
-/// retention then evicts the depth before 1_000.
-fn evicted_depth_at_floor() -> LiquidityHistory {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
-        retention_ms: 1_000,
-        ..config()
-    });
+/// Bid 100 falls 3 -> 1 at `bid_at` and ask 101 falls 4 -> 2 at `ask_at`,
+/// after `prints` are recorded.
+fn two_reductions(
+    config: HeatmapConfig,
+    bid_at: i64,
+    ask_at: i64,
+    prints: &[Trade],
+) -> LiquidityHistory {
+    let mut history = LiquidityHistory::new(config);
     let snapshot = BookSnapshot::new(
         10,
         vec![level("100", "3")],
@@ -304,34 +306,37 @@ fn evicted_depth_at_floor() -> LiquidityHistory {
         BookCoverage::Full,
     );
     history.install_snapshot(100, 1, snapshot).unwrap();
+    for trade in prints {
+        history.record_aggression(trade);
+    }
     let delta = BookDelta::new(11, 11, vec![level("100", "1")], vec![]);
-    history.apply_delta(1_000, &delta).unwrap();
+    history.apply_delta(bid_at, &delta).unwrap();
     let delta = BookDelta::new(12, 12, vec![], vec![level("101", "2")]);
-    history.apply_delta(2_000, &delta).unwrap();
+    history.apply_delta(ask_at, &delta).unwrap();
     history
 }
 
-/// Bid 100 3 -> 1 at 200, ask 101 4 -> 2 at 400; a one-print cap evicts the
-/// print at 199, so the floor is 200 while the book before it is kept.
+/// A 1_000 ms retention evicts the depth before the reduction at 1_000.
+fn evicted_depth_at_floor() -> LiquidityHistory {
+    let retained = HeatmapConfig {
+        retention_ms: 1_000,
+        ..config()
+    };
+    two_reductions(retained, 1_000, 2_000, &[])
+}
+
+/// A one-print cap evicts the print at 199, so the floor is 200 while the
+/// book before the reduction there is kept.
 fn evicted_print_at_floor() -> LiquidityHistory {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
+    let capped = HeatmapConfig {
         max_aggressions: 1,
         ..config()
-    });
-    let snapshot = BookSnapshot::new(
-        10,
-        vec![level("100", "3")],
-        vec![level("101", "4")],
-        BookCoverage::Full,
-    );
-    history.install_snapshot(100, 1, snapshot).unwrap();
-    history.record_aggression(&print(1, 199, "100", Side::Sell));
-    history.record_aggression(&print(2, 300, "100", Side::Sell));
-    let delta = BookDelta::new(11, 11, vec![level("100", "1")], vec![]);
-    history.apply_delta(200, &delta).unwrap();
-    let delta = BookDelta::new(12, 12, vec![], vec![level("101", "2")]);
-    history.apply_delta(400, &delta).unwrap();
-    history
+    };
+    let prints = [
+        print(1, 199, "100", Side::Sell),
+        print(2, 300, "100", Side::Sell),
+    ];
+    two_reductions(capped, 200, 400, &prints)
 }
 
 #[test]
@@ -404,4 +409,92 @@ fn a_gap_is_read_as_its_own_interval() {
         gaps.is_empty(),
         "a gap starting at until is outside the window"
     );
+}
+
+#[test]
+fn a_resumed_read_clipped_by_retention_skips_nothing_at_the_floor() {
+    let capped = HeatmapConfig {
+        max_aggressions: 5,
+        ..config()
+    };
+    let mut history = history(capped);
+    let (_, end) = read(|visit| history.prints(window(100, 1_000, 3), visit));
+    let FlowReadEnd::Truncated {
+        resume_from_ms,
+        skip,
+    } = end
+    else {
+        panic!("the first page is cut, got {end:?}");
+    };
+    assert_eq!((resume_from_ms, skip), (250, 1));
+
+    // Four new prints evict every print through 250, the cursor's instant.
+    for agg_id in 6..=9 {
+        history.record_aggression(&print(agg_id, 450, "101", Side::Buy));
+    }
+    assert_eq!(history.meta().retained_from_ms, Some(251));
+    let resumed = FlowWindow {
+        skip,
+        ..window(resume_from_ms, 1_000, 64)
+    };
+    let (prints, end) = read(|visit| history.prints(resumed, visit));
+    let ids: Vec<_> = prints.iter().map(|print| print.agg_id).collect();
+    assert_eq!(
+        ids,
+        [5, 6, 7, 8, 9],
+        "the skip counted the evicted instant, not the floor's"
+    );
+    assert_eq!(
+        end,
+        FlowReadEnd::ClippedByRetention {
+            retained_from_ms: 251
+        }
+    );
+}
+
+#[test]
+fn a_page_cut_inside_a_reduction_instant_resumes_it() {
+    let history = two_reductions(config(), 300, 300, &[]);
+    let (whole, _) = read(|visit| history.reductions(window(100, 1_000, 64), 1, visit));
+    assert_eq!(whole.len(), 2, "both reductions share 300: {whole:?}");
+    let (first, end) = read(|visit| history.reductions(window(100, 1_000, 1), 1, visit));
+    assert_eq!(first.len(), 1);
+    assert_eq!(
+        end,
+        FlowReadEnd::Truncated {
+            resume_from_ms: 300,
+            skip: 1
+        }
+    );
+    let (all, pages) = paged(100, 1_000, 1, |w, v| history.reductions(w, 1, v));
+    assert_eq!((all, pages), (whole, 2));
+}
+
+#[test]
+fn a_page_cut_inside_a_gap_instant_resumes_it() {
+    // Two gaps opened and closed at 500 share their end.
+    let mut history = history(config());
+    for (sequence, generation) in [(20, 2), (30, 3)] {
+        history.mark_gap(500, "test_gap").unwrap();
+        let snapshot = BookSnapshot::new(
+            sequence,
+            vec![level("100", "3")],
+            vec![level("101", "4")],
+            BookCoverage::Full,
+        );
+        history.install_snapshot(500, generation, snapshot).unwrap();
+    }
+    let (whole, _) = read(|visit| history.gaps(window(450, 1_000, 64), visit));
+    assert_eq!(whole.len(), 2, "both gaps end at 500: {whole:?}");
+    let (first, end) = read(|visit| history.gaps(window(450, 1_000, 1), visit));
+    assert_eq!(first.len(), 1);
+    assert_eq!(
+        end,
+        FlowReadEnd::Truncated {
+            resume_from_ms: 499,
+            skip: 1
+        }
+    );
+    let (all, pages) = paged(450, 1_000, 1, |w, v| history.gaps(w, v));
+    assert_eq!((all, pages), (whole, 2));
 }
