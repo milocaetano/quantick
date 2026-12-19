@@ -316,10 +316,6 @@ pub struct FlowDiagnosisSnapshot {
     /// Live-half rebuilds by cause: `first`, `settled_rebuilt`,
     /// `tape_window`, `new_data`, `config`, `tape_end`, `request.<field>`.
     pub live_rebuild_causes: BTreeMap<String, WireU64>,
-    /// Layout moves the last frame could not answer, so the settled half
-    /// rebuilt, by reason: `newest_bar` (also every move while following
-    /// live), `no_frame`, `rows_or_lane`, `timeline`, `tape_held`, `interval`.
-    pub pan_refusals: BTreeMap<String, WireU64>,
 }
 
 impl FlowDiagnosisSnapshot {
@@ -332,7 +328,6 @@ impl FlowDiagnosisSnapshot {
                 .map(ToString::to_string)
                 .collect(),
             live_rebuild_causes: counted(&rebuilds.live),
-            pan_refusals: counted(&rebuilds.pan_refused),
         }
     }
 }

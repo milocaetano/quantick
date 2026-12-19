@@ -4,7 +4,7 @@
 //! | --- | --- | --- |
 //! | `orderflow.trade.book` | print | `BookEngine::record_trade` |
 //! | `orderflow.depth.book` | depth update | `BookEngine::handle_depth_event_at`, interleaved with the prints that advance the clock and close bars |
-//! | `orderflow.frame.book` | frame | `BookEngine::project_at` over the newest 120 bars, heatmap and bubbles on; every counted frame a rebuild, one projection interval after the last |
+//! | `orderflow.frame.book` | frame | `BookEngine::project` over the newest 120 bars, heatmap and bubbles on; every counted frame a rebuild that asks for fresh history |
 //! | `orderflow.trade.flow.regions` / `.spheres` / `.peaks` | print | one live FLOW frame of five prints: `FlowSession::project`, its capture and an inline worker's append and publication, divided by the prints; regional FLOW, typed-reference tick spheres and the mini index's peak spheres |
 //!
 //! The prints are the recorded WIN slice under `tests/fixtures`, replayed in
@@ -162,12 +162,8 @@ const MEASURED_DEPTH_UPDATES: usize = 6_000;
 /// Projections run before the counted ones, and the projections counted.
 const WARMUP_FRAMES: usize = 10;
 const MEASURED_FRAMES: usize = 30;
-/// The clock between two projections: past orderflow's 220 ms
-/// `PROJECTION_INTERVAL` (crate-private), so the cache never serves a counted
-/// frame and each one is a rebuild.
-const PROJECTION_STEP: Duration = Duration::from_millis(250);
-/// Prints between two projections: the envelope's 300 a second over
-/// [`PROJECTION_STEP`].
+/// Prints between two projections: the envelope's 300 a second over the
+/// 250 ms the worker's cadence lets pass between two settled rebuilds.
 const PRINTS_PER_PROJECTION: usize = 75;
 /// Prints per live frame: the envelope's 300 prints a second at 60 frames.
 const PRINTS_PER_FRAME: usize = 5;
@@ -478,12 +474,11 @@ fn book_depth_path_holds_to_budget() {
     holds_to_budget(DEPTH_BOOK, work, updates);
 }
 
-/// One rebuild a frame: the test's clock moves [`PROJECTION_STEP`] between
-/// projections, so none is served from the cache.
+/// One rebuild a frame: each projection asks for fresh history, so none is
+/// served from the cache.
 #[test]
 fn book_projection_holds_to_budget() {
     let mut book = Book::after(SESSION_PRINTS);
-    let base = Instant::now();
     let mut work = Tally::default();
     let mut projected = 0;
     let mut builds_before = 0;
@@ -492,12 +487,11 @@ fn book_projection_holds_to_budget() {
             book.print();
         }
         let request = book.request();
-        let now = base + PROJECTION_STEP * frame as u32;
         if frame == WARMUP_FRAMES {
             builds_before = book.engine.health().projection_builds;
         }
         let engine = &mut book.engine;
-        let (visible, spent) = counted(|| engine.project_at(&request, now));
+        let (visible, spent) = counted(|| engine.project(&request, true));
         if frame >= WARMUP_FRAMES {
             work = add(work, spent);
             projected += usize::from(visible.is_some());
@@ -594,8 +588,6 @@ struct Session {
     trade: Window,
     depth: Window,
     frame: Window,
-    base: Instant,
-    frames: u32,
 }
 
 impl Session {
@@ -606,8 +598,6 @@ impl Session {
             trade: Window::default(),
             depth: Window::default(),
             frame: Window::default(),
-            base: Instant::now(),
-            frames: 0,
         };
         for _ in 0..WARMUP_FRAMES {
             session.project();
@@ -631,17 +621,15 @@ impl Session {
         }
     }
 
-    /// One rebuild a frame, [`PROJECTION_STEP`] apart on the test's clock.
+    /// One rebuild a frame, each asking for fresh history.
     fn project(&mut self) -> (Tally, Duration) {
         for _ in 0..PRINTS_PER_PROJECTION {
             self.book.print();
         }
         let request = self.book.request();
-        let now = self.base + PROJECTION_STEP * self.frames;
-        self.frames += 1;
         let engine = &mut self.book.engine;
         let started = Instant::now();
-        let (visible, spent) = counted(|| engine.project_at(&request, now));
+        let (visible, spent) = counted(|| engine.project(&request, true));
         let took = started.elapsed();
         assert!(visible.is_some(), "every frame projects");
         (spent, took)

@@ -93,6 +93,7 @@ fn play_hosted(prints: &[Trade], first: &HeatmapConfig, schedule: &Schedule<'_>)
     let mut complete = TapeDotMemory::default();
     let mut host = TapeRebuilds::new(LateRunner::new(schedule.delay));
     let started = std::time::Instant::now();
+    let mut cadence = crate::book_worker::SettledCadence::default();
     let mut run = Hosted::default();
     let last_change = schedule.changes.iter().map(|(at, _)| *at).max();
     let mut settled_since_change = false;
@@ -144,7 +145,7 @@ fn play_hosted(prints: &[Trade], first: &HeatmapConfig, schedule: &Schedule<'_>)
                 worker.record_trade(&trade);
             }
             let at = started + std::time::Duration::from_millis(frame_index as u64 * 16);
-            published = worker.project_at(&request, at);
+            published = cadence.project(&mut worker, &request, at, || at);
             pending.acknowledge(through);
         }
         let frame = if pending.is_empty() {
@@ -328,6 +329,7 @@ fn the_overlay_folded_where_prints_land_is_the_overlay_folded_whole() {
     let mut acknowledged = 0;
     let mut published: Option<Arc<VisibleOrderflow>> = None;
     let started = std::time::Instant::now();
+    let mut cadence = crate::book_worker::SettledCadence::default();
     let mut compared = 0;
     let mut next = 0;
     let mut now_ms = prints[0].timestamp_ms;
@@ -373,7 +375,7 @@ fn the_overlay_folded_where_prints_land_is_the_overlay_folded_whole() {
                 worker.record_trade(&trade);
             }
             let at = started + std::time::Duration::from_millis(frame_index as u64 * 16);
-            published = worker.project_at(&request, at);
+            published = cadence.project(&mut worker, &request, at, || at);
             pending.acknowledge(through);
             acknowledged = through;
         }

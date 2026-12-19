@@ -6,10 +6,6 @@ use super::*;
 use crate::projection::{HeatBlockStats, HeatBlocks, project_settled_grouped};
 use crate::{SettledProjection, VolumeDots};
 
-/// Market milliseconds between two requests: past the settled cadence and
-/// the pan interval, so every request that changed anything rebuilds.
-const REQUEST_STEP_MS: i64 = 250;
-
 /// The full-depth book with the candles' heat on as well as the tape's.
 fn depth_session() -> Session {
     let mut config = config(false, 15_000);
@@ -29,17 +25,14 @@ fn inside_open_bar(session: &mut Session) {
     }
 }
 
-/// Project `request` on the session's engine at `step`, and return the
-/// settled half it holds beside the same half built with no block at all.
+/// Project `request` on the session's engine, asking for fresh history, and
+/// return the settled half it holds beside the same half built with no block
+/// at all.
 fn settled_against_cold(
     session: &mut Session,
     request: &ProjectionRequest,
-    step: i64,
 ) -> (SettledProjection, SettledProjection) {
-    session
-        .engine
-        .project_at(request, session.clock(step * REQUEST_STEP_MS))
-        .expect("a frame");
+    session.engine.project(request, true).expect("a frame");
     let engine = &session.engine;
     let cache = engine.settled_cache.half.as_ref().expect("a settled half");
     let timeline = engine.timeline(request, engine.live_edge(request));
@@ -67,7 +60,7 @@ fn a_depth_event_in_the_open_bar_sweeps_no_closed_bar() {
     let newest = |session: &Session, revision| request(session, 0, bars, revision);
     session
         .engine
-        .project_at(&newest(&session, 0), session.clock(0))
+        .project(&newest(&session, 0), true)
         .expect("a frame");
     assert!(
         session.engine.settled_cache.blocks.stats().blocks_built >= 3,
@@ -87,10 +80,7 @@ fn a_depth_event_in_the_open_bar_sweeps_no_closed_bar() {
         let revision = u64::try_from(event).unwrap();
         session
             .engine
-            .project_at(
-                &newest(&session, revision),
-                session.clock(event * REQUEST_STEP_MS),
-            )
+            .project(&newest(&session, revision), true)
             .expect("a frame");
     }
     assert_eq!(
@@ -114,7 +104,7 @@ fn assembled_blocks_equal_one_sweep_of_the_window() {
     // A build before the windows, so the first window already reads blocks.
     session
         .engine
-        .project_at(&request(&session, 0, bars, 0), session.clock(0))
+        .project(&request(&session, 0, bars, 0), true)
         .expect("a frame");
     // Three windows with the tape, a slice panned back without it (a new
     // epoch: built cold), then that slice moved by a bar (read from blocks
@@ -130,7 +120,7 @@ fn assembled_blocks_equal_one_sweep_of_the_window() {
         session.delta();
         let before = session.engine.settled_cache.blocks.stats();
         let request = request(&session, from, to, u64::try_from(step).unwrap());
-        let (assembled, cold) = settled_against_cold(&mut session, &request, step);
+        let (assembled, cold) = settled_against_cold(&mut session, &request);
         assert!(!cold.cells.is_empty(), "bars {from}..{to}: heat is drawn");
         assert_eq!(assembled, cold, "bars {from}..{to}: assembled from blocks");
         let swept = session.engine.settled_cache.blocks.stats().since(before);
@@ -159,7 +149,7 @@ fn blocks_follow_the_history_cap_eviction() {
         let bars = session.bars.len();
         let before = session.engine.settled_cache.blocks.stats();
         let request = request(&session, 0, bars, u64::try_from(step).unwrap());
-        let (assembled, cold) = settled_against_cold(&mut session, &request, step);
+        let (assembled, cold) = settled_against_cold(&mut session, &request);
         assert_eq!(assembled, cold, "step {step}: assembled after eviction");
         let swept = session.engine.settled_cache.blocks.stats().since(before);
         served += usize::from(swept.closed_bars_swept + 2 < bars as u64);
@@ -182,7 +172,7 @@ fn a_block_built_at_its_seal_equals_one_built_late() {
         let request = request(session, 0, bars, u64::try_from(step).unwrap());
         session
             .engine
-            .project_at(&request, session.clock(step * REQUEST_STEP_MS))
+            .project(&request, true)
             .expect("a frame");
     };
     project(&mut session);
@@ -238,16 +228,12 @@ fn settled_step_per_depth_event_stays_within_budget() {
     let bars = session.bars.len();
     session
         .engine
-        .project_at(&request(&session, 0, bars, 0), session.clock(0))
+        .project(&request(&session, 0, bars, 0), true)
         .expect("a frame");
     let mut total = 0.0;
     for event in 1..=60_i64 {
         session.delta();
-        session.engine.project_timed(
-            &request(&session, 0, bars, u64::try_from(event).unwrap()),
-            session.clock(event * REQUEST_STEP_MS),
-            Instant::now,
-        );
+        session.engine.project_timed(&request(&session, 0, bars, u64::try_from(event).unwrap()), true, Instant::now);
         total += f64::from(session.engine.last_projection_ms);
     }
     let mean = total / 60.0;

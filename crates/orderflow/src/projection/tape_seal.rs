@@ -1,17 +1,19 @@
-//! What a painter may keep of the native tape from one frame to the next.
+//! What the worker's next pass and a painter may keep of the native tape.
 //!
-//! The worker seals the cells before its newest window: a later publication
-//! of the same [`TapeLineage`] carries them unchanged, so the painter
-//! reconciles only what follows the seal. The seal is proven, not assumed:
-//! any difference below the previous seal starts a new lineage. Unpublished
-//! accepted prints travel beside the frame as a [`TapeOverlay`].
+//! The worker seals the cells before its newest window under a [`TapeKey`],
+//! what they were folded under compared by value. Its next pass with an equal
+//! key copies them and folds only later prints (`tape_reuse.rs`); a later
+//! publication of the same [`TapeLineage`] carries them unchanged, so the
+//! painter reconciles only what follows the seal. The seal is proven, not
+//! assumed: any difference below the previous seal starts a new lineage.
+//! Unpublished accepted prints travel beside the frame as a [`TapeOverlay`].
 
 use std::sync::{Arc, OnceLock};
 
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
-use super::dots::window_start;
+use super::dots::{native_grouping, window_start};
 use super::{AggressionPrimitive, HeatmapProjection, PriceWindow, TapeFacts, VolumeDots, pending};
 use crate::HeatmapConfig;
 use crate::config::theme::OrderflowRenderStyle;
@@ -23,8 +25,32 @@ use crate::timeline::BarTimeline;
 #[derive(Debug, Default, PartialEq)]
 pub struct TapeLineage;
 
-/// The part of a published tape a painter may keep from an earlier frame of
-/// the same lineage.
+/// What native cells are folded under, compared by value: equal keys fold
+/// the same prints into the same cells.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TapeKey {
+    /// The settings the fold reads ([`HeatmapConfig::tape_fold`]).
+    pub fold: Arc<HeatmapConfig>,
+    /// The native window the cells are keyed on.
+    pub window_ms: i64,
+    /// The native price bucket the cells are keyed on; auto-sized from the
+    /// prints, so no setting names it.
+    pub native_width: Decimal,
+}
+
+impl TapeKey {
+    /// The key of cells folded now under `config` in `window_ms` windows.
+    pub(crate) fn of(config: &HeatmapConfig, window_ms: i64) -> Self {
+        Self {
+            fold: Arc::new(config.tape_fold()),
+            window_ms,
+            native_width: native_grouping(config).bucket_width,
+        }
+    }
+}
+
+/// The part of a published tape the worker's next pass and a painter may
+/// keep from an earlier frame of the same lineage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TapeSeal {
     /// Frames sharing this allocation agree on every cell before
@@ -32,13 +58,8 @@ pub struct TapeSeal {
     pub lineage: Arc<TapeLineage>,
     /// Native windows starting before this instant are sealed.
     pub through_ms: i64,
-    /// The worker's configuration revision the cells were folded under.
-    pub revision: u64,
-    /// The native window the cells are keyed on.
-    pub window_ms: i64,
-    /// The native price bucket the cells are keyed on; it can change without
-    /// a configuration revision (auto-sized from the prints).
-    pub native_width: Decimal,
+    /// What the cells were folded under.
+    pub key: TapeKey,
     /// Where the tape the cells were folded for began.
     pub lane_from_ms: Option<i64>,
     /// Prints the worker's history had accepted when the cells were folded.
@@ -46,11 +67,9 @@ pub struct TapeSeal {
 }
 
 /// What the worker knew when it sealed a tape; fields mirror `TapeSeal`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct SealInputs {
-    pub(crate) revision: u64,
-    pub(crate) window_ms: i64,
-    pub(crate) native_width: Decimal,
+    pub(crate) key: TapeKey,
     /// Cells before this instant's window are sealed; `None` seals nothing.
     pub(crate) seal_from_ms: Option<i64>,
     pub(crate) lane_from_ms: Option<i64>,
@@ -64,9 +83,7 @@ pub(crate) struct SealInputs {
 /// lineage.
 pub(crate) fn seal_tape(next: &mut TapeFacts, previous: Option<&TapeFacts>, inputs: SealInputs) {
     let SealInputs {
-        revision,
-        window_ms,
-        native_width,
+        key,
         seal_from_ms,
         lane_from_ms,
         recorded,
@@ -75,13 +92,12 @@ pub(crate) fn seal_tape(next: &mut TapeFacts, previous: Option<&TapeFacts>, inpu
         next.seal = None;
         return;
     };
+    let window_ms = key.window_ms;
     let through_ms = window_start(seal_from_ms, window_ms);
     let lineage = previous
         .and_then(|previous| {
             let seal = previous.seal.as_ref()?;
-            (seal.revision == revision
-                && seal.window_ms == window_ms
-                && seal.native_width == native_width
+            (seal.key == key
                 && sealed_cells(previous, next.clusters.first(), seal.through_ms, window_ms)
                     == sealed_cells(next, next.clusters.first(), seal.through_ms, window_ms))
             .then(|| Arc::clone(&seal.lineage))
@@ -90,9 +106,7 @@ pub(crate) fn seal_tape(next: &mut TapeFacts, previous: Option<&TapeFacts>, inpu
     next.seal = Some(TapeSeal {
         lineage,
         through_ms,
-        revision,
-        window_ms,
-        native_width,
+        key,
         lane_from_ms,
         recorded,
     });

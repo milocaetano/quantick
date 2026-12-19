@@ -226,7 +226,7 @@ impl TapeDotMemory {
         opening_bursts: &[i64],
     ) -> Option<TapeDotFrame> {
         let seal = source.facts.seal.as_ref()?;
-        if !keys_native_cells(sizing, view) || seal.window_ms != view.dot_window_ms {
+        if !keys_native_cells(sizing, view) || seal.key.window_ms != view.dot_window_ms {
             return None;
         }
         self.prepare_epoch(view);

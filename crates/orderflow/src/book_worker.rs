@@ -21,7 +21,9 @@ use quantick_orderbook::DepthEvent;
 use rust_decimal::Decimal;
 
 use crate::HeatmapConfig;
-use crate::engine::{BookEngine, BookPublished, PAN_INTERVAL, ProjectionRequest};
+use crate::engine::{
+    BookEngine, BookPublished, PROJECTION_INTERVAL, ProjectionRequest, VisibleOrderflow,
+};
 
 pub mod commit;
 
@@ -224,6 +226,36 @@ const BOOK_CYCLE_BUDGET: usize = 256;
 /// shows them follows when the gap has passed, even if nothing else arrives.
 const PROJECT_GAP: Duration = Duration::from_millis(16);
 
+/// When new history may reach the settled half: once [`PROJECTION_INTERVAL`]
+/// has passed since it was last built, so a burst of book and trade events
+/// is coalesced into one rebuild. The engine's caches hold no time; the
+/// caller that owns the clock decides here.
+#[derive(Debug, Default)]
+pub struct SettledCadence {
+    built_at: Option<Instant>,
+}
+
+impl SettledCadence {
+    /// Project `request` on `engine` at `now`, timing it on `clock`.
+    pub fn project(
+        &mut self,
+        engine: &mut BookEngine,
+        request: &ProjectionRequest,
+        now: Instant,
+        clock: impl FnMut() -> Instant,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        let fresh_settled = self
+            .built_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= PROJECTION_INTERVAL);
+        let builds = engine.settled_builds();
+        let frame = engine.project_timed(request, fresh_settled, clock);
+        if engine.settled_builds() != builds {
+            self.built_at = Some(now);
+        }
+        frame
+    }
+}
+
 fn run(
     mut engine: BookEngine,
     rx: &Receiver<BookCommand>,
@@ -243,20 +275,15 @@ fn run(
     // inside [`PROJECT_GAP`] applies and publishes without projecting.
     let mut projected_at: Option<Instant> = None;
     let mut owed = false;
+    let mut cadence = SettledCadence::default();
 
     loop {
-        // An owed frame, or a pan answered with an older one, must still be
-        // built though nothing else arrives: the pane stops asking once a
-        // drag stops.
-        let wait = owed
-            .then(|| {
-                projected_at.map_or(Duration::ZERO, |at| {
-                    PROJECT_GAP.saturating_sub(now().saturating_duration_since(at))
-                })
+        // An owed frame must still be built though nothing else arrives.
+        let wait = owed.then(|| {
+            projected_at.map_or(Duration::ZERO, |at| {
+                PROJECT_GAP.saturating_sub(now().saturating_duration_since(at))
             })
-            .into_iter()
-            .chain(engine.pan_held().then_some(PAN_INTERVAL))
-            .min();
+        });
         let first = match wait {
             Some(wait) => match rx.recv_timeout(wait) {
                 Ok(command) => Some(command),
@@ -346,13 +373,14 @@ fn run(
             engine.note_price_window(request.price_range);
             last_request = Some(request);
         }
-        // Rebuild against the newest known layout. The engine's own cache
-        // (layout + bar/history revisions + minimum cadence) decides whether
-        // this is a real rebuild or a no-op, so a chatty batch stays cheap.
+        // Rebuild against the newest known layout. The engine's own caches,
+        // keyed by what they were built from, decide whether this is a real
+        // rebuild or a no-op, so a chatty batch stays cheap; new history
+        // reaches the settled half once the cadence allows.
         // At most one frame per [`PROJECT_GAP`]: a full-depth book applying
         // one delta per cycle otherwise projects per delta and falls behind
         // the tape. A flush is answered with a frame that holds its commands.
-        owed |= !batch_empty || engine.pan_held();
+        owed |= !batch_empty;
         let due = !flushes.is_empty()
             || projected_at.is_none_or(|at| now().saturating_duration_since(at) >= PROJECT_GAP);
         let project = owed && due;
@@ -363,10 +391,7 @@ fn run(
         if project
             && let Some(request) = &last_request
             && engine.any_layer_enabled()
-            && engine.project_timed(request, now(), now).is_some()
-            // A held pan republishes the frame the last receipt described:
-            // the prints since stay on the pane's pending overlay.
-            && !engine.pan_held()
+            && cadence.project(&mut engine, request, now(), now).is_some()
         {
             tape_receipt = Some(TapeFrameReceipt {
                 epoch: tape_epoch,

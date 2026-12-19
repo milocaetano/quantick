@@ -2,8 +2,9 @@
 //!
 //! Cells before the previous publication's seal are final, so the live pass
 //! copies them and folds only later prints. Anything that could make an old
-//! cell differ (configuration, window or grid, coverage, a tape reaching
-//! further back, a horizon moving back, a print behind the seal) refolds all.
+//! cell differ (another [`TapeKey`](super::TapeKey), coverage, a tape
+//! reaching further back, a horizon moving back, a print behind the seal)
+//! refolds all.
 //!
 //! With depth evidence on, a reduction is allocated to the nearest prints of
 //! its range on either side of the seal, so a publication also carries
@@ -16,8 +17,8 @@ use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 
-use super::dots::{native_grouping, window_start};
-use super::tape_seal::window_run;
+use super::dots::window_start;
+use super::tape_seal::{TapeKey, window_run};
 use super::tiers::TierClusters;
 use super::{PriceWindow, SettledProjection, TapeFacts, VolumeDots};
 use crate::HeatmapConfig;
@@ -25,14 +26,6 @@ use crate::grouping::{GroupingWindow, sweep_grouped_runs};
 use crate::history::{CoverageSegment, LiquidityHistory};
 use crate::interaction::{AggressionCluster, LiquidityEvent, correlate_carried, liquidity_events};
 use crate::timeline::BarTimeline;
-
-/// The publication a live pass may continue from.
-#[derive(Debug, Clone, Copy)]
-pub struct TapeReuse<'a> {
-    pub previous: &'a TapeFacts,
-    /// The worker's configuration revision now.
-    pub revision: u64,
-}
 
 /// What one live pass hands the next beside its native cells.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,9 +113,10 @@ pub(crate) fn seal_from_ms(history: &LiquidityHistory, timeline: &BarTimeline) -
 }
 
 /// Where the live pass must start folding prints again, when every native
-/// cell before it can be copied from `reuse`; `None` folds the whole tape.
+/// cell before it can be copied from `previous`, the last publication's tape;
+/// `None` folds the whole tape.
 pub(crate) fn reusable_through<'a>(
-    reuse: TapeReuse<'a>,
+    previous: &'a TapeFacts,
     inputs: &NativeInputs<'_>,
 ) -> Option<Continuation<'a>> {
     let NativeInputs {
@@ -132,8 +126,8 @@ pub(crate) fn reusable_through<'a>(
         lane_from_ms,
         ..
     } = *inputs;
-    let seal = reuse.previous.seal.as_ref()?;
-    let carry = reuse.previous.carry.as_deref()?;
+    let seal = previous.seal.as_ref()?;
+    let carry = previous.carry.as_deref()?;
     let config = history.config();
     let reach = config.liquidity_correlation_ms.max(0);
     let evidence = carry.evidence.as_ref();
@@ -151,9 +145,7 @@ pub(crate) fn reusable_through<'a>(
     let fresh = usize::try_from(recorded.checked_sub(seal.recorded)?).ok()?;
     let retained = history.aggression_count();
     let coverage_until = seal.through_ms.saturating_add(reach);
-    let tape = seal.revision == reuse.revision
-        && seal.window_ms == dots.tape_window_ms
-        && seal.native_width == native_grouping(config).bucket_width
+    let tape = seal.key == TapeKey::of(config, dots.tape_window_ms)
         && dots.native_tape
         && dots.tape_level_ticks == 1
         && clipped(inputs.coverage, coverage_until).eq(clipped(&carry.coverage, coverage_until))
@@ -161,7 +153,7 @@ pub(crate) fn reusable_through<'a>(
             .lane_from_ms
             .is_some_and(|previous| lane_from_ms >= previous)
         && live_from_ms <= lane_from_ms
-        && history.evicted_through_ms() >= reuse.previous.evicted_through_ms
+        && history.evicted_through_ms() >= previous.evicted_through_ms
         && fresh <= retained
         && history.aggressions().skip(retained - fresh).all(|print| {
             window_start(print.timestamp_ms, dots.tape_window_ms) >= seal.through_ms
@@ -179,7 +171,7 @@ pub(crate) fn reusable_through<'a>(
                 .is_none_or(|start| start < live_from_ms)
             // A reduction may be matched with any print of the live half,
             // so none of them may have gone.
-            && (evicted == reuse.previous.evicted_through_ms
+            && (evicted == previous.evicted_through_ms
                 || evicted.is_none_or(|evicted| evicted < live_from_ms))
     });
     (tape && matched).then_some(Continuation {

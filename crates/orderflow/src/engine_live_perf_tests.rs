@@ -1,9 +1,8 @@
 //! A full-depth book (Cedro WIN: ~700 bid and ~960 ask levels, a 2-point
 //! capture bucket, ~30 depth deltas a second) recorded for fifteen minutes,
 //! then projected as the worker does: the live half per request, the settled
-//! half per pan. The timing test is manual; the drag test pins that a pan
-//! inside [`PAN_INTERVAL`] reuses the last frame and builds the same frame
-//! a fresh engine would once it is past.
+//! half per pan. The timing test is manual; the drag test pins that a pan is
+//! built where it is, the frame a fresh engine draws there.
 use super::*;
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
@@ -260,17 +259,14 @@ fn millis(elapsed: std::time::Duration) -> f64 {
 fn worker_loop(session: &mut Session) -> (f64, f64, u64) {
     let builds = session.engine.projection_builds;
     let (mut live, mut settled, mut frames) = (0.0, 0.0, 0_u32);
+    let mut cadence = crate::book_worker::SettledCadence::default();
     for _ in 0..(10_000 / DELTA_MS) {
         session.delta();
         let bars = session.bars.len();
         let request = request(session, 0, bars, u64::try_from(bars).unwrap());
         let cache_now = session.clock(0);
         let before = session.engine.projection_builds;
-        black_box(
-            session
-                .engine
-                .project_timed(&request, cache_now, Instant::now),
-        );
+        black_box(cadence.project(&mut session.engine, &request, cache_now, Instant::now));
         live += f64::from(session.engine.last_live_ms);
         if session.engine.projection_builds > before {
             settled += f64::from(session.engine.last_projection_ms);
@@ -307,14 +303,12 @@ fn full_depth_projection_cost() {
         let started = Instant::now();
         let builds = session.engine.projection_builds;
         let mut frames = 0_u32;
+        let mut cadence = crate::book_worker::SettledCadence::default();
         for step in 0..120_usize {
             let from = (step % 10).min(bars - 6);
             let cache_now = session.clock(1_000 + 16 * i64::try_from(step).unwrap());
-            black_box(
-                session
-                    .engine
-                    .project_at(&request(&session, from, from + 5, 1), cache_now),
-            );
+            let ask = request(&session, from, from + 5, 1);
+            black_box(cadence.project(&mut session.engine, &ask, cache_now, || cache_now));
             frames += 1;
         }
         let pan_total = millis(started.elapsed());
@@ -333,7 +327,7 @@ fn full_depth_projection_cost() {
             black_box(
                 session
                     .engine
-                    .project_at(&live_request, session.clock(5_000)),
+                    .project(&live_request, true),
             );
             tape_total += millis(started.elapsed());
             tape_pans += 1;
@@ -388,53 +382,32 @@ fn build_cost_does_not_grow_with_the_book_outside_the_rows() {
     );
 }
 
-/// A drag along the time axis is answered with the last frame until
-/// [`PAN_INTERVAL`] has passed since the last build, then built where it
-/// is; the newest bar is never held, and a held pan asks to be revisited.
+/// A drag along the time axis is built where it is on every request, never
+/// answered with an older frame, and draws what a fresh engine draws there.
 #[test]
-fn a_drag_reuses_the_last_frame_until_the_pan_interval() {
+fn a_drag_is_built_where_it_is() {
     let mut dragged = session(4, false, 15_000);
-    let bars = dragged.bars.len();
-    assert!(bars >= 4, "the fixture spans several bars");
+    assert!(dragged.bars.len() >= 4, "the fixture spans several bars");
     let first = dragged
         .engine
-        .project_at(&request(&dragged, 0, 2, 1), dragged.clock(0))
+        .project(&request(&dragged, 0, 2, 1), true)
         .expect("a frame");
     assert_eq!(first.first_bar_index, 0);
-    assert!(!dragged.engine.pan_held());
-
-    let held = dragged
-        .engine
-        .project_at(&request(&dragged, 1, 3, 1), dragged.clock(16))
-        .expect("a frame");
-    assert!(Arc::ptr_eq(&first, &held), "the drag shows the last frame");
-    assert!(dragged.engine.pan_held(), "the worker must come back");
 
     let built = dragged
         .engine
-        .project_at(&request(&dragged, 1, 3, 1), dragged.clock(16 + 100))
+        .project(&request(&dragged, 1, 3, 1), true)
         .expect("a frame");
-    assert_eq!(built.first_bar_index, 1, "built where the drag stopped");
-    assert!(!dragged.engine.pan_held());
+    assert_eq!(built.first_bar_index, 1, "built where the drag is");
     let mut fresh = session(4, false, 15_000);
     let expected = fresh
         .engine
-        .project_at(&request(&fresh, 1, 3, 1), fresh.clock(0))
+        .project(&request(&fresh, 1, 3, 1), true)
         .expect("a frame");
     assert_eq!(
         built.projection.cells, expected.projection.cells,
-        "a build after a held drag is the frame a fresh engine draws"
+        "a dragged frame is the frame a fresh engine draws"
     );
-
-    let newest = dragged
-        .engine
-        .project_at(&request(&dragged, 1, bars, 1), dragged.clock(16 + 116))
-        .expect("a frame");
-    assert!(
-        !Arc::ptr_eq(&built, &newest),
-        "the newest bar is never held"
-    );
-    assert!(!dragged.engine.pan_held());
 }
 
 /// A request that changes nothing rebuilds nothing: the same frame comes
@@ -446,11 +419,11 @@ fn an_unchanged_request_reuses_the_live_frame() {
     let ask = request(&live, 0, bars, 1);
     let first = live
         .engine
-        .project_at(&ask, live.clock(0))
+        .project(&ask, true)
         .expect("a frame");
     let again = live
         .engine
-        .project_at(&ask, live.clock(16))
+        .project(&ask, true)
         .expect("a frame");
     assert!(
         Arc::ptr_eq(&first, &again),
@@ -460,14 +433,14 @@ fn an_unchanged_request_reuses_the_live_frame() {
     live.delta();
     let moved = live
         .engine
-        .project_at(&ask, live.clock(32))
+        .project(&ask, true)
         .expect("a frame");
     assert!(!Arc::ptr_eq(&first, &moved), "a new delta is drawn");
     let mut panned = ask.clone();
     panned.lane_now_ms = panned.lane_now_ms.map(|now_ms| now_ms + 50);
     let later = live
         .engine
-        .project_at(&panned, live.clock(48))
+        .project(&panned, true)
         .expect("a frame");
     assert!(!Arc::ptr_eq(&moved, &later), "a new edge is drawn");
 }
@@ -483,7 +456,7 @@ fn tape_navigation_rebuilds_no_settled_half() {
     let ask = request(&held, 0, bars, 1);
     held.engine.set_tape_end(Some(held.latest_ms - 20_000));
     held.engine
-        .project_at(&ask, held.clock(0))
+        .project(&ask, true)
         .expect("a frame");
     assert!(held.engine.view.past_tape.is_some(), "the tape is held");
     let (builds, revision) = (held.engine.projection_builds, held.engine.config_revision);
@@ -498,7 +471,7 @@ fn tape_navigation_rebuilds_no_settled_half() {
         );
         let frame = held
             .engine
-            .project_at(&ask, held.clock(16 * notch))
+            .project(&ask, true)
             .expect("a frame");
         assert_eq!(
             frame.live_edge.map(|edge| edge.window_ms),
@@ -525,18 +498,18 @@ fn a_divider_drag_without_dots_folds_the_candles_as_a_fresh_build() {
     let ask = request(&dragged, 0, dragged.bars.len(), 1);
     let before = dragged
         .engine
-        .project_at(&ask, dragged.clock(0))
+        .project(&ask, true)
         .expect("a frame");
     config.live_lane.width_share = 0.7;
     dragged.engine.apply_visual_config(config.clone());
     let after = dragged
         .engine
-        .project_at(&ask, dragged.clock(16))
+        .project(&ask, true)
         .expect("a frame");
     let mut fresh = session_with(4, config);
     let expected = fresh
         .engine
-        .project_at(&request(&fresh, 0, fresh.bars.len(), 1), fresh.clock(0))
+        .project(&request(&fresh, 0, fresh.bars.len(), 1), true)
         .expect("a frame");
     assert_ne!(
         before.projection.mark_count(),

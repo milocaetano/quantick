@@ -22,7 +22,7 @@ that window cost by its units:
 | `trade.chart.backfilled` / `.live` | print | UI | `ChartState::ingest_live` on tick:50 with the footprint on, and one lane command per 5 prints, after a session loaded at once or built print by print |
 | `trade.book` | print | book worker | `BookEngine::record_trade` |
 | `depth.book` | depth update | book worker | `BookEngine::handle_depth_event_at` |
-| `frame.book` | frame | book worker | `BookEngine::project_at` over the newest 120 bars, heatmap and bubbles on |
+| `frame.book` | frame | book worker | `BookEngine::project` over the newest 120 bars, heatmap and bubbles on |
 | `frame.app.tick50` / `.time1d` | frame of 5 prints | UI | the whole application frame (`run_frame`): feed drain, ingest, worker sends and reads, layout and paint, lane and CVD on |
 | `frame.worker.tick50` / `.time1d` | frame of 5 prints | indicator worker | the same frames on the worker: the batch, the lane walk, the deltas |
 

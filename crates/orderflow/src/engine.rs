@@ -1,8 +1,8 @@
 //! Thread-free order-book state machine behind the heatmap.
 //!
 //! Owns the authoritative [`LiquidityHistory`], synchronization status,
-//! diagnostic counters and the projection cache; it has no egui, no channels and no
-//! clock besides cache aging. At runtime `orderflow_worker` owns one instance on a
+//! diagnostic counters and the projection caches; it has no egui, no channels and no
+//! clock: the caller says when the settled half may take new history. At runtime `orderflow_worker` owns one instance on a
 //! dedicated thread and the UI only reads published snapshots.
 
 use std::sync::Arc;
@@ -51,7 +51,7 @@ use {
 };
 
 pub use crate::constants::{
-    LADDER_LEVELS_PER_SIDE, PAN_INTERVAL, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
+    LADDER_LEVELS_PER_SIDE, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
 };
 
 /// Authoritative book/heatmap state machine. See the module docs.
@@ -92,8 +92,8 @@ pub struct BookEngine {
     projection_builds: u64,
     projection_cache_hits: u64,
     /// Advances when retained book/trade history can change the settled half.
-    /// Unlike cache invalidation, a revision change respects the cadence so a
-    /// burst is still coalesced into one rebuild.
+    /// Unlike cache invalidation, a revision change rebuilds only when the
+    /// caller asks for fresh history, so a burst is coalesced into one rebuild.
     settled_revision: u64,
     settled_cache: SettledCache,
     /// Why each projection was rebuilt, counted by cause.
@@ -205,7 +205,6 @@ impl BookEngine {
         self.settled_cache = SettledCache::default();
         self.rebuilds = crate::rebuild_cause::RebuildRecord::default();
         self.last_frame = None;
-        self.view.pan_held = false;
         self.view.price_window = None;
     }
 
@@ -229,7 +228,7 @@ impl BookEngine {
     }
 
     /// Mark retained history newer without throwing away the last good frame, which
-    /// the cache may serve until the cadence elapses.
+    /// the cache may serve until the caller asks for fresh history.
     fn mark_settled_dirty(&mut self) {
         self.settled_revision = self.settled_revision.saturating_add(1);
     }

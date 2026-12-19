@@ -22,13 +22,34 @@ impl super::HeatmapConfig {
     /// cache identity and must not restart their retained factual groups.
     #[must_use]
     pub fn same_tape_settings(&self, other: &Self) -> bool {
-        let mut compared = other.clone();
-        compared.volume_dots.tick_bubbles = self.volume_dots.tick_bubbles;
-        compared.bubbles.viewport_scale = self.bubbles.viewport_scale;
-        compared.bubbles.display_scale = self.bubbles.display_scale;
+        self.without_painter_only() == other.without_painter_only()
+    }
+
+    /// These settings with every one only a painter reads at its default:
+    /// equal results project equal frames.
+    #[must_use]
+    pub fn without_painter_only(&self) -> Self {
+        let mut projected = self.clone();
+        projected.volume_dots.tick_bubbles = None;
+        projected.bubbles.viewport_scale = None;
+        projected.bubbles.display_scale = Default::default();
         // A close only shown is no setting, and the worker's tape never reads it.
-        compared.live_lane.drag_close = self.live_lane.drag_close;
-        *self == compared
+        projected.live_lane.drag_close = Default::default();
+        projected
+    }
+
+    /// What the native tape's cells are folded under, compared by value:
+    /// the settings but for those only a painter reads, the lane's width
+    /// share and, on a native tape, its window. Equal results fold equal
+    /// cells ([`TapeSeal`](crate::projection::TapeSeal)).
+    #[must_use]
+    pub fn tape_fold(&self) -> Self {
+        let mut fold = self.without_painter_only();
+        fold.live_lane.width_share = Default::default();
+        if self.native_tape() {
+            fold.live_lane.window = Default::default();
+        }
+        fold
     }
 
     /// The tick spheres this config draws, with the theme they are painted in.

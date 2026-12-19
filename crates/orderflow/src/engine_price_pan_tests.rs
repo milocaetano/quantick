@@ -61,9 +61,10 @@ fn gesture(session: &mut Session, axes: &[(f64, f64)]) -> Gesture {
     ask.price_range = axes[0];
     let mut shown = session
         .engine
-        .project_at(&ask, session.clock(0))
+        .project(&ask, true)
         .expect("a frame");
     let builds = session.engine.projection_builds;
+    let mut cadence = crate::book_worker::SettledCadence::default();
     let mut drag = Gesture {
         builds: 0,
         uncovered: 0,
@@ -73,7 +74,9 @@ fn gesture(session: &mut Session, axes: &[(f64, f64)]) -> Gesture {
         drag.uncovered += usize::from(!covers(&shown, moved));
         ask.price_range = moved;
         let cache_now = session.clock(16 * i64::try_from(frame).unwrap());
-        let next = session.engine.project_at(&ask, cache_now).expect("a frame");
+        let next = cadence
+            .project(&mut session.engine, &ask, cache_now, || cache_now)
+            .expect("a frame");
         drag.regroupings +=
             usize::from(next.projection.effective_grouping != shown.projection.effective_grouping);
         shown = next;
@@ -125,7 +128,7 @@ fn the_overscan_drops_no_cell() {
     ask.price_range = shown;
     let frame = session
         .engine
-        .project_at(&ask, session.clock(0))
+        .project(&ask, true)
         .expect("a frame");
     println!(
         "visible cells {} of {}, dropped {}",

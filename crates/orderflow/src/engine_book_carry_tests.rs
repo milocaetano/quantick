@@ -131,6 +131,7 @@ fn run(
     confirming: impl Fn(i64) -> bool,
 ) -> Vec<Frame> {
     let started = Instant::now();
+    let mut cadence = crate::book_worker::SettledCadence::default();
     let mut update_id = engine
         .history
         .book()
@@ -149,8 +150,8 @@ fn run(
             }
             let cache_now =
                 started + Duration::from_millis(u64::try_from(frame * FRAME_MS).unwrap());
-            let visible = engine
-                .project_at(&request(now_ms), cache_now)
+            let visible = cadence
+                .project(engine, &request(now_ms), cache_now, || cache_now)
                 .expect("the tape projects");
             let projection = &visible.projection;
             let edge_x = projection.live_now_x.expect("a lane has an edge");
@@ -206,7 +207,7 @@ fn a_held_window_stops_the_heat_at_its_cap_while_the_book_goes_on() {
         ..request(3_000)
     };
     let visible = engine
-        .project_at(&capped, Instant::now())
+        .project(&capped, true)
         .expect("the tape projects");
     let edge = visible.live_edge.expect("a lane");
     assert_eq!(edge.now_ms, cap_ms);
@@ -465,6 +466,7 @@ fn bench_the_live_book_on_the_worker_and_the_render_thread() {
         .collect();
     let mut pane = crate::pane_tape::PaneTape::default();
     let started = Instant::now();
+    let mut cadence = crate::book_worker::SettledCadence::default();
     let (mut worker, mut render) = (Duration::ZERO, Duration::ZERO);
     let mut live_ms = 0.0_f64;
     let (mut copies, mut cells, mut averaged) = (0, 0, 0);
@@ -496,8 +498,8 @@ fn bench_the_live_book_on_the_worker_and_the_render_thread() {
         };
         let cache_now = started + Duration::from_millis(u64::try_from(frame * FRAME_MS).unwrap());
         let began = Instant::now();
-        let published = engine
-            .project_timed(&request, cache_now, Instant::now)
+        let published = cadence
+            .project(&mut engine, &request, cache_now, Instant::now)
             .expect("the lane projects");
         worker += began.elapsed();
         live_ms += f64::from(engine.last_live_ms);

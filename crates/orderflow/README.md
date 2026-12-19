@@ -15,16 +15,28 @@ nothing of the chart in it:
 - `config` — `HeatmapConfig` and the bubble, lane and theme knobs the chart
   persists.
 - `engine` — `BookEngine`: the thread-free state machine that owns the history,
-  the synchronization status, the diagnostic counters and the projection cache,
+  the synchronization status, the diagnostic counters and the projection caches,
   driven synchronously by whoever holds it.
 
 It depends on `quantick-engine` (bars, trades) and `quantick-orderbook` (depth
 events) and on nothing above them. No egui, no channels, no network, no wall
-clock: the projection cache is *told* the time by its caller through
-`BookEngine::project_at`, so a test drives it with any instant it likes. The
-two `Instant::now()` reads that remain are stopwatches measuring how long the
+clock: every projection cache is keyed by what it was built from, never by a
+time, and the caller says when new history may reach the settled half
+(`BookEngine::project_timed`; the worker's `SettledCadence`). The two
+`Instant::now()` reads that remain are stopwatches measuring how long the
 settled and live halves took; their numbers reach the diagnostic counters and
 never an output.
+
+The engine's caches, and what each one is keyed on:
+
+| Cache | Holds | Keyed on |
+| --- | --- | --- |
+| `SettledCache.half` (`engine_project.rs`) | the settled half last built | layout, dot rungs, seam, bar timeline and history versions; history waits for the caller's fresh ask |
+| `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat | bar open, under an epoch compared by value |
+| `LiveKey` + last frame (`engine_project.rs`) | the last frame | the request, the history version, the settings but painter-only ones, the held tape end |
+| `TapeSeal` (`projection/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
+| `ViewAsk.past_tape` (`engine_past_tape.rs`) | the tape held at a past instant | its own end, window and price rows (`PastTape::reused_at`) |
+| `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
 
 The desktop chart is the first consumer: `book_worker` owns one `BookEngine`
 on a thread the app starts through `quantick_backpressure::worker`, and `orderflow_view` and `pane/flow_drawing`
@@ -50,8 +62,9 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   (`rebuild_cause.rs`): `settled_rebuild_causes` (for example
   `invalidated.config.live_lane`, `layout.price_rows`, `new_data`),
   `recent_settled_rebuild_causes`, `live_rebuild_causes` (for example
-  `request.price_range`, `tape_window`) and `pan_refusals` (for example
-  `tape_held`). Every settled rebuild writes a `HEATMAP_SETTLED_REBUILT`
+  `request.price_range`, `tape_window`). A pan is never answered with an
+  older frame: it rebuilds, and a horizontal one reads the closed bars from
+  their blocks. Every settled rebuild writes a `HEATMAP_SETTLED_REBUILT`
   journal line with its `cause`, and every `HEATMAP_CONFIG_CHANGED` line
   names its `changed_field`.
 - **Whether closed bars were swept again.** A settled rebuild sweeps only

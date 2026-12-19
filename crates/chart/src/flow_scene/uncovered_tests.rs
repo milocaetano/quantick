@@ -3,7 +3,6 @@
 //! every visible stretch has cells, a carried book or a labelled band — for a
 //! fine-tick (BTC-like) and a coarse-tick (WIN-like) book alike.
 
-use std::time::{Duration, Instant};
 
 use quantick_appearance::scene::{ScenePrim, texts};
 use quantick_engine::Bar;
@@ -133,13 +132,11 @@ impl Asset {
     }
 }
 
-/// The frame the worker builds over global slots `start..end` of the bars,
-/// `at` seconds into the session so no request is answered with a held frame.
+/// The frame the worker builds over global slots `start..end` of the bars.
 fn frame(
     engine: &mut BookEngine,
     asset: Asset,
     (start, end): (usize, usize),
-    at: u64,
 ) -> VisibleOrderflow {
     let bars = asset.bars();
     let request = ProjectionRequest {
@@ -155,9 +152,8 @@ fn frame(
         price_range: asset.price_range(),
         dot_zoom: None,
     };
-    let now = Instant::now() + Duration::from_secs(at);
     engine
-        .project_at(&request, now)
+        .project(&request, true)
         .expect("a frame over a recorded book")
         .as_ref()
         .clone()
@@ -244,7 +240,7 @@ fn a_scripted_pan_never_exposes_an_unexplained_column() {
     for asset in [btc(), win()] {
         let mut engine = asset.engine();
         let mut viewport = viewport();
-        let mut held = frame(&mut engine, asset, visible(&viewport, BARS), 0);
+        let mut held = frame(&mut engine, asset, visible(&viewport, BARS));
         assert!(unexplained(layout(&viewport, BARS, &held), &held).is_empty());
         let drags = [120.0, 80.0, 200.0, -60.0, -150.0, 40.0, -400.0, -90.0];
         for (step, dx) in drags.into_iter().enumerate() {
@@ -263,8 +259,7 @@ fn a_scripted_pan_never_exposes_an_unexplained_column() {
                     kinds(shown, &held)
                 );
             }
-            let at = 10 * (step as u64 + 1);
-            held = frame(&mut engine, asset, visible(&viewport, BARS), at);
+            held = frame(&mut engine, asset, visible(&viewport, BARS));
             let rebuilt = layout(&viewport, BARS, &held);
             assert_eq!(
                 unexplained(rebuilt, &held),
@@ -282,7 +277,7 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
         let mut engine = asset.engine();
         let mut viewport = viewport();
         viewport.pan_pixels(300.0, BARS);
-        let held = frame(&mut engine, asset, visible(&viewport, BARS), 0);
+        let held = frame(&mut engine, asset, visible(&viewport, BARS));
         for (dx, kind) in [(100.0, Uncovered::Pending), (-200.0, Uncovered::Pending)] {
             viewport.pan_pixels(dx, BARS);
             let shown = layout(&viewport, BARS, &held);
@@ -301,7 +296,7 @@ fn the_forward_space_carries_the_current_book() {
     for asset in [btc(), win()] {
         let mut engine = asset.engine();
         let viewport = pushed_into_the_margin();
-        let frame = frame(&mut engine, asset, visible(&viewport, BARS), 0);
+        let frame = frame(&mut engine, asset, visible(&viewport, BARS));
         let shown = layout(&viewport, BARS, &frame);
         assert_eq!(kinds(shown, &frame), [Uncovered::CarriedBook]);
         assert!(unexplained(shown, &frame).is_empty());
@@ -330,7 +325,7 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
         let viewport = viewport();
         let built = VisibleOrderflow {
             on_newest_bar: true,
-            ..frame(&mut engine, asset, visible(&viewport, BARS - 5), 0)
+            ..frame(&mut engine, asset, visible(&viewport, BARS - 5))
         };
         let shown = layout(&viewport, BARS, &built);
         assert_eq!(kinds(shown, &built), [Uncovered::CarriedBook]);
@@ -364,7 +359,7 @@ fn a_book_no_longer_current_is_labelled_not_carried() {
         let viewport = pushed_into_the_margin();
         let frame = VisibleOrderflow {
             current_book_live: false,
-            ..frame(&mut engine, asset, visible(&viewport, BARS), 0)
+            ..frame(&mut engine, asset, visible(&viewport, BARS))
         };
         let shown = layout(&viewport, BARS, &frame);
         let not_current = Uncovered::NoBook(gap_label(BOOK_NOT_CURRENT));
@@ -384,7 +379,7 @@ fn venue_bars_before_capture_read_as_no_book() {
         viewport.pan_pixels(300.0, BARS);
         let (start, end) = visible(&viewport, BARS);
         let prefix = start + 10;
-        let frame = frame(&mut engine, asset, (prefix, end), 0);
+        let frame = frame(&mut engine, asset, (prefix, end));
         let mut shown = layout(&viewport, BARS, &frame);
         shown.prefix_len = prefix;
         let before = Uncovered::NoBook(gap_label(BEFORE_CAPTURE));
@@ -408,8 +403,8 @@ fn a_wheel_zoom_inside_the_overscan_shows_no_pending_band() {
         viewport.pan_pixels(300.0, BARS);
         viewport.clamp_to_window(WIDTH, BARS);
         let (start, end) = visible(&viewport, BARS);
-        let exact = frame(&mut engine, asset, (start, end), 0);
-        let held = frame(&mut engine, asset, overscan(start, end, BARS), 1);
+        let exact = frame(&mut engine, asset, (start, end));
+        let held = frame(&mut engine, asset, overscan(start, end, BARS));
         viewport.zoom(0.85);
         assert!(
             pending(layout(&viewport, BARS, &exact), &exact),

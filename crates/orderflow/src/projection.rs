@@ -59,7 +59,6 @@ pub use constants::{
     DOT_LEVEL_LADDER_TICKS, DOT_WINDOW_CELL_PX, DOT_WINDOW_LADDER_MS, FRAME_WORK_BUDGET,
     MAX_PAST_BLOCKS, MIN_DOT_RADIUS_PX, PAST_PRICE_SPAN_BAND,
 };
-pub(crate) use dots::native_grouping;
 pub use dots::{
     DotRungMemory, DotScale, DotSizing, DotZoom, PaneGeometry, VolumeDots, candle_dot_px,
     dot_level_ticks, dot_radius_range, dot_window_ms, hold_rung, lane_bars, tape_price_range,
@@ -98,9 +97,9 @@ pub use tape_rebuild_thread::RebuildThread;
 pub(crate) use tape_reuse::seal_from_ms;
 #[cfg(test)]
 pub(crate) use tape_reuse::{NativeInputs, reusable_through};
-pub use tape_reuse::{TapeCarry, TapeReuse};
+pub use tape_reuse::TapeCarry;
 pub(crate) use tape_seal::{PendingInputs, SealInputs, into_lane_of, lane_relabel, seal_tape};
-pub use tape_seal::{TapeLineage, TapeOverlay, TapeSeal, draws_bubble};
+pub use tape_seal::{TapeKey, TapeLineage, TapeOverlay, TapeSeal, draws_bubble};
 
 use dots::DotHorizon;
 use fold::{FoldOrder, fold_to_budget, pane_budgets};
@@ -416,8 +415,8 @@ pub fn project_live(
     project_live_after(history, timeline, prices, settled, dots, None)
 }
 
-/// [`project_live`], continuing the native tape of the publication in
-/// `reuse` where that is exact: its cells before its seal are copied and only
+/// [`project_live`], continuing `previous`, the native tape of the last
+/// publication, where that is exact: its cells before its seal are copied and only
 /// the prints after the seal are folded, so a wide tape window costs a pass
 /// what a narrow one does. The marks are the ones [`project_live`] builds.
 #[must_use]
@@ -427,11 +426,11 @@ pub fn project_live_after(
     prices: PriceWindow,
     settled: &SettledProjection,
     dots: Option<&VolumeDots>,
-    reuse: Option<TapeReuse<'_>>,
+    previous: Option<&TapeFacts>,
 ) -> LiveMarks {
     let mut fold = LaneFold::default();
     project_live_folded(
-        history, timeline, prices, settled, dots, reuse, &mut fold, false,
+        history, timeline, prices, settled, dots, previous, &mut fold, false,
     )
 }
 
@@ -449,7 +448,7 @@ pub fn project_live_folded(
     prices: PriceWindow,
     settled: &SettledProjection,
     dots: Option<&VolumeDots>,
-    reuse: Option<TapeReuse<'_>>,
+    previous: Option<&TapeFacts>,
     fold: &mut LaneFold,
     leave_tape_marks: bool,
 ) -> LiveMarks {
@@ -508,9 +507,9 @@ pub fn project_live_folded(
                 live_from_ms,
                 lane_from_ms,
             });
-    let continuation = reuse
+    let continuation = previous
         .zip(native.as_ref())
-        .and_then(|(reuse, native)| tape_reuse::reusable_through(reuse, native));
+        .and_then(|(previous, native)| tape_reuse::reusable_through(previous, native));
     let through_ms = continuation.map(|continuation| continuation.through_ms);
     let mut tier = cluster_tier(
         history,
@@ -559,10 +558,10 @@ pub fn project_live_folded(
         summarizing,
         dots.map(|dots| (dots, DotHorizon::of(history))),
     );
-    if let (Some(reuse), Some(through_ms), Some(dots)) = (reuse, through_ms, dots) {
+    if let (Some(previous), Some(through_ms), Some(dots)) = (previous, through_ms, dots) {
         floored_quantity += tape_reuse::continue_tape(
             &mut marks,
-            reuse.previous,
+            previous,
             through_ms,
             lane_from_ms,
             history.evicted_through_ms(),

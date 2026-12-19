@@ -10,7 +10,7 @@ assertion needs a stopwatch.
 | Crate | Consts in | Paths |
 | --- | --- | --- |
 | engine | `crates/engine/tests/hot_path_budget.rs` | `push_into` per trade for tick, volume, dollar, time, imbalance (trades, volume, dollar), renko, deals |
-| orderflow | `crates/orderflow/tests/hot_path_budget.rs` | `record_trade` per print, `handle_depth_event_at` per update, interleaved with the prints that move the clock and close bars, `project_at` per frame, each counted frame a rebuild (a projection interval apart, past the 220 ms cache), a live FLOW frame per print (regional and tick spheres) |
+| orderflow | `crates/orderflow/tests/hot_path_budget.rs` | `record_trade` per print, `handle_depth_event_at` per update, interleaved with the prints that move the clock and close bars, `project` per frame, each counted frame a rebuild that asks for fresh history, a live FLOW frame per print (regional and tick spheres) |
 | chart | `crates/chart/tests/hot_path_budget.rs` | per drawn frame: `project_styled_flow_executions` (worker subtracted), `FlowPresentation::styled` + `place_flow_chrome` |
 
 `ui-egui`'s `session_length_tests` already hold `trade.chart`, `trade.book`,
@@ -35,7 +35,7 @@ Injected one at a time, the test run, then reverted; none is in the tree.
 | `engine.push.*` (all nine) | a `Vec` holding the trade, built in `Bar::extend` | about 1 alloc, 55 bytes per trade, renko 0.68 / 38 (0 / 0); tick names trade 5001 (agg_id 5001), 1 alloc, 56 bytes |
 | `orderflow.trade.book` | a `String` formatted per print in `record_trade` | 1.033 allocs (0.06), 17.1 bytes (16) |
 | `orderflow.depth.book` | the archived runs collected into a fresh `Vec` per update in `apply_delta` | 3,318,360.6 bytes (12,288), interleaved with prints |
-| `orderflow.frame.book` | the liquidity history cloned per `project_at` | 10,179,414 bytes (8,388,608) per rebuild |
+| `orderflow.frame.book` | the liquidity history cloned per `project` | 10,179,414 bytes (8,388,608) per rebuild |
 | `orderflow.trade.flow.spheres` | the worker's memo bypassed (`project` for `project_cached`) | 1,160.9 allocs (500), 813,756 bytes (196,608) |
 | `orderflow.trade.flow.regions` | a second, discarded full projection per publication | 2,318.7 allocs (2,000), 1,620,875 bytes (1,572,864) |
 | `chart.frame.flow_session` | the visible tape cloned per frame | 329,186 bytes (160) |
