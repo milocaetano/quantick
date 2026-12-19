@@ -90,7 +90,7 @@ fn ctrl_b_on_win_is_wins_alone_and_the_old_global_switch_is_ignored() {
         .workspace
         .files
         .set_chart_layers_path(layers_path.clone());
-    app.layers().restore();
+    app.layers().restore(&crate::pane::registered_layers());
     assert!(
         layer_on(&app, ChartLayer::Bubbles),
         "the old global is ignored"
@@ -557,7 +557,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
             .workspace
             .files
             .set_ui_state_path(dir.join("ui-state.toml"));
-        app.layers().restore();
+        app.layers().restore(&crate::pane::registered_layers());
         app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
         maintain(&mut app);
         app.runtime.tabs.select(0);

@@ -5,10 +5,10 @@ use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings, Se
 use quantick_ui_model::settings_window::{Action, AgentNote, Effects, Facts, Intent, Model};
 use quantick_ui_model::{HostEffect, Slot};
 
-use crate::app::chart_layers_wiring::LayerWiring;
 use crate::app::{deal_recording_wiring as deals, workspace_calls::WorkspaceCalls};
 use crate::surfaces::access_panel::AccessPanel;
 use crate::surfaces::{Adapter, ViewContext, settings_window::View};
+use quantick_shell_runtime::layer_wiring::LayerWiring;
 
 /// Bring Settings up on `section`, on this window.
 pub(in crate::app) fn open(

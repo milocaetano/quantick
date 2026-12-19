@@ -28,7 +28,7 @@ pub struct ChartSettingsHost<'a, S: TabShell> {
     pub path: fn(&str) -> PathBuf,
 }
 
-fn pane_surface<S: TabShell>(pane: &S::Pane) -> ChartSurface {
+pub(crate) fn pane_surface<S: TabShell>(pane: &S::Pane) -> ChartSurface {
     ChartSurface::pane(
         pane.orderflow
             .as_ref()

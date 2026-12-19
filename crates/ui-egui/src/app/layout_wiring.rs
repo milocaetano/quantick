@@ -16,7 +16,6 @@ use super::workspace_calls::WorkspaceCalls;
 use crate::app::arrangement_host::ArrangementHost;
 use quantick_control_handlers::layout::LayoutOwner;
 
-mod bar_progress;
 mod strip;
 pub(super) use strip::{draw_layout_delete_confirm, draw_layout_strips};
 

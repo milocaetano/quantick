@@ -1,9 +1,10 @@
 //! The owners over the workspace runtime that paint nothing: the tab
 //! directory, the workspace book's calls, the annotate tier's tabs and panes,
 //! the order-flow panel's seat, and the book's upkeep reading a tab into a
-//! recipe and putting one back, and the paper desk and replay transport
-//! (`trading`). They reach the window only through its chrome ports
-//! ([`LayoutChrome`], [`ArrangementChrome`], [`TradingChrome`]); the window lends them,
+//! recipe and putting one back, the paper desk and replay transport
+//! (`trading`), and the appearance and chart style (`style`). They reach the
+//! window only through its chrome ports ([`LayoutChrome`],
+//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`]); the window lends them,
 //! with the few fields of its own a desk write records, and converts its
 //! calls into these owners.
 
@@ -29,6 +30,7 @@ use quantick_stores::config::AppConfig;
 use quantick_stores::workspaces::{
     TabRecipeSync, WorkspaceBook, WorkspaceBookStore, WorkspaceRecipe,
 };
+use quantick_ui_model::chart_settings::State as ChartSettingsState;
 use quantick_ui_model::chrome_tab_strip::Action;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
@@ -46,23 +48,27 @@ use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
 use crate::metrics::instant_now;
 use crate::workspace_runtime::WorkspaceRuntime;
 
+mod style;
 mod trading;
+pub use style::{ThemeChrome, sync_appearance};
 pub use trading::TradingChrome;
 
 /// The workspace's surface-free owners for one call: the runtime, the
 /// config, the preset bank new objects open with, the chart layers this
-/// build registers, the window's own fields a desk write records, and the
-/// window's chrome.
+/// build registers, the window's own fields a desk write records, the chart
+/// settings window's state the chart style's edits refresh, and the window's
+/// chrome.
 pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub runtime: &'a mut WorkspaceRuntime<S>,
     pub config: &'a AppConfig,
-    pub presets: &'a PresetStore,
+    pub presets: &'a mut PresetStore,
     pub layers: fn() -> LayerRegistry,
     pub pane_ids: &'a mut PaneIdAllocator,
     pub show_perf: &'a mut bool,
     pub record_deals: &'a mut Option<bool>,
     pub strip: &'a mut StripSurface,
     pub replay: &'a ReplayState,
+    pub chart_settings: &'a mut ChartSettingsState,
     pub chrome: C,
 }
 
@@ -208,7 +214,7 @@ where
     }
     fn new_drawing(&self, index: usize, side: PaneSide, tool: DrawingTool) -> NewDrawing {
         let pane = &self.runtime.tabs[index].pane(pane_side(side)).drawings;
-        pane.preset_context(self.presets).new_drawing(tool)
+        pane.preset_context(&*self.presets).new_drawing(tool)
     }
     fn pane_mut(&mut self, index: usize, side: PaneSide) -> &mut dyn AnnotatedPane {
         let tab = self.runtime.tabs.runtime_mut(index);

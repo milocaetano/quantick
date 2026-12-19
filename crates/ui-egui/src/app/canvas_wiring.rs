@@ -1,5 +1,4 @@
 //! Paint and input for the canvas; decisions are made by its lent owners.
-use super::chart_layers_wiring::LayerWiring;
 use super::indicator_wiring::guide_input;
 use super::workspace_calls::WorkspaceCalls;
 use super::{GatewayPort, QuantickApp};
@@ -8,6 +7,7 @@ use eframe::egui;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
+use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_shell_runtime::ui_commands::commands;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::{UiCommand, UiCommandPort as _, of_pane_ask};
@@ -210,7 +210,7 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<serde_json::Va
 }
 
 /// The chart-layer owner, reborrowed from calls the drain keeps.
-fn layers<'a>(calls: &'a mut WorkspaceCalls<'_>) -> LayerWiring<'a> {
+fn layers<'a>(calls: &'a mut WorkspaceCalls<'_>) -> LayerWiring<'a, crate::shell::EguiShell> {
     LayerWiring::of(
         calls.runtime,
         &mut calls.surfaces.chart_settings.model_state,

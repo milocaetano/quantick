@@ -6,20 +6,21 @@ use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
 
 use eframe::egui;
-use quantick_chart_interaction::pane::MenuIntent;
-use quantick_control::error::ControlError;
 use quantick_control_handlers::annotate::AnnotateOwner;
+use quantick_control_handlers::appearance::AppearancePort;
+use quantick_control_handlers::chart_settings::ChartStyleOwner;
 use quantick_control_handlers::desk::DeskOwner;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner;
-use quantick_control_handlers::pane_menu::NO_OWNER;
 use quantick_control_handlers::window_act::WindowOwner;
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_control_wire::settings_sections::DeskAct;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
+use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
+use crate::shell::EguiShell;
 use crate::toolrail::ToolRailExt as _;
 
 use super::arrangement_adapter::ArrangementLender;
@@ -85,9 +86,8 @@ impl<'a> WorkspaceCalls<'a> {
         }
     }
     /// The chart-layer owner.
-    pub(crate) fn layers(self) -> super::chart_layers_wiring::LayerWiring<'a> {
-        let chart_settings = &mut self.surfaces.chart_settings.model_state;
-        super::chart_layers_wiring::LayerWiring::of(self.runtime, chart_settings)
+    pub(crate) fn layers(self) -> LayerWiring<'a, EguiShell> {
+        LayerWiring::of(self.runtime, &mut self.surfaces.chart_settings.model_state)
     }
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut quantick_drawings::presets::PresetStore {
@@ -103,15 +103,6 @@ impl<'a> WorkspaceCalls<'a> {
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         super::layout_adapter(runtime, self.surfaces)
-    }
-
-    fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
-        let settings = &mut self.surfaces.chart_settings.model_state;
-        super::chart_layers_wiring::LayerWiring::of(self.runtime, settings)
-    }
-
-    fn require_pane(&self, tab: u64, pane: u64) -> Result<(), ControlError> {
-        self.runtime.require_pane(tab, pane)
     }
 
     /// Run one desk write over the live window; `true` once it reached the disk.
@@ -157,23 +148,6 @@ impl<'a> WorkspaceCalls<'a> {
             ops::apply_row_command(owners, to, &mut menu, tab, &symbol, command)
         });
         self.chrome.window_menu.tab_workspace = menu;
-    }
-}
-
-/// `appearance.apply` stores the theme and publishes it to every painter.
-impl quantick_control_handlers::appearance::AppearancePort for WorkspaceCalls<'_> {
-    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
-        &self.runtime.appearance
-    }
-    fn appearance_store_mut(&mut self) -> &mut quantick_stores::appearance::AppearanceStore {
-        &mut self.runtime.appearance
-    }
-    fn publish_appearance(&mut self) {
-        super::frame::sync_appearance(
-            self.presentation.context.as_ref(),
-            self.runtime,
-            &mut self.drawings.presets,
-        );
     }
 }
 
@@ -289,6 +263,22 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn OrderflowSettingsOwner + 'a> {
     }
 }
 
+/// `appearance.apply` lands on the workspace owners
+/// (`quantick_shell_runtime::workspace_owners`).
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn AppearancePort + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
+    }
+}
+
+/// The chart look's calls land on the workspace owners
+/// (`quantick_shell_runtime::workspace_owners`).
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn ChartStyleOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
+    }
+}
+
 impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
         calls.drawing_presets()
@@ -298,52 +288,6 @@ impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost 
 impl quantick_control_wire::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {
         self.surfaces.toolrail.model_state.switch_rail_magnet(on)
-    }
-}
-
-/// The chart look's calls: the settings window, the layer switches and the
-/// panes' menu rows, on the tabs the workspace holds.
-impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCalls<'_> {
-    fn drawing_autosave(
-        &mut self,
-        tab: u64,
-        pane: u64,
-        on: Option<bool>,
-    ) -> Result<(bool, bool), ControlError> {
-        self.require_pane(tab, pane)?;
-        (self.layout().drawing_autosave(tab, pane, on)).map_err(|error| {
-            quantick_control_handlers::drawing_autosave::unavailable(error.to_string())
-        })
-    }
-    fn apply_chart_settings(
-        &mut self,
-        input: quantick_control_wire::chart_settings::ChartSettingsInput,
-    ) -> Result<
-        quantick_control_wire::chart_settings::ChartSettingsResult,
-        quantick_stores::candle_presets::PresetError,
-    > {
-        self.layer_wiring().chart_settings(input)
-    }
-    fn switch_chart_layer(&mut self, tab_id: u64, pane_id: u64, layer_id: &str, visible: bool) {
-        if let Some((index, side, layer)) =
-            self.runtime.resolve_chart_layer(tab_id, pane_id, layer_id)
-        {
-            self.layer_wiring().set_visible(index, side, layer, visible);
-        }
-    }
-    fn invoke_pane_menu(
-        &mut self,
-        tab: u64,
-        pane: u64,
-        choice: MenuIntent,
-    ) -> Result<(), ControlError> {
-        let (index, missed) =
-            self.runtime
-                .invoke_pane_menu(&self.drawings.presets, tab, pane, choice)?;
-        self.layer_wiring().apply_actions(Some(index));
-        (!missed)
-            .then_some(())
-            .ok_or_else(|| ControlError::invalid_request(NO_OWNER))
     }
 }
 
