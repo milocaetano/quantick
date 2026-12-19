@@ -99,6 +99,22 @@ impl TradingVenue for Simulator {
         self.apply(Command::Flatten)
     }
 
+    /// Working orders are cancelled at once; the position closes on the
+    /// next print, like any market close, booked as the kill switch's.
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        self.halted = true;
+        self.apply(Command::Flatten)
+    }
+
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        self.halted = false;
+        Vec::new()
+    }
+
+    fn halted(&self) -> bool {
+        self.halted
+    }
+
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         Simulator::on_trade(self, trade)
     }

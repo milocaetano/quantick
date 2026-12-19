@@ -37,6 +37,7 @@ pub struct FakeVenue {
     pub submitted: Vec<OrderIntent>,
     /// The refusal to answer the next write with, if a test armed one.
     refusal: Option<RejectReason>,
+    halted: bool,
 }
 
 impl FakeVenue {
@@ -147,6 +148,9 @@ fn closed_event(trade: ClosedTrade) -> VenueEvent {
 impl TradingVenue for FakeVenue {
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
         self.submitted.push(intent);
+        if self.halted {
+            return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
+        }
         if let Some(refusal) = self.refused() {
             return refusal;
         }
@@ -240,6 +244,20 @@ impl TradingVenue for FakeVenue {
             events.extend(self.close(CloseAmount::All));
         }
         events
+    }
+
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        self.halted = true;
+        self.flatten()
+    }
+
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        self.halted = false;
+        Vec::new()
+    }
+
+    fn halted(&self) -> bool {
+        self.halted
     }
 
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {

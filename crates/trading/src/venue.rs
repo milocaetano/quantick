@@ -59,6 +59,20 @@ pub trait TradingVenue {
     /// Cancel every working order and close the position.
     fn flatten(&mut self) -> Vec<VenueEvent>;
 
+    /// Latch the kill switch: take what is working and open off, and refuse
+    /// every new entry and every price move ([`RejectReason::KillHalted`])
+    /// until [`Self::resume`]. Cancels, closes and tightened stops still go.
+    ///
+    /// [`RejectReason::KillHalted`]: crate::RejectReason::KillHalted
+    fn halt(&mut self) -> Vec<VenueEvent>;
+
+    /// Ask to clear the kill switch. A venue whose latch lives elsewhere
+    /// stays [`Self::halted`] until that latch says it is clear.
+    fn resume(&mut self) -> Vec<VenueEvent>;
+
+    /// Whether the kill switch is latched.
+    fn halted(&self) -> bool;
+
     /// Price later fills with `costs`. A simulator applies them; a broker
     /// charges what it charges, so the default ignores them.
     fn set_fill_costs(&mut self, costs: FillCosts) {

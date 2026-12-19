@@ -169,13 +169,15 @@ enum Pending {
     Close {
         volume: Decimal,
     },
+    Halt,
+    Resume,
 }
 
 impl Pending {
     /// The kind a refusal of this request names; a watch is no order.
     fn request(&self) -> Option<VenueRequest> {
         match self {
-            Self::Watch => None,
+            Self::Watch | Self::Halt | Self::Resume => None,
             Self::Submit(_) => Some(VenueRequest::Submit),
             Self::Cancel { .. } => Some(VenueRequest::Cancel),
             Self::Modify { .. } => Some(VenueRequest::Modify),
@@ -219,8 +221,7 @@ pub struct BrokerCore {
     book: Book,
     position_ticket: Option<u64>,
     foreign: ForeignExposure,
-    /// The bridge's kill switch was latched in the last state.
-    bridge_halted: bool,
+    kill: KillSwitch,
     own_elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
     own_elsewhere_unknown: bool,
@@ -241,6 +242,18 @@ pub struct BrokerCore {
     deals: DealCursor,
     malformed_lines: usize,
     silence: Silence,
+}
+
+/// The kill switch as this side holds it.
+#[derive(Debug, Default)]
+struct KillSwitch {
+    /// The bridge's latch in the last state.
+    bridge: bool,
+    /// Latched by a halt sent, or a state or a refusal that says so; cleared
+    /// only by a state after a resume's answer.
+    latched: bool,
+    /// The bridge answered a resume as cleared since the last halt.
+    resume_answered: bool,
 }
 
 /// How long the bridge has said nothing, counted only from times handed in.
@@ -321,7 +334,7 @@ impl BrokerCore {
             book: Book::off_tape(),
             position_ticket: None,
             foreign: ForeignExposure::default(),
-            bridge_halted: false,
+            kill: KillSwitch::default(),
             own_elsewhere: Vec::new(),
             own_elsewhere_unknown: false,
             ids: Tickets::default(),
@@ -375,6 +388,9 @@ impl BrokerCore {
     // --- writes -----------------------------------------------------------
 
     pub fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        if self.kill.latched {
+            return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
+        }
         if let Some(sentence) = self.entry_block() {
             return Self::blocked(sentence);
         }
@@ -439,6 +455,10 @@ impl BrokerCore {
         if price <= Decimal::ZERO {
             return vec![VenueEvent::Rejected(RejectReason::PriceNotPositive)];
         }
+        let moves = (self.working.iter()).any(|order| order.id == id && order.price != Some(price));
+        if self.kill.latched && moves {
+            return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
+        }
         self.change_order(id, |order| order.price = Some(price))
     }
 
@@ -449,9 +469,33 @@ impl BrokerCore {
         if bracket.is_laddered() {
             return Self::blocked(NO_LADDER);
         }
+        if self.kill.latched && self.loosens(target, &bracket) {
+            return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
+        }
         match target {
             BracketTarget::Order(id) => self.change_order(id, |order| order.bracket = bracket),
             BracketTarget::Position => self.change_position_stops(bracket),
+        }
+    }
+
+    /// Whether `bracket` moves a held stop away from the price or removes
+    /// it: what the bridge refuses while its kill switch is latched.
+    fn loosens(&self, target: BracketTarget, bracket: &Bracket) -> bool {
+        let held = match target {
+            BracketTarget::Order(id) => (self.working.iter())
+                .find(|order| order.id == id)
+                .map(|order| (order.side, order.bracket.stop_loss())),
+            BracketTarget::Position => {
+                (self.book.position()).map(|open| (open.side, open.stop_loss))
+            }
+        };
+        let Some((side, Some(held))) = held else {
+            return false;
+        };
+        match (bracket.stop_loss(), side) {
+            (None, _) => true,
+            (Some(wanted), Side::Buy) => wanted < held,
+            (Some(wanted), Side::Sell) => wanted > held,
         }
     }
 
@@ -604,6 +648,35 @@ impl BrokerCore {
             return self.close(CloseAmount::All);
         }
         Vec::new()
+    }
+
+    /// Latch the kill switch here at once and ask the bridge to latch its
+    /// own. The bridge sweeps own exposure on every symbol, so nothing is
+    /// cancelled or closed from this side; a link that is down is asked on
+    /// its next hello.
+    pub fn halt(&mut self) -> Vec<VenueEvent> {
+        self.kill.latched = true;
+        self.kill.resume_answered = false;
+        if self.link == LinkState::Up && !self.incompatible {
+            self.queue(Pending::Halt, &Request::Halt);
+        }
+        Vec::new()
+    }
+
+    /// Ask the bridge to clear its kill switch. This side stays latched
+    /// until the bridge has answered and a state after that says it is clear.
+    pub fn resume(&mut self) -> Vec<VenueEvent> {
+        if let Some(sentence) = self.write_block() {
+            return Self::blocked(sentence);
+        }
+        self.queue(Pending::Resume, &Request::Resume);
+        Vec::new()
+    }
+
+    /// Whether the kill switch is latched as this side holds it.
+    #[must_use]
+    pub fn halted(&self) -> bool {
+        self.kill.latched
     }
 
     /// The chart's timeline is gone; the broker's account is not. Nothing is
@@ -836,7 +909,7 @@ impl BrokerCore {
     /// Whether the bridge's own kill switch was latched in the last state.
     #[must_use]
     pub fn bridge_halted(&self) -> bool {
-        self.bridge_halted
+        self.kill.bridge
     }
 
     /// Own exposure on other symbols, as the last state reported it.

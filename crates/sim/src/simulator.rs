@@ -53,6 +53,9 @@ pub struct Simulator {
     /// Who the entries placed from now on are for. Unrecorded until a host
     /// says: a backtest's strategy is nobody's hand, and its trades say so.
     origin: Option<TradeOrigin>,
+    /// The kill switch is latched: entries are refused, and a close it
+    /// queued is booked as the kill switch's.
+    pub(crate) halted: bool,
 }
 
 impl Simulator {
@@ -212,7 +215,11 @@ impl Simulator {
                         self.exit_position(
                             self.book.costs().slipped(side, price),
                             trade,
-                            ExitReason::Manual,
+                            if self.halted {
+                                ExitReason::KillSwitch
+                            } else {
+                                ExitReason::Manual
+                            },
                             FillRole::Close,
                             &mut events,
                         );

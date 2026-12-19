@@ -176,6 +176,9 @@ pub enum RejectReason {
     /// asks for something the venue has no native way to do. The sentence
     /// says which, and what to do instead.
     Blocked(&'static str),
+    /// The kill switch is latched: no new entry, no price move and no stop
+    /// moved away from the price until it is cleared.
+    KillHalted,
 }
 
 impl std::fmt::Display for RejectReason {
@@ -267,6 +270,10 @@ impl std::fmt::Display for RejectReason {
                 ..
             } => write!(f, "the broker bridge refused: {message}"),
             Self::Blocked(sentence) => f.write_str(sentence),
+            Self::KillHalted => write!(
+                f,
+                "the kill switch is latched - no new entries, price moves or loosened stops until it is cleared; closes and cancels still go"
+            ),
         }
     }
 }

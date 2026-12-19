@@ -12,6 +12,13 @@ use super::{QueuedAction, Simulator};
 
 impl Simulator {
     pub(super) fn dispatch(&mut self, command: Command) -> Result<Vec<VenueEvent>, RejectReason> {
+        let entry = matches!(
+            command,
+            Command::PlaceMarket { .. } | Command::PlaceLimit { .. } | Command::PlaceStop { .. }
+        );
+        if entry && self.halted {
+            return Err(RejectReason::KillHalted);
+        }
         match command {
             Command::PlaceMarket {
                 side,
