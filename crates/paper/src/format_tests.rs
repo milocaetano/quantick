@@ -66,6 +66,7 @@ fn an_exit_reason_reads_as_words() {
         (ExitReason::Manual, "manual"),
         (ExitReason::Reversal, "reversal"),
         (ExitReason::Reset, "reset"),
+        (ExitReason::KillSwitch, "kill switch"),
     ] {
         assert_eq!(exit_reason_word(reason), word, "{reason:?}");
     }

@@ -249,11 +249,12 @@ pub struct BrokerCore {
 struct KillSwitch {
     /// The bridge's latch in the last state.
     bridge: bool,
-    /// Latched by a halt sent, or a state or a refusal that says so; cleared
-    /// only by a state after a resume's answer.
+    /// Latched by a halt, a state or a refusal; cleared by a state after an answered resume.
     latched: bool,
     /// The bridge answered a resume as cleared since the last halt.
     resume_answered: bool,
+    /// The last halt's request number: an older resume's answer is stale.
+    halted_from: u64,
 }
 
 /// How long the bridge has said nothing, counted only from times handed in.
@@ -455,8 +456,8 @@ impl BrokerCore {
         if price <= Decimal::ZERO {
             return vec![VenueEvent::Rejected(RejectReason::PriceNotPositive)];
         }
-        let moves = (self.working.iter()).any(|order| order.id == id && order.price != Some(price));
-        if self.kill.latched && moves {
+        if self.kill.latched && (self.working.iter()).any(|o| o.id == id && o.price != Some(price))
+        {
             return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
         }
         self.change_order(id, |order| order.price = Some(price))
@@ -489,14 +490,7 @@ impl BrokerCore {
                 (self.book.position()).map(|open| (open.side, open.stop_loss))
             }
         };
-        let Some((side, Some(held))) = held else {
-            return false;
-        };
-        match (bracket.stop_loss(), side) {
-            (None, _) => true,
-            (Some(wanted), Side::Buy) => wanted < held,
-            (Some(wanted), Side::Sell) => wanted > held,
-        }
+        held.is_some_and(|(side, held)| bracket.loosens_stop(side, held))
     }
 
     /// Change a working order here first, then ask the broker to agree.
@@ -650,17 +644,26 @@ impl BrokerCore {
         Vec::new()
     }
 
-    /// Latch the kill switch here at once and ask the bridge to latch its
-    /// own. The bridge sweeps own exposure on every symbol, so nothing is
-    /// cancelled or closed from this side; a link that is down is asked on
-    /// its next hello.
+    /// Latch the kill switch here at once and ask the bridge to latch its own. The bridge
+    /// sweeps own exposure on every symbol, so nothing is cancelled or closed from this
+    /// side; a link that is down is asked when it is back.
     pub fn halt(&mut self) -> Vec<VenueEvent> {
         self.kill.latched = true;
         self.kill.resume_answered = false;
-        if self.link == LinkState::Up && !self.incompatible {
-            self.queue(Pending::Halt, &Request::Halt);
+        self.kill.halted_from = self.next_request;
+        if self.link == LinkState::Up {
+            self.ask_halt_again();
         }
         Vec::new()
+    }
+
+    /// Ask the bridge to halt while latched and no resume is answered: on a halt and on
+    /// every return of the link, as a bridge that missed it holds no latch. A repeated
+    /// halt is the fail-safe side: at worst the bridge sweeps again.
+    pub(super) fn ask_halt_again(&mut self) {
+        if self.kill.latched && !self.kill.resume_answered && !self.incompatible {
+            self.queue(Pending::Halt, &Request::Halt);
+        }
     }
 
     /// Ask the bridge to clear its kill switch. This side stays latched

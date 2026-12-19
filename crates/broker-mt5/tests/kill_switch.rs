@@ -5,6 +5,8 @@
 
 mod support;
 
+use quantick_broker_mt5::LinkState;
+use quantick_broker_mt5::machine::STALE_AFTER_MS;
 use quantick_engine::Side;
 use quantick_trading::{
     Bracket, BracketTarget, CloseAmount, ExitReason, FillRole, OrderIntent, RejectReason,
@@ -178,4 +180,80 @@ fn the_bridges_sweep_close_is_booked_as_a_kill_switch_close() {
     let trade = closed.expect("the sweep's deal closes the round trip");
     assert_eq!(trade.exit_reason, ExitReason::KillSwitch);
     assert_eq!(trade.exit_price, dec(124_900), "the deal's own price");
+}
+
+#[test]
+fn a_halt_pressed_while_the_link_is_down_is_sent_when_it_comes_back() {
+    // A stalled link that recovers on the same socket, with no hello.
+    let (mut venue, bridge) = connected();
+    venue.tick(STALE_AFTER_MS);
+    assert_eq!(venue.link_state(), LinkState::Lost);
+    venue.halt();
+    assert!(
+        bridge.take_sent().is_empty(),
+        "nothing reaches a stalled link"
+    );
+    bridge.push(&Snapshot::new().line());
+    venue.poll();
+    assert_eq!(venue.link_state(), LinkState::Up);
+    only(&bridge.take_sent(), "halt");
+
+    // A dropped socket whose bridge says hello again.
+    let (mut venue, bridge) = connected();
+    bridge.disconnect();
+    venue.poll();
+    venue.halt();
+    assert!(bridge.take_sent().is_empty());
+    bridge.connect("bridge-1");
+    venue.poll();
+    only(&bridge.take_sent(), "halt");
+}
+
+#[test]
+fn a_resume_answered_after_a_newer_halt_clears_nothing() {
+    let (mut venue, bridge) = connected();
+    venue.halt();
+    bridge.take_sent();
+    venue.resume();
+    let resume = only(&bridge.take_sent(), "resume")["id"].clone();
+    venue.halt();
+    bridge.push(&json!({"type": "reply", "id": resume, "retcode": null, "halted": false}));
+    venue.poll();
+    bridge.push(&halted(&Snapshot::new(), false));
+    venue.poll();
+    assert!(venue.halted(), "the second halt still holds");
+}
+
+#[test]
+fn a_shorts_stop_may_only_move_down_and_an_order_may_keep_its_price() {
+    let (mut venue, bridge) = connected();
+    let short = Snapshot::new()
+        .position(with_stops(
+            position(78, "sell", 1, 125_000, MAGIC),
+            Some(125_200),
+            None,
+        ))
+        .order(order(502, "sell", "limit", 1, 125_500, MAGIC));
+    bridge.push(&halted(&short, true));
+    venue.poll();
+    let loosened = Bracket::whole(Some(dec(125_300)), None);
+    assert_eq!(
+        venue.amend_bracket(BracketTarget::Position, loosened),
+        kill_halted()
+    );
+    let tightened = Bracket::whole(Some(dec(125_100)), None);
+    assert!(
+        !venue
+            .amend_bracket(BracketTarget::Position, tightened)
+            .contains(&VenueEvent::Rejected(RejectReason::KillHalted))
+    );
+    let id = venue.working_orders()[0].id;
+    assert!(
+        !venue
+            .amend_price(id, dec(125_500))
+            .contains(&VenueEvent::Rejected(RejectReason::KillHalted))
+    );
+    let sent = bridge.take_sent();
+    only(&sent, "sltp");
+    only(&sent, "modify");
 }

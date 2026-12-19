@@ -32,6 +32,7 @@ impl BrokerCore {
             self.silence.stalled = false;
             self.link = LinkState::Up;
             events.push(VenueEvent::Notice(VenueNotice::LinkRestored));
+            self.ask_halt_again();
         }
         events.extend(match inbound {
             Inbound::ExecHello { schema, instance } => self.on_hello(schema, instance),
@@ -92,10 +93,9 @@ impl BrokerCore {
                 symbol: self.config.symbol.clone(),
             },
         );
-        if self.kill.latched && !self.kill.resume_answered {
-            // A new bridge may not have the latch; asking again is harmless.
-            self.queue(Pending::Halt, &Request::Halt);
-        }
+        // A resume abandoned on a reconnect was never answered, so the latch
+        // stays on and the halt is asked again.
+        self.ask_halt_again();
         events
     }
 
@@ -184,7 +184,10 @@ impl BrokerCore {
         let mut events = Vec::new();
         match request.pending {
             Pending::Watch | Pending::Halt => {}
-            Pending::Resume if reply.halted == Some(false) => self.kill.resume_answered = true,
+            Pending::Resume if reply.halted == Some(false) => {
+                // A resume sent before the latest halt clears nothing.
+                self.kill.resume_answered |= number >= self.kill.halted_from;
+            }
             Pending::Submit(id) if ok => {
                 if reply.order != 0 {
                     self.ids.bind(id, reply.order);

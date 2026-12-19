@@ -102,8 +102,7 @@ impl TradingVenue for Simulator {
     /// Working orders are cancelled at once; the position closes on the
     /// next print, like any market close, booked as the kill switch's.
     fn halt(&mut self) -> Vec<VenueEvent> {
-        self.halted = true;
-        self.apply(Command::Flatten)
+        self.latch_kill()
     }
 
     fn resume(&mut self) -> Vec<VenueEvent> {
@@ -150,7 +149,7 @@ impl TradingVenue for Simulator {
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {
         out.extend(self.queued().iter().filter_map(|action| match action {
             QueuedAction::Entry(order) => Some(order.id),
-            QueuedAction::Close | QueuedAction::ClosePartial { .. } => None,
+            QueuedAction::Close(_) | QueuedAction::ClosePartial { .. } => None,
         }));
     }
 
