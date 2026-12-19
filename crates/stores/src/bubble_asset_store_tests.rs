@@ -386,3 +386,11 @@ fn a_contract_only_a_stored_family_names_opens_on_it_and_seeds_its_edit_from_it(
         "the family's look again needs no entry"
     );
 }
+
+#[test]
+fn the_bubbles_layer_opens_on_the_layers_own_default() {
+    use crate::bubble_assets::BUBBLES_LAYER_DEFAULT;
+    use quantick_layers::ChartLayer;
+    assert_eq!(BUBBLES_LAYER_DEFAULT, ChartLayer::Bubbles.0.default_on);
+    assert!(!ChartLayer::Bubbles.persisted(), "not in chart-layers.toml");
+}

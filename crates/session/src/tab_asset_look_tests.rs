@@ -92,3 +92,20 @@ fn an_undeclared_custom_feed_still_keeps_the_users_manual_tape_look() {
         "a manual choice is the asset's own"
     );
 }
+
+#[test]
+fn a_feed_declaring_an_unknown_bubble_preset_changes_nothing() {
+    let mut config = test_config();
+    config.feeds[0].bubble_preset = Some("no such preset".to_string());
+    let with_unknown = tab_on(&config, "binance", "TESTUSDT");
+    let untouched = tab_on(&test_config(), "binance", "TESTUSDT");
+    assert_eq!(
+        with_unknown.tape().active_preset_for_test(),
+        untouched.tape().active_preset_for_test(),
+        "a typo in the config must not restyle the chart"
+    );
+    assert_eq!(
+        with_unknown.tape().config_for_test(),
+        untouched.tape().config_for_test()
+    );
+}

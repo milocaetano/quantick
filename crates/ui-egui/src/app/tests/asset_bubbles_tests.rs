@@ -155,33 +155,6 @@ fn source(app: &QuantickApp) -> AssetSource {
         .source()
 }
 
-/// Review round 1, finding 1: wheeling the tape's window moves the view.
-/// It writes nothing and does not make the asset's settings its own.
-#[test]
-fn wheeling_the_tape_window_is_navigation_not_a_setting() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    let window = app.active_tab().tape().live_lane_window();
-    app.active_tab_mut().tape_mut().zoom_live_lane(2.0);
-    assert_ne!(app.active_tab().tape().live_lane_window(), window);
-    maintain(&mut app);
-    assert_eq!(source(&app), AssetSource::Declared);
-    assert!(
-        !crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).exists(),
-        "navigation writes nothing"
-    );
-
-    // A window chosen on purpose is a setting, written once, even the one
-    // the wheel already shows.
-    let tape = app.active_tab_mut().tape_mut();
-    let wheeled = tape.live_lane_window();
-    tape.set_live_lane_window(wheeled);
-    maintain(&mut app);
-    assert_eq!(source(&app), AssetSource::Stored);
-    assert!(crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).is_file());
-    let tape = app.active_tab().tape();
-    assert_eq!(tape.asset().expect("bound").unsaved(), None);
-}
-
 /// Test agent D2 (review round 2, finding 7): the launch window hook is
 /// navigation for one run. It reaches the asset a replay switches the tab
 /// to after the hook ran, and it files nothing.

@@ -259,3 +259,94 @@ fn the_seam_drops_a_venue_bucket_that_overlaps_the_first_engine_bar() {
         "open_time never decreases across the seam"
     );
 }
+
+/// The wall clock a refill test's drains are told.
+const REFILL_NOW_MS: i64 = 90_000;
+
+fn prints(ids: std::ops::RangeInclusive<u64>) -> Vec<quantick_engine::Trade> {
+    ids.map(trade).collect()
+}
+
+fn drain_at_refill_now(tab: &mut TestTab) {
+    tab.core.now.wall_ms = REFILL_NOW_MS;
+    tab.drain_feed(0);
+}
+
+/// Respawn the tab onto a fresh feed, as the Reconnect button does.
+fn reconnect_onto_fresh_feed(tab: &mut TestTab) {
+    let mut handle = Some(FakePort {
+        capabilities: Some(ProviderKind::MetaTrader.capabilities()),
+        ..FakePort::default()
+    });
+    let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| handle.take().expect("spawned once");
+    assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
+}
+
+/// Finding (review round 2, B2): a refill left the tape's newest print
+/// where the chart stopped, so with no live print yet the stall readout
+/// called the feed silent for the length of the hole and offered Reload,
+/// and a second Reconnect resumed from before the hole.
+#[test]
+fn a_refill_moves_the_tape_to_its_last_print() {
+    let mut tab = tab();
+    tab.port
+        .events
+        .push_back(FeedEvent::LiveBatch(prints(1..=100)));
+    drain_at_refill_now(&mut tab);
+
+    reconnect_onto_fresh_feed(&mut tab);
+    tab.port
+        .events
+        .push_back(FeedEvent::Refilled(prints(101..=200)));
+    drain_at_refill_now(&mut tab);
+
+    let last_ms = trade(200).timestamp_ms;
+    assert_eq!(tab.link.latest_trade_ms, Some(last_ms));
+    assert_eq!(tab.tape_age_at(last_ms + 1_000), Some(1_000));
+
+    reconnect_onto_fresh_feed(&mut tab);
+    assert_eq!(
+        tab.link.seams.floor(),
+        Some(last_ms),
+        "the next reconnect resumes after the refilled prints"
+    );
+}
+
+/// Finding (review round 2, B3): refilled prints never reached the
+/// order-flow layer, so FLOW was blank across a refilled hole while one
+/// continuous load of the same tape drew it.
+#[test]
+fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
+    let whole = prints(1..=300);
+    let flow = |tab: &mut TestTab| {
+        let tape = tab.tape_mut();
+        tape.flush_for_test();
+        let health = tape.health();
+        (health.aggression_count, health.tape_age)
+    };
+    let bars = |tab: &TestTab| tab.flow_pane.series.state.bars().to_vec();
+
+    let mut continuous = tab();
+    continuous
+        .port
+        .events
+        .push_back(FeedEvent::LiveBatch(whole.clone()));
+    drain_at_refill_now(&mut continuous);
+
+    let mut refilled = tab();
+    refilled
+        .port
+        .events
+        .push_back(FeedEvent::LiveBatch(whole[..100].to_vec()));
+    drain_at_refill_now(&mut refilled);
+    reconnect_onto_fresh_feed(&mut refilled);
+    let events = &mut refilled.port.events;
+    events.push_back(FeedEvent::Refilled(whole[100..250].to_vec()));
+    events.push_back(FeedEvent::LiveBatch(whole[250..].to_vec()));
+    drain_at_refill_now(&mut refilled);
+
+    let expected = flow(&mut continuous);
+    assert!(expected.0 > 0, "the test chart draws the FLOW layer");
+    assert_eq!(flow(&mut refilled), expected, "FLOW across the hole");
+    assert_eq!(bars(&refilled), bars(&continuous), "the bars too");
+}

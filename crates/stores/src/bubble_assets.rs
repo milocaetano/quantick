@@ -28,7 +28,7 @@ const fn format_version() -> u32 {
 }
 
 /// The bubbles layer's default, also read when an entry lacks `bubbles`.
-/// Must equal `ChartLayer::Bubbles`'s in `quantick-layers`; the app pins it.
+/// Must equal `ChartLayer::Bubbles`'s in `quantick-layers`; the store's tests pin it.
 pub const BUBBLES_LAYER_DEFAULT: bool = true;
 
 const fn bubbles_layer_default() -> bool {

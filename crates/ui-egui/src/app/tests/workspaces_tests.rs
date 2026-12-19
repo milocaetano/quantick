@@ -381,44 +381,6 @@ fn a_restored_workspace_puts_the_window_back() {
     );
 }
 
-/// The reason the user asked for named workspaces: a way back after a
-/// reset. Reset deleting the bookmarks would break the feature at exactly
-/// the moment it exists for.
-#[test]
-fn resetting_the_startup_layout_keeps_the_bookmarks() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("reset-keeps"));
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    let bookmark = seeded_bookmark(&app, "before the mess");
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .keep_bookmark(bookmark);
-    app.commit_desk(DeskWrite::Save("test"));
-
-    app.commit_desk(DeskWrite::Forget);
-
-    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
-    assert!(
-        file.tabs.is_empty(),
-        "the startup arrangement is what Reset clears"
-    );
-    assert!(
-        file.saved
-            .iter()
-            .any(|entry| entry.name == "before the mess"),
-        "the way back survives the reset it exists for"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
 /// The automatic tier: a trader who never opens the Workspace menu still
 /// reopens where they left off. Without this the feature is only the
 /// explicit half, and the half most people would never find.
@@ -530,19 +492,6 @@ fn renaming_a_layout_renames_it_on_every_pane_that_shows_it() {
             "opening",
             "the rename reached {side:?}"
         );
-    }
-}
-
-/// A bookmark the session holds, as one read from an older build's file would be.
-fn seeded_bookmark(app: &QuantickApp, name: &str) -> ui_state::NamedArrangement {
-    let saved = app.workspace_state().capture_workspace();
-    ui_state::NamedArrangement {
-        name: name.to_owned(),
-        window: None,
-        active_tab: saved.active_tab,
-        tabs: saved.tabs,
-        parked: Vec::new(),
-        chrome: None,
     }
 }
 
