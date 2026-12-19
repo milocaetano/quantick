@@ -2,7 +2,7 @@
 //! reply, each pushed state and the deals inside it.
 
 use quantick_engine::Side;
-use quantick_trading::reconcile::{self, Expected, Mismatch, Observed, SymbolSummary};
+use quantick_trading::reconcile::{self, Expected, Observed, Persisting, SymbolSummary};
 use quantick_trading::{
     Bracket, CancelReason, EntryKind, ExitReason, Fill, FillRole, Order, OrderId, OrderRole,
     Position, RejectReason, VenueEvent, VenueNotice, VenueRequest, VenueText,
@@ -310,20 +310,20 @@ impl BrokerCore {
             .filter(|line| line.net_volume.is_none() && !before.contains(line));
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
-        if self.has_state && !in_flight && self.entries.is_empty() && self.closing.is_empty() {
+        let idle = !in_flight && self.entries.is_empty() && self.closing.is_empty();
+        if self.has_state && idle && !self.account_unread() {
             self.reconcile(state);
+        } else {
+            // Two transients either side of a skip are not one that persists.
+            self.recon.persisting = Persisting::default();
         }
         self.has_state = true;
         events
     }
 
     /// Compare the deal-booked position and the tickets this session placed
-    /// with the broker's own lines; a state that cannot say what is open
-    /// elsewhere is not compared at all.
+    /// with the broker's own lines.
     fn reconcile(&mut self, state: &State) {
-        if self.account_unread() {
-            return;
-        }
         let order = |o: &Order| {
             let ticket = (self.ids.ticket(o.id)).filter(|t| !self.ids.adopted.contains(t))?;
             let (side, volume, price) = (o.side, o.quantity, o.price?);
@@ -341,15 +341,15 @@ impl BrokerCore {
         };
         let found = reconcile::reconcile(&expected, &self.observed(state));
         let persisting = self.recon.persisting.observe(found);
-        let keys: Vec<_> = persisting.iter().map(Mismatch::key).collect();
-        self.recon.acked.retain(|key| keys.contains(key));
+        self.recon.acked.retain(|m| persisting.contains(m));
         self.recon.unreconciled = persisting;
     }
 
     /// The broker's own lines in `state`, and its own exposure elsewhere.
     fn observed(&self, state: &State) -> Observed {
-        let own = |magic| magic == self.config.magic;
+        let magic = self.config.magic;
         let position = |l: &PositionLine| {
+            (l.magic == magic).then_some(())?;
             let net = signed(wire::side(&l.side)?, wire::decimal(&l.volume)?);
             Some(reconcile::PositionLine {
                 ticket: Some(l.ticket),
@@ -357,6 +357,7 @@ impl BrokerCore {
             })
         };
         let order = |l: &OrderLine| {
+            (l.magic == magic).then_some(())?;
             let (side, volume) = (wire::side(&l.side)?, wire::decimal(&l.volume)?);
             let (ticket, price) = (l.ticket, wire::decimal(&l.price)?);
             Some(reconcile::OrderLine {
@@ -374,14 +375,8 @@ impl BrokerCore {
         };
         Observed {
             watched: self.config.symbol.clone(),
-            positions: (state.positions.iter())
-                .filter(|l| own(l.magic))
-                .filter_map(position)
-                .collect(),
-            orders: (state.orders.iter())
-                .filter(|l| own(l.magic))
-                .filter_map(order)
-                .collect(),
+            positions: state.positions.iter().filter_map(position).collect(),
+            orders: state.orders.iter().filter_map(order).collect(),
             elsewhere: self.recon.elsewhere.iter().map(elsewhere).collect(),
         }
     }
@@ -470,6 +465,7 @@ impl BrokerCore {
         }
         self.book.set_position(Some(position));
         self.position_ticket = Some(line.ticket);
+        self.recon.held.insert(line.ticket);
     }
 
     fn apply_orders(&mut self, lines: &[OrderLine]) {
@@ -617,6 +613,12 @@ impl BrokerCore {
             || is_close
             || self.position_ticket == Some(deal.position_id);
         if !ours {
+            // A close of an own position the snapshot already dropped (a
+            // terminal close, a stop or a target): the deals move, the book
+            // does not.
+            if self.recon.held.contains(&deal.position_id) {
+                self.recon.booked += signed(side, quantity);
+            }
             return;
         }
         let (role, exit) = match deal.reason.as_str() {

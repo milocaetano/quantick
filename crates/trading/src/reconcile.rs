@@ -101,10 +101,8 @@ pub struct MismatchKey(String, u8, Option<u64>);
 
 /// The net volume and the lowest known ticket of `lines`.
 fn net(lines: &[PositionLine]) -> (Decimal, Option<u64>) {
-    let add = |(net, ticket): (Decimal, Option<u64>), line: &PositionLine| {
-        (net + line.net, ticket.into_iter().chain(line.ticket).min())
-    };
-    lines.iter().fold((Decimal::ZERO, None), add)
+    let tickets = lines.iter().filter_map(|line| line.ticket);
+    (lines.iter().map(|line| line.net).sum(), tickets.min())
 }
 
 /// Every disagreement, sorted by [`Mismatch::key`]; empty when the views

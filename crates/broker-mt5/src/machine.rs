@@ -69,10 +69,6 @@ pub const NO_CLOCK: &str =
 /// Everything open is already on its way out in a close not yet filled.
 pub const CLOSE_PENDING: &str =
     "a close for the whole position is already on its way to the broker - wait for its fill";
-/// The broker's own positions or orders disagree with the book.
-pub const UNRECONCILED: &str = "the broker's positions or orders disagree with Quantick's book - new entries are blocked until the trader acknowledges the difference; closes and cancels still go";
-/// The bridge could not read the account's own exposure on other symbols.
-pub const ACCOUNT_UNREAD: &str = "the terminal could not read this account's own exposure on other symbols - new entries are blocked until it can";
 
 /// How often the bridge pushes a state when nothing changed
 /// (`STATE_HEARTBEAT_S` in `bridge/mt5/quantick_bridge_exec.py`).
@@ -254,7 +250,11 @@ struct Reconciling {
     booked: Decimal,
     persisting: Persisting,
     unreconciled: Vec<Mismatch>,
-    acked: BTreeSet<MismatchKey>,
+    /// Acknowledged mismatches, whole: a change in their numbers unacks them.
+    acked: Vec<Mismatch>,
+    /// Own positions held this session: a close deal arriving after its
+    /// position left the snapshot is still ours.
+    held: BTreeSet<u64>,
     /// Own exposure on other symbols, as the last state reported it.
     elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
@@ -400,15 +400,12 @@ impl BrokerCore {
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
-            .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
-            .or_else(|| {
-                let acked = |m: &Mismatch| self.recon.acked.contains(&m.key());
-                (!self.recon.unreconciled.iter().all(acked)).then_some(UNRECONCILED)
-            })
     }
 
-    /// Whether the last state could not say what is open elsewhere: never flat.
-    fn account_unread(&self) -> bool {
+    /// Whether the last state could not say what is open elsewhere: the
+    /// account is then unreconciled, never flat.
+    #[must_use]
+    pub fn account_unread(&self) -> bool {
         self.recon.elsewhere_unknown || self.recon.elsewhere.iter().any(|l| l.net_volume.is_none())
     }
 
@@ -764,11 +761,11 @@ impl BrokerCore {
         self.close_tickets.clear();
         self.deals = DealCursor::default();
         self.has_state = false;
-        // The booked net restarts at the next first state; what is open
-        // elsewhere is account-wide and stays.
+        // `booked` restarts at the next first state; `elsewhere` is account-wide.
         self.recon.persisting = Persisting::default();
         self.recon.unreconciled.clear();
         self.recon.acked.clear();
+        self.recon.held.clear();
     }
 
     /// The time, handed in by a caller that owns a clock, once a frame or so.
@@ -970,6 +967,7 @@ impl BrokerCore {
 
     /// Where the broker and the book disagreed in two states in a row, as of
     /// the last state that could be compared. Never patched into the book.
+    /// Reported only: the next change blocks entries on it, with the ack.
     #[must_use]
     pub fn unreconciled(&self) -> &[Mismatch] {
         &self.recon.unreconciled
@@ -978,8 +976,15 @@ impl BrokerCore {
     /// Let entries through despite these mismatches, each while its key
     /// persists: a key that goes drops its ack, a new one blocks again.
     pub fn ack_unreconciled(&mut self, keys: &[MismatchKey]) {
-        let open: Vec<MismatchKey> = self.recon.unreconciled.iter().map(Mismatch::key).collect();
-        (self.recon.acked).extend(keys.iter().filter(|key| open.contains(key)).cloned());
+        let open = self.recon.unreconciled.iter();
+        let acked: Vec<_> = open.filter(|m| keys.contains(&m.key())).cloned().collect();
+        self.recon.acked.extend(acked);
+    }
+
+    /// Whether a mismatch is unacknowledged, or changed since its ack.
+    #[must_use]
+    pub fn unreconciled_unacked(&self) -> bool {
+        (self.recon.unreconciled.iter()).any(|m| !self.recon.acked.contains(m))
     }
 
     /// Whether the last state could not say what is open elsewhere.

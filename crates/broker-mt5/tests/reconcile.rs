@@ -1,17 +1,17 @@
 //! The broker's own lines against the deal-booked book: a disagreement seen
-//! in two states in a row blocks new entries until the trader acknowledges
-//! it, while closes still go and nothing is patched into the book.
+//! in two states in a row is reported, never patched into the book. Entries
+//! are not blocked on it yet: the next change does that, with the ack.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
-use quantick_broker_mt5::machine::{ACCOUNT_UNREAD, BrokerCore, UNRECONCILED};
+use quantick_broker_mt5::machine::BrokerCore;
 use quantick_broker_mt5::wire::EXEC_SCHEMA_VERSION;
 use quantick_engine::Side;
 use quantick_trading::reconcile::MismatchKind;
-use quantick_trading::{CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent};
+use quantick_trading::{OrderIntent, TradingVenue, VenueEvent};
 use serde_json::{Value, json};
-use support::{AutoBroker, MAGIC, Snapshot, config, connected, dec, position, reply};
+use support::{AutoBroker, MAGIC, Snapshot, config, connected, deal, dec, position, reply};
 
 /// A core whose bridge said hello and pushed a flat first state, handed the
 /// time just after.
@@ -40,10 +40,6 @@ fn buy() -> OrderIntent {
     OrderIntent::market(Side::Buy, dec(1))
 }
 
-fn blocked() -> Vec<VenueEvent> {
-    vec![VenueEvent::Rejected(RejectReason::Blocked(UNRECONCILED))]
-}
-
 /// The kinds of the mismatches the core holds now.
 fn kinds(core: &BrokerCore) -> Vec<MismatchKind> {
     (core.unreconciled().iter())
@@ -62,13 +58,12 @@ fn rest_limit(core: &mut BrokerCore, ticket: u64) {
 }
 
 #[test]
-fn a_position_the_book_never_booked_blocks_entries_but_not_its_close() {
+fn a_position_the_book_never_booked_is_reported_once_it_persists() {
     let mut core = ready();
     let unbooked = Snapshot::new().position(position(9, "buy", 2, 100, MAGIC));
     push(&mut core, &unbooked.line());
-    assert_eq!(
-        core.entry_block(),
-        None,
+    assert!(
+        core.unreconciled().is_empty(),
         "one state is not a disagreement yet"
     );
     let events = push(&mut core, &unbooked.line());
@@ -81,12 +76,11 @@ fn a_position_the_book_never_booked_blocks_entries_but_not_its_close() {
         kinds(&core),
         vec![MismatchKind::PositionUnbooked { broker }]
     );
-    assert_eq!(core.entry_block(), Some(UNRECONCILED));
-    assert_eq!(core.submit(buy()), blocked());
-    assert_eq!(core.close(CloseAmount::All), Vec::new());
-    assert!(
-        core.take_outbox()[0].contains("\"close\""),
-        "the close goes"
+    assert!(core.unreconciled_unacked());
+    assert_eq!(
+        core.entry_block(),
+        None,
+        "not enforced until the ack exists"
     );
 }
 
@@ -113,19 +107,39 @@ fn a_request_in_flight_skips_the_comparison() {
         "the skipped states never counted"
     );
     push(&mut core, &resting.line());
-    assert_eq!(core.entry_block(), Some(UNRECONCILED));
+    assert_eq!(core.unreconciled().len(), 1);
 }
 
 #[test]
-fn an_account_the_bridge_could_not_read_blocks_entries() {
+fn a_skip_resets_the_debounce() {
+    let mut core = ready();
+    let unbooked = Snapshot::new().position(position(9, "buy", 2, 100, MAGIC));
+    push(&mut core, &unbooked.line());
+    core.submit(OrderIntent::limit(Side::Buy, dec(1), dec(90)));
+    let sent: Value = serde_json::from_str(&core.take_outbox()[0]).unwrap();
+    push(&mut core, &unbooked.line());
+    push(
+        &mut core,
+        &reply(sent["id"].as_str().unwrap(), 10008, "placed", 501),
+    );
+    let resting = unbooked.order(support::order(501, "buy", "limit", 1, 90, MAGIC));
+    push(&mut core, &resting.line());
+    assert!(
+        core.unreconciled().is_empty(),
+        "seen either side of a skip is not seen twice in a row"
+    );
+}
+
+#[test]
+fn an_account_the_bridge_could_not_read_is_reported_unread() {
     let mut core = ready();
     let mut unread = Snapshot::new().line();
     unread["own_elsewhere_unknown"] = json!(true);
-    push(&mut core, &unread);
-    assert_eq!(core.entry_block(), Some(ACCOUNT_UNREAD));
-    assert!(core.unreconciled().is_empty(), "never read as flat");
+    push_twice(&mut core, &unread);
+    assert!(core.account_unread());
+    assert!(core.unreconciled().is_empty(), "never compared as flat");
     push(&mut core, &Snapshot::new().line());
-    assert_eq!(core.entry_block(), None);
+    assert!(!core.account_unread());
 }
 
 #[test]
@@ -135,25 +149,66 @@ fn an_ack_holds_while_its_key_persists_and_a_new_key_blocks_again() {
     elsewhere["own_elsewhere"] =
         json!([{"symbol": "WDOZ26", "net_volume": "1", "positions": 1, "orders": 0}]);
     push_twice(&mut core, &elsewhere);
-    assert_eq!(core.entry_block(), Some(UNRECONCILED));
+    assert!(core.unreconciled_unacked());
     let keys: Vec<_> = core.unreconciled().iter().map(|m| m.key()).collect();
     core.ack_unreconciled(&keys);
-    assert_eq!(core.entry_block(), None);
+    assert!(!core.unreconciled_unacked());
     push(&mut core, &elsewhere);
-    assert_eq!(core.entry_block(), None, "sticky while it persists");
+    assert!(!core.unreconciled_unacked(), "sticky while it persists");
 
     let mut both = elsewhere.clone();
     both["positions"] = json!([position(9, "sell", 1, 100, MAGIC)]);
     push_twice(&mut core, &both);
     assert_eq!(core.unreconciled().len(), 2);
-    assert_eq!(core.entry_block(), Some(UNRECONCILED), "a new key blocks");
+    assert!(core.unreconciled_unacked(), "a new key is unacked");
 
     push(&mut core, &Snapshot::new().line());
     push_twice(&mut core, &elsewhere);
-    assert_eq!(
-        core.entry_block(),
-        Some(UNRECONCILED),
+    assert!(
+        core.unreconciled_unacked(),
         "a key that went dropped its ack"
+    );
+}
+
+/// A core holding one own long of 1 on ticket 9, booked from its deal.
+fn long_one() -> BrokerCore {
+    let mut core = ready();
+    let opened = Snapshot::new()
+        .deal(deal(601, 501, 9, "buy", "in", "expert", 1, 100))
+        .position(position(9, "buy", 1, 100, MAGIC));
+    push_twice(&mut core, &opened.line());
+    assert!(core.unreconciled().is_empty());
+    core
+}
+
+#[test]
+fn an_ack_covers_the_numbers_not_only_the_key() {
+    let mut core = long_one();
+    let grown = |volume| Snapshot::new().position(position(9, "buy", volume, 100, MAGIC));
+    push_twice(&mut core, &grown(2).line());
+    let keys: Vec<_> = core.unreconciled().iter().map(|m| m.key()).collect();
+    core.ack_unreconciled(&keys);
+    assert!(!core.unreconciled_unacked());
+    push(&mut core, &grown(3).line());
+    let (broker, local) = (dec(3), dec(1));
+    assert_eq!(
+        kinds(&core),
+        vec![MismatchKind::QtyDiffers { broker, local }]
+    );
+    assert!(core.unreconciled_unacked(), "a bigger gap is acked again");
+}
+
+#[test]
+fn a_stop_deal_after_its_position_left_still_moves_the_booked_net() {
+    let mut core = long_one();
+    push(&mut core, &Snapshot::new().line());
+    let mut stopped = deal(602, 502, 9, "sell", "out", "sl", 1, 95);
+    stopped["magic"] = json!(0);
+    push(&mut core, &Snapshot::new().deal(stopped).line());
+    push(&mut core, &Snapshot::new().line());
+    assert!(
+        core.unreconciled().is_empty(),
+        "no position missing persists"
     );
 }
 
@@ -166,7 +221,7 @@ fn an_order_the_broker_no_longer_holds_is_reported_as_a_ghost() {
         [MismatchKind::OrderMissing(line)] => assert_eq!(line.ticket, 501),
         other => panic!("{other:?}"),
     }
-    assert_eq!(core.entry_block(), Some(UNRECONCILED));
+    assert!(core.unreconciled_unacked());
 }
 
 #[test]
