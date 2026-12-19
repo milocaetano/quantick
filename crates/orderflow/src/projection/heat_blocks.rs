@@ -168,7 +168,9 @@ impl HeatBlocks {
         // there would keep heat the history no longer has. Retention or a
         // cap also restarts every standing run at its cutoff
         // (`retained_from_ms`), so a date a block keeps from before it is
-        // read at the cutoff, as a sweep now reads it (`restarted`).
+        // read at the cutoff, as a sweep now reads it (`restarted`); a run
+        // that ended keeps its earlier date, which reads the same scale,
+        // the one in force at the cutoff (`truncate_before`).
         let restarted = ask
             .history
             .book_eviction()
