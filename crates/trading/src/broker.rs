@@ -12,6 +12,8 @@
 //! against [`AccountFacts::trade_mode`], not the other way round.
 
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::events::VenueEvent;
 use crate::order::OrderId;
@@ -101,6 +103,20 @@ pub enum LinkState {
     Lost,
 }
 
+/// A broker venue's kill switch: its latch and what its bridge said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct KillBridge {
+    /// Latched as this side holds it.
+    pub halted: bool,
+    /// The bridge's last state said its latch is on.
+    pub confirmed: bool,
+    /// The bridge's answer to the last halt: `false` means it wrote no halt
+    /// file, so its restart forgets the latch; `None` until it answered.
+    pub durable: Option<bool>,
+    /// The bridge could not say what own exposure is open on other symbols.
+    pub own_elsewhere_unknown: bool,
+}
+
 /// A [`TradingVenue`] backed by a broker account: the order port plus the
 /// reads only a broker has.
 ///
@@ -143,6 +159,14 @@ pub trait BrokerVenue: TradingVenue {
     /// Whether the broker confirmed this order as it stands. `false` paints
     /// it dashed: sent, not yet held.
     fn is_acknowledged(&self, id: OrderId) -> bool;
+
+    /// The kill switch: this side's latch, and its bridge's where it has one.
+    fn kill_bridge(&self) -> KillBridge {
+        KillBridge {
+            halted: self.halted(),
+            ..KillBridge::default()
+        }
+    }
 }
 
 /// What builds the one broker venue the first time a route needs it, with

@@ -7,11 +7,14 @@
 
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use super::desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
 use super::scene::Scene;
 use super::sheet::Sheet;
 use super::{AccountRoute, Actor, Refusal, Route, RouteRequest};
+use crate::PaperAccount;
 
 /// The host as the session reaches it: its tabs' accounts, and what only a
 /// window reads.
@@ -50,6 +53,18 @@ pub struct RouteRead {
     pub sheet: Sheet,
     pub route: Route,
     pub broker_enabled: bool,
+    pub kill: KillReport,
+}
+
+/// The kill switch as `trade.account.read` reports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KillReport {
+    /// A trip stands: every simulator, a chart's opened later too, is held.
+    pub tripped: bool,
+    /// Every open chart's simulator is latched.
+    pub simulators_halted: bool,
+    /// The broker venue's latch and its bridge's, once a venue is built.
+    pub broker: Option<quantick_trading::broker::KillBridge>,
 }
 
 /// The route, the one broker venue and what builds it.
@@ -65,6 +80,8 @@ pub struct BrokerSession {
     staged: Option<Option<Scene>>,
     /// When a reconnecting route last asked the connector to revive.
     revived_ms: Option<i64>,
+    /// The kill switch is tripped.
+    killed: bool,
 }
 
 /// How often a reconnecting route asks the connector to revive its link, in
@@ -89,12 +106,56 @@ impl BrokerSession {
             sheet: None,
             staged: None,
             revived_ms: None,
+            killed: false,
+        }
+    }
+
+    /// The same, tripped from the start: a halt file the bridge left.
+    #[must_use]
+    pub fn tripped(mut self, killed: bool) -> Self {
+        self.killed = killed;
+        self
+    }
+
+    /// Trip (`on`) or clear the kill switch ([`BrokerDesk::kill`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::AgentCannotClearKill`]: only the trader clears it.
+    pub fn kill(
+        &mut self,
+        host: &mut dyn RouteHost,
+        on: bool,
+        actor: Actor,
+    ) -> Result<(), Refusal> {
+        if !on && actor == Actor::Agent {
+            return Err(Refusal::AgentCannotClearKill);
+        }
+        self.killed = on;
+        self.desk.kill(host, on);
+        self.refresh(host);
+        Ok(())
+    }
+
+    /// While tripped, latch a simulator that is not: a tab opened since.
+    fn hold_kill(&self, host: &mut dyn RouteHost) {
+        if !self.killed {
+            return;
+        }
+        for key in host.tabs() {
+            if let Some(account) = host
+                .account_mut(key)
+                .filter(|account| !account.sim_halted())
+            {
+                account.halt_all(true);
+            }
         }
     }
 
     /// One frame: the staged scene if any, the desk's frame, its toast, and
     /// the sheet painted until the next change.
     pub fn frame(&mut self, host: &mut dyn RouteHost) {
+        self.hold_kill(host);
         if self.staged.is_none()
             && let Some((scene, connector)) = host.staged()
         {
@@ -211,6 +272,13 @@ impl BrokerSession {
             sheet,
             route: self.desk.route().route(),
             broker_enabled: source.broker_enabled,
+            kill: KillReport {
+                tripped: self.killed,
+                simulators_halted: (host.tabs().into_iter())
+                    .filter_map(|key| host.account(key))
+                    .all(PaperAccount::sim_halted),
+                broker: self.desk.venue(host).map(BrokerVenue::kill_bridge),
+            },
         }
     }
 
@@ -321,5 +389,14 @@ impl<'a> RouteCall<'a> {
     #[must_use]
     pub fn write_block(&self, actor: Actor) -> Option<Refusal> {
         self.session.write_block(&*self.host, actor)
+    }
+
+    /// See [`BrokerSession::kill`].
+    ///
+    /// # Errors
+    ///
+    /// An agent's clear.
+    pub fn kill(&mut self, on: bool, actor: Actor) -> Result<(), Refusal> {
+        self.session.kill(&mut *self.host, on, actor)
     }
 }

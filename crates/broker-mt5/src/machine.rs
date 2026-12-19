@@ -255,6 +255,8 @@ struct KillSwitch {
     resume_answered: bool,
     /// The last halt's request number: an older resume's answer is stale.
     halted_from: u64,
+    /// The bridge's answer to the last halt: whether it wrote its halt file.
+    durable: Option<bool>,
 }
 
 /// How long the bridge has said nothing, counted only from times handed in.
@@ -913,6 +915,18 @@ impl BrokerCore {
     #[must_use]
     pub fn bridge_halted(&self) -> bool {
         self.kill.bridge
+    }
+
+    /// The bridge's kill switch as it last said: latched, durable, and
+    /// whether it knew what is open on other symbols.
+    #[must_use]
+    pub fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {
+        quantick_trading::broker::KillBridge {
+            halted: self.kill.latched,
+            confirmed: self.kill.bridge,
+            durable: self.kill.durable,
+            own_elsewhere_unknown: self.own_elsewhere_unknown,
+        }
     }
 
     /// Own exposure on other symbols, as the last state reported it.

@@ -23,9 +23,10 @@ use quantick_stores::ui_state::PanelSection;
 
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
-    PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_REVERSE_SHORTCUT,
-    PAPER_SELL_SHORTCUT, REPLAY_SHORTCUT, SAVE_TO_WORKSPACE_SHORTCUT, SAVE_WORKSPACE_SHORTCUT,
-    SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, layout_preset_shortcut, layout_tab_shortcut,
+    PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_KILL_SHORTCUT,
+    PAPER_REVERSE_SHORTCUT, PAPER_SELL_SHORTCUT, REPLAY_SHORTCUT, SAVE_TO_WORKSPACE_SHORTCUT,
+    SAVE_WORKSPACE_SHORTCUT, SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, layout_preset_shortcut,
+    layout_tab_shortcut,
 };
 
 /// One thing a menu entry or shortcut asked for. A new command is a named call
@@ -229,6 +230,11 @@ pub(super) fn read_shortcuts(
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
     if chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT) {
         commands.push(MenuCommand::Workspace(WorkspaceCommand::SaveTo));
+    }
+    if pressed(&PAPER_KILL_SHORTCUT) {
+        commands.push(MenuCommand::Call(MenuCall::Trade(TradeCommand::Kill {
+            on: true,
+        })));
     }
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,

@@ -113,6 +113,7 @@ macro_rules! control_families {
             trade { wire: [handler_readbacks: trade], handlers: [pub trade], actions: [register], ui: BEHAVIOURS }
             trade_account { wire: [handler_readbacks: trade_account], handlers: [pub trade_account], actions: [], ui: BEHAVIOURS }
             session_journal_export { wire: [handler_readbacks: session_journal_export], handlers: [pub session_journal_export], actions: [], ui: BEHAVIOURS }
+            trade_kill { wire: [handler_readbacks: trade_kill], handlers: [pub trade_kill], actions: [register], ui: BEHAVIOURS }
             trade_lock { wire: [readbacks], handlers: [pub trade_lock], actions: [], ui: BEHAVIOURS }
             trade_position { wire: [handler_readbacks: trade_position], handlers: [pub trade_position], actions: [register], ui: BEHAVIOURS }
             widget { wire: [catalog, readbacks], handlers: [], actions: [] }

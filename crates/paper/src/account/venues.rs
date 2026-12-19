@@ -141,6 +141,16 @@ impl Venues {
         &mut **self
     }
 
+    /// Latch (`on`) or clear the simulator and the broker venue, routed or
+    /// parked; only the shown venue's answer comes back.
+    fn kill(&mut self, on: bool) -> Vec<VenueEvent> {
+        let flip = |venue: &mut dyn TradingVenue| if on { venue.halt() } else { venue.resume() };
+        let shown = self.broker_shown();
+        let sim = flip(self.sim.as_mut());
+        let broker = self.broker.as_mut().map(|broker| flip(broker));
+        broker.filter(|_| shown).unwrap_or(sim)
+    }
+
     fn broker_shown(&self) -> bool {
         self.broker
             .as_ref()
@@ -320,17 +330,29 @@ impl PaperAccount {
         let _ = self.told_lock();
     }
 
-    /// Latch the kill switch on the venue orders go to (see
-    /// [`TradingVenue::halt`]); what it did is handled like any write.
-    pub fn halt(&mut self) {
-        let events = self.venue.halt();
+    /// Trip (`on`) or clear the kill switch on every venue this account
+    /// holds; a trip also locks its asset on every route for the day, once
+    /// an asset and a date are told.
+    pub fn kill(&mut self, on: bool) {
+        self.halt_all(on);
+        if let Some(lock) = self.trading_lock().filter(|_| on) {
+            let asset = self.lock_at().asset;
+            for route in crate::trading_lock::ROUTES {
+                let _ = lock.lock_now(crate::trading_lock::RouteAsset { route, asset });
+            }
+        }
+    }
+
+    /// [`Self::kill`]'s latch alone, no day locked.
+    pub fn halt_all(&mut self, on: bool) {
+        let events = self.venue.kill(on);
         self.handle_events(events);
     }
 
-    /// Ask the venue orders go to to clear its kill switch.
-    pub fn resume(&mut self) {
-        let events = self.venue.resume();
-        self.handle_events(events);
+    /// Whether the simulator's kill switch is latched, shown or not.
+    #[must_use]
+    pub fn sim_halted(&self) -> bool {
+        self.venue.sim.halted()
     }
 
     /// Whether the kill switch is latched on the venue orders go to.

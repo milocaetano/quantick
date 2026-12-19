@@ -25,6 +25,8 @@ pub trait AccountsPort {
     fn account(&self, key: u64) -> Option<&PaperAccount>;
     /// The same, to act on.
     fn account_mut(&mut self, key: u64) -> Option<&mut PaperAccount>;
+    /// The key of every open tab.
+    fn tabs(&self) -> Vec<u64>;
 }
 
 /// What the trader did to the route block in the Trading panel or the
@@ -109,6 +111,19 @@ impl BrokerDesk {
             return Some(loose.as_ref());
         }
         port.account(self.home?)?.broker()
+    }
+
+    /// Latch (`on`) or clear every venue that can hold exposure: each tab's
+    /// simulator and the broker venue wherever it sits, attached or not.
+    pub fn kill(&mut self, port: &mut dyn AccountsPort, on: bool) {
+        for key in port.tabs() {
+            if let Some(account) = port.account_mut(key) {
+                account.kill(on);
+            }
+        }
+        if let Some(loose) = self.loose.as_mut() {
+            let _ = if on { loose.halt() } else { loose.resume() };
+        }
     }
 
     /// The route's facts: config, the chart's source, and the broker's own report.

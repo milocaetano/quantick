@@ -369,6 +369,9 @@ impl AccountsPort for Tabs {
     fn account_mut(&mut self, key: u64) -> Option<&mut PaperAccount> {
         self.accounts.get_mut(&key)
     }
+    fn tabs(&self) -> Vec<u64> {
+        self.accounts.keys().copied().collect()
+    }
 }
 
 const LIVE: SourceFacts = SourceFacts {

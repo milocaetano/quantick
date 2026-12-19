@@ -1,0 +1,3 @@
+# The kill switch's Ctrl+Shift+K: the egui shortcut and its one press, read whatever has
+# focus; the trip itself is the route session's, below ui-egui (paper, control-handlers).
+crates/ui-egui +12

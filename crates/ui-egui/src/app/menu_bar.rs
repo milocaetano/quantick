@@ -154,6 +154,12 @@ pub(super) const PAPER_FLATTEN_SHORTCUT: egui::KeyboardShortcut =
 /// Cancel every working order without trading.
 pub(super) const PAPER_CANCEL_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::X);
+/// Trip the kill switch. Not Shift alone, so no trading hotkey slips into it;
+/// clearing it has no key (`trade.kill.clear`).
+pub(super) const PAPER_KILL_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+    egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT),
+    egui::Key::K,
+);
 /// Opens the `⋮` window menu. Not `Alt`, which is the sell modifier in CMD
 /// trading and the layout switch on `Alt+1…9`.
 pub(super) const WINDOW_MENU_SHORTCUT: egui::KeyboardShortcut =
