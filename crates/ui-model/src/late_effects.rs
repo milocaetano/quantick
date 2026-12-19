@@ -36,8 +36,8 @@ pub struct LateEffects {
     pub arm_strategy: Option<ArmRequest>,
     /// A sound was auditioned, by the alert editor or the arming dialog.
     pub test_alert: Option<Cue>,
-    /// Capability calls the trader's hand made, in the order made.
-    pub calls: Vec<crate::HandCall>,
+    /// Alert definition changes the trader's hand made, in the order made.
+    pub alert_commands: Vec<Box<quantick_alerts::AlertCommand>>,
 }
 
 /// Ask the host to record an appearance change.
@@ -73,7 +73,7 @@ impl LateEffects {
             HostEffect::Alerts(alerts) => {
                 self.alerts = self.alerts.take().or(alerts.request);
                 self.test_alert = self.test_alert.take().or(alerts.preview);
-                self.calls.extend(alerts.call);
+                self.alert_commands.extend(alerts.command);
             }
             HostEffect::StrategyPopup(popup) => {
                 self.arm_strategy = self.arm_strategy.take().or(popup.arm);

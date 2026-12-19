@@ -1,9 +1,8 @@
 //! Alert manager and editor state. Alert rules stay in `quantick-alerts`; every
-//! definition change returns to the host as a [`HandCall`] it runs as the
-//! `alerts.*` capability, every other ask as a [`Request`], and the clock
+//! definition change returns to the host as an [`AlertCommand`] it runs as the
+//! trader's hand, every other ask as a [`Request`], and the clock
 //! arrives inside the host's [`Context`].
 use crate::error::ModelError;
-use crate::HandCall;
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{
     AlertBook, AlertCommand, AlertError, AlertId, AlertSpec, DurableDrawingRef, Expiration,
@@ -55,7 +54,7 @@ impl Request {
 pub struct Effects {
     pub request: Option<Box<Request>>,
     pub preview: Option<Cue>,
-    pub call: Option<HandCall>,
+    pub command: Option<Box<AlertCommand>>,
 }
 impl Effects {
     fn request(request: Request) -> Self {
@@ -64,10 +63,9 @@ impl Effects {
             ..Self::default()
         }
     }
-    /// The command as the hand call an agent's `alerts.*` call matches.
     fn command(command: AlertCommand) -> Self {
         Self {
-            call: Some(HandCall::Alert(Box::new(command))),
+            command: Some(Box::new(command)),
             ..Self::default()
         }
     }
@@ -554,7 +552,7 @@ impl<V, E> crate::Adapter<Model, V, E> {
     pub fn open_drawing(&mut self, target: Option<DurableDrawingRef>) {
         self.update(Intent::OpenDrawing(target));
     }
-    /// Settle the editor with the answer its hand call got.
+    /// Settle the editor with the answer its command got.
     pub fn settle_call(&mut self, answer: Result<serde_json::Value, ControlError>) {
         let outcome = answer.map(drop).map_err(|error| ModelError::host(error.message));
         self.update(Intent::SettleCommand(outcome));

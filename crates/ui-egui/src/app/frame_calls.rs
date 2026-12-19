@@ -10,10 +10,9 @@ use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
-use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::ui_commands::{
-    HandJournal, commands, hand_call, record_hand_event, settle_auto_rolls, settle_market_palette,
+    HandJournal, commands, record_hand_event, settle_auto_rolls, settle_market_palette,
 };
 use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 use quantick_ui_model::error::ModelError;
@@ -109,7 +108,7 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// What the registered surfaces asked for, in the order it lands.
     fn apply_late_effects(&mut self, late: LateEffects) {
-        self.hand_calls(late.calls);
+        self.alert_commands(late.alert_commands);
         if let Some(request) = late.alerts {
             let wiring = self.workspace_calls().bound().into_wiring();
             super::alerts_runtime::apply_alert_request(wiring, *request);
@@ -158,11 +157,14 @@ pub(super) trait FrameCalls: GatewayPort {
             }
         }
     }
-    /// Each hand call through its capability, answered to the surface that asked.
-    fn hand_calls(&mut self, calls: Vec<quantick_ui_model::HandCall>) {
-        for call in calls {
-            let (id, input) = hand_call(&call);
-            let answer = self.control_action(id, 1, ActionOrigin::Human, input);
+    /// Each alert command as the trader's hand, answered to the editor.
+    fn alert_commands(&mut self, commands: Vec<Box<quantick_alerts::AlertCommand>>) {
+        for command in commands {
+            let answer = super::control_host::lend_gateway(self, |access, app| {
+                let runtime = &mut app.workspace_calls().runtime.alerts.core;
+                access.alert_by_hand(runtime, *command)
+            });
+            let answer = answer.unwrap_or_else(super::control_host::not_installed);
             self.workspace_calls().surfaces.alerts.settle_call(answer);
         }
     }
@@ -218,7 +220,7 @@ pub(super) trait FrameCalls: GatewayPort {
         }
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);
-        self.hand_calls(asked);
+        self.alert_commands(asked);
         let Ok(response) = begun else { return };
         // The strategy editor is a window of the active tab's ticket, drawn
         // whatever the dock is showing and whether it is showing at all: it

@@ -11,7 +11,7 @@ use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
 use quantick_control::error::ControlError;
 use quantick_control_handlers::{
     JournalAccess,
-    alerts::{self, AlertsHost},
+    alerts::AlertsHost,
     annotate,
     canvas::CanvasHost,
     contract_roll::{self, Settled},
@@ -39,7 +39,6 @@ use quantick_stores::{
     script_alarms::ScriptAlarmEntry,
 };
 use quantick_ui_model::{
-    HandCall,
     command::{UiCommand, UiCommandPort},
     error::ModelError,
 };
@@ -178,14 +177,6 @@ pub fn settle_market_palette<H: UiCommandHost + ?Sized>(
 /// Settle pending automatic contract rolls across every open tab on `host`.
 pub fn settle_auto_rolls<H: UiCommandHost + ?Sized>(host: &mut H) -> Settled {
     contract_roll::settle_auto_rolls(host)
-}
-
-/// Encode one surface [`HandCall`] as its capability id and wire JSON input.
-#[must_use]
-pub fn hand_call(call: &HandCall) -> (&'static str, serde_json::Value) {
-    match call {
-        HandCall::Alert(command) => alerts::call(command),
-    }
 }
 
 /// Serialize a quick-range gesture on `side` into the annotate capability's
