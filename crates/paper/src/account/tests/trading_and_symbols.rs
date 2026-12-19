@@ -331,3 +331,60 @@ fn the_status_cell_and_the_close_button_name_the_position() {
     assert_eq!(summary.quantity, Decimal::from(3));
     assert_eq!(summary.avg_price, Decimal::from(100));
 }
+
+/// The kill switch on the simulator, for a rehearsal: working orders go at
+/// once, the position closes on the next print and is journaled as the kill
+/// switch's, and no entry is taken until it is cleared.
+#[test]
+fn a_halt_sweeps_the_simulator_and_refuses_entries_until_resumed() {
+    let dir = ScratchDir::new("account-halt");
+    let mut account = account(&dir, "HALTX");
+    account.seed(&print(0, 100));
+    account.market(Side::Buy, Decimal::from(100), Bracket::none(), &plain_env());
+    account.on_trade(&print(1, 100));
+    let events = account.dispatch(Command::PlaceLimit {
+        side: Side::Buy,
+        quantity: Decimal::ONE,
+        price: Decimal::from(95),
+        bracket: Bracket::none(),
+        cancel_at: None,
+        flat_only: false,
+    });
+    account.handle_events(events);
+    assert_eq!(account.working_orders().len(), 1);
+
+    account.halt();
+    assert!(account.halted());
+    assert!(account.working_orders().is_empty(), "cancelled at once");
+    let entry = Command::PlaceMarket {
+        side: Side::Buy,
+        quantity: Decimal::ONE,
+        bracket: Bracket::none(),
+    };
+    assert_eq!(
+        account.dispatch(entry),
+        [VenueEvent::Rejected(
+            quantick_trading::RejectReason::KillHalted
+        )]
+    );
+    account.on_trade(&print(2, 97));
+    assert!(account.venue().position().is_none(), "closed at the market");
+    let reasons: Vec<_> = (account.session_trades().iter())
+        .map(|trade| trade.exit_reason)
+        .collect();
+    assert_eq!(reasons, [quantick_trading::ExitReason::KillSwitch]);
+    let file = std::fs::read_dir(dir.path().join("HALTX"))
+        .expect("the symbol folder exists")
+        .flatten()
+        .next()
+        .expect("one journal");
+    let text = std::fs::read_to_string(file.path()).expect("readable");
+    assert!(text.contains(",kill_switch,"), "{text}");
+
+    account.resume();
+    assert!(!account.halted());
+    assert!(matches!(
+        account.dispatch(entry).as_slice(),
+        [VenueEvent::Placed(_)]
+    ));
+}

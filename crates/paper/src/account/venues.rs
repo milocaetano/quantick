@@ -224,6 +224,21 @@ impl TradingVenue for Guarded {
         self.keep(events)
     }
 
+    /// Never held: a kill switch reaches the venue whatever the route does.
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        let events = self.venue.halt();
+        self.keep(events)
+    }
+
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        let events = self.venue.resume();
+        self.keep(events)
+    }
+
+    fn halted(&self) -> bool {
+        self.venue.halted()
+    }
+
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         let events = self.venue.on_trade(trade);
         self.keep(events)
@@ -303,6 +318,25 @@ impl PaperAccount {
             broker.routed = false;
         }
         let _ = self.told_lock();
+    }
+
+    /// Latch the kill switch on the venue orders go to (see
+    /// [`TradingVenue::halt`]); what it did is handled like any write.
+    pub fn halt(&mut self) {
+        let events = self.venue.halt();
+        self.handle_events(events);
+    }
+
+    /// Ask the venue orders go to to clear its kill switch.
+    pub fn resume(&mut self) {
+        let events = self.venue.resume();
+        self.handle_events(events);
+    }
+
+    /// Whether the kill switch is latched on the venue orders go to.
+    #[must_use]
+    pub fn halted(&self) -> bool {
+        self.venue.halted()
     }
 
     /// Refuse every new entry while `standby`: a broker route is armed on

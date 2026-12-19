@@ -11,12 +11,13 @@ use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 use quantick_trading::{ClosedTrade, ExitReason};
 
 /// Every exit reason, in the fixed order the report presents them.
-const EXIT_REASONS: [ExitReason; 5] = [
+const EXIT_REASONS: [ExitReason; 6] = [
     ExitReason::StopLoss,
     ExitReason::TakeProfit,
     ExitReason::Manual,
     ExitReason::Reversal,
     ExitReason::Reset,
+    ExitReason::KillSwitch,
 ];
 
 /// The report the UI renders. All point values follow the crate's honesty

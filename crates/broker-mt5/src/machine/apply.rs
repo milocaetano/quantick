@@ -32,6 +32,7 @@ impl BrokerCore {
             self.silence.stalled = false;
             self.link = LinkState::Up;
             events.push(VenueEvent::Notice(VenueNotice::LinkRestored));
+            self.ask_halt_again();
         }
         events.extend(match inbound {
             Inbound::ExecHello { schema, instance } => self.on_hello(schema, instance),
@@ -92,6 +93,9 @@ impl BrokerCore {
                 symbol: self.config.symbol.clone(),
             },
         );
+        // A resume abandoned on a reconnect was never answered, so the latch
+        // stays on and the halt is asked again.
+        self.ask_halt_again();
         events
     }
 
@@ -108,7 +112,7 @@ impl BrokerCore {
     /// Stop waiting for one request whose outcome this side cannot know.
     fn abandon(&mut self, pending: Pending, events: &mut Vec<VenueEvent>) {
         let id = match pending {
-            Pending::Watch => return,
+            Pending::Watch | Pending::Halt | Pending::Resume => return,
             Pending::Submit(id) => {
                 self.remove_own(id);
                 self.cancel_on_ack.remove(&id);
@@ -158,21 +162,32 @@ impl BrokerCore {
             self.abandon(request.pending, &mut events);
             return events;
         }
-        let refusal = RejectReason::Venue {
-            code: reply.retcode,
-            message: VenueText::new(
-                reply
-                    .comment
-                    .as_deref()
-                    .or(reply.error.as_deref())
-                    .unwrap_or_default(),
-            ),
-            request: request.pending.request(),
+        // The bridge's latch refused it: this side is latched too.
+        let kill = reply.code.as_deref() == Some(wire::KILL_HALTED);
+        self.kill.latched |= kill;
+        let refusal = if kill {
+            RejectReason::KillHalted
+        } else {
+            RejectReason::Venue {
+                code: reply.retcode,
+                message: VenueText::new(
+                    reply
+                        .comment
+                        .as_deref()
+                        .or(reply.error.as_deref())
+                        .unwrap_or_default(),
+                ),
+                request: request.pending.request(),
+            }
         };
         let ok = accepted(reply.retcode);
         let mut events = Vec::new();
         match request.pending {
-            Pending::Watch => {}
+            Pending::Watch | Pending::Halt => {}
+            Pending::Resume if reply.halted == Some(false) => {
+                // A resume sent before the latest halt clears nothing.
+                self.kill.resume_answered |= number >= self.kill.halted_from;
+            }
             Pending::Submit(id) if ok => {
                 if reply.order != 0 {
                     self.ids.bind(id, reply.order);
@@ -230,7 +245,7 @@ impl BrokerCore {
                     self.close_tickets.insert(reply.order);
                 }
             }
-            Pending::Cancel { .. } | Pending::Close { .. } => {
+            Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
                 events.push(VenueEvent::Rejected(refusal));
             }
         }
@@ -238,6 +253,14 @@ impl BrokerCore {
     }
 
     fn on_state(&mut self, state: &State) -> Vec<VenueEvent> {
+        // Account-wide, so read whatever symbol the state is for.
+        self.kill.bridge = state.halted;
+        if state.halted {
+            self.kill.latched = true;
+        } else if self.kill.resume_answered {
+            self.kill.latched = false;
+            self.kill.resume_answered = false;
+        }
         if state.symbol != self.config.symbol {
             return Vec::new();
         }
@@ -259,7 +282,6 @@ impl BrokerCore {
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
         self.apply_closed_orders(&state.closed_orders, &mut events);
-        self.bridge_halted = state.halted;
         self.own_elsewhere_unknown = state.own_elsewhere_unknown;
         let before = std::mem::take(&mut self.own_elsewhere);
         self.own_elsewhere = (state.own_elsewhere.iter())
@@ -522,6 +544,11 @@ impl BrokerCore {
                     FillRole::Entry(self.adopt(deal.order)),
                     ExitReason::Reversal,
                 ),
+                // An own close this side never sent, while latched: the
+                // bridge's kill-switch sweep.
+                None if self.kill.latched && deal.magic == self.config.magic => {
+                    (FillRole::Close, ExitReason::KillSwitch)
+                }
                 None => (FillRole::Close, ExitReason::Manual),
             },
         };

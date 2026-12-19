@@ -150,6 +150,18 @@ impl TradingVenue for Mt5Venue {
         self.write(|core| core.flatten())
     }
 
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        self.write(BrokerCore::halt)
+    }
+
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        self.write(BrokerCore::resume)
+    }
+
+    fn halted(&self) -> bool {
+        self.core.halted()
+    }
+
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         self.core.seed(trade);
         self.poll()

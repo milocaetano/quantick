@@ -99,6 +99,21 @@ impl TradingVenue for Simulator {
         self.apply(Command::Flatten)
     }
 
+    /// Working orders are cancelled at once; the position closes on the
+    /// next print, like any market close, booked as the kill switch's.
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        self.latch_kill()
+    }
+
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        self.halted = false;
+        Vec::new()
+    }
+
+    fn halted(&self) -> bool {
+        self.halted
+    }
+
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         Simulator::on_trade(self, trade)
     }
@@ -134,7 +149,7 @@ impl TradingVenue for Simulator {
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {
         out.extend(self.queued().iter().filter_map(|action| match action {
             QueuedAction::Entry(order) => Some(order.id),
-            QueuedAction::Close | QueuedAction::ClosePartial { .. } => None,
+            QueuedAction::Close(_) | QueuedAction::ClosePartial { .. } => None,
         }));
     }
 

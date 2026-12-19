@@ -226,6 +226,19 @@ impl Bracket {
         self.sole_whole_part()?.stop_loss
     }
 
+    /// Whether this bracket's stop, replacing `held` on a `side` position or
+    /// order, moves it away from the price or removes it: what a latched kill
+    /// switch refuses. No stop held is never loosened.
+    #[must_use]
+    pub fn loosens_stop(&self, side: Side, held: Option<Decimal>) -> bool {
+        let Some(held) = held else { return false };
+        match (self.stop_loss(), side) {
+            (None, _) => true,
+            (Some(wanted), Side::Buy) => wanted < held,
+            (Some(wanted), Side::Sell) => wanted > held,
+        }
+    }
+
     /// The single target; see [`Bracket::stop_loss`].
     #[must_use]
     pub fn take_profit(&self) -> Option<Decimal> {

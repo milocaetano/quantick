@@ -72,6 +72,15 @@ impl TradingVenue for FakeBroker {
         self.script.borrow_mut().flattens += 1;
         self.sim.flatten()
     }
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        self.sim.halt()
+    }
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        self.sim.resume()
+    }
+    fn halted(&self) -> bool {
+        self.sim.halted()
+    }
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         // As the MetaTrader venue does: a print drains what the broker said.
         let mut events = self.fill_print(trade);

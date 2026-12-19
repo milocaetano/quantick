@@ -66,6 +66,9 @@ pub struct Reply {
     /// bridge process.
     #[serde(default)]
     pub durable: Option<bool>,
+    /// On a `halt` or a `resume`: whether the kill switch is latched after it.
+    #[serde(default)]
+    pub halted: Option<bool>,
 }
 
 /// One pushed snapshot of the watched symbol.
@@ -193,6 +196,9 @@ fn number(value: Decimal) -> Value {
 fn optional(value: Option<Decimal>) -> Value {
     value.map_or(Value::Null, number)
 }
+
+/// The reply code of a request the kill switch refused.
+pub const KILL_HALTED: &str = "kill.halted";
 
 /// What every request carries for the terminal to stamp it with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

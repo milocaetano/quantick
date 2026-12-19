@@ -22,6 +22,8 @@ pub enum ExitReason {
     /// The session was reset (a replay seek rebuilds the past); the
     /// simulator flattens at the last mark rather than pretend continuity.
     Reset,
+    /// The kill switch took the position off.
+    KillSwitch,
 }
 
 impl ExitReason {
@@ -34,6 +36,7 @@ impl ExitReason {
             Self::Manual => "manual",
             Self::Reversal => "reversal",
             Self::Reset => "reset",
+            Self::KillSwitch => "kill_switch",
         }
     }
 
@@ -46,6 +49,7 @@ impl ExitReason {
             "manual" => Some(Self::Manual),
             "reversal" => Some(Self::Reversal),
             "reset" => Some(Self::Reset),
+            "kill_switch" => Some(Self::KillSwitch),
             _ => None,
         }
     }
