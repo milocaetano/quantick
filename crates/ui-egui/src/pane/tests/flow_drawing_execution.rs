@@ -698,9 +698,7 @@ fn per_frame_labels(
     labels: &[quantick_chart::flow_execution::FlowQuantityLabel],
 ) {
     use quantick_chart::flow_scene::bubbles::{LABEL_MAX_HEIGHT_SCALE, LABEL_MAX_WIDTH_SCALE};
-    use quantick_orderflow::config::painting::{
-        LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX,
-    };
+    use quantick_orderflow::config::painting::label_font_px;
     const LABEL_SHADOW_ALPHA: u8 = 190;
     const LABEL_SHADOW_OFFSET_PX: egui::Vec2 = egui::vec2(1.0, 1.0);
     // The clear margin the placement keeps around every label.
@@ -711,9 +709,7 @@ fn per_frame_labels(
         let radius = label.radius;
         let galley = clip.layout_no_wrap(
             label.text.clone(),
-            egui::FontId::proportional(
-                (radius * LABEL_FONT_SCALE).clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX),
-            ),
+            egui::FontId::proportional(label_font_px(radius)),
             crate::theme::TEXT_PRIMARY,
         );
         if galley.size().x <= radius * LABEL_MAX_WIDTH_SCALE
