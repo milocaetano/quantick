@@ -291,7 +291,7 @@ fn the_live_centre_calls_match_the_canvas_double_and_triple_click() {
 /// Tape only has no candles to centre: the real pane refuses the live centre
 /// and moves nothing. The answer's words are the handler's
 /// (`time_axis_tests::a_pane_without_candles_refuses_the_live_centre_and_says_why`);
-/// the gate is `ChartPane::live_centre`'s.
+/// the gate is control-handlers' `AxisPane::centre_live`.
 #[test]
 fn the_live_centre_call_refuses_a_tape_only_pane() {
     let ctx = egui::Context::default();
