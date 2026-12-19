@@ -44,6 +44,7 @@ use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
 use quantick_session::strategy_desk::{Asset, StrategyDeskCommand};
 use quantick_session::tab::test_support::test_config;
 use quantick_session::window_act::WindowAct;
+use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_stores::{
@@ -64,6 +65,7 @@ use quantick_workspace::{
 };
 
 use super::{CommandExecutor, execute};
+use crate::workspace_owners::WorkspaceHand;
 
 struct FakeHost {
     config: AppConfig,
@@ -93,6 +95,7 @@ struct FakeHost {
     panel_flow_shown: bool,
     describe_commands: Vec<DescribeCommand>,
     describe_refusal: Option<ControlError>,
+    rows: Vec<WorkspaceCommand>,
 }
 
 impl Default for FakeHost {
@@ -125,6 +128,7 @@ impl Default for FakeHost {
             panel_flow_shown: true,
             describe_commands: Vec::new(),
             describe_refusal: None,
+            rows: Vec::new(),
         }
     }
 }
@@ -617,6 +621,20 @@ impl AttentionHost for FakeHost {
 }
 
 impl WorkspaceBookHost for FakeHost {}
+
+impl WorkspaceHand for FakeHost {
+    fn workspace_row(&mut self, command: WorkspaceCommand) {
+        self.rows.push(command);
+    }
+}
+
+#[test]
+fn workspace_command_runs_the_row_by_hand() {
+    let mut host = FakeHost::default();
+    let set = WorkspaceCommand::Set("Default".to_owned());
+    assert!(execute(&mut host, UiCommand::Workspace(set.clone())).expect("row runs"));
+    assert_eq!(host.rows, vec![set]);
+}
 
 #[test]
 fn window_command_forwards_act_and_returns_changed_flag() {

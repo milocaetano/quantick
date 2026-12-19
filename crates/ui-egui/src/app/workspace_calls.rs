@@ -1,16 +1,12 @@
 //! The window fields the workspace calls span, built by `QuantickApp::workspace_calls`.
 //! The control plane is lent their bound `shell-runtime` workspace owners
 //! through `WorkspaceLender`, and each family's blanket host converts those;
-//! what stays here is the frame settlement's host, and the book's upkeep and
-//! row commands, run as the trader's hand.
+//! what stays here is the frame settlement's host.
 
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
 
-use quantick_control_handlers::workspace_book as ops;
-use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_shell_runtime::layer_wiring::LayerWiring;
-use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
 use crate::shell::EguiShell;
@@ -95,46 +91,6 @@ impl<'a> WorkspaceCalls<'a> {
     pub(super) fn commit_desk(&mut self, write: DeskWrite) -> bool {
         self.owners_mut().commit_desk(write)
     }
-
-    /// What the frame owes the book, once its panes are built and seeded; with
-    /// autosave on, the quiet edits are written through.
-    pub(super) fn maintain(&mut self) {
-        self.layout().ops().own_copies();
-        let upkeep = book_upkeep::maintain(&mut self.owners_mut(), instant_now());
-        self.runtime.workspace.files.book().save_upkeep(upkeep.save);
-        let due = upkeep.write_through;
-        if !due.is_empty() {
-            self.as_hand(|calls, to| ops::write_through(&mut calls.owners_mut(), to, &due));
-        }
-    }
-
-    /// Run `act` journaled as the trader's hand, toasting each note it answers.
-    pub(super) fn as_hand<I: IntoIterator<Item = String>>(
-        &mut self,
-        act: impl FnOnce(&mut Self, ops::Journal<'_, super::control_host::ControlAccess>) -> I,
-    ) {
-        let mut access = self.control.control_access.take();
-        let hand = access.as_mut().and_then(|access| access.hand_actor());
-        let notes = act(self, access.as_mut().zip(hand.as_ref()));
-        self.control.control_access = access;
-        for message in notes {
-            crate::surfaces::toast::note(&mut self.surfaces.toast, message, instant_now());
-        }
-    }
-
-    /// Carry out what a workspace row or the toolbar asked for, on what the
-    /// active tab shows now, journaled as the trader's hand.
-    pub(super) fn apply_workspace_command(&mut self, command: WorkspaceCommand) {
-        let tab = self.runtime.tabs.active_id();
-        book_upkeep::watch_tab(&mut self.owners_mut(), tab, instant_now());
-        let symbol = self.runtime.active_tab().core.symbol.clone();
-        let mut menu = std::mem::take(&mut self.chrome.window_menu.tab_workspace);
-        self.as_hand(|calls, to| {
-            let owners = &mut calls.owners_mut();
-            ops::apply_row_command(owners, to, &mut menu, tab, &symbol, command)
-        });
-        self.chrome.window_menu.tab_workspace = menu;
-    }
 }
 
 impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
@@ -163,6 +119,6 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
         self.layout().maintain_layouts();
     }
     fn maintain_workspaces(&mut self) {
-        self.maintain();
+        self.owners_mut().maintain();
     }
 }

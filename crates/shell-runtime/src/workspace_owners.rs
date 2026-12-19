@@ -8,8 +8,8 @@
 //! indicators, scripts and source editor (`indicators`). They reach the
 //! window only through its chrome ports ([`LayoutChrome`],
 //! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`], [`DeskChrome`],
-//! [`WindowChrome`]); the window lends them, with the few fields of its own a
-//! desk write records, and converts its calls into these owners.
+//! [`WindowChrome`], [`HandChrome`]); the window lends them, with the few
+//! fields of its own a desk write records, and converts its calls into these owners.
 
 use std::sync::mpsc::Receiver;
 
@@ -22,12 +22,13 @@ use quantick_control_handlers::annotate::{
 };
 use quantick_control_handlers::home_tab::HomeTab;
 use quantick_control_handlers::layout::LayoutOwner;
+use quantick_control_handlers::lend::WorkspaceLender;
 use quantick_control_handlers::market_tab::{LentTab, MarketTabOwner};
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
 use quantick_control_handlers::owner_fault::OwnerFault;
 use quantick_control_handlers::tab_doors::TabHooks;
 use quantick_control_handlers::tab_views::TabsMut;
-use quantick_control_handlers::workspace_book::{PersistError, WorkspaceOwner};
+use quantick_control_handlers::workspace_book::{self as ops, PersistError, WorkspaceOwner};
 use quantick_control_handlers::{TabDirectory, tab_index};
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{DrawingTool, NewDrawing, PresetHost};
@@ -35,7 +36,7 @@ use quantick_layers::LayerRegistry;
 use quantick_orderflow::ConfigDoor;
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
-use quantick_session::workspace_menu::WorkspaceMenuState;
+use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::config::AppConfig;
 use quantick_stores::symbols_file::AddedSymbols;
 use quantick_stores::workspaces::{
@@ -59,6 +60,7 @@ use quantick_workspace::canvas_layout::{CanvasLayout, lay_recipe_canvas};
 use quantick_workspace::workspace_commit::DeskWrite;
 
 use crate::arrangement_adapter::{ArrangementAdapter, ArrangementChrome};
+use crate::control_hosting::gateway::{ControlAccess, GatewayWindow};
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
 use crate::metrics::instant_now;
 use crate::workspace_bundle::{SpawnFeed, WorkspaceBundleAdapter};
@@ -136,6 +138,74 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
     /// The workspace file owner over the same workspace, lending the chrome.
     pub fn bundle(&mut self) -> WorkspaceBundleAdapter<'_, S, &mut C> {
         self.reborrow().into_bundle()
+    }
+}
+
+/// The window's gateway seat, which the trader's hand journals through.
+pub trait HandChrome {
+    type Window: GatewayWindow + ?Sized;
+    fn hand_seat(&mut self) -> &mut Option<ControlAccess<Self::Window>>;
+}
+
+/// A workspace row, carried out by the trader's hand.
+pub trait WorkspaceHand {
+    fn workspace_row(&mut self, command: WorkspaceCommand);
+}
+
+/// Every window works its rows on the calls it lends.
+impl<H: WorkspaceLender + ?Sized> WorkspaceHand for H
+where
+    for<'a> H::Calls<'a>: WorkspaceHand,
+{
+    fn workspace_row(&mut self, command: WorkspaceCommand) {
+        self.calls().workspace_row(command);
+    }
+}
+
+/// A row lands on what the active tab shows now, journaled as the hand.
+impl<S: TabShell + 'static, C: ArrangementChrome<S> + HandChrome> WorkspaceHand
+    for WorkspaceOwners<'_, S, C>
+where
+    S::Flow: ConfigDoor,
+{
+    fn workspace_row(&mut self, command: WorkspaceCommand) {
+        let tab = self.runtime.tabs.active_id();
+        book_upkeep::watch_tab(self, tab, instant_now());
+        let symbol = self.runtime.active_tab().core.symbol.clone();
+        let mut menu = std::mem::take(self.chrome.workspace_menu());
+        self.as_hand(|owners, to| {
+            ops::apply_row_command(owners, to, &mut menu, tab, &symbol, command)
+        });
+        *self.chrome.workspace_menu() = menu;
+    }
+}
+
+impl<S: TabShell + 'static, C: ArrangementChrome<S> + HandChrome> WorkspaceOwners<'_, S, C>
+where
+    S::Flow: ConfigDoor,
+{
+    /// What the frame owes the book; autosave writes quiet edits as the hand.
+    pub fn maintain(&mut self) {
+        self.layout().ops().own_copies();
+        let upkeep = book_upkeep::maintain(self, instant_now());
+        self.runtime.workspace.files.book().save_upkeep(upkeep.save);
+        if !upkeep.write_through.is_empty() {
+            self.as_hand(|owners, to| ops::write_through(owners, to, &upkeep.write_through));
+        }
+    }
+
+    /// Run `act` journaled as the trader's hand, toasting each note it answers.
+    pub fn as_hand<I: IntoIterator<Item = String>>(
+        &mut self,
+        act: impl FnOnce(&mut Self, ops::Journal<'_, ControlAccess<C::Window>>) -> I,
+    ) {
+        let mut seat = self.chrome.hand_seat().take();
+        let hand = seat.as_mut().and_then(ControlAccess::hand_actor);
+        let notes = act(self, seat.as_mut().zip(hand.as_ref()));
+        *self.chrome.hand_seat() = seat;
+        notes
+            .into_iter()
+            .for_each(|note| self.chrome.note(note, instant_now()));
     }
 }
 

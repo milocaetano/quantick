@@ -136,6 +136,7 @@ where
             WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
             WindowAct::OpenRecentDesk(path) => self.bundle().import_workspace_from(&path),
             WindowAct::RevealDesk => self.bundle().reveal_cockpit_home(),
+            WindowAct::CloseWidget(id) => return self.widget(&id, Some(false)).is_ok(),
         }
         true
     }

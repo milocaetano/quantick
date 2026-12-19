@@ -102,7 +102,8 @@ pub(super) trait FrameCalls: GatewayPort {
     fn settle_tail(&mut self, (unsupported, reload): TailOutcome) -> Vec<SurfaceResponse> {
         if let Some(reloaded) = reload {
             let mut calls = self.workspace_calls();
-            calls.as_hand(|_, to| record_hand_event(to, HandJournal::Reload(&reloaded)));
+            (calls.owners_mut())
+                .as_hand(|_, to| record_hand_event(to, HandJournal::Reload(&reloaded)));
         }
         unsupported
     }
@@ -270,7 +271,8 @@ pub(super) trait FrameCalls: GatewayPort {
         super::alerts_runtime::notify(toast, popup, frame.notices);
         let scripts = frame.scripts;
         if !scripts.is_empty() {
-            calls.as_hand(|_, to| record_hand_event(to, HandJournal::ScriptAlarms(&scripts)));
+            let scripts = HandJournal::ScriptAlarms(&scripts);
+            (calls.owners_mut()).as_hand(|_, to| record_hand_event(to, scripts));
         }
     }
     #[cfg(any(feature = "control-harness", test))]
@@ -298,8 +300,7 @@ pub(super) trait FrameCalls: GatewayPort {
     fn apply_feed_switch(&mut self) {
         let settled = settle_auto_rolls(self.as_window());
         if !settled.is_empty() {
-            self.workspace_calls()
-                .as_hand(|_, journal| settled.journal(journal));
+            (self.workspace_calls().owners()).as_hand(|_, to| settled.journal(to));
         }
         quantick_ui_model::frame_settlement::apply_feed_switch(&mut self.workspace_calls());
     }

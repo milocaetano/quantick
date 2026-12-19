@@ -7,7 +7,9 @@ use quantick_control_wire::canvas::{
     LAYOUT_PICKER_CAPABILITY_ID, OPEN_WINDOW_MENU_CAPABILITY_ID, PICK_LAYOUT_CAPABILITY_ID,
 };
 use quantick_control_wire::workspace_calls::WORKSPACE_SAVE_TO_CAPABILITY_ID;
+use quantick_shell_runtime::ui_commands::commands;
 use quantick_ui_model::canvas_popovers::picked;
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 use quantick_workspace::canvas::LayoutMarks;
 
 use crate::app::menu_bar::MenuDoor;
@@ -82,7 +84,7 @@ pub(in crate::app) fn settle(
             }
             ToolbarAction::ToggleWorkspaceMenu => workspace_clicked = true,
             action => match action.workspace_command() {
-                Some(command) => (app.workspace_calls()).apply_workspace_command(command),
+                Some(command) => _ = commands(app.as_window()).send(UiCommand::Workspace(command)),
                 None => rest.push(action),
             },
         }

@@ -157,14 +157,12 @@ impl QuantickApp {
     /// One toolbar side effect: a workspace command, a trade or a window act
     /// runs as the menu and the control call run it.
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
-        if let Some(command) = action.workspace_command() {
-            return self.workspace_calls().apply_workspace_command(command);
-        }
         if let Some(command) = action.trade_command() {
             return self.trade(command);
         }
-        if let Some(act) = action.window_act() {
-            _ = commands(self.as_window()).send(UiCommand::Window(act));
+        let row = action.workspace_command().map(UiCommand::Workspace);
+        if let Some(command) = row.or_else(|| action.window_act().map(UiCommand::Window)) {
+            _ = commands(self.as_window()).send(command);
             return;
         }
         match action {

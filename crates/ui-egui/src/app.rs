@@ -199,6 +199,7 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
                 popup: &mut self.surfaces.agent_popup,
                 describe: &mut self.surfaces.strategy_describe,
                 audio: self.audio,
+                seat: &mut self.control.control_access,
                 context: self.presentation.context.as_ref(),
                 #[cfg(any(feature = "scenario-harness", test))]
                 harness: &self.chrome.harness,

@@ -67,6 +67,7 @@ pub(crate) struct ArrangementLender<'a> {
     pub(super) popup: &'a mut super::alerts_runtime::Popup,
     pub(super) describe: &'a mut super::strategy_describe_wiring::DescribeSurface,
     pub(super) audio: &'a mut super::replay_and_history::AlertState,
+    pub(super) seat: &'a mut Option<super::control_host::ControlAccess>,
     pub(super) context: Option<&'a eframe::egui::Context>,
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) harness: &'a crate::harness::Harness,
@@ -84,6 +85,13 @@ impl LayoutChrome<EguiShell> for ArrangementLender<'_> {
     }
     fn layout_dialog(&mut self, intent: Intent) -> Effects {
         self.layout.layout_dialog(intent)
+    }
+}
+
+impl quantick_shell_runtime::workspace_owners::HandChrome for ArrangementLender<'_> {
+    type Window = super::ControlWindow;
+    fn hand_seat(&mut self) -> &mut Option<super::control_host::ControlAccess> {
+        self.seat
     }
 }
 

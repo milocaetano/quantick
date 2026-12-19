@@ -36,4 +36,6 @@ pub enum WindowAct {
     OpenRecentDesk(PathBuf),
     /// Show the trader where the cockpit is kept.
     RevealDesk,
+    /// `widget.close`: close the widget pane with this id, without a journal.
+    CloseWidget(String),
 }
