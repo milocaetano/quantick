@@ -81,7 +81,7 @@ fn request_adapter(
         indicator_settings: &mut surfaces.indicator_settings,
     };
     let host = RequestAdapter {
-        layout: super::layout_adapter_with(wiring.runtime, chrome),
+        layout: quantick_shell_runtime::workspace_owners::layout_adapter(wiring.runtime, chrome),
         dock: DockLender(&mut surfaces.dock),
     };
     (host, &mut surfaces.alerts.model_state)

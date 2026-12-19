@@ -95,8 +95,10 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn quantick_control_handlers::notify:
     }
 }
 
+/// The indicator and script calls land on the workspace owners
+/// (`quantick_shell_runtime::workspace_owners`).
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn IndicatorOwner + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.into_wiring())
+        Box::new(calls.owners())
     }
 }

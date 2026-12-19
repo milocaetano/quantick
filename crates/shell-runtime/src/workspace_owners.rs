@@ -4,11 +4,14 @@
 //! recipe and putting one back, the paper desk and replay transport
 //! (`trading`), the appearance and chart style (`style`), the desk, its
 //! Settings rows and deal recorders (`desk`), and the window's surface acts,
-//! the market palette and the active tab's canvas (`window`). They reach the window only through its
-//! chrome ports ([`LayoutChrome`], [`ArrangementChrome`], [`TradingChrome`],
-//! [`ThemeChrome`], [`DeskChrome`], [`WindowChrome`]); the window lends them,
-//! with the few fields of its own a desk write records, and converts its
-//! calls into these owners.
+//! the market palette and the active tab's canvas (`window`), and the
+//! indicators, scripts and source editor (`indicators`). They reach the
+//! window only through its chrome ports ([`LayoutChrome`],
+//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`], [`DeskChrome`],
+//! [`WindowChrome`]); the window lends them, with the few fields of its own a
+//! desk write records, and converts its calls into these owners.
+
+use std::sync::mpsc::Receiver;
 
 use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::pane::PaneSide as ChartSide;
@@ -37,9 +40,12 @@ use quantick_ui_model::canvas_popovers::State as PopoversState;
 use quantick_ui_model::chart_settings::State as ChartSettingsState;
 use quantick_ui_model::chrome_tab_strip::Action;
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::indicator_picker::State as PickerState;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
 use quantick_ui_model::pane_menu_apply::PaneMenuWrite;
 use quantick_ui_model::replay_browser::State as ReplayState;
+use quantick_ui_model::script_editor::State as EditorState;
+use quantick_ui_model::script_editor_host::CompileResult;
 use quantick_ui_model::tab_record::{self, saved_tab_of, shown_recipe};
 use quantick_workspace::arrangement::strip::StripSurface;
 use quantick_workspace::book_upkeep::{self, TabRecipeHost};
@@ -54,10 +60,14 @@ use crate::workspace_bundle::{SpawnFeed, WorkspaceBundleAdapter};
 use crate::workspace_runtime::WorkspaceRuntime;
 
 mod desk;
+mod indicators;
 mod style;
 mod trading;
 mod window;
 pub use desk::DeskChrome;
+pub use indicators::{
+    ScriptEditorHost, add_library_script, apply_indicator_edit, apply_settings_change,
+};
 pub use style::{ThemeChrome, sync_appearance};
 pub use trading::TradingChrome;
 pub use window::WindowChrome;
@@ -67,7 +77,8 @@ pub use window::WindowChrome;
 /// with, the chart layers this build registers, the feed a new tab spawns,
 /// the window's own fields a desk write records, the chart settings window's
 /// state the chart style's edits refresh, the canvas popovers' state the
-/// layout picker reads, and the window's chrome.
+/// layout picker reads, the indicator picker's and the source editor's state
+/// with its validation, and the window's chrome.
 pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub runtime: &'a mut WorkspaceRuntime<S>,
     pub config: &'a mut AppConfig,
@@ -82,6 +93,9 @@ pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub replay: &'a ReplayState,
     pub chart_settings: &'a mut ChartSettingsState,
     pub popovers: &'a PopoversState,
+    pub indicator_picker: &'a mut PickerState,
+    pub script_editor: &'a mut EditorState,
+    pub compilation: &'a mut Option<(u64, Receiver<CompileResult>)>,
     pub chrome: C,
 }
 
@@ -137,6 +151,9 @@ impl<'a, S: TabShell + 'static, C> WorkspaceOwners<'a, S, C> {
             replay: self.replay,
             chart_settings: &mut *self.chart_settings,
             popovers: self.popovers,
+            indicator_picker: &mut *self.indicator_picker,
+            script_editor: &mut *self.script_editor,
+            compilation: &mut *self.compilation,
             chrome: &mut self.chrome,
         }
     }
@@ -178,16 +195,23 @@ impl<'a, S: TabShell + 'static, C> WorkspaceOwners<'a, S, C> {
 impl<S: TabShell + 'static, C: LayoutChrome<S>> WorkspaceOwners<'_, S, C> {
     /// The layout adapter over the same workspace, lending the chrome.
     pub fn layout(&mut self) -> LayoutAdapter<'_, S, &mut C> {
-        let runtime = &mut *self.runtime;
-        let (store, book) = runtime.workspace.files.layouts_with_book();
-        LayoutAdapter {
-            active: runtime.tabs.active_index(),
-            tabs: &mut runtime.tabs,
-            indicators: &mut runtime.indicators,
-            store,
-            book,
-            chrome: &mut self.chrome,
-        }
+        layout_adapter(self.runtime, &mut self.chrome)
+    }
+}
+
+/// The layout adapter over `runtime`'s tabs and layouts, lending `chrome`.
+pub fn layout_adapter<S: TabShell + 'static, C: LayoutChrome<S>>(
+    runtime: &mut WorkspaceRuntime<S>,
+    chrome: C,
+) -> LayoutAdapter<'_, S, C> {
+    let (store, book) = runtime.workspace.files.layouts_with_book();
+    LayoutAdapter {
+        active: runtime.tabs.active_index(),
+        tabs: &mut runtime.tabs,
+        indicators: &mut runtime.indicators,
+        store,
+        book,
+        chrome,
     }
 }
 

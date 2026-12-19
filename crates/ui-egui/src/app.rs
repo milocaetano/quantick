@@ -51,7 +51,6 @@ mod window_health;
 use quantick_shell_runtime::health;
 mod home_wiring;
 mod indicator_manager;
-mod indicator_owner;
 mod indicator_wiring;
 pub(crate) mod launch_hooks;
 mod layout_wiring;
@@ -120,18 +119,13 @@ pub(crate) struct AppLaunch {
         quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch,
 }
 
-fn layout_adapter_with<'a>(
-    runtime: &'a mut workspace_runtime::WorkspaceRuntime,
-    chrome: layout_wiring::LayoutLender<'a>,
-) -> layout_wiring::LayoutAdapter<'a> {
-    let (store, book) = runtime.workspace.files.layouts_with_book();
-    layout_wiring::LayoutAdapter {
-        active: runtime.tabs.active_index(),
-        tabs: &mut runtime.tabs,
-        indicators: &mut runtime.indicators,
-        store,
-        book,
-        chrome,
+/// The surfaces a layout gesture reaches, lent as its chrome.
+fn layout_lender(surfaces: &mut crate::surfaces::Surfaces) -> layout_wiring::LayoutLender<'_> {
+    layout_wiring::LayoutLender {
+        drawing_chrome: &mut surfaces.drawing_chrome,
+        toast: &mut surfaces.toast,
+        dialogs: &mut surfaces.layout_dialogs,
+        indicator_settings: &mut surfaces.indicator_settings,
     }
 }
 
@@ -139,13 +133,7 @@ fn layout_adapter<'a>(
     runtime: &'a mut workspace_runtime::WorkspaceRuntime,
     surfaces: &'a mut crate::surfaces::Surfaces,
 ) -> layout_wiring::LayoutAdapter<'a> {
-    let chrome = layout_wiring::LayoutLender {
-        drawing_chrome: &mut surfaces.drawing_chrome,
-        toast: &mut surfaces.toast,
-        dialogs: &mut surfaces.layout_dialogs,
-        indicator_settings: &mut surfaces.indicator_settings,
-    };
-    layout_adapter_with(runtime, chrome)
+    quantick_shell_runtime::workspace_owners::layout_adapter(runtime, layout_lender(surfaces))
 }
 
 impl<'a> workspace_calls::WorkspaceCalls<'a> {
@@ -190,6 +178,9 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
             replay: &self.surfaces.replay_browser.model_state,
             chart_settings: &mut self.surfaces.chart_settings.model_state,
             popovers: &self.surfaces.canvas_popovers.model_state,
+            indicator_picker: &mut self.surfaces.indicator_picker.model_state,
+            script_editor: &mut self.surfaces.script_editor.model_state,
+            compilation: &mut self.surfaces.script_editor.view.compilation,
             chrome: arrangement_adapter::ArrangementLender {
                 layout: layout_wiring::LayoutLender {
                     drawing_chrome: &mut self.surfaces.drawing_chrome,

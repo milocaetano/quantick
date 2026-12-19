@@ -117,6 +117,11 @@ pub(crate) trait GatewayPort {
     fn indicator_wiring(&mut self) -> super::indicator_wiring::IndicatorWiring<'_> {
         self.workspace_calls().bound().into_wiring()
     }
+    /// The indicator owners the control calls land on, over the bound workspace.
+    #[cfg(test)]
+    fn indicator_owners(&mut self) -> super::workspace_calls::WorkspaceOwners<'_> {
+        self.workspace_calls().owners()
+    }
     /// Run one desk write over the live window; `true` once it reached the disk.
     fn commit_desk(&mut self, write: quantick_workspace::workspace_commit::DeskWrite) -> bool {
         self.workspace_calls().commit_desk(write)

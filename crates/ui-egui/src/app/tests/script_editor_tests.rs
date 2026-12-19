@@ -13,7 +13,7 @@ fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
     app.surfaces.script_editor.model_state.editor()
 }
 fn edit(app: &mut QuantickApp, action: Action) {
-    app.indicator_wiring().script_editor(action).unwrap();
+    app.indicator_owners().script_editor(action).unwrap();
 }
 pub(super) fn editor_frame(app: &mut QuantickApp, elapsed_ms: u64) {
     let now = app.surfaces.script_editor.view.epoch + Duration::from_millis(elapsed_ms);
@@ -336,22 +336,22 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
             0,
         );
         assert_eq!(
-            app.indicator_wiring()
+            app.indicator_owners()
                 .script_library_state(0, 64)
                 .numeric_inputs[0]
                 .value,
             NumericValue::Int(9)
         );
         if explicit {
-            app.indicator_wiring()
+            app.indicator_owners()
                 .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
                 .unwrap();
             // Immediate retry before worker publication reads the durable setting.
-            app.indicator_wiring()
+            app.indicator_owners()
                 .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
                 .unwrap();
             assert_eq!(
-                app.indicator_wiring()
+                app.indicator_owners()
                     .script_library_state(0, 64)
                     .numeric_inputs[0]
                     .value,
@@ -365,7 +365,7 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
         );
         let expected = if explicit { 4 } else { 17 };
         assert_eq!(
-            app.indicator_wiring()
+            app.indicator_owners()
                 .script_library_state(0, 64)
                 .numeric_inputs[0]
                 .value,
@@ -409,12 +409,12 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         );
         edit(&mut app, Action::Save);
         assert!(
-            app.indicator_wiring()
+            app.indicator_owners()
                 .set_script_numeric_input("my-ema.pine", "factor", NumericValue::Int(4))
                 .is_err()
         );
         assert!(
-            app.indicator_wiring()
+            app.indicator_owners()
                 .script_library_state(0, 64)
                 .numeric_inputs
                 .is_empty()
@@ -429,18 +429,18 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         // The reload may have finished on the worker, but publication has not
         // been drained: its old declaration cannot authorize any input edit.
         assert!(
-            app.indicator_wiring()
+            app.indicator_owners()
                 .set_script_numeric_input("my-ema.pine", "factor", NumericValue::Int(4))
                 .is_err()
         );
         assert!(
-            app.indicator_wiring()
+            app.indicator_owners()
                 .script_library_state(0, 64)
                 .numeric_inputs
                 .is_empty()
         );
         settle_indicators(&mut app);
-        app.indicator_wiring()
+        app.indicator_owners()
             .set_script_numeric_input("my-ema.pine", "factor", NumericValue::Int(4))
             .unwrap();
         settle_indicators(&mut app);
@@ -450,7 +450,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
             "the untouched first input adopts its new default"
         );
         assert_eq!(
-            app.indicator_wiring()
+            app.indicator_owners()
                 .script_library_state(0, 64)
                 .numeric_inputs[1]
                 .value,
@@ -464,12 +464,12 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
     use quantick_control_wire::script_editor::NumericValue;
     let (mut app, _directory, _commands) = copy_fixture();
     assert!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
             .is_err()
     );
     validate_open_editor(&mut app, 0);
-    app.indicator_wiring()
+    app.indicator_owners()
         .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
         .unwrap();
     settle_indicators(&mut app);
@@ -488,13 +488,13 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
         .unwrap();
     edit(&mut app, Action::Open { id: external.id });
     assert!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .script_library_state(0, 64)
             .numeric_inputs
             .is_empty()
     );
     assert!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(3))
             .is_err()
     );
@@ -509,16 +509,16 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
         "reading source never publishes a replacement"
     );
     assert!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(3))
             .is_err()
     );
     poll_external_reload(&mut app);
-    app.indicator_wiring()
+    app.indicator_owners()
         .set_script_numeric_input("my-ema.pine", "factor", NumericValue::Int(3))
         .unwrap();
     assert_eq!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .script_library_state(0, 64)
             .numeric_inputs[0]
             .name,
@@ -537,7 +537,7 @@ fn script_editor_external_default_changes_match_live_and_restart() {
             0,
         );
         if explicit {
-            app.indicator_wiring()
+            app.indicator_owners()
                 .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
                 .unwrap();
             settle_indicators(&mut app);
@@ -614,20 +614,20 @@ fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
     settle_indicators(&mut app);
     assert_eq!(values(&app), current);
     assert!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .script_library_state(0, 64)
             .numeric_inputs
             .is_empty()
     );
     assert!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
             .is_err()
     );
     edit(&mut app, Action::Open { id: external.id });
     validate_open_editor(&mut app, 1000);
     assert_eq!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .script_library_state(0, 64)
             .numeric_inputs[0]
             .value,
@@ -791,7 +791,7 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         now,
     );
     let readback = app
-        .indicator_wiring()
+        .indicator_owners()
         .script_editor(Action::Inspect)
         .unwrap()
         .unwrap();
@@ -801,9 +801,9 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         ScriptLibraryPort::read(&app.runtime.indicators.script_library, "batch.pine").unwrap(),
         readback
     );
-    assert!(app.indicator_wiring().script_editor(Action::Close).is_err());
+    assert!(app.indicator_owners().script_editor(Action::Close).is_err());
     assert_eq!(
-        app.indicator_wiring()
+        app.indicator_owners()
             .script_editor(Action::Inspect)
             .unwrap(),
         Some(readback)
