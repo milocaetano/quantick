@@ -7,9 +7,8 @@
 //! `wire: none` declares no `wire::<family>` module; `wire: [..]` declares it
 //! and names the facets it publishes, `catalog` then `readbacks`. A family whose wire types live with
 //! its handlers names that module instead: `handler_readbacks: <module>` for
-//! its readbacks alone, `handler_catalog_readbacks: <module>` for its
-//! documents and readbacks, or `readbacks, handler_catalog: <module>` when
-//! only its documents stay with the handler. Empty bindings opt out;
+//! its readbacks alone, or `handler_catalog_readbacks: <module>` for its
+//! documents and readbacks. Empty bindings opt out;
 //! runtime-argument actions such as strategy_describe are registered by the host.
 //! A trailing `ui: BEHAVIOURS` joins the handler module's `BEHAVIOURS` rows
 //! into the UI behaviour matrix.

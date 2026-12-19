@@ -99,9 +99,7 @@ impl TapeDotMemory {
             |cell: &AggressionCluster| window_start(cell.first_timestamp_ms, view.dot_window_ms);
         let cells = &source.facts.clusters;
         let first = cells.partition_point(|cell| window(cell) < from);
-        let overlay = source
-            .overlay
-            .map_or(&[][..], |overlay| overlay.cells.as_slice());
+        let overlay = source.overlay.map_or(&[][..], |overlay| &overlay.cells[..]);
         let windows = cells[first..].iter().chain(overlay).map(window);
         Some(self.priced(below.is_none(), starts_over, windows, view))
     }
