@@ -35,6 +35,7 @@ fn the_broker_section_is_read_and_off_unless_it_says_otherwise() {
         magic = 42
         deviation_points = 5
         allow_agent_orders = true
+        halt_file = "desk/kill-switch.halt"
     "#;
     let config = parse(text, ConfigSource::Embedded, &AddedSymbols::default()).unwrap();
     assert_eq!(
@@ -45,6 +46,7 @@ fn the_broker_section_is_read_and_off_unless_it_says_otherwise() {
             magic: 42,
             deviation_points: 5,
             allow_agent_orders: true,
+            halt_file: Some("desk/kill-switch.halt".into()),
             ..MetaTraderBrokerSettings::default()
         }
     );

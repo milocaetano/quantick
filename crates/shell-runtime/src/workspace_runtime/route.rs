@@ -20,12 +20,23 @@ use quantick_workspace::arrangement::Arrangement;
 use super::RouteStage;
 use crate::workspace_store::WorkspaceStore;
 
-/// The session the window holds: the configured MetaTrader connector.
+/// The session the window holds: the configured MetaTrader connector, its
+/// kill-switch file beside the trading lock's (`path`) unless configured.
 #[must_use]
-pub fn broker_session(config: &AppConfig) -> BrokerSession {
-    let mt5 = &config.broker.metatrader;
-    let connector = quantick_feed::mt5_bridge::exec::Mt5Connector::new(mt5.clone());
-    BrokerSession::new(Box::new(connector), mt5.allow_agent_orders)
+pub fn broker_session(config: &AppConfig, path: fn(&str) -> PathBuf) -> BrokerSession {
+    let mut mt5 = config.broker.metatrader.clone();
+    (mt5.halt_file).get_or_insert_with(|| path(quantick_paper::trading_lock::store::HALT_FILE));
+    let allow_agent_orders = mt5.allow_agent_orders;
+    let connector = quantick_feed::mt5_bridge::exec::Mt5Connector::new(mt5);
+    BrokerSession::new(Box::new(connector), allow_agent_orders)
+}
+
+impl<S: TabShell> super::WorkspaceRuntime<S> {
+    /// Build the route session again from `config`, its stores where this
+    /// run keeps them.
+    pub fn reopen_broker(&mut self, config: &AppConfig) {
+        self.broker = broker_session(config, self.home.path);
+    }
 }
 
 /// The workspace's tabs and config, as the route reaches them.

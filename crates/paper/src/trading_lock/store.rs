@@ -33,6 +33,10 @@ pub const LAST_GOOD_FILE: &str = "trading-lock.last-good.toml";
 pub const DAY_FILE: &str = "trading-lock-day.toml";
 /// Present while an agent's loosening waits, naming the date it waits out.
 pub const WAIT_FILE: &str = "trading-lock-wait.toml";
+/// The MetaTrader execution bridge's kill-switch latch, beside the rules
+/// unless `[broker.metatrader] halt_file` names another. The bridge writes
+/// and removes it; nothing here reads it.
+pub const HALT_FILE: &str = "kill-switch.halt";
 /// Bumped on a breaking change to the day file; another version is skipped.
 pub const DAY_VERSION: u32 = 1;
 

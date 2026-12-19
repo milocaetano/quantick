@@ -5,6 +5,8 @@
 //! `enabled` is on — a real-broker venue stays off until configuration
 //! turns it on.
 
+use std::path::PathBuf;
+
 use serde::Deserialize;
 
 use super::MetaTraderSettings;
@@ -39,11 +41,16 @@ pub struct MetaTraderBrokerSettings {
     /// Off by default; even on, an agent can never arm a broker route.
     pub allow_agent_orders: bool,
     /// The execution bridge to launch when a broker route is first asked
-    /// for, as program plus arguments; `--port` (and `--symbol`) are
-    /// appended from the running app. Resolved and launched the way the
+    /// for, as program plus arguments; `--port`, `--symbol`, `--magic`,
+    /// `--deviation` and `--halt-file` are appended from the running app. Resolved and launched the way the
     /// tick bridge's `bridge_command` is. Empty starts nothing: the trader
     /// runs the bridge by hand.
     pub exec_bridge_command: Vec<String>,
+    /// The execution bridge's kill-switch file: present, the bridge refuses
+    /// entries and flattens its own exposure on every symbol until resumed.
+    /// Unset: `kill-switch.halt` beside the trading lock's rules. A relative
+    /// path is taken from the working directory, which the bridge inherits.
+    pub halt_file: Option<PathBuf>,
 }
 
 /// The largest slippage the config accepts, in points. Past this a market
@@ -62,6 +69,7 @@ impl Default for MetaTraderBrokerSettings {
                 "python".to_string(),
                 "bridge/mt5/quantick_bridge_exec.py".to_string(),
             ],
+            halt_file: None,
         }
     }
 }

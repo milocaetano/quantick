@@ -9,8 +9,8 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::{
-    BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING, Pending,
-    accepted,
+    BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
+    OwnElsewhere, Pending, accepted,
 };
 use crate::account::facts_from_line;
 use crate::wire::{
@@ -259,6 +259,23 @@ impl BrokerCore {
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
         self.apply_closed_orders(&state.closed_orders, &mut events);
+        self.bridge_halted = state.halted;
+        self.own_elsewhere_unknown = state.own_elsewhere_unknown;
+        let before = std::mem::take(&mut self.own_elsewhere);
+        self.own_elsewhere = (state.own_elsewhere.iter())
+            .map(|line| OwnElsewhere {
+                symbol: line.symbol.clone(),
+                net_volume: wire::decimal(&line.net_volume),
+                positions: line.positions,
+                orders: line.orders,
+            })
+            .collect();
+        let unread = self
+            .own_elsewhere
+            .iter()
+            // Once per unreadable line, not again on every push of it.
+            .filter(|line| line.net_volume.is_none() && !before.contains(line));
+        self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         self.has_state = true;
         events
     }

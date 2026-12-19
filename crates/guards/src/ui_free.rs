@@ -181,17 +181,17 @@ pub fn charged(production: &[&str]) -> usize {
 /// typo can never widen the list.
 fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
     let directive = Some(EXEMPT_DIRECTIVE);
-    let (file, section) = if root.join(BASELINE_FILE).is_file() {
-        (BASELINE_FILE, Some(POLICY.section))
-    } else if root.join("crates/guards/ui-free-baseline.txt").is_file() {
-        ("crates/guards/ui-free-baseline.txt", None)
-    } else {
-        (BASELINE_FILE, Some(POLICY.section))
-    };
-    exemption::read(root, file, section, directive, EXEMPTION_REMEDY, &|path| {
-        (!path.starts_with(SOURCE) || !path.ends_with(".rs"))
-            .then(|| format!("exempts {path}, which is not under {SOURCE}"))
-    })
+    exemption::read(
+        root,
+        BASELINE_FILE,
+        Some(POLICY.section),
+        directive,
+        EXEMPTION_REMEDY,
+        &|path| {
+            (!path.starts_with(SOURCE) || !path.ends_with(".rs"))
+                .then(|| format!("exempts {path}, which is not under {SOURCE}"))
+        },
+    )
 }
 
 /// Every production file under [`SOURCE`] with its charged lines, sorted by
