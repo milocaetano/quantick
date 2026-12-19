@@ -49,6 +49,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// [`Self::project_visible`], marking where the request and the pending
     /// tape's frame end on `marks`. Opens the pane's next frame of stage
     /// timings ([`Self::record_stages`]).
+    #[allow(clippy::too_many_arguments)]
     pub fn project_visible_marked(
         &mut self,
         timeline: VisibleBarTimeline<'_>,
