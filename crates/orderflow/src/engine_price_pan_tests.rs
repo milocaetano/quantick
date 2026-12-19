@@ -18,8 +18,6 @@ struct Gesture {
     uncovered: usize,
     /// Frames whose grouping differs from the one before.
     regroupings: usize,
-    /// Fewest cells inside the visible axis over the gesture's frames.
-    fewest_visible_cells: usize,
 }
 
 fn depth_session() -> Session {
@@ -70,7 +68,6 @@ fn gesture(session: &mut Session, axes: &[(f64, f64)]) -> Gesture {
         builds: 0,
         uncovered: 0,
         regroupings: 0,
-        fewest_visible_cells: visible_cells(&shown, axes[0]),
     };
     for (frame, &moved) in axes.iter().enumerate().skip(1) {
         drag.uncovered += usize::from(!covers(&shown, moved));
@@ -79,7 +76,6 @@ fn gesture(session: &mut Session, axes: &[(f64, f64)]) -> Gesture {
         let next = session.engine.project_at(&ask, cache_now).expect("a frame");
         drag.regroupings +=
             usize::from(next.projection.effective_grouping != shown.projection.effective_grouping);
-        drag.fewest_visible_cells = drag.fewest_visible_cells.min(visible_cells(&next, moved));
         shown = next;
     }
     drag.builds = session.engine.projection_builds - builds;

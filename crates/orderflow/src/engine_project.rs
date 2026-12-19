@@ -9,7 +9,7 @@ use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::constants::{PAN_INTERVAL, PROJECTION_INTERVAL};
 use crate::projection::project_settled_grouped;
-use crate::{BarTimeline, LiveEdge, SettledProjection, VolumeDots};
+use crate::{BarTimeline, LiveEdge, PriceWindow, SettledProjection, VolumeDots};
 
 pub(super) struct ProjectionCache {
     built_at: Instant,
@@ -238,7 +238,10 @@ impl BookEngine {
             tape_overlay: None,
             current_book_live: true,
         });
-        self.view.past_tape = self.project_past(request, &settled, dots.as_ref(), prices, held);
+        // The held tape's heat is painted on the axis as it stands, with no
+        // price shift, so it is read on the visible window, not the rows.
+        self.view.past_tape = PriceWindow::from_f64_range(request.price_range)
+            .and_then(|visible| self.project_past(request, &settled, dots.as_ref(), visible, held));
         self.last_frame = Some(Arc::clone(&frame));
         if let Some(cache) = &mut self.projection_cache {
             cache.live_key = Some(live_key);

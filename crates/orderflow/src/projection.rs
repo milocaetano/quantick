@@ -225,11 +225,8 @@ pub fn project_settled_grouped(
 ) -> SettledProjection {
     let config = history.config();
     let dots = dots.filter(|_| config.volume_dots.enabled);
-    let effective_grouping = EffectiveGrouping::resolve(
-        config.display_grouping,
-        config.price_grouping,
-        visible_span,
-    );
+    let effective_grouping =
+        EffectiveGrouping::resolve(config.display_grouping, config.price_grouping, visible_span);
     if !config.any_layer_enabled() {
         return SettledProjection::empty(false, effective_grouping);
     }

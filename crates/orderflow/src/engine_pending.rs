@@ -9,7 +9,9 @@ use crate::timeline::{BarTimeline, LiveEdge};
 use std::sync::Arc;
 
 /// What a pending frame is placed on: the request's live edge and timeline,
-/// the tape's dot windows and the price window.
+/// the tape's dot windows and the price window: the published frame's own,
+/// so the suffix lands on the rows of the frame it joins (built past the
+/// axis), else the request's.
 struct PendingPlace {
     edge: LiveEdge,
     timeline: BarTimeline,
@@ -22,6 +24,7 @@ impl PendingPlace {
         pending: &PendingTape,
         config: &HeatmapConfig,
         request: &ProjectionRequest,
+        published: Option<&VisibleOrderflow>,
     ) -> Option<Self> {
         let latest = pending.latest_ms()?;
         let reference_ms = request
@@ -57,7 +60,10 @@ impl PendingPlace {
             &request.closed,
             request.partial.as_ref(),
         );
-        let prices = PriceWindow::from_f64_range(request.price_range)?;
+        let prices = match published.and_then(|frame| frame.projection.price_window) {
+            Some(prices) => prices,
+            None => PriceWindow::from_f64_range(request.price_range)?,
+        };
         Some(Self {
             edge,
             timeline,
@@ -106,7 +112,7 @@ impl VisibleOrderflow {
         request: &ProjectionRequest,
         published: Option<&Self>,
     ) -> Option<Self> {
-        let place = PendingPlace::of(pending, config, request)?;
+        let place = PendingPlace::of(pending, config, request, published)?;
         Some(Self::completed(pending, config, request, published, &place))
     }
 
@@ -121,7 +127,7 @@ impl VisibleOrderflow {
         request: &ProjectionRequest,
         published: Option<&Self>,
     ) -> Option<Self> {
-        let place = PendingPlace::of(pending, config, request)?;
+        let place = PendingPlace::of(pending, config, request, published)?;
         let regions = place.timeline.region_count();
         if let Some(frame) = published.filter(|frame| {
             frame.live_edge.is_some()
