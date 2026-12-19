@@ -4,12 +4,14 @@ use crate::projection::{
     SealInputs, TapeReuse, native_grouping, project_bbo_paths, project_live_folded, seal_from_ms,
     seal_tape,
 };
+use crate::rebuild_cause::Invalidation;
 use crate::{BarTimeline, HeatmapProjection, PriceWindow, SettledProjection, VolumeDots};
 use std::sync::Arc;
 
 impl BookEngine {
-    pub(super) fn invalidate_projection(&mut self) {
+    pub(super) fn invalidate_projection(&mut self, cause: Invalidation) {
         self.projection_cache = None;
+        self.rebuilds.note_invalidation(cause);
         // Keep historical ink during a soft rebuild, but a lost generation
         // cannot continue advertising an exact current-book preview.
         if let Some(frame) = &mut self.last_frame

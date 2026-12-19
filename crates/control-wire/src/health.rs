@@ -10,6 +10,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use quantick_orderflow::engine::OrderflowHealth;
+use quantick_orderflow::frame_stages::StageReading;
+use quantick_orderflow::rebuild_cause::RebuildRecord;
+use std::collections::BTreeMap;
+use std::fmt::Display;
 
 pub const SCOPE_ID: &str = "health.summary";
 
@@ -48,6 +52,10 @@ impl HealthSnapshot {
                     late: tape.arrival_latency_ms.is_some_and(|ms| ms > high_lag_ms),
                 });
                 tab.tape = None;
+                // Stage costs and rebuild counts move on every painted frame.
+                for pane in &mut tab.panes {
+                    pane.flow_diagnosis = None;
+                }
                 // The pause's edges and cause move it; its ageing figures do not.
                 let trade_gate = tab.trade_gate.take().map(|gate| (gate.reading, gate.link));
                 TabHealthRevisionKey {
@@ -282,6 +290,91 @@ pub struct PaneHealthSnapshot {
     pub indicator_stale_count: WireU64,
     pub indicator_issues: Vec<IndicatorIssueSnapshot>,
     pub orderflow: Option<OrderflowHealthSnapshot>,
+    /// Why an order-flow pane is slow: where its frame time goes and why its
+    /// projection rebuilt; absent without order flow. Added to version 1 as
+    /// an optional field; not part of the revision key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_diagnosis: Option<FlowDiagnosisSnapshot>,
+}
+
+/// An order-flow pane's frame stages and projection rebuilds by cause.
+/// Every code is from a closed list (`quantick_orderflow::frame_stages`,
+/// `quantick_orderflow::rebuild_cause`); counts run since the engine started
+/// or changed symbol.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FlowDiagnosisSnapshot {
+    /// The frame's stages over its recent frames, in frame order.
+    pub frame_stages: Vec<FrameStageSnapshot>,
+    /// Settled-half rebuilds by cause: `first`, `invalidated.<what>`
+    /// (`config.<field>`, `grouping`, `capture`, `restart`, `snapshot`,
+    /// `gap`, `delta_rejected`), `layout.<part>` (`first_bar`, `slot_count`,
+    /// `lane`, `newest_bar`, `price_rows`), `dot_rungs`, `seam`, `timeline`,
+    /// `new_data`. Each one also writes `HEATMAP_SETTLED_REBUILT`.
+    pub settled_rebuild_causes: BTreeMap<String, WireU64>,
+    /// The newest settled rebuilds' causes, oldest first, at most 16.
+    pub recent_settled_rebuild_causes: Vec<String>,
+    /// Live-half rebuilds by cause: `first`, `settled_rebuilt`,
+    /// `tape_window`, `new_data`, `config`, `tape_end`, `request.<field>`.
+    pub live_rebuild_causes: BTreeMap<String, WireU64>,
+    /// Layout moves the last frame could not answer, so the settled half
+    /// rebuilt, by reason: `newest_bar` (also every move while following
+    /// live), `no_frame`, `rows_or_lane`, `timeline`, `tape_held`, `interval`.
+    pub pan_refusals: BTreeMap<String, WireU64>,
+}
+
+impl FlowDiagnosisSnapshot {
+    #[must_use]
+    pub fn new(stages: &[StageReading], rebuilds: &RebuildRecord) -> Self {
+        Self {
+            frame_stages: stages.iter().map(FrameStageSnapshot::from).collect(),
+            settled_rebuild_causes: counted(&rebuilds.settled),
+            recent_settled_rebuild_causes: (rebuilds.recent_settled.iter())
+                .map(ToString::to_string)
+                .collect(),
+            live_rebuild_causes: counted(&rebuilds.live),
+            pan_refusals: counted(&rebuilds.pan_refused),
+        }
+    }
+}
+
+fn counted<K: Display>(counts: &BTreeMap<K, u64>) -> BTreeMap<String, WireU64> {
+    counts
+        .iter()
+        .map(|(cause, count)| (cause.to_string(), WireU64::new(*count)))
+        .collect()
+}
+
+/// One stage of an order-flow pane's frame over its recent frames.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FrameStageSnapshot {
+    /// `flow_executions`, `request`, `pending_tape`, `bubble_placement`,
+    /// `heat_cells`, `coverage`, `bbo_lines`, `lane_marks`,
+    /// `liquidity_events`, `bubbles`, `footprint` or `paint`.
+    pub stage: String,
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub average_ms: Option<CanonicalDecimal>,
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub worst_ms: Option<CanonicalDecimal>,
+    /// Frames the figures cover.
+    pub frames: WireU64,
+    /// Scene primitives the newest frame drew in this stage; `null` for a
+    /// stage that draws none it counts.
+    pub primitives: Option<WireU64>,
+}
+
+impl From<&StageReading> for FrameStageSnapshot {
+    fn from(reading: &StageReading) -> Self {
+        let ms = |elapsed: std::time::Duration| {
+            canonical_f32(elapsed.as_secs_f32() * 1000.0, METRIC_DECIMAL_PLACES)
+        };
+        Self {
+            stage: reading.stage.code().to_owned(),
+            average_ms: ms(reading.average),
+            worst_ms: ms(reading.worst),
+            frames: wire_usize(reading.frames),
+            primitives: reading.primitives.map(wire_usize),
+        }
+    }
 }
 
 /// Borrowed indicator facts; diagnostics never carry private script text.
@@ -341,6 +434,7 @@ impl PaneHealthSnapshot {
             indicator_stale_count: wire_usize(stale),
             indicator_issues: issues,
             orderflow: orderflow.map(orderflow_health),
+            flow_diagnosis: None,
         }
     }
 }

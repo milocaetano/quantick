@@ -6,6 +6,7 @@ use rust_decimal::Decimal;
 use super::auto_base::{capture_base, snapshot_reference_price};
 use super::{BookEngine, CaptureStatus};
 use crate::HistoryStatus;
+use crate::rebuild_cause::Invalidation;
 
 impl BookEngine {
     /// Record a factual aggregate trade for the aggression overlay.
@@ -91,7 +92,7 @@ impl BookEngine {
                 snapshot,
                 ..
             } => {
-                self.invalidate_projection();
+                self.invalidate_projection(Invalidation::Snapshot);
                 self.last_snapshot_observed_ms = Some(observed_at_ms);
                 // Remember both, so the tape's own grid can size the bucket
                 // later without a second snapshot, and so a venue that did
@@ -168,7 +169,7 @@ impl BookEngine {
                         // `apply_delta` may have opened the gap before returning
                         // its error, so force the discontinuity visible even if
                         // `mark_gap_at_latest` found it already open.
-                        self.invalidate_projection();
+                        self.invalidate_projection(Invalidation::DeltaRejected);
                         self.status = CaptureStatus::Error;
                     }
                 }
@@ -209,7 +210,7 @@ impl BookEngine {
             self.log_history_error("gap", self.latest_generation.unwrap_or(0), &error);
         } else {
             self.mark_settled_dirty();
-            self.invalidate_projection();
+            self.invalidate_projection(Invalidation::Gap);
         }
     }
 }
