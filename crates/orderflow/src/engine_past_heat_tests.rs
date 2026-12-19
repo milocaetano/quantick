@@ -293,6 +293,11 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
     record(&mut engine, &mut clock, &tail[300..]);
     let (after, _) = panned(&mut engine, head, end_ms);
 
+    assert_eq!(
+        Some(after.heat.prices),
+        PriceWindow::from_f64_range(request(head).price_range),
+        "the held book is read on the axis it is painted on, never the rows past it"
+    );
     assert!(
         Arc::ptr_eq(&before.heat, &after.heat),
         "nothing the held window was read from changed, so nothing is read again"
@@ -313,10 +318,11 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
         "the held wall keeps the colour it was read with"
     );
 
-    // Its own inputs moving does read it again.
+    // Its own inputs moving does read it again: a zoom in past the rows
+    // held around the axis.
     engine.set_tape_end(Some(end_ms));
     let mut zoomed = request(head);
-    zoomed.price_range = (92.0, 112.0);
+    zoomed.price_range = (96.0, 106.0);
     engine
         .project_at(&zoomed, Instant::now())
         .expect("projects");
@@ -408,22 +414,21 @@ fn a_tape_held_at_the_edge_draws_the_live_lanes_bands() {
         .project_at(&request(&trades), Instant::now())
         .expect("the tape projects");
     let lane = lane_from(live.slot_count);
-    let rows = |cells: &mut dyn Iterator<Item = &crate::projection::HeatmapCell>| {
+    // Each row as the prices it spans: the live frame is built on rows past
+    // the axis, the held book on the axis it is painted on.
+    let rows = |window: PriceWindow,
+                cells: &mut dyn Iterator<Item = &crate::projection::HeatmapCell>| {
+        let (low, high) = (window.low.to_f64().unwrap(), window.high.to_f64().unwrap());
+        let price = |y: f64| ((high - y * (high - low)) * 1e6).round() as i64;
         let mut rows: Vec<_> = cells
-            .map(|cell| {
-                (
-                    cell.side,
-                    cell.price_bucket,
-                    cell.y0.to_bits(),
-                    cell.y1.to_bits(),
-                )
-            })
+            .map(|cell| (cell.side, cell.price_bucket, price(cell.y0), price(cell.y1)))
             .collect();
         rows.sort();
         rows.dedup();
         rows
     };
     let live_rows = rows(
+        live.projection.price_window.expect("a projected window"),
         &mut live
             .projection
             .cells
@@ -434,7 +439,7 @@ fn a_tape_held_at_the_edge_draws_the_live_lanes_bands() {
     let (past, slots) = panned(&mut engine, &trades, end_ms);
     let held = past.heat.placed(end_ms, past.window_ms, slots);
     assert!(!live_rows.is_empty());
-    assert_eq!(rows(&mut held.cells.iter()), live_rows);
+    assert_eq!(rows(past.heat.prices, &mut held.cells.iter()), live_rows);
 }
 
 /// Before the retained book there is nothing to draw, and the tape says the

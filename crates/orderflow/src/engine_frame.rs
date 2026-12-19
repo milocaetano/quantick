@@ -3,16 +3,9 @@ use std::sync::Arc;
 
 use quantick_engine::Bar;
 
+use super::price_rows::PriceRows;
 use crate::rebuild_cause::LayoutPart;
 use crate::{DotScale, DotZoom, HeatmapProjection, LiveEdge, reserved_span_ms};
-
-/// Quantize the price window before it keys the projection cache, so the sub-pixel
-/// auto-fit wiggle of a live book does not force a re-projection. Snapped to ~1/500
-/// of its own span; a cached frame is at most that far off vertically.
-fn quantize_price(value: f64, span: f64) -> u64 {
-    let step = (span / 500.0).max(f64::MIN_POSITIVE);
-    ((value / step).round() * step).to_bits()
-}
 
 /// One visible, already-projected order-flow frame.
 #[derive(Clone)]
@@ -103,19 +96,15 @@ pub struct ProjectionLayout {
     slot_count: usize,
     lane: bool,
     on_newest_bar: bool,
-    // Compared after `quantize_price` (~1/500 of its span): real pans/zooms rebuild,
-    // while the sub-pixel auto-fit wiggle reuses the cached frame, at most ~1/500 of
-    // the span off vertically.
-    price_low_bits: u64,
-    price_high_bits: u64,
+    /// The held rows' bits ([`PriceRows::bits`]): a pan or zoom inside them
+    /// keys the same layout.
+    rows: [u64; 3],
 }
 
 impl ProjectionLayout {
     /// Whether `other` differs from this layout only in which bars it shows.
     pub(super) fn same_rows_and_lane(&self, other: &Self) -> bool {
-        self.lane == other.lane
-            && self.price_low_bits == other.price_low_bits
-            && self.price_high_bits == other.price_high_bits
+        self.lane == other.lane && self.rows == other.rows
     }
 
     /// The first part, in declaration order, `other` differs in.
@@ -125,8 +114,7 @@ impl ProjectionLayout {
             slot_count,
             lane,
             on_newest_bar,
-            price_low_bits,
-            price_high_bits,
+            rows,
         } = *self;
         [
             (
@@ -136,32 +124,10 @@ impl ProjectionLayout {
             (slot_count != other.slot_count, LayoutPart::SlotCount),
             (lane != other.lane, LayoutPart::Lane),
             (on_newest_bar != other.on_newest_bar, LayoutPart::NewestBar),
-            (
-                (price_low_bits, price_high_bits) != (other.price_low_bits, other.price_high_bits),
-                LayoutPart::PriceRows,
-            ),
+            (rows != other.rows, LayoutPart::PriceRows),
         ]
         .into_iter()
         .find_map(|(differs, part)| differs.then_some(part))
-    }
-
-    #[must_use]
-    pub fn new(
-        first_bar_index: usize,
-        slot_count: usize,
-        lane: bool,
-        on_newest_bar: bool,
-        price_range: (f64, f64),
-    ) -> Self {
-        let price_span = price_range.1 - price_range.0;
-        Self {
-            first_bar_index,
-            slot_count,
-            lane,
-            on_newest_bar,
-            price_low_bits: quantize_price(price_range.0, price_span),
-            price_high_bits: quantize_price(price_range.1, price_span),
-        }
     }
 }
 
@@ -198,15 +164,16 @@ pub struct ProjectionRequest {
 }
 
 impl ProjectionRequest {
+    /// This request's layout over `rows`, the price rows it is built on.
     #[must_use]
-    pub fn layout(&self) -> ProjectionLayout {
-        ProjectionLayout::new(
-            self.first_bar_index,
-            self.closed.len() + usize::from(self.partial.is_some()),
-            self.lane,
-            self.on_newest_bar,
-            self.price_range,
-        )
+    pub(super) fn layout(&self, rows: &PriceRows) -> ProjectionLayout {
+        ProjectionLayout {
+            first_bar_index: self.first_bar_index,
+            slot_count: self.closed.len() + usize::from(self.partial.is_some()),
+            lane: self.lane,
+            on_newest_bar: self.on_newest_bar,
+            rows: rows.bits(),
+        }
     }
 }
 

@@ -11,6 +11,8 @@ use std::hint::black_box;
 
 #[path = "engine_live_reuse_tests.rs"]
 mod live_reuse_tests;
+#[path = "engine_price_pan_tests.rs"]
+mod price_pan_tests;
 
 #[path = "pane_frame_budget_tests.rs"]
 mod pane_frame_budget_tests;

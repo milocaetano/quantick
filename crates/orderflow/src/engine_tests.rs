@@ -882,9 +882,9 @@ fn projection_is_cached_at_depth_cadence_and_gap_invalidates_it() {
         second.projection.liquidity_reference
     );
 
-    // A price-window change (pan/zoom, auto-fit shift) must rebuild:
-    // cached cell positions are normalized against the old window.
-    engine.project(&request(&bars, (97.0, 103.0))).unwrap();
+    // A price window past the rows held around the axis must rebuild:
+    // cached cells were built over the old rows only.
+    engine.project(&request(&bars, (110.0, 114.0))).unwrap();
     assert_eq!(engine.projection_builds, 2);
 
     engine.handle_depth_event(DepthEvent::Status {
@@ -1000,9 +1000,10 @@ fn a_new_bar_timeline_rebuilds_an_otherwise_identical_layout() {
     first.timeline_revision = 7;
     let mut recut = request(&[bar(800, 1_000)], (98.0, 102.0));
     recut.timeline_revision = 8;
+    let rows = super::price_rows::PriceRows::next(None, first.price_range);
     assert_eq!(
-        first.layout(),
-        recut.layout(),
+        first.layout(&rows),
+        recut.layout(&rows),
         "the regression requires the same superficial viewport identity"
     );
     let started = Instant::now();
@@ -1019,22 +1020,22 @@ fn a_new_bar_timeline_rebuilds_an_otherwise_identical_layout() {
 }
 
 #[test]
-fn sub_quantum_price_wiggle_reuses_the_settled_half() {
+fn a_price_pan_inside_the_held_rows_reuses_the_settled_half() {
     let mut engine = BookEngine::new("BTCUSDT");
     engine.set_enabled(true, 10);
     engine.handle_depth_event(snapshot_event(10));
     let bars = [bar(900, 1_100)];
 
     let first = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
-    // The auto-fit range wiggles by far less than 1/500 of the span almost
-    // every frame on a live book; the quantized cache key must absorb it
-    // (a cached frame is at most ~1/500 of the span off vertically).
+    // The auto-fit range wiggles almost every frame on a live book, and a
+    // drag moves it further; inside the rows held past the axis, neither
+    // rebuilds.
     let wiggled = engine
         .project(&request(&bars, (98.000_5, 102.000_5)))
         .unwrap();
     assert_eq!(
         engine.projection_builds, 1,
-        "sub-quantum shift reuses the settled half"
+        "a shift inside the rows reuses the settled half"
     );
     assert_eq!(engine.projection_cache_hits, 1);
     let settled = |frame: &VisibleOrderflow| {
@@ -1052,8 +1053,10 @@ fn sub_quantum_price_wiggle_reuses_the_settled_half() {
         "and draws the very same map"
     );
 
-    // A shift past the quantum is a real pan and must rebuild.
-    engine.project(&request(&bars, (98.05, 102.05))).unwrap();
+    engine.project(&request(&bars, (101.0, 105.0))).unwrap();
+    assert_eq!(engine.projection_builds, 1, "a screen-high pan is inside");
+    // A pan past the rows opens new ones and must rebuild.
+    engine.project(&request(&bars, (103.0, 107.0))).unwrap();
     assert_eq!(engine.projection_builds, 2);
 }
 

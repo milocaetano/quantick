@@ -30,7 +30,7 @@ fn each_settled_rebuild_names_what_moved() {
     let mut ask = request(&bars, (98.0, 102.0));
 
     engine.project_at(&ask, start).unwrap();
-    ask.price_range = (97.0, 103.0);
+    ask.price_range = (103.0, 107.0);
     engine.project_at(&ask, start + ms(1)).unwrap();
     let mut config = engine.config.clone();
     config.opacity /= 2.0;
@@ -76,7 +76,7 @@ fn a_refused_pan_says_why_and_a_served_one_says_nothing() {
     );
     ask.first_bar_index = 2;
     engine.project_at(&ask, start + PAN_INTERVAL * 2).unwrap();
-    ask.price_range = (97.0, 103.0);
+    ask.price_range = (103.0, 107.0);
     engine
         .project_at(&ask, start + PAN_INTERVAL * 2 + ms(1))
         .unwrap();

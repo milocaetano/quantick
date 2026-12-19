@@ -256,7 +256,8 @@ pub enum PanRefusal {
     RowsOrLane,
     /// The bar timeline changed.
     Timeline,
-    /// The tape is held in the past.
+    /// The tape is held in the past and the price axis moved: its book is
+    /// read on the axis.
     TapeHeld,
     /// The last build is older than the pan interval.
     Interval,

@@ -209,13 +209,24 @@ pub fn project_settled(
     prices: PriceWindow,
     dots: Option<&VolumeDots>,
 ) -> SettledProjection {
+    project_settled_grouped(history, timeline, prices, prices.high - prices.low, dots)
+}
+
+/// [`project_settled`] over `prices` grouped as a `visible_span` of price
+/// asks: a window padded past the visible axis keeps the rows the axis alone
+/// would draw.
+#[must_use]
+pub fn project_settled_grouped(
+    history: &LiquidityHistory,
+    timeline: &BarTimeline,
+    prices: PriceWindow,
+    visible_span: Decimal,
+    dots: Option<&VolumeDots>,
+) -> SettledProjection {
     let config = history.config();
     let dots = dots.filter(|_| config.volume_dots.enabled);
-    let effective_grouping = EffectiveGrouping::resolve(
-        config.display_grouping,
-        config.price_grouping,
-        prices.high - prices.low,
-    );
+    let effective_grouping =
+        EffectiveGrouping::resolve(config.display_grouping, config.price_grouping, visible_span);
     if !config.any_layer_enabled() {
         return SettledProjection::empty(false, effective_grouping);
     }
