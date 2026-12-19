@@ -2,7 +2,8 @@
 //!
 //! Contract: a UI button or surface sends one [`UiCommand`] into
 //! [`UiCommandPort`] in one line; `shell-runtime` executes that command against
-//! `control-handlers`. UI crates never link `control-handlers`.
+//! `control-handlers`. A UI surface sends through this port; the direct links
+//! `ui-egui` still keeps to `control-handlers` are being removed.
 //! Owner: `quantick-ui-model` (command vocabulary and port);
 //! `quantick-shell-runtime` (execution).
 

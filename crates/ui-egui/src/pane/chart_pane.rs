@@ -10,7 +10,7 @@ use quantick_chart::pane_header::{
     BubbleSample, Capsule, CapsuleSide, FlowHeaderState, HeaderIntent, LayerGlyph, LayerToggle,
 };
 use quantick_chart::side_label::SideLabel;
-use quantick_control_handlers::bubble_scale::BubbleScalePane;
+use quantick_control_handlers::bubble_scale::BubbleScalePort as _;
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
 use quantick_session::pane_layers::PaneLayerRead;
@@ -132,6 +132,43 @@ impl TabPane for ChartPane {
     fn forget_lane_divider(&mut self) {
         self.frame.lane_divider_x = None;
     }
+    /// Every mode-entry path starts at its own fit, including source presets:
+    /// a new axis source (tape or candles) or entering or leaving tape only.
+    fn sync_price_axis_mode(&mut self) {
+        let modes = self.tape_modes();
+        use quantick_chart_interaction::pane::{Intent, update};
+        let effects = update(
+            &mut self.model,
+            Intent::PriceAxisMode {
+                tape_only: modes.0,
+                native_tape: modes.1,
+            },
+        );
+        if !effects.is_empty() {
+            self.price_view.reset();
+            self.frame.auto_range = None;
+        }
+    }
+    /// A time axis back where it opened: the candles' spacing, or the tape's
+    /// window onto its setting. The strip's double-click and the named call
+    /// both land here; `false`, and nothing moves, on a pane without that axis.
+    fn reset_time_axis(&mut self, tape: bool) -> bool {
+        if !self.has_time_axis(tape) {
+            return false;
+        }
+        match self.orderflow.as_mut().filter(|_| tape) {
+            Some(orderflow) => orderflow.reset_live_lane_window(),
+            None => self.model.viewport.reset_zoom(),
+        }
+        true
+    }
+    /// The last carve's collapse; warming refuses only the hand, as a call
+    /// brings its own values.
+    fn carved_band_refusal(&self, band: &quantick_drawings::DrawingBand) -> Option<&'static str> {
+        let carved = self.frame.bands.iter().find(|carved| carved.key == *band);
+        (carved.and_then(|carved| carved.refusal) == Some(bands::COLLAPSED_BAND_REFUSAL))
+            .then_some(bands::COLLAPSED_BAND_REFUSAL)
+    }
     fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
         quantick_layers::apply_states(&mut self.layer_write(), states);
     }
@@ -149,33 +186,6 @@ impl ChartPane {
             return None;
         }
         super::lane_rail::live_chip(self, self.frame.time_strip?.egui())
-    }
-
-    /// What the bubble size rule reads about this pane, the facts its size
-    /// sliders and `orderflow.bubbles.size.set` both judge; `None` without
-    /// an order-flow view.
-    pub(crate) fn bubble_scale_facts(&self) -> Option<BubbleScalePane> {
-        let config = self.orderflow.as_ref()?.cached_config();
-        let tick_chart = self.series.state.tick_membership().is_some();
-        Some(BubbleScalePane::of(config, tick_chart))
-    }
-
-    /// Every mode-entry path starts at its own fit, including source presets:
-    /// a new axis source (tape or candles) or entering or leaving tape only.
-    pub(crate) fn sync_price_axis_mode(&mut self) {
-        let modes = self.tape_modes();
-        use quantick_chart_interaction::pane::{Intent, update};
-        let effects = update(
-            &mut self.model,
-            Intent::PriceAxisMode {
-                tape_only: modes.0,
-                native_tape: modes.1,
-            },
-        );
-        if !effects.is_empty() {
-            self.price_view.reset();
-            self.frame.auto_range = None;
-        }
     }
 
     pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
@@ -318,18 +328,6 @@ impl ChartPane {
         );
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
         areas
-    }
-
-    /// Why a call takes no anchor on `band`: the last carve's collapse, else the shared rule.
-    /// Warming refuses only the hand; a call brings its own values.
-    pub(crate) fn band_refusal(
-        &self,
-        band: &quantick_drawings::DrawingBand,
-    ) -> Option<&'static str> {
-        let carved = self.frame.bands.iter().find(|carved| carved.key == *band);
-        (carved.and_then(|carved| carved.refusal) == Some(bands::COLLAPSED_BAND_REFUSAL))
-            .then_some(bands::COLLAPSED_BAND_REFUSAL)
-            .or_else(|| quantick_drawings::gesture::band_refusal(&self.indicators, &[], band))
     }
 
     #[cfg(any(feature = "scenario-harness", test))]
@@ -958,7 +956,7 @@ impl ChartPane {
     /// size rule `orderflow.bubbles.size.set` judges by too.
     pub(crate) fn flow_header_state(&self) -> Option<FlowHeaderState> {
         let owner = self.orderflow.as_ref()?;
-        let facts = self.bubble_scale_facts()?;
+        let facts = self.bubble_scale_pane().ok()?;
         let scale = |sample: BubbleSample| {
             let target = sample.target();
             facts

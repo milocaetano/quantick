@@ -13,7 +13,6 @@
 //! share a drag.
 
 mod axes_and_panes;
-mod bubbles;
 mod canvas_gestures;
 pub(crate) mod canvas_split;
 mod context_menu;
@@ -26,7 +25,6 @@ pub(crate) mod frame_stages;
 mod gesture_input;
 pub(crate) mod lane_rail;
 mod render_registry;
-mod tape;
 pub(crate) fn registered_layers() -> quantick_layers::LayerRegistry {
     render_registry::standard().layers()
 }

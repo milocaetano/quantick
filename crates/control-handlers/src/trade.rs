@@ -258,6 +258,39 @@ pub trait DeskReport {
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool);
 }
 
+/// The account a tab's paper trades on, when that account keeps the report's
+/// state: the host's own account, never a desk that reaches one, so the
+/// answer below cannot recurse.
+pub trait ReportingAccount: DeskReport {}
+
+/// Any host that dereferences to the tab's paper ([`TabPaper`]) answers its
+/// report through the account it trades on.
+impl<D, A> DeskReport for D
+where
+    D: DerefMut<Target = TabPaper<A>>,
+    A: ReportingAccount,
+{
+    fn show_report(&mut self, report: quantick_paper::report::scope::PreparedReport) {
+        self.account.show_report(report);
+    }
+    fn reset_report(&mut self) {
+        self.account.reset_report();
+    }
+    fn report_change(
+        &mut self,
+        change: Option<quantick_paper::report::snapshot::ReportChange>,
+        tz: TzOffset,
+    ) -> quantick_paper::report::snapshot::ReportReadout {
+        self.account.report_change(change, tz)
+    }
+    fn selected_trade_index(&self) -> Option<usize> {
+        self.account.selected_trade_index()
+    }
+    fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
+        self.account.ledger_view(change)
+    }
+}
+
 /// The active tab's paper desk as a trade action reaches it: the account the
 /// orders rest in, the ruler that shapes one order, and the bracket the
 /// ticket has armed.

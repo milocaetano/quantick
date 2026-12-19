@@ -6,7 +6,6 @@
 //! the local gateway workers.
 
 mod addressed_pane;
-mod annotate;
 pub(crate) mod chart;
 mod feed;
 mod gateway;
@@ -15,7 +14,6 @@ mod interaction;
 pub(crate) mod inventory;
 pub(crate) mod layout;
 mod pane_bubbles;
-mod ports;
 mod tab_scopes;
 pub(crate) use interaction::drawing_band_name;
 #[cfg(test)]
