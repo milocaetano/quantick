@@ -27,8 +27,7 @@ pub struct OrderLine {
     pub price: Decimal,
 }
 
-/// The broker's own exposure on a symbol other than the watched one, as a
-/// summary rather than lines.
+/// The broker's own exposure on a symbol other than the watched one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SymbolSummary {
     pub symbol: String,
@@ -61,26 +60,23 @@ pub struct Mismatch {
     pub symbol: String,
     /// The position's or order's ticket, where one is known.
     pub ticket: Option<u64>,
-    pub kind: Kind,
+    pub kind: MismatchKind,
 }
 
 /// What disagrees, with the broker's and the local numbers verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Kind {
+pub enum MismatchKind {
     /// The broker holds a position the local book does not.
     PositionUnbooked { broker: Decimal },
     /// Both hold a position on the symbol, with different net volumes.
     QtyDiffers { broker: Decimal, local: Decimal },
     /// The local book holds a position the broker does not.
     PositionMissing { local: Decimal },
-    /// A local working order the broker does not hold (a ghost): the local
-    /// line.
+    /// A local working order the broker does not hold (a ghost).
     OrderMissing(OrderLine),
-    /// An own order at the broker the local view does not know: the
-    /// broker's line.
+    /// An own order at the broker the local view does not know.
     OrderUnknown(OrderLine),
-    /// Own exposure on another symbol that the local view does not account
-    /// for: the broker's summary beside the local net and order count.
+    /// Own exposure on another symbol the local view does not account for.
     ExposureElsewhere {
         broker: SymbolSummary,
         local_net: Decimal,
@@ -89,7 +85,7 @@ pub enum Kind {
 }
 
 impl Mismatch {
-    fn at(symbol: &str, ticket: Option<u64>, kind: Kind) -> Self {
+    fn at(symbol: &str, ticket: Option<u64>, kind: MismatchKind) -> Self {
         Self {
             symbol: symbol.to_owned(),
             ticket,
@@ -97,81 +93,94 @@ impl Mismatch {
         }
     }
 
-    /// Symbol, kind (in declaration order) and ticket: the sort order, and
-    /// what identifies a mismatch across snapshots whatever its numbers.
     #[must_use]
-    pub fn key(&self) -> (String, u8, Option<u64>) {
+    pub fn key(&self) -> MismatchKey {
         let rank = match self.kind {
-            Kind::PositionUnbooked { .. } => 0,
-            Kind::QtyDiffers { .. } => 1,
-            Kind::PositionMissing { .. } => 2,
-            Kind::OrderMissing(_) => 3,
-            Kind::OrderUnknown(_) => 4,
-            Kind::ExposureElsewhere { .. } => 5,
+            MismatchKind::PositionUnbooked { .. } => 0,
+            MismatchKind::QtyDiffers { .. } => 1,
+            MismatchKind::PositionMissing { .. } => 2,
+            MismatchKind::OrderMissing(_) => 3,
+            MismatchKind::OrderUnknown(_) => 4,
+            MismatchKind::ExposureElsewhere { .. } => 5,
         };
-        (self.symbol.clone(), rank, self.ticket)
+        MismatchKey(self.symbol.clone(), rank, self.ticket)
     }
 }
 
-/// A net volume and the lowest ticket known for it.
+/// What identifies a [`Mismatch`] across snapshots, whatever its numbers, and
+/// its sort order: symbol, then kind in declaration order, then ticket.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MismatchKey(String, u8, Option<u64>);
+
 type Net = (Decimal, Option<u64>);
 
-/// The [`Net`] per symbol.
+/// The net volume and the lowest known ticket per symbol.
 fn nets(lines: &[PositionLine]) -> BTreeMap<&str, Net> {
     let mut nets: BTreeMap<&str, Net> = BTreeMap::new();
     for line in lines {
         let entry = nets.entry(&line.symbol).or_default();
-        entry.0 = entry.0.saturating_add(line.net);
+        entry.0 += line.net;
         entry.1 = entry.1.into_iter().chain(line.ticket).min();
     }
     nets
 }
 
-/// The position mismatch on `symbol` between a local and a broker net, each
-/// with its ticket, if the nets differ.
+/// The position mismatch between two nets on `symbol`, if they differ.
 fn position(symbol: &str, (local, mine): Net, (broker, theirs): Net) -> Option<Mismatch> {
     if local == broker {
         return None;
     }
+    let either = theirs.or(mine);
     Some(if local.is_zero() {
-        Mismatch::at(symbol, theirs, Kind::PositionUnbooked { broker })
+        Mismatch::at(symbol, theirs, MismatchKind::PositionUnbooked { broker })
     } else if broker.is_zero() {
-        Mismatch::at(symbol, mine, Kind::PositionMissing { local })
+        Mismatch::at(symbol, mine, MismatchKind::PositionMissing { local })
     } else {
-        Mismatch::at(symbol, theirs.or(mine), Kind::QtyDiffers { broker, local })
+        Mismatch::at(symbol, either, MismatchKind::QtyDiffers { broker, local })
     })
 }
 
-/// Every disagreement between `expected` and `observed`, sorted by
-/// [`Mismatch::key`]. Empty when they agree.
+/// Every disagreement, sorted by [`Mismatch::key`]; empty when the views
+/// agree, and when `observed.watched` is empty: call it only once the broker
+/// acknowledged the watch. Lines on any other symbol, on either side, compare
+/// through its summary. Orders match by ticket only, on purpose: a partial
+/// fill shows in the position check, and volume or price would flag every
+/// modify in flight. Never call it while a request, an entry or a close is
+/// in flight: the views legitimately differ then.
 #[must_use]
 pub fn reconcile(expected: &Expected, observed: &Observed) -> Vec<Mismatch> {
     let watched = observed.watched.as_str();
+    if watched.is_empty() {
+        return Vec::new();
+    }
     let mut local = nets(&expected.positions);
     let here = local.remove(watched).unwrap_or_default();
     let there = nets(&observed.positions).remove(watched);
     let mut out = Vec::from_iter(position(watched, here, there.unwrap_or_default()));
-
     let (mine, away): (Vec<&OrderLine>, Vec<_>) =
         expected.orders.iter().partition(|o| o.symbol == watched);
-    let theirs: Vec<&OrderLine> = observed.orders.iter().collect();
+    let (theirs, beyond): (Vec<&OrderLine>, Vec<_>) =
+        observed.orders.iter().partition(|o| o.symbol == watched);
     let held = |orders: &[&OrderLine], ticket| orders.iter().any(|o| o.ticket == ticket);
-    let missing: fn(OrderLine) -> Kind = Kind::OrderMissing;
-    for (orders, others, kind) in [
-        (&mine, &theirs, missing),
-        (&theirs, &mine, Kind::OrderUnknown),
-    ] {
-        for o in orders.iter().filter(|o| !held(others, o.ticket)) {
-            out.push(Mismatch::at(&o.symbol, Some(o.ticket), kind((*o).clone())));
-        }
+    for o in mine.iter().filter(|o| !held(&theirs, o.ticket)) {
+        let kind = MismatchKind::OrderMissing((*o).clone());
+        out.push(Mismatch::at(watched, Some(o.ticket), kind));
+    }
+    for o in theirs.iter().filter(|o| !held(&mine, o.ticket)) {
+        let kind = MismatchKind::OrderUnknown((*o).clone());
+        out.push(Mismatch::at(watched, Some(o.ticket), kind));
     }
 
     let mut summaries: BTreeMap<&str, SymbolSummary> = BTreeMap::new();
-    for line in observed.elsewhere.iter().filter(|s| s.symbol != watched) {
-        let sum = summaries.entry(&line.symbol).or_default();
-        sum.net = sum.net.saturating_add(line.net);
-        sum.positions += line.positions;
-        sum.orders += line.orders;
+    let told = (observed.elsewhere.iter()).map(|s| (&s.symbol, s.net, s.positions, s.orders));
+    let lines = observed.positions.iter().map(|p| (&p.symbol, p.net, 1, 0));
+    let orders = beyond.iter().map(|o| (&o.symbol, Decimal::ZERO, 0, 1));
+    let all = told.chain(lines).chain(orders);
+    for (symbol, net, positions, orders) in all.filter(|line| line.0 != watched) {
+        let sum = summaries.entry(symbol).or_default();
+        sum.net += net;
+        sum.positions += positions;
+        sum.orders += orders;
     }
     let mut symbols: BTreeSet<&str> = local.keys().copied().collect();
     symbols.extend(summaries.keys());
@@ -184,7 +193,7 @@ pub fn reconcile(expected: &Expected, observed: &Observed) -> Vec<Mismatch> {
         let unaccounted = net.is_zero() && orders == 0;
         let silent = broker.net.is_zero() && broker.positions == 0 && broker.orders == 0;
         if unaccounted && !silent || !unaccounted && orders != broker.orders {
-            let kind = Kind::ExposureElsewhere {
+            let kind = MismatchKind::ExposureElsewhere {
                 broker,
                 local_net: net,
                 local_orders: orders,
@@ -202,7 +211,7 @@ pub fn reconcile(expected: &Expected, observed: &Observed) -> Vec<Mismatch> {
 /// Keeps the mismatches present in two consecutive snapshots.
 #[derive(Debug, Clone, Default)]
 pub struct Persisting {
-    previous: BTreeSet<(String, u8, Option<u64>)>,
+    previous: BTreeSet<MismatchKey>,
 }
 
 impl Persisting {

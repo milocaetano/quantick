@@ -41,7 +41,7 @@ fn observed(positions: Vec<PositionLine>, orders: Vec<OrderLine>) -> Observed {
 }
 
 /// A mismatch on the watched symbol.
-fn at(ticket: Option<u64>, kind: Kind) -> Mismatch {
+fn at(ticket: Option<u64>, kind: MismatchKind) -> Mismatch {
     Mismatch {
         symbol: WATCHED.to_owned(),
         ticket,
@@ -72,7 +72,7 @@ fn a_broker_position_the_book_lacks_is_unbooked() {
     );
     let want = at(
         Some(7),
-        Kind::PositionUnbooked {
+        MismatchKind::PositionUnbooked {
             broker: Decimal::from(-3),
         },
     );
@@ -87,7 +87,7 @@ fn a_different_net_volume_carries_both_numbers() {
     };
     let found = reconcile(&expected, &observed(vec![pos(WATCHED, 7, 3)], vec![]));
     let (broker, local) = (Decimal::from(3), Decimal::from(2));
-    let want = at(Some(7), Kind::QtyDiffers { broker, local });
+    let want = at(Some(7), MismatchKind::QtyDiffers { broker, local });
     assert_eq!(found, vec![want]);
 }
 
@@ -100,7 +100,7 @@ fn a_booked_position_the_broker_lacks_is_missing() {
     let found = reconcile(&expected, &observed(vec![], vec![]));
     let want = at(
         Some(7),
-        Kind::PositionMissing {
+        MismatchKind::PositionMissing {
             local: Decimal::from(2),
         },
     );
@@ -116,7 +116,7 @@ fn a_local_order_the_broker_lacks_is_a_ghost() {
     let found = reconcile(&expected, &observed(vec![], vec![]));
     assert_eq!(
         found,
-        vec![at(Some(11), Kind::OrderMissing(order(WATCHED, 11)))]
+        vec![at(Some(11), MismatchKind::OrderMissing(order(WATCHED, 11)))]
     );
 }
 
@@ -128,7 +128,7 @@ fn a_broker_order_the_local_view_lacks_is_unknown() {
     );
     assert_eq!(
         found,
-        vec![at(Some(11), Kind::OrderUnknown(order(WATCHED, 11)))]
+        vec![at(Some(11), MismatchKind::OrderUnknown(order(WATCHED, 11)))]
     );
 }
 
@@ -137,7 +137,7 @@ fn exposure_on_another_symbol_the_local_view_ignores_is_reported() {
     let mut seen = observed(vec![], vec![]);
     seen.elsewhere = vec![summary("WDOF26", 1, 1, 2), summary("PETR4", 0, 0, 0)];
     let found = reconcile(&Expected::default(), &seen);
-    let kind = Kind::ExposureElsewhere {
+    let kind = MismatchKind::ExposureElsewhere {
         broker: summary("WDOF26", 1, 1, 2),
         local_net: Decimal::ZERO,
         local_orders: 0,
@@ -160,7 +160,7 @@ fn another_symbol_is_compared_by_its_summary() {
     seen.elsewhere = vec![summary("WDOF26", 1, 1, 0)];
     let found = reconcile(&expected, &seen);
     let (broker, local) = (Decimal::ONE, Decimal::from(2));
-    let qty = Kind::QtyDiffers { broker, local };
+    let qty = MismatchKind::QtyDiffers { broker, local };
     let want = Mismatch {
         symbol: "WDOF26".to_owned(),
         ticket: Some(9),
@@ -169,7 +169,7 @@ fn another_symbol_is_compared_by_its_summary() {
     assert_eq!(found, vec![want]);
     seen.elsewhere.clear();
     let found = reconcile(&expected, &seen);
-    let kind = Kind::PositionMissing {
+    let kind = MismatchKind::PositionMissing {
         local: Decimal::from(2),
     };
     let want = Mismatch {
@@ -178,6 +178,97 @@ fn another_symbol_is_compared_by_its_summary() {
         kind,
     };
     assert_eq!(found, vec![want]);
+}
+
+#[test]
+fn a_flip_from_short_to_long_differs_in_quantity() {
+    let expected = Expected {
+        positions: vec![pos(WATCHED, 7, -2)],
+        orders: vec![],
+    };
+    let found = reconcile(&expected, &observed(vec![pos(WATCHED, 8, 1)], vec![]));
+    let (broker, local) = (Decimal::ONE, Decimal::from(-2));
+    assert_eq!(
+        found,
+        vec![at(Some(8), MismatchKind::QtyDiffers { broker, local })]
+    );
+}
+
+#[test]
+fn several_lines_on_the_watched_symbol_net_before_comparing() {
+    let expected = Expected {
+        positions: vec![pos(WATCHED, 7, 2)],
+        orders: vec![],
+    };
+    let lines = vec![pos(WATCHED, 8, 3), pos(WATCHED, 7, -1)];
+    assert_eq!(reconcile(&expected, &observed(lines, vec![])), Vec::new());
+}
+
+#[test]
+fn volumes_compare_by_value_not_by_scale() {
+    let line = |net| PositionLine {
+        net,
+        ..pos(WATCHED, 7, 0)
+    };
+    let expected = Expected {
+        positions: vec![line(Decimal::new(10, 1))],
+        orders: vec![],
+    };
+    let seen = observed(vec![line(Decimal::new(100, 2))], vec![]);
+    assert_eq!(reconcile(&expected, &seen), Vec::new());
+}
+
+#[test]
+fn a_summary_of_the_watched_symbol_is_ignored() {
+    let mut seen = observed(vec![], vec![]);
+    seen.elsewhere = vec![summary(WATCHED, 5, 1, 1)];
+    assert_eq!(reconcile(&Expected::default(), &seen), Vec::new());
+}
+
+#[test]
+fn an_order_count_elsewhere_differs_even_where_the_symbol_is_accounted_for() {
+    let expected = Expected {
+        positions: vec![pos("WDOF26", 9, 1)],
+        orders: vec![order("WDOF26", 12)],
+    };
+    let mut seen = observed(vec![], vec![]);
+    seen.elsewhere = vec![summary("WDOF26", 1, 1, 0)];
+    let kind = MismatchKind::ExposureElsewhere {
+        broker: summary("WDOF26", 1, 1, 0),
+        local_net: Decimal::ONE,
+        local_orders: 1,
+    };
+    let want = Mismatch {
+        symbol: "WDOF26".to_owned(),
+        ticket: None,
+        kind,
+    };
+    assert_eq!(reconcile(&expected, &seen), vec![want]);
+}
+
+#[test]
+fn an_empty_watched_symbol_reports_nothing() {
+    let seen = Observed {
+        watched: String::new(),
+        ..observed(vec![pos("X", 1, 1)], vec![])
+    };
+    assert_eq!(reconcile(&Expected::default(), &seen), Vec::new());
+}
+
+#[test]
+fn broker_lines_on_another_symbol_fold_into_its_summary() {
+    let seen = observed(vec![pos("WDOF26", 3, -2)], vec![order("WDOF26", 4)]);
+    let kind = MismatchKind::ExposureElsewhere {
+        broker: summary("WDOF26", -2, 1, 1),
+        local_net: Decimal::ZERO,
+        local_orders: 0,
+    };
+    let want = Mismatch {
+        symbol: "WDOF26".to_owned(),
+        ticket: None,
+        kind,
+    };
+    assert_eq!(reconcile(&Expected::default(), &seen), vec![want]);
 }
 
 #[test]
@@ -192,7 +283,7 @@ fn output_is_sorted_by_symbol_then_kind_then_ticket() {
         .iter()
         .map(Mismatch::key)
         .collect();
-    let key = |s: &str, k, t| (s.to_owned(), k, t);
+    let key = |s: &str, k, t| MismatchKey(s.to_owned(), k, t);
     let want = vec![
         key("AAA", 5, None),
         key(WATCHED, 2, Some(7)),
@@ -245,38 +336,35 @@ prop_compose! {
     }
 }
 
-/// The broker's view of exactly what `expected` holds.
+/// The broker's view of exactly what `expected` holds, its summaries folded
+/// here by hand.
 fn mirror(expected: &Expected) -> Observed {
     let here = |symbol: &str| symbol == WATCHED;
-    let mut seen = observed(
-        expected
-            .positions
-            .iter()
-            .filter(|p| here(&p.symbol))
-            .cloned()
-            .collect(),
-        expected
-            .orders
-            .iter()
-            .filter(|o| here(&o.symbol))
-            .cloned()
-            .collect(),
-    );
-    for (symbol, (net, _)) in nets(&expected.positions)
-        .into_iter()
-        .filter(|(s, _)| !here(s))
-    {
-        let positions = usize::from(!net.is_zero());
-        seen.elsewhere.push(SymbolSummary {
-            net,
-            positions,
-            ..summary(symbol, 0, 0, 0)
-        });
+    let positions = expected.positions.iter().filter(|p| here(&p.symbol));
+    let orders = expected.orders.iter().filter(|o| here(&o.symbol));
+    let mut seen = observed(positions.cloned().collect(), orders.cloned().collect());
+    let mut away: BTreeMap<&str, (Decimal, usize)> = BTreeMap::new();
+    for p in expected.positions.iter().filter(|p| !here(&p.symbol)) {
+        away.entry(&p.symbol).or_default().0 += p.net;
     }
     for o in expected.orders.iter().filter(|o| !here(&o.symbol)) {
-        seen.elsewhere.push(summary(&o.symbol, 0, 0, 1));
+        away.entry(&o.symbol).or_default().1 += 1;
+    }
+    for (symbol, (net, orders)) in away {
+        let positions = usize::from(!net.is_zero());
+        let line = SymbolSummary {
+            net,
+            ..summary(symbol, 0, positions, orders)
+        };
+        seen.elsewhere.push(line);
     }
     seen
+}
+
+prop_compose! {
+    fn any_summary()(sym in 0usize..3, net in -5i64..5, positions in 0usize..3, orders in 0usize..3) -> SymbolSummary {
+        summary(["WINZ25", "WDOF26", "PETR4"][sym], net, positions, orders)
+    }
 }
 
 proptest! {
@@ -296,9 +384,10 @@ proptest! {
         orders in prop::collection::vec(any_order(), 0..6),
         seen_positions in prop::collection::vec(any_position(), 0..6),
         seen_orders in prop::collection::vec(any_order(), 0..6),
+        elsewhere in prop::collection::vec(any_summary(), 0..4),
     ) {
         let expected = Expected { positions, orders };
-        let seen = observed(seen_positions, seen_orders);
+        let seen = Observed { elsewhere, ..observed(seen_positions, seen_orders) };
         let first = reconcile(&expected, &seen);
         prop_assert_eq!(&first, &reconcile(&expected.clone(), &seen.clone()));
         let keys: Vec<_> = first.iter().map(Mismatch::key).collect();
