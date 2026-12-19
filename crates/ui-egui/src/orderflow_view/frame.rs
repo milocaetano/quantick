@@ -105,7 +105,7 @@ impl OrderflowView {
             price_range: bubbles.0,
             bubbles: placed.as_deref(),
         };
-        let layers = pane::depth_layers_marked(pass, &mut clock);
+        let layers = pane::depth_layers(pass, &mut clock);
         paint_layers(painter, &layers);
         clock.ended(FrameStage::Paint, Some(primitives(&layers)));
         self.record_stages(clock.laps());

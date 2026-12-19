@@ -101,6 +101,14 @@ impl StageMarks for () {
     fn ended(&mut self, _: FrameStage, _: Option<usize>) {}
 }
 
+/// Records every mark in order, for the tests that check where stages end.
+#[cfg(any(test, feature = "test-support"))]
+impl StageMarks for Vec<(FrameStage, Option<usize>)> {
+    fn ended(&mut self, stage: FrameStage, primitives: Option<usize>) {
+        self.push((stage, primitives));
+    }
+}
+
 /// One stage's cost within one frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lap {

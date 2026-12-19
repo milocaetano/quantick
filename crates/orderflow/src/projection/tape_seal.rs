@@ -18,6 +18,7 @@ use super::{AggressionPrimitive, HeatmapProjection, PriceWindow, TapeFacts, Volu
 use crate::HeatmapConfig;
 use crate::config::theme::OrderflowRenderStyle;
 use crate::interaction::AggressionCluster;
+use crate::rebuild_cause::TapeRefold;
 use crate::timeline::BarTimeline;
 
 /// One run of publications that agree on every sealed cell. Compared by
@@ -48,12 +49,19 @@ impl TapeKey {
         }
     }
 
-    /// Whether cells folded now under `config` in `window_ms` windows would
-    /// carry this key; [`Self::of`] without building one.
-    pub(crate) fn folds_as(&self, config: &HeatmapConfig, window_ms: i64) -> bool {
-        self.window_ms == window_ms
-            && self.native_width == native_grouping(config).bucket_width
-            && *self.fold == config.tape_fold()
+    /// What keeps cells folded now under `config` in `window_ms` windows
+    /// from carrying this key; `None` when they would carry it. [`Self::of`]
+    /// without building one.
+    pub(crate) fn refold(&self, config: &HeatmapConfig, window_ms: i64) -> Option<TapeRefold> {
+        if self.window_ms != window_ms {
+            Some(TapeRefold::Window)
+        } else if self.native_width != native_grouping(config).bucket_width {
+            Some(TapeRefold::Bucket)
+        } else if *self.fold != config.tape_fold() {
+            Some(TapeRefold::FoldSettings)
+        } else {
+            None
+        }
     }
 }
 

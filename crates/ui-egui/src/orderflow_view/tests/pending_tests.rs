@@ -62,6 +62,7 @@ fn frame(view: &mut OrderflowView, prints: &[Trade]) -> Option<Arc<VisibleOrderf
             height_px: 400.0,
             lane_bars: vec![(partial.open_time, partial.close_time)],
         }),
+        &mut (),
     )
 }
 

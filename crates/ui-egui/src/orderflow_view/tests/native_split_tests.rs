@@ -101,6 +101,7 @@ fn frame_with_lane(
                 height_px: HEIGHT_PX,
                 lane_bars: lane_bars.clone(),
             }),
+            &mut (),
         )
     };
     let _ = ask(view);

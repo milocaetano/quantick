@@ -25,6 +25,7 @@ use crate::HeatmapConfig;
 use crate::grouping::{GroupingWindow, sweep_grouped_runs};
 use crate::history::{CoverageSegment, LiquidityHistory};
 use crate::interaction::{AggressionCluster, LiquidityEvent, correlate_carried, liquidity_events};
+use crate::rebuild_cause::TapeRefold;
 use crate::timeline::BarTimeline;
 
 /// What one live pass hands the next beside its native cells.
@@ -114,11 +115,11 @@ pub(crate) fn seal_from_ms(history: &LiquidityHistory, timeline: &BarTimeline) -
 
 /// Where the live pass must start folding prints again, when every native
 /// cell before it can be copied from `previous`, the last publication's tape;
-/// `None` folds the whole tape.
+/// otherwise why the whole tape is folded again.
 pub(crate) fn reusable_through<'a>(
     previous: &'a TapeFacts,
     inputs: &NativeInputs<'_>,
-) -> Option<Continuation<'a>> {
+) -> Result<Continuation<'a>, TapeRefold> {
     let NativeInputs {
         history,
         dots,
@@ -126,14 +127,16 @@ pub(crate) fn reusable_through<'a>(
         lane_from_ms,
         ..
     } = *inputs;
-    let seal = previous.seal.as_ref()?;
-    let carry = previous.carry.as_deref()?;
+    let (Some(seal), Some(carry)) = (previous.seal.as_ref(), previous.carry.as_deref()) else {
+        return Err(TapeRefold::Unsealed);
+    };
     let config = history.config();
     let reach = config.liquidity_correlation_ms.max(0);
     let evidence = carry.evidence.as_ref();
-    if evidence.is_some() != evidence_on(config, inputs.coverage) {
-        return None;
-    }
+    refold_if(
+        evidence.is_some() != evidence_on(config, inputs.coverage),
+        TapeRefold::Evidence,
+    )?;
     // A print near the seal may still pull a reduction across it; one this
     // far after it cannot (`seal_from_ms`).
     let fresh_from_ms = if evidence.is_some() {
@@ -142,23 +145,40 @@ pub(crate) fn reusable_through<'a>(
         seal.through_ms
     };
     let recorded = history.counters().aggressions_recorded;
-    let fresh = usize::try_from(recorded.checked_sub(seal.recorded)?).ok()?;
+    let fresh = (recorded.checked_sub(seal.recorded))
+        .and_then(|fresh| usize::try_from(fresh).ok())
+        .ok_or(TapeRefold::HistoryCut)?;
     let retained = history.aggression_count();
     let coverage_until = seal.through_ms.saturating_add(reach);
-    let tape = seal.key.folds_as(config, dots.tape_window_ms)
-        && dots.native_tape
-        && dots.tape_level_ticks == 1
-        && clipped(inputs.coverage, coverage_until).eq(clipped(&carry.coverage, coverage_until))
-        && seal
+    if let Some(cause) = seal.key.refold(config, dots.tape_window_ms) {
+        return Err(cause);
+    }
+    refold_if(
+        !dots.native_tape || dots.tape_level_ticks != 1,
+        TapeRefold::Level,
+    )?;
+    refold_if(
+        !clipped(inputs.coverage, coverage_until).eq(clipped(&carry.coverage, coverage_until)),
+        TapeRefold::Coverage,
+    )?;
+    refold_if(
+        !(seal
             .lane_from_ms
             .is_some_and(|previous| lane_from_ms >= previous)
-        && live_from_ms <= lane_from_ms
-        && history.evicted_through_ms() >= previous.evicted_through_ms
-        && fresh <= retained
-        && history.aggressions().skip(retained - fresh).all(|print| {
+            && live_from_ms <= lane_from_ms),
+        TapeRefold::LaneStart,
+    )?;
+    refold_if(
+        history.evicted_through_ms() < previous.evicted_through_ms || fresh > retained,
+        TapeRefold::HistoryCut,
+    )?;
+    refold_if(
+        !history.aggressions().skip(retained - fresh).all(|print| {
             window_start(print.timestamp_ms, dots.tape_window_ms) >= seal.through_ms
                 && print.timestamp_ms >= fresh_from_ms
-        });
+        }),
+        TapeRefold::LatePrint,
+    )?;
     let matched = evidence.is_none_or(|evidence| {
         let evicted = history.evicted_through_ms();
         evidence.through_ms == seal.through_ms
@@ -174,10 +194,15 @@ pub(crate) fn reusable_through<'a>(
             && (evicted == previous.evicted_through_ms
                 || evicted.is_none_or(|evicted| evicted < live_from_ms))
     });
-    (tape && matched).then_some(Continuation {
+    refold_if(!matched, TapeRefold::Evidence)?;
+    Ok(Continuation {
         through_ms: seal.through_ms,
         evidence,
     })
+}
+
+fn refold_if(refolds: bool, cause: TapeRefold) -> Result<(), TapeRefold> {
+    if refolds { Err(cause) } else { Ok(()) }
 }
 
 /// The coverage a print or reduction before `until_ms` can be keyed on.

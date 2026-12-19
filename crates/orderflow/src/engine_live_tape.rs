@@ -3,7 +3,7 @@ use super::BookEngine;
 use crate::projection::{
     SealInputs, TapeKey, project_bbo_paths, project_live_folded, seal_from_ms, seal_tape,
 };
-use crate::rebuild_cause::Invalidation;
+use crate::rebuild_cause::{Invalidation, TapeFold};
 use crate::{BarTimeline, HeatmapProjection, PriceWindow, SettledProjection, VolumeDots};
 use std::sync::Arc;
 
@@ -60,7 +60,7 @@ impl BookEngine {
         // A sealed native tape is drawn from its cells: its marks are not built.
         let seal_from_ms = seal_from_ms(&self.history, timeline);
         let leave_tape_marks = seal_from_ms.is_some() && self.view.leaves_tape_marks();
-        let live = project_live_folded(
+        let (live, tape_fold) = project_live_folded(
             &self.history,
             timeline,
             prices,
@@ -70,6 +70,11 @@ impl BookEngine {
             &mut self.view.lane_fold,
             leave_tape_marks,
         );
+        if let Some(fold) = tape_fold
+            && self.rebuilds.note_tape(fold)
+        {
+            journal_tape_fold(&self.symbol, fold);
+        }
         // The count cap leaves the live half's prints, so the next pass can
         // continue this one (`reusable_through`); never more than a window
         // before the tape, so candles panned far back pin nothing.
@@ -100,4 +105,23 @@ impl BookEngine {
         }
         projection
     }
+}
+
+/// Journal a live pass that did something else with the native tape than
+/// the pass before: continued its seal, or folded it again and why.
+fn journal_tape_fold(symbol: &str, fold: TapeFold) {
+    let (outcome, cause) = match fold {
+        TapeFold::Continued => ("continued", None),
+        TapeFold::Refolded(cause) => ("refolded", Some(cause)),
+    };
+    tracing::info!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "HEATMAP_TAPE_FOLD_CHANGED",
+        symbol,
+        outcome,
+        cause = cause.map(tracing::field::display),
+        action = "observe",
+        "order-flow native tape fold changed"
+    );
 }

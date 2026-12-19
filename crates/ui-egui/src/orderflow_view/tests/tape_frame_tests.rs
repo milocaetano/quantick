@@ -37,6 +37,7 @@ fn zooming_the_tape_repositions_the_cached_frame_before_the_worker_answers() {
             height_px: 400.0,
             lane_bars: vec![(0, 1_000)],
         }),
+        &mut (),
     );
     view.flush_for_test();
     let frame = view.published.frame.clone().expect("the tape projected");
@@ -105,6 +106,7 @@ fn tick_style_edits_keep_retained_tape_membership_and_paint_unchanged() {
             height_px: 400.0,
             lane_bars: vec![(1_000, 3_000)],
         }),
+        &mut (),
     );
     view.flush_for_test();
     let frame = view.published.frame.clone().unwrap();

@@ -10,6 +10,7 @@ use super::grouping::EffectiveGrouping;
 use super::history::LiquidityHistory;
 pub use super::interaction::LiquidityEvidence;
 use super::interaction::{LiquidityEvent, correlate_liquidity};
+use super::rebuild_cause::{TapeFold, TapeRefold};
 use super::timeline::BarTimeline;
 
 mod bbo_lines;
@@ -432,6 +433,7 @@ pub fn project_live_after(
     project_live_folded(
         history, timeline, prices, settled, dots, previous, &mut fold, false,
     )
+    .0
 }
 
 /// [`project_live_after`] on the lane `fold` its worker keeps between
@@ -439,7 +441,8 @@ pub fn project_live_after(
 /// With `leave_tape_marks`, a native tape's marks are not built: the painter
 /// places its dots from the cells ([`LiveMarks::tape_facts`]), which the
 /// frame seals, and only their count and price span are kept
-/// ([`LiveMarks::unbuilt`]).
+/// ([`LiveMarks::unbuilt`]). Beside the marks, what the pass did with the
+/// native tape; `None` when it folded none.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn project_live_folded(
@@ -451,10 +454,10 @@ pub fn project_live_folded(
     previous: Option<&TapeFacts>,
     fold: &mut LaneFold,
     leave_tape_marks: bool,
-) -> LiveMarks {
+) -> (LiveMarks, Option<TapeFold>) {
     let config = history.config();
     if !settled.enabled || !config.any_layer_enabled() {
-        return LiveMarks::default();
+        return (LiveMarks::default(), None);
     }
     let live_now_x = timeline
         .live_now_position()
@@ -473,14 +476,17 @@ pub fn project_live_folded(
     // Hidden bubbles are not a reason to skip: prints still label reductions as
     // aggression-aligned, so they are clustered and matched, and only marks drop later.
     let Some(live_from_ms) = settled.live_from_ms else {
-        return LiveMarks {
-            live_now_x,
-            cells,
-            gaps,
-            dropped_cells,
-            current_book,
-            ..LiveMarks::default()
-        };
+        return (
+            LiveMarks {
+                live_now_x,
+                cells,
+                gaps,
+                dropped_cells,
+                current_book,
+                ..LiveMarks::default()
+            },
+            None,
+        );
     };
     // Literally the same rule as the settled half; the renderer handles a one-sided
     // frame (`RenderContext::bubbles`).
@@ -507,9 +513,17 @@ pub fn project_live_folded(
                 live_from_ms,
                 lane_from_ms,
             });
-    let continuation = previous
-        .zip(native.as_ref())
-        .and_then(|(previous, native)| tape_reuse::reusable_through(previous, native));
+    let reuse = native.as_ref().map(|native| {
+        previous
+            .ok_or(TapeRefold::Unsealed)
+            .and_then(|previous| tape_reuse::reusable_through(previous, native))
+    });
+    let tape_fold = reuse.as_ref().map(|reuse| {
+        reuse
+            .as_ref()
+            .map_or_else(|cause| TapeFold::Refolded(*cause), |_| TapeFold::Continued)
+    });
+    let continuation = reuse.and_then(Result::ok);
     let through_ms = continuation.map(|continuation| continuation.through_ms);
     let mut tier = cluster_tier(
         history,
@@ -631,7 +645,7 @@ pub fn project_live_folded(
     tape_marks.append(&mut slot_marks);
     let folded_aggressions = before.saturating_sub(tape_marks.len());
 
-    LiveMarks {
+    let marks = LiveMarks {
         aggressions: tape_marks,
         tape_facts,
         liquidity_events: event_primitives(events, timeline, prices, settled.effective_grouping),
@@ -644,7 +658,8 @@ pub fn project_live_folded(
         dropped_cells,
         current_book,
         unbuilt,
-    }
+    };
+    (marks, tape_fold)
 }
 
 /// The quantity a full-size volume dot holds: the dots' own

@@ -375,6 +375,7 @@ fn worker_round_trip_publishes_book_state_and_frame() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     assert!(first.is_none());
     view.flush_for_test();
@@ -386,6 +387,7 @@ fn worker_round_trip_publishes_book_state_and_frame() {
             None,
             (98.0, 102.0),
             None,
+            &mut (),
         )
         .expect("published frame");
     assert!(frame.projection.enabled);
@@ -511,6 +513,7 @@ fn the_projection_request_window_clips_the_published_ladder() {
         None,
         (100.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
 
@@ -738,6 +741,7 @@ fn bubbles_project_while_book_capture_stays_off() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
     let frame = view
@@ -748,6 +752,7 @@ fn bubbles_project_while_book_capture_stays_off() {
             None,
             (98.0, 102.0),
             None,
+            &mut (),
         )
         .expect("published frame");
     // One print, two marks, and both are meant: the tape draws it where it
@@ -790,7 +795,8 @@ fn bubbles_project_while_book_capture_stays_off() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_some(),
         "a tape nobody switched off may not lose the frame that feeds it"
@@ -809,7 +815,8 @@ fn bubbles_project_while_book_capture_stays_off() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_none()
     );
@@ -847,6 +854,7 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
     let frame = view
@@ -857,6 +865,7 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
             None,
             (98.0, 102.0),
             None,
+            &mut (),
         )
         .expect("the strip's own frame");
     // The one print reaches the frame twice on purpose: once on the tape,
@@ -891,7 +900,8 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_none()
     );
@@ -945,6 +955,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
                 None,
                 (98.0, 102.0),
                 Some(geometry.clone()),
+                &mut (),
             )
         };
         project(&mut view);
@@ -1071,6 +1082,7 @@ fn a_candle_price_refit_never_touches_the_config() {
                 height_px: 400.0,
                 lane_bars: vec![(1_000, 200_000), (200_000, 401_000)],
             }),
+            &mut (),
         );
         view.flush_for_test();
         assert_eq!(view.config, settled, "a refit to {price_range:?}");
@@ -1090,6 +1102,7 @@ fn disabling_capture_drops_the_published_frame() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
     assert!(
@@ -1099,7 +1112,8 @@ fn disabling_capture_drops_the_published_frame() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_some()
     );
@@ -1121,7 +1135,8 @@ fn disabling_capture_drops_the_published_frame() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_some()
     );
@@ -1135,7 +1150,8 @@ fn disabling_capture_drops_the_published_frame() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_none()
     );

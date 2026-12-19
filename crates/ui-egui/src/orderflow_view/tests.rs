@@ -281,6 +281,7 @@ fn semantic_pointer_resolves_the_same_heat_cell_the_renderer_projects() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
     view.project_visible(
@@ -290,6 +291,7 @@ fn semantic_pointer_resolves_the_same_heat_cell_the_renderer_projects() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
 
     let frame = view.published.frame.as_deref().expect("published frame");
@@ -362,6 +364,7 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
             None,
             (98.0, 102.0),
             None,
+            &mut (),
         );
         view.flush_for_test();
         view.project_visible(
@@ -371,6 +374,7 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
             None,
             (98.0, 102.0),
             None,
+            &mut (),
         );
         let frame = view.published.frame.as_ref().unwrap();
         let cell = frame
@@ -434,7 +438,7 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
         let bars = [bar(900, 1_100)];
         let project = |view: &mut OrderflowView| {
             let timeline = visible_timeline(&bars);
-            view.project_visible(timeline, true, true, None, (98.0, 102.0), None)
+            view.project_visible(timeline, true, true, None, (98.0, 102.0), None, &mut ())
         };
         project(&mut view);
         view.flush_for_test();

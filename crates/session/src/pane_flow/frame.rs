@@ -25,32 +25,11 @@ use super::{OrderflowPane, VisibleBarTimeline};
 impl<T: WorkerThreads> OrderflowPane<T> {
     /// Request projection of the visible bar slice and return the newest
     /// already-built frame. Never blocks: a heavy projection only delays the
-    /// next frame swap, not the UI.
-    pub fn project_visible(
-        &mut self,
-        timeline: VisibleBarTimeline<'_>,
-        lane: bool,
-        on_newest_bar: bool,
-        lane_reference_ms: Option<i64>,
-        price_range: (f64, f64),
-        pane_geometry: Option<PaneGeometry>,
-    ) -> Option<Arc<VisibleOrderflow>> {
-        self.project_visible_marked(
-            timeline,
-            lane,
-            on_newest_bar,
-            lane_reference_ms,
-            price_range,
-            pane_geometry,
-            &mut (),
-        )
-    }
-
-    /// [`Self::project_visible`], marking where the request and the pending
-    /// tape's frame end on `marks`. Opens the pane's next frame of stage
+    /// next frame swap, not the UI. Marks where the request and the pending
+    /// tape's frame end on `marks`, and opens the pane's next frame of stage
     /// timings ([`Self::record_stages`]).
     #[allow(clippy::too_many_arguments)]
-    pub fn project_visible_marked(
+    pub fn project_visible(
         &mut self,
         timeline: VisibleBarTimeline<'_>,
         lane: bool,
@@ -105,7 +84,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         })
     }
 
-    /// Add one stage pass's laps to the frame [`Self::project_visible_marked`] opened.
+    /// Add one stage pass's laps to the frame [`Self::project_visible`] opened.
     pub fn record_stages(&self, laps: &FrameLaps) {
         self.stage_timings.borrow_mut().absorb(laps);
     }

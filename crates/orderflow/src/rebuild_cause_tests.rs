@@ -1,5 +1,6 @@
 use super::{
-    ConfigField, Invalidation, LayoutPart, RECENT_SETTLED, RebuildRecord, RequestPart, SettledCause,
+    ConfigField, Invalidation, LayoutPart, RECENT_SETTLED, RebuildRecord, RequestPart,
+    SettledCause, TapeFold, TapeRefold,
 };
 use crate::HeatmapConfig;
 use crate::engine::ProjectionRequest;
@@ -112,5 +113,30 @@ fn the_record_keeps_counts_per_cause_and_only_the_newest_settled_causes() {
     assert_eq!(
         record.settled[&SettledCause::NewData],
         RECENT_SETTLED as u64
+    );
+}
+
+#[test]
+fn a_tape_fold_is_counted_and_a_change_of_outcome_is_worth_a_journal_line() {
+    let refolded = |cause| TapeFold::Refolded(cause);
+    let rows = [
+        (TapeFold::Continued, true),
+        (TapeFold::Continued, false),
+        (refolded(TapeRefold::LatePrint), true),
+        (refolded(TapeRefold::LatePrint), false),
+        (refolded(TapeRefold::Window), true),
+        (TapeFold::Continued, true),
+    ];
+    let mut record = RebuildRecord::default();
+    for (pass, (fold, changed)) in rows.into_iter().enumerate() {
+        assert_eq!(record.note_tape(fold), changed, "pass {pass}: {fold:?}");
+    }
+    assert_eq!(record.tape_continued, 3);
+    let counted: Vec<_> = (record.tape_refolded.iter())
+        .map(|(cause, count)| (cause.to_string(), *count))
+        .collect();
+    assert_eq!(
+        counted,
+        [("window".to_owned(), 1), ("late_print".to_owned(), 2)]
     );
 }

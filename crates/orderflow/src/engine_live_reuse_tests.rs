@@ -8,9 +8,10 @@
 //! the carried allocation), and that the lineage survives the window sliding.
 use super::*;
 use crate::projection::{
-    LaneFold, LiveMarks, NativeInputs, SealInputs, TapeFacts, TapeKey, UnbuiltMarks, VolumeDots,
-    project_live_folded, project_settled, reusable_through, seal_from_ms, seal_tape,
+    LaneFold, LiveMarks, SealInputs, TapeFacts, TapeKey, UnbuiltMarks, VolumeDots,
+    project_live_folded, project_settled, seal_from_ms, seal_tape,
 };
+use crate::rebuild_cause::TapeFold;
 
 /// What one played session observed.
 struct Played {
@@ -137,7 +138,7 @@ fn play_tuned(
         let settled = settled.as_ref().unwrap();
         let reuse = previous.as_ref();
         // The complete pass: one read of everything, every run placed.
-        let complete = project_live_folded(
+        let (complete, _) = project_live_folded(
             history,
             &timeline,
             prices,
@@ -147,7 +148,7 @@ fn play_tuned(
             &mut LaneFold::placing_every_run(),
             false,
         );
-        let live = project_live_folded(
+        let (live, tape_fold) = project_live_folded(
             history,
             &timeline,
             prices,
@@ -186,19 +187,7 @@ fn play_tuned(
         played.passes += 1;
         played.dropped_cells += live.dropped_cells;
         played.current_rows += live.cells.iter().filter(|cell| cell.current_book).count();
-        played.continued += usize::from(reuse.is_some_and(|reuse| {
-            let inputs = NativeInputs {
-                history,
-                timeline: &timeline,
-                prices,
-                settled,
-                dots: &dots,
-                coverage: &history.coverage_segments().cloned().collect::<Vec<_>>(),
-                live_from_ms: settled.live_from_ms.unwrap(),
-                lane_from_ms: timeline.lane_start_ms().unwrap(),
-            };
-            reusable_through(reuse, &inputs).is_some()
-        }));
+        played.continued += usize::from(tape_fold == Some(TapeFold::Continued));
         played.matched_cells = facts
             .clusters
             .iter()

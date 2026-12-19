@@ -58,7 +58,7 @@ fn marked_frame(
     }
     let now = prints.iter().map(|trade| trade.timestamp_ms).max().unwrap();
     view.set_replay_clock_at(now, Some(now), None);
-    view.project_visible_marked(
+    view.project_visible(
         VisibleBarTimeline::new(prints.len() as u64, 0, &[], Some(&partial)),
         true,
         true,
@@ -664,19 +664,13 @@ fn worker_byte_eviction_cannot_resurrect_a_partial_window_in_the_pending_frame()
 /// health summary once the next frame opens.
 #[test]
 fn a_frame_marks_its_request_and_pending_tape_and_reports_closed_frames() {
-    struct Recorded(Vec<(FrameStage, Option<usize>)>);
-    impl StageMarks for Recorded {
-        fn ended(&mut self, stage: FrameStage, primitives: Option<usize>) {
-            self.0.push((stage, primitives));
-        }
-    }
     let (mut view, _, _held) = held_view(true);
     let prints = [print(1, 1_001, 100, 2, Side::Buy)];
     view.record_trade(&prints[0]);
-    let mut marks = Recorded(Vec::new());
+    let mut marks: Vec<(FrameStage, Option<usize>)> = Vec::new();
     let _ = marked_frame(&mut view, &prints, &mut marks);
     assert_eq!(
-        marks.0,
+        marks,
         [
             (FrameStage::Request, None),
             (FrameStage::PendingTape, Some(1))
