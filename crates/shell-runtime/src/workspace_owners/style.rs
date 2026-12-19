@@ -75,7 +75,7 @@ where
     S::Flow: ConfigDoor,
 {
     /// The chart-layer owner over the workspace and the chart settings window.
-    fn layer_wiring(&mut self) -> LayerWiring<'_, S> {
+    pub(super) fn layer_wiring(&mut self) -> LayerWiring<'_, S> {
         LayerWiring::of(self.runtime, self.chart_settings)
     }
 }

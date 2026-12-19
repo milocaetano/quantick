@@ -1,10 +1,8 @@
 //! Window-level wiring for deal recorders.
 
-use quantick_control_handlers::deal_recorder::DealRecordingPort;
 use quantick_replay::recorder;
 use quantick_stores::config::AppConfig;
 
-use super::ArrangementHost;
 use super::chrome::ChromeState;
 use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime;
@@ -24,11 +22,6 @@ pub(super) fn ensure(runtime: &mut WorkspaceRuntime, chrome: &ChromeState, confi
     );
 }
 
-/// Save the default and apply it to undecided recorders.
-pub(crate) fn set_default(saved: &mut Option<bool>, tabs: &mut ArrangementHost, on: bool) {
-    quantick_shell_runtime::deal_recording::set_default(saved, tabs, on);
-}
-
 impl WorkspaceCalls<'_> {
     /// The REC popover's act on the active tab; a refusal reaches the toast.
     pub(super) fn apply_deal_recording(&mut self, action: recorder::DealRecordingAction) {
@@ -36,15 +29,5 @@ impl WorkspaceCalls<'_> {
             let now = quantick_shell_runtime::metrics::instant_now();
             crate::surfaces::toast::note(&mut self.surfaces.toast, refusal.to_string(), now);
         }
-    }
-}
-
-/// `feed.deal_recording.set` reaches each tab's own recorder.
-impl DealRecordingPort for WorkspaceCalls<'_> {
-    fn deal_recorder(
-        &mut self,
-        index: usize,
-    ) -> Option<&mut dyn quantick_control_handlers::deal_recorder::DealRecorder> {
-        Some(self.runtime.tabs.get_mut(index)?)
     }
 }
