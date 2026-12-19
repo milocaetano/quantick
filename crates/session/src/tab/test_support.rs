@@ -202,6 +202,13 @@ impl TabPane for TestPane {
         self.1.auto_range
     }
     fn forget_lane_divider(&mut self) {}
+    fn sync_price_axis_mode(&mut self) {}
+    fn reset_time_axis(&mut self, _tape: bool) -> bool {
+        false
+    }
+    fn carved_band_refusal(&self, _band: &quantick_drawings::DrawingBand) -> Option<&'static str> {
+        None
+    }
     fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
         quantick_layers::apply_states(&mut self.0.layer_write(), states);
     }

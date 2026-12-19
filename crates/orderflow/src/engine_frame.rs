@@ -4,6 +4,7 @@ use std::sync::Arc;
 use quantick_engine::Bar;
 
 use super::price_rows::PriceRows;
+use crate::rebuild_cause::LayoutPart;
 use crate::{DotScale, DotZoom, HeatmapProjection, LiveEdge, reserved_span_ms};
 
 /// One visible, already-projected order-flow frame.
@@ -104,6 +105,29 @@ impl ProjectionLayout {
     /// Whether `other` differs from this layout only in which bars it shows.
     pub(super) fn same_rows_and_lane(&self, other: &Self) -> bool {
         self.lane == other.lane && self.rows == other.rows
+    }
+
+    /// The first part, in declaration order, `other` differs in.
+    pub(super) fn changed_part(&self, other: &Self) -> Option<LayoutPart> {
+        let Self {
+            first_bar_index,
+            slot_count,
+            lane,
+            on_newest_bar,
+            rows,
+        } = *self;
+        [
+            (
+                first_bar_index != other.first_bar_index,
+                LayoutPart::FirstBar,
+            ),
+            (slot_count != other.slot_count, LayoutPart::SlotCount),
+            (lane != other.lane, LayoutPart::Lane),
+            (on_newest_bar != other.on_newest_bar, LayoutPart::NewestBar),
+            (rows != other.rows, LayoutPart::PriceRows),
+        ]
+        .into_iter()
+        .find_map(|(differs, part)| differs.then_some(part))
     }
 }
 

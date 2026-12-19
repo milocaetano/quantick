@@ -165,6 +165,62 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
     );
 }
 
+/// The depth pass marks where each layer's stage ends, with the primitives
+/// it drew, so the shell can time every layer of a held tape's frame.
+#[test]
+fn the_depth_pass_marks_each_layer_with_its_primitives() {
+    use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
+    struct Recorded(Vec<(FrameStage, Option<usize>)>);
+    impl StageMarks for Recorded {
+        fn ended(&mut self, stage: FrameStage, primitives: Option<usize>) {
+            self.0.push((stage, primitives));
+        }
+    }
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
+    let style = OrderflowRenderStyle::default();
+    let frame = frame();
+    let mut marks = Recorded(Vec::new());
+    let layers = super::pane::depth_layers_marked(
+        &DepthPass {
+            frame: &frame,
+            layout,
+            style: &style,
+            held: Some(&frame.projection),
+            tape_live: false,
+            pointer: None,
+            bbo_lines: true,
+            price_range: (0.0, 1.0),
+            bubbles: None,
+        },
+        &mut marks,
+    );
+
+    let stages: Vec<_> = marks.0.iter().map(|(stage, _)| *stage).collect();
+    use FrameStage::{BboLines, Coverage, HeatCells, LaneMarks, LiquidityEvents};
+    let order = [
+        HeatCells,
+        Coverage,
+        Coverage,
+        HeatCells,
+        BboLines,
+        BboLines,
+        LaneMarks,
+        LiquidityEvents,
+    ];
+    assert_eq!(
+        stages, order,
+        "the book, the held tape's own, then the marks"
+    );
+    let marked: usize = marks
+        .0
+        .iter()
+        .filter_map(|(_, primitives)| *primitives)
+        .sum();
+    let drawn: usize = layers.iter().map(|layer| layer.prims.len()).sum();
+    assert_eq!(marked, drawn, "every drawn primitive is counted once");
+}
+
 /// Bars newer than the drawn frame's last slot — the worker still building
 /// the depth behind them — are marked as pending, never left as bare canvas a
 /// trader reads as an empty book. One bar past the frame is the ordinary lag

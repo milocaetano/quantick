@@ -20,7 +20,9 @@ use quantick_chart::flow_geometry::{FlowWindow, FlowWindowInputs};
 use quantick_chart::flow_scene::legend::legend_tick_regions;
 use quantick_chart::indicator_scene::{LaneWindow, PaneFrame, PlotX};
 use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
 use quantick_orderflow::reserved_span_ms;
+use quantick_shell_runtime::metrics::StageClock;
 
 use crate::drawings::Drawings;
 use crate::orderflow_view::{LiveLane, OrderflowView, VisibleBarTimeline};
@@ -155,6 +157,7 @@ impl<'a> FlowFrame<'a> {
         let timeline = VisibleBarTimeline::of_window(state.timeline_revision(), &window, series);
         self.tick_chart = state.tick_membership().is_some();
         self.projection = orderflow.and_then(|orderflow| {
+            let mut clock = StageClock::start();
             orderflow.project_flow_executions(
                 state,
                 window.slots.clone(),
@@ -162,6 +165,7 @@ impl<'a> FlowFrame<'a> {
                 self.price_range,
                 window.clip,
             );
+            clock.ended(FrameStage::FlowExecutions, None);
             if orderflow.flow_execution_progress().pending {
                 self.painter
                     .ctx()
@@ -173,14 +177,17 @@ impl<'a> FlowFrame<'a> {
             // The tape's automatic window comes from the newest bars of the
             // series, never from the slice on screen: panning the candles is
             // not a statement about how much market time the tape shows.
-            orderflow.project_visible(
+            let projected = orderflow.project_visible_marked(
                 timeline,
                 window.lane,
                 window.on_newest_bar,
                 Some(reserved_span_ms(frame.closed)),
                 frame.scale.range(),
                 Some(window.pane_geometry(frame.closed, frame.partial, window_ms)),
-            )
+                &mut clock,
+            );
+            orderflow.record_stages(clock.laps());
+            projected
         });
     }
 

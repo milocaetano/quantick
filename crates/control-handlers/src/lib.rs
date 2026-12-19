@@ -39,6 +39,7 @@ mod flow_pane_doors;
 pub mod lend;
 pub mod local_invoke;
 pub mod owner_fault;
+mod pane_doors;
 mod spec_text;
 pub mod tab_doors;
 pub mod tab_views;

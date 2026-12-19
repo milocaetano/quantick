@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use quantick_appearance::scene::TextMeasure;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
 use quantick_orderflow::projection::{PastTape, PastTapeMemory, TapeDotMemory};
 use quantick_orderflow::{DotRungMemory, HeatmapProjection, LiveEdge};
 
@@ -54,6 +55,12 @@ pub struct DepthPass<'a> {
 /// lane and draws its own past book there instead.
 #[must_use]
 pub fn depth_layers(pass: &DepthPass<'_>) -> Vec<SceneLayer> {
+    depth_layers_marked(pass, &mut ())
+}
+
+/// [`depth_layers`], marking on `marks` where each layer's stage ends.
+#[must_use]
+pub fn depth_layers_marked(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<SceneLayer> {
     let layout = pass.layout;
     let chart = layout.chart_rect;
     let held_lane = layout.lane_width_px * f32::from(!pass.tape_live);
@@ -66,30 +73,50 @@ pub fn depth_layers(pass: &DepthPass<'_>) -> Vec<SceneLayer> {
     .with_current_book_live(pass.frame.current_book_live)
     .heat_frame();
     let mut layers = Layers::default();
-    layers.push(heatmap_background(book, pass.pointer), depth);
-    layers.push(uncovered_depth(layout, pass.frame, pass.style), depth);
+    layers.mark(
+        marks,
+        FrameStage::HeatCells,
+        heatmap_background(book, pass.pointer),
+        depth,
+    );
+    let uncovered = uncovered_depth(layout, pass.frame, pass.style);
+    layers.mark(marks, FrameStage::Coverage, uncovered, depth);
     let bar_slots = pass
         .frame
         .slot_count
         .saturating_sub(usize::from(pass.frame.live_edge.is_some()));
     let catching_up = pass.frame.on_newest_bar;
-    layers.push(
-        pending_depth(layout, bar_slots, pass.style).filter(|_| catching_up),
-        depth,
-    );
+    let pending = pending_depth(layout, bar_slots, pass.style).filter(|_| catching_up);
+    layers.mark(marks, FrameStage::Coverage, pending, depth);
     if let Some(heat) = pass.held {
         let tape = OrderflowRenderStyle {
             depth_layer: false,
             ..pass.style.clone()
         };
         let held = RenderContext::new(heat, layout.with_lane_only(), &tape).heat_frame();
-        layers.push(heatmap_background(held, pass.pointer), None);
-        layers.push(bbo_lines(held, pass.bbo_lines), None);
+        layers.mark(
+            marks,
+            FrameStage::HeatCells,
+            heatmap_background(held, pass.pointer),
+            None,
+        );
+        layers.mark(
+            marks,
+            FrameStage::BboLines,
+            bbo_lines(held, pass.bbo_lines),
+            None,
+        );
     }
-    layers.push(bbo_lines(book, pass.bbo_lines), depth);
-    layers.push(live_lane_marks(book), None);
+    layers.mark(
+        marks,
+        FrameStage::BboLines,
+        bbo_lines(book, pass.bbo_lines),
+        depth,
+    );
+    layers.mark(marks, FrameStage::LaneMarks, live_lane_marks(book), None);
     let cuts = pass.bubbles.map_or(&[][..], |painted| &painted.cuts);
-    layers.push(Some(liquidity_events(book, cuts)), depth);
+    let events = Some(liquidity_events(book, cuts));
+    layers.mark(marks, FrameStage::LiquidityEvents, events, depth);
     layers.0
 }
 
@@ -250,5 +277,18 @@ impl Layers {
             layer.clip = Some(layer.clip.map_or(clip, |own| clip.intersect(own)));
         }
         self.0.push(layer);
+    }
+
+    /// [`Self::push`], then mark `stage` ended with the layer's primitives.
+    fn mark(
+        &mut self,
+        marks: &mut dyn StageMarks,
+        stage: FrameStage,
+        layer: Option<SceneLayer>,
+        clip: Option<FlowRect>,
+    ) {
+        let primitives = layer.as_ref().map_or(0, |layer| layer.prims.len());
+        self.push(layer, clip);
+        marks.ended(stage, Some(primitives));
     }
 }

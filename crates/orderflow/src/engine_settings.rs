@@ -3,6 +3,7 @@ use rust_decimal::Decimal;
 
 use super::{BookEngine, CaptureStatus};
 use crate::HeatmapConfig;
+use crate::rebuild_cause::{ConfigField, Invalidation};
 
 impl BookEngine {
     /// Commit a capture toggle only after its feed command was accepted.
@@ -16,7 +17,7 @@ impl BookEngine {
         self.config.enabled = enabled;
         self.generation_floor = generation_floor;
         self.latest_arrival_latency_ms = None;
-        self.invalidate_projection();
+        self.invalidate_projection(Invalidation::Capture);
         if !enabled {
             self.last_frame = None;
         }
@@ -46,7 +47,7 @@ impl BookEngine {
         self.generation_floor = generation_floor;
         self.latest_arrival_latency_ms = None;
         self.status = CaptureStatus::Connecting;
-        self.invalidate_projection();
+        self.invalidate_projection(Invalidation::Restart);
     }
 
     /// Apply every setting except the capture bucket and the enabled flag.
@@ -59,9 +60,9 @@ impl BookEngine {
         config.price_grouping = self.config.price_grouping;
         config.enabled = self.config.enabled;
         config.sanitize();
-        if config == self.config {
+        let Some(changed) = ConfigField::changed(&self.config, &config) else {
             return;
-        }
+        };
         if config.same_tape_settings(&self.config) {
             // Tick appearance is read by its painter. Keep the tape seal's
             // revision and retained projection: none of their inputs changed.
@@ -82,24 +83,24 @@ impl BookEngine {
             self.config = config;
             self.apply_non_grouping_config();
             if refolds {
-                self.invalidate_projection();
+                self.invalidate_projection(Invalidation::Config(changed));
             } else if let Some(cache) = &mut self.projection_cache {
                 cache.forget_live_frame();
             }
             if regroups {
-                self.log_config_changed(false, "tape_navigation");
+                self.log_config_changed(false, "tape_navigation", changed.code());
             }
             return;
         }
         self.view.past_tape = None;
         self.config = config;
-        self.invalidate_projection();
+        self.invalidate_projection(Invalidation::Config(changed));
         if !self.config.any_layer_enabled() {
             // Nothing left to draw: release the frame instead of publishing a stale one.
             self.last_frame = None;
         }
         self.apply_non_grouping_config();
-        self.log_config_changed(false, "reproject");
+        self.log_config_changed(false, "reproject", changed.code());
     }
 
     /// Change the capture bucket immediately (capture disabled or empty
@@ -112,7 +113,7 @@ impl BookEngine {
         match self.history.reset_price_grouping(grouping) {
             Ok(reset) => {
                 self.config.price_grouping = grouping;
-                self.invalidate_projection();
+                self.invalidate_projection(Invalidation::Grouping);
                 self.last_frame = None;
                 tracing::info!(
                     target: "quantick::app",
@@ -127,7 +128,7 @@ impl BookEngine {
                     "base price grouping changed; historical runs were reset honestly"
                 );
                 self.apply_non_grouping_config();
-                self.log_config_changed(true, "reproject");
+                self.log_config_changed(true, "reproject", "price_grouping");
             }
             Err(error) => {
                 self.log_history_error(
@@ -159,7 +160,7 @@ impl BookEngine {
                     action = "restart_capture",
                     "accepted capture restart; base grouping and retained L2 history were reset"
                 );
-                self.log_config_changed(true, "request_capture_restart");
+                self.log_config_changed(true, "request_capture_restart", "price_grouping");
             }
             Err(error) => {
                 self.log_history_error(
@@ -173,7 +174,13 @@ impl BookEngine {
         self.prepare_restart(generation_floor, "configuration_restart");
     }
 
-    fn log_config_changed(&mut self, capture_grouping_changed: bool, action: &'static str) {
+    /// `changed` is the [`ConfigField`] code of the first field the change touched.
+    fn log_config_changed(
+        &mut self,
+        capture_grouping_changed: bool,
+        action: &'static str,
+        changed: &'static str,
+    ) {
         self.config_revision = self.config_revision.saturating_add(1);
         tracing::info!(
             target: "quantick::app",
@@ -181,6 +188,7 @@ impl BookEngine {
             event_code = "HEATMAP_CONFIG_CHANGED",
             symbol = self.symbol.as_str(),
             config_revision = self.config_revision,
+            changed_field = changed,
             enabled = self.config.enabled,
             retention_ms = self.config.retention_ms,
             price_grouping = %self.config.price_grouping,

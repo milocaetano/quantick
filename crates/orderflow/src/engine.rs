@@ -96,6 +96,8 @@ pub struct BookEngine {
     /// burst is still coalesced into one rebuild.
     settled_revision: u64,
     projection_cache: Option<ProjectionCache>,
+    /// Why each projection was rebuilt, counted by cause.
+    rebuilds: crate::rebuild_cause::RebuildRecord,
     /// Last successfully built frame. Survives soft cache invalidation so the
     /// UI never flashes to an empty heatmap between rebuilds; cleared by hard
     /// resets (symbol change, grouping reset, capture off).
@@ -139,6 +141,7 @@ impl BookEngine {
             projection_cache_hits: 0,
             settled_revision: 0,
             projection_cache: None,
+            rebuilds: crate::rebuild_cause::RebuildRecord::default(),
             last_frame: None,
             view: past_tape::ViewAsk::default(),
         }
@@ -200,6 +203,7 @@ impl BookEngine {
         self.projection_cache_hits = 0;
         self.settled_revision = 0;
         self.projection_cache = None;
+        self.rebuilds = crate::rebuild_cause::RebuildRecord::default();
         self.last_frame = None;
         self.view.pan_held = false;
         self.view.price_window = None;
@@ -266,3 +270,7 @@ mod book_carry_tests;
 #[cfg(test)]
 #[path = "engine_live_perf_tests.rs"]
 mod live_perf_tests;
+
+#[cfg(test)]
+#[path = "engine_rebuild_cause_tests.rs"]
+mod rebuild_cause_tests;

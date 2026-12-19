@@ -291,3 +291,28 @@ fn switching_to_a_single_pane_before_the_context_pane_is_built_ends_the_rebuild(
     tab.apply_pending_layout(0, &config, &style, &mut PaneIdAllocator::new());
     assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
 }
+
+/// A background tab never runs `apply_spec_changes`, so nothing but the
+/// layout frames may clear its indicator: a declared layout replaced by a
+/// restored wider one, before either was built, must not leave it lit.
+#[test]
+fn a_background_tab_clears_the_rebuild_after_a_restored_layout_lands() {
+    use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
+
+    let mut tab = tab();
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    tab.set_layout(CanvasLayout::TimeTimeAndFlow);
+    assert!(tab.loading.is_active(LoadingTask::BarRebuild));
+
+    let style = quantick_chart::style::ChartStyle::default();
+    let config = crate::tab_core_tests::config();
+    let mut ids = PaneIdAllocator::new();
+    tab.apply_pending_layout(0, &config, &style, &mut ids);
+    assert!(
+        tab.loading.is_active(LoadingTask::BarRebuild),
+        "one pane per frame: the second is still due"
+    );
+    tab.apply_pending_layout(0, &config, &style, &mut ids);
+    assert_eq!(tab.time_panes.len(), 2);
+    assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
+}
