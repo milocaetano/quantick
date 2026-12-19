@@ -118,13 +118,13 @@ fn a_published_frame_carries_the_clock_its_positions_were_projected_against() {
     let mut engine = engine(true);
     let input = request(Some(2_000));
     let frame = engine
-        .project(&input, true)
+        .project(&input, SettledAge::Due)
         .expect("the chart's forming bar and live lane project");
     let edge = frame.live_edge.expect("a tape frame declares its mapping");
     assert_eq!(edge.now_ms, 2_000);
     assert_eq!(edge.window_ms, engine.config.lane_window_ms(10_000));
     let later = engine
-        .project(&request(Some(2_016)), true)
+        .project(&request(Some(2_016)), SettledAge::Due)
         .expect("a later clock still projects the same tape");
     assert_eq!(later.live_edge.unwrap().now_ms, 2_016);
     assert_eq!(
@@ -175,7 +175,8 @@ fn rolling_window_frame(tape_only: bool, partial_open_ms: i64) -> Arc<VisibleOrd
     });
     partial.close_time = 30_000;
     engine
-        .project(&ProjectionRequest {
+        .project(
+            &ProjectionRequest {
                 partial: Some(partial),
                 lane_reference_ms: Some(6_000),
                 lane_now_ms: Some(30_000),
@@ -191,7 +192,9 @@ fn rolling_window_frame(tape_only: bool, partial_open_ms: i64) -> Arc<VisibleOrd
                     tape_lead_share: 0.0,
                 }),
                 ..request(Some(30_000))
-            }, true)
+            },
+            SettledAge::Due,
+        )
         .expect("the forming candle and thirty-second tape project")
 }
 

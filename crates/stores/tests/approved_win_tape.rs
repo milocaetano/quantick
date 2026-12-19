@@ -47,8 +47,8 @@ use quantick_chart::viewport::Viewport;
 use quantick_engine::fixture::parse_trades;
 use quantick_engine::{Bar, BarSpec, Side, Trade};
 use quantick_orderbook::DepthEvent;
-use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::book_worker::SettledCadence;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, BookPublished, ProjectionRequest, VisibleOrderflow};
 use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::{

@@ -61,7 +61,7 @@ fn gesture(session: &mut Session, axes: &[(f64, f64)]) -> Gesture {
     ask.price_range = axes[0];
     let mut shown = session
         .engine
-        .project(&ask, true)
+        .project(&ask, SettledAge::Due)
         .expect("a frame");
     let builds = session.engine.projection_builds;
     let mut cadence = crate::book_worker::SettledCadence::default();
@@ -128,7 +128,7 @@ fn the_overscan_drops_no_cell() {
     ask.price_range = shown;
     let frame = session
         .engine
-        .project(&ask, true)
+        .project(&ask, SettledAge::Due)
         .expect("a frame");
     println!(
         "visible cells {} of {}, dropped {}",

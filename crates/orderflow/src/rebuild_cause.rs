@@ -1,5 +1,5 @@
 //! Why the engine rebuilt a projection: the closed set of causes a settled
-//! rebuild and a live rebuild can name, and the bounded record
+//! rebuild, a live rebuild and a refused pan can name, and the bounded record
 //! of them the health summary reports.
 //!
 //! Contract: every cause is a code from a closed list, never prose. The
@@ -163,9 +163,9 @@ pub enum SettledCause {
     DotRungs,
     /// The seam between settled and live moved to a new bar.
     Seam,
-    /// The bar timeline changed, and the caller asked for fresh history.
+    /// The bar timeline changed, and the caller's cadence let history in.
     Timeline,
-    /// New book or trade history, and the caller asked for fresh history.
+    /// New book or trade history, and the caller's cadence let it in.
     NewData,
 }
 
@@ -245,11 +245,31 @@ pub enum LiveCause {
     Request(RequestPart),
 }
 
+/// Why a pan was not answered with the last frame, forcing a settled rebuild.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PanRefusal {
+    /// The newest bar is in view: its prints may not wait.
+    NewestBar,
+    /// No frame has been drawn since the last change.
+    NoFrame,
+    /// The price rows or the lane moved, not only the bars.
+    RowsOrLane,
+    /// The bar timeline changed.
+    Timeline,
+    /// The tape is held in the past and the price axis moved: its book is
+    /// read on the axis.
+    TapeHeld,
+    /// The caller's clock says the last build is older than the pan
+    /// interval ([`crate::engine::SettledAge`]).
+    Interval,
+}
+
 /// The engine's rebuilds, counted by cause.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RebuildRecord {
     pub settled: BTreeMap<SettledCause, u64>,
     pub live: BTreeMap<LiveCause, u64>,
+    pub pan_refused: BTreeMap<PanRefusal, u64>,
     /// The newest settled rebuilds' causes, oldest first.
     pub recent_settled: VecDeque<SettledCause>,
     /// What last dropped the cache, until a rebuild names it.
@@ -283,6 +303,14 @@ impl RebuildRecord {
 
     pub(crate) fn note_live(&mut self, cause: LiveCause) {
         bump(&mut self.live, cause);
+    }
+
+    /// Count why a pan was not answered with the last frame; `None` is a
+    /// request that moved nothing to pan.
+    pub(crate) fn note_pan_refused(&mut self, refusal: Option<PanRefusal>) {
+        if let Some(refusal) = refusal {
+            bump(&mut self.pan_refused, refusal);
+        }
     }
 }
 
@@ -360,6 +388,19 @@ impl fmt::Display for LiveCause {
             Self::TapeEnd => f.write_str("tape_end"),
             Self::Request(part) => write!(f, "request.{part}"),
         }
+    }
+}
+
+impl fmt::Display for PanRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NewestBar => "newest_bar",
+            Self::NoFrame => "no_frame",
+            Self::RowsOrLane => "rows_or_lane",
+            Self::Timeline => "timeline",
+            Self::TapeHeld => "tape_held",
+            Self::Interval => "interval",
+        })
     }
 }
 

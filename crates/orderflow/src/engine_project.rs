@@ -8,6 +8,7 @@ use rust_decimal::prelude::FromPrimitive as _;
 use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::projection::{HeatBlocks, project_settled_grouped};
+use crate::rebuild_cause::PanRefusal;
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, PriceWindow, SettledProjection, VolumeDots};
 
 #[path = "engine_project_causes.rs"]
@@ -22,9 +23,24 @@ pub(super) struct SettledCache {
     pub(super) blocks: HeatBlocks,
 }
 
+/// How long ago, by the caller's clock, the settled half was last built:
+/// what an older frame may still answer. The engine reads no clock; the
+/// caller that owns one says ([`crate::book_worker::SettledCadence`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettledAge {
+    /// Under [`super::PAN_INTERVAL`]: a drag along the bars may be answered with the
+    /// last frame, and new history waits.
+    Pan,
+    /// Under [`super::PROJECTION_INTERVAL`]: new history waits for the
+    /// cadence; a new view rebuilds.
+    Recent,
+    /// The cadence passed: new history reaches the settled half.
+    Due,
+}
+
 /// The settled half last built, keyed by what it was built from. New book
-/// or trade history alone rebuilds it only when the caller asks for fresh
-/// data ([`BookEngine::project_timed`]); the cache holds no time.
+/// or trade history alone rebuilds it only once the caller's cadence lets
+/// it ([`SettledAge::Due`]); the cache holds no time.
 pub(super) struct ProjectionCache {
     layout: ProjectionLayout,
     /// The price rows this half was built over, held while the axis pans or
@@ -44,7 +60,7 @@ pub(super) struct ProjectionCache {
     /// holds no dots. A zoom across a ladder step re-keys every closed dot.
     dot_rungs: Option<i64>,
     /// The finished half of the chart, reused until the layout moves or the
-    /// caller asks for the history it lags.
+    /// caller's cadence lets in the history it lags.
     pub(super) settled: Arc<SettledProjection>,
     /// What the last frame on this half was built from; the same again
     /// draws the same frame, so a request that changes nothing rebuilds nothing.
@@ -126,41 +142,51 @@ impl BookEngine {
     pub fn project(
         &mut self,
         request: &ProjectionRequest,
-        fresh_settled: bool,
+        age: SettledAge,
     ) -> Option<Arc<VisibleOrderflow>> {
-        self.project_with(request, fresh_settled, &mut Stopwatch(None))
+        self.project_with(request, age, &mut Stopwatch(None))
     }
 
     /// Build the frame for `request`, timing each half on `clock`.
     ///
-    /// The settled half is rebuilt when the view asks for another one, and
-    /// for new book or trade history only when `fresh_settled`: the caller,
-    /// which owns the clock, coalesces a burst of history into one rebuild
-    /// ([`super::PROJECTION_INTERVAL`]). The live half is rebuilt whenever
-    /// anything it reads changed, because an accepted print must not wait.
+    /// The settled half is rebuilt when the view asks for another one (a drag
+    /// along the bars inside [`SettledAge::Pan`] is answered with the last
+    /// frame), and for new book or trade history only at [`SettledAge::Due`]:
+    /// the caller, which owns the clock, coalesces a burst of history into
+    /// one rebuild. The live half is rebuilt whenever anything it reads
+    /// changed, because an accepted print must not wait.
     ///
     /// The caller passes the clock: this crate never reads one of its own,
     /// so a test drives the diagnostic timings with any instants it likes.
     pub fn project_timed(
         &mut self,
         request: &ProjectionRequest,
-        fresh_settled: bool,
+        age: SettledAge,
         mut clock: impl FnMut() -> Instant,
     ) -> Option<Arc<VisibleOrderflow>> {
-        self.project_with(request, fresh_settled, &mut Stopwatch(Some(&mut clock)))
+        self.project_with(request, age, &mut Stopwatch(Some(&mut clock)))
     }
 
     fn project_with(
         &mut self,
         request: &ProjectionRequest,
-        fresh_settled: bool,
+        age: SettledAge,
         clock: &mut Stopwatch<'_>,
     ) -> Option<Arc<VisibleOrderflow>> {
+        self.view.pan_held = false;
         let rows = PriceRows::next(
             self.settled_cache.half.as_ref().map(|cache| &cache.rows),
             request.price_range,
         );
         let layout = request.layout(&rows);
+        match self.pan_frame(request, layout, age) {
+            Ok(frame) => {
+                self.view.pan_held = true;
+                self.projection_cache_hits = self.projection_cache_hits.saturating_add(1);
+                return Some(frame);
+            }
+            Err(refusal) => self.rebuilds.note_pan_refused(refusal),
+        }
         let held = self.view.past_tape.take();
         if !self.config.any_layer_enabled() {
             return None;
@@ -183,7 +209,7 @@ impl BookEngine {
                 if cache.layout == layout
                     && cache.dot_rungs == dot_rungs
                     && cache.seam_ms == timeline.live_boundary_ms()
-                    && (!fresh_settled
+                    && (age != SettledAge::Due
                         || (cache.settled_revision == self.settled_revision
                             && cache.timeline_revision == request.timeline_revision)) =>
             {
@@ -292,6 +318,68 @@ impl BookEngine {
         Some(frame)
     }
 
+    /// The last frame again, for a request that only moved the visible bars
+    /// along the time axis less than [`super::PAN_INTERVAL`] after the last build,
+    /// by the caller's clock ([`SettledAge::Pan`]); else why not, `None` when
+    /// the request moved nothing to pan. Goes away once closed bars' bubbles
+    /// live in the heat blocks (heat blocks PR 2): a pan's rebuild is then
+    /// cheap, and an older frame is never shown.
+    ///
+    /// A drag asks for a new slice every frame, and each one rebuilt the whole
+    /// settled half; the pane paints a frame at the bars it was built for, so
+    /// the last one stays right, only short of the newly exposed edge, until
+    /// the next build. The newest bar is never held: its prints may not wait.
+    /// A held tape is no reason to rebuild while the axis stands: its stretch
+    /// is keyed on its own clock, not on the bars the candles show, but its
+    /// book is read on the axis, which a diagonal drag moves.
+    fn pan_frame(
+        &self,
+        request: &ProjectionRequest,
+        layout: ProjectionLayout,
+        age: SettledAge,
+    ) -> Result<Arc<VisibleOrderflow>, Option<PanRefusal>> {
+        let cache = self.settled_cache.half.as_ref().ok_or(None)?;
+        if cache.layout == layout {
+            return Err(None);
+        }
+        // A frame drawn since the last change, never one from before it.
+        let axis_moved = cache
+            .live_key
+            .as_ref()
+            .is_none_or(|key| !same_axis(key.request.price_range, request.price_range));
+        let refusal = [
+            (request.on_newest_bar, PanRefusal::NewestBar),
+            (cache.live_key.is_none(), PanRefusal::NoFrame),
+            (
+                !cache.layout.same_rows_and_lane(&layout),
+                PanRefusal::RowsOrLane,
+            ),
+            (
+                cache.timeline_revision != request.timeline_revision,
+                PanRefusal::Timeline,
+            ),
+            (
+                self.view.past_tape.is_some() && axis_moved,
+                PanRefusal::TapeHeld,
+            ),
+            (age != SettledAge::Pan, PanRefusal::Interval),
+        ]
+        .into_iter()
+        .find_map(|(refused, reason)| refused.then_some(reason));
+        match refusal {
+            Some(reason) => Err(Some(reason)),
+            None => self.last_frame.clone().ok_or(Some(PanRefusal::NoFrame)),
+        }
+    }
+
+    /// Whether the last request was answered with an older frame, so the
+    /// caller must project again within [`super::PAN_INTERVAL`] even if nothing new
+    /// arrives: the pane stops asking once the drag stops.
+    #[must_use]
+    pub fn pan_held(&self) -> bool {
+        self.view.pan_held
+    }
+
     /// Settled halves built since the engine started or changed symbol.
     #[must_use]
     pub fn settled_builds(&self) -> u64 {
@@ -304,6 +392,11 @@ impl BookEngine {
     pub fn protected_from_ms(&self) -> Option<i64> {
         self.history.protected_from_ms()
     }
+}
+
+/// Whether two `(low, high)` axes are the very same.
+fn same_axis(a: (f64, f64), b: (f64, f64)) -> bool {
+    a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits()
 }
 
 /// The caller's clock for the diagnostic timings, if it passed one.

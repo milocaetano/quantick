@@ -75,7 +75,8 @@ fn inferred_grid_does_not_tombstone_the_initial_native_tape_window() {
     let mut partial = Bar::opened_by(&first);
     partial.close_time = 1_800;
     let frame = engine
-        .project(&ProjectionRequest {
+        .project(
+            &ProjectionRequest {
                 timeline_revision: 1,
                 first_bar_index: 0,
                 closed: Vec::new(),
@@ -94,7 +95,9 @@ fn inferred_grid_does_not_tombstone_the_initial_native_tape_window() {
                     lane_bars: vec![(717, 1_800)],
                     tape_lead_share: 0.0,
                 }),
-            }, true)
+            },
+            SettledAge::Due,
+        )
         .unwrap();
     let facts = frame.projection.tape_facts.as_ref().unwrap();
     assert_eq!(facts.evicted_through_ms, None);

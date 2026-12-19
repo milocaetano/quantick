@@ -407,7 +407,7 @@ fn worker_publication(native: bool, tape_end_ms: Option<i64>) -> crate::engine::
         ));
     }
     engine.set_tape_end(tape_end_ms);
-    engine.project(&request, true);
+    engine.project(&request, crate::engine::SettledAge::Due);
     engine.published()
 }
 

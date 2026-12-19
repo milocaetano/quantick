@@ -38,7 +38,7 @@ use quantick_engine::work_meter::{self, Counting, Tally};
 use quantick_engine::{Bar, BarBuilder, Side, TickBarBuilder, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
 use quantick_orderflow::HeatmapConfig;
-use quantick_orderflow::engine::{BookEngine, ProjectionRequest};
+use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge};
 use quantick_orderflow::projection::PriceWindow;
 use quantick_orderflow::projection::flow_tape::{
     FLOW_RADIUS_LIMIT_PX, FlowChunk, FlowReference, FlowRegionSpan, FlowRequest, FlowRunner,
@@ -491,7 +491,7 @@ fn book_projection_holds_to_budget() {
             builds_before = book.engine.health().projection_builds;
         }
         let engine = &mut book.engine;
-        let (visible, spent) = counted(|| engine.project(&request, true));
+        let (visible, spent) = counted(|| engine.project(&request, SettledAge::Due));
         if frame >= WARMUP_FRAMES {
             work = add(work, spent);
             projected += usize::from(visible.is_some());
@@ -629,7 +629,7 @@ impl Session {
         let request = self.book.request();
         let engine = &mut self.book.engine;
         let started = Instant::now();
-        let (visible, spent) = counted(|| engine.project(&request, true));
+        let (visible, spent) = counted(|| engine.project(&request, SettledAge::Due));
         let took = started.elapsed();
         assert!(visible.is_some(), "every frame projects");
         (spent, took)

@@ -3,12 +3,11 @@
 //! every visible stretch has cells, a carried book or a labelled band — for a
 //! fine-tick (BTC-like) and a coarse-tick (WIN-like) book alike.
 
-
 use quantick_appearance::scene::{ScenePrim, texts};
 use quantick_engine::Bar;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::engine::{BookEngine, ProjectionRequest, VisibleOrderflow};
+use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
 use quantick_orderflow::projection::{BEFORE_CAPTURE, BOOK_NOT_CURRENT, gap_label};
 use rust_decimal::Decimal;
 
@@ -133,11 +132,7 @@ impl Asset {
 }
 
 /// The frame the worker builds over global slots `start..end` of the bars.
-fn frame(
-    engine: &mut BookEngine,
-    asset: Asset,
-    (start, end): (usize, usize),
-) -> VisibleOrderflow {
+fn frame(engine: &mut BookEngine, asset: Asset, (start, end): (usize, usize)) -> VisibleOrderflow {
     let bars = asset.bars();
     let request = ProjectionRequest {
         timeline_revision: 0,
@@ -153,7 +148,7 @@ fn frame(
         dot_zoom: None,
     };
     engine
-        .project(&request, true)
+        .project(&request, SettledAge::Due)
         .expect("a frame over a recorded book")
         .as_ref()
         .clone()

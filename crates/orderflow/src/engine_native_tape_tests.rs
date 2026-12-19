@@ -99,7 +99,7 @@ fn live(frame: &VisibleOrderflow) -> Vec<AggressionPrimitive> {
 fn tick_style_changes_preserve_the_native_tape_seal_and_factual_groups() {
     let mut worker = engine(true, false);
     let input = request(closed(), Some(forming()), 30_000);
-    let before = worker.project(&input, true).unwrap();
+    let before = worker.project(&input, SettledAge::Due).unwrap();
     let revision = worker.config_revision;
     let tape = live(&before);
     assert!(!tape.is_empty());
@@ -118,7 +118,7 @@ fn tick_style_changes_preserve_the_native_tape_seal_and_factual_groups() {
         .reference_mode = crate::TickReferenceMode::VisibleMax;
     for style in [changed.clone(), visible, changed, worker.config.clone()] {
         worker.apply_visual_config(style);
-        let after = worker.project(&input, true).unwrap();
+        let after = worker.project(&input, SettledAge::Due).unwrap();
         assert_eq!(worker.config_revision, revision);
         let before_seal = before
             .projection
@@ -148,9 +148,11 @@ fn the_native_tape_beside_the_candles_projects_what_tape_only_projected() {
     for clock in [30_000, 30_016, 42_000] {
         let input = request(closed(), Some(forming()), clock);
         let expected = tape_only
-            .project(&input, true)
+            .project(&input, SettledAge::Due)
             .expect("the tape projects");
-        let actual = beside.project(&input, true).expect("the tape projects");
+        let actual = beside
+            .project(&input, SettledAge::Due)
+            .expect("the tape projects");
         assert_eq!(
             actual.live_edge, expected.live_edge,
             "the native tape runs on the supplied clock"
@@ -170,7 +172,7 @@ fn the_native_tape_beside_the_candles_projects_what_tape_only_projected() {
     }
     assert!(
         beside
-            .project(&request(closed(), Some(forming()), 30_000), true)
+            .project(&request(closed(), Some(forming()), 30_000), SettledAge::Due)
             .unwrap()
             .projection
             .aggressions
@@ -188,10 +190,13 @@ fn panning_the_candles_leaves_the_native_tape_unchanged() {
     let mut following = engine(true, false);
     let mut panned = engine(true, false);
     let at_live = following
-        .project(&request(closed(), Some(forming()), 30_000), true)
+        .project(&request(closed(), Some(forming()), 30_000), SettledAge::Due)
         .expect("the tape projects");
     let in_history = panned
-        .project(&request(closed()[..1].to_vec(), None, 30_000), true)
+        .project(
+            &request(closed()[..1].to_vec(), None, 30_000),
+            SettledAge::Due,
+        )
         .expect("the tape projects while the candles look back");
     let tape = live(&at_live);
     assert!(!tape.is_empty());
@@ -227,12 +232,15 @@ fn the_native_tape_does_not_depend_on_how_far_the_candles_pan() {
     for clock in [30_000, 42_000] {
         let mut following = engine(true, false);
         let at_live = following
-            .project(&request(closed(), Some(forming()), clock), true)
+            .project(&request(closed(), Some(forming()), clock), SettledAge::Due)
             .expect("the tape projects");
         for visible in [1, 2] {
             let mut panned = engine(true, false);
             let in_history = panned
-                .project(&request(closed()[..visible].to_vec(), None, clock), true)
+                .project(
+                    &request(closed()[..visible].to_vec(), None, clock),
+                    SettledAge::Due,
+                )
                 .expect("the tape projects while the candles look back");
             assert_eq!(
                 in_history.projection.tape_facts, at_live.projection.tape_facts,
@@ -268,7 +276,7 @@ fn a_pending_tape_keeps_the_published_frames_bar_geometry() {
     let mut worker = engine(true, false);
     let config = worker.config.clone();
     let published = worker
-        .project(&request(closed(), Some(forming()), 30_000), true)
+        .project(&request(closed(), Some(forming()), 30_000), SettledAge::Due)
         .expect("the worker publishes");
     let mut pending = crate::projection::PendingTape::default();
     pending.record(&print(6, 30_010, 102, 2, Side::Buy), &config);

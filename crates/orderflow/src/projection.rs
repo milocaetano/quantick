@@ -94,10 +94,10 @@ pub use tape_memory::{
 };
 pub use tape_rebuild::{RunnerStopped, TapeRebuildRunner, TapeRebuilds};
 pub use tape_rebuild_thread::RebuildThread;
+pub use tape_reuse::TapeCarry;
 pub(crate) use tape_reuse::seal_from_ms;
 #[cfg(test)]
 pub(crate) use tape_reuse::{NativeInputs, reusable_through};
-pub use tape_reuse::TapeCarry;
 pub(crate) use tape_seal::{PendingInputs, SealInputs, into_lane_of, lane_relabel, seal_tape};
 pub use tape_seal::{TapeKey, TapeLineage, TapeOverlay, TapeSeal, draws_bubble};
 

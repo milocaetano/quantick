@@ -32,7 +32,10 @@ fn settled_against_cold(
     session: &mut Session,
     request: &ProjectionRequest,
 ) -> (SettledProjection, SettledProjection) {
-    session.engine.project(request, true).expect("a frame");
+    session
+        .engine
+        .project(request, SettledAge::Due)
+        .expect("a frame");
     let engine = &session.engine;
     let cache = engine.settled_cache.half.as_ref().expect("a settled half");
     let timeline = engine.timeline(request, engine.live_edge(request));
@@ -60,7 +63,7 @@ fn a_depth_event_in_the_open_bar_sweeps_no_closed_bar() {
     let newest = |session: &Session, revision| request(session, 0, bars, revision);
     session
         .engine
-        .project(&newest(&session, 0), true)
+        .project(&newest(&session, 0), SettledAge::Due)
         .expect("a frame");
     assert!(
         session.engine.settled_cache.blocks.stats().blocks_built >= 3,
@@ -80,7 +83,7 @@ fn a_depth_event_in_the_open_bar_sweeps_no_closed_bar() {
         let revision = u64::try_from(event).unwrap();
         session
             .engine
-            .project(&newest(&session, revision), true)
+            .project(&newest(&session, revision), SettledAge::Due)
             .expect("a frame");
     }
     assert_eq!(
@@ -104,7 +107,7 @@ fn assembled_blocks_equal_one_sweep_of_the_window() {
     // A build before the windows, so the first window already reads blocks.
     session
         .engine
-        .project(&request(&session, 0, bars, 0), true)
+        .project(&request(&session, 0, bars, 0), SettledAge::Due)
         .expect("a frame");
     // Three windows with the tape, a slice panned back without it (a new
     // epoch: built cold), then that slice moved by a bar (read from blocks
@@ -172,7 +175,7 @@ fn a_block_built_at_its_seal_equals_one_built_late() {
         let request = request(session, 0, bars, u64::try_from(step).unwrap());
         session
             .engine
-            .project(&request, true)
+            .project(&request, SettledAge::Due)
             .expect("a frame");
     };
     project(&mut session);
@@ -228,12 +231,16 @@ fn settled_step_per_depth_event_stays_within_budget() {
     let bars = session.bars.len();
     session
         .engine
-        .project(&request(&session, 0, bars, 0), true)
+        .project(&request(&session, 0, bars, 0), SettledAge::Due)
         .expect("a frame");
     let mut total = 0.0;
     for event in 1..=60_i64 {
         session.delta();
-        session.engine.project_timed(&request(&session, 0, bars, u64::try_from(event).unwrap()), true, Instant::now);
+        session.engine.project_timed(
+            &request(&session, 0, bars, u64::try_from(event).unwrap()),
+            SettledAge::Due,
+            Instant::now,
+        );
         total += f64::from(session.engine.last_projection_ms);
     }
     let mean = total / 60.0;

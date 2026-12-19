@@ -9,8 +9,7 @@
 use super::*;
 use crate::projection::{
     LaneFold, LiveMarks, NativeInputs, SealInputs, TapeFacts, TapeKey, UnbuiltMarks, VolumeDots,
-    project_live_folded, project_settled, reusable_through, seal_from_ms,
-    seal_tape,
+    project_live_folded, project_settled, reusable_through, seal_from_ms, seal_tape,
 };
 
 /// What one played session observed.

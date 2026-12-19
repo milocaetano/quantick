@@ -636,7 +636,10 @@ fn tape_across_a_grid_change(sealed_first: bool) -> (Option<TapeFacts>, TapeFact
         }
         if index == 200 && sealed_first {
             let frame = worker
-                .project(&grid_request(&bars, &closed, trade.timestamp_ms), true)
+                .project(
+                    &grid_request(&bars, &closed, trade.timestamp_ms),
+                    SettledAge::Due,
+                )
                 .expect("the first publication");
             first = frame.projection.tape_facts.as_deref().cloned();
         }
@@ -646,7 +649,7 @@ fn tape_across_a_grid_change(sealed_first: bool) -> (Option<TapeFacts>, TapeFact
     }
     let now_ms = prints.last().expect("prints").timestamp_ms;
     let last = worker
-        .project(&grid_request(&bars, &closed, now_ms), true)
+        .project(&grid_request(&bars, &closed, now_ms), SettledAge::Due)
         .expect("the last publication");
     let facts = last.projection.tape_facts.as_deref().cloned();
     (first, facts.expect("the last publication has a tape"))

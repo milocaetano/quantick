@@ -102,6 +102,11 @@ pub struct ProjectionLayout {
 }
 
 impl ProjectionLayout {
+    /// Whether `other` differs from this layout only in which bars it shows.
+    pub(super) fn same_rows_and_lane(&self, other: &Self) -> bool {
+        self.lane == other.lane && self.rows == other.rows
+    }
+
     /// The first part, in declaration order, `other` differs in.
     pub(super) fn changed_part(&self, other: &Self) -> Option<LayoutPart> {
         let Self {

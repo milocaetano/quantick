@@ -207,7 +207,7 @@ fn a_held_window_stops_the_heat_at_its_cap_while_the_book_goes_on() {
         ..request(3_000)
     };
     let visible = engine
-        .project(&capped, true)
+        .project(&capped, SettledAge::Due)
         .expect("the tape projects");
     let edge = visible.live_edge.expect("a lane");
     assert_eq!(edge.now_ms, cap_ms);

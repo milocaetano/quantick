@@ -310,12 +310,22 @@ pub struct FlowDiagnosisSnapshot {
     /// `gap`, `delta_rejected`), `layout.<part>` (`first_bar`, `slot_count`,
     /// `lane`, `newest_bar`, `price_rows`), `dot_rungs`, `seam`, `timeline`,
     /// `new_data`. Each one also writes `HEATMAP_SETTLED_REBUILT`.
+    /// `layout.price_rows` counts rebuilds because the quantized price window
+    /// moved (a vertical pan, a zoom or an auto-fit); a count that keeps
+    /// climbing while the chart is idle means the axis is being refit every frame.
     pub settled_rebuild_causes: BTreeMap<String, WireU64>,
     /// The newest settled rebuilds' causes, oldest first, at most 16.
     pub recent_settled_rebuild_causes: Vec<String>,
     /// Live-half rebuilds by cause: `first`, `settled_rebuilt`,
     /// `tape_window`, `new_data`, `config`, `tape_end`, `request.<field>`.
     pub live_rebuild_causes: BTreeMap<String, WireU64>,
+    /// Layout moves the last frame could not answer, so the settled half
+    /// rebuilt, by reason: `newest_bar` (also every move while following
+    /// live), `no_frame`, `rows_or_lane`, `timeline`, `tape_held`, `interval`.
+    /// `tape_held` counts moves refused because the tape is held in the past
+    /// and the price axis moved, so its book had to be read again on the new
+    /// axis; a high count means the user pans the price axis while the tape is held.
+    pub pan_refusals: BTreeMap<String, WireU64>,
 }
 
 impl FlowDiagnosisSnapshot {
@@ -328,6 +338,7 @@ impl FlowDiagnosisSnapshot {
                 .map(ToString::to_string)
                 .collect(),
             live_rebuild_causes: counted(&rebuilds.live),
+            pan_refusals: counted(&rebuilds.pan_refused),
         }
     }
 }

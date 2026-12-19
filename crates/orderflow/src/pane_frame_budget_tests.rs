@@ -70,7 +70,7 @@ fn repaint(
     let ask = request(session, 0, bars, 1);
     let published = session
         .engine
-        .project(&ask, true)
+        .project(&ask, SettledAge::Due)
         .expect("the worker publishes");
     let facts = published
         .projection

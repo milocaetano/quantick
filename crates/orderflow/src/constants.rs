@@ -16,6 +16,13 @@ use std::time::Duration;
 /// burst. A new view rebuilds at once, and the live half ignores it.
 pub const PROJECTION_INTERVAL: Duration = Duration::from_millis(220);
 
+/// The longest a drag along the time axis is answered with the last frame:
+/// a pan rebuilds the settled half at most this often, not once per frame.
+/// Goes away once closed bars' bubbles live in the heat blocks, which makes
+/// a pan's rebuild cheap (heat blocks PR 2): today a full-depth rebuild per
+/// drag frame costs the worker five times what the hold does.
+pub const PAN_INTERVAL: Duration = Duration::from_millis(100);
+
 /// Maximum raw book levels per side copied into a published
 /// [`crate::engine::BookLadder`]. Bounds the per-batch copy in
 /// [`crate::engine::BookEngine::published`] and the memory the UI clones per
