@@ -1,8 +1,9 @@
 //! The owners over the workspace runtime that paint nothing: the tab
 //! directory, the workspace book's calls, the annotate tier's tabs and panes,
 //! the order-flow panel's seat, and the book's upkeep reading a tab into a
-//! recipe and putting one back. They reach the window only through its chrome
-//! ports ([`LayoutChrome`], [`ArrangementChrome`]); the window lends them,
+//! recipe and putting one back, and the paper desk and replay transport
+//! (`trading`). They reach the window only through its chrome ports
+//! ([`LayoutChrome`], [`ArrangementChrome`], [`TradingChrome`]); the window lends them,
 //! with the few fields of its own a desk write records, and converts its
 //! calls into these owners.
 
@@ -44,6 +45,9 @@ use crate::arrangement_adapter::{ArrangementAdapter, ArrangementChrome};
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
 use crate::metrics::instant_now;
 use crate::workspace_runtime::WorkspaceRuntime;
+
+mod trading;
+pub use trading::TradingChrome;
 
 /// The workspace's surface-free owners for one call: the runtime, the
 /// config, the preset bank new objects open with, the chart layers this

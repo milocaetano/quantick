@@ -602,23 +602,15 @@ impl<S: TabShell> Tab<S> {
     /// Time + Flow) keeps the focus where it was.
     pub fn set_layout(&mut self, layout: CanvasLayout) {
         let built = self.time_panes.len();
-        let was_pending = self.canvas.pending_context_panes > 0;
         let Some(focus) = self.canvas.switch_layout(layout, built, self.focus) else {
             return;
         };
-        if self.canvas.pending_context_panes > 0 {
-            // Seeding replays every retained trade, which on a deep history
-            // holds the render thread long enough to notice. Armed here and
-            // done on the next frame, exactly as a bar-spec change is: the
-            // frame carrying the menu click paints the loading overlay first,
-            // so the wait reads as the chart working rather than the app
-            // hanging.
-            self.loading.begin(LoadingTask::BarRebuild);
-        } else if was_pending {
-            // Single, picked before the wider layout was built: no frame will
-            // build a pane and end it.
-            self.loading.end(LoadingTask::BarRebuild);
-        }
+        // Seeding replays every retained trade, which on a deep history holds
+        // the render thread long enough to notice. Armed here and done on the
+        // next frame, exactly as a bar-spec change is: the frame carrying the
+        // menu click paints the loading overlay first, so the wait reads as
+        // the chart working rather than the app hanging.
+        self.sync_bar_rebuild();
         self.focus = focus;
         tracing::info!(
             target: "quantick::app",
@@ -660,6 +652,7 @@ impl<S: TabShell> Tab<S> {
             None => self.canvas.take_pending_pane(slot, ids),
         };
         let Some(mut pane) = pane else {
+            self.sync_bar_rebuild();
             return;
         };
         pane.seed_from(
@@ -700,9 +693,7 @@ impl<S: TabShell> Tab<S> {
         // all: seeding replays every retained trade, and building three at
         // once would hold the render thread for three times as long. The
         // overlay stays up until the last one lands.
-        if self.canvas.pending_context_panes == 0 {
-            self.loading.end(LoadingTask::BarRebuild);
-        }
+        self.sync_bar_rebuild();
         // Its copy counts against a running campaign's memory ceiling, and
         // there is something for a prefix to go in front of now.
         if reseed.is_none() {
@@ -829,7 +820,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Let every pane's selectors settle, then mirror the result onto the
-    /// rebuild indicator: it is up while *any* pane has a rebuild pending.
+    /// rebuild indicator (`sync_bar_rebuild`).
     pub fn apply_spec_changes(&mut self) {
         // Every pane, by address. Settling "the flow pane and the time pane"
         // left the second stacked chart's selector armed for ever: its header
@@ -837,9 +828,18 @@ impl<S: TabShell> Tab<S> {
         for pane in 0..self.pane_count() {
             self.apply_spec_change_at(pane);
         }
-        let rebuilding = self
-            .panes()
-            .any(|(pane, _side)| pane.spec.pending().is_some());
+        self.sync_bar_rebuild();
+    }
+
+    /// The rebuild indicator is state, not a begin/end count: up while a
+    /// context pane is still due or any pane's spec change is pending. A
+    /// count leaked on a background tab, which never runs
+    /// [`Self::apply_spec_changes`] to correct it.
+    fn sync_bar_rebuild(&mut self) {
+        let rebuilding = self.canvas.pending_context_panes > 0
+            || self
+                .panes()
+                .any(|(pane, _side)| pane.spec.pending().is_some());
         self.loading.set_active(LoadingTask::BarRebuild, rebuilding);
     }
 
