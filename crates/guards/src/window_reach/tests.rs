@@ -71,7 +71,14 @@ fn tree(app: &str, baseline: &str) -> ScratchDir {
     .unwrap();
     crate::guard_manifest::write_section(root.path(), BASELINE_FILE, POLICY.section, baseline)
         .unwrap();
+    mentions_ceiling(&root, 0);
     root
+}
+
+fn mentions_ceiling(root: &ScratchDir, ceiling: usize) {
+    let section = MENTIONS_POLICY.section;
+    let entry = format!("{section} {ceiling}\n");
+    crate::guard_manifest::write_section(root.path(), BASELINE_FILE, section, &entry).unwrap();
 }
 
 const AT_TWO: &str = "!budget 2\nwindow-reach 2\n";
@@ -158,4 +165,33 @@ fn parenthesised<'a>(app: &mut (dyn ControlPort + 'a)) {}
 enum Target<'a> { App(&'a mut QuantickApp), Other }
 ";
     assert_eq!(reach_of(source), 4);
+}
+
+#[test]
+fn every_production_mention_of_control_handlers_counts_once() {
+    let root = tree(
+        "\
+use quantick_control_handlers::scene::walk;
+// quantick_control_handlers::old
+const TEXT: &str = \"quantick_control_handlers\";
+fn f() { quantick_control_handlers::a(); my_quantick_control_handlers(); }
+#[cfg(test)]
+mod tests { use quantick_control_handlers::x; }
+",
+        "!budget 0\n",
+    );
+    assert_eq!(mentions(&root).unwrap(), 2);
+}
+
+#[test]
+fn a_new_mention_fails_naming_ui_command_and_a_fall_is_tightened() {
+    let root = tree("use quantick_control_handlers::a;\n", "!budget 0\n");
+    let findings = check_file(&root, "crates/ui-egui/src/app.rs");
+    assert_eq!(findings.len(), 1, "{:?}", findings.iter().map(|f| &f.line));
+    assert!(findings[0].remedy.contains("UiCommand"));
+    fs::write(root.join("crates/ui-egui/src/app.rs"), "").unwrap();
+    mentions_ceiling(&root, 1);
+    assert!(check(&root).iter().any(|f| f.line.contains("tighten")));
+    tighten_mentions(&root).unwrap();
+    assert!(check(&root).is_empty());
 }

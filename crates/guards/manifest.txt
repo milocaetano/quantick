@@ -116,8 +116,6 @@ crates/ui-egui 79639
 window-reach 53
 
 [ui-handler-mentions]
-# One ceiling: whole-word mentions of quantick_control_handlers in crates/ui-egui/src production code.
-# The entry is its own budget; signed raises live in crates/guards/raises/; the rule is in crates/guards/src/ui_handler_mentions.rs.
 ui-handler-mentions 35
 
 [durable-write]

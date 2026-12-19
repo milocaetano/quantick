@@ -9,8 +9,8 @@ use std::process::Command;
 
 use quantick_guards::type_size::{fields, spread};
 use quantick_guards::{
-    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, ui_free,
-    ui_handler_mentions, ui_tests, window_reach,
+    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, ui_free, ui_tests,
+    window_reach,
 };
 use scratch_dir::ScratchDir;
 
@@ -64,13 +64,16 @@ fn sign_window_reach(root: &std::path::Path) {
         &format!("!budget {reach}\nwindow-reach {reach}\n"),
     )
     .unwrap();
-    let mentions = ui_handler_mentions::measured(root).unwrap();
-    let section = ui_handler_mentions::LABEL;
+    let (mentions, section) = (
+        window_reach::mentions(root).unwrap(),
+        window_reach::MENTIONS_POLICY.section,
+    );
+    let entry = format!("{section} {mentions}\n");
     quantick_guards::guard_manifest::write_section(
         root,
-        ui_handler_mentions::POLICY.baseline_file,
+        window_reach::BASELINE_FILE,
         section,
-        &format!("{section} {mentions}\n"),
+        &entry,
     )
     .unwrap();
 }
