@@ -162,28 +162,27 @@ pub(crate) fn draw(
     closed
 }
 
-/// The widget panes' owner for one control call: the panes beside the tab
-/// they paint for.
-pub(crate) struct WidgetDesk<'a> {
-    pub(crate) surfaces: &'a mut WidgetSurfaces,
-    pub(crate) tabs: &'a mut ArrangementHost,
-    pub(crate) reads: (&'a AppConfig, TzOffset),
-}
-
-impl quantick_control_handlers::widgets::WidgetOwner for WidgetDesk<'_> {
-    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError> {
+impl WidgetSurfaces {
+    /// One control call: open or close the pane `id` when `open` says so,
+    /// then what it paints for the active tab of `tabs`; or why not.
+    pub(crate) fn widget(
+        &mut self,
+        tabs: &mut ArrangementHost,
+        reads: (&AppConfig, TzOffset),
+        id: &str,
+        open: Option<bool>,
+    ) -> Result<WidgetRead, WidgetError> {
         let spec = handlers::find(&WIDGET_SURFACES, id)?;
-        let surfaces = &mut *self.surfaces;
         if let Some(open) = open {
-            surfaces.deck.set_open(spec.id, open);
+            self.deck.set_open(spec.id, open);
         }
-        let size = surfaces.sizes.get(spec.id).copied().unwrap_or(BODY);
-        with_feed(self.tabs, self.reads, |feed, market| {
-            let state = handlers::state(spec, &surfaces.deck, &feed.capabilities);
+        let size = self.sizes.get(spec.id).copied().unwrap_or(BODY);
+        with_feed(tabs, reads, |feed, market| {
+            let state = handlers::state(spec, &self.deck, &feed.capabilities);
             Ok(handlers::read(
                 state,
                 market,
-                surfaces.deck.scene(spec, &feed, size),
+                self.deck.scene(spec, &feed, size),
             ))
         })
     }

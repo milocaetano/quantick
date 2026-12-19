@@ -1,6 +1,6 @@
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use crate::surfaces::{HostIntent, Surfaces};
+use crate::surfaces::Surfaces;
 
 fn frame(
     registry: &mut Surfaces,
@@ -83,11 +83,11 @@ fn painted_dismiss_and_window_close_clear_the_registered_popup() {
         let ctx = egui::Context::default();
         let mut registry = Surfaces::default();
         assert_eq!(
-            registry.update(HostIntent::AgentPopup(Box::new(Intent::Show(AgentPopup {
+            registry.agent_popup.update(Intent::Show(AgentPopup {
                 title: "Assistant".to_owned(),
                 message: "Inspect the latest volume".to_owned(),
                 author: "popup regression".to_owned(),
-            })))),
+            })),
             SurfaceResponse::default()
         );
         for _ in 0..3 {

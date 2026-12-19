@@ -27,7 +27,7 @@ pub(super) use seat::LaunchScenarios;
 pub(crate) use seat::control_quick_range;
 #[cfg(any(feature = "control-harness", test))]
 pub(super) use seat::{CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, NotificationStep};
-pub(crate) use views::{Alerts, TabReads, TabsMut};
+pub(crate) use views::{TabReads, TabsMut};
 
 use super::workspace_calls::WorkspaceCalls;
 

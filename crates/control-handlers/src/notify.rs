@@ -57,6 +57,7 @@ lent_host! {
     pub trait AttentionHost {
         fn attention(&mut self) -> Box<dyn Attention + '_>;
     }
+    impl From;
 }
 
 /// What a notification needs of the control access it runs in.

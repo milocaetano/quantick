@@ -9,11 +9,15 @@ use crate::shell::{EguiShell, Tab};
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::settings_window::View as SettingsView;
 use crate::toolrail::ToolRailExt as _;
-use crate::widget_surfaces::WidgetDesk;
 use eframe::egui;
 use quantick_chart::indicator_registry::TabSlot;
-use quantick_control_handlers::widgets::{WidgetError, WidgetOwner as _};
+use quantick_control::error::ControlError;
+use quantick_control_handlers::widgets::WidgetError;
+use quantick_control_wire::drawing_magnet::RailMagnetPort as _;
+use quantick_control_wire::notify::AgentPopup;
 use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::strategy_describe::{Command, Status};
+use quantick_control_wire::widget::WidgetRead;
 use quantick_engine::civil::TzOffset;
 use quantick_feed::FeedHandle;
 use quantick_session::workspace_menu::WorkspaceMenuState;
@@ -59,6 +63,10 @@ pub(crate) struct ArrangementLender<'a> {
     pub(super) windows: &'a mut std::collections::BTreeSet<&'static str>,
     pub(super) widgets: &'a mut crate::widget_surfaces::WidgetSurfaces,
     pub(super) settings: &'a mut crate::surfaces::Adapter<SettingsModel, SettingsView>,
+    pub(super) alerts: &'a mut crate::surfaces::alerts::AlertSurface,
+    pub(super) popup: &'a mut super::alerts_runtime::Popup,
+    pub(super) describe: &'a mut super::strategy_describe_wiring::DescribeSurface,
+    pub(super) audio: &'a mut super::replay_and_history::AlertState,
     pub(super) context: Option<&'a eframe::egui::Context>,
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) harness: &'a crate::harness::Harness,
@@ -174,18 +182,42 @@ impl WindowChrome<EguiShell> for ArrangementLender<'_> {
     fn float_monitor(&self, tab: &Tab, rect: CanvasRect) -> Option<String> {
         crate::floating_panes::monitor_of(rect, tab.ui.floats.scale)
     }
-    fn show_widget(
+    fn widget(
         &mut self,
         tabs: &mut super::ArrangementHost,
         reads: (&AppConfig, TzOffset),
-        id: &'static str,
-    ) -> Result<(), WidgetError> {
-        let mut desk = WidgetDesk {
-            surfaces: &mut *self.widgets,
-            tabs,
-            reads,
-        };
-        desk.widget(id, Some(true)).map(drop)
+        id: &str,
+        open: Option<bool>,
+    ) -> Result<WidgetRead, WidgetError> {
+        self.widgets.widget(tabs, reads, id, open)
+    }
+    fn switch_rail_magnet(&mut self, on: bool) -> bool {
+        self.toolrail.model_state.switch_rail_magnet(on)
+    }
+    fn open_alerts(&mut self) {
+        // What `requests::apply` does with an opening request.
+        self.dock.reveal_collapsed();
+        let opening = Box::new(crate::surfaces::alerts::Request::opening());
+        let intent = quantick_ui_model::alerts::Intent::Apply(opening);
+        <quantick_ui_model::alerts::Model as quantick_ui_model::Model>::update(
+            &mut self.alerts.model_state,
+            intent,
+        );
+    }
+    fn show_popup(&mut self, popup: AgentPopup) {
+        let _ = (self.popup).update(quantick_ui_model::agent_popup::Intent::Show(popup));
+    }
+    fn sound_alert(&mut self) -> Option<String> {
+        let cue = [quantick_strategy::sound::Cue::default()];
+        self.audio.alerts.play(&cue).err().map(ToOwned::to_owned)
+    }
+    fn describe(
+        &mut self,
+        tabs: &mut super::ArrangementHost,
+        command: Command,
+    ) -> Result<Status, ControlError> {
+        let intent = quantick_ui_model::strategy_describe::Intent::Command(command);
+        super::strategy_describe_wiring::dispatch(self.describe, tabs, intent).map(Status::from)
     }
 }
 

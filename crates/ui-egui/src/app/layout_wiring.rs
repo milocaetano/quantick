@@ -12,9 +12,7 @@ use quantick_ui_model::layout_dialogs::{Effects, Intent, Model};
 use quantick_workspace::layout_store::LayoutStore;
 use std::time::Instant;
 
-use super::workspace_calls::WorkspaceCalls;
 use crate::app::arrangement_host::ArrangementHost;
-use quantick_control_handlers::layout::LayoutOwner;
 
 mod strip;
 pub(super) use strip::{draw_layout_delete_confirm, draw_layout_strips};
@@ -67,11 +65,4 @@ pub(super) fn open_layout_store(config: &quantick_stores::config::AppConfig) -> 
 /// what `LayoutAdapter::reload_layouts` migrates from.
 pub(super) fn legacy_indicator_state() -> std::path::PathBuf {
     crate::store_home::path(quantick_stores::indicator_state::STATE_FILE)
-}
-
-impl<'a> From<WorkspaceCalls<'a>> for Box<dyn LayoutOwner + 'a> {
-    fn from(calls: WorkspaceCalls<'a>) -> Self {
-        let runtime = calls.runtime.bound_mut(&calls.presentation.binding);
-        Box::new(super::layout_adapter(runtime, calls.surfaces))
-    }
 }

@@ -23,7 +23,7 @@ use crate::scene_painter::EguiRect;
 use crate::shell::Tab;
 use quantick_stores::config::AppConfig;
 
-use quantick_control_handlers::replay::{ReplayTransport as _, ReplayTransportPort};
+use quantick_control_handlers::replay::ReplayTransport as _;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_replay::clock::ReplayControl;
 #[cfg(any(feature = "scenario-harness", test))]
@@ -54,14 +54,6 @@ pub(super) fn apply_replay_action(tab: &mut Tab, config: &AppConfig, action: Rep
             true
         }
         ReplayAction::Control(control) => tab.port.send_control(control),
-    }
-}
-
-/// `replay.transport.set` lands on the workspace owners
-/// (`quantick_shell_runtime::workspace_owners`).
-impl<'a> From<super::workspace_calls::WorkspaceCalls<'a>> for Box<dyn ReplayTransportPort + 'a> {
-    fn from(calls: super::workspace_calls::WorkspaceCalls<'a>) -> Self {
-        Box::new(calls.owners())
     }
 }
 

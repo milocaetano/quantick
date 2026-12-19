@@ -9,10 +9,10 @@
 //! only while it implements no lender. A family that writes through the
 //! window adds no impl on it. It declares, in its own file here, its owner
 //! port and, through `lent_host!`, its host trait with the blanket over
-//! this trait and, optionally, a `From` boxing any owner; the app implements
-//! the owner on the lent calls in the family's wiring file
-//! (`ui-egui/src/app/paper_wiring.rs`), or converts them into an adapter owner
-//! there. Handlers keep naming the family host, never this trait. This
+//! this trait and, optionally, a `From` boxing any owner; the app's lent
+//! calls, `shell-runtime`'s workspace owners, implement the owner
+//! (`shell-runtime/src/workspace_owners/trading.rs`), or convert into an
+//! adapter owner there. Handlers keep naming the family host, never this trait. This
 //! module names no family, so every family may import it without a module
 //! cycle.
 
