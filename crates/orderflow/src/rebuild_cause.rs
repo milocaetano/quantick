@@ -163,9 +163,9 @@ pub enum SettledCause {
     DotRungs,
     /// The seam between settled and live moved to a new bar.
     Seam,
-    /// The bar timeline changed, past the rebuild cadence.
+    /// The bar timeline changed, and the caller's cadence let history in.
     Timeline,
-    /// New book or trade history, past the rebuild cadence.
+    /// New book or trade history, and the caller's cadence let it in.
     NewData,
 }
 
@@ -259,7 +259,8 @@ pub enum PanRefusal {
     /// The tape is held in the past and the price axis moved: its book is
     /// read on the axis.
     TapeHeld,
-    /// The last build is older than the pan interval.
+    /// The caller's clock says the last build is older than the pan
+    /// interval ([`crate::engine::SettledAge`]).
     Interval,
 }
 

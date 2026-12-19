@@ -95,7 +95,7 @@ fn past_tape(trades: &[Trade], end_ms: i64) -> Arc<PastTape> {
     let mut engine = engine(trades);
     engine.set_tape_end(Some(end_ms));
     engine
-        .project_at(&request(trades), Instant::now())
+        .project(&request(trades), SettledAge::Due)
         .expect("the tape projects");
     engine
         .published()
@@ -161,13 +161,12 @@ fn membership(mark: &AggressionPrimitive) -> (i64, i64, Decimal, Decimal, usize)
 #[test]
 fn asking_for_a_past_tape_never_changes_the_live_frame() {
     let trades = tape();
-    let now = Instant::now();
     let mut live = engine(&trades);
     let mut panned = engine(&trades);
     panned.set_tape_end(Some(latest(&trades) - 90_000));
     let input = request(&trades);
-    let expected = live.project_at(&input, now).unwrap();
-    let actual = panned.project_at(&input, now).unwrap();
+    let expected = live.project(&input, SettledAge::Due).unwrap();
+    let actual = panned.project(&input, SettledAge::Due).unwrap();
     assert_eq!(*actual.projection, *expected.projection);
     assert_eq!(actual.live_edge, expected.live_edge);
     assert_eq!(actual.volume_dots, expected.volume_dots);
@@ -178,7 +177,7 @@ fn asking_for_a_past_tape_never_changes_the_live_frame() {
     let past = panned.published().past_tape.expect("the past tape");
     assert_eq!(past.end_ms, latest(&trades) - 90_000);
     panned.set_tape_end(None);
-    panned.project_at(&input, now).unwrap();
+    panned.project(&input, SettledAge::Due).unwrap();
     assert!(
         panned.published().past_tape.is_none(),
         "back at live the past tape is gone"
@@ -339,7 +338,7 @@ fn a_drag_inside_settled_blocks_rereads_no_history() {
     let input = request(&trades);
     let mut past_at = |end_ms: i64| {
         engine.set_tape_end(Some(end_ms));
-        engine.project_at(&input, Instant::now()).unwrap();
+        engine.project(&input, SettledAge::Due).unwrap();
         engine.published().past_tape.unwrap()
     };
     let (a, b, c) = (

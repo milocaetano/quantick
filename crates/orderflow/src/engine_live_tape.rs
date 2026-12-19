@@ -1,8 +1,7 @@
 //! The live half of a frame, continuing the last publication's sealed tape.
 use super::BookEngine;
 use crate::projection::{
-    SealInputs, TapeReuse, native_grouping, project_bbo_paths, project_live_folded, seal_from_ms,
-    seal_tape,
+    SealInputs, TapeKey, project_bbo_paths, project_live_folded, seal_from_ms, seal_tape,
 };
 use crate::rebuild_cause::Invalidation;
 use crate::{BarTimeline, HeatmapProjection, PriceWindow, SettledProjection, VolumeDots};
@@ -67,10 +66,7 @@ impl BookEngine {
             prices,
             settled,
             dots,
-            previous.map(|previous| TapeReuse {
-                previous,
-                revision: self.config_revision,
-            }),
+            previous,
             &mut self.view.lane_fold,
             leave_tape_marks,
         );
@@ -95,9 +91,7 @@ impl BookEngine {
             (projection.tape_facts.as_mut().and_then(Arc::get_mut), dots)
         {
             let inputs = SealInputs {
-                revision: self.config_revision,
-                window_ms: dots.tape_window_ms,
-                native_width: native_grouping(self.history.config()).bucket_width,
+                key: TapeKey::of(self.history.config(), dots.tape_window_ms),
                 seal_from_ms,
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: self.history.counters().aggressions_recorded,

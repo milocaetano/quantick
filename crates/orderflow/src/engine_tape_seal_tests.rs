@@ -132,6 +132,8 @@ fn play_zooming(
     let mut sealed = TapeDotMemory::default();
     let mut complete = TapeDotMemory::default();
     let started = std::time::Instant::now();
+    let mut cadences = crate::book_worker::SettledCadence::default();
+    let mut leaving_cadence = crate::book_worker::SettledCadence::default();
     let mut run = Run {
         reconciled: Vec::new(),
         widest_tape: 0,
@@ -184,8 +186,8 @@ fn play_zooming(
                 leaving.record_trade(&trade);
             }
             let at = started + std::time::Duration::from_millis(frame_index as u64 * 16);
-            published = worker.project_at(&request, at);
-            left = leaving.project_at(&request, at);
+            published = cadences.project(&mut worker, &request, at, || at);
+            left = leaving_cadence.project(&mut leaving, &request, at, || at);
             assert_eq!(
                 left.as_ref().map(|frame| (*frame.projection).clone()),
                 published
@@ -491,7 +493,7 @@ fn evictions_inside_the_window_draw_what_the_complete_path_draws() {
 #[test]
 fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
     use crate::projection::{
-        NativeInputs, SealInputs, TapeReuse, VolumeDots, project_live, project_live_after,
+        NativeInputs, SealInputs, TapeKey, VolumeDots, project_live, project_live_after,
         project_settled, reusable_through, seal_tape,
     };
     let mut config = config(40_000, 100_000);
@@ -530,10 +532,7 @@ fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
             .with_full_lane_coverage();
         let dots = VolumeDots::resolve(&zoom, &closed, bars.partial());
         let settled = project_settled(&history, &timeline, prices, Some(&dots));
-        let reuse = previous.as_ref().map(|previous| TapeReuse {
-            previous,
-            revision: 0,
-        });
+        let reuse = previous.as_ref();
         let complete = project_live(&history, &timeline, prices, &settled, Some(&dots));
         let live = project_live_after(&history, &timeline, prices, &settled, Some(&dots), reuse);
         assert_eq!(live, complete, "the live pass at {now_ms}");
@@ -560,9 +559,7 @@ fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
             &mut facts,
             previous.as_ref(),
             SealInputs {
-                revision: 0,
-                window_ms: 100,
-                native_width: crate::projection::native_grouping(history.config()).bucket_width,
+                key: TapeKey::of(history.config(), 100),
                 seal_from_ms: history.latest_ms(),
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: history.counters().aggressions_recorded,
@@ -631,7 +628,6 @@ fn tape_across_a_grid_change(sealed_first: bool) -> (Option<TapeFacts>, TapeFact
     let prints = quarter_prints();
     let mut bars = TickBarBuilder::new(50);
     let mut closed: Vec<Bar> = Vec::new();
-    let started = std::time::Instant::now();
     let mut first = None;
     for (index, trade) in prints.iter().enumerate() {
         worker.record_trade(trade);
@@ -640,7 +636,10 @@ fn tape_across_a_grid_change(sealed_first: bool) -> (Option<TapeFacts>, TapeFact
         }
         if index == 200 && sealed_first {
             let frame = worker
-                .project_at(&grid_request(&bars, &closed, trade.timestamp_ms), started)
+                .project(
+                    &grid_request(&bars, &closed, trade.timestamp_ms),
+                    SettledAge::Due,
+                )
                 .expect("the first publication");
             first = frame.projection.tape_facts.as_deref().cloned();
         }
@@ -650,10 +649,7 @@ fn tape_across_a_grid_change(sealed_first: bool) -> (Option<TapeFacts>, TapeFact
     }
     let now_ms = prints.last().expect("prints").timestamp_ms;
     let last = worker
-        .project_at(
-            &grid_request(&bars, &closed, now_ms),
-            started + std::time::Duration::from_secs(10),
-        )
+        .project(&grid_request(&bars, &closed, now_ms), SettledAge::Due)
         .expect("the last publication");
     let facts = last.projection.tape_facts.as_deref().cloned();
     (first, facts.expect("the last publication has a tape"))
@@ -710,11 +706,13 @@ fn a_grid_change_after_a_sealed_publication_folds_the_whole_tape_again() {
 /// publications share holds none of them.
 #[test]
 fn a_seal_on_another_native_grid_starts_a_new_lineage() {
-    use crate::projection::{SealInputs, seal_tape};
+    use crate::projection::{SealInputs, TapeKey, seal_tape};
     let inputs = |native_width: Decimal| SealInputs {
-        revision: 0,
-        window_ms: 100,
-        native_width,
+        key: TapeKey {
+            fold: Arc::new(HeatmapConfig::default().tape_fold()),
+            window_ms: 100,
+            native_width,
+        },
         seal_from_ms: Some(5_000),
         lane_from_ms: Some(0),
         recorded: 0,
@@ -733,7 +731,7 @@ fn a_seal_on_another_native_grid_starts_a_new_lineage() {
         "a new grid is a new lineage"
     );
     assert_eq!(
-        regridded.seal.as_ref().map(|seal| seal.native_width),
+        regridded.seal.as_ref().map(|seal| seal.key.native_width),
         Some(Decimal::ONE)
     );
 }

@@ -13,7 +13,7 @@ fn past_at_window(trades: &[Trade], end_ms: i64, window_ms: i64) -> Arc<PastTape
     config.live_lane.window = crate::LaneWindow::Fixed { ms: window_ms };
     engine.apply_visual_config(config);
     engine.set_tape_end(Some(end_ms));
-    engine.project_at(&request(trades), Instant::now()).unwrap();
+    engine.project(&request(trades), SettledAge::Due).unwrap();
     engine.published().past_tape.unwrap()
 }
 

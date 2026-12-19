@@ -151,7 +151,7 @@ fn request(trades: &[Trade]) -> ProjectionRequest {
 fn panned(engine: &mut BookEngine, trades: &[Trade], end_ms: i64) -> (Arc<PastTape>, usize) {
     engine.set_tape_end(Some(end_ms));
     let frame = engine
-        .project_at(&request(trades), Instant::now())
+        .project(&request(trades), SettledAge::Due)
         .expect("the tape projects");
     let past = engine
         .published()
@@ -323,9 +323,7 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
     engine.set_tape_end(Some(end_ms));
     let mut zoomed = request(head);
     zoomed.price_range = (96.0, 106.0);
-    engine
-        .project_at(&zoomed, Instant::now())
-        .expect("projects");
+    engine.project(&zoomed, SettledAge::Due).expect("projects");
     let rescaled = engine.published().past_tape.expect("still held");
     assert!(!Arc::ptr_eq(&before.heat, &rescaled.heat));
 }
@@ -411,7 +409,7 @@ fn a_tape_held_at_the_edge_draws_the_live_lanes_bands() {
     let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
     engine.set_tape_end(None);
     let live = engine
-        .project_at(&request(&trades), Instant::now())
+        .project(&request(&trades), SettledAge::Due)
         .expect("the tape projects");
     let lane = lane_from(live.slot_count);
     // Each row as the prices it spans: the live frame is built on rows past

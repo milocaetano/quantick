@@ -97,9 +97,11 @@ fn publish(history: &LiquidityHistory, request: &ProjectionRequest) -> Arc<Visib
             Arc::make_mut(facts),
             None,
             crate::projection::SealInputs {
-                revision: 1,
-                window_ms: dots.tape_window_ms,
-                native_width: Decimal::ONE,
+                key: crate::projection::TapeKey {
+                    window_ms: dots.tape_window_ms,
+                    native_width: Decimal::ONE,
+                    ..crate::projection::TapeKey::of(history.config(), dots.tape_window_ms)
+                },
                 seal_from_ms: Some(900),
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: 0,
@@ -405,7 +407,7 @@ fn worker_publication(native: bool, tape_end_ms: Option<i64>) -> crate::engine::
         ));
     }
     engine.set_tape_end(tape_end_ms);
-    engine.project_at(&request, std::time::Instant::now());
+    engine.project(&request, crate::engine::SettledAge::Due);
     engine.published()
 }
 

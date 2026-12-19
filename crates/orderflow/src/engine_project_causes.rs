@@ -49,11 +49,16 @@ impl ProjectionCache {
         match cache.and_then(|cache| cache.live_key.as_ref()) {
             _ if fresh => LiveCause::SettledRebuilt,
             _ if !framed => LiveCause::First,
-            // The settled half stayed but its frame was forgotten: only the
-            // tape's window does that.
-            None => LiveCause::TapeWindow,
+            None => LiveCause::First,
             Some(old) if old.settled_revision != key.settled_revision => LiveCause::NewData,
-            Some(old) if old.config_revision != key.config_revision => LiveCause::Config,
+            // A wheel notch or a divider drag over the tape.
+            Some(old) if old.config != key.config => {
+                if old.config.same_but_tape_navigation(&key.config) {
+                    LiveCause::TapeWindow
+                } else {
+                    LiveCause::Config
+                }
+            }
             Some(old) if old.tape_end_ms != key.tape_end_ms => LiveCause::TapeEnd,
             Some(old) => RequestPart::changed(&old.request, &key.request)
                 .map_or(LiveCause::First, LiveCause::Request),

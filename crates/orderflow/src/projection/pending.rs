@@ -235,7 +235,7 @@ impl PendingTape {
         if facts
             .seal
             .as_ref()
-            .is_none_or(|seal| seal.window_ms != dots.tape_window_ms)
+            .is_none_or(|seal| seal.key.window_ms != dots.tape_window_ms)
         {
             return None;
         }

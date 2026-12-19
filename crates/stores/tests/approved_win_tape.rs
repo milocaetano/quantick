@@ -47,6 +47,7 @@ use quantick_chart::viewport::Viewport;
 use quantick_engine::fixture::parse_trades;
 use quantick_engine::{Bar, BarSpec, Side, Trade};
 use quantick_orderbook::DepthEvent;
+use quantick_orderflow::book_worker::SettledCadence;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, BookPublished, ProjectionRequest, VisibleOrderflow};
 use quantick_orderflow::pane_tape::PaneTape;
@@ -251,6 +252,7 @@ struct Worker {
     through_ordinal: u64,
     tape_receipt: Option<(u64, u64)>,
     mailbox: (BookPublished, Option<(u64, u64)>),
+    cadence: SettledCadence,
 }
 
 impl Worker {
@@ -263,6 +265,7 @@ impl Worker {
             through_ordinal: 0,
             tape_receipt: None,
             mailbox: (BookPublished::initial(), None),
+            cadence: SettledCadence::default(),
         }
     }
 
@@ -312,7 +315,10 @@ impl Worker {
         }
         if let Some(request) = &self.last_request
             && self.engine.any_layer_enabled()
-            && self.engine.project_at(request, cache_now).is_some()
+            && self
+                .cadence
+                .project(&mut self.engine, request, cache_now, || cache_now)
+                .is_some()
         {
             self.tape_receipt = Some((self.tape_epoch, self.through_ordinal));
         }

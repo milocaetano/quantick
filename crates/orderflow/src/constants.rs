@@ -6,16 +6,21 @@
 
 use std::time::Duration;
 
-// Engine (`engine.rs`, `engine_pending.rs`).
+// Engine (`engine.rs`, `engine_pending.rs`) and its worker (`book_worker.rs`).
 
-/// Minimum interval between dirty rebuilds of the finished half of the chart.
+/// Minimum interval between the book worker's asks for the finished half of
+/// the chart on new history.
 ///
-/// History or bar-boundary changes mark the projection dirty; this cadence coalesces a
-/// burst, while a clean projection stays cached. The live half ignores it.
+/// New history or a bar-boundary change alone leaves the settled half as it
+/// was built until the worker asks for fresh data; this cadence coalesces a
+/// burst. A new view rebuilds at once, and the live half ignores it.
 pub const PROJECTION_INTERVAL: Duration = Duration::from_millis(220);
 
 /// The longest a drag along the time axis is answered with the last frame:
 /// a pan rebuilds the settled half at most this often, not once per frame.
+/// Goes away once closed bars' bubbles live in the heat blocks, which makes
+/// a pan's rebuild cheap (heat blocks PR 2): today a full-depth rebuild per
+/// drag frame costs the worker five times what the hold does.
 pub const PAN_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Maximum raw book levels per side copied into a published

@@ -68,10 +68,9 @@ fn repaint(
 ) -> Repaints {
     let bars = session.bars.len();
     let ask = request(session, 0, bars, 1);
-    let at_clock = session.clock(0);
     let published = session
         .engine
-        .project_at(&ask, at_clock)
+        .project(&ask, SettledAge::Due)
         .expect("the worker publishes");
     let facts = published
         .projection

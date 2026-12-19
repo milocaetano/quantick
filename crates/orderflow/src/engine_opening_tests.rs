@@ -75,7 +75,7 @@ fn inferred_grid_does_not_tombstone_the_initial_native_tape_window() {
     let mut partial = Bar::opened_by(&first);
     partial.close_time = 1_800;
     let frame = engine
-        .project_at(
+        .project(
             &ProjectionRequest {
                 timeline_revision: 1,
                 first_bar_index: 0,
@@ -96,7 +96,7 @@ fn inferred_grid_does_not_tombstone_the_initial_native_tape_window() {
                     tape_lead_share: 0.0,
                 }),
             },
-            Instant::now(),
+            SettledAge::Due,
         )
         .unwrap();
     let facts = frame.projection.tape_facts.as_ref().unwrap();

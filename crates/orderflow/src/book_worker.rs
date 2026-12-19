@@ -21,7 +21,10 @@ use quantick_orderbook::DepthEvent;
 use rust_decimal::Decimal;
 
 use crate::HeatmapConfig;
-use crate::engine::{BookEngine, BookPublished, PAN_INTERVAL, ProjectionRequest};
+use crate::engine::{
+    BookEngine, BookPublished, PAN_INTERVAL, PROJECTION_INTERVAL, ProjectionRequest, SettledAge,
+    VisibleOrderflow,
+};
 
 pub mod commit;
 
@@ -224,6 +227,40 @@ const BOOK_CYCLE_BUDGET: usize = 256;
 /// shows them follows when the gap has passed, even if nothing else arrives.
 const PROJECT_GAP: Duration = Duration::from_millis(16);
 
+/// How old the settled half is, told to the engine: new history reaches it
+/// once [`PROJECTION_INTERVAL`] has passed since it was last built, so a
+/// burst of book and trade events is coalesced into one rebuild, and a drag
+/// inside [`PAN_INTERVAL`] is answered with the last frame. The engine's
+/// caches hold no time; the caller that owns the clock decides here.
+#[derive(Debug, Default)]
+pub struct SettledCadence {
+    built_at: Option<Instant>,
+}
+
+impl SettledCadence {
+    /// Project `request` on `engine` at `now`, timing it on `clock`.
+    pub fn project(
+        &mut self,
+        engine: &mut BookEngine,
+        request: &ProjectionRequest,
+        now: Instant,
+        clock: impl FnMut() -> Instant,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        let since = self.built_at.map(|at| now.saturating_duration_since(at));
+        let age = match since {
+            Some(since) if since < PAN_INTERVAL => SettledAge::Pan,
+            Some(since) if since < PROJECTION_INTERVAL => SettledAge::Recent,
+            _ => SettledAge::Due,
+        };
+        let builds = engine.settled_builds();
+        let frame = engine.project_timed(request, age, clock);
+        if engine.settled_builds() != builds {
+            self.built_at = Some(now);
+        }
+        frame
+    }
+}
+
 fn run(
     mut engine: BookEngine,
     rx: &Receiver<BookCommand>,
@@ -243,6 +280,7 @@ fn run(
     // inside [`PROJECT_GAP`] applies and publishes without projecting.
     let mut projected_at: Option<Instant> = None;
     let mut owed = false;
+    let mut cadence = SettledCadence::default();
 
     loop {
         // An owed frame, or a pan answered with an older one, must still be
@@ -346,9 +384,10 @@ fn run(
             engine.note_price_window(request.price_range);
             last_request = Some(request);
         }
-        // Rebuild against the newest known layout. The engine's own cache
-        // (layout + bar/history revisions + minimum cadence) decides whether
-        // this is a real rebuild or a no-op, so a chatty batch stays cheap.
+        // Rebuild against the newest known layout. The engine's own caches,
+        // keyed by what they were built from, decide whether this is a real
+        // rebuild or a no-op, so a chatty batch stays cheap; new history
+        // reaches the settled half once the cadence allows.
         // At most one frame per [`PROJECT_GAP`]: a full-depth book applying
         // one delta per cycle otherwise projects per delta and falls behind
         // the tape. A flush is answered with a frame that holds its commands.
@@ -363,7 +402,7 @@ fn run(
         if project
             && let Some(request) = &last_request
             && engine.any_layer_enabled()
-            && engine.project_timed(request, now(), now).is_some()
+            && cadence.project(&mut engine, request, now(), now).is_some()
             // A held pan republishes the frame the last receipt described:
             // the prints since stay on the pane's pending overlay.
             && !engine.pan_held()

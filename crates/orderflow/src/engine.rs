@@ -1,8 +1,8 @@
 //! Thread-free order-book state machine behind the heatmap.
 //!
 //! Owns the authoritative [`LiquidityHistory`], synchronization status,
-//! diagnostic counters and the projection cache; it has no egui, no channels and no
-//! clock besides cache aging. At runtime `orderflow_worker` owns one instance on a
+//! diagnostic counters and the projection caches; it has no egui, no channels and no
+//! clock: the caller says when the settled half may take new history. At runtime `orderflow_worker` owns one instance on a
 //! dedicated thread and the UI only reads published snapshots.
 
 use std::sync::Arc;
@@ -36,6 +36,7 @@ mod settings;
 
 use frame::typical_bar_ms;
 pub use frame::{ProjectionLayout, ProjectionRequest, VisibleOrderflow};
+pub use project::SettledAge;
 use project::SettledCache;
 pub use published::{BookLadder, BookPublished, CaptureStatus, OrderflowHealth};
 // The sibling test modules glob-import `super::*`; keep the names they used
@@ -92,8 +93,8 @@ pub struct BookEngine {
     projection_builds: u64,
     projection_cache_hits: u64,
     /// Advances when retained book/trade history can change the settled half.
-    /// Unlike cache invalidation, a revision change respects the cadence so a
-    /// burst is still coalesced into one rebuild.
+    /// Unlike cache invalidation, a revision change rebuilds only when the
+    /// caller asks for fresh history, so a burst is coalesced into one rebuild.
     settled_revision: u64,
     settled_cache: SettledCache,
     /// Why each projection was rebuilt, counted by cause.
@@ -229,7 +230,7 @@ impl BookEngine {
     }
 
     /// Mark retained history newer without throwing away the last good frame, which
-    /// the cache may serve until the cadence elapses.
+    /// the cache may serve until the caller asks for fresh history.
     fn mark_settled_dirty(&mut self) {
         self.settled_revision = self.settled_revision.saturating_add(1);
     }

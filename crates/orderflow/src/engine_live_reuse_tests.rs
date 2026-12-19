@@ -8,9 +8,8 @@
 //! the carried allocation), and that the lineage survives the window sliding.
 use super::*;
 use crate::projection::{
-    LaneFold, LiveMarks, NativeInputs, SealInputs, TapeFacts, TapeReuse, UnbuiltMarks, VolumeDots,
-    native_grouping, project_live_folded, project_settled, reusable_through, seal_from_ms,
-    seal_tape,
+    LaneFold, LiveMarks, NativeInputs, SealInputs, TapeFacts, TapeKey, UnbuiltMarks, VolumeDots,
+    project_live_folded, project_settled, reusable_through, seal_from_ms, seal_tape,
 };
 
 /// What one played session observed.
@@ -136,10 +135,7 @@ fn play_tuned(
             settled = Some(project_settled(history, &timeline, prices, Some(&dots)));
         }
         let settled = settled.as_ref().unwrap();
-        let reuse = previous.as_ref().map(|previous| TapeReuse {
-            previous,
-            revision: 0,
-        });
+        let reuse = previous.as_ref();
         // The complete pass: one read of everything, every run placed.
         let complete = project_live_folded(
             history,
@@ -213,9 +209,7 @@ fn play_tuned(
             &mut facts,
             previous.as_ref(),
             SealInputs {
-                revision: 0,
-                window_ms: dots.tape_window_ms,
-                native_width: native_grouping(history.config()).bucket_width,
+                key: TapeKey::of(history.config(), dots.tape_window_ms),
                 seal_from_ms: seal_from_ms(history, &timeline),
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: history.counters().aggressions_recorded,
