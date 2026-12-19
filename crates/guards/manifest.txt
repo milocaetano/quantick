@@ -115,6 +115,9 @@ crates/ui-egui 79639
 # The entry is its own budget; the `*.d/` fragments add to it; the rule is in crates/guards/src/window_reach.rs.
 window-reach 53
 
+[ui-handler-mentions]
+ui-handler-mentions 35
+
 [durable-write]
 # Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.
 # The rule is in crates/guards/src/durable_write.rs.

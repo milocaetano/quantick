@@ -332,12 +332,20 @@ pub const GUARDS: &[Guard] = &[
         name: "window-reach",
         check: window_reach::check,
         check_file: window_reach::check_file,
-        ratchets: &[Ratchet {
-            name: "window-reach",
-            tighten: window_reach::tighten,
-            policy: &window_reach::POLICY,
-            measured: window_reach::measured,
-        }],
+        ratchets: &[
+            Ratchet {
+                name: "window-reach",
+                tighten: window_reach::tighten,
+                policy: &window_reach::POLICY,
+                measured: window_reach::measured,
+            },
+            Ratchet {
+                name: "ui-handler-mentions",
+                tighten: window_reach::tighten_mentions,
+                policy: &window_reach::MENTIONS_POLICY,
+                measured: window_reach::mentions,
+            },
+        ],
     },
     Guard {
         name: "direct-paint",

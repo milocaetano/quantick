@@ -97,6 +97,20 @@ pub const POLICY: Policy = Policy {
     baseline_remedy: BASELINE_REMEDY,
 };
 
+const HANDLERS: &str = "quantick_control_handlers";
+const MENTIONS_REMEDY: &str = "Send UI writes as UiCommands and read via existing ports; sign a \
+    raise `ui-handler-mentions +N` in crates/guards/raises/ui-handler-mentions--<branch>.txt.";
+
+pub const MENTIONS_POLICY: Policy = Policy {
+    section: "ui-handler-mentions",
+    unit: "mentions of quantick_control_handlers",
+    remedy: MENTIONS_REMEDY,
+    budget_remedy: MENTIONS_REMEDY,
+    budget_slack_remedy: MENTIONS_REMEDY,
+    baseline_remedy: MENTIONS_REMEDY,
+    ..POLICY
+};
+
 /// Every production `.rs` file under `dir`, sorted; directories that could
 /// not be listed go to `missed`, never read as empty.
 pub(crate) fn files(root: &Path, dir: &str, found: &mut Vec<String>, missed: &mut Vec<String>) {
@@ -256,13 +270,21 @@ fn item_end(text: &[u8], from: usize) -> Option<usize> {
 
 /// The whole reach of `crates/ui-egui/src`.
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
+    total(root, reach_of)
+}
+
+pub fn mentions(root: &Path) -> Result<usize, Unmeasured> {
+    total(root, |text| words(&production(text), HANDLERS).count())
+}
+
+fn total(root: &Path, count: fn(&str) -> usize) -> Result<usize, Unmeasured> {
     let (mut found, mut missed) = (Vec::new(), Vec::new());
     // A missing source tree is a scan that failed, never a reach of zero.
     files(root, SOURCE, &mut found, &mut missed);
     let mut total = 0;
     for path in &found {
         match fs::read(root.join(path)).map(String::from_utf8) {
-            Ok(Ok(source)) => total += reach_of(&source),
+            Ok(Ok(source)) => total += count(&source),
             Ok(Err(_)) => missed.push(format!("  {path}: does not decode as UTF-8")),
             Err(e) => missed.push(format!("  {path}: could not be read: {e}")),
         }
@@ -276,27 +298,33 @@ pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
 
 /// Every way the tree and the recorded ceiling disagree.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let recorded = match POLICY.baseline(root) {
+    let mut findings = verdicts(root, &POLICY, measured(root));
+    findings.extend(verdicts(root, &MENTIONS_POLICY, mentions(root)));
+    findings
+}
+
+fn verdicts(root: &Path, policy: &Policy, reach: Result<usize, Unmeasured>) -> Vec<Finding> {
+    let recorded = match policy.baseline(root) {
         Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
+        Err(problem) => return vec![policy.unparsed(&problem)],
     };
-    let reach = match measured(root) {
+    let reach = match reach {
         Ok(reach) => reach,
         Err(unmeasured) => {
             return vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)];
         }
     };
-    let mut findings: Vec<Finding> = POLICY
-        .verdict(recorded.entry(LABEL), LABEL, reach)
+    let mut findings: Vec<Finding> = policy
+        .verdict(recorded.entry(policy.section), policy.section, reach)
         .into_iter()
         .collect();
-    findings.extend(POLICY.budget_verdict(&recorded, 0));
+    findings.extend(policy.budget_verdict(&recorded, 0));
     findings.extend(
         recorded
             .entries
             .iter()
-            .filter(|entry| entry.path != LABEL)
-            .map(|entry| POLICY.stale(&entry.path)),
+            .filter(|entry| entry.path != policy.section)
+            .map(|entry| policy.stale(&entry.path)),
     );
     findings
 }
@@ -306,7 +334,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     let counted =
         relative.starts_with(SOURCE) && size::tracked(relative) && !lex::is_test_file(relative);
-    if counted || POLICY.owns(relative) {
+    if counted || POLICY.owns(relative) || MENTIONS_POLICY.owns(relative) {
         check(root)
     } else {
         Vec::new()
@@ -318,6 +346,11 @@ pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     let reach =
         measured(root).map_err(|unmeasured| GuardError::unmeasured("window-reach", unmeasured))?;
     POLICY.tighten(root, &[(LABEL.to_owned(), reach)], 0)
+}
+
+pub fn tighten_mentions(root: &Path) -> Result<Vec<String>, GuardError> {
+    let count = mentions(root).map_err(|e| GuardError::unmeasured(MENTIONS_POLICY.section, e))?;
+    MENTIONS_POLICY.tighten(root, &[(MENTIONS_POLICY.section.to_owned(), count)], 0)
 }
 
 pub(crate) fn is_ident(byte: u8) -> bool {

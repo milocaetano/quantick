@@ -52,6 +52,7 @@ const CAPS: &str = "!budget 8\nQuantickApp 4\nChartState 4\n";
 /// each specimen is signed at its own reach just before the CLI reads it. A
 /// tree the specimen made unreadable is left unsigned: that is its finding.
 /// These specimens therefore never test window-reach; its own tests do.
+/// The ui-handler-mentions ratchet is signed the same way, for the same reason.
 fn sign_window_reach(root: &std::path::Path) {
     let Ok(reach) = window_reach::measured(root) else {
         return;
@@ -61,6 +62,18 @@ fn sign_window_reach(root: &std::path::Path) {
         window_reach::BASELINE_FILE,
         window_reach::POLICY.section,
         &format!("!budget {reach}\nwindow-reach {reach}\n"),
+    )
+    .unwrap();
+    let (mentions, section) = (
+        window_reach::mentions(root).unwrap(),
+        window_reach::MENTIONS_POLICY.section,
+    );
+    let entry = format!("{section} {mentions}\n");
+    quantick_guards::guard_manifest::write_section(
+        root,
+        window_reach::BASELINE_FILE,
+        section,
+        &entry,
     )
     .unwrap();
 }
