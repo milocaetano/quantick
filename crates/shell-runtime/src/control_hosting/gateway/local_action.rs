@@ -264,14 +264,19 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// One alert definition change by the trader's hand, on the actor and
     /// clock an `alerts.*` call from this window takes and journaled the
     /// same way; refused without a process identity, as that call is.
-    pub fn alert_by_hand(
+    pub fn alert_by_hand<H: alerts::AlertsHost + ?Sized>(
         &mut self,
-        runtime: &mut quantick_stores::alerts::AlertRuntime,
+        host: &mut H,
         command: quantick_alerts::AlertCommand,
     ) -> Result<Value, ControlError> {
         let actor = self.hand_actor().ok_or_else(local_invoke::no_identity)?;
         let now_ms = self.now_unix_ms();
-        alerts::apply(runtime, Some((self, &actor)), now_ms, command)
+        alerts::apply(
+            host.alerts().alert_runtime(),
+            Some((self, &actor)),
+            now_ms,
+            command,
+        )
     }
 
     /// The trusted actor context for an action taken in this window by the

@@ -1,5 +1,6 @@
 //! Frame calls borrow their feature owners; the window only lends them. A
 //! frame stage's work lives here, one call from its arm in `frame.rs`.
+use super::control_host::{lend_gateway, not_installed};
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
 use super::frame_tail::TailOutcome;
 #[cfg(test)]
@@ -160,11 +161,8 @@ pub(super) trait FrameCalls: GatewayPort {
     /// Each alert command as the trader's hand, answered to the editor.
     fn alert_commands(&mut self, commands: Vec<quantick_alerts::AlertCommand>) {
         for command in commands {
-            let answer = super::control_host::lend_gateway(self, |access, app| {
-                let runtime = &mut app.workspace_calls().runtime.alerts.core;
-                access.alert_by_hand(runtime, command)
-            });
-            let answer = answer.unwrap_or_else(super::control_host::not_installed);
+            let answer = lend_gateway(self, |g, w| g.alert_by_hand(w.as_window(), command));
+            let answer = answer.unwrap_or_else(not_installed);
             self.workspace_calls().surfaces.alerts.settle_call(answer);
         }
     }
