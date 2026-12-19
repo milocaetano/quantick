@@ -137,6 +137,14 @@ where
             WindowAct::OpenRecentDesk(path) => self.bundle().import_workspace_from(&path),
             WindowAct::RevealDesk => self.bundle().reveal_cockpit_home(),
             WindowAct::CloseWidget(id) => return self.widget(&id, Some(false)).is_ok(),
+            WindowAct::LoadOlderCandles => {
+                let tab_id = self.runtime.tabs.active_id();
+                let act = quantick_session::Act::LoadOlderCandles { tab_id };
+                self.runtime
+                    .active_tab_mut()
+                    .run_session(Some(self.config), act);
+            }
+            WindowAct::SetRailMagnet(on) => return self.chrome.switch_rail_magnet(on),
         }
         true
     }

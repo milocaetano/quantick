@@ -160,13 +160,11 @@ impl QuantickApp {
         if let Some(command) = action.trade_command() {
             return self.trade(command);
         }
-        let row = action.workspace_command().map(UiCommand::Workspace);
-        if let Some(command) = row.or_else(|| action.window_act().map(UiCommand::Window)) {
+        if let Some(command) = action.ui_command() {
             _ = commands(self.as_window()).send(command);
             return;
         }
         match action {
-            ToolbarAction::LoadHistory(reach) => self.tabs_mut().press_active_history(reach),
             ToolbarAction::CancelHistory => _ = self.active_tab_mut().cancel_history(),
             ToolbarAction::SwitchMarket => {
                 _ = commands(self.as_window()).send(UiCommand::switch_market());
@@ -174,7 +172,6 @@ impl QuantickApp {
             ToolbarAction::DealRecording(action) => {
                 self.workspace_calls().bound().apply_deal_recording(action);
             }
-            ToolbarAction::LoadOlderCandles => self.tabs_mut().load_older_candles(),
             ToolbarAction::SetLayout(preset) => _ = layout::pick(self.active_tab_mut(), preset),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);

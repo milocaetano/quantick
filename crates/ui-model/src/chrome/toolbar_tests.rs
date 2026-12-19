@@ -58,11 +58,25 @@ fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
         (A::OpenAccountList, None, None),
         (A::SaveWorkspace, None, None),
         (A::AddNative("native.ema"), None, None),
+        (A::LoadOlderCandles, None, Some(WindowAct::LoadOlderCandles)),
     ];
     for (action, trade, act) in rows {
         assert_eq!(action.trade_command(), trade, "{action:?} trade");
         assert_eq!(action.window_act(), act, "{action:?} window act");
     }
+}
+
+#[test]
+fn a_history_press_a_row_and_a_window_act_are_ui_commands() {
+    use crate::command::UiCommand;
+    let reach = HistoryReach::Hours(2);
+    let press = UiCommand::History(quantick_session::HistoryAct::Press(reach));
+    assert_eq!(ToolbarAction::LoadHistory(reach).ui_command(), Some(press));
+    let row = UiCommand::Workspace(WorkspaceCommand::SaveTo);
+    assert_eq!(ToolbarAction::SaveWorkspace.ui_command(), Some(row));
+    let older = UiCommand::Window(WindowAct::LoadOlderCandles);
+    assert_eq!(ToolbarAction::LoadOlderCandles.ui_command(), Some(older));
+    assert_eq!(ToolbarAction::CancelHistory.ui_command(), None);
 }
 
 #[test]
