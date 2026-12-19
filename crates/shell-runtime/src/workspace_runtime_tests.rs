@@ -370,9 +370,9 @@ fn the_book_owner_closes_a_tab_through_the_strip_and_writes_the_desk() {
     assert!(owners.workspace_menu().is_some());
 }
 
-/// Finding (B0 review, blocker): the drains stamped prints with the tick's
-/// start, so a print that landed after it read a negative delay and every
-/// drain-time sample also counted the frame and each earlier tab's drain.
+/// Prints stamped with the tick's start made a print that landed after it
+/// read a negative delay, and every drain-time sample also counted the
+/// frame and each earlier tab's drain.
 /// A tab's drain is told the time it begins, and its ages are judged there.
 #[test]
 fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {

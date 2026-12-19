@@ -282,10 +282,10 @@ fn reconnect_onto_fresh_feed(tab: &mut TestTab) {
     assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
 }
 
-/// Finding (review round 2, B2): a refill left the tape's newest print
-/// where the chart stopped, so with no live print yet the stall readout
-/// called the feed silent for the length of the hole and offered Reload,
-/// and a second Reconnect resumed from before the hole.
+/// A refill moves the tape's newest print past the hole. Left where the
+/// chart stopped, it made the stall readout call the feed silent for the
+/// length of the hole and offer Reload before any live print, and a second
+/// Reconnect resumed from before the hole.
 #[test]
 fn a_refill_moves_the_tape_to_its_last_print() {
     let mut tab = tab();
@@ -312,9 +312,9 @@ fn a_refill_moves_the_tape_to_its_last_print() {
     );
 }
 
-/// Finding (review round 2, B3): refilled prints never reached the
-/// order-flow layer, so FLOW was blank across a refilled hole while one
-/// continuous load of the same tape drew it.
+/// Refilled prints reach the order-flow layer. When they did not, FLOW was
+/// blank across a refilled hole while one continuous load of the same tape
+/// drew it.
 #[test]
 fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
     let whole = prints(1..=300);

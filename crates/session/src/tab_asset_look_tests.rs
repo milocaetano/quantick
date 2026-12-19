@@ -13,6 +13,10 @@ fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     config.feeds[0].symbols.push("OTHERUSDT".to_string());
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
     assert_eq!(tab.tape().active_preset_for_test(), "live lane pie");
+    assert!(
+        tab.tape().config_for_test().bubble_candle_summary,
+        "the pie preset folds closed bars into per-price summaries"
+    );
 
     // The user picks a different look by hand on this symbol...
     assert!(tab.tape_mut().apply_preset("dense tape", false));

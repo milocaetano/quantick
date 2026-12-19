@@ -174,7 +174,7 @@ fn a_presets_reload_in_one_tab_dresses_every_tab_on_an_untuned_asset() {
     );
 }
 
-/// Review round 1, finding 1: wheeling the tape's window moves the view.
+/// Wheeling the tape's window moves the view.
 /// It writes nothing and does not make the asset's settings its own.
 #[test]
 fn wheeling_the_tape_window_is_navigation_not_a_setting() {

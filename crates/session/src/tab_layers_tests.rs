@@ -388,6 +388,22 @@ fn a_source_without_depth_starts_no_recorder() {
     );
 }
 
+/// A recorded book whose channel closes is reported through the tab's own
+/// latch, and later drains keep it latched rather than reporting again.
+#[test]
+fn a_closed_depth_channel_is_reported_once_per_feed_handle() {
+    let mut tab = tab();
+    tab.ensure_book_capture(&test_config());
+    tab.port.depth_closed = true;
+    tab.drain_book_feed();
+    assert!(tab.link.book.channel_closed_reported);
+    tab.drain_book_feed();
+    assert!(
+        tab.link.book.channel_closed_reported,
+        "subsequent frames keep the one-shot diagnostic latched"
+    );
+}
+
 /// The instrument's price grid is a fact about the market, so both panes
 /// of a split read it the same way — including while the footprint layer
 /// is hidden on one of them.

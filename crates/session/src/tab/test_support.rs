@@ -46,13 +46,15 @@ use crate::tab_core::source::RecordingNote;
 use crate::tab_shell::{OpenedFeed, TabDesk, TabShell};
 
 /// A feed the test speaks through: queued events and notices, whether the
-/// event channel is closed behind them, and what the feed reads out. A
+/// event or depth channel is closed behind them, and what the feed reads out. A
 /// reading left unset is a Binance feed with no latency split and no
 /// recording.
 #[derive(Default)]
 pub struct FakePort {
     pub events: VecDeque<FeedEvent>,
     pub events_closed: bool,
+    /// Whether the depth channel is closed: the book drain reads Closed.
+    pub depth_closed: bool,
     pub notices: VecDeque<FeedNotice>,
     pub capabilities: Option<FeedCapabilities>,
     pub latency: Option<FeedLatency>,
@@ -71,7 +73,11 @@ impl LinkPort for FakePort {
         }
     }
     fn next_depth(&mut self) -> Pull<DepthEvent> {
-        Pull::Empty
+        if self.depth_closed {
+            Pull::Closed
+        } else {
+            Pull::Empty
+        }
     }
     fn book_queue_len(&self) -> usize {
         0

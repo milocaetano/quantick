@@ -307,7 +307,7 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
     ));
 }
 
-/// Finding (blocker): a reconnect refill's prints went out as live, so a
+/// A reconnect refill's prints never go out as live. When they did, a
 /// resting order filled at a price nobody could have traded, a strategy
 /// fired on a bar that closed while the terminal was away, and the outage
 /// read as this feed's latency. A refill is history: bars and the mark.
