@@ -382,12 +382,6 @@ pub const SWITCH_WITHOUT_SAVING: &str = "Switch without saving";
 /// workspace or its target changed: nothing is carried out.
 pub const SWITCH_QUESTION_STALE: &str = "That switch no longer applies; nothing changed";
 
-/// The pill's hover: `Save to Scalp · Ctrl+S`.
-#[must_use]
-pub fn save_pill_hover(workspace: &str, keys: &str) -> String {
-    format!("Save to {workspace} \u{b7} {keys}")
-}
-
 /// The close prompt's title: `Close WINZ26`.
 #[must_use]
 pub fn close_prompt_title(symbol: &str) -> String {
@@ -459,12 +453,6 @@ pub const CELL_MENU_ROWS: &[RowId] = &[
 
 /// The cell's hover.
 pub const CELL_HOVER: &str = "Workspace of this tab \u{b7} click to switch or create";
-
-/// The first line of the cell's menu: `WINV26 uses`.
-#[must_use]
-pub fn uses_caption(symbol: &str) -> String {
-    format!("{symbol} uses")
-}
 
 /// Save to names the tabs it will change before the click.
 #[must_use]

@@ -227,9 +227,6 @@ impl WorkspaceCommitSession {
         self.parked = parked;
         self.recent = recent;
     }
-    pub fn adopt_recent(&mut self, recent: Vec<String>) {
-        self.recent = recent;
-    }
     pub fn visit(&mut self, entry: String) {
         self.recent.retain(|held| *held != entry);
         self.recent.insert(0, entry);
@@ -251,11 +248,6 @@ impl WorkspaceCommitSession {
             self.bookmarks.push(entry);
             false
         }
-    }
-    pub fn delete_bookmark(&mut self, name: &str) -> bool {
-        let before = self.bookmarks.len();
-        self.bookmarks.retain(|held| held.name != name);
-        self.bookmarks.len() != before
     }
     pub fn note_write(&mut self, purpose: WritePurpose, written: bool) {
         if matches!(

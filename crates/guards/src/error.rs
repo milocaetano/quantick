@@ -102,14 +102,6 @@ impl GuardError {
         }
     }
 
-    /// `program` could not be started.
-    pub fn unrunnable(program: impl fmt::Display, source: std::io::Error) -> Self {
-        Self::Unrunnable {
-            program: program.to_string(),
-            source,
-        }
-    }
-
     /// `reason` at the position `at`.
     pub fn located(at: impl fmt::Display, reason: impl fmt::Display) -> Self {
         Self::Located {

@@ -153,16 +153,6 @@ impl ObjectStore {
         ObjectId(id)
     }
 
-    /// Create a box; the 501st collects the oldest.
-    pub fn new_box(&mut self, object: BoxObj) -> ObjectId {
-        let id = self.allocate();
-        self.boxes.push((id, object));
-        if self.boxes.len() > MAX_OBJECTS_PER_KIND {
-            self.boxes.remove(0);
-        }
-        ObjectId(id)
-    }
-
     /// Create a label; the 501st collects the oldest.
     pub fn new_label(&mut self, label: LabelObj) -> ObjectId {
         let id = self.allocate();
@@ -190,20 +180,6 @@ impl ObjectStore {
     }
 
     /// See [`line_mut`](Self::line_mut).
-    pub fn box_mut(&mut self, id: ObjectId) -> Option<&mut BoxObj> {
-        let hit = self.boxes.iter().rev().any(|(i, _)| *i == id.0);
-        if !hit {
-            return None;
-        }
-        self.revision += 1;
-        self.boxes
-            .iter_mut()
-            .rev()
-            .find(|(i, _)| *i == id.0)
-            .map(|(_, object)| object)
-    }
-
-    /// See [`line_mut`](Self::line_mut).
     pub fn label_mut(&mut self, id: ObjectId) -> Option<&mut LabelObj> {
         let hit = self.labels.iter().rev().any(|(i, _)| *i == id.0);
         if !hit {
@@ -226,37 +202,12 @@ impl ObjectStore {
         }
     }
 
-    pub fn delete_box(&mut self, id: ObjectId) {
-        let before = self.boxes.len();
-        self.boxes.retain(|(i, _)| *i != id.0);
-        if self.boxes.len() != before {
-            self.revision += 1;
-        }
-    }
-
-    pub fn delete_label(&mut self, id: ObjectId) {
-        let before = self.labels.len();
-        self.labels.retain(|(i, _)| *i != id.0);
-        if self.labels.len() != before {
-            self.revision += 1;
-        }
-    }
-
     /// Drop everything (indicator reset).
     pub fn clear(&mut self) {
         self.lines.clear();
         self.boxes.clear();
         self.labels.clear();
         self.revision += 1;
-    }
-
-    /// Roll the store back to `previous` without rewinding the id counter:
-    /// a `varip` handle survives a preview rollback and must never come to
-    /// point at a different object.
-    pub fn restore_from(&mut self, previous: Self) {
-        let next_id = self.next_id.max(previous.next_id);
-        *self = previous;
-        self.next_id = next_id;
     }
 
     /// The renderable view of the store, creation order per kind.
