@@ -5,6 +5,7 @@
 //! health summary keeps its cadence and asks the window only when one is due.
 
 use std::cell::Cell;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use quantick_chart::health_summary::WindowGeometry;
@@ -27,6 +28,7 @@ use quantick_stores::config::AppConfig;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::layout_dialogs::{self, Effects, Intent, Model};
 use quantick_ui_model::replay_browser::State as ReplayState;
+use quantick_ui_model::script_editor_host::CompileResult;
 use quantick_workspace::arrangement::Arrangement;
 use quantick_workspace::arrangement::strip::StripSurface;
 use quantick_workspace::book_upkeep::TabRecipeHost as _;
@@ -115,6 +117,9 @@ struct Lent {
     replay: ReplayState,
     chart_settings: quantick_ui_model::chart_settings::State,
     popovers: quantick_ui_model::canvas_popovers::State,
+    picker: quantick_ui_model::indicator_picker::State,
+    editor: quantick_ui_model::script_editor::State,
+    compilation: Option<(u64, Receiver<CompileResult>)>,
 }
 
 impl Lent {
@@ -133,6 +138,9 @@ impl Lent {
             replay: ReplayState::default(),
             chart_settings: Default::default(),
             popovers: Default::default(),
+            picker: Default::default(),
+            editor: Default::default(),
+            compilation: None,
         }
     }
 }
@@ -187,6 +195,9 @@ impl Desk {
             replay: &lent.replay,
             chart_settings: &mut lent.chart_settings,
             popovers: &lent.popovers,
+            indicator_picker: &mut lent.picker,
+            script_editor: &mut lent.editor,
+            compilation: &mut lent.compilation,
             chrome: ArrangementChrome::default(),
         }
     }

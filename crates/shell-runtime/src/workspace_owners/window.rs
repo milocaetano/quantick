@@ -57,6 +57,8 @@ pub trait WindowChrome<S: TabShell> {
     /// Run `intent`, if any, through the indicator settings window, and
     /// answer the slot it is open on.
     fn indicator_settings(&mut self, intent: Option<SettingsIntent>) -> Option<TabSlot>;
+    /// Whether the indicator settings window is open on any slot.
+    fn indicator_settings_open(&self) -> bool;
     /// The markets the palette opened lately, newest first.
     fn recent_markets(&self) -> &RecentMarkets;
     /// Run `intent` through the market palette.
@@ -126,9 +128,7 @@ where
             LegendOutcome::None => None,
             LegendOutcome::Settings(intent) => Some(intent),
             LegendOutcome::Edit(edit) => {
-                if self.runtime.validate_target(edit.target()).is_ok() {
-                    self.layout().apply_indicator_edit(edit);
-                }
+                super::apply_indicator_edit(self.runtime, &mut self.chrome, edit);
                 None
             }
         };

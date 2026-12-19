@@ -155,6 +155,10 @@ impl WindowChrome<EguiShell> for ArrangementLender<'_> {
         }
         settings.model_state.target()
     }
+    fn indicator_settings_open(&self) -> bool {
+        let settings = &self.layout.indicator_settings.model_state;
+        settings.dialog().is_some()
+    }
     fn recent_markets(&self) -> &RecentMarkets {
         &self.palette.model_state.recent
     }

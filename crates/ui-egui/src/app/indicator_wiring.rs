@@ -1,10 +1,11 @@
 //! The indicator owner's worker, layout and control recipients at the frame boundary.
 use super::indicator_manager::draw_legend;
-use super::{layout_wiring::LayoutAdapter, workspace_runtime::WorkspaceRuntime};
+use super::workspace_runtime::WorkspaceRuntime;
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
 use crate::pane::PaneSide;
 use eframe::egui;
+use quantick_shell_runtime::workspace_owners as owners;
 use quantick_ui_model::indicator_settings::Change;
 use quantick_ui_model::{indicator_layout::IndicatorEdit, indicator_manager::LegendOutcome};
 use smallvec::SmallVec;
@@ -19,18 +20,9 @@ pub(crate) struct IndicatorWiring<'a> {
 }
 
 impl IndicatorWiring<'_> {
-    pub(super) fn layout(&mut self) -> LayoutAdapter<'_> {
-        super::layout_adapter(self.runtime, self.surfaces)
-    }
-
-    /// Attach library script `index` to the focused pane, its legend open:
-    /// the toolbar's pick and `indicator.script_editor.set`'s add share it.
+    /// Attach library script `index` to the focused pane, its legend open.
     pub(super) fn add_library_script_at(&mut self, index: usize) {
-        if let Some(edit) =
-            quantick_shell_runtime::indicator_ops::add_library_script_at(self.runtime, index)
-        {
-            self.apply_indicator_edit(edit);
-        }
+        owners::add_library_script(self.runtime, super::layout_lender(self.surfaces), index);
     }
 
     /// Open the indicator library on the pane at `side`. Focus moves there first:
@@ -49,18 +41,11 @@ impl IndicatorWiring<'_> {
 
     /// Execute persistence only after the owner has prepared the indicator edit.
     pub(super) fn apply_indicator_edit(&mut self, edit: IndicatorEdit) {
-        if self.runtime.validate_target(edit.target()).is_err() {
-            return;
-        }
-        self.layout().apply_indicator_edit(edit);
+        owners::apply_indicator_edit(self.runtime, super::layout_lender(self.surfaces), edit);
     }
 
     pub(super) fn apply_indicator_settings_change(&mut self, change: Change) {
-        if let Some(edit) =
-            quantick_shell_runtime::indicator_ops::apply_settings_change(self.runtime, change)
-        {
-            self.apply_indicator_edit(edit);
-        }
+        owners::apply_settings_change(self.runtime, super::layout_lender(self.surfaces), change);
     }
 
     /// Actions carry the pane that drew them, never a later focus lookup.
