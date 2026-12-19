@@ -170,7 +170,7 @@ fn dec(text: &str) -> Decimal {
     std::str::FromStr::from_str(text).expect("test literal is a decimal")
 }
 
-fn snapshot_event(generation: u64) -> DepthEvent {
+pub(super) fn snapshot_event(generation: u64) -> DepthEvent {
     DepthEvent::Snapshot {
         symbol: "BTCUSDT".to_owned(),
         generation,
@@ -188,7 +188,7 @@ fn snapshot_event(generation: u64) -> DepthEvent {
     }
 }
 
-fn bar(open_time: i64, close_time: i64) -> Bar {
+pub(super) fn bar(open_time: i64, close_time: i64) -> Bar {
     Bar {
         open_time,
         close_time,
@@ -202,7 +202,7 @@ fn bar(open_time: i64, close_time: i64) -> Bar {
     }
 }
 
-fn request(bars: &[Bar], price_range: (f64, f64)) -> ProjectionRequest {
+pub(super) fn request(bars: &[Bar], price_range: (f64, f64)) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
@@ -626,7 +626,7 @@ fn arrival_latency_only_tracks_depth_data_the_engine_accepts() {
     );
 }
 
-fn confirmation(update_id: u64, event_time_ms: i64) -> DepthEvent {
+pub(super) fn confirmation(update_id: u64, event_time_ms: i64) -> DepthEvent {
     DepthEvent::Update {
         symbol: "BTCUSDT".to_owned(),
         generation: 10,

@@ -20,11 +20,14 @@ use quantick_control::{
 };
 use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
 use quantick_control_wire::health::{
-    DrainTimeSnapshot, FeedIntegritySnapshot, FrameHealthSnapshot, HealthSnapshot,
-    IndicatorHealthRead, LoadingTaskSnapshot, MODULE_ID, PaneHealthSnapshot, SCHEMA_VERSION,
-    SCOPE_ID, TabHealthRevisionKey, TabHealthSnapshot, TapeHealthSnapshot, TradeGateSnapshot,
+    DrainTimeSnapshot, FeedIntegritySnapshot, FlowDiagnosisSnapshot, FrameHealthSnapshot,
+    HealthSnapshot, IndicatorHealthRead, LoadingTaskSnapshot, MODULE_ID, PaneHealthSnapshot,
+    SCHEMA_VERSION, SCOPE_ID, TabHealthRevisionKey, TabHealthSnapshot, TapeHealthSnapshot,
+    TradeGateSnapshot,
 };
 use quantick_orderflow::engine::OrderflowHealth;
+use quantick_orderflow::frame_stages::StageReading;
+use quantick_orderflow::rebuild_cause::RebuildRecord;
 use quantick_sources::sync::Desync;
 use quantick_sources::timing::FeedLatency;
 
@@ -48,6 +51,10 @@ pub struct PaneHealthRead<'a> {
     pub indicators: &'a IndicatorViews,
     /// The health its order-flow engine last published, when it has one.
     pub orderflow: Option<&'a OrderflowHealth>,
+    /// Its order-flow frame's stages over recent frames; empty without one.
+    pub frame_stages: Vec<StageReading>,
+    /// Its order-flow projection's rebuilds by cause; `None` without one.
+    pub rebuilds: Option<&'a RebuildRecord>,
 }
 
 /// One tab as the health scope reads it.
@@ -225,7 +232,7 @@ fn tape_health(tab: &dyn HealthTab) -> Option<TapeHealthSnapshot> {
 }
 
 fn pane_health(pane: &PaneHealthRead<'_>) -> PaneHealthSnapshot {
-    PaneHealthSnapshot::from_indicators(
+    let mut snapshot = PaneHealthSnapshot::from_indicators(
         pane.pane_id,
         pane.side,
         pane.indicators
@@ -238,7 +245,10 @@ fn pane_health(pane: &PaneHealthRead<'_>) -> PaneHealthSnapshot {
                 stale: view.stale.is_some(),
             }),
         pane.orderflow,
-    )
+    );
+    snapshot.flow_diagnosis =
+        (pane.rebuilds).map(|rebuilds| FlowDiagnosisSnapshot::new(&pane.frame_stages, rebuilds));
+    snapshot
 }
 
 /// A feed's integrity counters as the health scope reports them.

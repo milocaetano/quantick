@@ -64,6 +64,12 @@ pub struct SceneLayer {
     pub prims: Vec<ScenePrim>,
 }
 
+/// The primitives `layers` draw, all clips together.
+#[must_use]
+pub fn primitive_count(layers: &[SceneLayer]) -> usize {
+    layers.iter().map(|layer| layer.prims.len()).sum()
+}
+
 /// A straight-alpha plot colour as the painter's bytes.
 pub(crate) fn rgba(color: quantick_indicators::Rgba8) -> PremultipliedRgba {
     quantick_appearance::color::rgba_unmultiplied(color.r, color.g, color.b, color.a)

@@ -19,9 +19,7 @@ use crate::indicator_scene::SceneLayer;
 use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Token};
-use quantick_orderflow::config::painting::{
-    LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX,
-};
+use quantick_orderflow::config::painting::label_font_px;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, finite_unit};
 use quantick_orderflow::projection::{
     PriceShift, TapeBubbleDisplay, TapeDotFrame, TapeDotGeometry, TapeFrameInputs,
@@ -545,7 +543,7 @@ fn label(
     ) else {
         return;
     };
-    let size = (radius * LABEL_FONT_SCALE).clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX);
+    let size = label_font_px(radius);
     let [width, height] = measure.measure(&text, FontRole::ChartLabel, size);
     if width > radius * LABEL_MAX_WIDTH_SCALE || height > radius * LABEL_MAX_HEIGHT_SCALE {
         return;

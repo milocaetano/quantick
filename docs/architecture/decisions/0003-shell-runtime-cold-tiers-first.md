@@ -69,7 +69,7 @@ production files that name the toolkit included.
 | trading | 9 | 8 | `Position`, `ClosedTrade`, `Bracket` on the ticket |
 | strategy | 8 | 6 | the strategy desk's presets and armed state |
 | indicators | 3 | 2 | `PlotSpec`, `IndicatorDescriptor` in the indicator panel |
-| control-handlers | 81 | 45 | the "UI sends in one line" calls the CLAUDE.md target shape prescribes |
+| control-handlers | 78 | 51 | the "UI sends in one line" calls the CLAUDE.md target shape prescribes; re-measured after the pane doors moved to `control-handlers`, 31 of the 78 are production files |
 | session | 41 | 29 | the pane core and tab state that `Tab`/`ChartPane` hold |
 | stores | 51 | 29 | `Tab`/`ChartPane` fields and the workspace runtime |
 | feed | 34 | 26 | `Tab` holds the feed link; `OHLCV_BASE_INTERVAL_MS`, `FeedGap` and `ReplayRequest` are read by surfaces |

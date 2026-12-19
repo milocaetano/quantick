@@ -8,6 +8,7 @@ use quantick_backpressure::progress::{
 use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_engine::Side;
 use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks};
 use quantick_orderflow::interaction::AggressionCluster;
 use quantick_orderflow::projection::PaneGeometry;
 use std::sync::Arc;
@@ -43,13 +44,21 @@ fn print(agg_id: u64, timestamp_ms: i64, price: i64, quantity: i64, side: Side) 
 }
 
 fn frame(view: &mut OrderflowPane<TestThreads>, prints: &[Trade]) -> Option<Arc<VisibleOrderflow>> {
+    marked_frame(view, prints, &mut ())
+}
+
+fn marked_frame(
+    view: &mut OrderflowPane<TestThreads>,
+    prints: &[Trade],
+    marks: &mut dyn StageMarks,
+) -> Option<Arc<VisibleOrderflow>> {
     let mut partial = Bar::opened_by(&prints[0]);
     for trade in &prints[1..] {
         partial.extend(trade);
     }
     let now = prints.iter().map(|trade| trade.timestamp_ms).max().unwrap();
     view.set_replay_clock_at(now, Some(now), None);
-    view.project_visible(
+    view.project_visible_marked(
         VisibleBarTimeline::new(prints.len() as u64, 0, &[], Some(&partial)),
         true,
         true,
@@ -62,6 +71,7 @@ fn frame(view: &mut OrderflowPane<TestThreads>, prints: &[Trade]) -> Option<Arc<
             height_px: 400.0,
             lane_bars: vec![(partial.open_time, partial.close_time)],
         }),
+        marks,
     )
 }
 
@@ -647,5 +657,46 @@ fn worker_byte_eviction_cannot_resurrect_a_partial_window_in_the_pending_frame()
     assert_eq!(
         immediate, settled,
         "a new suffix in an excluded window cannot bypass the worker byte horizon"
+    );
+}
+
+/// The stages the pane marks itself, and the shell's laps reaching the
+/// health summary once the next frame opens.
+#[test]
+fn a_frame_marks_its_request_and_pending_tape_and_reports_closed_frames() {
+    struct Recorded(Vec<(FrameStage, Option<usize>)>);
+    impl StageMarks for Recorded {
+        fn ended(&mut self, stage: FrameStage, primitives: Option<usize>) {
+            self.0.push((stage, primitives));
+        }
+    }
+    let (mut view, _, _held) = held_view(true);
+    let prints = [print(1, 1_001, 100, 2, Side::Buy)];
+    view.record_trade(&prints[0]);
+    let mut marks = Recorded(Vec::new());
+    let _ = marked_frame(&mut view, &prints, &mut marks);
+    assert_eq!(
+        marks.0,
+        [
+            (FrameStage::Request, None),
+            (FrameStage::PendingTape, Some(1))
+        ],
+        "one pending print"
+    );
+
+    let mut laps = FrameLaps::default();
+    laps.add(
+        FrameStage::Paint,
+        std::time::Duration::from_millis(4),
+        Some(9),
+    );
+    view.record_stages(&laps);
+    assert!(view.frame_stages().is_empty(), "the frame is still open");
+    let _ = frame(&mut view, &prints);
+    let stages = view.frame_stages();
+    assert_eq!(stages.len(), 1);
+    assert_eq!(
+        (stages[0].stage, stages[0].primitives),
+        (FrameStage::Paint, Some(9))
     );
 }

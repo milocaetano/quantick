@@ -16,9 +16,7 @@ use quantick_appearance::scene::{Align, Ink, Mesh, ScenePrim, TextMeasure, TextR
 use quantick_appearance::{FontRole, PremultipliedRgba, ResolvedTheme, Token};
 use quantick_orderflow::TickLook;
 use quantick_orderflow::config::dressing::inner_perimeter_quads;
-use quantick_orderflow::config::painting::{
-    LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX, PIE_START_ANGLE,
-};
+use quantick_orderflow::config::painting::{PIE_START_ANGLE, label_font_px};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::projection::flow_tape::FlowTapeFrame;
 
@@ -168,13 +166,13 @@ pub fn place_labels(
 ) -> Vec<PlacedLabel> {
     let fit = [LABEL_MAX_WIDTH_SCALE, LABEL_MAX_HEIGHT_SCALE];
     let size = |label: &FlowQuantityLabel| {
-        measure.measure(&label.text, FontRole::ChartLabel, label_font_size(label))
+        measure.measure(
+            &label.text,
+            FontRole::ChartLabel,
+            label_font_px(label.radius),
+        )
     };
     place_quantity_labels_until_miss(labels, area, fit, size, stop_at_miss)
-}
-
-fn label_font_size(label: &FlowQuantityLabel) -> f32 {
-    (label.radius * LABEL_FONT_SCALE).clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX)
 }
 
 fn text(at: [f32; 2], text: String, ink: PremultipliedRgba, font: (FontRole, f32)) -> ScenePrim {
@@ -210,7 +208,7 @@ pub fn label_prims(labels: &[PlacedLabel], resolved: &ResolvedTheme) -> Vec<Scen
     );
     let mut prims = Vec::with_capacity(labels.len() * 2);
     for placed in labels {
-        let font = (FontRole::ChartLabel, label_font_size(&placed.1));
+        let font = (FontRole::ChartLabel, label_font_px(placed.1.radius));
         shadowed(
             (&placed.0, &placed.1.text),
             LABEL_SHADOW_OFFSET_PX,

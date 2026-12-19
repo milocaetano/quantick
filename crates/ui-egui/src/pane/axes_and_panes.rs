@@ -18,6 +18,7 @@ use super::canvas_gestures::navigate;
 use super::{ChartPane, PaneChrome};
 use quantick_chart_interaction::pane::Intent;
 use quantick_chart_interaction::pane_axis::{AxisGesture, IndicatorGesture, ScaleTarget};
+use quantick_session::pane_stack::TabPane as _;
 
 /// The divider along a pane's top edge, as a resize handle. The band it opens is the pane *below*
 /// it: drag up and that pane grows into the chart, drag down and it gives the room back. Double

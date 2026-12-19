@@ -16,8 +16,8 @@ use quantick_chart::geometry::PixelRect;
 use quantick_chart::state::{BarConfiguration, BarKind};
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_drawings::DrawingId;
 use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction};
+use quantick_drawings::{DrawingBand, DrawingId};
 use quantick_engine::DealSample;
 use quantick_engine::bar_registry::BarDefinition;
 use quantick_engine::bar_selection::{
@@ -83,6 +83,15 @@ pub trait TabPane: StackPane + Sized {
     fn auto_range(&self) -> Option<(f64, f64)>;
     /// Drop the lane divider the last frame placed, for a series rebuilt from nothing.
     fn forget_lane_divider(&mut self);
+    /// Refit the price axis when the pane entered another axis mode (tape or
+    /// candles, tape only or not), forgetting the fit the last frame chose.
+    fn sync_price_axis_mode(&mut self);
+    /// Put the candles' time axis, or with `tape` the tape's, back where it
+    /// opened; `false`, and nothing moves, while the last frame laid out no such axis.
+    fn reset_time_axis(&mut self, tape: bool) -> bool;
+    /// Why the last frame's carve takes no anchor on `band`, when it collapsed
+    /// that band; `None` otherwise, the shared rule then deciding.
+    fn carved_band_refusal(&self, band: &DrawingBand) -> Option<&'static str>;
     /// Restore the layer switches in `states` as the trader's own.
     fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>);
     /// Open with the inheritable switches `from` shows under `style`, as
