@@ -441,10 +441,9 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
         let chart = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1_000.0, 600.0));
         let mut viewport = Viewport::new();
         viewport.pan_pixels(-160.0, 1);
-        // Whether the painter previewed the book in the strip, read from
-        // its caption (the fill and the caption follow the same verdict;
-        // this one-level book is too thin to tint), and whether the cursor
-        // over a current row's strip reads a preview.
+        // Whether the painter previewed the book in the strip, read from its
+        // caption (fill and caption share a verdict; this one-level book is
+        // too thin to tint), and whether the cursor over the strip reads one.
         let strip = |view: &OrderflowView, frame: &quantick_orderflow::engine::VisibleOrderflow| {
             let cell = frame
                 .projection
@@ -460,7 +459,6 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
                 frame.slot_count,
                 300.0,
             )
-            // The painter's rows: the frame's on the axis painted now.
             .on_frame(frame, Some((98.0, 102.0)));
             let preview = layout.current_book_preview_rect(cell.y0, cell.y1).egui();
             assert!(preview.is_positive());
