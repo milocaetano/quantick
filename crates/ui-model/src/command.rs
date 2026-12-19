@@ -15,6 +15,7 @@ use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
 use quantick_control_wire::strategy_describe::Command as StrategyDescribeCommand;
 use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
+use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
 use quantick_session::strategy_desk::DeskSent;
 use quantick_session::window_act::WindowAct;
@@ -54,6 +55,8 @@ pub enum UiCommand {
     Settings(SettingsAct),
     /// One workspace row on the active tab, journaled as the trader's hand (`workspace.*`).
     Workspace(WorkspaceCommand),
+    /// The History button's press or cancel on the active tab (`feed.history.*`).
+    History(HistoryAct),
 }
 
 impl UiCommand {

@@ -78,26 +78,6 @@ impl<'a, S: TabShell> TabsMut<'a, S> {
         }
     }
 
-    /// Press History on one tab: the one press the toolbar and
-    /// `feed.history.load` both make ([`market_tab::run_history`]).
-    pub fn press_history(self, index: usize, reach: HistoryReach)
-    where
-        S: TabHooks,
-    {
-        if let Some(lent) = self.lend_tab(index) {
-            market_tab::run_history(lent, quantick_session::HistoryAct::Press(reach));
-        }
-    }
-
-    /// The toolbar's History press, on the active tab.
-    pub fn press_active_history(self, reach: HistoryReach)
-    where
-        S: TabHooks,
-    {
-        let active = self.tabs.active_index();
-        self.press_history(active, reach);
-    }
-
     /// One tab beside the feed table and History default a call lends it.
     pub fn lend_tab(self, index: usize) -> Option<market_tab::LentTab<'a>>
     where
@@ -108,15 +88,6 @@ impl<'a, S: TabShell> TabsMut<'a, S> {
             config: self.config,
             history_default: self.default_reach,
         })
-    }
-
-    /// Fetch one more span of older venue candles on the active tab.
-    pub fn load_older_candles(self) {
-        let (active, tab_id) = (self.tabs.active_index(), self.tabs.active_id());
-        let act = quantick_session::Act::LoadOlderCandles { tab_id };
-        if let Some(tab) = self.tabs.get_mut(active) {
-            tab.run_session(Some(self.config), act);
-        }
     }
 
     /// The mutable twin of [`TabReads::tab_at`].

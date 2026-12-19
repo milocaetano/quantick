@@ -1,3 +1,5 @@
+#![allow(clippy::unreachable)]
+
 use std::path::PathBuf;
 
 use crate::paper_account::PaperAccount as HostAccount;
@@ -46,6 +48,8 @@ use quantick_session::tab::test_support::test_config;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
+use quantick_sources::history_reach::HistoryReach;
+use quantick_sources::history_run::Press;
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_stores::{
     alerts::AlertRuntime,
@@ -96,6 +100,8 @@ struct FakeHost {
     describe_commands: Vec<DescribeCommand>,
     describe_refusal: Option<ControlError>,
     rows: Vec<WorkspaceCommand>,
+    history_tab: Option<PressTab>,
+    history_default: HistoryReach,
 }
 
 impl Default for FakeHost {
@@ -129,6 +135,8 @@ impl Default for FakeHost {
             describe_commands: Vec::new(),
             describe_refusal: None,
             rows: Vec::new(),
+            history_tab: None,
+            history_default: HistoryReach::Sessions(1),
         }
     }
 }
@@ -527,7 +535,11 @@ impl OpenTabs for FakeHost {
 
 impl MarketTabHost for FakeHost {
     fn market_tab_mut(&mut self, _: usize) -> Option<LentTab<'_>> {
-        None
+        Some(LentTab {
+            tab: self.history_tab.as_mut()?,
+            config: &self.config,
+            history_default: &mut self.history_default,
+        })
     }
     fn drawing_gesture_on(&self, _: &str, _: &str, _: &str) -> bool {
         false
@@ -634,6 +646,61 @@ fn workspace_command_runs_the_row_by_hand() {
     let set = WorkspaceCommand::Set("Default".to_owned());
     assert!(execute(&mut host, UiCommand::Workspace(set.clone())).expect("row runs"));
     assert_eq!(host.rows, vec![set]);
+}
+
+/// A tab that answers History acts and nothing else.
+#[derive(Default)]
+struct PressTab(Vec<HistoryAct>);
+
+impl MarketTab for PressTab {
+    fn market(&self) -> FeedSelection {
+        unreachable!("history reads no market")
+    }
+    fn switch_market(&mut self, _: &AppConfig, _: &str, _: &str) -> SourceOutcome {
+        unreachable!("history switches no market")
+    }
+    fn paper_open(&self) -> bool {
+        false
+    }
+    fn unlisted(&self) -> Option<String> {
+        None
+    }
+    fn roll_memory(&mut self) -> &mut AutoRoll {
+        unreachable!("history rolls nothing")
+    }
+    fn recover(&mut self, _: &AppConfig, _: Recovery) -> RecoveredFeed {
+        unreachable!("history recovers no feed")
+    }
+    fn pages_history(&self, _: &AppConfig) -> bool {
+        true
+    }
+    fn history(&mut self, _: &AppConfig, act: HistoryAct) -> HistoryOutcome {
+        self.0.push(act);
+        HistoryOutcome::Pressed(Press::Start)
+    }
+    fn session(&self) -> SessionSnapshot {
+        unreachable!("the press reads no session")
+    }
+}
+
+#[test]
+fn history_press_runs_on_the_active_tab_and_moves_the_window_default() {
+    let reach = HistoryReach::Hours(4);
+    let press = HistoryAct::Press(reach);
+    let mut host = FakeHost {
+        history_tab: Some(PressTab::default()),
+        ..Default::default()
+    };
+    assert!(execute(&mut host, UiCommand::History(press)).expect("press runs"));
+    assert_eq!(host.history_tab.expect("tab").0, vec![press]);
+    assert_eq!(host.history_default, reach);
+}
+
+#[test]
+fn history_press_without_a_tab_to_lend_changes_nothing() {
+    let mut host = FakeHost::default();
+    let press = UiCommand::History(HistoryAct::Press(HistoryReach::Hours(1)));
+    assert!(!execute(&mut host, press).expect("no tab is no refusal"));
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! Toolbar state and availability, independent of painting and host effects.
+use crate::command::UiCommand;
 use quantick_engine::Side;
+use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
@@ -117,8 +119,20 @@ impl ToolbarAction {
             Self::OpenDiscipline => {
                 Some(WindowAct::Open(quantick_control_wire::windows::DISCIPLINE))
             }
+            Self::LoadOlderCandles => Some(WindowAct::LoadOlderCandles),
             _ => None,
         }
+    }
+
+    /// The UI command a button stands for: a History press, a workspace row
+    /// or a window act, sent as every surface sends it.
+    #[must_use]
+    pub fn ui_command(self) -> Option<UiCommand> {
+        if let Self::LoadHistory(reach) = self {
+            return Some(UiCommand::History(HistoryAct::Press(reach)));
+        }
+        let row = self.workspace_command().map(UiCommand::Workspace);
+        row.or_else(|| self.window_act().map(UiCommand::Window))
     }
 }
 
