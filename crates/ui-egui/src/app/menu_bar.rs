@@ -18,6 +18,8 @@ use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::metrics::instant_now;
+use quantick_shell_runtime::ui_commands::commands;
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
 
@@ -230,7 +232,8 @@ impl QuantickApp {
         if let TabAction::Close(index) = action {
             let tab = (index < self.runtime.tabs.len()).then(|| self.runtime.tabs.id_at(index));
             let close = WorkspaceCommand::Close(CloseScope::Tabs, Vec::from_iter(tab));
-            return self.workspace_calls().apply_workspace_command(close);
+            _ = commands(self.as_window()).send(UiCommand::Workspace(close));
+            return;
         }
         let asked = self.arrangement_adapter().apply_tab_action(action);
         settle_strip(&mut self.surfaces.market_palette, self.runtime.tz, asked);
@@ -282,7 +285,7 @@ impl QuantickApp {
         let focused = self.runtime.tabs.windows().focused();
         let menu = &self.chrome.window_menu.tab_workspace;
         if let Some(answer) = super::native_windows::prompt_answer(focused, menu, ctx) {
-            self.workspace_calls().apply_workspace_command(answer);
+            apply_menu_command_on(self, ctx, MenuCommand::Workspace(answer));
             let queue = &mut self.chrome.window_menu.tab_workspace.close;
             self.presentation.native.exit_when_settled(queue, ctx);
         }
@@ -394,7 +397,9 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
                 toast::note(&mut app.surfaces.toast, error.message, instant_now());
             }
         }
-        MenuCommand::Workspace(command) => app.workspace_calls().apply_workspace_command(command),
+        MenuCommand::Workspace(command) => {
+            _ = commands(app.as_window()).send(UiCommand::Workspace(command))
+        }
         MenuCommand::OpenSettings(section) => {
             _ = MenuCall::Desk(DeskAct::OpenSettings(section)).run(app as &mut ControlWindow);
         }

@@ -367,11 +367,9 @@ fn tabs_open_ingest_in_the_background_close_and_answer_their_shortcuts() {
     assert!(registered(&app));
     app.active_tab_mut().flow_pane.indicator_worker.flush();
     app.apply_tab_action(TabAction::Close(1));
-    app.workspace_calls().apply_workspace_command(
-        quantick_session::workspace_menu::WorkspaceCommand::AnswerClose(
-            quantick_session::close_queue::CloseAnswer::CloseWithoutSaving,
-        ),
-    );
+    let answer = quantick_session::close_queue::CloseAnswer::CloseWithoutSaving;
+    let answer = quantick_session::workspace_menu::WorkspaceCommand::AnswerClose(answer);
+    _ = commands(app.as_window()).send(UiCommand::Workspace(answer));
     assert_eq!(app.runtime.tabs.active_id(), first);
     assert!(!registered(&app), "its indicator bookkeeping went with it");
     // Its workers' run loops end when the channels they hold disconnect.

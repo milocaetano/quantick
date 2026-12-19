@@ -18,6 +18,7 @@ use quantick_control_wire::windows;
 use quantick_session::paper::TradeCommand;
 use quantick_session::strategy_desk::DeskSent;
 use quantick_session::window_act::WindowAct;
+use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_stores::ui_state::PanelSection;
 use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::dock::DockTab;
@@ -51,6 +52,8 @@ pub enum UiCommand {
     DescribeStrategy(StrategyDescribeCommand),
     /// Settle one Settings window row (`settings.set`).
     Settings(SettingsAct),
+    /// One workspace row on the active tab, journaled as the trader's hand (`workspace.*`).
+    Workspace(WorkspaceCommand),
 }
 
 impl UiCommand {

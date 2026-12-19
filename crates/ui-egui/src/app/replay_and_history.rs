@@ -23,9 +23,9 @@ use crate::scene_painter::EguiRect;
 use crate::shell::Tab;
 use quantick_stores::config::AppConfig;
 
-use quantick_control_handlers::replay::ReplayTransport as _;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_replay::clock::ReplayControl;
+use quantick_replay::clock::ReplayTransport as _;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_sources::history_reach::ReachOutcome;
 #[cfg(any(feature = "scenario-harness", test))]

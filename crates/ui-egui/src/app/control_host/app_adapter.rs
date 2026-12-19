@@ -5,6 +5,9 @@ use super::{
 };
 use crate::app::QuantickApp;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
+use quantick_session::window_act::WindowAct;
+use quantick_shell_runtime::ui_commands::commands;
+use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 
 impl TabsPort for QuantickApp {
     fn tab_reads(&self) -> TabReads<'_> {
@@ -27,7 +30,8 @@ pub(crate) fn close_widget(app: &mut QuantickApp, id: &str) {
         )
         .is_err()
     {
-        let _ = quantick_control_handlers::widgets::widget(app.as_window(), id, Some(false));
+        let _ = commands(app.as_window())
+            .send(UiCommand::Window(WindowAct::CloseWidget(id.to_owned())));
     }
 }
 
