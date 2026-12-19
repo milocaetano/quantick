@@ -183,7 +183,8 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
             toolrail: &mut self.surfaces.toolrail,
             dock: &mut self.surfaces.dock,
             palette: &mut self.surfaces.market_palette,
-            workspace_menu: &mut self.chrome.window_menu.tab_workspace,
+            window_menu: &mut self.chrome.window_menu,
+            settings: &mut self.surfaces.settings_window,
             context: self.presentation.context.as_ref(),
             #[cfg(any(feature = "scenario-harness", test))]
             harness: &self.chrome.harness,
@@ -252,7 +253,8 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
                 toolrail: &mut self.surfaces.toolrail,
                 dock: &mut self.surfaces.dock,
                 palette: &mut self.surfaces.market_palette,
-                workspace_menu: &mut self.chrome.window_menu.tab_workspace,
+                window_menu: &mut self.chrome.window_menu,
+                settings: &mut self.surfaces.settings_window,
                 context: self.presentation.context.as_ref(),
                 #[cfg(any(feature = "scenario-harness", test))]
                 harness: &self.chrome.harness,

@@ -5,7 +5,6 @@
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
 
-use eframe::egui;
 use quantick_control_handlers::annotate::AnnotateOwner;
 use quantick_control_handlers::appearance::AppearancePort;
 use quantick_control_handlers::chart_settings::ChartStyleOwner;
@@ -13,7 +12,6 @@ use quantick_control_handlers::desk::DeskOwner;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner;
 use quantick_control_handlers::window_act::WindowOwner;
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
-use quantick_control_wire::settings_sections::DeskAct;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_shell_runtime::layer_wiring::LayerWiring;
@@ -151,36 +149,11 @@ impl<'a> WorkspaceCalls<'a> {
     }
 }
 
-/// `settings.open` and the `desk.*` calls land on the same acts as the `⋮` rows.
-impl DeskOwner for WorkspaceCalls<'_> {
-    fn act(&mut self, act: DeskAct) -> bool {
-        match act {
-            DeskAct::OpenSettings(section) => {
-                let menu = &mut self.chrome.window_menu;
-                let viewport = menu.windows_viewport.unwrap_or(egui::ViewportId::ROOT);
-                let settings = &mut self.surfaces.settings_window;
-                super::chrome::settings::open(menu, settings, viewport, section);
-                true
-            }
-            DeskAct::Save(reason) => self.commit_desk(DeskWrite::Save(reason)),
-            DeskAct::Forget => self.commit_desk(DeskWrite::ForgetSavedDesk),
-            DeskAct::PickExport => {
-                let free = !self.runtime.workspace.picker_mut().is_open();
-                self.runtime.open_export();
-                free
-            }
-            DeskAct::PickImport => {
-                let picker = self.runtime.workspace.picker_mut();
-                let free = !picker.is_open();
-                quantick_shell_runtime::workspace_picker::open_import(
-                    picker,
-                    crate::store_home::home,
-                );
-                free
-            }
-            DeskAct::ReadReopen => self.runtime.workspace.files.session().save_on_exit(),
-            DeskAct::SetReopen(reopen) => self.commit_desk(DeskWrite::SetReopen(reopen)),
-        }
+/// `settings.open`, the `desk.*` calls, the Settings rows and the REC
+/// control land on the workspace owners (`quantick_shell_runtime::workspace_owners`).
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn DeskOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
 }
 

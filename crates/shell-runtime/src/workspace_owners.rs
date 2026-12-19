@@ -2,9 +2,10 @@
 //! directory, the workspace book's calls, the annotate tier's tabs and panes,
 //! the order-flow panel's seat, and the book's upkeep reading a tab into a
 //! recipe and putting one back, the paper desk and replay transport
-//! (`trading`), and the appearance and chart style (`style`). They reach the
-//! window only through its chrome ports ([`LayoutChrome`],
-//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`]); the window lends them,
+//! (`trading`), the appearance and chart style (`style`), and the desk, its
+//! Settings rows and deal recorders (`desk`). They reach the window only
+//! through its chrome ports ([`LayoutChrome`], [`ArrangementChrome`],
+//! [`TradingChrome`], [`ThemeChrome`], [`DeskChrome`]); the window lends them,
 //! with the few fields of its own a desk write records, and converts its
 //! calls into these owners.
 
@@ -48,8 +49,10 @@ use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
 use crate::metrics::instant_now;
 use crate::workspace_runtime::WorkspaceRuntime;
 
+mod desk;
 mod style;
 mod trading;
+pub use desk::DeskChrome;
 pub use style::{ThemeChrome, sync_appearance};
 pub use trading::TradingChrome;
 

@@ -93,7 +93,7 @@ pub(super) fn process(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     let ctx = &ui.ctx().clone();
     // Every viewport shares this context; the appearance publishes once a frame.
     app.presentation.context = Some(ctx.clone());
-    sync_appearance(Some(ctx), &mut app.runtime, &mut app.drawings.presets);
+    sync_appearance(ctx, &mut app.runtime, &mut app.drawings.presets);
     let told = quantick_shell_runtime::metrics::now(now);
     (app.runtime.tabs.iter_mut()).for_each(|tab| tab.core.now = told);
     run_scope(app, ui, now, StageScope::Tick);
@@ -509,7 +509,7 @@ impl QuantickApp {
     ) {
         let ctx = &ui.ctx().clone();
         self.presentation.context = Some(ctx.clone());
-        sync_appearance(Some(ctx), &mut self.runtime, &mut self.drawings.presets);
+        sync_appearance(ctx, &mut self.runtime, &mut self.drawings.presets);
         let mut scratch = FrameScratch::default();
         let mut tail = Some(tail);
         for stage in stages {
@@ -521,12 +521,10 @@ impl QuantickApp {
 
 /// Publish already-validated per-owner defaults before any frame operation creates or paints objects.
 pub(super) fn sync_appearance(
-    ctx: Option<&egui::Context>,
+    ctx: &egui::Context,
     runtime: &mut super::workspace_runtime::WorkspaceRuntime,
     presets: &mut quantick_drawings::presets::PresetStore,
 ) {
-    if let Some(ctx) = ctx {
-        crate::theme::sync(ctx, &runtime.appearance);
-    }
+    crate::theme::sync(ctx, &runtime.appearance);
     quantick_shell_runtime::workspace_owners::sync_appearance(runtime, presets);
 }
