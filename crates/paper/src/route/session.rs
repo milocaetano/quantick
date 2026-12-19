@@ -6,8 +6,6 @@
 //! are offered), what a staged capture shows, and the words painted.
 
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
-use std::collections::BTreeSet;
-
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -69,8 +67,8 @@ pub struct KillReport {
     pub broker: Option<quantick_trading::broker::KillBridge>,
     /// Broker routes are offered but no broker venue could be built.
     pub broker_unreached: bool,
-    /// Charts a trip could not lock for the day (no lock or date yet).
-    pub unlocked_assets: Vec<String>,
+    /// The trip could not lock the day yet (no lock or session date told).
+    pub day_lock_pending: bool,
 }
 
 /// The route, the one broker venue and what builds it.
@@ -88,8 +86,10 @@ pub struct BrokerSession {
     revived_ms: Option<i64>,
     /// The kill switch is tripped.
     killed: bool,
-    /// Tripped this run: every chart's asset is locked; those that could not be.
-    locks: Option<BTreeSet<String>>,
+    /// A trip whose day is not locked yet ([`TradingLock::trip_day`]).
+    ///
+    /// [`TradingLock::trip_day`]: crate::trading_lock::TradingLock::trip_day
+    day_pending: bool,
 }
 
 /// How often a reconnecting route asks the connector to revive its link, in
@@ -115,7 +115,7 @@ impl BrokerSession {
             staged: None,
             revived_ms: None,
             killed: false,
-            locks: None,
+            day_pending: false,
         }
     }
 
@@ -144,14 +144,20 @@ impl BrokerSession {
         self.ensure_venue(host);
         let refused = self.desk.kill(host, on) && !on;
         self.killed = on || refused;
-        self.locks = (self.locks.take()).or_else(|| on.then(BTreeSet::new));
+        self.day_pending |= on;
         self.hold_kill(host);
         self.refresh(host);
         (!refused).then_some(()).ok_or(Refusal::LinkDown)
     }
 
-    /// While tripped, latch a chart opened or a venue built since, and lock.
+    /// While tripped, latch a chart opened or a venue built since; until the
+    /// trip's day is locked, try again.
     fn hold_kill(&mut self, host: &mut dyn RouteHost) {
+        if self.day_pending {
+            let mut tabs = host.tabs().into_iter();
+            let lock = tabs.find_map(|key| host.account(key)?.trading_lock().cloned());
+            self.day_pending = !lock.is_some_and(|lock| lock.trip_day().is_ok());
+        }
         if !self.killed {
             return;
         }
@@ -159,17 +165,8 @@ impl BrokerSession {
             let _ = self.desk.kill(host, true);
         }
         for key in host.tabs() {
-            let Some(account) = host.account_mut(key) else {
-                continue;
-            };
-            if !account.sim_halted() {
+            if let Some(account) = host.account_mut(key).filter(|a| !a.sim_halted()) {
                 let _ = account.halt_all(true);
-            }
-            if let Some(unlocked) = self.locks.as_mut() {
-                unlocked.remove(account.symbol());
-                if !account.lock_today() {
-                    unlocked.insert(account.symbol().to_owned());
-                }
             }
         }
     }
@@ -301,7 +298,7 @@ impl BrokerSession {
                     .all(PaperAccount::sim_halted),
                 broker: self.desk.venue(host).map(BrokerVenue::kill_bridge),
                 broker_unreached: source.broker_enabled && !self.desk.has_venue(),
-                unlocked_assets: (self.locks.iter().flatten().cloned()).collect(),
+                day_lock_pending: self.day_pending,
             },
         }
     }

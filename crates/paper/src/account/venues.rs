@@ -339,20 +339,6 @@ impl PaperAccount {
         refused
     }
 
-    /// Lock this account's asset on every route for the rest of the session
-    /// date; `false` when it cannot: no lock, no asset or no date told yet.
-    #[must_use]
-    pub fn lock_today(&self) -> bool {
-        let Some(lock) = self.trading_lock() else {
-            return false;
-        };
-        let asset = self.lock_at().asset;
-        (crate::trading_lock::ROUTES.into_iter()).all(|route| {
-            lock.lock_now(crate::trading_lock::RouteAsset { route, asset })
-                .is_ok()
-        })
-    }
-
     /// Whether the simulator's kill switch is latched, shown or not.
     #[must_use]
     pub fn sim_halted(&self) -> bool {

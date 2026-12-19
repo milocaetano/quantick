@@ -483,11 +483,7 @@ fn a_trip_builds_the_broker_venue_to_latch_it_and_a_route_armed_after_takes_no_e
     let kill = session.read(&host).kill;
     assert!(kill.broker.expect("the loose venue").halted);
     assert!(!kill.broker_unreached);
-    assert_eq!(
-        kill.unlocked_assets,
-        ["WINZ26"],
-        "no lock here: said, not swallowed"
-    );
+    assert!(kill.day_lock_pending, "no lock here: said, not swallowed");
     let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
     session.request(&mut host, demo).expect("DEMO arms");
     let sent = host
@@ -530,4 +526,31 @@ fn a_trip_no_bridge_could_hear_says_so() {
         .expect("tripped");
     let kill = session.read(&host).kill;
     assert!(kill.tripped && kill.broker_unreached && kill.broker.is_none());
+}
+
+#[test]
+fn a_trip_locks_the_day_through_the_lock_its_charts_share() {
+    use crate::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
+    let (mut session, _wiring) = session(None, None);
+    let mut host = Host::new(SourceFacts::default());
+    let lock = LockHandle::new(TradingLock::new(LockRules::default(), None));
+    host.tabs.active().set_trading_lock(lock.clone());
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    assert!(
+        session.read(&host).kill.day_lock_pending,
+        "no date told yet"
+    );
+    let date = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 3);
+    lock.tell(0, date, ClockTime::hm(9, 0));
+    session
+        .kill(&mut host, false, Actor::Trader)
+        .expect("cleared");
+    session.frame(&mut host);
+    assert!(!session.read(&host).kill.day_lock_pending);
+    assert!(
+        lock.take_changed().expect("saved").killed,
+        "a clear lifts none of it"
+    );
 }
