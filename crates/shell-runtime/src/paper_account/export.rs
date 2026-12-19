@@ -24,6 +24,15 @@ pub enum ExportFailure {
     Write(String),
 }
 
+impl From<ExportFailure> for quantick_control_handlers::session_journal_export::ExportRefusal {
+    fn from(failure: ExportFailure) -> Self {
+        match failure {
+            ExportFailure::Nothing => Self::Nothing,
+            ExportFailure::Write(reason) => Self::Write(reason),
+        }
+    }
+}
+
 impl PaperAccount {
     // ------------------------------------------------------------------
     // Import

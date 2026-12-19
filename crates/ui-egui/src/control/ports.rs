@@ -24,15 +24,11 @@ impl DeskReport for PaperTrading {
         report.reset(&env);
     }
     fn show_report(&mut self, report: quantick_paper::report::scope::PreparedReport) {
-        (**self)
-            .account_mut()
-            .report
-            .update(quantick_ui_model::paper_report::Intent::Scoped(Box::new(
-                report,
-            )));
+        let intent = quantick_ui_model::paper_report::Intent::Scoped(Box::new(report));
+        (**self).account_mut().report.update(intent);
     }
     fn selected_trade_index(&self) -> Option<usize> {
-        (**self).account().selected_trade_index()
+        (**self).account().report.selected_trade()
     }
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
         (**self).account_mut().report_parts().0.ledger_view(change)

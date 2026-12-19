@@ -36,7 +36,7 @@ use quantick_session::paper::TabPaper;
 use quantick_session::strategies::{PaneStrategies, TabStrategies};
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::market_settings::{DrawingKey, MarketSettingsStore};
-use quantick_stores::pane_setting::{self, FLIP_ON_DRAG, PANE_SETTINGS, PaneWrite};
+use quantick_stores::pane_setting::{self, FLIP_ON_DRAG, PaneWrite, SETTABLE_SETTINGS};
 
 use crate::drawing_chrome::DrawingChromeAsk;
 use crate::pane_menu::{PaneMenuRead, drawing_fact};
@@ -175,7 +175,7 @@ fn set_setting<F>(pane: &mut PaneMenuWrite<'_, F>, id: &str, value: toml::Value)
         view: pane.price_view,
         footprint: None,
     };
-    pane_setting::set(&mut settings, id, &value, PANE_SETTINGS).is_some()
+    pane_setting::set(&mut settings, id, &value, SETTABLE_SETTINGS).is_some()
 }
 
 /// The one place a menu's choice writes. Each arm calls the same pane
@@ -203,6 +203,7 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             outcome.missed = !set_setting(pane, &id, value.into());
         }
         MenuIntent::SetFlipOnDrag(on) => drop(set_setting(pane, FLIP_ON_DRAG.id, on.into())),
+        MenuIntent::SetTradeScope(scope) => _ = pane.price_view.trades_mut().set_scope(scope),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
         MenuIntent::SetDrawingAutosave(on) => {
@@ -362,6 +363,7 @@ pub struct MenuPane<'a, F> {
     /// The tape's reference time the last frame drew at.
     pub lane_reference_ms: Option<i64>,
     pub drawings_key: Option<&'a DrawingKey>,
+    pub price_view: &'a PriceView,
 }
 
 /// The canvas menu's read: the tape's section only when it opened on the
@@ -397,6 +399,7 @@ pub fn menu_read<'a, F: PaneMenuFlow>(
         flow_opening,
         flow_settings: flow.is_some(),
         tape,
+        trades: pane.price_view.trades(),
     }
 }
 

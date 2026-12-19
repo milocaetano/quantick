@@ -144,6 +144,7 @@ impl Pane {
             on_tape,
             lane_reference_ms: Some(20_000),
             drawings_key: self.drawings_key.as_ref(),
+            price_view: &self.price_view,
         };
         menu_read(
             pane,
@@ -423,6 +424,55 @@ fn pane_switch_intents_land_by_id_and_an_unknown_id_is_missed() {
         refused.missed && pane.price_view.flips_on_drag(),
         "a choice lands through the same setter, which refuses a word on a switch"
     );
+}
+
+/// "Show trades": the scope and a source land on the pane's view, and the
+/// menu read back offers what they set.
+#[test]
+fn trade_scope_and_source_land_on_the_pane_and_read_back() {
+    use quantick_chart_interaction::trade_display::TradeScope;
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    let source = MenuIntent::SetPaneSwitch {
+        id: "trades_broker".into(),
+        on: true,
+    };
+    let outcome = apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::SetTradeScope(TradeScope::Session), source],
+    );
+    let trades = pane.price_view.trades();
+    assert!(!outcome.missed);
+    assert_eq!((trades.scope(), trades.broker), (TradeScope::Session, true));
+    let market = MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false);
+    let style = ChartStyle::default();
+    assert_eq!(
+        pane.read(false, &market, &style).trades,
+        trades,
+        "the menu reads it"
+    );
+}
+
+/// The scope's two switches move together, so only `SetTradeScope` writes
+/// them; a named switch call is refused before anything changes.
+#[test]
+fn the_scope_switches_are_not_set_one_at_a_time() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    let before = pane.price_view.trades();
+    for id in ["trades_shown", "trades_journaled"] {
+        let outcome = apply(
+            &mut pane,
+            &mut window,
+            [MenuIntent::SetPaneSwitch {
+                id: id.into(),
+                on: false,
+            }],
+        );
+        assert!(outcome.missed, "{id} has no switch call");
+    }
+    assert_eq!(pane.price_view.trades(), before, "nothing moved");
 }
 
 #[test]

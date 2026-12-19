@@ -131,6 +131,9 @@ pub enum MenuIntent {
     ObjectsAsk(ObjectAction),
     /// The price axis's day-lock section: how the trading lock's marks draw.
     LockMark(LockMarkPick),
+    /// How far back the pane paints closed trades; the sources are pane
+    /// switches (`trades_live`, `trades_replay`, `trades_broker`).
+    SetTradeScope(crate::trade_display::TradeScope),
 }
 
 /// [`MenuIntent::SetLaneWindow`] on the wire, through the parser the tape's

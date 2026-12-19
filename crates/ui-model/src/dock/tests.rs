@@ -88,8 +88,9 @@ impl PaperPanelSettle for PanelHost {
     fn close_replay(&mut self) {
         self.0.push("close-replay".into());
     }
-    fn navigate_to_trade(&mut self, opened: i64, closed: i64) {
-        self.0.push(format!("navigate {opened} {closed}"));
+    fn navigate_to_trade(&mut self, opened: i64, closed: i64, say_off_bars: bool) {
+        let quiet = if say_off_bars { "" } else { " quietly" };
+        self.0.push(format!("navigate {opened} {closed}{quiet}"));
     }
     fn open_trades_dir_picker(&mut self) {
         self.0.push("trades-picker".into());
@@ -145,5 +146,45 @@ fn reveal_collapsed_shows_the_dock_without_a_tab_either_way() {
         dock.reveal_collapsed();
         assert!(dock.visible());
         assert_eq!(dock.tab(), None);
+    }
+}
+
+/// A picked row centres quietly; the jump link, when both came, says why it
+/// could not.
+#[test]
+fn a_picked_row_centres_quietly_and_the_link_wins() {
+    let quiet = PaperPanelEffects {
+        centre_on_trade: Some((5, 6)),
+        ..PaperPanelEffects::default()
+    };
+    let mut host = PanelHost::default();
+    quiet.finish(&mut host);
+    assert_eq!(host.0, ["navigate 5 6 quietly", "share-pending"]);
+    let both = PaperPanelEffects {
+        navigate_to_trade: Some((1, 2)),
+        centre_on_trade: Some((5, 6)),
+        ..PaperPanelEffects::default()
+    };
+    let mut host = PanelHost::default();
+    both.finish(&mut host);
+    assert_eq!(host.0, ["navigate 1 2", "share-pending"]);
+}
+
+/// Each ledger gesture lands on its own effect; only the ticket is the dock's.
+#[test]
+fn a_ledger_gesture_lands_on_its_effect() {
+    use crate::paper_report::LedgerAction::{Centre, Navigate, OpenTicket};
+    let cases = [
+        (Some(Navigate(1, 2)), false, Some((1, 2)), None),
+        (Some(Centre(3, 4)), false, None, Some((3, 4))),
+        (Some(OpenTicket), true, None, None),
+        (None, false, None, None),
+    ];
+    for (action, ticket, navigate, centre) in cases {
+        let mut effects = PaperPanelEffects::default();
+        let row = format!("{action:?}");
+        assert_eq!(effects.ledger(action), ticket, "{row}");
+        assert_eq!(effects.navigate_to_trade, navigate, "{row}");
+        assert_eq!(effects.centre_on_trade, centre, "{row}");
     }
 }

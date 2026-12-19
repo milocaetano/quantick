@@ -154,13 +154,7 @@ fn tape_only_reports_candle_layers_hidden_without_erasing_their_choices() {
         tape_only: true,
         ..ordinary
     };
-    for layer in [
-        L::Footprint,
-        L::Drawings,
-        L::TradePaint,
-        L::Heatmap,
-        L::Bubbles,
-    ] {
+    for layer in [L::Footprint, L::Drawings, L::Heatmap, L::Bubbles] {
         assert!(LayerState::effective(layer, true, ordinary), "{layer:?}");
         assert!(
             LayerState::restorable(layer, tape),

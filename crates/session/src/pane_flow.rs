@@ -11,6 +11,8 @@ use std::cell::RefCell;
 
 use quantick_backpressure::progress::ProgressSnapshot;
 use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::flow_geometry::FlowWindow;
+use quantick_chart::price_axis_fit::window_slices;
 use quantick_chart::{connection_state::Link, state::ChartState};
 use quantick_engine::{Bar, Trade};
 use quantick_orderbook::DepthEvent;
@@ -64,6 +66,18 @@ impl<'a> VisibleBarTimeline<'a> {
             closed,
             partial,
         }
+    }
+
+    /// The bars `window` projects ([`FlowWindow::projected`]) of the venue
+    /// prefix, closed bars and forming bar in `series`, at `revision`.
+    #[must_use]
+    pub fn of_window(
+        revision: u64,
+        window: &FlowWindow,
+        series: (&'a [Bar], &'a [Bar], Option<&'a Bar>),
+    ) -> Self {
+        let (_, closed, partial) = window_slices(series, window.projected);
+        Self::new(revision, window.first_state_slot, closed, partial)
     }
 }
 

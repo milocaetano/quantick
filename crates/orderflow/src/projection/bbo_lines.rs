@@ -274,6 +274,39 @@ pub fn bbo_strokes(
         .collect()
 }
 
+/// How many times further the tape must zoom in before `paths`, placed by
+/// `place`, read as steps: `None` when their median held-price span (a
+/// horizontal leg, in pixels) is at least
+/// [`BBO_MIN_STEP_SPAN_PX`](crate::config::painting::BBO_MIN_STEP_SPAN_PX),
+/// or when there is no leg to measure. Zoomed out, a busy top of the book is
+/// a scribble over the price path; the shell hides the lines and says so
+/// with [`bbo_hidden_caption`].
+#[must_use]
+pub fn bbo_zoom_needed(paths: &[BboPath], place: impl Fn([f64; 2]) -> [f32; 2]) -> Option<f32> {
+    use crate::config::painting::BBO_MIN_STEP_SPAN_PX;
+    let mut spans: Vec<f32> = paths
+        .iter()
+        .flat_map(|path| path.points.windows(2))
+        .filter(|leg| leg[1][0] > leg[0][0])
+        .map(|leg| place(leg[1])[0] - place(leg[0])[0])
+        .collect();
+    if spans.is_empty() {
+        return None;
+    }
+    spans.sort_by(f32::total_cmp);
+    let median = spans[spans.len() / 2];
+    (median < BBO_MIN_STEP_SPAN_PX).then(|| BBO_MIN_STEP_SPAN_PX / median.max(0.01))
+}
+
+/// What a tape hiding its BBO lines says in their place: they are hidden,
+/// and how much further in they draw, rounded up so the zoom it names
+/// shows them.
+#[must_use]
+pub fn bbo_hidden_caption(further: f32) -> String {
+    let further = (further * 10.0).ceil() / 10.0;
+    format!("bid/ask lines hidden · at {further:.1}× this zoom")
+}
+
 /// `points` — screen `[x, y]`, `x` non-decreasing — cut to what one pixel
 /// column can show: a column holding more than four vertices keeps its
 /// first, its lowest and highest `y` (in the order they came) and its last,

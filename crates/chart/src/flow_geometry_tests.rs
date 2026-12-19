@@ -334,7 +334,7 @@ fn flow_window(edit: impl FnOnce(&mut FlowWindowInputs<'_>)) -> FlowWindow {
         prefix_len: 3,
         start: 2,
         end: 10,
-        closed_start: 2,
+        closed_total: 9,
         chart: rect(0.0, 0.0, 1000.0, 400.0),
         history: rect(0.0, 0.0, 690.0, 400.0),
         lane_width_px: 300.0,
@@ -388,8 +388,54 @@ fn flow_window_timeline_starts_at_the_first_state_bar_across_the_venue_seam() {
         3,
         "a window straddling the seam starts its timeline at the seam",
     );
-    let past_seam = flow_window(|inputs| inputs.closed_start = 5);
-    assert_eq!(past_seam.first_state_slot, 5);
+    let past_seam = flow_window(|inputs| {
+        inputs.total = 100;
+        inputs.closed_total = 99;
+        (inputs.start, inputs.end) = (40, 60);
+    });
+    assert_eq!(
+        past_seam.first_state_slot, 32,
+        "the projected slice's first slot, past the seam"
+    );
+}
+
+#[test]
+fn overscan_widens_each_side_by_a_snapped_block_and_stops_at_the_newest_slot() {
+    // (start, end, total, projected): blocks of a quarter of the slice,
+    // rounded up to a power of two and never under four slots.
+    let rows = [
+        ((40, 60, 100), (32, 72), "a 20-slot slice: blocks of 8"),
+        ((41, 59, 100), (36, 64), "an 18-slot slice: blocks of 4"),
+        ((0, 10, 10), (0, 10), "the whole series: nothing to widen"),
+        (
+            (90, 100, 100),
+            (84, 100),
+            "at the newest slot: the left side only",
+        ),
+        ((300, 500, 1000), (192, 576), "200 slots: blocks of 64"),
+        (
+            (5, 5, 10),
+            (0, 10),
+            "an empty slice still gets a block a side",
+        ),
+    ];
+    for ((start, end, total), projected, why) in rows {
+        assert_eq!(overscan(start, end, total), projected, "{why}");
+    }
+}
+
+/// A zoom out or a pan smaller than a block keeps every visible slot inside
+/// the slice already projected, whatever the request it now sends.
+#[test]
+fn overscan_holds_the_visible_slice_across_a_block_of_movement() {
+    let (start, end, total) = (400, 600, 1000);
+    let (low, high) = overscan(start, end, total);
+    for moved in [(337, 600), (350, 550), (420, 630), (336, 663)] {
+        assert!(
+            low <= moved.0 && moved.1 <= high,
+            "{moved:?} inside {low}..{high}"
+        );
+    }
 }
 
 #[test]
@@ -399,8 +445,16 @@ fn flow_window_marks_the_lane_and_the_newest_bar() {
 
     let laneless = flow_window(|inputs| inputs.lane_width_px = 0.0);
     assert!(!laneless.lane, "no lane drawn, none projected");
-    let panned = flow_window(|inputs| inputs.end = 9);
+    let panned = flow_window(|inputs| {
+        inputs.total = 100;
+        (inputs.start, inputs.end) = (40, 60);
+    });
     assert!(!panned.on_newest_bar, "a slice short of the newest bar");
+    let near = flow_window(|inputs| {
+        inputs.total = 100;
+        (inputs.start, inputs.end) = (78, 98);
+    });
+    assert!(near.on_newest_bar, "its overscan reaches the newest bar");
 }
 
 #[test]

@@ -72,6 +72,7 @@ impl Pane {
             flow_opening: None,
             flow_settings: false,
             tape: None,
+            trades: Default::default(),
         }
     }
     fn place(&mut self, tool_id: &str, band: DrawingBand) -> DrawingId {

@@ -16,6 +16,7 @@ use quantick_trading::ClosedTrade;
 use quantick_engine::civil::sanitize_symbol;
 use quantick_engine::civil::{CivilDate, DAY_MS, TzOffset};
 
+pub mod chart_trades;
 pub mod fit;
 pub mod journals;
 pub mod layout;

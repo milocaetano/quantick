@@ -100,6 +100,8 @@ pub struct PaneFrame {
     /// axis tests aiming a drag at a pane's own gutter — asks `plot_split` for
     /// it rather than re-deriving the layout and drifting from it.
     pub plot_area: Option<PixelRect>,
+    /// Where the last draw put the picked trade's marks: a click on one keeps the pick.
+    pub(super) picked_trade: Option<[[f32; 2]; 2]>,
 }
 
 impl Default for PaneFrame {
@@ -130,6 +132,7 @@ impl Default for PaneFrame {
             chart_area: None,
             bands: Bands::new(),
             plot_area: None,
+            picked_trade: None,
         }
     }
 }

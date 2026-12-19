@@ -14,6 +14,9 @@
 use std::hash::{Hash, Hasher};
 
 use quantick_chart::price_view::PriceView;
+use quantick_chart_interaction::trade_display::{
+    TRADES_BROKER, TRADES_JOURNALED, TRADES_LIVE, TRADES_REPLAY, TRADES_SHOWN, TradeDisplay,
+};
 use quantick_workspace::workspace_recipe::{FLOW_PANE, WorkspaceRecipe};
 use toml::Value;
 
@@ -116,8 +119,51 @@ pub const FOOTPRINT_STYLE: PaneSetting = PaneSetting {
     },
 };
 
-/// Every pane setting, in menu order.
-pub static PANE_SETTINGS: &[PaneSetting] = &[FLIP_ON_DRAG, FOOTPRINT_STYLE];
+/// A "Show trades" value as an on/off setting: same default on every pane;
+/// the canvas menu's own row (`quantick_chart_interaction::pane_menu`) offers it.
+macro_rules! trade_setting {
+    ($id:expr, $field:ident) => {
+        PaneSetting {
+            id: $id,
+            menu: None,
+            default: |_| Some(TradeDisplay::default().$field.into()),
+            read: |pane| Some(pane.view.trades().$field.into()),
+            write: |pane, value| {
+                let on = value.as_bool()?;
+                Some(std::mem::replace(&mut pane.view.trades_mut().$field, on) != on)
+            },
+        }
+    };
+}
+
+const TRADES_SHOWN_SETTING: PaneSetting = trade_setting!(TRADES_SHOWN, shown);
+const TRADES_JOURNALED_SETTING: PaneSetting = trade_setting!(TRADES_JOURNALED, journaled);
+const TRADES_LIVE_SETTING: PaneSetting = trade_setting!(TRADES_LIVE, live);
+const TRADES_REPLAY_SETTING: PaneSetting = trade_setting!(TRADES_REPLAY, replay);
+const TRADES_BROKER_SETTING: PaneSetting = trade_setting!(TRADES_BROKER, broker);
+
+/// Every pane setting, in menu order: the axis menu's, then the "Show
+/// trades" values.
+pub static PANE_SETTINGS: &[PaneSetting] = &[
+    FLIP_ON_DRAG,
+    FOOTPRINT_STYLE,
+    TRADES_SHOWN_SETTING,
+    TRADES_JOURNALED_SETTING,
+    TRADES_LIVE_SETTING,
+    TRADES_REPLAY_SETTING,
+    TRADES_BROKER_SETTING,
+];
+
+/// The settings `set_pane_switch` sets: the trade scope's two moves go
+/// together, so only `SetTradeScope` writes `trades_shown` and
+/// `trades_journaled`.
+pub static SETTABLE_SETTINGS: &[PaneSetting] = &[
+    FLIP_ON_DRAG,
+    FOOTPRINT_STYLE,
+    TRADES_LIVE_SETTING,
+    TRADES_REPLAY_SETTING,
+    TRADES_BROKER_SETTING,
+];
 
 /// Keep `pane`'s settings on the recipe's pane at `index`.
 pub fn capture(

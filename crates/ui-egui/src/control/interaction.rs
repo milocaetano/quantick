@@ -128,7 +128,7 @@ pub(crate) fn selection_identity<P: TabsPort + ?Sized>(app: &P) -> SelectionIden
     quantick_control_handlers::tab_doors::selection_identity(
         tab,
         app.tab_reads().tabs().active_id(),
-        tab.paper.account().selected_trade_index(),
+        tab.paper.account().report.chart_pick(),
     )
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn selection_snapshot<P: TabsPort + ?Sized>(app: &P) -> SelectionSnap
     quantick_control_handlers::tab_doors::selection_snapshot(
         tab,
         app.tab_reads().tabs().active_id(),
-        tab.paper.account().selected_trade_index(),
+        tab.paper.account().report.chart_pick(),
     )
 }
 

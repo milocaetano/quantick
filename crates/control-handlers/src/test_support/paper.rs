@@ -65,6 +65,12 @@ impl<T: PaperOwner + ?Sized> PaperOwner for &mut T {
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
         (**self).edit_journal(edit)
     }
+    fn pick_ledger_trade(
+        &mut self,
+        pick: Option<quantick_paper::report::chart_trades::ChartPick<'_>>,
+    ) -> Result<bool, quantick_paper::report::chart_trades::PickRefusal> {
+        (**self).pick_ledger_trade(pick)
+    }
     fn route_call(&mut self) -> Option<quantick_paper::route::RouteCall<'_>> {
         (**self).route_call()
     }

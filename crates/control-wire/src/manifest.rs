@@ -7,9 +7,8 @@
 //! `wire: none` declares no `wire::<family>` module; `wire: [..]` declares it
 //! and names the facets it publishes, `catalog` then `readbacks`. A family whose wire types live with
 //! its handlers names that module instead: `handler_readbacks: <module>` for
-//! its readbacks alone, `handler_catalog_readbacks: <module>` for its
-//! documents and readbacks, or `readbacks, handler_catalog: <module>` when
-//! only its documents stay with the handler. Empty bindings opt out;
+//! its readbacks alone, or `handler_catalog_readbacks: <module>` for its
+//! documents and readbacks. Empty bindings opt out;
 //! runtime-argument actions such as strategy_describe are registered by the host.
 //! A trailing `ui: BEHAVIOURS` joins the handler module's `BEHAVIOURS` rows
 //! into the UI behaviour matrix.
@@ -32,7 +31,7 @@ macro_rules! control_families {
             bubble_preset { wire: [catalog, readbacks], handlers: [pub bubble_preset], actions: [register_tick, register], ui: BEHAVIOURS }
             bubble_save { wire: [readbacks], handlers: [pub bubble_save], actions: [register], ui: BEHAVIOURS }
             bubble_scale { wire: [catalog, readbacks], handlers: [pub bubble_scale], actions: [register], ui: BEHAVIOURS }
-            canvas { wire: [readbacks, handler_catalog: canvas], handlers: [pub canvas], actions: [register], ui: BEHAVIOURS }
+            canvas { wire: [catalog, readbacks], handlers: [pub canvas], actions: [register], ui: BEHAVIOURS }
             chart { wire: [], handlers: [pub chart], actions: [] }
             chart_context { wire: none, handlers: [pub chart_context], actions: [register] }
             chart_layer { wire: none, handlers: [pub chart_layer], actions: [] }

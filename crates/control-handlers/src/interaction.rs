@@ -10,7 +10,41 @@ use quantick_control_host::projection::{
     CaptureContext, ProjectionRegistry, ProjectionRegistryError,
 };
 
-use quantick_control_wire::interaction::{CursorSnapshot, SelectionSnapshot};
+use quantick_control::wire::wire_usize;
+use quantick_control_wire::interaction::{
+    CursorSnapshot, JournaledTradeSelectionSnapshot, PaperTradeSelectionSnapshot, SelectionSnapshot,
+};
+use quantick_paper::report::chart_trades::ChartPick;
+
+/// The ledger's chart pick when it is a row of this session, as the
+/// selection publishes it; a journaled row is `journaled_trade`.
+#[must_use]
+pub fn session_trade_selection(pick: Option<ChartPick<'_>>) -> Option<PaperTradeSelectionSnapshot> {
+    let ChartPick::Session(row_index) = pick? else {
+        return None;
+    };
+    Some(PaperTradeSelectionSnapshot {
+        row_index: wire_usize(row_index),
+        provenance: "paper_trading_session_ledger".to_owned(),
+    })
+}
+
+/// The ledger's chart pick when it is a journaled row, as the selection
+/// publishes it; a row of this session is `paper_trade_row`.
+#[must_use]
+pub fn journaled_trade_selection(
+    pick: Option<ChartPick<'_>>,
+) -> Option<JournaledTradeSelectionSnapshot> {
+    let ChartPick::Journaled(session, at) = pick? else {
+        return None;
+    };
+    Some(JournaledTradeSelectionSnapshot {
+        session: session.as_str().to_owned(),
+        opened_unix_ms: at.opened_ms,
+        closed_unix_ms: at.closed_ms,
+        nth: at.nth,
+    })
+}
 
 pub const CURSOR_SCOPE_ID: &str = "interaction.cursor";
 pub const SELECTION_SCOPE_ID: &str = "interaction.selection";
@@ -79,3 +113,7 @@ pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
         |host: &H, _context: CaptureContext| L::selection(host),
     )
 }
+
+#[cfg(test)]
+#[path = "interaction_tests.rs"]
+mod interaction_tests;

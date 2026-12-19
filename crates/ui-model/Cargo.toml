@@ -43,6 +43,8 @@ quantick-engine = { path = "../engine" }
 quantick-orderflow = { path = "../orderflow" }
 
 quantick-paper = { path = "../paper" }
+# `LedgerAction::centre` names the closed trade it centres on.
+quantick-trading = { path = "../trading" }
 # The Discipline form reads the numbers the trader types.
 rust_decimal.workspace = true
 quantick-replay = { path = "../replay" }
@@ -54,7 +56,6 @@ quantick-workspace = { path = "../workspace" }
 quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
-quantick-trading = { path = "../trading" }
 quantick-sim = { path = "../sim" }
 quantick-drawings = { path = "../drawings", features = ["test-support"] }
 # The indicator worker's flush the tab layout tests wait on.

@@ -42,7 +42,6 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
     for layer in [
         ChartLayer::Footprint,
         ChartLayer::Drawings,
-        ChartLayer::TradePaint,
         ChartLayer::Bubbles,
         ChartLayer::CandleAggression,
     ] {

@@ -54,7 +54,7 @@ Non-negotiables, inherited from `CLAUDE.md` and the sim crate's contract:
 | Right dock | tab **Trading** | the chart-trader panel: position card, order ticket, working orders, session strip |
 | Right dock | tab **Trades** | the ledger: open position pinned, this session's closed trades, saved history, totals |
 | Canvas | own layer above drawings | entry / SL / TP / pending-order price lines with in-plot tags, draggable |
-| Canvas | own layer under the live lines | closed-trade marks and connectors (`closed trade marks` in the layer menu) |
+| Canvas | own layer under the live lines | closed-trade marks and connectors (`Show trades` in the canvas menu) |
 | Status bar | new cell | `SIM ±N pts` (realized + open), hidden when the simulator has never traded |
 | Floating window | `SettingsDialog` mold | the performance report, open–read–close |
 
@@ -410,18 +410,27 @@ one aim would be two answers to one question.
 
 ### Closed-trade marks
 
-Every round trip closed *this session* paints on the chart, under the live
-lines: a filled triangle pointing the trade's way at the entry fill, a
-diamond at the exit, joined by a faint dotted connector — all in the
-**outcome's** colour (win/loss/scratch), direction carried by shape, each
-mark ringed in the canvas colour. Marks anchor to the fill price on the bar
-holding the fill's venue time. Only the session's trades paint — the tape
-on screen proves their fills; rows loaded from earlier sessions stay in the
-ledger. The paint caps at the 200 newest visible trades and says so out
-loud. Hovering a mark answers with the ledger row's own words; the ledger's
-selected trade gains the halo. The `closed trade marks` layer switches all
-of it off independently of `paper orders & position` — hiding history must
-never hide the position you are in.
+Closed round trips paint on the chart, under the live lines: a triangle
+pointing the trade's way at the entry fill, a diamond at the exit, joined by
+a faint dotted connector — all in the **outcome's** colour
+(win/loss/scratch), direction carried by shape. Marks anchor to the fill
+price on the bar holding the fill's venue time, and only where the pane's
+bars reach both fills; the rest are counted in the corner. Each chart picks
+which trades under **Show trades** in its canvas menu: the scope `All`
+(default: this session's trades and the market's journaled ones), `This
+session` or `None`, and the sources `Live`, `Replay` and `Broker` (default
+live and replay). This session's marks are filled and ringed in the canvas
+colour; journaled ones are hollow — read back from disk, not printed by the
+tape on screen. The journal records no feed, so the market's name alone
+ties a journaled trade to a chart. The paint caps at the 200 newest visible
+trades and says so out loud. Hovering a mark answers with the ledger row's
+own words. A row selected in the ledger gains the halo and paints whatever
+the choice says; selecting a row of the chart's market centres the flow
+chart on it (where the bars do not reach it, only the corner count says so),
+and a plain click on the chart outside its marks (or Escape) lets it go. A
+broker trade closed in this session paints filled, as this session's. The choice
+is apart from `paper orders & position` — hiding history must never hide
+the position you are in.
 
 ## 4b. The Trades ledger (dock tab **Trades**)
 

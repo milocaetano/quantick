@@ -170,6 +170,9 @@ pub struct LedgerState {
     pub known_tags: Vec<(String, usize)>,
     /// The filter's cut; [`Self::ensure_cut`] keeps it current.
     pub cut: Option<LedgerCut>,
+    /// Moves on every journal write, edit, import or folder change the
+    /// ledger hears of: what reads the journals beside it reads again.
+    pub journal_generation: u64,
 }
 
 impl LedgerState {

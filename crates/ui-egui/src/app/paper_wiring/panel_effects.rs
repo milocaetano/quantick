@@ -65,9 +65,9 @@ impl PaperPanelSettle for Settle<'_> {
         // it; only the one-shot hook cares about the answer.
         let _ = replay_and_history::apply_replay_action(self.active(), config, ReplayAction::Close);
     }
-    fn navigate_to_trade(&mut self, opened: i64, closed: i64) {
+    fn navigate_to_trade(&mut self, opened: i64, closed: i64, loud: bool) {
         step("navigation");
-        crate::app::frame::panels::center_flow_pane_on_trade(self.active(), opened, closed);
+        crate::app::frame::panels::center_flow_on_trade(self.active(), opened, closed, loud);
     }
     fn open_trades_dir_picker(&mut self) {
         step("trades-picker-open");

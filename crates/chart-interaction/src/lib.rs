@@ -41,3 +41,4 @@ pub mod pane_history;
 
 pub mod pane_ask;
 pub mod pane_menu;
+pub mod trade_display;
