@@ -52,15 +52,10 @@ pub struct DepthPass<'a> {
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
 /// in paint order. The frame's book is today's: a held tape keeps it off the
-/// lane and draws its own past book there instead.
+/// lane and draws its own past book there instead. Marks on `marks` where
+/// each layer's stage ends.
 #[must_use]
-pub fn depth_layers(pass: &DepthPass<'_>) -> Vec<SceneLayer> {
-    depth_layers_marked(pass, &mut ())
-}
-
-/// [`depth_layers`], marking on `marks` where each layer's stage ends.
-#[must_use]
-pub fn depth_layers_marked(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<SceneLayer> {
+pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<SceneLayer> {
     let layout = pass.layout;
     let chart = layout.chart_rect;
     let held_lane = layout.lane_width_px * f32::from(!pass.tape_live);

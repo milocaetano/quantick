@@ -68,6 +68,19 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `tape_held`). Every settled rebuild writes a `HEATMAP_SETTLED_REBUILT`
   journal line with its `cause`, and every `HEATMAP_CONFIG_CHANGED` line
   names its `changed_field`.
+- **Whether the tape was folded again.** A live pass copies the native
+  tape's sealed cells and folds only the prints after the seal
+  (`projection/tape_reuse.rs`); otherwise it folds the whole tape again,
+  which costs what the window holds. `tape_continued` counts the passes that
+  continued and `tape_refold_causes` the ones that did not, by cause:
+  `unsealed` (nothing sealed yet), `fold_settings`, `window`, `bucket`,
+  `level` (the tape is not at one tick), `coverage`, `lane_start` (the tape
+  now begins earlier, as on a zoom out), `history_cut`, `late_print` and
+  `evidence`. A healthy live tape shows one `unsealed` and every other pass
+  continued; a count that climbs with every frame names what keeps the tape
+  from continuing. A `HEATMAP_TAPE_FOLD_CHANGED` journal line is written
+  only when the outcome or the cause changes, with `outcome` (`continued`
+  or `refolded`) and `cause`.
 - **Whether closed bars were swept again.** A settled rebuild sweeps only
   what no heat block holds (`projection/heat_blocks.rs`): the open bar, a
   bar the window clips, a bar not yet sealed. Its `HEATMAP_SETTLED_REBUILT`

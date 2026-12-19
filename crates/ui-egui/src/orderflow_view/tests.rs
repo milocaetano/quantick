@@ -253,6 +253,19 @@ fn bar(open_time: i64, close_time: i64) -> Bar {
     }
 }
 
+/// Ask `view` for `bars` on the price window these tests read.
+fn project_bars(view: &mut OrderflowView, bars: &[Bar]) {
+    view.project_visible(
+        visible_timeline(bars),
+        true,
+        true,
+        None,
+        (98.0, 102.0),
+        None,
+        &mut (),
+    );
+}
+
 fn visible_timeline(bars: &[Bar]) -> VisibleBarTimeline<'_> {
     VisibleBarTimeline::new(0, 0, bars, None)
 }
@@ -274,23 +287,9 @@ fn semantic_pointer_resolves_the_same_heat_cell_the_renderer_projects() {
         ),
     });
     let bars = [bar(900, 1_100)];
-    view.project_visible(
-        visible_timeline(&bars),
-        true,
-        true,
-        None,
-        (98.0, 102.0),
-        None,
-    );
+    project_bars(&mut view, &bars);
     view.flush_for_test();
-    view.project_visible(
-        visible_timeline(&bars),
-        true,
-        true,
-        None,
-        (98.0, 102.0),
-        None,
-    );
+    project_bars(&mut view, &bars);
 
     let frame = view.published.frame.as_deref().expect("published frame");
     // The candles' band: the lane is zero pixels wide here, so its bands
@@ -355,23 +354,9 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
         view.handle_depth_event(snapshot_event(10));
         view.set_replay_clock_at(1_100, Some(1_100), None);
         let bars = [bar(900, 1_100)];
-        view.project_visible(
-            visible_timeline(&bars),
-            true,
-            true,
-            None,
-            (98.0, 102.0),
-            None,
-        );
+        project_bars(&mut view, &bars);
         view.flush_for_test();
-        view.project_visible(
-            visible_timeline(&bars),
-            true,
-            true,
-            None,
-            (98.0, 102.0),
-            None,
-        );
+        project_bars(&mut view, &bars);
         let frame = view.published.frame.as_ref().unwrap();
         let cell = frame
             .projection
@@ -434,7 +419,7 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
         let bars = [bar(900, 1_100)];
         let project = |view: &mut OrderflowView| {
             let timeline = visible_timeline(&bars);
-            view.project_visible(timeline, true, true, None, (98.0, 102.0), None)
+            view.project_visible(timeline, true, true, None, (98.0, 102.0), None, &mut ())
         };
         project(&mut view);
         view.flush_for_test();

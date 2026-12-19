@@ -98,6 +98,8 @@ struct Run {
     widest_tape: usize,
     /// Frames that carried their pending prints beside the published tape.
     overlaid: usize,
+    /// What the application's worker did with its native tape, pass by pass.
+    rebuilds: crate::rebuild_cause::RebuildRecord,
 }
 
 /// Play `prints` through the worker, the pending tape and two painters: the
@@ -138,6 +140,7 @@ fn play_zooming(
         reconciled: Vec::new(),
         widest_tape: 0,
         overlaid: 0,
+        rebuilds: crate::rebuild_cause::RebuildRecord::default(),
     };
     let newest = prints.iter().map(|trade| trade.timestamp_ms).max().unwrap();
     let mut next = 0;
@@ -251,7 +254,25 @@ fn play_zooming(
         frame_index += 1;
     }
     assert!(unbuilt > 0, "the application's worker left a tape unbuilt");
+    run.rebuilds = leaving.rebuilds.clone();
     run
+}
+
+/// The worker's refolds of its native tape, by cause code.
+fn refolds(rebuilds: &crate::rebuild_cause::RebuildRecord) -> Vec<(String, u64)> {
+    (rebuilds.tape_refolded.iter())
+        .map(|(cause, count)| (cause.to_string(), *count))
+        .collect()
+}
+
+/// Only the first pass, with nothing sealed before it, folds the whole tape.
+fn only_the_first_pass_refolds(run: &Run) {
+    assert_eq!(refolds(&run.rebuilds), [("unsealed".to_owned(), 1)]);
+    assert!(
+        run.rebuilds.tape_continued > 100,
+        "{} passes continued",
+        run.rebuilds.tape_continued
+    );
 }
 
 /// What the painter hands the tape projection for one frame.
@@ -412,6 +433,8 @@ fn a_wide_tape_window_reconciles_no_more_cells_per_frame_than_a_narrow_one() {
         steady(&narrow),
         wide.overlaid
     );
+    only_the_first_pass_refolds(&wide);
+    only_the_first_pass_refolds(&narrow);
     let bound = (PRINTS_PER_SECOND as usize) * 2;
     assert!(
         steady(&wide) <= bound,
@@ -450,6 +473,11 @@ fn zooming_the_tape_out_and_back_draws_what_the_complete_path_draws() {
         "the widest window holds {}",
         run.widest_tape
     );
+    assert_eq!(
+        refolds(&run.rebuilds),
+        [("unsealed".to_owned(), 1), ("lane_start".to_owned(), 4)],
+        "each of the four zooms out reaches before the sealed tape; a zoom in continues it"
+    );
 }
 
 #[test]
@@ -476,6 +504,10 @@ fn a_late_print_rereads_the_sealed_tape_and_draws_what_the_complete_path_draws()
             .any(|cells| *cells > PRINTS_PER_SECOND as usize * 10),
         "the late print sends the painter back over the sealed cells once"
     );
+    assert_eq!(
+        refolds(&run.rebuilds),
+        [("unsealed".to_owned(), 1), ("late_print".to_owned(), 1)]
+    );
 }
 
 #[test]
@@ -485,6 +517,7 @@ fn evictions_inside_the_window_draw_what_the_complete_path_draws() {
     let prints = tape(60, None);
     let run = play(&prints, &config(90_000, 900));
     assert!(run.overlaid > 50);
+    only_the_first_pass_refolds(&run);
 }
 
 /// The worker folds only the prints after its last seal, and its live pass is
@@ -547,7 +580,7 @@ fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
                 live_from_ms: settled.live_from_ms.unwrap_or(i64::MAX),
                 lane_from_ms: timeline.lane_start_ms().unwrap_or(i64::MIN),
             };
-            reusable_through(reuse, &inputs).is_some()
+            reusable_through(reuse, &inputs).is_ok()
         }));
         builds += 1;
         let mut facts = live

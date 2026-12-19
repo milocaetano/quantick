@@ -326,17 +326,20 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
         assert_eq!(kinds(shown, &built), [Uncovered::CarriedBook]);
         assert!(unexplained(shown, &built).is_empty());
         let style = OrderflowRenderStyle::default();
-        let layers = depth_layers(&DepthPass {
-            frame: &built,
-            layout: shown,
-            style: &style,
-            held: None,
-            tape_live: true,
-            pointer: None,
-            bbo_lines: false,
-            price_range: asset.price_range(),
-            bubbles: None,
-        });
+        let layers = depth_layers(
+            &DepthPass {
+                frame: &built,
+                layout: shown,
+                style: &style,
+                held: None,
+                tape_live: true,
+                pointer: None,
+                bbo_lines: false,
+                price_range: asset.price_range(),
+                bubbles: None,
+            },
+            &mut (),
+        );
         let words: Vec<_> = layers
             .iter()
             .flat_map(|layer| texts(&layer.prims))

@@ -129,17 +129,20 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
     let frame = frame();
     let held = frame.projection.clone();
     let pass = |held: Option<&HeatmapProjection>, tape_live| {
-        describe(&depth_layers(&DepthPass {
-            frame: &frame,
-            layout,
-            style: &style,
-            held,
-            tape_live,
-            pointer: None,
-            bbo_lines: true,
-            price_range: (0.0, 1.0),
-            bubbles: None,
-        }))
+        describe(&depth_layers(
+            &DepthPass {
+                frame: &frame,
+                layout,
+                style: &style,
+                held,
+                tape_live,
+                pointer: None,
+                bbo_lines: true,
+                price_range: (0.0, 1.0),
+                bubbles: None,
+            },
+            &mut (),
+        ))
     };
     assert_eq!(
         pass(None, true),
@@ -169,19 +172,13 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
 /// it drew, so the shell can time every layer of a held tape's frame.
 #[test]
 fn the_depth_pass_marks_each_layer_with_its_primitives() {
-    use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
-    struct Recorded(Vec<(FrameStage, Option<usize>)>);
-    impl StageMarks for Recorded {
-        fn ended(&mut self, stage: FrameStage, primitives: Option<usize>) {
-            self.0.push((stage, primitives));
-        }
-    }
+    use quantick_orderflow::frame_stages::FrameStage;
     let viewport = Viewport::new();
     let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
     let style = OrderflowRenderStyle::default();
     let frame = frame();
-    let mut marks = Recorded(Vec::new());
-    let layers = super::pane::depth_layers_marked(
+    let mut marks: Vec<(FrameStage, Option<usize>)> = Vec::new();
+    let layers = super::pane::depth_layers(
         &DepthPass {
             frame: &frame,
             layout,
@@ -196,7 +193,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
         &mut marks,
     );
 
-    let stages: Vec<_> = marks.0.iter().map(|(stage, _)| *stage).collect();
+    let stages: Vec<_> = marks.iter().map(|(stage, _)| *stage).collect();
     use FrameStage::{BboLines, Coverage, HeatCells, LaneMarks, LiquidityEvents};
     let order = [
         HeatCells,
@@ -212,11 +209,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
         stages, order,
         "the book, the held tape's own, then the marks"
     );
-    let marked: usize = marks
-        .0
-        .iter()
-        .filter_map(|(_, primitives)| *primitives)
-        .sum();
+    let marked: usize = marks.iter().filter_map(|(_, primitives)| *primitives).sum();
     let drawn: usize = layers.iter().map(|layer| layer.prims.len()).sum();
     assert_eq!(marked, drawn, "every drawn primitive is counted once");
 }
@@ -232,17 +225,20 @@ fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
     let frame = frame();
     let pending = |total_bars: usize| {
         let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, total_bars, 0, 4, 0.0);
-        let layers = depth_layers(&DepthPass {
-            frame: &frame,
-            layout,
-            style: &style,
-            held: None,
-            tape_live: true,
-            pointer: None,
-            bbo_lines: false,
-            price_range: (0.0, 1.0),
-            bubbles: None,
-        });
+        let layers = depth_layers(
+            &DepthPass {
+                frame: &frame,
+                layout,
+                style: &style,
+                held: None,
+                tape_live: true,
+                pointer: None,
+                bbo_lines: false,
+                price_range: (0.0, 1.0),
+                bubbles: None,
+            },
+            &mut (),
+        );
         layers
             .iter()
             .flat_map(|layer| texts(&layer.prims))
@@ -390,17 +386,20 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
             live_edge: Some(edge),
             ..frame()
         };
-        let depth = depth_layers(&DepthPass {
-            frame: &frame,
-            layout,
-            style: &style,
-            held: None,
-            tape_live: true,
-            pointer: None,
-            bbo_lines: false,
-            price_range: (0.0, 1.0),
-            bubbles: None,
-        });
+        let depth = depth_layers(
+            &DepthPass {
+                frame: &frame,
+                layout,
+                style: &style,
+                held: None,
+                tape_live: true,
+                pointer: None,
+                bbo_lines: false,
+                price_range: (0.0, 1.0),
+                bubbles: None,
+            },
+            &mut (),
+        );
         let cell_left = depth
             .iter()
             .flat_map(|layer| &layer.prims)

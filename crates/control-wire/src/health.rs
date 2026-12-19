@@ -326,6 +326,14 @@ pub struct FlowDiagnosisSnapshot {
     /// and the price axis moved, so its book had to be read again on the new
     /// axis; a high count means the user pans the price axis while the tape is held.
     pub pan_refusals: BTreeMap<String, WireU64>,
+    /// Live passes that continued the last publication's sealed native tape,
+    /// folding only the prints after its seal.
+    pub tape_continued: WireU64,
+    /// Live passes that folded the whole native tape again, by cause:
+    /// `unsealed`, `fold_settings`, `window`, `bucket`, `level`, `coverage`,
+    /// `lane_start`, `history_cut`, `late_print`, `evidence`. A change of
+    /// outcome or cause also writes `HEATMAP_TAPE_FOLD_CHANGED`.
+    pub tape_refold_causes: BTreeMap<String, WireU64>,
 }
 
 impl FlowDiagnosisSnapshot {
@@ -339,6 +347,8 @@ impl FlowDiagnosisSnapshot {
                 .collect(),
             live_rebuild_causes: counted(&rebuilds.live),
             pan_refusals: counted(&rebuilds.pan_refused),
+            tape_continued: WireU64::new(rebuilds.tape_continued),
+            tape_refold_causes: counted(&rebuilds.tape_refolded),
         }
     }
 }

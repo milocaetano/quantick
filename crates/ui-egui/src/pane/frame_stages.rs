@@ -177,7 +177,7 @@ impl<'a> FlowFrame<'a> {
             // The tape's automatic window comes from the newest bars of the
             // series, never from the slice on screen: panning the candles is
             // not a statement about how much market time the tape shows.
-            let projected = orderflow.project_visible_marked(
+            let projected = orderflow.project_visible(
                 timeline,
                 window.lane,
                 window.on_newest_bar,

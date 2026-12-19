@@ -1,6 +1,6 @@
 //! Why the engine rebuilt a projection: the closed set of causes a settled
-//! rebuild, a live rebuild and a refused pan can name, and the bounded record
-//! of them the health summary reports.
+//! rebuild, a live rebuild, a refused pan and a refolded native tape can name,
+//! and the bounded record of them the health summary reports.
 //!
 //! Contract: every cause is a code from a closed list, never prose. The
 //! engine names the cause at the rebuild point (`engine_project.rs`); this
@@ -264,18 +264,61 @@ pub enum PanRefusal {
     Interval,
 }
 
+/// Why the live pass folded the native tape again from its start instead of
+/// continuing the last publication's seal (`projection/tape_reuse.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TapeRefold {
+    /// No earlier publication sealed a native tape.
+    Unsealed,
+    /// A setting the fold reads changed ([`crate::HeatmapConfig::tape_fold`]).
+    FoldSettings,
+    /// The native window the cells are keyed on changed.
+    Window,
+    /// The native price bucket the cells are keyed on changed.
+    Bucket,
+    /// The tape is drawn coarser than one tick, so it is not native.
+    Level,
+    /// The book coverage before the seal changed.
+    Coverage,
+    /// The tape now begins before the sealed one did, or before the live half.
+    LaneStart,
+    /// History was cut behind the seal: prints since it were evicted, the
+    /// eviction horizon moved back, or the history was reset.
+    HistoryCut,
+    /// A print arrived behind the seal.
+    LatePrint,
+    /// The depth evidence the last pass allocated no longer matches: switched
+    /// on or off, another grid or price window, or its prints gone.
+    Evidence,
+}
+
+/// What one live pass did with the native tape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TapeFold {
+    /// Copied the sealed cells and folded only the prints after the seal.
+    Continued,
+    /// Folded every print of the tape again.
+    Refolded(TapeRefold),
+}
+
 /// The engine's rebuilds, counted by cause.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RebuildRecord {
     pub settled: BTreeMap<SettledCause, u64>,
     pub live: BTreeMap<LiveCause, u64>,
     pub pan_refused: BTreeMap<PanRefusal, u64>,
+    /// Live passes that continued the sealed native tape.
+    pub tape_continued: u64,
+    /// Live passes that folded the native tape again, by cause.
+    pub tape_refolded: BTreeMap<TapeRefold, u64>,
     /// The newest settled rebuilds' causes, oldest first.
     pub recent_settled: VecDeque<SettledCause>,
     /// What last dropped the cache, until a rebuild names it.
     invalidated: Option<Invalidation>,
     /// A settled rebuild the next live rebuild sits on.
     settled_fresh: bool,
+    /// The last live pass's native tape fold.
+    last_tape: Option<TapeFold>,
 }
 
 impl RebuildRecord {
@@ -311,6 +354,16 @@ impl RebuildRecord {
         if let Some(refusal) = refusal {
             bump(&mut self.pan_refused, refusal);
         }
+    }
+
+    /// Count what a live pass did with the native tape; `true` when it did
+    /// something else than the pass before, so the change is worth a journal line.
+    pub(crate) fn note_tape(&mut self, fold: TapeFold) -> bool {
+        match fold {
+            TapeFold::Continued => self.tape_continued = self.tape_continued.saturating_add(1),
+            TapeFold::Refolded(cause) => bump(&mut self.tape_refolded, cause),
+        }
+        self.last_tape.replace(fold) != Some(fold)
     }
 }
 
@@ -400,6 +453,23 @@ impl fmt::Display for PanRefusal {
             Self::Timeline => "timeline",
             Self::TapeHeld => "tape_held",
             Self::Interval => "interval",
+        })
+    }
+}
+
+impl fmt::Display for TapeRefold {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unsealed => "unsealed",
+            Self::FoldSettings => "fold_settings",
+            Self::Window => "window",
+            Self::Bucket => "bucket",
+            Self::Level => "level",
+            Self::Coverage => "coverage",
+            Self::LaneStart => "lane_start",
+            Self::HistoryCut => "history_cut",
+            Self::LatePrint => "late_print",
+            Self::Evidence => "evidence",
         })
     }
 }
