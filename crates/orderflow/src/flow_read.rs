@@ -8,17 +8,25 @@
 //!
 //! Contract:
 //! - Every read takes a half-open [`FlowWindow`] `[from_ms, until_ms)` and
-//!   visits at most [`MAX_FLOW_ITEMS`] items, oldest first, in a deterministic
-//!   order: two identical histories yield identical sequences. A page never
-//!   splits one instant, so it may exceed the cap by the items sharing its last
-//!   one. A cut page ends [`FlowReadEnd::Truncated`]; reading
-//!   `[resume_from_ms, until_ms)` continues it with no item missed or repeated.
+//!   visits at most its `max_items` (never over [`MAX_FLOW_ITEMS`]) items,
+//!   oldest first, in a deterministic order: two identical histories yield
+//!   identical sequences. A cut page ends [`FlowReadEnd::Truncated`], which may
+//!   fall inside one instant; reading `[resume_from_ms, until_ms)` with its
+//!   `skip` continues it with no item missed or repeated.
+//! - A read's sorting, sweeping and correlating scale with the page it
+//!   visits, not the window. Finding a page's candidates still filters what is
+//!   kept after the cursor: prints are kept in arrival order, so a late print
+//!   can sit anywhere, and a run is checked against the window's end by start.
 //! - Visitors borrow; nothing in the history is cloned, and a visitor that
 //!   returns [`ControlFlow::Break`] ends the read at once.
 //! - Retention is reported, never hidden: a window reaching before
 //!   [`FlowReadMeta::retained_from_ms`] ends [`FlowReadEnd::ClippedByRetention`]
 //!   unless it was also truncated; the floor is always readable from
-//!   [`FlowRead::meta`].
+//!   [`FlowRead::meta`] and is inclusive. A reduction compares the depth before
+//!   its instant with the depth at it, so one exactly at the floor is visited
+//!   when that earlier depth is kept; where retention or a cap evicted it, the
+//!   reductions' floor is one instant later and a read reaching it is clipped
+//!   there, never complete.
 //! - Bump [`FLOW_READ_VERSION`] when a visited type's fields change meaning or
 //!   name.
 //!
@@ -49,14 +57,14 @@ use std::ops::ControlFlow;
 use rust_decimal::Decimal;
 
 use crate::config::DisplayGrouping;
-use crate::grouping::{EffectiveGrouping, GroupingWindow, bucket_for_price, sweep_grouped_runs};
-use crate::history::{
-    Aggression, BboStep, CoverageGap, LiquidityHistory, LiquidityRun, RestingSide,
+use crate::grouping::{
+    EffectiveGrouping, GroupingWindow, bucket_for_price, side_key, sweep_grouped_runs,
 };
+use crate::history::{Aggression, BboStep, CoverageGap, LiquidityHistory, LiquidityRun};
 use crate::interaction::{self, AggressionCluster, LiquidityEvent, cluster_aggressions};
 
 /// Version of the [`FlowRead`] contract and the shapes it visits.
-pub const FLOW_READ_VERSION: u32 = 1;
+pub const FLOW_READ_VERSION: u32 = 2;
 
 /// Most items one read visits before it is truncated.
 pub const MAX_FLOW_ITEMS: usize = 4096;
@@ -68,13 +76,25 @@ pub struct FlowWindow {
     pub until_ms: i64,
     /// Clamped to `1..=MAX_FLOW_ITEMS`.
     pub max_items: usize,
+    /// Items passed over at the window's start before any is visited: the
+    /// `skip` of the [`FlowReadEnd::Truncated`] this read resumes, else 0.
+    pub skip: usize,
 }
 
 impl FlowWindow {
     fn cap(self) -> usize {
         self.max_items.clamp(1, MAX_FLOW_ITEMS)
     }
+
+    /// Items a page pulls: those it skips and visits, and one more to tell a
+    /// cut page from a complete one.
+    fn needed(self) -> usize {
+        self.skip.saturating_add(self.cap()).saturating_add(1)
+    }
 }
+
+/// The first span a reduction read sweeps; it doubles until it holds a page.
+const FIRST_REDUCTION_SPAN_MS: i64 = 64;
 
 /// What every read of this history shares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,8 +116,9 @@ pub struct FlowReadMeta {
 pub enum FlowReadEnd {
     /// Every item in the window was visited.
     Complete,
-    /// The cap was reached; read `[resume_from_ms, until_ms)` for the rest.
-    Truncated { resume_from_ms: i64 },
+    /// The cap was reached; read `[resume_from_ms, until_ms)` with this
+    /// `skip` for the rest.
+    Truncated { resume_from_ms: i64, skip: usize },
     /// Every kept item was visited, but the window began before
     /// [`FlowReadMeta::retained_from_ms`]: before recording began, or where
     /// retention or a cap has evicted.
@@ -158,38 +179,16 @@ impl FlowRead for LiquidityHistory {
     }
 
     fn resting(&self, window: FlowWindow, visit: &mut Visit<'_, LiquidityRun>) -> FlowReadEnd {
-        let read = match Read::new(self, window) {
+        let read = match Read::new(window, self.meta().retained_from_ms) {
             Ok(read) => read,
             Err(end) => return end,
         };
-        // The same effective end `runs_intersecting` tests, so a resumed read
-        // admits exactly the runs this one did not visit.
-        let latest = self.latest_book_ms().unwrap_or(window.until_ms);
-        let mut items: Vec<_> = self
-            .runs_intersecting(read.from_ms, window.until_ms)
-            .map(|run| (run.end_ms.unwrap_or(latest).min(window.until_ms), run))
-            .collect();
-        items.sort_by(|(a_key, a), (b_key, b)| {
-            (
-                a_key,
-                a.start_ms,
-                a.generation,
-                side_rank(a.side),
-                a.price_bucket,
-            )
-                .cmp(&(
-                    b_key,
-                    b.start_ms,
-                    b.generation,
-                    side_rank(b.side),
-                    b.price_bucket,
-                ))
-        });
-        read.finish(page(&items, window.cap(), visit), Resume::Interval)
+        let items = resting_items(self, read.from_ms, window.until_ms);
+        read.finish(page(items, window, visit), Resume::Interval)
     }
 
     fn prints(&self, window: FlowWindow, visit: &mut Visit<'_, Aggression>) -> FlowReadEnd {
-        let read = match Read::new(self, window) {
+        let read = match Read::new(window, self.meta().retained_from_ms) {
             Ok(read) => read,
             Err(end) => return end,
         };
@@ -198,31 +197,42 @@ impl FlowRead for LiquidityHistory {
             .filter(|print| (read.from_ms..window.until_ms).contains(&print.timestamp_ms))
             .map(|print| (print.timestamp_ms, print))
             .collect();
-        items.sort_by_key(|(at, print)| (*at, print.agg_id));
-        read.finish(page(&items, window.cap(), visit), Resume::Point)
+        // A total order, so selecting the page first cannot reorder ties.
+        let order = |(at, print): &(i64, &Aggression)| {
+            (
+                *at,
+                print.agg_id,
+                print.generation,
+                print.price,
+                print.quantity,
+                print.side == quantick_engine::Side::Sell,
+            )
+        };
+        let needed = window.needed();
+        if items.len() > needed {
+            items.select_nth_unstable_by_key(needed - 1, order);
+            items.truncate(needed);
+        }
+        items.sort_by_key(order);
+        read.finish(page(items, window, visit), Resume::Point)
     }
 
     fn bbo_steps(&self, window: FlowWindow, visit: &mut Visit<'_, BboStep>) -> FlowReadEnd {
-        let read = match Read::new(self, window) {
+        let read = match Read::new(window, self.meta().retained_from_ms) {
             Ok(read) => read,
             Err(end) => return end,
         };
-        let steps: Vec<&BboStep> = self
+        let mut steps = self
             .bbo()
             .steps_between(read.from_ms, window.until_ms)
-            .collect();
+            .peekable();
         // A step ends where the next begins; the last is clamped to the window.
-        let items: Vec<_> = steps
-            .iter()
-            .enumerate()
-            .map(|(index, step)| {
-                let end = steps
-                    .get(index + 1)
-                    .map_or(window.until_ms, |next| next.start_ms);
-                (end.min(window.until_ms), *step)
-            })
-            .collect();
-        read.finish(page(&items, window.cap(), visit), Resume::Interval)
+        let items = std::iter::from_fn(move || {
+            let step = steps.next()?;
+            let end = steps.peek().map_or(window.until_ms, |next| next.start_ms);
+            Some((end.min(window.until_ms), step))
+        });
+        read.finish(page(items, window, visit), Resume::Interval)
     }
 
     fn reductions(
@@ -231,20 +241,27 @@ impl FlowRead for LiquidityHistory {
         multiple: u32,
         visit: &mut Visit<'_, LiquidityEvent>,
     ) -> FlowReadEnd {
-        let read = match Read::new(self, window) {
+        let read = match Read::new(window, reduction_floor(self)) {
             Ok(read) => read,
             Err(end) => return end,
         };
-        let events = reductions_in(self, read.from_ms, window.until_ms, multiple);
-        let items: Vec<_> = events
-            .iter()
-            .map(|event| (event.timestamp_ms, event))
-            .collect();
-        read.finish(page(&items, window.cap(), visit), Resume::Point)
+        // Sweep a span doubling from the cursor until it holds the page, so
+        // the sweep scales with the page, not the window.
+        let mut span = FIRST_REDUCTION_SPAN_MS;
+        let events = loop {
+            let until_ms = read.from_ms.saturating_add(span).min(window.until_ms);
+            let events = reductions_in(self, read.from_ms, until_ms, multiple);
+            if events.len() >= window.needed() || until_ms == window.until_ms {
+                break events;
+            }
+            span = span.saturating_mul(2);
+        };
+        let items = events.iter().map(|event| (event.timestamp_ms, event));
+        read.finish(page(items, window, visit), Resume::Point)
     }
 
     fn gaps(&self, window: FlowWindow, visit: &mut Visit<'_, CoverageGap>) -> FlowReadEnd {
-        let read = match Read::new(self, window) {
+        let read = match Read::new(window, self.meta().retained_from_ms) {
             Ok(read) => read,
             Err(end) => return end,
         };
@@ -256,7 +273,7 @@ impl FlowRead for LiquidityHistory {
             .map(|gap| (gap.end_ms.unwrap_or(i64::MAX).min(window.until_ms), gap))
             .collect();
         items.sort_by_key(|(key, gap)| (*key, gap.start_ms));
-        read.finish(page(&items, window.cap(), visit), Resume::Interval)
+        read.finish(page(items, window, visit), Resume::Interval)
     }
 }
 
@@ -270,8 +287,7 @@ impl Read {
     /// The read's end at once when nothing kept can intersect the window:
     /// clipped when retention emptied it, so a wholly evicted window is
     /// never reported complete.
-    fn new(history: &LiquidityHistory, window: FlowWindow) -> Result<Self, FlowReadEnd> {
-        let floor = history.meta().retained_from_ms;
+    fn new(window: FlowWindow, floor: Option<i64>) -> Result<Self, FlowReadEnd> {
         let clipped_at = floor.filter(|floor| *floor > window.from_ms);
         let from_ms = clipped_at.unwrap_or(window.from_ms);
         if from_ms < window.until_ms {
@@ -291,14 +307,26 @@ impl Read {
     fn finish(self, paged: Paged, resume: Resume) -> FlowReadEnd {
         match paged {
             Paged::Stopped => FlowReadEnd::Stopped,
-            // An interval ending at the cut cannot intersect `[cut, ..)`; a
-            // point at the cut can, so a point read resumes one past it.
-            Paged::Cut(last_key) => FlowReadEnd::Truncated {
-                resume_from_ms: match resume {
-                    Resume::Interval => last_key,
-                    Resume::Point => last_key.saturating_add(1),
-                },
-            },
+            // An interval keyed `k` intersects `[k - 1, ..)` but not `[k, ..)`;
+            // a point at `k` lies in `[k, ..)` but not `[k + 1, ..)`. A cut
+            // inside an instant resumes where that instant leads the window
+            // and skips the items of it already visited.
+            Paged::Cut {
+                last_key,
+                at_last_key,
+                next_key,
+            } => {
+                let (resume_from_ms, skip) = match (resume, next_key == last_key) {
+                    (Resume::Interval, false) => (last_key, 0),
+                    (Resume::Point, false) => (last_key.saturating_add(1), 0),
+                    (Resume::Interval, true) => (last_key.saturating_sub(1), at_last_key),
+                    (Resume::Point, true) => (last_key, at_last_key),
+                };
+                FlowReadEnd::Truncated {
+                    resume_from_ms,
+                    skip,
+                }
+            }
             Paged::Done => self
                 .clipped_at
                 .map_or(FlowReadEnd::Complete, |retained_from_ms| {
@@ -318,27 +346,83 @@ enum Resume {
 
 enum Paged {
     Done,
-    /// Stopped after every item keyed at or before this instant.
-    Cut(i64),
+    /// The cap was reached with `next_key` still to visit.
+    Cut {
+        last_key: i64,
+        /// Items keyed `last_key` this read passed over or visited.
+        at_last_key: usize,
+        next_key: i64,
+    },
     Stopped,
 }
 
-/// Visit `items`, sorted by key, until `cap` is reached at an instant boundary.
-fn page<T>(items: &[(i64, &T)], cap: usize, visit: &mut Visit<'_, T>) -> Paged {
-    let mut last_key = None;
-    for (visited, (key, item)) in items.iter().enumerate() {
-        if visited >= cap
-            && let Some(last) = last_key
-            && *key != last
+/// Visit `items`, in key order, after passing over `window.skip` of them,
+/// until the cap is reached; it pulls at most `window.needed()` of them.
+fn page<'h, T: 'h>(
+    items: impl IntoIterator<Item = (i64, &'h T)>,
+    window: FlowWindow,
+    visit: &mut Visit<'_, T>,
+) -> Paged {
+    let (mut visited, mut last_key, mut at_last_key) = (0, None, 0);
+    for (index, (key, item)) in items.into_iter().enumerate() {
+        if let Some(last_key) = last_key
+            && visited == window.cap()
         {
-            return Paged::Cut(last);
+            return Paged::Cut {
+                last_key,
+                at_last_key,
+                next_key: key,
+            };
+        }
+        if last_key == Some(key) {
+            at_last_key += 1;
+        } else {
+            (last_key, at_last_key) = (Some(key), 1);
+        }
+        if index < window.skip {
+            continue;
         }
         if visit(item).is_break() {
             return Paged::Stopped;
         }
-        last_key = Some(*key);
+        visited += 1;
     }
     Paged::Done
+}
+
+/// The runs intersecting `[from_ms, until_ms)`, keyed by their end clamped
+/// to the window, lazily in key order: closed runs are kept in end order and
+/// open runs end at the book's latest instant, after every closed one.
+fn resting_items(
+    history: &LiquidityHistory,
+    from_ms: i64,
+    until_ms: i64,
+) -> impl Iterator<Item = (i64, &LiquidityRun)> {
+    // The same effective end `runs_intersecting` tests, so a resumed read
+    // admits exactly the runs this one did not visit.
+    let latest = history.latest_book_ms().unwrap_or(until_ms);
+    history
+        .runs_intersecting(from_ms, until_ms)
+        .map(move |run| (run.end_ms.unwrap_or(latest).min(until_ms), run))
+}
+
+/// The first instant whose reductions are all known: after the floor, and
+/// after the last instant whose earlier depth retention or a cap evicted.
+fn reduction_floor(history: &LiquidityHistory) -> Option<i64> {
+    let depth_evicted_at = [
+        history.retention_start_ms(),
+        history
+            .book_eviction()
+            .map(|eviction| eviction.retained_from_ms),
+        history.runs_evicted_through_ms(),
+    ]
+    .into_iter()
+    .flatten()
+    .max();
+    history
+        .meta()
+        .retained_from_ms
+        .max(depth_evicted_at.map(|ms| ms.saturating_add(1)))
 }
 
 /// Every reduction timestamped in `[from_ms, until_ms)`, labelled, unfiltered.
@@ -351,12 +435,10 @@ fn reductions_in(
     let base = history.config().price_grouping;
     let grouping =
         EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), base, Decimal::ZERO);
-    // The sweep reports a change only after its window's start, and only
-    // where the runs before it are kept: start one instant early, never
-    // before the retention floor.
-    let sweep_from = from_ms
-        .saturating_sub(1)
-        .max(history.retention_start_ms().unwrap_or(i64::MIN));
+    // The sweep reports a change only after its window's start: start one
+    // instant early. `from_ms` is past `reduction_floor`, so the depth before
+    // it is kept.
+    let sweep_from = from_ms.saturating_sub(1);
     let mut prices = history
         .runs_intersecting(sweep_from, until_ms)
         .map(|run| run.price_bucket);
@@ -380,7 +462,8 @@ fn reductions_in(
         },
     );
     let mut events = interaction::liquidity_events(&grouped.transitions);
-    events.retain(|event| event.timestamp_ms >= from_ms);
+    events.retain(|event| (from_ms..until_ms).contains(&event.timestamp_ms));
+    events.sort_by_key(|event| (event.timestamp_ms, event.event_id));
     let Some((first_ms, last_ms)) = events
         .first()
         .zip(events.last())
@@ -403,7 +486,7 @@ fn reductions_in(
             compatible
                 .entry((
                     generation,
-                    side_rank(cluster.consumed_side),
+                    side_key(cluster.consumed_side),
                     cluster.price_bucket,
                 ))
                 .or_default()
@@ -411,7 +494,7 @@ fn reductions_in(
         }
     }
     for event in &mut events {
-        let key = (event.generation, side_rank(event.side), event.price_bucket);
+        let key = (event.generation, side_key(event.side), event.price_bucket);
         if let Some(clusters) = compatible.get_mut(&key) {
             // Alone: `correlate_liquidity` resets the clusters' allocation on
             // every call, so no reduction's label hangs on another's.
@@ -419,13 +502,6 @@ fn reductions_in(
         }
     }
     events
-}
-
-fn side_rank(side: RestingSide) -> u8 {
-    match side {
-        RestingSide::Bid => 0,
-        RestingSide::Ask => 1,
-    }
 }
 
 #[cfg(test)]

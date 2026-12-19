@@ -67,6 +67,7 @@ fn window(from_ms: i64, until_ms: i64, max_items: usize) -> FlowWindow {
         from_ms,
         until_ms,
         max_items,
+        skip: 0,
     }
 }
 
@@ -79,22 +80,32 @@ fn read<T: Clone>(each: impl FnOnce(&mut Visit<'_, T>) -> FlowReadEnd) -> (Vec<T
     (seen, end)
 }
 
-/// Every item of `[from_ms, until_ms)`, page by page at `max_items`.
+/// Every item of `[from_ms, until_ms)`, page by page at `max_items`; no
+/// page visits more.
 fn paged<T: Clone>(
     from_ms: i64,
     until_ms: i64,
     max_items: usize,
     each: impl Fn(FlowWindow, &mut Visit<'_, T>) -> FlowReadEnd,
 ) -> (Vec<T>, usize) {
-    let (mut all, mut pages, mut from) = (Vec::new(), 0, from_ms);
+    let (mut all, mut pages, mut cursor) = (Vec::new(), 0, (from_ms, 0));
     loop {
         pages += 1;
-        let (seen, end) = read(|visit| each(window(from, until_ms, max_items), visit));
+        let page = FlowWindow {
+            skip: cursor.1,
+            ..window(cursor.0, until_ms, max_items)
+        };
+        let (seen, end) = read(|visit| each(page, visit));
+        assert!(seen.len() <= max_items, "a page visits at most its cap");
         all.extend(seen);
         match end {
-            FlowReadEnd::Truncated { resume_from_ms } => {
-                assert!(resume_from_ms > from, "a page must make progress");
-                from = resume_from_ms;
+            FlowReadEnd::Truncated {
+                resume_from_ms,
+                skip,
+            } => {
+                let next = (resume_from_ms, skip);
+                assert!(next > cursor, "a page must make progress");
+                cursor = next;
             }
             FlowReadEnd::Complete => return (all, pages),
             other => panic!("unexpected end {other:?}"),
@@ -138,7 +149,7 @@ fn truncation_resumes_without_duplicate_or_miss() {
     let (whole_prints, _) = read(|visit| history.prints(window(100, 1_000, 64), visit));
     let (whole_runs, _) = read(|visit| history.resting(window(100, 1_000, 64), visit));
     let (whole_steps, _) = read(|visit| history.bbo_steps(window(100, 1_000, 64), visit));
-    for max_items in 1..=2 {
+    for max_items in 1..=3 {
         let (prints, pages) = paged(100, 1_000, max_items, |w, v| history.prints(w, v));
         assert_eq!(prints, whole_prints, "prints at {max_items} a page");
         assert!(pages > 1, "prints at {max_items} a page were cut");
@@ -148,14 +159,62 @@ fn truncation_resumes_without_duplicate_or_miss() {
         let (steps, _) = paged(100, 1_000, max_items, |w, v| history.bbo_steps(w, v));
         assert_eq!(steps, whole_steps, "bbo steps at {max_items} a page");
     }
+}
+
+#[test]
+fn a_page_cut_inside_one_instant_keeps_its_cap() {
+    let history = history(config());
     let (first, end) = read(|visit| history.prints(window(100, 1_000, 3), visit));
     let ids: Vec<_> = first.iter().map(|print| print.agg_id).collect();
-    assert_eq!(ids, [1, 2, 3, 4], "a page never splits the instant 250");
+    assert_eq!(
+        ids,
+        [1, 2, 3],
+        "prints: the instant 250 is split at the cap"
+    );
     assert_eq!(
         end,
         FlowReadEnd::Truncated {
-            resume_from_ms: 251
+            resume_from_ms: 250,
+            skip: 1
         }
+    );
+
+    // From 300 on, one closed run and all four open runs end at 400.
+    let (runs, end) = read(|visit| history.resting(window(300, 1_000, 2), visit));
+    assert_eq!(
+        runs.len(),
+        2,
+        "open runs sharing one end stay within the cap"
+    );
+    assert_eq!(
+        end,
+        FlowReadEnd::Truncated {
+            resume_from_ms: 399,
+            skip: 2
+        }
+    );
+    let (whole, _) = read(|visit| history.resting(window(300, 1_000, 64), visit));
+    assert_eq!(whole.len(), 5);
+    let (all, pages) = paged(300, 1_000, 2, |w, v| history.resting(w, v));
+    assert_eq!((all, pages), (whole, 3));
+}
+
+#[test]
+fn a_page_pulls_only_what_it_visits() {
+    let history = history(config());
+    let kept = resting_items(&history, 100, 1_000).count();
+    let mut pulled = 0;
+    let items = resting_items(&history, 100, 1_000).inspect(|_| pulled += 1);
+    let page_window = FlowWindow {
+        skip: 1,
+        ..window(100, 1_000, 2)
+    };
+    let paged = page(items, page_window, &mut |_| ControlFlow::Continue(()));
+    assert!(matches!(paged, Paged::Cut { .. }));
+    assert_eq!(
+        (pulled, kept),
+        (4, 7),
+        "one skipped, two visited, one to see the cut"
     );
 }
 
@@ -229,6 +288,78 @@ fn a_read_before_retention_reports_the_clip() {
         },
         "a wholly evicted window is clipped, never complete"
     );
+}
+
+/// Book 100 3 -> 1 at 1_000, ask 101 4 -> 2 at 2_000; a 1_000 ms
+/// retention then evicts the depth before 1_000.
+fn evicted_depth_at_floor() -> LiquidityHistory {
+    let mut history = LiquidityHistory::new(HeatmapConfig {
+        retention_ms: 1_000,
+        ..config()
+    });
+    let snapshot = BookSnapshot::new(
+        10,
+        vec![level("100", "3")],
+        vec![level("101", "4")],
+        BookCoverage::Full,
+    );
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    let delta = BookDelta::new(11, 11, vec![level("100", "1")], vec![]);
+    history.apply_delta(1_000, &delta).unwrap();
+    let delta = BookDelta::new(12, 12, vec![], vec![level("101", "2")]);
+    history.apply_delta(2_000, &delta).unwrap();
+    history
+}
+
+/// Bid 100 3 -> 1 at 200, ask 101 4 -> 2 at 400; a one-print cap evicts the
+/// print at 199, so the floor is 200 while the book before it is kept.
+fn evicted_print_at_floor() -> LiquidityHistory {
+    let mut history = LiquidityHistory::new(HeatmapConfig {
+        max_aggressions: 1,
+        ..config()
+    });
+    let snapshot = BookSnapshot::new(
+        10,
+        vec![level("100", "3")],
+        vec![level("101", "4")],
+        BookCoverage::Full,
+    );
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    history.record_aggression(&print(1, 199, "100", Side::Sell));
+    history.record_aggression(&print(2, 300, "100", Side::Sell));
+    let delta = BookDelta::new(11, 11, vec![level("100", "1")], vec![]);
+    history.apply_delta(200, &delta).unwrap();
+    let delta = BookDelta::new(12, 12, vec![], vec![level("101", "2")]);
+    history.apply_delta(400, &delta).unwrap();
+    history
+}
+
+#[test]
+fn a_reduction_at_the_floor_is_read_when_its_earlier_depth_is_kept() {
+    let rows = [
+        (
+            "depth before the floor evicted",
+            evicted_depth_at_floor(),
+            1_000,
+            vec![2_000],
+            FlowReadEnd::ClippedByRetention {
+                retained_from_ms: 1_001,
+            },
+        ),
+        (
+            "only prints evicted",
+            evicted_print_at_floor(),
+            200,
+            vec![200, 400],
+            FlowReadEnd::Complete,
+        ),
+    ];
+    for (row, history, floor, expected, expected_end) in rows {
+        assert_eq!(history.meta().retained_from_ms, Some(floor), "{row}");
+        let (events, end) = read(|visit| history.reductions(window(floor, 3_000, 64), 1, visit));
+        let at: Vec<_> = events.iter().map(|event| event.timestamp_ms).collect();
+        assert_eq!((at, end), (expected, expected_end), "{row}");
+    }
 }
 
 #[test]
