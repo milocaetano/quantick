@@ -47,11 +47,23 @@ impl TapeKey {
             native_width: native_grouping(config).bucket_width,
         }
     }
+
+    /// Whether cells folded now under `config` in `window_ms` windows would
+    /// carry this key; [`Self::of`] without building one.
+    pub(crate) fn folds_as(&self, config: &HeatmapConfig, window_ms: i64) -> bool {
+        self.window_ms == window_ms
+            && self.native_width == native_grouping(config).bucket_width
+            && *self.fold == config.tape_fold()
+    }
 }
 
 /// The part of a published tape the worker's next pass and a painter may
 /// keep from an earlier frame of the same lineage.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Equal when the sealed tapes are: the settings in the key
+/// ([`TapeKey::fold`]) are the worker's bookkeeping for its next pass, so two
+/// settings that fold the same cells seal equal tapes.
+#[derive(Debug, Clone)]
 pub struct TapeSeal {
     /// Frames sharing this allocation agree on every cell before
     /// [`through_ms`](Self::through_ms), eviction at the front aside.
@@ -64,6 +76,24 @@ pub struct TapeSeal {
     pub lane_from_ms: Option<i64>,
     /// Prints the worker's history had accepted when the cells were folded.
     pub recorded: u64,
+}
+
+impl PartialEq for TapeSeal {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            lineage,
+            through_ms,
+            key,
+            lane_from_ms,
+            recorded,
+        } = self;
+        *lineage == other.lineage
+            && *through_ms == other.through_ms
+            && key.window_ms == other.key.window_ms
+            && key.native_width == other.key.native_width
+            && *lane_from_ms == other.lane_from_ms
+            && *recorded == other.recorded
+    }
 }
 
 /// What the worker knew when it sealed a tape; fields mirror `TapeSeal`.

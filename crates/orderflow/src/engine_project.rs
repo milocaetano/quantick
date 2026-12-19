@@ -349,7 +349,15 @@ impl BookEngine {
             .is_none_or(|key| !same_axis(key.request.price_range, request.price_range));
         let refusal = [
             (request.on_newest_bar, PanRefusal::NewestBar),
-            (cache.live_key.is_none(), PanRefusal::NoFrame),
+            // A frame drawn under other settings, such as a tape window a
+            // wheel notch moved, is a frame from before the change.
+            (
+                cache
+                    .live_key
+                    .as_ref()
+                    .is_none_or(|key| key.config != self.config.without_painter_only()),
+                PanRefusal::NoFrame,
+            ),
             (
                 !cache.layout.same_rows_and_lane(&layout),
                 PanRefusal::RowsOrLane,

@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 
 use super::dots::window_start;
-use super::tape_seal::{TapeKey, window_run};
+use super::tape_seal::window_run;
 use super::tiers::TierClusters;
 use super::{PriceWindow, SettledProjection, TapeFacts, VolumeDots};
 use crate::HeatmapConfig;
@@ -145,7 +145,7 @@ pub(crate) fn reusable_through<'a>(
     let fresh = usize::try_from(recorded.checked_sub(seal.recorded)?).ok()?;
     let retained = history.aggression_count();
     let coverage_until = seal.through_ms.saturating_add(reach);
-    let tape = seal.key == TapeKey::of(config, dots.tape_window_ms)
+    let tape = seal.key.folds_as(config, dots.tape_window_ms)
         && dots.native_tape
         && dots.tape_level_ticks == 1
         && clipped(inputs.coverage, coverage_until).eq(clipped(&carry.coverage, coverage_until))

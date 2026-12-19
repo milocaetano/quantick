@@ -158,15 +158,7 @@ fn the_native_tape_beside_the_candles_projects_what_tape_only_projected() {
             "the native tape runs on the supplied clock"
         );
         assert_eq!(actual.live_edge.map(|edge| edge.now_ms), Some(clock));
-        // Each seal names the settings its own tape was folded under.
-        let unsealed = |frame: &VisibleOrderflow| {
-            let mut projection = (*frame.projection).clone();
-            if let Some(facts) = projection.tape_facts.as_mut() {
-                Arc::make_mut(facts).seal = None;
-            }
-            projection
-        };
-        assert_eq!(unsealed(&actual), unsealed(&expected), "at {clock}");
+        assert_eq!(*actual.projection, *expected.projection, "at {clock}");
         assert_eq!(actual.volume_dots, expected.volume_dots);
         assert_eq!(actual.slot_count, expected.slot_count);
     }
