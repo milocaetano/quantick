@@ -613,10 +613,8 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         // Live: a symbol added to the tab's catalog for the call to remove.
         ("catalog.remove", 1, Moves, |app, _| {
             let feed = app.active_tab().core.feed_id.clone();
-            app.workspace_calls()
-                .market_catalog()
-                .add(&feed, "RETRYUSDT")
-                .unwrap();
+            let mut owners = app.workspace_calls().owners();
+            owners.market_catalog().add(&feed, "RETRYUSDT").unwrap();
             json!({ "feed": feed, "symbol": "RETRYUSDT" })
         }),
         // Shown here and left below: the leave needs the show.

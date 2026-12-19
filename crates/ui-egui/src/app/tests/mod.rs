@@ -29,7 +29,6 @@ use crate::surfaces::drawing_chrome::{
     INSPECTOR_MIN_WIDTH_PX, InspectorTab,
 };
 use crate::tabstrip::TabAction;
-use crate::time_header;
 use crate::toolbar::ToolbarAction;
 use crate::toolrail::ToolRailExt as _;
 use crate::toolrail::tests::ToolRailTestExt as _;

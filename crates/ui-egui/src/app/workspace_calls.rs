@@ -1,6 +1,9 @@
-//! The desk, Settings, REC, workspace book and the layout, paper and route
-//! owners over the window fields they span, built by `QuantickApp::workspace_calls`
+//! The window fields the workspace calls span, built by `QuantickApp::workspace_calls`
 //! and lent to the control plane through `WorkspaceLender` and each family's blanket host.
+//! Most families convert these calls into `shell-runtime`'s workspace owners; what
+//! stays here is the frame settlement's host, the market tab lend, the rail magnet,
+//! the drawing preset bank, and the book's upkeep and row commands, run as the
+//! trader's hand.
 
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
@@ -9,17 +12,16 @@ use quantick_control_handlers::annotate::AnnotateOwner;
 use quantick_control_handlers::appearance::AppearancePort;
 use quantick_control_handlers::chart_settings::ChartStyleOwner;
 use quantick_control_handlers::desk::DeskOwner;
+use quantick_control_handlers::market_palette::MarketPaletteOwner;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner;
 use quantick_control_handlers::window_act::WindowOwner;
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
-use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_workspace::book_upkeep;
 use quantick_workspace::workspace_commit::DeskWrite;
 
 use crate::shell::EguiShell;
-use crate::toolrail::ToolRailExt as _;
 
 use super::arrangement_adapter::ArrangementLender;
 use super::layout_wiring::LayoutAdapter;
@@ -157,34 +159,11 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn DeskOwner + 'a> {
     }
 }
 
-/// The menu's surface acts: each lands on the owner the row's click reached.
-impl WindowOwner for WorkspaceCalls<'_> {
-    fn act(&mut self, act: WindowAct) -> bool {
-        match act {
-            WindowAct::ToggleDock => self.surfaces.dock.toggle_visible(),
-            WindowAct::OpenDockTab(tab) => self.surfaces.dock.open_tab(tab),
-            WindowAct::SetToolboxDock(dock) => self.surfaces.toolrail.set_dock(dock),
-            WindowAct::ToggleToolbox => self.surfaces.toolrail.toggle_visible(),
-            WindowAct::Open(id) => return self.chrome.windows.insert(id),
-            WindowAct::CloseReplay => {
-                let tab = self.runtime.active_tab_mut();
-                return tab.close_replay(self.config).is_some();
-            }
-            WindowAct::ToggleContextCharts => {
-                let canvas = &mut self.runtime.active_tab_mut().canvas;
-                let open = !canvas.folds().0 && canvas.column_painted();
-                return canvas.fold(false, open);
-            }
-            WindowAct::ToggleLegend => {
-                let pane = self.runtime.active_tab_mut().focused_pane_mut();
-                pane.legend_collapsed = !pane.legend_collapsed;
-            }
-            WindowAct::OpenIndicatorSettings(slot) => return self.wiring().open_settings(slot),
-            WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
-            WindowAct::OpenRecentDesk(path) => self.bundle_adapter().import_workspace_from(&path),
-            WindowAct::RevealDesk => self.bundle_adapter().reveal_cockpit_home(),
-        }
-        true
+/// The menu's surface acts land on the workspace owners
+/// (`quantick_shell_runtime::workspace_owners`).
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WindowOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
 }
 
@@ -273,31 +252,10 @@ impl<'a> quantick_control_handlers::market_tab::MarketTabOwner<'a> for Workspace
     }
 }
 
-impl quantick_control_handlers::market_palette::MarketPaletteOwner for WorkspaceCalls<'_> {
-    fn listed_markets(&self) -> quantick_stores::market_list::MarketSnapshot {
-        let lists = (&*self.config, &*self.added_symbols);
-        let recent = &self.surfaces.market_palette.model_state.recent;
-        let book = self.runtime.workspace.files.book();
-        quantick_ui_model::tab_record::market_snapshot(&self.runtime.tabs, lists, book, recent)
-    }
-    fn market_tabs(
-        &mut self,
-    ) -> Box<dyn quantick_control_handlers::market_palette::MarketTabs + '_> {
-        Box::new(self)
-    }
-    fn market_catalog(&mut self) -> quantick_stores::symbol_catalog::SymbolCatalog<'_> {
-        quantick_stores::symbol_catalog::SymbolCatalog {
-            config: &mut *self.config,
-            added: &mut *self.added_symbols,
-            path: self.runtime.workspace.files.symbols_path(),
-        }
-    }
-    fn show_market_palette(
-        &mut self,
-        query: &str,
-        target: Option<quantick_stores::market_list::SwitchTarget>,
-    ) {
-        let intent = quantick_ui_model::market_palette::Intent::open(query, target);
-        self.surfaces.market_palette.update(intent);
+/// The palette's list, catalog and tab moves land on the workspace owners
+/// (`quantick_shell_runtime::workspace_owners`).
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn MarketPaletteOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.owners())
     }
 }

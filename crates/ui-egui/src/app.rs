@@ -65,11 +65,6 @@ mod script_editor_wiring;
 mod strategy_describe_wiring;
 pub(crate) mod title_bar;
 
-fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64> {
-    let default = crate::time_header::DEFAULT_INTERVAL_MS;
-    quantick_stores::ui_state::saved_context_intervals(bars, time_bars, default)
-}
-
 use crate::shell::Tab;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use quantick_feed::FeedHandle;
@@ -172,53 +167,7 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
     }
 
     pub(super) fn into_bundle_adapter(self) -> arrangement_adapter::WorkspaceBundleAdapter<'a> {
-        let runtime = self.runtime.bound_mut(&self.presentation.binding);
-        let chrome = arrangement_adapter::ArrangementLender {
-            layout: layout_wiring::LayoutLender {
-                drawing_chrome: &mut self.surfaces.drawing_chrome,
-                toast: &mut self.surfaces.toast,
-                dialogs: &mut self.surfaces.layout_dialogs,
-                indicator_settings: &mut self.surfaces.indicator_settings,
-            },
-            toolrail: &mut self.surfaces.toolrail,
-            dock: &mut self.surfaces.dock,
-            palette: &mut self.surfaces.market_palette,
-            window_menu: &mut self.chrome.window_menu,
-            settings: &mut self.surfaces.settings_window,
-            context: self.presentation.context.as_ref(),
-            #[cfg(any(feature = "scenario-harness", test))]
-            harness: &self.chrome.harness,
-        };
-        let arrangement = arrangement_adapter::ArrangementAdapter {
-            tabs: &mut runtime.tabs,
-            config: self.config,
-            style: &mut runtime.style,
-            pane_ids: self.pane_ids,
-            workspace: &mut runtime.workspace,
-            indicators: &mut runtime.indicators,
-            tz: &mut runtime.tz,
-            show_perf: &mut self.health.show_perf,
-            record_deals: &mut self.chrome.record_deals,
-            history: &mut runtime.history,
-            surface: &mut self.chrome.title_bar.surface,
-            chrome,
-        };
-        arrangement_adapter::WorkspaceBundleAdapter {
-            arrangement,
-            alerts: &mut runtime.alerts.core,
-            replay: &self.surfaces.replay_browser.model_state,
-            added_symbols: self.added_symbols,
-            drawing_presets: &mut self.drawings.presets,
-            footprint_config: &mut runtime.footprint_config,
-            chart_settings: &mut self.surfaces.chart_settings.model_state,
-            home: crate::store_home::COCKPIT_HOME,
-            spawn: arrangement_adapter::spawn_feed,
-            layers: crate::pane::registered_layers,
-        }
-    }
-
-    pub(super) fn bundle_adapter(&mut self) -> arrangement_adapter::WorkspaceBundleAdapter<'_> {
-        self.reborrow().into_bundle_adapter()
+        self.owners().into_bundle()
     }
 
     pub(super) fn into_layout(self) -> layout_wiring::LayoutAdapter<'a> {
@@ -226,17 +175,15 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
         layout_adapter(runtime, self.surfaces)
     }
 
-    pub(super) fn arrangement_adapter(&mut self) -> arrangement_adapter::ArrangementAdapter<'_> {
-        self.reborrow().into_bundle_adapter().arrangement
-    }
-
     /// The owners that paint nothing, over the same workspace, bound.
     pub(crate) fn owners(self) -> workspace_calls::WorkspaceOwners<'a> {
         workspace_calls::WorkspaceOwners {
             runtime: self.runtime.bound_mut(&self.presentation.binding),
             config: self.config,
+            added_symbols: self.added_symbols,
             presets: &mut self.drawings.presets,
             layers: crate::pane::registered_layers,
+            spawn: arrangement_adapter::spawn_feed,
             pane_ids: self.pane_ids,
             show_perf: &mut self.health.show_perf,
             record_deals: &mut self.chrome.record_deals,
@@ -254,6 +201,7 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
                 dock: &mut self.surfaces.dock,
                 palette: &mut self.surfaces.market_palette,
                 window_menu: &mut self.chrome.window_menu,
+                windows: &mut self.chrome.windows,
                 settings: &mut self.surfaces.settings_window,
                 context: self.presentation.context.as_ref(),
                 #[cfg(any(feature = "scenario-harness", test))]
