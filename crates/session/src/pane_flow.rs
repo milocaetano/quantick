@@ -153,6 +153,7 @@ macro_rules! orderflow_pane {
             /// The venue bars before the first state bar, as the pane's last
             /// frame counted them: no book was recorded under them.
             pub prefix_len: usize,
+            pub(crate) stage_timings: RefCell<quantick_orderflow::frame_stages::FrameStageTimings>,
         }
     };
 }
@@ -195,6 +196,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             lane_drag: None,
             trail_strip_px: 0.0,
             prefix_len: 0,
+            stage_timings: Default::default(),
         }
     }
 

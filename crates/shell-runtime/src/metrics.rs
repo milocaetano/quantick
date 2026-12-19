@@ -6,6 +6,8 @@
 //! and the tape's lag threshold is `quantick_feed::timing`. The engine is never
 //! involved — it stays log-free and deterministic.
 
+use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks};
+
 /// A frame slower than this (≈ 50 FPS) is flagged as a hitch.
 pub const SLOW_FRAME_MS: f32 = 20.0;
 
@@ -62,6 +64,40 @@ pub fn wall_clock_ms() -> i64 {
 #[cfg(any(test, feature = "test-support"))]
 pub fn pin_wall_clock(ms: Option<i64>) {
     PINNED_WALL_MS.with(|pinned| pinned.set(ms));
+}
+
+/// The stopwatch an order-flow pane's frame stages are timed on: each mark
+/// ([`StageMarks::ended`]) laps the time since the previous one, or since
+/// [`StageClock::start`], under the stage that ended. The pane takes the laps
+/// (`OrderflowPane::record_stages`).
+#[derive(Debug)]
+pub struct StageClock {
+    last: std::time::Instant,
+    laps: FrameLaps,
+}
+
+impl StageClock {
+    #[must_use]
+    pub fn start() -> Self {
+        Self {
+            last: instant_now(),
+            laps: FrameLaps::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn laps(&self) -> &FrameLaps {
+        &self.laps
+    }
+}
+
+impl StageMarks for StageClock {
+    fn ended(&mut self, stage: FrameStage, primitives: Option<usize>) {
+        let now = instant_now();
+        let elapsed = now.saturating_duration_since(self.last);
+        self.laps.add(stage, elapsed, primitives);
+        self.last = now;
+    }
 }
 
 #[cfg(test)]

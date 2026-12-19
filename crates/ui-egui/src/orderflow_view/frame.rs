@@ -19,6 +19,9 @@ use crate::chart::PriceScale;
 use crate::live_strip;
 use crate::scene_painter::{EguiRect as _, FontMeasure, flow_rect, paint_layers};
 use crate::viewport::Viewport;
+use quantick_chart::indicator_scene::primitive_count as primitives;
+use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
+use quantick_shell_runtime::metrics::StageClock;
 
 use super::OrderflowView;
 
@@ -86,20 +89,26 @@ impl OrderflowView {
         let layout = self
             .projected((chart_rect, viewport, total_bars), frame, lane_width_px)
             .with_inverted(inverted);
+        let mut clock = StageClock::start();
         let style = self.style(painter, canvas_background);
         let placed = self.place_bubbles(&self.bubble_pass(frame, layout, style.clone(), bubbles));
-        let layers = pane::depth_layers(&pane::DepthPass {
+        clock.ended(FrameStage::BubblePlacement, None);
+        let held = self.held_heat(frame);
+        let pass = &pane::DepthPass {
             frame,
             layout,
             style: &style,
-            held: self.held_heat(frame).as_deref(),
+            held: held.as_deref(),
             tape_live: self.tape_end().is_live(),
             pointer: painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]),
             bbo_lines: quantick_chart::orderflow_layers::bbo_lines_drawn(self.cached_config()),
             price_range: bubbles.0,
             bubbles: placed.as_deref(),
-        });
+        };
+        let layers = pane::depth_layers_marked(pass, &mut clock);
         paint_layers(painter, &layers);
+        clock.ended(FrameStage::Paint, Some(primitives(&layers)));
+        self.record_stages(clock.laps());
     }
 
     /// Draw factual aggressive prints over the candles, as
@@ -124,12 +133,16 @@ impl OrderflowView {
             layout.with_inverted(inverted),
             self.style(painter, canvas_background),
         );
+        let mut clock = StageClock::start();
         let pass = self.bubble_pass(frame, layout, style, bubbles);
         let theme = crate::theme::get(painter.ctx());
         let measure = FontMeasure(painter.ctx(), &theme);
         let fold_glyph = egui_phosphor::regular::PLUS_CIRCLE;
         let layers = pane::bubble_layers(&pass, &self.painted_bubbles(&pass), &measure, fold_glyph);
+        clock.ended(FrameStage::Bubbles, Some(primitives(&layers)));
         paint_layers(painter, &layers);
+        clock.ended(FrameStage::Paint, Some(primitives(&layers)));
+        self.record_stages(clock.laps());
     }
 
     /// Draw the canvas's compact visual key, as [`pane::flow_key`] composes it.

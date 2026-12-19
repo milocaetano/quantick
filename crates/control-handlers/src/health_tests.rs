@@ -13,6 +13,8 @@ struct FakeTab {
     split: Option<FeedLatency>,
     gate: Option<Desync>,
     indicators: IndicatorViews,
+    frame_stages: Vec<StageReading>,
+    rebuilds: Option<quantick_orderflow::rebuild_cause::RebuildRecord>,
 }
 
 impl HealthTab for FakeTab {
@@ -45,6 +47,8 @@ impl HealthTab for FakeTab {
             side: PaneSideDto::Flow,
             indicators: &self.indicators,
             orderflow: None,
+            frame_stages: self.frame_stages.clone(),
+            rebuilds: self.rebuilds.as_ref(),
         }));
     }
 }
@@ -185,9 +189,34 @@ fn the_revision_ignores_frame_cost_and_exact_lag_and_moves_when_the_tape_turns_l
     let before = revision(&window);
     window.frame.wall_average_ms = Some(16.5);
     window.tabs[0].arrival_latency_ms = Some(900);
+    let mut stages = quantick_orderflow::frame_stages::FrameStageTimings::default();
+    let mut laps = quantick_orderflow::frame_stages::FrameLaps::default();
+    let paint = quantick_orderflow::frame_stages::FrameStage::Paint;
+    laps.add(paint, std::time::Duration::from_micros(2_500), Some(40));
+    stages.absorb(&laps);
+    stages.close_frame();
+    window.tabs[0].frame_stages = stages.readings();
+    window.tabs[0].rebuilds = Some(Default::default());
     assert!(
         revision(&window) == before,
-        "frame and lag move every frame"
+        "frame, stage costs and lag move every frame"
+    );
+    let pane = &snapshot(&window).tabs[0].panes[0];
+    let reported = &pane
+        .flow_diagnosis
+        .as_ref()
+        .expect("an order-flow pane")
+        .frame_stages;
+    assert_eq!(
+        reported[0].stage, "paint",
+        "but the snapshot carries the stages"
+    );
+    assert_eq!(
+        reported[0]
+            .worst_ms
+            .as_ref()
+            .map(quantick_control::wire::CanonicalDecimal::as_str),
+        Some("2.5")
     );
     window.tabs[0].arrival_latency_ms = Some(FakeWindow::HIGH_LAG_MS + 1);
     assert!(revision(&window) != before, "the tape turned late");

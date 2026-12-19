@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use quantick_engine::Bar;
 
+use crate::rebuild_cause::LayoutPart;
 use crate::{DotScale, DotZoom, HeatmapProjection, LiveEdge, reserved_span_ms};
 
 /// Quantize the price window before it keys the projection cache, so the sub-pixel
@@ -115,6 +116,33 @@ impl ProjectionLayout {
         self.lane == other.lane
             && self.price_low_bits == other.price_low_bits
             && self.price_high_bits == other.price_high_bits
+    }
+
+    /// The first part, in declaration order, `other` differs in.
+    pub(super) fn changed_part(&self, other: &Self) -> Option<LayoutPart> {
+        let Self {
+            first_bar_index,
+            slot_count,
+            lane,
+            on_newest_bar,
+            price_low_bits,
+            price_high_bits,
+        } = *self;
+        [
+            (
+                first_bar_index != other.first_bar_index,
+                LayoutPart::FirstBar,
+            ),
+            (slot_count != other.slot_count, LayoutPart::SlotCount),
+            (lane != other.lane, LayoutPart::Lane),
+            (on_newest_bar != other.on_newest_bar, LayoutPart::NewestBar),
+            (
+                (price_low_bits, price_high_bits) != (other.price_low_bits, other.price_high_bits),
+                LayoutPart::PriceRows,
+            ),
+        ]
+        .into_iter()
+        .find_map(|(differs, part)| differs.then_some(part))
     }
 
     #[must_use]

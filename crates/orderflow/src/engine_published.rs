@@ -222,6 +222,8 @@ pub struct BookPublished {
     /// Current book around the spread; `None` while capture is off or the
     /// book has no snapshot yet; behind `Arc` so the per-frame clone stays cheap.
     pub ladder: Option<Arc<BookLadder>>,
+    /// Why each projection was rebuilt, counted by cause.
+    pub rebuilds: Arc<crate::rebuild_cause::RebuildRecord>,
 }
 
 impl BookPublished {
@@ -236,6 +238,7 @@ impl BookPublished {
             past_tape: None,
             tape_retained_from_ms: None,
             ladder: None,
+            rebuilds: Arc::default(),
         }
     }
 }

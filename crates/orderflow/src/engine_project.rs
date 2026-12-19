@@ -7,7 +7,11 @@ use rust_decimal::prelude::FromPrimitive as _;
 
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::constants::{PAN_INTERVAL, PROJECTION_INTERVAL};
+use crate::rebuild_cause::PanRefusal;
 use crate::{BarTimeline, LiveEdge, PriceWindow, SettledProjection, VolumeDots, project_settled};
+
+#[path = "engine_project_causes.rs"]
+mod causes;
 
 pub(super) struct ProjectionCache {
     built_at: Instant,
@@ -115,10 +119,13 @@ impl BookEngine {
         mut clock: impl FnMut() -> Instant,
     ) -> Option<Arc<VisibleOrderflow>> {
         self.view.pan_held = false;
-        if let Some(frame) = self.pan_frame(request, cache_now) {
-            self.view.pan_held = true;
-            self.projection_cache_hits = self.projection_cache_hits.saturating_add(1);
-            return Some(frame);
+        match self.pan_frame(request, cache_now) {
+            Ok(frame) => {
+                self.view.pan_held = true;
+                self.projection_cache_hits = self.projection_cache_hits.saturating_add(1);
+                return Some(frame);
+            }
+            Err(refusal) => self.rebuilds.note_pan_refused(refusal),
         }
         let held = self.view.past_tape.take();
         if !self.config.any_layer_enabled() {
@@ -164,6 +171,15 @@ impl BookEngine {
                 Arc::clone(&cache.settled)
             }
             _ => {
+                let ask = causes::SettledAsk {
+                    layout: &layout,
+                    dot_rungs,
+                    seam_ms: timeline.live_boundary_ms(),
+                    timeline_revision: request.timeline_revision,
+                };
+                let invalidated = self.rebuilds.take_invalidation();
+                let cache = self.projection_cache.as_ref();
+                let cause = ProjectionCache::settled_cause(cache, invalidated, &ask);
                 let projection_started = clock();
                 let settled = Arc::new(project_settled(
                     &self.history,
@@ -187,6 +203,13 @@ impl BookEngine {
                     settled: Arc::clone(&settled),
                     live_key: None,
                 });
+                self.rebuilds.note_settled(cause);
+                causes::journal_settled(
+                    &self.symbol,
+                    cause,
+                    self.last_projection_ms,
+                    settled.cells.len(),
+                );
                 settled
             }
         };
@@ -205,6 +228,13 @@ impl BookEngine {
             return Some(Arc::clone(frame));
         }
 
+        let (fresh, framed) = (
+            self.rebuilds.take_settled_fresh(),
+            self.last_frame.is_some(),
+        );
+        let cause =
+            ProjectionCache::live_cause(self.projection_cache.as_ref(), &live_key, fresh, framed);
+        self.rebuilds.note_live(cause);
         let live_started = clock();
         let mut projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
         projection.lane_ms = timeline.lane_bounds_ms();
@@ -236,7 +266,8 @@ impl BookEngine {
     }
 
     /// The last frame again, for a request that only moved the visible bars
-    /// along the time axis less than [`PAN_INTERVAL`] after the last build.
+    /// along the time axis less than [`PAN_INTERVAL`] after the last build;
+    /// else why not, `None` when the request moved nothing to pan.
     ///
     /// A drag asks for a new slice every frame, and each one rebuilt the whole
     /// settled half; the pane paints a frame at the bars it was built for, so
@@ -246,19 +277,36 @@ impl BookEngine {
         &self,
         request: &ProjectionRequest,
         cache_now: Instant,
-    ) -> Option<Arc<VisibleOrderflow>> {
-        let cache = self.projection_cache.as_ref()?;
+    ) -> Result<Arc<VisibleOrderflow>, Option<PanRefusal>> {
+        let cache = self.projection_cache.as_ref().ok_or(None)?;
         let layout = request.layout();
+        if cache.layout == layout {
+            return Err(None);
+        }
         // A frame drawn since the last change, never one from before it.
-        (!request.on_newest_bar
-            && cache.live_key.is_some()
-            && cache.layout != layout
-            && cache.layout.same_rows_and_lane(&layout)
-            && cache.timeline_revision == request.timeline_revision
-            && self.view.past_tape.is_none()
-            && cache_now.saturating_duration_since(cache.built_at) < PAN_INTERVAL)
-            .then(|| self.last_frame.clone())
-            .flatten()
+        let refusal = [
+            (request.on_newest_bar, PanRefusal::NewestBar),
+            (cache.live_key.is_none(), PanRefusal::NoFrame),
+            (
+                !cache.layout.same_rows_and_lane(&layout),
+                PanRefusal::RowsOrLane,
+            ),
+            (
+                cache.timeline_revision != request.timeline_revision,
+                PanRefusal::Timeline,
+            ),
+            (self.view.past_tape.is_some(), PanRefusal::TapeHeld),
+            (
+                cache_now.saturating_duration_since(cache.built_at) >= PAN_INTERVAL,
+                PanRefusal::Interval,
+            ),
+        ]
+        .into_iter()
+        .find_map(|(refused, reason)| refused.then_some(reason));
+        match refusal {
+            Some(reason) => Err(Some(reason)),
+            None => self.last_frame.clone().ok_or(Some(PanRefusal::NoFrame)),
+        }
     }
 
     /// Whether the last request was answered with an older frame, so the
