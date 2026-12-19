@@ -9,8 +9,8 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::{
-    BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING, Pending,
-    accepted,
+    BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
+    OwnElsewhere, Pending, accepted,
 };
 use crate::account::facts_from_line;
 use crate::wire::{
@@ -259,6 +259,19 @@ impl BrokerCore {
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
         self.apply_closed_orders(&state.closed_orders, &mut events);
+        self.bridge_halted = state.halted;
+        self.own_elsewhere = state
+            .own_elsewhere
+            .iter()
+            .filter_map(|line| {
+                Some(OwnElsewhere {
+                    symbol: line.symbol.clone(),
+                    net_volume: wire::decimal(&line.net_volume)?,
+                    positions: line.positions,
+                    orders: line.orders,
+                })
+            })
+            .collect();
         self.has_state = true;
         events
     }

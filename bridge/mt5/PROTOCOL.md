@@ -588,7 +588,7 @@ version bumps, so the two sides can be upgraded independently:
   `history_start`/`history_end` path never runs. The extra hello field lands in
   the "unknown fields are ignored" rule.
 
-## Execution channel (exec schema 2)
+## Execution channel (exec schema 3)
 
 A second, separate socket that carries orders to the terminal and the
 account's state back. It is not part of the feed session above: its own port
@@ -636,14 +636,14 @@ Prices and volumes travel as **decimal strings** both ways (`"124900"`,
 exec_hello                   bridge → quantick, exactly once, next line
   ◀─ watch                   quantick → bridge: the symbol to report
 reply | state × …            until the session ends
-  ◀─ submit | cancel | modify | sltp | close
+  ◀─ submit | cancel | modify | sltp | close | halt | resume
 bye                          optional clean goodbye
 ```
 
 ### exec_hello
 
 ```json
-{"type":"exec_hello","schema":2,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}
+{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}
 ```
 
 `instance` is unique per bridge process. Quantick compares it across
@@ -658,7 +658,7 @@ tag plus a counter). Order requests also carry the configured `magic` and
 `deviation` (points), and `comment` is the request id, so the terminal's own
 history shows which request placed what.
 
-Every request but `watch` carries `expires_ms`, Unix milliseconds on the
+Every request but `watch`, `halt` and `resume` carries `expires_ms`, Unix milliseconds on the
 machine both ends share: the earliest moment quantick could declare the link
 lost for its silence and stop waiting for the answer. The bridge refuses a
 request it reaches at or after that moment, without calling `order_send`
@@ -675,6 +675,8 @@ the time.
 {"type":"modify","id":"a1b2-5","order":601,"price":"125250","sl":null,"tp":"124900","expires_ms":1763380806000}
 {"type":"sltp","id":"a1b2-6","symbol":"WINZ26","position":77,"sl":"124800","tp":"125400","magic":7710001,"expires_ms":1763380806000}
 {"type":"close","id":"a1b2-7","position":77,"volume":"1","magic":7710001,"deviation":10,"comment":"a1b2-7","expires_ms":1763380806000}
+{"type":"halt","id":"a1b2-8"}
+{"type":"resume","id":"a1b2-9"}
 ```
 
 How each maps onto `order_send`, mirroring the request shapes of an existing
@@ -707,6 +709,26 @@ market never lands on or past it. A positive protection never snaps to `0.0`.
 `0.0` (no stop, no target) stays `0.0`. A symbol whose information or tick
 size is unknown has its prices sent as they came: an exit never waits on
 symbol information.
+
+### Kill switch
+
+The bridge holds a latch of its own, independent of quantick's UI: a
+sentinel file whose path quantick passes at launch as `--halt-file` (with
+`--magic` and `--deviation` for its closes); by default `kill-switch.halt`
+beside `trading-lock.toml` (`[broker.metatrader] halt_file` overrides it).
+The bridge checks the file every pass, and a `halt` request writes it, so a
+halt survives a restart of either side. Only `resume` removes it. While
+latched, on the bridge's own magic only and on every symbol, the bridge:
+
+1. refuses every `submit`, a `modify` that moves an order's price, and a
+   `modify` or `sltp` that moves a stop away from the price or removes it
+   (`retcode` `null`, `"code":"kill.halted"`); cancels, closes, tightened
+   stops and edited targets still run;
+2. cancels every own working order, then closes every own position at
+   market, again a second later while any is still there.
+
+Orders and positions with another magic are never touched. `halt` and
+`resume` are answered `{"type":"reply","id":…,"retcode":null,"halted":true|false}`.
 
 ### reply (bridge → quantick)
 
@@ -748,7 +770,7 @@ shows it.
 ### state (bridge → quantick)
 
 ```json
-{"type":"state","symbol":"WINZ26","account":{"login":1234567,"server":"Broker-DEMO","company":"Broker Ltd","trade_mode":"demo","margin_mode":"exchange","balance":"100000.00","currency":"BRL"},"positions":[{"ticket":77,"side":"buy","volume":"2","price_open":"125000","sl":"124800","tp":null,"magic":7710001,"time_msc":1000}],"orders":[],"deals":[],"closed_orders":[]}
+{"type":"state","symbol":"WINZ26","account":{"login":1234567,"server":"Broker-DEMO","company":"Broker Ltd","trade_mode":"demo","margin_mode":"exchange","balance":"100000.00","currency":"BRL"},"positions":[{"ticket":77,"side":"buy","volume":"2","price_open":"125000","sl":"124800","tp":null,"magic":7710001,"time_msc":1000}],"orders":[],"deals":[],"closed_orders":[],"halted":false,"own_elsewhere":[{"symbol":"WDOZ26","net_volume":"-1","positions":1,"orders":0}]}
 ```
 
 One line holds everything about the watched symbol, so quantick applies it as
@@ -770,6 +792,10 @@ every reply, and at least every two seconds.
   terminal writes late, stamped older than the newest one already pushed, is
   pushed when the bridge next reads the whole history window (every ten
   seconds), once.
+- `halted` — the bridge's kill switch is latched (account-wide).
+- `own_elsewhere` — own-magic exposure on every symbol but the watched one,
+  read from the whole account: `net_volume` (bought positive), open
+  `positions` and working `orders`, per symbol.
 - `closed_orders` — orders that left the working list, once the terminal's
   history says how: `canceled`, `expired`, `rejected`, `partial`, `filled`,
   or `unknown` when no record of how it ended appeared in time (a record

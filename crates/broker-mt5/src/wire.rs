@@ -12,8 +12,9 @@ use serde_json::{Map, Value, json};
 
 /// The protocol version this crate speaks. A bridge announcing another is
 /// never written to. 2: order requests carry `expires_ms`, which a bridge
-/// that predates it would ignore.
-pub const EXEC_SCHEMA_VERSION: u32 = 2;
+/// that predates it would ignore. 3: the bridge's own kill switch (`halt`,
+/// `resume`, the state's `halted`) and its own exposure on other symbols.
+pub const EXEC_SCHEMA_VERSION: u32 = 3;
 
 /// One line from the bridge.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -58,6 +59,9 @@ pub struct Reply {
     /// before: it did not execute it, and will not.
     #[serde(default)]
     pub unknown: bool,
+    /// The bridge's own refusal code, such as `kill.halted`.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 /// One pushed snapshot of the watched symbol.
@@ -75,6 +79,22 @@ pub struct State {
     /// Orders that left the working list, with how they ended.
     #[serde(default)]
     pub closed_orders: Vec<ClosedOrderLine>,
+    /// The bridge's kill switch is latched, account-wide.
+    #[serde(default)]
+    pub halted: bool,
+    /// Own-magic exposure on every symbol but the watched one.
+    #[serde(default)]
+    pub own_elsewhere: Vec<OwnElsewhereLine>,
+}
+
+/// Own exposure on one other symbol: net volume (bought positive), open
+/// positions and working orders.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OwnElsewhereLine {
+    pub symbol: String,
+    pub net_volume: String,
+    pub positions: u32,
+    pub orders: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -174,7 +194,7 @@ pub struct Stamp {
     pub deviation_points: u32,
     /// Unix milliseconds from which the bridge must not execute the request:
     /// by then quantick may have declared the link lost and stopped waiting
-    /// for its answer. Never on a `watch`, which trades nothing.
+    /// for its answer. Never on a `watch`, a `halt` or a `resume`.
     pub expires_ms: Option<i64>,
 }
 
@@ -212,6 +232,11 @@ pub enum Request {
         position: u64,
         volume: Decimal,
     },
+    /// Latch the bridge's kill switch: it flattens own exposure on every
+    /// symbol and refuses entries until resumed.
+    Halt,
+    /// Clear the kill switch.
+    Resume,
 }
 
 /// `line` asked again after a dropped link, for its remembered answer only:
@@ -302,9 +327,12 @@ impl Request {
                 put("deviation", json!(stamp.deviation_points));
                 put("comment", json!(id));
             }
+            Self::Halt => put("type", json!("halt")),
+            Self::Resume => put("type", json!("resume")),
         }
+        // A late halt is still wanted, and a resume trades nothing.
         if let Some(expires_ms) = stamp.expires_ms
-            && !matches!(self, Self::Watch { .. })
+            && !matches!(self, Self::Watch { .. } | Self::Halt | Self::Resume)
         {
             line.insert("expires_ms".into(), json!(expires_ms));
         }

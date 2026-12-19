@@ -13,7 +13,7 @@ fn with_broker_routes(app: &mut QuantickApp) {
     mt5.exec_port = 0;
     mt5.exec_bridge_command = Vec::new();
     // The session reads the config once, as the window builds it.
-    app.runtime.broker = quantick_shell_runtime::workspace_runtime::broker_session(&app.config);
+    app.runtime.reopen_broker(&app.config);
 }
 
 #[test]
@@ -60,7 +60,7 @@ fn the_scene_names_the_trading_tab_with_the_route_the_panel_paints() {
     // The staged REAL scene a capture launches: armed as the trader would,
     // over a fake bridge, the chart's tape standing in for a live one.
     quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_ACCOUNT_ROUTE", "real")]));
-    app.runtime.broker = quantick_shell_runtime::workspace_runtime::broker_session(&app.config);
+    app.runtime.reopen_broker(&app.config);
     for _ in 0..3 {
         app.runtime.route(&app.config).frame();
     }

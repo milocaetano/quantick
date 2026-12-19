@@ -383,9 +383,13 @@ US30 = 9103
 #                        Default false. Agents can never arm a broker route.
 #   exec_bridge_command — the execution bridge quantick launches the first
 #                        time the Account list opens, like the tick bridge's
-#                        bridge_command; --port, --symbol and
-#                        --secret-file are appended.
-#                        [] launches nothing (run the bridge by hand).
+#                        bridge_command; --port, --symbol, --magic,
+#                        --deviation, --halt-file and --secret-file are
+#                        appended. [] launches nothing (run the bridge by hand).
+#   halt_file          — the bridge's kill-switch file. While it exists the
+#                        bridge refuses entries and flattens quantick's own
+#                        orders and positions on every symbol. Unset (the
+#                        default): kill-switch.halt beside trading-lock.toml.
 #
 # A REAL account arms only by holding its row in the Trading panel for about
 # a second; a DEMO account and the way back to the simulator are one click.

@@ -139,6 +139,16 @@ impl ForeignExposure {
     }
 }
 
+/// Own exposure the bridge reports on another symbol than this venue's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnElsewhere {
+    pub symbol: String,
+    /// Bought positive, sold negative.
+    pub net_volume: Decimal,
+    pub positions: u32,
+    pub orders: u32,
+}
+
 /// What one unanswered request was for.
 #[derive(Debug, Clone)]
 enum Pending {
@@ -209,6 +219,9 @@ pub struct BrokerCore {
     book: Book,
     position_ticket: Option<u64>,
     foreign: ForeignExposure,
+    /// The bridge's kill switch was latched in the last state.
+    bridge_halted: bool,
+    own_elsewhere: Vec<OwnElsewhere>,
     ids: Tickets,
     changing: BTreeSet<OrderId>,
     /// Cancels asked for before the order had a ticket to cancel by.
@@ -306,6 +319,8 @@ impl BrokerCore {
             book: Book::off_tape(),
             position_ticket: None,
             foreign: ForeignExposure::default(),
+            bridge_halted: false,
+            own_elsewhere: Vec::new(),
             ids: Tickets::default(),
             changing: BTreeSet::new(),
             cancel_on_ack: BTreeMap::new(),
@@ -813,6 +828,18 @@ impl BrokerCore {
     #[must_use]
     pub fn foreign_exposure(&self) -> &ForeignExposure {
         &self.foreign
+    }
+
+    /// Whether the bridge's own kill switch was latched in the last state.
+    #[must_use]
+    pub fn bridge_halted(&self) -> bool {
+        self.bridge_halted
+    }
+
+    /// Own exposure on other symbols, as the last state reported it.
+    #[must_use]
+    pub fn own_elsewhere(&self) -> &[OwnElsewhere] {
+        &self.own_elsewhere
     }
 
     #[must_use]

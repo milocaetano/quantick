@@ -38,9 +38,10 @@ Three promises shape this file:
   on.
 - **Nothing is decided here.** The terminal's return code and comment travel
   verbatim; which ones mean success, and what is the trader's and what is
-  another program's, is quantick's to judge. The one refusal this file makes
-  on its own is a close for a position that is not there: on a netting account
-  that deal would *open* a position instead, which no caller ever means.
+  another program's, is quantick's to judge. The refusals this file makes on
+  its own are a close for a position that is not there (on a netting account
+  that deal would *open* a position instead, which no caller ever means) and
+  what the latched kill switch blocks (``quantick_bridge_kill.py``).
 
 Its own process, not a thread of the tick bridge: a history page can keep the
 feed loop busy for seconds, and an order must never wait behind one.
@@ -58,12 +59,14 @@ from collections import OrderedDict
 from quantick_bridge_core import (
     BridgeExit,
     _volume_text,
+    const,
     log,
     mt5,
 )
+from quantick_bridge_kill import DEFAULT_DEVIATION, DEFAULT_MAGIC, HALTED, KillSwitch
 from quantick_bridge_transport import TransportMixin
 
-EXEC_SCHEMA_VERSION = 2
+EXEC_SCHEMA_VERSION = 3
 EXEC_BRIDGE_NAME = "quantick-mt5-exec-py"
 EXEC_BRIDGE_VERSION = "0.1.0"
 
@@ -111,7 +114,7 @@ MAX_UNRESOLVED_PASSES = 200
 STATE_HEARTBEAT_S = 2.0
 
 #: The request types this channel answers.
-REQUEST_TYPES = ("watch", "submit", "cancel", "modify", "sltp", "close")
+REQUEST_TYPES = ("watch", "submit", "cancel", "modify", "sltp", "close", "halt", "resume")
 
 #: The requests that place or move an order at a price of their own.
 PRICED_REQUEST_TYPES = ("submit", "modify")
@@ -159,11 +162,6 @@ ORDER_STATES = {
 FINAL_ORDER_STATES = frozenset(("canceled", "partial", "filled", "rejected", "expired"))
 
 
-def const(terminal, name: str, fallback: int) -> int:
-    """A terminal constant, or its documented value when the package lacks it."""
-    return int(getattr(terminal, name, fallback))
-
-
 class ReplyCache:
     """Answered requests by id, oldest forgotten first."""
 
@@ -189,8 +187,12 @@ class RequestError(Exception):
 class ExecSession(TransportMixin):
     """One connection to quantick's execution listener."""
 
-    def __init__(self, sock, terminal, cache: ReplyCache, instance: str, secret: str, symbol: str = "") -> None:
+    def __init__(
+        self, sock, terminal, cache: ReplyCache, instance: str, secret: str, symbol: str = "", kill: KillSwitch | None = None
+    ) -> None:
         self.sock = sock
+        # Outlives this connection: a latch is the process's, and its file's.
+        self.kill = kill or KillSwitch()
         self.secret = secret
         self.terminal = terminal
         self.cache = cache
@@ -239,9 +241,11 @@ class ExecSession(TransportMixin):
             pass
 
     def pump(self) -> None:
-        """Answer what arrived, then push the state if it moved."""
+        """Answer what arrived, sweep while halted, then push the state if it moved."""
+        self.kill.refresh()
         for request in self.read_requests():
             self.send(self.answer(request))
+        self.kill.sweep(self.terminal)
         self.push_state()
         self.flush()
 
@@ -278,6 +282,8 @@ class ExecSession(TransportMixin):
             reply = self.execute(request)
         except RequestError as error:
             reply = {"type": "reply", "id": request_id, "retcode": None, "error": str(error)}
+            if str(error).startswith(HALTED):
+                reply["code"] = HALTED
         reply["cached"] = False
         self.cache.put(request_id, reply)
         log(
@@ -309,6 +315,16 @@ class ExecSession(TransportMixin):
                 if not self.terminal.symbol_select(symbol, True):
                     log("EXEC_SYMBOL_SELECT_FAILED", symbol=symbol, mt5_error=str(self.terminal.last_error()))
             return {"type": "reply", "id": request["id"], "retcode": None, "watching": symbol}
+        if kind in ("halt", "resume"):
+            # Never refused as expired: a late halt is still wanted, and a
+            # late resume shows in the next state either way.
+            if kind == "halt":
+                self.kill.halt()
+            else:
+                self.kill.resume()
+            return {"type": "reply", "id": request["id"], "retcode": None, "halted": self.kill.latched}
+        if kind == "submit" and self.kill.latched:
+            raise RequestError(self.kill.refusal(self.terminal, kind))
         symbol = request.get("symbol") if isinstance(request.get("symbol"), str) else self.symbol
         if kind in PRICED_REQUEST_TYPES and self.digits(symbol) is None:
             # A price typed for the symbol is in its digits; sent without
@@ -320,7 +336,11 @@ class ExecSession(TransportMixin):
                 "refusing rather than guessing its price digits"
             )
         trade_request = getattr(self, f"build_{kind}")(request)
-        self.snap_to_tick(trade_request, symbol, self.long_side(kind, request))
+        long = self.long_side(kind, request)
+        self.snap_to_tick(trade_request, symbol, long)
+        refused = self.kill.refusal(self.terminal, kind, trade_request, long)
+        if refused:
+            raise RequestError(refused)
         refuse_if_expired(request)
         return self.send_order(request["id"], trade_request)
 
@@ -525,7 +545,8 @@ class ExecSession(TransportMixin):
         before positions, never a position from one moment beside the deals of
         another.
         """
-        state = {"type": "state", "symbol": self.symbol, "account": self.account()}
+        state = {"type": "state", "symbol": self.symbol, "account": self.account(), "halted": self.kill.latched}
+        state["own_elsewhere"] = self.kill.own_elsewhere(self.terminal, self.symbol)
         if not self.symbol:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state
@@ -731,10 +752,10 @@ def read_secret(path: str) -> str:
     return secret
 
 
-def run_session(args: argparse.Namespace, cache: ReplyCache, instance: str, secret: str) -> None:
+def run_session(args: argparse.Namespace, cache: ReplyCache, instance: str, secret: str, kill: KillSwitch) -> None:
     with socket.create_connection((args.host, args.port), timeout=10) as sock:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        session = ExecSession(sock, mt5, cache, instance, secret, args.symbol or "")
+        session = ExecSession(sock, mt5, cache, instance, secret, args.symbol or "", kill)
         session.hello()
         log("EXEC_SESSION_STARTED", host=args.host, port=args.port, instance=instance)
         interval = args.poll_ms / 1000.0
@@ -762,6 +783,9 @@ def main() -> int:
         required=True,
         help="file holding quantick's per-run secret (quantick passes it; its log names it)",
     )
+    parser.add_argument("--halt-file", default=None, help="the kill switch's sentinel file (quantick passes it)")
+    parser.add_argument("--magic", type=int, default=DEFAULT_MAGIC, help="the magic of quantick's own orders")
+    parser.add_argument("--deviation", type=int, default=DEFAULT_DEVIATION, help="slippage a kill-switch close accepts")
     args = parser.parse_args()
     if mt5 is None:
         log("BRIDGE_NO_MT5_PACKAGE", hint="pip install MetaTrader5")
@@ -773,6 +797,7 @@ def main() -> int:
     # know whether the reply memory survived.
     instance = uuid.uuid4().hex
     cache = ReplyCache()
+    kill = KillSwitch(args.halt_file, args.magic, args.deviation)
     try:
         while True:
             # Read again before every dial: the file goes with the quantick run
@@ -788,7 +813,7 @@ def main() -> int:
                 )
                 return 2
             try:
-                run_session(args, cache, instance, secret)
+                run_session(args, cache, instance, secret, kill)
             except BridgeExit:
                 return 2
             except (ConnectionError, OSError, socket.timeout) as error:
@@ -798,6 +823,9 @@ def main() -> int:
                     retry_in_s=args.retry_seconds,
                     hint="is quantick running with [broker.metatrader] enabled, and is --secret-file this run's?",
                 )
+                # A latch keeps flattening with quantick gone.
+                kill.refresh()
+                kill.sweep(mt5)
                 time.sleep(args.retry_seconds)
     except KeyboardInterrupt:
         log("BRIDGE_STOPPED", reason="interrupted")
