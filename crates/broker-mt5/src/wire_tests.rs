@@ -94,6 +94,8 @@ fn protocol_md_examples_match_the_codec() {
             volume: Decimal::ONE,
         }
         .encode("a1b2-7", stamp),
+        Request::Halt.encode("a1b2-8", stamp),
+        Request::Resume.encode("a1b2-9", stamp),
         replay_only(
             &Request::Submit {
                 symbol: symbol(),
@@ -147,11 +149,11 @@ fn a_replay_only_line_is_the_line_plus_the_flag() {
 
 #[test]
 fn the_protocol_examples_decode() {
-    let hello = r#"{"type":"exec_hello","schema":2,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}"#;
+    let hello = r#"{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}"#;
     assert_eq!(
         decode(hello),
         Some(Inbound::ExecHello {
-            schema: 2,
+            schema: 3,
             instance: "9f1c".into()
         })
     );
@@ -175,4 +177,41 @@ fn the_protocol_examples_decode() {
     assert_eq!(state.account.map(|a| a.login), Some(1_234_567));
     assert_eq!(decode("{\"type\":\"shout\"}"), None);
     assert_eq!(decode("not json"), None);
+}
+
+#[test]
+fn halt_and_resume_carry_no_deadline_and_the_state_carries_the_latch() {
+    let stamp = Stamp {
+        magic: 7_710_001,
+        deviation_points: 10,
+        expires_ms: Some(1_763_380_806_000),
+    };
+    for (request, kind) in [(Request::Halt, "halt"), (Request::Resume, "resume")] {
+        let value: Value = serde_json::from_str(&request.encode("h-1", stamp)).expect("json");
+        assert_eq!(value, json!({"type": kind, "id": "h-1"}));
+    }
+    let state = r#"{"type":"state","symbol":"WINZ26","account":null,"halted":true,"own_elsewhere":[{"symbol":"WDOZ26","net_volume":"-1.5","positions":1,"orders":2}]}"#;
+    let Some(Inbound::State(state)) = decode(state) else {
+        panic!("a state");
+    };
+    assert!(state.halted);
+    assert_eq!(
+        state.own_elsewhere,
+        vec![OwnElsewhereLine {
+            symbol: "WDOZ26".into(),
+            net_volume: "-1.5".into(),
+            positions: 1,
+            orders: 2,
+        }]
+    );
+    let refused = r#"{"type":"reply","id":"s-1","retcode":null,"error":"kill.halted: no new entries","code":"kill.halted","cached":false}"#;
+    let Some(Inbound::Reply(refused)) = decode(refused) else {
+        panic!("a reply");
+    };
+    assert_eq!(refused.code.as_deref(), Some("kill.halted"));
+    let halted = r#"{"type":"reply","id":"h-1","retcode":null,"durable":false,"halted":true,"cached":false}"#;
+    let Some(Inbound::Reply(halted)) = decode(halted) else {
+        panic!("a reply");
+    };
+    assert_eq!(halted.durable, Some(false));
 }

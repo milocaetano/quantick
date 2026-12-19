@@ -129,7 +129,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 path(quantick_paper::state::STATE_FILE),
                 open_book,
             ),
-            broker: broker_session(config),
+            broker: broker_session(config, path),
             lock,
             stage: |_, _| Some((None, None)),
             home,
