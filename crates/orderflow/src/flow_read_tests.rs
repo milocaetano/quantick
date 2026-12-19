@@ -1,0 +1,276 @@
+use std::ops::ControlFlow;
+use std::str::FromStr as _;
+
+use quantick_engine::{Side, Trade};
+use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
+use rust_decimal::Decimal;
+
+use super::*;
+use crate::config::HeatmapConfig;
+use crate::interaction::LiquidityEvidence;
+
+fn dec(value: &str) -> Decimal {
+    Decimal::from_str(value).unwrap()
+}
+
+fn level(price: &str, quantity: &str) -> BookLevel {
+    BookLevel::new(dec(price), dec(quantity)).unwrap()
+}
+
+fn config() -> HeatmapConfig {
+    HeatmapConfig {
+        enabled: true,
+        price_grouping: Decimal::ONE,
+        liquidity_correlation_ms: 10,
+        ..HeatmapConfig::default()
+    }
+}
+
+fn print(agg_id: u64, timestamp_ms: i64, price: &str, side: Side) -> Trade {
+    Trade {
+        agg_id,
+        timestamp_ms,
+        price: dec(price),
+        quantity: dec("2"),
+        side,
+    }
+}
+
+/// Bid 100 falls 3 -> 1 at 200 under a sell print there; ask 101 falls 4 -> 1
+/// at 300 with the nearest buy print 50 ms away; bid 99 grows at 400. Two
+/// prints share 250.
+fn history(config: HeatmapConfig) -> LiquidityHistory {
+    let mut history = LiquidityHistory::new(config);
+    let snapshot = BookSnapshot::new(
+        10,
+        vec![level("99", "2"), level("100", "3")],
+        vec![level("101", "4"), level("102", "5")],
+        BookCoverage::Full,
+    );
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    history.record_aggression(&print(1, 150, "101", Side::Buy));
+    history.record_aggression(&print(2, 200, "100", Side::Sell));
+    let delta = BookDelta::new(11, 11, vec![level("100", "1")], vec![]);
+    history.apply_delta(200, &delta).unwrap();
+    history.record_aggression(&print(3, 250, "101", Side::Buy));
+    history.record_aggression(&print(4, 250, "99", Side::Sell));
+    let delta = BookDelta::new(12, 12, vec![], vec![level("101", "1")]);
+    history.apply_delta(300, &delta).unwrap();
+    history.record_aggression(&print(5, 350, "101", Side::Buy));
+    let delta = BookDelta::new(13, 13, vec![level("99", "8")], vec![]);
+    history.apply_delta(400, &delta).unwrap();
+    history
+}
+
+fn window(from_ms: i64, until_ms: i64, max_items: usize) -> FlowWindow {
+    FlowWindow {
+        from_ms,
+        until_ms,
+        max_items,
+    }
+}
+
+fn read<T: Clone>(each: impl FnOnce(&mut Visit<'_, T>) -> FlowReadEnd) -> (Vec<T>, FlowReadEnd) {
+    let mut seen = Vec::new();
+    let end = each(&mut |item: &T| {
+        seen.push(item.clone());
+        ControlFlow::Continue(())
+    });
+    (seen, end)
+}
+
+/// Every item of `[from_ms, until_ms)`, page by page at `max_items`.
+fn paged<T: Clone>(
+    from_ms: i64,
+    until_ms: i64,
+    max_items: usize,
+    each: impl Fn(FlowWindow, &mut Visit<'_, T>) -> FlowReadEnd,
+) -> (Vec<T>, usize) {
+    let (mut all, mut pages, mut from) = (Vec::new(), 0, from_ms);
+    loop {
+        pages += 1;
+        let (seen, end) = read(|visit| each(window(from, until_ms, max_items), visit));
+        all.extend(seen);
+        match end {
+            FlowReadEnd::Truncated { resume_from_ms } => {
+                assert!(resume_from_ms > from, "a page must make progress");
+                from = resume_from_ms;
+            }
+            FlowReadEnd::Complete => return (all, pages),
+            other => panic!("unexpected end {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn window_intersection_is_exact() {
+    let history = history(config());
+    let (prints, end) = read(|visit| history.prints(window(150, 250, 64), visit));
+    assert_eq!(end, FlowReadEnd::Complete);
+    let ids: Vec<_> = prints.iter().map(|print| print.agg_id).collect();
+    assert_eq!(ids, [1, 2], "prints: from inclusive, until exclusive");
+
+    let (runs, end) = read(|visit| history.resting(window(200, 300, 64), visit));
+    assert_eq!(end, FlowReadEnd::Complete);
+    let mut expected: Vec<_> = history
+        .runs()
+        .filter(|run| run.start_ms < 300 && run.end_ms.unwrap_or(400) > 200)
+        .cloned()
+        .collect();
+    expected.sort_by_key(|run| (run.end_ms.unwrap_or(400).min(300), run.start_ms));
+    assert_eq!(runs.len(), expected.len(), "runs: {runs:?}");
+    for run in &expected {
+        assert!(runs.contains(run), "missing run {run:?}");
+    }
+    assert!(
+        runs.iter().all(|run| run.end_ms != Some(200)),
+        "a run ending at the window start does not intersect it"
+    );
+
+    let (steps, _) = read(|visit| history.bbo_steps(window(250, 300, 64), visit));
+    let starts: Vec<_> = steps.iter().map(|step| step.start_ms).collect();
+    assert_eq!(starts, [100], "only the step in force at 250");
+}
+
+#[test]
+fn truncation_resumes_without_duplicate_or_miss() {
+    let history = history(config());
+    let (whole_prints, _) = read(|visit| history.prints(window(100, 1_000, 64), visit));
+    let (whole_runs, _) = read(|visit| history.resting(window(100, 1_000, 64), visit));
+    let (whole_steps, _) = read(|visit| history.bbo_steps(window(100, 1_000, 64), visit));
+    for max_items in 1..=2 {
+        let (prints, pages) = paged(100, 1_000, max_items, |w, v| history.prints(w, v));
+        assert_eq!(prints, whole_prints, "prints at {max_items} a page");
+        assert!(pages > 1, "prints at {max_items} a page were cut");
+        let (runs, pages) = paged(100, 1_000, max_items, |w, v| history.resting(w, v));
+        assert_eq!(runs, whole_runs, "runs at {max_items} a page");
+        assert!(pages > 1, "runs at {max_items} a page were cut");
+        let (steps, _) = paged(100, 1_000, max_items, |w, v| history.bbo_steps(w, v));
+        assert_eq!(steps, whole_steps, "bbo steps at {max_items} a page");
+    }
+    let (first, end) = read(|visit| history.prints(window(100, 1_000, 3), visit));
+    let ids: Vec<_> = first.iter().map(|print| print.agg_id).collect();
+    assert_eq!(ids, [1, 2, 3, 4], "a page never splits the instant 250");
+    assert_eq!(
+        end,
+        FlowReadEnd::Truncated {
+            resume_from_ms: 251
+        }
+    );
+}
+
+#[test]
+fn reductions_carry_evidence_whatever_the_display_hides() {
+    let hidden = HeatmapConfig {
+        show_unattributed_reductions: false,
+        show_aligned_depletion: false,
+        min_unattributed_reduction: 1.0,
+        min_unattributed_pull_share: 1.0,
+        ..config()
+    };
+    let history = history(hidden);
+    let (events, end) = read(|visit| history.reductions(window(100, 1_000, 64), 1, visit));
+    assert_eq!(end, FlowReadEnd::Complete);
+    let facts: Vec<_> = events
+        .iter()
+        .map(|event| {
+            (
+                event.timestamp_ms,
+                event.price_bucket,
+                event.removed,
+                event.evidence,
+            )
+        })
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            (
+                200,
+                dec("100"),
+                dec("2"),
+                LiquidityEvidence::AggressionAligned
+            ),
+            (300, dec("101"), dec("3"), LiquidityEvidence::DepthOnly),
+        ]
+    );
+
+    let (paged_events, _) = paged(100, 1_000, 1, |w, v| history.reductions(w, 1, v));
+    assert_eq!(paged_events, events, "a page does not change a label");
+}
+
+#[test]
+fn a_read_before_retention_reports_the_clip() {
+    let retained = HeatmapConfig {
+        retention_ms: 1_000,
+        ..config()
+    };
+    let mut history = history(retained);
+    let delta = BookDelta::new(14, 14, vec![level("99", "1")], vec![]);
+    history.apply_delta(2_000, &delta).unwrap();
+    let floor = history.meta().retained_from_ms;
+    assert_eq!(floor, Some(1_000));
+
+    let (_, end) = read(|visit| history.resting(window(0, 3_000, 64), visit));
+    assert_eq!(
+        end,
+        FlowReadEnd::ClippedByRetention {
+            retained_from_ms: 1_000
+        }
+    );
+    let (_, end) = read(|visit| history.resting(window(1_000, 3_000, 64), visit));
+    assert_eq!(end, FlowReadEnd::Complete);
+    let (runs, end) = read(|visit| history.resting(window(0, 500, 64), visit));
+    assert!(runs.is_empty());
+    assert_eq!(
+        end,
+        FlowReadEnd::ClippedByRetention {
+            retained_from_ms: 1_000
+        },
+        "a wholly evicted window is clipped, never complete"
+    );
+}
+
+#[test]
+fn identical_histories_read_identically() {
+    let (a, b) = (history(config()), history(config()));
+    let whole = window(100, 1_000, 64);
+    assert_eq!(a.meta(), b.meta());
+    assert_eq!(read(|v| a.resting(whole, v)), read(|v| b.resting(whole, v)));
+    assert_eq!(read(|v| a.prints(whole, v)), read(|v| b.prints(whole, v)));
+    assert_eq!(
+        read(|v| a.bbo_steps(whole, v)),
+        read(|v| b.bbo_steps(whole, v))
+    );
+    assert_eq!(
+        read(|v| a.reductions(whole, 2, v)),
+        read(|v| b.reductions(whole, 2, v))
+    );
+    assert_eq!(read(|v| a.gaps(whole, v)), read(|v| b.gaps(whole, v)));
+}
+
+#[test]
+fn a_visitor_stops_the_read() {
+    let history = history(config());
+    let mut seen = 0;
+    let end = history.prints(window(100, 1_000, 64), &mut |_| {
+        seen += 1;
+        ControlFlow::Break(())
+    });
+    assert_eq!((seen, end), (1, FlowReadEnd::Stopped));
+}
+
+#[test]
+fn a_gap_is_read_as_its_own_interval() {
+    let mut history = history(config());
+    history.mark_gap(500, "test_gap").unwrap();
+    let (gaps, end) = read(|visit| history.gaps(window(450, 1_000, 64), visit));
+    assert_eq!(end, FlowReadEnd::Complete);
+    assert_eq!(gaps.len(), 1);
+    assert_eq!((gaps[0].start_ms, gaps[0].end_ms), (500, None));
+    let (gaps, _) = read(|visit| history.gaps(window(0, 500, 64), visit));
+    assert!(
+        gaps.is_empty(),
+        "a gap starting at until is outside the window"
+    );
+}
