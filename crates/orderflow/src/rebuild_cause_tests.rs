@@ -4,9 +4,14 @@ use super::{
 use crate::HeatmapConfig;
 use crate::engine::ProjectionRequest;
 
+/// A row: its name, the change, and the field code it must name.
+type ConfigRow = (&'static str, fn(&mut HeatmapConfig), Option<&'static str>);
+/// A row: the change, and the request part it must name.
+type RequestRow = (fn(&mut ProjectionRequest), Option<RequestPart>);
+
 #[test]
 fn a_config_change_names_its_first_changed_field() {
-    let rows: [(&str, fn(&mut HeatmapConfig), Option<&str>); 4] = [
+    let rows: [ConfigRow; 4] = [
         ("unchanged", |_| {}, None),
         ("opacity", |config| config.opacity /= 2.0, Some("opacity")),
         (
@@ -50,7 +55,7 @@ fn a_request_change_names_its_first_changed_field() {
         price_range: (98.0, 102.0),
         dot_zoom: None,
     };
-    let rows: [(fn(&mut ProjectionRequest), Option<RequestPart>); 4] = [
+    let rows: [RequestRow; 4] = [
         (|_| {}, None),
         (
             |ask| ask.price_range.1 += 1.0,
