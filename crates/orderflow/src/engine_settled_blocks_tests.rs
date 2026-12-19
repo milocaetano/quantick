@@ -143,6 +143,34 @@ fn assembled_blocks_equal_one_sweep_of_the_window() {
     }
 }
 
+/// A cap that keeps about three minutes of runs evicts behind the window
+/// while far levels stand across kept blocks, and restarts them at its
+/// cutoff: the blocks still assemble into what one sweep builds.
+#[test]
+fn blocks_follow_the_history_cap_eviction() {
+    let mut config = config(false, 15_000);
+    config.show_depth = true;
+    config.max_history_runs = 20_000;
+    let mut session = session_with(6, config);
+    inside_open_bar(&mut session);
+    let mut served = 0;
+    for step in 1..=12_i64 {
+        session.advance(5_000);
+        let bars = session.bars.len();
+        let before = session.engine.settled_cache.blocks.stats();
+        let request = request(&session, 0, bars, u64::try_from(step).unwrap());
+        let (assembled, cold) = settled_against_cold(&mut session, &request, step);
+        assert_eq!(assembled, cold, "step {step}: assembled after eviction");
+        let swept = session.engine.settled_cache.blocks.stats().since(before);
+        served += usize::from(swept.closed_bars_swept + 2 < bars as u64);
+    }
+    assert!(
+        session.engine.history.book_eviction().is_some(),
+        "the cap evicted the front of the book"
+    );
+    assert!(served > 0, "some builds read blocks");
+}
+
 #[test]
 fn a_block_built_at_its_seal_equals_one_built_late() {
     let mut session = depth_session();
@@ -186,6 +214,7 @@ fn a_block_built_at_its_seal_equals_one_built_late() {
         &timeline,
         cache.rows.window().expect("price rows"),
         cache.rows.grouping_span().expect("a grouping span"),
+        // A block holds heat only: no bubble, so no dot, decides it.
         None,
         &mut late,
     );

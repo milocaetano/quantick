@@ -7,7 +7,9 @@
 //! [`BlockEpoch`] compared by value; every later build sweeps only what no
 //! block holds (the open zone, a bar the window clips, a bar never sealed
 //! here) and stitches the pieces. Colour, the cell cap and the coverage gaps
-//! are never cached: the settled build reads them at assembly. Owner: the
+//! are never cached: the settled build reads them at assembly. A reduction
+//! id collision (a 64-bit hash) is stepped within one stretch only, where
+//! one sweep stepped it across the window. Owner: the
 //! settled half's build ([`super::project_settled_grouped`]).
 
 use std::collections::BTreeMap;
@@ -163,14 +165,23 @@ impl HeatBlocks {
             self.epoch = epoch;
         }
         // Runs at or before the floor are evicted, or soon will be: a block
-        // there would keep heat the history no longer has.
+        // there would keep heat the history no longer has. Retention or a
+        // cap also restarts every standing run at its cutoff
+        // (`retained_from_ms`), so a date a block keeps from before it is
+        // read at the cutoff, as a sweep now reads it (`restarted`).
+        let restarted = ask
+            .history
+            .book_eviction()
+            .map(|eviction| eviction.retained_from_ms);
         let floor = [
             ask.history.retention_start_ms(),
             ask.history.runs_evicted_through_ms(),
+            restarted,
         ]
         .into_iter()
         .flatten()
         .max();
+        let restarted = restarted.unwrap_or(i64::MIN);
         if let Some(floor) = floor {
             self.blocks = self.blocks.split_off(&floor.saturating_add(1));
         }
@@ -262,6 +273,7 @@ impl HeatBlocks {
                     .extend(block.summary.iter().map(|draft| DraftCell {
                         x0,
                         x1,
+                        at_ms: draft.at_ms.max(restarted),
                         ..draft.clone()
                     }));
             }
@@ -275,7 +287,7 @@ impl HeatBlocks {
                 }
             }
         } else {
-            let runs = stitch(ask, &fresh, &served);
+            let runs = stitch(ask, &fresh, &served, restarted);
             heat.drafts.reserve(runs.len());
             for run in runs {
                 let Some((y0, y1)) = rows.get(run.price_bucket) else {
@@ -579,6 +591,7 @@ fn stitch(
     ask: &HeatAsk<'_>,
     fresh: &[Fresh],
     served: &[(SlotSpan, Arc<HeatBlock>)],
+    restarted: i64,
 ) -> Vec<VisualLiquidityRun> {
     let mut stretches: Vec<(i64, &[Piece])> = fresh
         .iter()
@@ -596,6 +609,10 @@ fn stitch(
     for (from_ms, pieces) in stretches {
         let mut next = BTreeMap::new();
         for Piece { run, continues } in pieces {
+            let run = &VisualLiquidityRun {
+                since_ms: run.since_ms.max(restarted),
+                ..run.clone()
+            };
             let key = (run.generation, run.side, run.price_bucket);
             let joined = (*continues && run.start_ms == from_ms && from_ms > ask.start_ms)
                 .then(|| ending.get(&key).copied())
