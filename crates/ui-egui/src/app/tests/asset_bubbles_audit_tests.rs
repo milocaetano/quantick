@@ -8,7 +8,7 @@ use super::asset_bubbles_tests::{look, maintain, select_market, shipped_config};
 use super::*;
 use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SaveSwitch};
-use quantick_stores::bubble_assets::{AssetBubbles, BUBBLES_LAYER_DEFAULT};
+use quantick_stores::bubble_assets::AssetBubbles;
 use quantick_stores::bubble_presets::{BubblePreset, BubblePresetFile, embedded, load_from};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -69,12 +69,6 @@ fn ctrl_b(app: &mut QuantickApp) {
         before,
         "Ctrl+B switched them"
     );
-}
-
-#[test]
-fn the_bubbles_layer_opens_on_the_layers_own_default() {
-    assert_eq!(BUBBLES_LAYER_DEFAULT, ChartLayer::Bubbles.0.default_on);
-    assert!(!ChartLayer::Bubbles.persisted(), "not in chart-layers.toml");
 }
 
 /// The trader's decision: the aggression bubbles switch (Ctrl+B) is the

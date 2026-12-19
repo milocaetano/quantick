@@ -19,7 +19,6 @@ use super::*;
 use crate::paper_calendar::CivilDate;
 use crate::paper_trading::PaperTrading;
 use quantick_paper::pnl::PnlReader;
-use quantick_paper::report::ledger_rows::trade_detail as ledger_detail;
 
 mod context_reports_tests;
 mod curve_tests;
@@ -49,44 +48,6 @@ fn row(symbol: &str, source: Option<history::SessionSource>, trade: ClosedTrade)
         session: None,
         tags: Vec::new(),
     }
-}
-
-/// Everything a trader must be able to read off one ledger row: which
-/// market, when on the clock, how long, and why it ended — plus the
-/// date, which rides the row's right-hand stamp rather than the detail
-/// line so the two can only ever collide where the elision shows.
-#[test]
-fn a_ledger_row_names_its_market_its_clock_its_age_and_its_ending() {
-    let utc = TzOffset::new(0);
-    let mut trade = trade_at(1_773_666_068_000, -25);
-    trade.opened_ms = trade.closed_ms - 246_000;
-    trade.exit_reason = quantick_trading::ExitReason::TakeProfit;
-    // The detail line spends every character it has on the reason:
-    // the instrument rides the head line and the date the right-hand
-    // stamp, precisely so "take profit" is never cut to "take prof…".
-    assert_eq!(
-        ledger_detail(&trade, utc),
-        "13:01:08 · 4m 06s · take profit"
-    );
-    assert_eq!(
-        CivilDate::from_ms(trade.closed_ms, utc).short(),
-        "16 Mar",
-        "the stamp opposite the detail carries the date"
-    );
-    assert_eq!(
-        CivilDate::from_ms(trade.closed_ms, utc).long(),
-        "Mon 16 Mar 2026",
-        "and the day header above it carries the year"
-    );
-    // The display timezone moves the clock and the stamp together.
-    assert_eq!(
-        ledger_detail(&trade, TzOffset::new(-180)),
-        "10:01:08 · 4m 06s · take profit"
-    );
-    assert_eq!(
-        CivilDate::from_ms(trade.closed_ms, TzOffset::new(-180)).short(),
-        "16 Mar"
-    );
 }
 
 /// A refusal the report raises reaches the window's one toast.

@@ -2,7 +2,8 @@
 //! The workspace runtime over session tabs on the test shell: a captured
 //! indicator target is refused once its workspace, tab, pane or slot is gone,
 //! whatever has focus, and a reordered context pane never retargets it. Its
-//! health summary keeps its cadence and asks the window only when one is due.
+//! health summary keeps its cadence and asks the window only when one is due,
+//! and each tab's drain is told the time it begins.
 
 use std::cell::Cell;
 use std::sync::mpsc::Receiver;
@@ -367,4 +368,34 @@ fn the_book_owner_closes_a_tab_through_the_strip_and_writes_the_desk() {
     assert_eq!(owners.tab_symbols(&[first, other]), ["TESTUSDT"]);
     assert!(owners.persist_workspace_autosave(true).is_ok());
     assert!(owners.workspace_menu().is_some());
+}
+
+/// Prints stamped with the tick's start made a print that landed after it
+/// read a negative delay, and every drain-time sample also counted the
+/// frame and each earlier tab's drain.
+/// A tab's drain is told the time it begins, and its ages are judged there.
+#[test]
+fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {
+    let mut desk = Desk::new();
+    let tick_ms = 1_000_000;
+    let tab = desk.runtime.active_tab_mut();
+    tab.core.now.wall_ms = tick_ms;
+    let print = quantick_engine::Trade {
+        timestamp_ms: tick_ms + 20,
+        ..quantick_session::tab::test_support::trade(1)
+    };
+    let batch = quantick_sources::feed_event::FeedEvent::LiveBatch(vec![print]);
+    tab.port.events.push_back(batch);
+    crate::metrics::pin_wall_clock(Some(tick_ms + 50));
+    desk.runtime.drain_tabs(&test_config());
+    crate::metrics::pin_wall_clock(None);
+
+    let tab = desk.runtime.active_tab();
+    assert_eq!(tab.core.now.wall_ms, tick_ms + 50, "told at drain begin");
+    assert_eq!(
+        tab.link.latest_trade_latency_ms,
+        Some(30),
+        "stamped at drain begin, never before the print"
+    );
+    assert_eq!(tab.tape_age_at(tab.core.now.wall_ms), Some(30));
 }

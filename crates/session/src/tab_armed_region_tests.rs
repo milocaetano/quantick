@@ -1,9 +1,15 @@
 //! A rectangle drawn on a pane with a strategy armed on it, walked by the
-//! tape from trigger to take profit, and disarmed by a timeline reset.
+//! tape from trigger to take profit, and disarmed by a timeline reset. Its
+//! fills wait for the print after the trigger, and resumed or refilled
+//! history moves the bars and the mark but never fires it.
 
 use super::test_support::{Silent, TestTab, tab};
+use crate::pane_live_trade::drawing_region;
+use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DrawingId, DrawingTool, RECTANGLE_TOOL_ID};
+use quantick_sources::config::{BackfillState, TapeBackfill};
+use quantick_sources::feed_event::FeedEvent;
 use quantick_strategy::presets::StoredPreset;
 use quantick_strategy::{ArmedState, DisarmReason};
 use rust_decimal::Decimal;
@@ -152,4 +158,205 @@ fn a_timeline_reset_disarms_the_armed_instances_by_name() {
         },
         "a judgement armed on the old timeline must not carry into the new one"
     );
+}
+
+/// The force-bar fixture as a tape of prints: three quiet bars, a force bar
+/// closing at 107 inside the region, then the print after the trigger.
+fn force_bar_tape() -> Vec<quantick_engine::Trade> {
+    let at = |id: usize, price: &str| quantick_engine::Trade {
+        agg_id: id as u64,
+        timestamp_ms: 1_700_000_000_000 + id as i64 * 100,
+        price: Decimal::from_str_exact(price).unwrap(),
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    let mut trades = Vec::new();
+    for (open, close) in [
+        ("100", "101"),
+        ("101", "102"),
+        ("102", "103"),
+        ("103", "107"),
+    ] {
+        for _ in 0..49 {
+            trades.push(at(trades.len() + 1, open));
+        }
+        trades.push(at(trades.len() + 1, close));
+    }
+    trades.push(at(201, "107.5"));
+    trades
+}
+
+/// A tab with the force-bar buy armed on a flow-pane rectangle from 100 to 110.
+fn force_bar_tab() -> (TestTab, DrawingId) {
+    let mut tab = tab();
+    let mut form = StoredPreset::starting_point(quantick_engine::Side::Buy);
+    form.window = 3;
+    form.min_range = "0".to_owned();
+    let drawing = armed_region(&mut tab, PaneSide::Flow, 100.0, 110.0, &form);
+    (tab, drawing)
+}
+
+fn ingest(tab: &mut TestTab, trades: &[quantick_engine::Trade]) {
+    for trade in trades {
+        tab.ingest_live_trade_at(trade, trade.timestamp_ms);
+    }
+}
+
+fn position(tab: &TestTab) -> Option<quantick_trading::Position> {
+    tab.paper.account().venue().position().cloned()
+}
+
+/// Whether the region on `drawing` covers bar 3, the fixture's force bar.
+fn covers_the_force_bar(tab: &TestTab, drawing: DrawingId) -> bool {
+    let region = drawing_region(&tab.flow_pane.drawings, drawing, 3);
+    region.expect("the drawing is a region").1
+}
+
+/// Date the region's left anchor at the first print, as the first real drain
+/// settles it, and check the region covers the force bar.
+fn anchor_at_first_print(tab: &mut TestTab, drawing: DrawingId, first_ms: i64) {
+    let mut times = [Some(first_ms), None].into_iter();
+    (tab.flow_pane.drawings).restamp(0, |point| point.time_ms = times.next().flatten());
+    assert!(covers_the_force_bar(tab, drawing));
+}
+
+#[test]
+fn live_trade_mutant_fills_on_the_trigger_print_instead_of_the_next_print() {
+    let mut trades = force_bar_tape();
+    // The original flat trigger leaves mark103, equal to its stop: an early
+    // strategy would be refused before filling. Keep identical bar OHLC but
+    // make the prior mark104 so this mutant isolates the fill-order hazard.
+    trades[198].price = Decimal::from_str_exact("104").unwrap();
+    let (mut canonical, _) = force_bar_tab();
+    let (mut mutant, _) = force_bar_tab();
+    ingest(&mut canonical, &trades[..199]);
+    ingest(&mut mutant, &trades[..199]);
+    assert!(position(&canonical).is_none());
+    assert!(position(&mutant).is_none());
+    let mark = Some(trades[198].price);
+    assert_eq!(canonical.paper.account().mark_price(), mark);
+    assert_eq!(mutant.paper.account().mark_price(), mark);
+
+    ingest(&mut canonical, &trades[199..200]);
+    let bar = canonical.flow_pane.series.state.bars().last().unwrap();
+    let price = |text| Decimal::from_str_exact(text).unwrap();
+    assert_eq!(
+        (bar.open, bar.low, bar.close, bar.high),
+        (price("103"), price("103"), price("107"), price("107"))
+    );
+    mutant.ingest_live_trade_test_order(
+        &trades[199],
+        [
+            LiveTradeStage::PaneTrades,
+            LiveTradeStage::StrategyEvaluation,
+            LiveTradeStage::PaperTrade,
+        ],
+    );
+    assert!(!canonical.paper.is_flat(), "the trigger queued an order");
+    assert!(
+        position(&canonical).is_none(),
+        "the triggering print was already consumed"
+    );
+    let early = position(&mutant).expect("the invalid order lets the trigger fill its own order");
+    assert_eq!(
+        (early.opened_agg_id, early.opened_ms, early.avg_price),
+        (200, trades[199].timestamp_ms, price("107"))
+    );
+
+    ingest(&mut canonical, &trades[200..]);
+    let correct = position(&canonical).expect("the next real print fills the queued order");
+    assert_eq!(
+        (correct.opened_agg_id, correct.opened_ms, correct.avg_price),
+        (201, trades[200].timestamp_ms, price("107.5"))
+    );
+    assert_ne!(early.opened_ms, correct.opened_ms);
+    assert_ne!(early.avg_price, correct.avg_price);
+}
+
+#[test]
+fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
+    let trades = force_bar_tape();
+    let (mut tab, drawing) = force_bar_tab();
+    ingest(&mut tab, &trades[..150]);
+    anchor_at_first_print(&mut tab, drawing, trades[0].timestamp_ms);
+    tab.link.seams.arm(Some(trades[149].timestamp_ms));
+    let resumed = FeedEvent::Backfilled(trades[149..200].to_vec());
+    tab.port.events.push_back(resumed);
+    tab.drain_feed(0);
+    assert_eq!(tab.flow_pane.series.state.bars().len(), 4);
+    assert!(covers_the_force_bar(&tab, drawing));
+    assert!(
+        tab.paper.is_flat(),
+        "no strategy command comes from resumed history"
+    );
+    assert!(position(&tab).is_none());
+    ingest(&mut tab, &trades[200..]);
+    assert!(
+        !tab.paper.is_flat(),
+        "the next ordinary trade runs the queued bar evaluation"
+    );
+    assert!(
+        position(&tab).is_none(),
+        "evaluation still follows paper consumption"
+    );
+    let anchors = tab.anchors_on(PaneSide::Flow);
+    let instance = anchors.expect("the pane has held a strategy");
+    assert!(matches!(
+        instance.for_drawing(drawing).unwrap().armed.state(),
+        ArmedState::Fired { .. }
+    ));
+}
+
+/// A reconnect refill's prints never go out as live. When they did, a
+/// resting order filled at a price nobody could have traded, a strategy
+/// fired on a bar that closed while the terminal was away, and the outage
+/// read as this feed's latency. A refill is history: bars and the mark.
+#[test]
+fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency() {
+    let trades = force_bar_tape();
+    let (mut tab, drawing) = force_bar_tab();
+    ingest(&mut tab, &trades[..150]);
+    // Settles the anchor as the resume test does, so the hole's bar is in
+    // the strategy's region and would fire it if handed over.
+    anchor_at_first_print(&mut tab, drawing, trades[0].timestamp_ms);
+    let latency = tab.link.latest_trade_latency_ms;
+    let report = TapeBackfill {
+        from_ms: trades[149].timestamp_ms,
+        to_ms: trades[199].timestamp_ms,
+        state: BackfillState::Filling,
+        received: 50,
+    };
+    let events = &mut tab.port.events;
+    events.push_back(FeedEvent::RefillStatus(report));
+    events.push_back(FeedEvent::Refilled(trades[150..200].to_vec()));
+    events.push_back(FeedEvent::RefillStatus(TapeBackfill {
+        state: BackfillState::Filled,
+        ..report
+    }));
+    tab.drain_feed(0);
+
+    let bars = tab.flow_pane.series.state.bars().len();
+    assert_eq!(bars, 4, "the hole builds bars");
+    assert_eq!((tab.link.live_trades, tab.core.history_trades), (150, 50));
+    let mark = tab.paper.account().mark_price();
+    assert_eq!(mark, Some(trades[199].price), "the mark moves");
+    assert!(tab.paper.is_flat(), "no strategy command from the hole");
+    assert!(position(&tab).is_none(), "nothing fills against the hole");
+    assert_eq!(
+        tab.link.latest_trade_latency_ms, latency,
+        "no arrival reading"
+    );
+    assert!(
+        tab.core.market.pending_alarms().is_empty(),
+        "no alarm sounds"
+    );
+
+    // The next live print does not evaluate the bar the hole closed, where
+    // the resume path's queued evaluation would.
+    ingest(&mut tab, &trades[200..]);
+    assert!(
+        tab.paper.is_flat(),
+        "a bar closed inside the hole never reaches the strategy"
+    );
+    assert!(position(&tab).is_none());
 }

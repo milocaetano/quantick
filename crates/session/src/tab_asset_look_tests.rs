@@ -13,6 +13,10 @@ fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     config.feeds[0].symbols.push("OTHERUSDT".to_string());
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
     assert_eq!(tab.tape().active_preset_for_test(), "live lane pie");
+    assert!(
+        tab.tape().config_for_test().bubble_candle_summary,
+        "the pie preset folds closed bars into per-price summaries"
+    );
 
     // The user picks a different look by hand on this symbol...
     assert!(tab.tape_mut().apply_preset("dense tape", false));
@@ -90,5 +94,22 @@ fn an_undeclared_custom_feed_still_keeps_the_users_manual_tape_look() {
         appearance(&tab),
         before,
         "a manual choice is the asset's own"
+    );
+}
+
+#[test]
+fn a_feed_declaring_an_unknown_bubble_preset_changes_nothing() {
+    let mut config = test_config();
+    config.feeds[0].bubble_preset = Some("no such preset".to_string());
+    let with_unknown = tab_on(&config, "binance", "TESTUSDT");
+    let untouched = tab_on(&test_config(), "binance", "TESTUSDT");
+    assert_eq!(
+        with_unknown.tape().active_preset_for_test(),
+        untouched.tape().active_preset_for_test(),
+        "a typo in the config must not restyle the chart"
+    );
+    assert_eq!(
+        with_unknown.tape().config_for_test(),
+        untouched.tape().config_for_test()
     );
 }

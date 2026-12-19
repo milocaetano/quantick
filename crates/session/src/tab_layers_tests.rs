@@ -369,6 +369,41 @@ fn hiding_the_heatmap_never_stops_the_recorder() {
     );
 }
 
+/// The guard that keeps an always-on recorder honest: a source with no
+/// depth pipeline — a replay, or a feed missing from the config — gets no
+/// recorder and no command, however often the app asks.
+#[test]
+fn a_source_without_depth_starts_no_recorder() {
+    let mut tab = tab();
+    let generation = tab.next_book_generation();
+    tab.tape_mut().set_enabled(false, generation);
+    tab.core.feed_id = "not-in-the-config".to_owned();
+    assert!(!tab.capabilities(&test_config()).book_capture);
+
+    tab.ensure_book_capture(&test_config());
+    assert!(!tab.tape().enabled());
+    assert!(
+        tab.port.requests.is_empty(),
+        "a source with no book is never asked to record"
+    );
+}
+
+/// A recorded book whose channel closes is reported through the tab's own
+/// latch, and later drains keep it latched rather than reporting again.
+#[test]
+fn a_closed_depth_channel_is_reported_once_per_feed_handle() {
+    let mut tab = tab();
+    tab.ensure_book_capture(&test_config());
+    tab.port.depth_closed = true;
+    tab.drain_book_feed();
+    assert!(tab.link.book.channel_closed_reported);
+    tab.drain_book_feed();
+    assert!(
+        tab.link.book.channel_closed_reported,
+        "subsequent frames keep the one-shot diagnostic latched"
+    );
+}
+
 /// The instrument's price grid is a fact about the market, so both panes
 /// of a split read it the same way — including while the footprint layer
 /// is hidden on one of them.

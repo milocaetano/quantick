@@ -173,3 +173,32 @@ fn a_presets_reload_in_one_tab_dresses_every_tab_on_an_untuned_asset() {
         "an edit undone on the new look pins nothing"
     );
 }
+
+/// Wheeling the tape's window moves the view.
+/// It writes nothing and does not make the asset's settings its own.
+#[test]
+fn wheeling_the_tape_window_is_navigation_not_a_setting() {
+    let dir = crate::scratch::ScratchDir::new("wheel-is-navigation");
+    let path = dir.join(quantick_stores::bubble_assets::ASSETS_FILE);
+    let store = AssetBubblesStore::load(path.clone()).shared();
+    let mut view = bound_to(&store, ("metatrader-b3", "WINV26"));
+    // What a frame's maintenance does: file the view, then flush the store.
+    let file = |view: &mut OrderflowPane<TestThreads>| {
+        view.sync_asset(false);
+        store.borrow_mut().flush();
+        view.look.asset().expect("bound").source()
+    };
+    let window = view.live_lane_window();
+    view.zoom_live_lane(2.0);
+    assert_ne!(view.live_lane_window(), window);
+    assert_eq!(file(&mut view), AssetSource::Declared);
+    assert!(!path.exists(), "navigation writes nothing");
+
+    // A window chosen on purpose is a setting, written once, even the one
+    // the wheel already shows.
+    let wheeled = view.live_lane_window();
+    view.set_live_lane_window(wheeled);
+    assert_eq!(file(&mut view), AssetSource::Stored);
+    assert!(path.is_file());
+    assert_eq!(view.look.asset().expect("bound").unsaved(), None);
+}

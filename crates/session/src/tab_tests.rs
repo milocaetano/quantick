@@ -607,3 +607,36 @@ fn a_market_reset_lets_go_of_the_tapes_hold() {
     tab.reset_market_state(false);
     assert!(!tab.tape().cached_config().live_lane.market_held());
 }
+
+/// One tape, two panes: the same trades reach both `ChartState`s, and
+/// each cuts them by its own spec — which is the whole point of the split.
+#[test]
+fn one_tape_feeds_both_panes_and_each_cuts_it_its_own_way() {
+    let mut tab = super::test_support::tab_with_history(200);
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    build_pending(&mut tab, &crate::tab::test_support::test_config());
+
+    let time = tab.time_pane().expect("time pane");
+    assert_eq!(
+        time.series.state.trades().len(),
+        tab.flow_pane.series.state.trades().len(),
+        "both panes hold the same tape"
+    );
+    assert_ne!(
+        time.series.state.bars().len(),
+        tab.flow_pane.series.state.bars().len(),
+        "tick(1) and M1 cannot agree on a bar count over the same trades"
+    );
+
+    // And a live trade after the split reaches both of them.
+    let flow_before = tab.flow_pane.series.state.trades().len();
+    let time_before = (tab.time_pane().expect("time pane").series.state.trades()).len();
+    let print = super::test_support::trade(500);
+    tab.ingest_live_trade_at(&print, print.timestamp_ms);
+    assert_eq!(tab.flow_pane.series.state.trades().len(), flow_before + 1);
+    assert_eq!(
+        (tab.time_pane().expect("time pane").series.state.trades()).len(),
+        time_before + 1,
+        "a pane off the drain path would silently fall behind the market"
+    );
+}

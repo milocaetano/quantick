@@ -85,8 +85,9 @@ fn the_toolbar_close_action_exits_the_open_position() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The toolbar's reverse beside the close: one press turns a long into a
-/// short of the same size at the next print.
+/// The toolbar's reverse beside the close names the flipped position on the
+/// toolbar exit; the flip itself is the paper desk's
+/// `reverse_flips_a_filled_market_position`.
 #[test]
 fn the_toolbar_reverse_action_flips_the_open_position() {
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
@@ -94,24 +95,19 @@ fn the_toolbar_reverse_action_flips_the_open_position() {
     app.active_tab_mut()
         .paper
         .redirect_history_dir(dir.path().to_path_buf());
-    evt_tx
-        .try_send(FeedEvent::Backfilled(vec![trade(2)]))
-        .unwrap();
     let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    app.apply_toolbar_action(ToolbarAction::PaperBuy);
-    evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let (text, _) = app.active_tab().paper.status_cell().expect("open");
-    assert!(text.contains("LONG"), "the cell names the side: {text}");
-
-    app.apply_toolbar_action(ToolbarAction::PaperReverse);
-    evt_tx.try_send(FeedEvent::Live(trade(6))).unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let (text, _) = app.active_tab().paper.status_cell().expect("open");
-    assert!(text.contains("SHORT"), "the reverse filled short: {text}");
+    let print_then = |app: &mut QuantickApp, event, action| {
+        evt_tx.try_send(event).unwrap();
+        app.active_tab_mut().drain_feed(tab_id);
+        if let Some(action) = action {
+            app.apply_toolbar_action(action);
+        }
+    };
+    let backfill = FeedEvent::Backfilled(vec![trade(2)]);
+    print_then(&mut app, backfill, Some(ToolbarAction::PaperBuy));
+    let reverse = Some(ToolbarAction::PaperReverse);
+    print_then(&mut app, FeedEvent::Live(trade(4)), reverse);
+    print_then(&mut app, FeedEvent::Live(trade(6)), None);
     assert_eq!(
         app.active_tab().paper.close_button_label().as_deref(),
         Some("Close 1 SHORT"),
