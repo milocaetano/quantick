@@ -60,9 +60,6 @@ macro_rules! family_documents {
     (@family $documents:ident $family:ident [handler_catalog_readbacks: $($path:ident)::+]) => {
         $documents.extend(crate::$($path)::+::documents());
     };
-    (@family $documents:ident $family:ident [readbacks, handler_catalog: $($path:ident)::+]) => {
-        $documents.extend(crate::$($path)::+::documents());
-    };
     (@family $documents:ident $family:ident $wire:tt) => {};
 }
 

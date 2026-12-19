@@ -39,9 +39,6 @@ pub struct TapeSeal {
     /// The native price bucket the cells are keyed on; it can change without
     /// a configuration revision (auto-sized from the prints).
     pub native_width: Decimal,
-    /// Whether any cell carries depth evidence; only a complete frame may then
-    /// carry pending prints beside it.
-    pub evidence: bool,
     /// Where the tape the cells were folded for began.
     pub lane_from_ms: Option<i64>,
     /// Prints the worker's history had accepted when the cells were folded.
@@ -79,10 +76,6 @@ pub(crate) fn seal_tape(next: &mut TapeFacts, previous: Option<&TapeFacts>, inpu
         return;
     };
     let through_ms = window_start(seal_from_ms, window_ms);
-    let evidence = next
-        .clusters
-        .iter()
-        .any(|cell| cell.matched_quantity > Decimal::ZERO || !cell.liquidity_event_ids.is_empty());
     let lineage = previous
         .and_then(|previous| {
             let seal = previous.seal.as_ref()?;
@@ -100,7 +93,6 @@ pub(crate) fn seal_tape(next: &mut TapeFacts, previous: Option<&TapeFacts>, inpu
         revision,
         window_ms,
         native_width,
-        evidence,
         lane_from_ms,
         recorded,
     });
@@ -145,8 +137,8 @@ pub(super) fn window_run(
 #[derive(Debug)]
 pub struct TapeOverlay {
     /// The touched cells, folded with the published cell of the same key,
-    /// which each supersedes.
-    pub cells: Vec<AggressionCluster>,
+    /// which each supersedes; shared by the frames no new print changed.
+    pub cells: Arc<[AggressionCluster]>,
     /// The pending lane's start: published cells before it are left out.
     pub from_ms: i64,
     /// The eviction horizon across the published frame and the suffix.
@@ -162,7 +154,8 @@ pub struct TapeOverlay {
 /// Everything the complete pending projection is built from.
 #[derive(Debug)]
 pub(crate) struct PendingInputs {
-    pub(crate) trades: Vec<Trade>,
+    /// The pending prints, shared by every frame until one arrives or leaves.
+    pub(crate) trades: Arc<[Trade]>,
     pub(crate) published: Arc<HeatmapProjection>,
     pub(crate) config: HeatmapConfig,
     pub(crate) timeline: BarTimeline,
@@ -175,7 +168,7 @@ pub(crate) struct PendingInputs {
 
 impl TapeOverlay {
     pub(crate) fn new(
-        cells: Vec<AggressionCluster>,
+        cells: Arc<[AggressionCluster]>,
         from_ms: i64,
         evicted_through_ms: Option<i64>,
         opening_bursts: Vec<i64>,

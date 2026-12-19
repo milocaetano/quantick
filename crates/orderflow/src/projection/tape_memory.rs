@@ -251,7 +251,8 @@ impl TapeDotMemory {
         let first = below.map_or(0, |below| {
             cells.partition_point(|cell| window(cell) < below)
         });
-        let overlay: &[AggressionCluster] = source.overlay.map_or(&[], |overlay| &overlay.cells);
+        let overlay: &[AggressionCluster] =
+            source.overlay.map_or(&[], |overlay| &overlay.cells[..]);
         let mut overlay_keys: Vec<NativeKey> = overlay.iter().map(key).collect();
         overlay_keys.sort_unstable();
         // Keys that left the overlay reread their published cell: the
