@@ -71,7 +71,7 @@ fn each_layouts_headers_speak_once_and_the_time_header_recuts_only_its_pane() {
     };
     assert_eq!(
         time_spec(&h),
-        BarSpec::Time(time_header::DEFAULT_INTERVAL_MS),
+        BarSpec::Time(quantick_engine::DEFAULT_TIME_INTERVAL_MS),
         "the time pane opens on M1, not on the flow selector's interval"
     );
     let (label, expected_ms) = quantick_engine::bar_registry::TIME_PRESETS[2];

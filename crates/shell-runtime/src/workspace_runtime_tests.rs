@@ -106,6 +106,7 @@ fn tab_in(dir: &ScratchDir, name: &str, first: u64) -> TestTab {
 /// The window's own fields the owners borrow beside the runtime.
 struct Lent {
     config: AppConfig,
+    added_symbols: quantick_stores::symbols_file::AddedSymbols,
     presets: PresetStore,
     pane_ids: PaneIdAllocator,
     show_perf: bool,
@@ -122,6 +123,7 @@ impl Lent {
         (0..100).for_each(|_| _ = pane_ids.alloc());
         Self {
             config: test_config(),
+            added_symbols: Default::default(),
             presets: PresetStore::load_from(desk.dir.join("presets.toml")),
             pane_ids,
             show_perf: false,
@@ -171,9 +173,11 @@ impl Desk {
     ) -> WorkspaceOwners<'a, TestShell, ArrangementChrome> {
         WorkspaceOwners {
             runtime: &mut self.runtime,
-            config: &lent.config,
+            config: &mut lent.config,
+            added_symbols: &mut lent.added_symbols,
             presets: &mut lent.presets,
             layers: LayerRegistry::default,
+            spawn: |_, _, _, _| FakePort::default(),
             pane_ids: &mut lent.pane_ids,
             show_perf: &mut lent.show_perf,
             record_deals: &mut lent.record_deals,

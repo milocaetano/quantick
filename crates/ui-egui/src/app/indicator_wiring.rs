@@ -5,7 +5,6 @@ use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
 use crate::pane::PaneSide;
 use eframe::egui;
-use quantick_chart::indicator_session::SlotId;
 use quantick_ui_model::indicator_settings::Change;
 use quantick_ui_model::{indicator_layout::IndicatorEdit, indicator_manager::LegendOutcome};
 use smallvec::SmallVec;
@@ -83,12 +82,6 @@ impl IndicatorWiring<'_> {
             }
             LegendOutcome::Edit(edit) => self.apply_indicator_edit(edit),
         }
-    }
-
-    pub(super) fn open_settings(&mut self, slot: u64) -> bool {
-        let at = self.runtime.target_slot(SlotId(slot));
-        self.apply_indicator_legend_action(at.tab, at.side, LegendAction::OpenSettings(at.slot));
-        self.surfaces.indicator_settings.model_state.target() == Some(at)
     }
 
     /// Hook requests are resolved at their original frame phase; a pane's

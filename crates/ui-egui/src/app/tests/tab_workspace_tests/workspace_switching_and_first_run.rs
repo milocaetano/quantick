@@ -224,11 +224,12 @@ fn a_new_tab_on_a_market_opens_on_the_timeframe_it_remembers() {
         app.active_tab().core.feed_id.clone(),
         app.active_tab().core.symbol.clone(),
     );
-    let snapshot = app.workspace_calls().listed_markets();
+    let snapshot = app.workspace_calls().owners().listed_markets();
     let choice = snapshot.choice((&market.0, &market.1), None, None, false);
     let choice = choice.expect("the market is listed");
     assert_eq!(choice.context_bars, std::slice::from_ref(&shown));
-    let _ = app.workspace_calls().market_tabs().open_tab(&choice, None);
+    let mut owners = app.workspace_calls().owners();
+    let _ = owners.market_tabs().open_tab(&choice, None);
     frames(&mut app, 2);
     // The new tab opens on its feed's canvas; its first context chart, when
     // the trader adds one, stands on the market's timeframe.

@@ -2,10 +2,11 @@
 //! directory, the workspace book's calls, the annotate tier's tabs and panes,
 //! the order-flow panel's seat, and the book's upkeep reading a tab into a
 //! recipe and putting one back, the paper desk and replay transport
-//! (`trading`), the appearance and chart style (`style`), and the desk, its
-//! Settings rows and deal recorders (`desk`). They reach the window only
-//! through its chrome ports ([`LayoutChrome`], [`ArrangementChrome`],
-//! [`TradingChrome`], [`ThemeChrome`], [`DeskChrome`]); the window lends them,
+//! (`trading`), the appearance and chart style (`style`), the desk, its
+//! Settings rows and deal recorders (`desk`), and the window's surface acts
+//! and the market palette (`window`). They reach the window only through its
+//! chrome ports ([`LayoutChrome`], [`ArrangementChrome`], [`TradingChrome`],
+//! [`ThemeChrome`], [`DeskChrome`], [`WindowChrome`]); the window lends them,
 //! with the few fields of its own a desk write records, and converts its
 //! calls into these owners.
 
@@ -28,6 +29,7 @@ use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
 use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_stores::config::AppConfig;
+use quantick_stores::symbols_file::AddedSymbols;
 use quantick_stores::workspaces::{
     TabRecipeSync, WorkspaceBook, WorkspaceBookStore, WorkspaceRecipe,
 };
@@ -47,25 +49,30 @@ use quantick_workspace::workspace_commit::DeskWrite;
 use crate::arrangement_adapter::{ArrangementAdapter, ArrangementChrome};
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
 use crate::metrics::instant_now;
+use crate::workspace_bundle::{SpawnFeed, WorkspaceBundleAdapter};
 use crate::workspace_runtime::WorkspaceRuntime;
 
 mod desk;
 mod style;
 mod trading;
+mod window;
 pub use desk::DeskChrome;
 pub use style::{ThemeChrome, sync_appearance};
 pub use trading::TradingChrome;
+pub use window::WindowChrome;
 
 /// The workspace's surface-free owners for one call: the runtime, the
-/// config, the preset bank new objects open with, the chart layers this
-/// build registers, the window's own fields a desk write records, the chart
-/// settings window's state the chart style's edits refresh, and the window's
-/// chrome.
+/// config and the symbols the trader added, the preset bank new objects open
+/// with, the chart layers this build registers, the feed a new tab spawns,
+/// the window's own fields a desk write records, the chart settings window's
+/// state the chart style's edits refresh, and the window's chrome.
 pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub runtime: &'a mut WorkspaceRuntime<S>,
-    pub config: &'a AppConfig,
+    pub config: &'a mut AppConfig,
+    pub added_symbols: &'a mut AddedSymbols,
     pub presets: &'a mut PresetStore,
     pub layers: fn() -> LayerRegistry,
+    pub spawn: SpawnFeed<S>,
     pub pane_ids: &'a mut PaneIdAllocator,
     pub show_perf: &'a mut bool,
     pub record_deals: &'a mut Option<bool>,
@@ -81,7 +88,7 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
         let runtime = &mut *self.runtime;
         ArrangementAdapter {
             tabs: &mut runtime.tabs,
-            config: self.config,
+            config: &*self.config,
             style: &mut runtime.style,
             pane_ids: &mut *self.pane_ids,
             workspace: &mut runtime.workspace,
@@ -102,6 +109,65 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
     {
         let replay = self.replay;
         self.arrangement().commit_desk(replay, write)
+    }
+
+    /// The workspace file owner over the same workspace, lending the chrome.
+    pub fn bundle(&mut self) -> WorkspaceBundleAdapter<'_, S, &mut C> {
+        self.reborrow().into_bundle()
+    }
+}
+
+impl<'a, S: TabShell + 'static, C> WorkspaceOwners<'a, S, C> {
+    /// The same owners over a shorter borrow, lending the chrome by reference.
+    pub fn reborrow(&mut self) -> WorkspaceOwners<'_, S, &mut C> {
+        WorkspaceOwners {
+            runtime: &mut *self.runtime,
+            config: &mut *self.config,
+            added_symbols: &mut *self.added_symbols,
+            presets: &mut *self.presets,
+            layers: self.layers,
+            spawn: self.spawn,
+            pane_ids: &mut *self.pane_ids,
+            show_perf: &mut *self.show_perf,
+            record_deals: &mut *self.record_deals,
+            strip: &mut *self.strip,
+            replay: self.replay,
+            chart_settings: &mut *self.chart_settings,
+            chrome: &mut self.chrome,
+        }
+    }
+
+    /// The workspace file owner over the whole of these owners' borrow.
+    pub fn into_bundle(self) -> WorkspaceBundleAdapter<'a, S, C>
+    where
+        C: ArrangementChrome<S>,
+    {
+        let runtime = self.runtime;
+        WorkspaceBundleAdapter {
+            arrangement: ArrangementAdapter {
+                tabs: &mut runtime.tabs,
+                config: self.config,
+                style: &mut runtime.style,
+                pane_ids: self.pane_ids,
+                workspace: &mut runtime.workspace,
+                indicators: &mut runtime.indicators,
+                tz: &mut runtime.tz,
+                show_perf: self.show_perf,
+                record_deals: self.record_deals,
+                history: &mut runtime.history,
+                surface: self.strip,
+                chrome: self.chrome,
+            },
+            alerts: &mut runtime.alerts.core,
+            replay: self.replay,
+            added_symbols: self.added_symbols,
+            drawing_presets: self.presets,
+            footprint_config: &mut runtime.footprint_config,
+            chart_settings: self.chart_settings,
+            home: runtime.home,
+            spawn: self.spawn,
+            layers: self.layers,
+        }
     }
 }
 

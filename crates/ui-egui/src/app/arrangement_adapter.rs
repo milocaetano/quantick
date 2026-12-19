@@ -1,32 +1,33 @@
 //! The window's side of the arrangement adapter
 //! ([`quantick_shell_runtime::arrangement_adapter`]): the surfaces it lends as
 //! the adapter's [`ArrangementChrome`] and the owners' [`TradingChrome`],
-//! [`ThemeChrome`] and [`DeskChrome`], and the feed a new tab opens on —
-//! spawned here, where the feed host lives, and adopted there.
+//! [`ThemeChrome`], [`DeskChrome`] and [`WindowChrome`], and the feed a new
+//! tab opens on — spawned here, where the feed host lives, and adopted there.
 use super::layout_wiring::LayoutLender;
-use super::workspace_calls::WorkspaceCalls;
 use crate::pane::PaneSide;
 use crate::shell::{EguiShell, Tab};
-use crate::state::BarConfiguration;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::settings_window::View as SettingsView;
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
-use quantick_control_handlers::market_palette::{MarketTabs, TabOpening};
-use quantick_control_handlers::owner_fault::OwnerFault;
+use quantick_chart::indicator_registry::TabSlot;
 use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_engine::civil::TzOffset;
 use quantick_feed::FeedHandle;
 use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture, StripAsk};
 use quantick_shell_runtime::layout_adapter::LayoutChrome;
-use quantick_shell_runtime::workspace_owners::{DeskChrome, ThemeChrome, TradingChrome};
+use quantick_shell_runtime::workspace_owners::{
+    DeskChrome, ThemeChrome, TradingChrome, WindowChrome,
+};
 use quantick_stores::config::{AppConfig, ProviderKind};
+use quantick_ui_model::indicator_settings::Intent as IndicatorIntent;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
+use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::settings_window::Model as SettingsModel;
 use quantick_ui_model::tool_rail::ToolboxDock;
 use quantick_workspace::dock::DockTab;
-use quantick_workspace::market_list::OpenChoice;
+use quantick_workspace::market_list::RecentMarkets;
 use std::time::Instant;
 
 /// The arrangement adapter over the window's tabs, lending its surfaces.
@@ -52,6 +53,7 @@ pub(crate) struct ArrangementLender<'a> {
     pub(super) dock: &'a mut crate::surfaces::dock::DockSurface,
     pub(super) palette: &'a mut crate::surfaces::MarketPaletteSurface,
     pub(super) window_menu: &'a mut super::menu_bar::WindowMenuState,
+    pub(super) windows: &'a mut std::collections::BTreeSet<&'static str>,
     pub(super) settings: &'a mut crate::surfaces::Adapter<SettingsModel, SettingsView>,
     pub(super) context: Option<&'a eframe::egui::Context>,
     #[cfg(any(feature = "scenario-harness", test))]
@@ -126,6 +128,37 @@ impl DeskChrome for ArrangementLender<'_> {
     }
 }
 
+impl WindowChrome for ArrangementLender<'_> {
+    fn toggle_dock(&mut self) {
+        self.dock.toggle_visible();
+    }
+    fn open_dock_tab(&mut self, tab: DockTab) {
+        self.dock.open_tab(tab);
+    }
+    fn set_rail_dock(&mut self, dock: ToolboxDock) {
+        self.toolrail.set_dock(dock);
+    }
+    fn toggle_rail(&mut self) {
+        self.toolrail.toggle_visible();
+    }
+    fn open_window(&mut self, id: &'static str) -> bool {
+        self.windows.insert(id)
+    }
+    fn indicator_settings(&mut self, intent: Option<IndicatorIntent>) -> Option<TabSlot> {
+        let settings = &mut *self.layout.indicator_settings;
+        if let Some(intent) = intent {
+            settings.update(intent);
+        }
+        settings.model_state.target()
+    }
+    fn recent_markets(&self) -> &RecentMarkets {
+        &self.palette.model_state.recent
+    }
+    fn show_palette(&mut self, intent: PaletteIntent) {
+        self.palette.update(intent);
+    }
+}
+
 impl ThemeChrome for ArrangementLender<'_> {
     fn publish_theme(&mut self, appearance: &quantick_appearance::Appearance) {
         if let Some(ctx) = self.context {
@@ -157,27 +190,4 @@ pub(super) fn spawn_feed(
         quantick_shell_runtime::paper_home::shelf_dir(),
     );
     quantick_feed::spawn_for_feed(provider, plugin, symbol, &config.metatrader, shelf)
-}
-
-/// The palette's tab moves, over the window's own fields.
-impl MarketTabs for &mut WorkspaceCalls<'_> {
-    fn focus_tab(&mut self, index: usize) {
-        self.arrangement_adapter().focus_tab(index);
-    }
-    fn open_tab(&mut self, choice: &OpenChoice, bar: Option<BarConfiguration>) -> TabOpening {
-        let mut adapter = self.arrangement_adapter();
-        let shown = adapter.tabs.active_index();
-        let (feed, symbol) = (choice.feed_id.clone(), choice.symbol.clone());
-        adapter.open_market(feed, symbol, bar, None, spawn_feed);
-        let timeframes = super::saved_context_intervals(&choice.context_bars, None);
-        adapter.active_tab_mut().canvas.open_context_on(&timeframes);
-        let tab = adapter.tabs.active_id();
-        let sync = adapter.workspace.files.book_mut().sync_mut();
-        sync.join(tab, choice.arrival());
-        (choice.background).then(|| adapter.tabs.select(shown));
-        Ok(tab)
-    }
-    fn set_flow_bar(&mut self, tab: u64, bar: BarConfiguration) -> Result<(), OwnerFault> {
-        self.arrangement_adapter().set_flow_bar(tab, bar)
-    }
 }
