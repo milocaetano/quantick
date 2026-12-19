@@ -24,7 +24,6 @@ use crate::canvas_layout::PaneIdAllocator;
 
 pub(crate) mod alerts_runtime;
 mod arrangement_adapter;
-mod canvas_owner;
 pub(crate) mod canvas_wiring;
 mod workspace_calls;
 mod workspace_runtime;
@@ -190,6 +189,7 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
             strip: &mut self.chrome.title_bar.surface,
             replay: &self.surfaces.replay_browser.model_state,
             chart_settings: &mut self.surfaces.chart_settings.model_state,
+            popovers: &self.surfaces.canvas_popovers.model_state,
             chrome: arrangement_adapter::ArrangementLender {
                 layout: layout_wiring::LayoutLender {
                     drawing_chrome: &mut self.surfaces.drawing_chrome,
@@ -202,6 +202,7 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
                 palette: &mut self.surfaces.market_palette,
                 window_menu: &mut self.chrome.window_menu,
                 windows: &mut self.chrome.windows,
+                widgets: &mut self.surfaces.widgets,
                 settings: &mut self.surfaces.settings_window,
                 context: self.presentation.context.as_ref(),
                 #[cfg(any(feature = "scenario-harness", test))]

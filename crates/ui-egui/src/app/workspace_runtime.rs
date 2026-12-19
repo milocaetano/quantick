@@ -33,19 +33,6 @@ pub(super) fn open(
     runtime
 }
 
-/// The widget owner over the window's widget surfaces and this workspace's tabs.
-pub(super) fn widget_desk<'a>(
-    runtime: &'a mut WorkspaceRuntime,
-    surfaces: &'a mut crate::widget_surfaces::WidgetSurfaces,
-    config: &'a quantick_stores::config::AppConfig,
-) -> crate::widget_surfaces::WidgetDesk<'a> {
-    crate::widget_surfaces::WidgetDesk {
-        surfaces,
-        tabs: &mut runtime.tabs,
-        reads: (config, runtime.tz),
-    }
-}
-
 /// Native rendering identity stays outside the process-owned workspace payload.
 pub(super) struct WindowPresentation {
     pub(super) context: Option<egui::Context>,

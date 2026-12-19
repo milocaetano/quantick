@@ -46,12 +46,13 @@ impl<'a> From<WorkspaceCalls<'a>> for HomeTab<'a> {
 
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WidgetOwner + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
-        let surfaces = &mut calls.surfaces.widgets;
-        Box::new(crate::app::workspace_runtime::widget_desk(
-            calls.runtime,
+        let (surfaces, tabs) = (&mut calls.surfaces.widgets, &mut calls.runtime.tabs);
+        let reads = (&*calls.config, calls.runtime.tz);
+        Box::new(crate::widget_surfaces::WidgetDesk {
             surfaces,
-            calls.config,
-        ))
+            tabs,
+            reads,
+        })
     }
 }
 

@@ -9,8 +9,10 @@ use crate::shell::{EguiShell, Tab};
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::settings_window::View as SettingsView;
 use crate::toolrail::ToolRailExt as _;
+use crate::widget_surfaces::WidgetDesk;
 use eframe::egui;
 use quantick_chart::indicator_registry::TabSlot;
+use quantick_control_handlers::widgets::{WidgetError, WidgetOwner as _};
 use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_engine::civil::TzOffset;
 use quantick_feed::FeedHandle;
@@ -26,6 +28,7 @@ use quantick_ui_model::layout_dialogs::{Effects, Intent};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::settings_window::Model as SettingsModel;
 use quantick_ui_model::tool_rail::ToolboxDock;
+use quantick_workspace::canvas::CanvasRect;
 use quantick_workspace::dock::DockTab;
 use quantick_workspace::market_list::RecentMarkets;
 use std::time::Instant;
@@ -54,6 +57,7 @@ pub(crate) struct ArrangementLender<'a> {
     pub(super) palette: &'a mut crate::surfaces::MarketPaletteSurface,
     pub(super) window_menu: &'a mut super::menu_bar::WindowMenuState,
     pub(super) windows: &'a mut std::collections::BTreeSet<&'static str>,
+    pub(super) widgets: &'a mut crate::widget_surfaces::WidgetSurfaces,
     pub(super) settings: &'a mut crate::surfaces::Adapter<SettingsModel, SettingsView>,
     pub(super) context: Option<&'a eframe::egui::Context>,
     #[cfg(any(feature = "scenario-harness", test))]
@@ -128,7 +132,7 @@ impl DeskChrome for ArrangementLender<'_> {
     }
 }
 
-impl WindowChrome for ArrangementLender<'_> {
+impl WindowChrome<EguiShell> for ArrangementLender<'_> {
     fn toggle_dock(&mut self) {
         self.dock.toggle_visible();
     }
@@ -156,6 +160,28 @@ impl WindowChrome for ArrangementLender<'_> {
     }
     fn show_palette(&mut self, intent: PaletteIntent) {
         self.palette.update(intent);
+    }
+    fn open_window_menu(&mut self) -> bool {
+        self.window_menu.open_from_toolbar()
+    }
+    fn float_origin(&self, tab: &Tab) -> (f32, f32) {
+        tab.ui.floats.origin
+    }
+    fn float_monitor(&self, tab: &Tab, rect: CanvasRect) -> Option<String> {
+        crate::floating_panes::monitor_of(rect, tab.ui.floats.scale)
+    }
+    fn show_widget(
+        &mut self,
+        tabs: &mut super::ArrangementHost,
+        reads: (&AppConfig, TzOffset),
+        id: &'static str,
+    ) -> Result<(), WidgetError> {
+        let mut desk = WidgetDesk {
+            surfaces: &mut *self.widgets,
+            tabs,
+            reads,
+        };
+        desk.widget(id, Some(true)).map(drop)
     }
 }
 
