@@ -256,8 +256,9 @@ impl BookEngine {
     /// settled half; the pane paints a frame at the bars it was built for, so
     /// the last one stays right, only short of the newly exposed edge, until
     /// the next build. The newest bar is never held: its prints may not wait.
-    /// A held tape is no reason to rebuild: its stretch is keyed on its own
-    /// clock, not on the bars the candles show.
+    /// A held tape is no reason to rebuild while the axis stands: its stretch
+    /// is keyed on its own clock, not on the bars the candles show, but its
+    /// book is read on the axis, which a diagonal drag moves.
     fn pan_frame(
         &self,
         request: &ProjectionRequest,
@@ -271,6 +272,11 @@ impl BookEngine {
             && cache.layout != layout
             && cache.layout.same_rows_and_lane(&layout)
             && cache.timeline_revision == request.timeline_revision
+            && (self.view.past_tape.is_none()
+                || cache
+                    .live_key
+                    .as_ref()
+                    .is_some_and(|key| same_axis(key.request.price_range, request.price_range)))
             && cache_now.saturating_duration_since(cache.built_at) < PAN_INTERVAL)
             .then(|| self.last_frame.clone())
             .flatten()
@@ -290,6 +296,11 @@ impl BookEngine {
     pub fn protected_from_ms(&self) -> Option<i64> {
         self.history.protected_from_ms()
     }
+}
+
+/// Whether two `(low, high)` axes are the very same.
+fn same_axis(a: (f64, f64), b: (f64, f64)) -> bool {
+    a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits()
 }
 
 /// Milliseconds from `started` to `ended`, two readings of the caller's clock.

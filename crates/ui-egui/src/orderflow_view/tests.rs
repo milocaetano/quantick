@@ -459,7 +459,9 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
                 frame.first_bar_index,
                 frame.slot_count,
                 300.0,
-            );
+            )
+            // The painter's rows: the frame's on the axis painted now.
+            .on_frame(frame, Some((98.0, 102.0)));
             let preview = layout.current_book_preview_rect(cell.y0, cell.y1).egui();
             assert!(preview.is_positive());
             let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
