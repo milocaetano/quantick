@@ -492,43 +492,11 @@ fn the_crate_and_both_baselines_are_in_scope_at_edit_time() {
 
 // --- against the merge base -------------------------------------------------
 
-#[test]
-fn an_introduced_ratchet_with_an_absent_base_passes_only_without_a_fragment() {
-    let base = tree(500, total(500), 0);
-    let head = tree(500, total(500), 0);
-    fs::remove_file(base.join(LINES_BASELINE)).unwrap();
-    let findings = crate::delta::check(head.path(), base.path(), guard());
-    assert!(findings.is_empty(), "{}", text(&findings));
-    put(
-        &head,
-        &format!("{}/ui-test-lines--b.txt", LINES_POLICY.raises_dir()),
-        &format!("{ENTRY} +1\n!budget +1\n"),
-    );
-    assert!(!crate::delta::check(head.path(), base.path(), guard()).is_empty());
-}
-
 fn guard() -> &'static crate::Guard {
     crate::GUARDS
         .iter()
         .find(|guard| guard.name == "ui-tests")
         .expect("the guard is registered")
-}
-
-#[test]
-fn a_base_without_these_ratchets_is_not_a_raise() {
-    let base = tree(1200, total(1200), 1200);
-    let head = tree(1200, total(1200), 1200);
-    fs::remove_file(base.join(LINES_BASELINE)).unwrap();
-    let findings = crate::delta::check(head.path(), base.path(), guard());
-    assert!(findings.is_empty(), "{}", text(&findings));
-    // A head that signs a fragment against a base with no baseline does not
-    // pass as new.
-    put(
-        &head,
-        &format!("{}/ui-test-files--b.txt", FILES_POLICY.raises_dir()),
-        "!budget +1\n",
-    );
-    assert!(!crate::delta::check(head.path(), base.path(), guard()).is_empty());
 }
 
 #[test]

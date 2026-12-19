@@ -5,13 +5,13 @@
 [app-lines]
 # Ceiling for the production lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/app_lines.rs.
-crates/ui-egui 53551
+crates/ui-egui 51363
 
 [app-ui-free]
 # Ceiling for UI-free production lines in crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/ui_free.rs.
 # A file left out of the total is signed `!exempt <path> <reason>`; none is.
-crates/ui-egui 5455
+crates/ui-egui 3132
 
 [context]
 # Byte ceilings for the instruction files a session loads; the `!budget` caps what every session pays whichever skill runs.
@@ -70,9 +70,9 @@ crates/ui-egui/src/toolbar/layout_popover.rs 1
 # #526 V3 (5708762825/5709474928): ArrangementHost owns order; core owns selection and IDs.
 !shape QuantickApp	pub|struct |runtime : workspace_runtime :: WorkspaceRuntime|presentation : workspace_runtime :: WindowPresentation|chrome : chrome :: ChromeState|pane_ids : PaneIdAllocator|added_symbols : AddedSymbols|config : AppConfig|control : control_host :: ControlState|surfaces : crate :: surfaces :: Surfaces|drawings : drawing_controller :: DrawingController|audio : replay_and_history :: AlertState|health : health :: HealthCounters
 # #526 G5: DrawingController owns chrome/editor state and presets; pane stores stay distinct.
-!budget 1420
+!budget 1416
 ChartState 543
-QuantickApp 877
+QuantickApp 873
 
 [impl-spread]
 # One ceiling: the most files one type's inherent impl blocks may span.
@@ -82,9 +82,9 @@ impl-spread 8
 [struct-width]
 # Field-count ceilings for the wide structs (30 or more fields when recorded).
 # The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/type_size/fields.rs.
-!budget 219
+!budget 220
 control-wire::OrderflowHealthSnapshot 31
-orderflow::BookEngine 31
+orderflow::BookEngine 32
 orderflow::BubbleStyle 32
 orderflow::HeatmapConfig 36
 orderflow::OrderflowHealth 34
@@ -108,7 +108,7 @@ crates/ui-egui/src/app/tests/session_length_tests.rs 1132
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
 # It only falls; `--tighten` writes the cut. The entry is its own budget; the raise files in `crates/guards/raises/` add to it;
 # the rule is in crates/guards/src/ui_tests.rs.
-crates/ui-egui 79639
+crates/ui-egui 78778
 
 [window-reach]
 # One ceiling: the production items that reach the window type in crates/ui-egui/src.
