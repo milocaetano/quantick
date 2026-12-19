@@ -110,7 +110,7 @@ use tiers::{
 };
 
 pub use crate::history::HeatScale;
-use heat_blocks::{HeatAsk, SettledHeat};
+use heat_blocks::{HeatAsk, MarkAsk, SettledHeat, SettledMarks};
 #[cfg(test)]
 use heat_cells::percentile_99;
 use heat_cells::{HeatKey, PriceRows, book_gaps, finish_cells};
@@ -182,8 +182,9 @@ pub fn project_settled(
 
 /// [`project_settled`] over `prices` grouped as a `visible_span` of price
 /// asks: a window padded past the visible axis keeps the rows the axis alone
-/// would draw. Sealed bars' heat is read from `blocks`, and the bars this
-/// build seals are kept there ([`HeatBlocks`]).
+/// would draw. Sealed bars' heat (and, on a native tape, reductions) is
+/// read from `blocks`, and the bars this build seals are kept there
+/// ([`HeatBlocks`]).
 #[must_use]
 pub fn project_settled_grouped(
     history: &LiquidityHistory,
@@ -218,18 +219,19 @@ pub fn project_settled_grouped(
     } else {
         Vec::new()
     };
+    let heat_ask = HeatAsk {
+        history,
+        timeline,
+        prices,
+        grouping: effective_grouping,
+        coverage: &coverage,
+        events: config.liquidity_events_enabled(),
+        start_ms: retained_start,
+        end_ms: time_end,
+        open_run_end_ms,
+    };
     let heat = if depth_enabled {
-        blocks.assemble(&HeatAsk {
-            history,
-            timeline,
-            prices,
-            grouping: effective_grouping,
-            coverage: &coverage,
-            events: config.liquidity_events_enabled(),
-            start_ms: retained_start,
-            end_ms: time_end,
-            open_run_end_ms,
-        })
+        blocks.assemble(&heat_ask)
     } else {
         SettledHeat::default()
     };
@@ -265,24 +267,6 @@ pub fn project_settled_grouped(
     // deliberately stops short of it; what precedes it is finished and is what
     // this build is for.
     let live_from_ms = timeline.live_boundary_ms();
-    let mut settled = cluster_tier(
-        history,
-        timeline,
-        prices,
-        &coverage,
-        TierGrouping {
-            slots: effective_grouping,
-            lane: lane_grouping(config),
-        },
-        TierCut {
-            range: (None, live_from_ms),
-            tape_from_ms: None,
-            reach_ms: None,
-            dots,
-            match_before_tape: false,
-        },
-        summarizing,
-    );
     // The size scale is a statement about the session, never the screen: the same
     // print keeps the same area through every zoom, and an over-scale merge saturates
     // at full size. Accumulated per print (`SessionScale`), so it costs the same for
@@ -296,7 +280,8 @@ pub fn project_settled_grouped(
 
     // A reduction is allocated by the half that owns the prints around it, so
     // the same removed quantity is never claimed as evidence twice. Cut at the
-    // same instant the prints were.
+    // same instant the prints were; with no bar on screen there is no half to
+    // draw either in.
     let mut events = if config.liquidity_events_enabled() {
         heat.events
     } else {
@@ -307,19 +292,37 @@ pub fn project_settled_grouped(
         Some(from) => events.split_off(events.partition_point(|event| event.timestamp_ms < from)),
         None => Vec::new(),
     };
-    correlate_tier(&mut events, &mut settled, config, summarizing);
-    let dropped_liquidity_events = filter_events(&mut events, history, liquidity_reference);
+    // Bubbles and reductions read the history before the window too, so its
+    // left edge settles as its middle does ([`HeatBlocks::assemble_marks`]).
+    let marks = live_from_ms.map_or_else(SettledMarks::default, move |live_from_ms| {
+        blocks.assemble_marks(
+            &heat_ask,
+            &MarkAsk {
+                slots: effective_grouping,
+                dots,
+                summarizing,
+                live_from_ms,
+                reductions: depth_enabled && config.liquidity_events_enabled(),
+            },
+            events,
+        )
+    });
+    let floored_quantity = marks.floored;
+    let mut liquidity_events = marks.events;
+    let dropped_liquidity_events =
+        cap_reductions(&mut liquidity_events, config.max_visible_cells, |event| {
+            (
+                event.evidence,
+                event.removed,
+                event.timestamp_ms,
+                event.event_id,
+            )
+        });
+    if !marks.off_rows.is_empty() {
+        let off_rows: std::collections::BTreeSet<u64> = marks.off_rows.into_iter().collect();
+        liquidity_events.retain(|event| !off_rows.contains(&event.event_id));
+    }
 
-    let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
-    let (settled_marks, floored_quantity) = refine_tier(
-        settled,
-        config,
-        prints_scale,
-        timeline,
-        effective_grouping,
-        summarizing,
-        dots.map(|dots| (dots, DotHorizon::of(history))),
-    );
     // A pie carries a whole bar and a tape mark one print, so pies get their own scale,
     // as session-anchored as the print scale: the busiest minute a price level saw
     // (`SummaryScale`), never the pies on screen. Under a fixed reference both return
@@ -330,18 +333,13 @@ pub fn project_settled_grouped(
         aggression_reference
     };
 
-    let mut aggressions = tier_primitives(
-        settled_marks,
-        timeline,
-        prices,
-        (prints_scale, slots_scale),
-        dots,
-    );
+    let mut aggressions = marks.aggressions;
     let (chart_budget, _) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
     let before_fold = aggressions.len();
     // Dots are never folded to the budget (which dots a fold joins shifts as prints
     // arrive and the chart pans); the window ladder already bounds their count.
     if dots.is_none() {
+        let (_, slots_scale) = SizeScale::of(history, false);
         fold_to_budget(
             &mut aggressions,
             chart_budget,
@@ -353,8 +351,6 @@ pub fn project_settled_grouped(
         );
     }
     let folded_aggressions = before_fold.saturating_sub(aggressions.len());
-
-    let liquidity_events = event_primitives(events, timeline, prices, effective_grouping);
 
     // Coverage primitives describe the depth layer, so a bubbles-only frame emits no
     // gap marks. The gap switch also covers the leading span before capture: it is one
@@ -561,9 +557,17 @@ pub fn project_live_folded(
             (events, None)
         }
     };
-    let dropped_liquidity_events = filter_events(&mut events, history, settled.liquidity_reference);
+    events.retain(|event| shows_reduction(event, history));
+    let dropped_liquidity_events = cap_reductions(&mut events, config.max_visible_cells, |event| {
+        (
+            event.evidence,
+            event.removed,
+            event.timestamp_ms,
+            event.event_id,
+        )
+    });
     let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
-    let (mut marks, mut floored_quantity) = refine_tier(
+    let (mut marks, floored) = refine_tier(
         tier,
         config,
         prints_scale,
@@ -572,6 +576,7 @@ pub fn project_live_folded(
         summarizing,
         dots.map(|dots| (dots, DotHorizon::of(history))),
     );
+    let mut floored_quantity: Decimal = floored.iter().map(|(_, quantity)| quantity).sum();
     if let (Some(previous), Some(through_ms), Some(dots)) = (previous, through_ms, dots) {
         floored_quantity += tape_reuse::continue_tape(
             &mut marks,
@@ -706,62 +711,55 @@ fn correlate_tier(
     }
 }
 
-/// Drop the reductions not worth a marker, and report how many the safety cap
-/// took with them.
-fn filter_events(
-    events: &mut Vec<LiquidityEvent>,
-    history: &LiquidityHistory,
-    liquidity_reference: Decimal,
-) -> usize {
+/// Whether a reduction is worth a marker. Display floors: an unattributed
+/// pull must be deep (fraction of its level, or a full pull) AND big (share of
+/// the book's reference) to draw; aligned reductions are exempt, and the cap
+/// keeps them ahead of unattributed ones, so a bubble can only point at a
+/// hidden event where aligned events alone exceed the cap (reported via the
+/// dropped counters).
+///
+/// The size floor reads the scale the book had when the pull happened
+/// ([`LiquidityHistory::heat_scale_at`]), or the trader's pinned maximum, never
+/// the visible slice: keyed to the screen, a pan or a zoom moved the floor and
+/// the same pull blinked in and out. Before any book was measured there is no
+/// scale to share, so only the depth floor applies.
+///
+/// The per-layer display switches apply after correlation, so bubbles keep
+/// their matched evidence (and their consumption marks) even when the
+/// depletion markers themselves are hidden.
+fn shows_reduction(event: &LiquidityEvent, history: &LiquidityHistory) -> bool {
     let config = history.config();
-    // Display floors: an unattributed pull must be deep (fraction of its level, or a
-    // full pull) AND big (share of the book's reference) to draw. Aligned reductions
-    // are exempt, and the cap below keeps them ahead of unattributed ones, so a
-    // bubble can only point at a hidden event in the extreme case where aligned
-    // events alone exceed the cap (reported via dropped counters).
-    //
-    // The size floor reads the scale the book had when the pull happened
-    // ([`LiquidityHistory::heat_scale_at`]), never the visible slice's P99: keyed to
-    // the screen, a pan or a zoom moved the floor and the same pull blinked in and
-    // out. The visible reference stands in only before any book was measured.
-    let share = Decimal::from_f32(config.min_unattributed_pull_share).unwrap_or(Decimal::ZERO);
-    let pull_floor = |timestamp_ms: i64| {
-        let reference = match config.intensity_mode {
-            IntensityMode::Fixed(_) => liquidity_reference,
-            IntensityMode::VisibleP99 => history
-                .heat_scale_at(timestamp_ms)
-                .and_then(|scale| scale.top_size())
-                .unwrap_or(liquidity_reference),
-        };
-        reference * share
+    match event.evidence {
+        LiquidityEvidence::AggressionAligned => return config.show_aligned_depletion,
+        LiquidityEvidence::DepthOnly if !config.show_unattributed_reductions => return false,
+        LiquidityEvidence::DepthOnly => {}
+    }
+    let reference = match config.intensity_mode {
+        IntensityMode::Fixed(maximum) => Some(maximum),
+        IntensityMode::VisibleP99 => history
+            .heat_scale_at(event.timestamp_ms)
+            .and_then(|scale| scale.top_size()),
     };
-    events.retain(|event| {
-        if matches!(event.evidence, LiquidityEvidence::AggressionAligned) {
-            return true;
-        }
-        (event.full_removal || event.fraction >= config.min_unattributed_reduction)
-            && event.removed >= pull_floor(event.timestamp_ms)
-    });
+    let share = Decimal::from_f32(config.min_unattributed_pull_share).unwrap_or(Decimal::ZERO);
+    (event.full_removal || event.fraction >= config.min_unattributed_reduction)
+        && event.removed >= reference.unwrap_or_default() * share
+}
 
-    // Per-layer display switches, applied after correlation so bubbles keep
-    // their matched evidence (and their consumption marks) even when the
-    // depletion markers themselves are hidden.
-    events.retain(|event| match event.evidence {
-        LiquidityEvidence::AggressionAligned => config.show_aligned_depletion,
-        LiquidityEvidence::DepthOnly => config.show_unattributed_reductions,
-    });
-
-    let dropped = events.len().saturating_sub(config.max_visible_cells);
+/// Keep the `limit` reductions the safety cap ranks first (aligned
+/// evidence, then the largest removal), in that order; returns how many it
+/// dropped. `reduction` reads each item's ranked fields.
+fn cap_reductions<T>(
+    items: &mut Vec<T>,
+    limit: usize,
+    reduction: impl Fn(&T) -> (LiquidityEvidence, Decimal, i64, u64),
+) -> usize {
+    let dropped = items.len().saturating_sub(limit);
     if dropped > 0 {
-        events.sort_by_key(|event| {
-            event_cap_key(
-                event.evidence,
-                event.removed,
-                event.timestamp_ms,
-                event.event_id,
-            )
+        items.sort_by_key(|item| {
+            let (evidence, removed, timestamp_ms, event_id) = reduction(item);
+            event_cap_key(evidence, removed, timestamp_ms, event_id)
         });
-        events.truncate(config.max_visible_cells);
+        items.truncate(limit);
     }
     dropped
 }
@@ -781,26 +779,31 @@ fn event_primitives(
         .filter_map(|event| {
             let x = timeline.locate(event.timestamp_ms)?.normalized;
             let (y0, y1) = rows.get(event.price_bucket)?;
-            Some(LiquidityEventPrimitive {
-                event_id: event.event_id,
-                generation: event.generation,
-                side: event.side,
-                price_bucket: event.price_bucket,
-                timestamp_ms: event.timestamp_ms,
-                before: event.before,
-                after: event.after,
-                removed: event.removed,
-                fraction: event.fraction,
-                full_removal: event.full_removal,
-                matched_quantity: event.matched_quantity,
-                matched_fraction: event.matched_fraction,
-                evidence: event.evidence,
-                x,
-                y0,
-                y1,
-            })
+            Some(event_primitive(event, x, y0, y1))
         })
         .collect()
+}
+
+/// One reduction drawn at `x` over the rows `y0..y1`.
+fn event_primitive(event: LiquidityEvent, x: f64, y0: f64, y1: f64) -> LiquidityEventPrimitive {
+    LiquidityEventPrimitive {
+        event_id: event.event_id,
+        generation: event.generation,
+        side: event.side,
+        price_bucket: event.price_bucket,
+        timestamp_ms: event.timestamp_ms,
+        before: event.before,
+        after: event.after,
+        removed: event.removed,
+        fraction: event.fraction,
+        full_removal: event.full_removal,
+        matched_quantity: event.matched_quantity,
+        matched_fraction: event.matched_fraction,
+        evidence: event.evidence,
+        x,
+        y0,
+        y1,
+    }
 }
 
 /// The price resolution the tape clusters on.

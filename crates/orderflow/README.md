@@ -33,9 +33,9 @@ The engine's caches, and what each one is keyed on:
 | Cache | Holds | Keyed on |
 | --- | --- | --- |
 | `SettledCache.half` (`engine_project.rs`) | the settled half last built | layout, dot rungs, seam, bar timeline and history versions; new history waits for `SettledAge::Due` |
-| `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat | bar open, under an epoch compared by value |
+| `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value (the marks' also hold the settings they read) |
 | `LiveKey` + last frame (`engine_project.rs`) | the last frame | the request, the history version, the settings but painter-only ones, the held tape end |
-| pan hold (`BookEngine::pan_frame`) | the last frame, for a drag along the bars | `SettledAge::Pan`; goes once closed bars' bubbles live in the heat blocks |
+| pan hold (`BookEngine::pan_frame`) | the last frame, for a drag along the bars | `SettledAge::Pan`; goes once a window without the newest bar builds its last bar from blocks |
 | `TapeSeal` (`projection/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
 | `ViewAsk.past_tape` (`engine_past_tape.rs`) | the tape held at a past instant | its own end, window and price rows (`PastTape::reused_at`) |
 | `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
@@ -87,4 +87,13 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   line counts `closed_bars_swept` and `blocks_built`; a `new_data` rebuild
   on a live book should show 0 and 0. Many closed bars swept on every
   rebuild means the blocks were dropped: a new epoch (grouping, price rows,
-  tape on or off) or a book invalidation.
+  tape on or off) or a book invalidation. On a native tape a closed bar's
+  reductions are kept per bar too, once its book is complete and it is left
+  of the seam: `closed_mark_bars` counts the closed bars settled again and
+  `mark_blocks_built` the bars kept. With bubbles on the candles the whole
+  window is settled on every build (clusters chain across bars, so no bar
+  is kept), and `closed_mark_bars` counts every closed bar on screen. A
+  reduction marker is filtered by the book's scale at its own time, and a
+  bar at the window's left edge reads the prints before it, so a marker
+  does not appear or vanish on a pan or a zoom; only the frame's safety cap
+  (`dropped_liquidity_events`) reads the window.

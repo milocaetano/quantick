@@ -173,7 +173,7 @@ pub(super) fn refine_tier(
     grouping: EffectiveGrouping,
     summarizing: bool,
     dots: Option<(&VolumeDots, DotHorizon)>,
-) -> (TierClusters, Decimal) {
+) -> (TierClusters, Vec<(i64, Decimal)>) {
     if let Some((dots, horizon)) = dots {
         let native = native_grouping(config);
         tier.tape = fold_dots(std::mem::take(&mut tier.tape), true, dots, native, horizon);
@@ -184,8 +184,10 @@ pub(super) fn refine_tier(
     }
     let dots = dots.is_some();
     let regionalizing = !dots && config.bubble_region_rows > 1;
-    // Counted so the display floor's discard is reported, never silent.
-    let mut floored = Decimal::ZERO;
+    // Counted so the display floor's discard is reported, never silent:
+    // each floored cluster's time and quantity, so a caller settling one
+    // bar counts only that bar's.
+    let mut floored: Vec<(i64, Decimal)> = Vec::new();
 
     // Applied after association so a hidden small print still counts as the
     // evidence behind an aligned reduction. With the regional fold on, the
@@ -195,7 +197,7 @@ pub(super) fn refine_tier(
         tier.tape.retain(|cluster| {
             let kept = cluster.quantity >= floor;
             if !kept {
-                floored += cluster.quantity;
+                floored.push((cluster.timestamp_ms, cluster.quantity));
             }
             kept
         });
@@ -203,7 +205,7 @@ pub(super) fn refine_tier(
             tier.slot.retain(|cluster| {
                 let kept = cluster.quantity >= floor;
                 if !kept {
-                    floored += cluster.quantity;
+                    floored.push((cluster.timestamp_ms, cluster.quantity));
                 }
                 kept
             });
@@ -241,7 +243,7 @@ pub(super) fn refine_tier(
             tier.slot.retain(|cluster| {
                 let kept = cluster.quantity >= floor;
                 if !kept {
-                    floored += cluster.quantity;
+                    floored.push((cluster.timestamp_ms, cluster.quantity));
                 }
                 kept
             });
@@ -493,7 +495,7 @@ fn screen_fraction(
 }
 
 /// The centre of a dot's level: where it is drawn, on its cell's grid.
-fn level_centre(cluster: &AggressionCluster) -> Decimal {
+pub(super) fn level_centre(cluster: &AggressionCluster) -> Decimal {
     cluster.price_bucket + cluster.price_span / Decimal::TWO
 }
 

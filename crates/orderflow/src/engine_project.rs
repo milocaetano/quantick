@@ -321,9 +321,12 @@ impl BookEngine {
     /// The last frame again, for a request that only moved the visible bars
     /// along the time axis less than [`super::PAN_INTERVAL`] after the last build,
     /// by the caller's clock ([`SettledAge::Pan`]); else why not, `None` when
-    /// the request moved nothing to pan. Goes away once closed bars' bubbles
-    /// live in the heat blocks (heat blocks PR 2): a pan's rebuild is then
-    /// cheap, and an older frame is never shown.
+    /// the request moved nothing to pan. Closed bars' heat, bubbles and
+    /// reductions are read from blocks, but a window without the newest bar
+    /// still sweeps its last bar's heat (its slot ends at the bar's close,
+    /// not the next open, so no block fits it) and draws that bar as its live
+    /// half: about 15 ms a drag frame on a full-depth book. Goes once that
+    /// bar is read from blocks too, and an older frame is never shown.
     ///
     /// A drag asks for a new slice every frame, and each one rebuilt the whole
     /// settled half; the pane paints a frame at the bars it was built for, so

@@ -21,6 +21,7 @@ mod heat_colour_tests;
 mod mark_order_tests;
 mod past_size_tests;
 mod pending_tests;
+mod reduction_floor_tests;
 mod tier_geometry_tests;
 
 fn dec(value: &str) -> Decimal {

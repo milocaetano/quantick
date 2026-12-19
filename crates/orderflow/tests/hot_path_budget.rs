@@ -99,19 +99,25 @@ const DEPTH_BOOK: Budget = Budget {
 /// its heat already there; this book's depth sits just outside the narrow
 /// axis, so the padding holds ten times the axis' cells (36,000 against
 /// 2,984). Closed bars' heat is read from blocks swept once
-/// (`HeatBlocks`): only the open bar is swept per rebuild. Calibrated on
-/// `fix/settled-heat-blocks`: 4,312.9 allocations, 20,715,000 bytes
-/// (19.8 MiB) and 12,443,711 copy bytes (11.9 MiB) per rebuild; 4,585.3,
-/// 21,006,855 and 14,426,331 on the ten times longer session (from 12,810.5
-/// allocations, 27.1 MiB and 15.2 MiB before blocks). Bytes are declared at
-/// 1.05x the longer session: a copy of the liquidity history per projection
-/// adds 4.45 MB a rebuild here, and the budget must catch it.
+/// (`HeatBlocks`): only the open bar is swept per rebuild. Bubbles and
+/// reductions are settled over the whole window each rebuild (a bar keeps
+/// its marks only on a native tape), now with the prints and reductions just
+/// before the window too, those read from the kept heat blocks. Calibrated on
+/// `refactor/heat-blocks-reductions`: 4,360.3 allocations, 21,763,406 bytes
+/// (20.8 MiB) and 10,929,867 copy bytes (10.4 MiB) per rebuild; 4,633.5,
+/// 22,055,647 and 12,904,784 on the
+/// ten times longer session (from 4,312.9, 20,715,000 and 12,443,711 on
+/// `fix/settled-heat-blocks`; 12,810.5 allocations, 27.1 MiB and 15.2 MiB
+/// before blocks). Bytes stay at `main`'s 21 MiB, under the 1.05x of the
+/// longer session the earlier rule gave: a copy of the liquidity history
+/// per projection adds 4.45 MB a rebuild here (about 26.2 MB), and the
+/// budget must catch it.
 const FRAME_BOOK: Budget = Budget {
     path: "orderflow.frame.book",
     unit: "frame",
-    allocs: 5_000.0,
+    allocs: 4_400.0,
     bytes: 21.0 * MIB,
-    copy_bytes: 15.0 * MIB,
+    copy_bytes: 13.0 * MIB,
 };
 /// A live regional FLOW frame, per print. Calibrated at `3f9380bd`: 1,161.1
 /// allocations, 813,776 bytes and 991,557 copy bytes per print — about 4 MB

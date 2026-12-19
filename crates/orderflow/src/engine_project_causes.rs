@@ -67,8 +67,9 @@ impl ProjectionCache {
 }
 
 /// Journal a settled rebuild of `symbol` just built.
-/// `blocks` is the heat-block work this build did: closed bars it swept
-/// again and blocks it built ([`HeatBlockStats`]).
+/// `blocks` is the heat-block work this build did: closed bars whose heat
+/// it swept or whose marks it settled again, and blocks it built
+/// ([`HeatBlockStats`]).
 pub(super) fn journal_settled(
     symbol: &str,
     cause: SettledCause,
@@ -86,6 +87,8 @@ pub(super) fn journal_settled(
         cells,
         closed_bars_swept = blocks.closed_bars_swept,
         blocks_built = blocks.blocks_built,
+        closed_mark_bars = blocks.closed_mark_bars,
+        mark_blocks_built = blocks.mark_blocks_built,
         action = "observe",
         "settled order-flow projection rebuilt"
     );

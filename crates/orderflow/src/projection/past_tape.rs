@@ -242,7 +242,7 @@ fn past_marks(
         },
         false,
     );
-    let (mut marks, floored_quantity) = refine_tier(
+    let (mut marks, floored) = refine_tier(
         tier,
         config,
         SizeScale::of(history, true).0,
@@ -280,7 +280,7 @@ fn past_marks(
     .collect();
     projection.tape_facts = tape_facts;
     projection.volume_dots = true;
-    projection.floored_quantity = floored_quantity;
+    projection.floored_quantity = floored.iter().map(|(_, quantity)| quantity).sum();
     projection.aggression_reference = settled.aggression_reference;
     projection.summary_reference = settled.summary_reference;
     projection
