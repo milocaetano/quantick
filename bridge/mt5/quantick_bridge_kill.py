@@ -16,17 +16,16 @@ from quantick_bridge_core import const, log
 DEFAULT_MAGIC = 7_710_001
 DEFAULT_DEVIATION = 10
 
-#: Seconds between two looks at the account while latched: a refused close
-#: is tried again without flooding the terminal.
+#: Seconds between two looks at the account while latched; seconds a sweep's
+#: close may rest working before it is cancelled and its remainder sent again;
+#: failed cancel passes on a symbol after which its positions close anyway.
 HALT_RETRY_S = 1.0
+CLOSE_RESTING_S = 3.0
+CANCEL_TRIES = 3
 
-#: The refusal every blocked request names.
+#: The terminal's codes for a request it took, and every refusal's code here.
+TAKEN = (10008, 10009)
 HALTED = "kill.halted"
-
-
-def exact(volume) -> Decimal:
-    """A terminal volume as the decimal it was written as, never rounded."""
-    return Decimal(repr(float(volume)))
 
 
 class KillSwitch:
@@ -38,12 +37,11 @@ class KillSwitch:
         self.deviation = deviation
         self.latched = False
         self.next_sweep_at = 0.0
-        # The sweep's own closes still working, by position ticket: left
-        # alone while they work, sent again only once gone.
-        self.closing: dict[int, int] = {}
+        # The sweep's own closes, by position ticket: (order, sent at).
+        self.closing: dict[int, tuple[int, float]] = {}
+        self.cancel_fails: dict[str, int] = {}
 
     def refresh(self) -> None:
-        """Latch when the file is there; a file nobody removed stays a halt."""
         if not self.latched and self.path and os.path.exists(self.path):
             self.trip("halt_file")
 
@@ -76,6 +74,7 @@ class KillSwitch:
                 return f"the halt file could not be removed ({error}): still halted"
         self.latched = False
         self.closing.clear()
+        self.cancel_fails.clear()
         log("EXEC_KILL_SWITCH_RESUMED", halt_file=self.path)
         return None
 
@@ -104,8 +103,9 @@ class KillSwitch:
         return None
 
     def sweep(self, terminal) -> None:
-        """While latched, once a second: cancel own working orders, and on a
-        symbol with none left, close own positions not already closing."""
+        """While latched, once a second: cancel own working orders (a close
+        resting too long among them), and on a symbol with none left, or
+        whose cancels keep failing, close own positions not already closing."""
         if not self.latched or time.monotonic() < self.next_sweep_at:
             return
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
@@ -113,13 +113,17 @@ class KillSwitch:
         if all_orders is None or all_positions is None:
             log("EXEC_KILL_SWITCH_READ_FAILED", mt5_error=str(terminal.last_error()), action="retry")
             return
-        working = {int(o.ticket) for o in all_orders}
-        self.closing = {p: t for p, t in self.closing.items() if t in working}
-        mine = set(self.closing.values())
+        working, fresh = {int(o.ticket) for o in all_orders}, time.monotonic() - CLOSE_RESTING_S
+        self.closing = {p: (t, at) for p, (t, at) in self.closing.items() if t in working and at > fresh}
+        mine = {t for t, _ in self.closing.values()}
         orders = [o for o in all_orders if int(o.magic) == self.magic and int(o.ticket) not in mine]
+        failed = set()
         for order in orders:
-            self.send(terminal, {"action": const(terminal, "TRADE_ACTION_REMOVE", 8), "order": int(order.ticket)}, "cancel")
-        waiting = {o.symbol for o in orders}
+            retcode, _ = self.send(terminal, {"action": const(terminal, "TRADE_ACTION_REMOVE", 8), "order": int(order.ticket)}, "cancel")
+            if retcode not in TAKEN:
+                failed.add(order.symbol)
+        self.cancel_fails = {s: self.cancel_fails.get(s, 0) + 1 for s in failed}
+        waiting = {o.symbol for o in orders if self.cancel_fails.get(o.symbol, 0) < CANCEL_TRIES}
         for position in all_positions:
             ticket = int(position.ticket)
             if int(position.magic) != self.magic or position.symbol in waiting or ticket in self.closing:
@@ -141,19 +145,18 @@ class KillSwitch:
                 "comment": "quantick kill switch",
                 "type_filling": filling(terminal, terminal.symbol_info(position.symbol)),
             }
-            order = self.send(terminal, trade, "close")
+            _, order = self.send(terminal, trade, "close")
             if order:
-                self.closing[ticket] = order
+                self.closing[ticket] = (order, time.monotonic())
 
     @staticmethod
-    def send(terminal, trade: dict, what: str) -> int:
-        """Send one request and log the answer; the order ticket it left, or 0."""
+    def send(terminal, trade: dict, what: str) -> tuple[int | None, int]:
         result = terminal.order_send(trade)
         retcode = None if result is None else int(result.retcode)
         comment = str(terminal.last_error()) if result is None else str(result.comment)
         ticket = trade.get("order", trade.get("position"))
         log("EXEC_KILL_SWITCH_SENT", what=what, ticket=ticket, retcode=retcode, comment=comment)
-        return 0 if result is None else int(result.order)
+        return retcode, 0 if result is None else int(result.order)
 
     def own_elsewhere(self, terminal, watched: str) -> list[dict] | None:
         """Own exposure per symbol but the watched one; `None` unknown."""
@@ -165,7 +168,8 @@ class KillSwitch:
             if int(p.magic) == self.magic and p.symbol != watched:
                 line = by_symbol.setdefault(str(p.symbol), [Decimal(0), 0, 0])
                 buy = int(p.type) == const(terminal, "POSITION_TYPE_BUY", 0)
-                line[0] += exact(p.volume) if buy else -exact(p.volume)
+                volume = Decimal(repr(float(p.volume)))  # exact, never rounded
+                line[0] += volume if buy else -volume
                 line[1] += 1
         for o in orders:
             if int(o.magic) == self.magic and o.symbol != watched:
@@ -178,10 +182,10 @@ class KillSwitch:
 
 def filling(terminal, info) -> int:
     """The filling a close may use: return on an exchange-executed symbol,
-    else the first the symbol allows (fill-or-kill, then immediate-or-cancel)."""
+    else immediate-or-cancel (a part fill is taken), else fill-or-kill."""
     modes = int(getattr(info, "filling_mode", 0) or 0)
     if info is None or not modes or int(getattr(info, "trade_exemode", 3)) == 3:
         return const(terminal, "ORDER_FILLING_RETURN", 2)
-    if modes & 1:
-        return const(terminal, "ORDER_FILLING_FOK", 0)
-    return const(terminal, "ORDER_FILLING_IOC", 1)
+    if modes & 2:
+        return const(terminal, "ORDER_FILLING_IOC", 1)
+    return const(terminal, "ORDER_FILLING_FOK", 0)

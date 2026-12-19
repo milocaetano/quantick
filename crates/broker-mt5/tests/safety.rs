@@ -429,6 +429,13 @@ fn the_bridges_latch_and_its_own_exposure_elsewhere_are_carried_as_reported() {
         "kept, not dropped"
     );
     assert_eq!(venue.core().malformed_lines(), malformed + 1);
+    bridge.push(&unread);
+    venue.poll();
+    assert_eq!(
+        venue.core().malformed_lines(),
+        malformed + 1,
+        "counted once"
+    );
     assert!(venue.core().own_elsewhere_unknown());
     bridge.push(&Snapshot::new().line());
     venue.poll();

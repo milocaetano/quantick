@@ -141,11 +141,51 @@ def test_no_price_means_no_close_until_one_comes():
 def test_a_close_uses_a_filling_the_symbol_allows():
     broker = FakeBroker()
     broker.positions = [held(77)]
-    broker.info = ns(digits=0, filling_mode=2, trade_exemode=2)
+    broker.info = ns(digits=0, filling_mode=3, trade_exemode=2)
     s = latched_session(broker, None)
     s.kill.trip("test")
     s.pump()
-    check("immediate-or-cancel where return is not allowed", broker.sent[0]["type_filling"] == 1, broker.sent)
+    check("immediate-or-cancel over fill-or-kill where return is not allowed", broker.sent[0]["type_filling"] == 1, broker.sent)
+
+
+def test_a_close_resting_too_long_is_cancelled_and_its_remainder_closed():
+    broker = FakeBroker()
+    broker.positions = [held(77, volume=2.0)]
+    s = latched_session(broker, None)
+    s.kill.trip("test")
+    s.pump()
+    broker.orders = [order(501, kind=1)]  # part filled, the rest resting
+    broker.positions = [held(77, volume=1.0)]
+    again(s)
+    check("left alone while young", len(broker.sent) == 1, broker.sent)
+    s.kill.closing[77] = (501, s.kill.closing[77][1] - kill_module.CLOSE_RESTING_S - 1)
+    again(s)
+    check("cancelled once it rested too long", [(t["action"], t.get("order")) for t in broker.sent[1:]] == [(8, 501)], broker.sent)
+    broker.orders = []
+    again(s)
+    check("the remainder closed", [(t.get("position"), t.get("volume")) for t in broker.sent[2:]] == [(77, 1.0)], broker.sent)
+
+
+def test_a_frozen_order_does_not_strand_the_position():
+    broker = FakeBroker()
+    broker.orders = [order(601)]
+    broker.positions = [held(77)]
+    real = broker.order_send
+
+    def frozen(request):
+        if request["action"] == FakeBroker.TRADE_ACTION_REMOVE:
+            broker.sent.append(dict(request))
+            return ns(retcode=10029, comment="Order or position frozen", order=0, deal=0, volume=0.0, price=0.0)
+        return real(request)
+
+    broker.order_send = frozen
+    s = latched_session(broker, None)
+    s.kill.trip("test")
+    s.pump()
+    again(s)
+    check("cancel only while it may still go", [t["action"] for t in broker.sent] == [8, 8], broker.sent)
+    again(s)
+    check("then closed anyway, the cancel still tried", [t["action"] for t in broker.sent[2:]] == [8, 1], broker.sent)
 
 
 def test_a_submit_is_refused_while_halted():

@@ -261,6 +261,7 @@ impl BrokerCore {
         self.apply_closed_orders(&state.closed_orders, &mut events);
         self.bridge_halted = state.halted;
         self.own_elsewhere_unknown = state.own_elsewhere_unknown;
+        let before = std::mem::take(&mut self.own_elsewhere);
         self.own_elsewhere = (state.own_elsewhere.iter())
             .map(|line| OwnElsewhere {
                 symbol: line.symbol.clone(),
@@ -272,7 +273,8 @@ impl BrokerCore {
         let unread = self
             .own_elsewhere
             .iter()
-            .filter(|line| line.net_volume.is_none());
+            // Once per unreadable line, not again on every push of it.
+            .filter(|line| line.net_volume.is_none() && !before.contains(line));
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         self.has_state = true;
         events
