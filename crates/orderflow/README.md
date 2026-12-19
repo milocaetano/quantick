@@ -54,3 +54,10 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `tape_held`). Every settled rebuild writes a `HEATMAP_SETTLED_REBUILT`
   journal line with its `cause`, and every `HEATMAP_CONFIG_CHANGED` line
   names its `changed_field`.
+- **Whether closed bars were swept again.** A settled rebuild sweeps only
+  what no heat block holds (`projection/heat_blocks.rs`): the open bar, a
+  bar the window clips, a bar not yet sealed. Its `HEATMAP_SETTLED_REBUILT`
+  line counts `closed_bars_swept` and `blocks_built`; a `new_data` rebuild
+  on a live book should show 0 and 0. Many closed bars swept on every
+  rebuild means the blocks were dropped: a new epoch (grouping, price rows,
+  tape on or off) or a book invalidation.

@@ -8,19 +8,28 @@ use rust_decimal::prelude::FromPrimitive as _;
 use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::constants::{PAN_INTERVAL, PROJECTION_INTERVAL};
-use crate::projection::project_settled_grouped;
+use crate::projection::{HeatBlocks, project_settled_grouped};
 use crate::rebuild_cause::PanRefusal;
 use crate::{BarTimeline, LiveEdge, PriceWindow, SettledProjection, VolumeDots};
 
 #[path = "engine_project_causes.rs"]
 mod causes;
 
+/// The settled half's caches: the half last built, dropped by any
+/// invalidation, and the sealed bars' heat it is assembled from, which
+/// outlives it because it is keyed by value ([`HeatBlocks`]).
+#[derive(Default)]
+pub(super) struct SettledCache {
+    pub(super) half: Option<ProjectionCache>,
+    pub(super) blocks: HeatBlocks,
+}
+
 pub(super) struct ProjectionCache {
     built_at: Instant,
     layout: ProjectionLayout,
     /// The price rows this half was built over, held while the axis pans or
     /// zooms inside them.
-    rows: PriceRows,
+    pub(super) rows: PriceRows,
     /// Bar-boundary revision represented by this projection.
     timeline_revision: u64,
     /// Settled-history version represented by this projection.
@@ -36,7 +45,7 @@ pub(super) struct ProjectionCache {
     dot_rungs: Option<i64>,
     /// The finished half of the chart, reused until the layout moves or a dirty
     /// revision is old enough to rebuild.
-    settled: Arc<SettledProjection>,
+    pub(super) settled: Arc<SettledProjection>,
     /// What the last frame on this half was built from; the same again
     /// draws the same frame, so a request that changes nothing rebuilds nothing.
     live_key: Option<LiveKey>,
@@ -97,6 +106,27 @@ impl BookEngine {
         })
     }
 
+    /// The bars and lane `request` draws, ending at `live_edge`.
+    pub(super) fn timeline(
+        &self,
+        request: &ProjectionRequest,
+        live_edge: Option<LiveEdge>,
+    ) -> BarTimeline {
+        let timeline = BarTimeline::from_bars(
+            request.first_bar_index,
+            &request.closed,
+            request.partial.as_ref(),
+            live_edge,
+        )
+        .with_lane_lead_ms(request.tape_lead_ms(live_edge))
+        .with_lane_lead_capped(request.tape_lead_capped());
+        if self.config.native_tape() {
+            timeline.with_full_lane_coverage()
+        } else {
+            timeline
+        }
+    }
+
     /// [`Self::project_timed`] with every reading at `cache_now`, so both
     /// halves' timings read zero: for a caller that only drives the cadence.
     pub fn project_at(
@@ -125,7 +155,7 @@ impl BookEngine {
     ) -> Option<Arc<VisibleOrderflow>> {
         self.view.pan_held = false;
         let rows = PriceRows::next(
-            self.projection_cache.as_ref().map(|cache| &cache.rows),
+            self.settled_cache.half.as_ref().map(|cache| &cache.rows),
             request.price_range,
         );
         let layout = request.layout(&rows);
@@ -143,19 +173,7 @@ impl BookEngine {
         }
         let prices = rows.window()?;
         let live_edge = self.live_edge(request);
-        let timeline = BarTimeline::from_bars(
-            request.first_bar_index,
-            &request.closed,
-            request.partial.as_ref(),
-            live_edge,
-        )
-        .with_lane_lead_ms(request.tape_lead_ms(live_edge))
-        .with_lane_lead_capped(request.tape_lead_capped());
-        let timeline = if self.config.native_tape() {
-            timeline.with_full_lane_coverage()
-        } else {
-            timeline
-        };
+        let timeline = self.timeline(request, live_edge);
         if timeline.is_empty() {
             return None;
         }
@@ -166,7 +184,7 @@ impl BookEngine {
             .map(|zoom| VolumeDots::resolve(zoom, &request.closed, request.partial.as_ref()));
         let dot_rungs = dots.as_ref().map(|dots| dots.candle_level_ticks);
 
-        let settled = match &self.projection_cache {
+        let settled = match &self.settled_cache.half {
             Some(cache)
                 if cache.layout == layout
                     && cache.dot_rungs == dot_rungs
@@ -187,8 +205,9 @@ impl BookEngine {
                     timeline_revision: request.timeline_revision,
                 };
                 let invalidated = self.rebuilds.take_invalidation();
-                let cache = self.projection_cache.as_ref();
+                let cache = self.settled_cache.half.as_ref();
                 let cause = ProjectionCache::settled_cause(cache, invalidated, &ask);
+                let blocks_before = self.settled_cache.blocks.stats();
                 let projection_started = clock();
                 let settled = Arc::new(project_settled_grouped(
                     &self.history,
@@ -196,6 +215,7 @@ impl BookEngine {
                     prices,
                     rows.grouping_span()?,
                     dots.as_ref(),
+                    &mut self.settled_cache.blocks,
                 ));
                 self.last_projection_ms = elapsed_ms(projection_started, clock());
                 self.last_projection_cells = settled.cells.len();
@@ -203,7 +223,7 @@ impl BookEngine {
                 self.last_effective_grouping = settled.effective_grouping.bucket_width;
                 self.last_effective_grouping_multiple = settled.effective_grouping.multiple;
                 self.projection_builds = self.projection_builds.saturating_add(1);
-                self.projection_cache = Some(ProjectionCache {
+                self.settled_cache.half = Some(ProjectionCache {
                     built_at: cache_now,
                     layout,
                     rows,
@@ -220,6 +240,7 @@ impl BookEngine {
                     cause,
                     self.last_projection_ms,
                     settled.cells.len(),
+                    self.settled_cache.blocks.stats().since(blocks_before),
                 );
                 settled
             }
@@ -231,7 +252,7 @@ impl BookEngine {
             config_revision: self.config_revision,
             tape_end_ms: self.view.tape_end_ms,
         };
-        if let (Some(cache), Some(frame)) = (&self.projection_cache, &self.last_frame)
+        if let (Some(cache), Some(frame)) = (&self.settled_cache.half, &self.last_frame)
             && Arc::ptr_eq(&cache.settled, &settled)
             && cache.live_key.as_ref() == Some(&live_key)
         {
@@ -244,7 +265,7 @@ impl BookEngine {
             self.last_frame.is_some(),
         );
         let cause =
-            ProjectionCache::live_cause(self.projection_cache.as_ref(), &live_key, fresh, framed);
+            ProjectionCache::live_cause(self.settled_cache.half.as_ref(), &live_key, fresh, framed);
         self.rebuilds.note_live(cause);
         let live_started = clock();
         let mut projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
@@ -273,7 +294,7 @@ impl BookEngine {
         self.view.past_tape = PriceWindow::from_f64_range(request.price_range)
             .and_then(|visible| self.project_past(request, &settled, dots.as_ref(), visible, held));
         self.last_frame = Some(Arc::clone(&frame));
-        if let Some(cache) = &mut self.projection_cache {
+        if let Some(cache) = &mut self.settled_cache.half {
             cache.live_key = Some(live_key);
         }
         Some(frame)
@@ -296,7 +317,7 @@ impl BookEngine {
         layout: ProjectionLayout,
         cache_now: Instant,
     ) -> Result<Arc<VisibleOrderflow>, Option<PanRefusal>> {
-        let cache = self.projection_cache.as_ref().ok_or(None)?;
+        let cache = self.settled_cache.half.as_ref().ok_or(None)?;
         if cache.layout == layout {
             return Err(None);
         }

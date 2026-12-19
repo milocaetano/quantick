@@ -10,8 +10,26 @@ use std::sync::Arc;
 
 impl BookEngine {
     pub(super) fn invalidate_projection(&mut self, cause: Invalidation) {
-        self.projection_cache = None;
+        self.settled_cache.half = None;
         self.rebuilds.note_invalidation(cause);
+        match (cause, self.history.latest_book_ms()) {
+            // Every setting a block reads is in its epoch, compared by value.
+            (Invalidation::Config(_), _) => {}
+            // Marked at the book's newest instant, after every sealed bar.
+            (Invalidation::Gap | Invalidation::DeltaRejected, Some(at_ms)) => {
+                self.settled_cache.blocks.drop_from(at_ms);
+            }
+            // The book itself was replaced, reset or restarted.
+            (
+                Invalidation::Gap
+                | Invalidation::DeltaRejected
+                | Invalidation::Grouping
+                | Invalidation::Capture
+                | Invalidation::Restart
+                | Invalidation::Snapshot,
+                _,
+            ) => self.settled_cache.blocks.clear(),
+        }
         // Keep historical ink during a soft rebuild, but a lost generation
         // cannot continue advertising an exact current-book preview.
         if let Some(frame) = &mut self.last_frame

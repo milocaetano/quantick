@@ -36,7 +36,7 @@ mod settings;
 
 use frame::typical_bar_ms;
 pub use frame::{ProjectionLayout, ProjectionRequest, VisibleOrderflow};
-use project::ProjectionCache;
+use project::SettledCache;
 pub use published::{BookLadder, BookPublished, CaptureStatus, OrderflowHealth};
 // The sibling test modules glob-import `super::*`; keep the names they used
 // before this module was split.
@@ -95,7 +95,7 @@ pub struct BookEngine {
     /// Unlike cache invalidation, a revision change respects the cadence so a
     /// burst is still coalesced into one rebuild.
     settled_revision: u64,
-    projection_cache: Option<ProjectionCache>,
+    settled_cache: SettledCache,
     /// Why each projection was rebuilt, counted by cause.
     rebuilds: crate::rebuild_cause::RebuildRecord,
     /// Last successfully built frame. Survives soft cache invalidation so the
@@ -140,7 +140,7 @@ impl BookEngine {
             projection_builds: 0,
             projection_cache_hits: 0,
             settled_revision: 0,
-            projection_cache: None,
+            settled_cache: SettledCache::default(),
             rebuilds: crate::rebuild_cause::RebuildRecord::default(),
             last_frame: None,
             view: past_tape::ViewAsk::default(),
@@ -202,7 +202,7 @@ impl BookEngine {
         self.projection_builds = 0;
         self.projection_cache_hits = 0;
         self.settled_revision = 0;
-        self.projection_cache = None;
+        self.settled_cache = SettledCache::default();
         self.rebuilds = crate::rebuild_cause::RebuildRecord::default();
         self.last_frame = None;
         self.view.pan_held = false;
