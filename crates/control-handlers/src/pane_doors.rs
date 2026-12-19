@@ -1,7 +1,10 @@
 //! The control plane's trait doors on any pane that reaches session's
-//! `PaneCore`: the analysis, marks, bubble and tape calls read the core alone;
-//! the axis and annotate calls add what the last frame measured, through
-//! [`TabPane`]'s hooks. The order-flow view's are [`crate::flow_pane_doors`]'s.
+//! [`PaneCore`]: the analysis, marks, bubble and tape calls read and write the
+//! core alone; the axis and annotate calls add what the tab's pane measured
+//! on its last frame, through [`TabPane`]'s hooks. The order-flow view's own
+//! doors are [`crate::flow_pane_doors`]'s.
+//!
+//! [`PaneCore`]: quantick_session::pane_core::PaneCore
 use std::ops::DerefMut;
 
 use quantick_chart::indicator_views::IndicatorViews;
@@ -85,6 +88,8 @@ impl<P> BubbleScalePort for P
 where
     P: StackPane<Flow: DerefMut<Target = OrderflowPane<P::Threads>>>,
 {
+    /// What the bubble size rule reads about this pane, the facts its size
+    /// sliders and `orderflow.bubbles.size.set` both judge.
     fn bubble_scale_pane(&self) -> Result<BubbleScalePane, ControlError> {
         let core = self.core();
         let config = core.orderflow.as_ref().ok_or_else(no_view)?.cached_config();
