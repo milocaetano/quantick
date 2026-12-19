@@ -220,6 +220,15 @@ fn a_read_before_retention_reports_the_clip() {
     );
     let (_, end) = read(|visit| history.resting(window(1_000, 3_000, 64), visit));
     assert_eq!(end, FlowReadEnd::Complete);
+    let (runs, end) = read(|visit| history.resting(window(0, 500, 64), visit));
+    assert!(runs.is_empty());
+    assert_eq!(
+        end,
+        FlowReadEnd::ClippedByRetention {
+            retained_from_ms: 1_000
+        },
+        "a wholly evicted window is clipped, never complete"
+    );
 }
 
 #[test]

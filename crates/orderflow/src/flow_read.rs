@@ -158,8 +158,9 @@ impl FlowRead for LiquidityHistory {
     }
 
     fn resting(&self, window: FlowWindow, visit: &mut Visit<'_, LiquidityRun>) -> FlowReadEnd {
-        let Some(read) = Read::new(self, window) else {
-            return FlowReadEnd::Complete;
+        let read = match Read::new(self, window) {
+            Ok(read) => read,
+            Err(end) => return end,
         };
         // The same effective end `runs_intersecting` tests, so a resumed read
         // admits exactly the runs this one did not visit.
@@ -188,8 +189,9 @@ impl FlowRead for LiquidityHistory {
     }
 
     fn prints(&self, window: FlowWindow, visit: &mut Visit<'_, Aggression>) -> FlowReadEnd {
-        let Some(read) = Read::new(self, window) else {
-            return FlowReadEnd::Complete;
+        let read = match Read::new(self, window) {
+            Ok(read) => read,
+            Err(end) => return end,
         };
         let mut items: Vec<_> = self
             .aggressions_since(read.from_ms)
@@ -201,8 +203,9 @@ impl FlowRead for LiquidityHistory {
     }
 
     fn bbo_steps(&self, window: FlowWindow, visit: &mut Visit<'_, BboStep>) -> FlowReadEnd {
-        let Some(read) = Read::new(self, window) else {
-            return FlowReadEnd::Complete;
+        let read = match Read::new(self, window) {
+            Ok(read) => read,
+            Err(end) => return end,
         };
         let steps: Vec<&BboStep> = self
             .bbo()
@@ -228,8 +231,9 @@ impl FlowRead for LiquidityHistory {
         multiple: u32,
         visit: &mut Visit<'_, LiquidityEvent>,
     ) -> FlowReadEnd {
-        let Some(read) = Read::new(self, window) else {
-            return FlowReadEnd::Complete;
+        let read = match Read::new(self, window) {
+            Ok(read) => read,
+            Err(end) => return end,
         };
         let events = reductions_in(self, read.from_ms, window.until_ms, multiple);
         let items: Vec<_> = events
@@ -240,8 +244,9 @@ impl FlowRead for LiquidityHistory {
     }
 
     fn gaps(&self, window: FlowWindow, visit: &mut Visit<'_, CoverageGap>) -> FlowReadEnd {
-        let Some(read) = Read::new(self, window) else {
-            return FlowReadEnd::Complete;
+        let read = match Read::new(self, window) {
+            Ok(read) => read,
+            Err(end) => return end,
         };
         let mut items: Vec<_> = self
             .coverage_gaps()
@@ -262,15 +267,25 @@ struct Read {
 }
 
 impl Read {
-    /// `None` when nothing kept can intersect the window.
-    fn new(history: &LiquidityHistory, window: FlowWindow) -> Option<Self> {
+    /// The read's end at once when nothing kept can intersect the window:
+    /// clipped when retention emptied it, so a wholly evicted window is
+    /// never reported complete.
+    fn new(history: &LiquidityHistory, window: FlowWindow) -> Result<Self, FlowReadEnd> {
         let floor = history.meta().retained_from_ms;
         let clipped_at = floor.filter(|floor| *floor > window.from_ms);
         let from_ms = clipped_at.unwrap_or(window.from_ms);
-        (from_ms < window.until_ms).then_some(Self {
-            from_ms,
-            clipped_at,
-        })
+        if from_ms < window.until_ms {
+            Ok(Self {
+                from_ms,
+                clipped_at,
+            })
+        } else {
+            Err(Self {
+                from_ms,
+                clipped_at,
+            }
+            .finish(Paged::Done, Resume::Point))
+        }
     }
 
     fn finish(self, paged: Paged, resume: Resume) -> FlowReadEnd {
