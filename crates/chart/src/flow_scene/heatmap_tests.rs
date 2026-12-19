@@ -319,7 +319,8 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
         event(2, 0.3, LiquidityEvidence::AggressionAligned),
         event(3, 0.9, LiquidityEvidence::DepthOnly),
         event(4, 0.95, LiquidityEvidence::AggressionAligned),
-    ];
+    ]
+    .into();
     let both_maps = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
@@ -399,7 +400,7 @@ fn a_depth_only_pull_draws_only_on_wide_enough_columns() {
         viewport.set_px_per_bar(px);
         let layout = ProjectedLayout::new(rect(0.0, 0.0, 800.0, 400.0), &viewport, 2, 0, 2, 0.0);
         let mut projection = projection();
-        projection.liquidity_events = vec![event(1, 0.2, evidence)];
+        projection.liquidity_events = vec![event(1, 0.2, evidence)].into();
         let scene = liquidity_events(frame(&projection, layout, &style, true), &[]);
         assert_eq!(
             meshes(&scene) > 0,

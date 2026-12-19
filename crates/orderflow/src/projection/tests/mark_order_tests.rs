@@ -122,7 +122,7 @@ fn a_frame_over_the_reduction_cap_keeps_what_one_sort_kept() {
     let grouping =
         EffectiveGrouping::resolve(DisplayGrouping::default(), Decimal::ONE, Decimal::TEN);
     let mut settled = SettledProjection::empty(true, grouping);
-    settled.liquidity_events = (0..30).map(reduction).collect();
+    settled.liquidity_events = std::sync::Arc::new((0..30).map(reduction).collect());
     let live: Vec<_> = (30..70).map(reduction).collect();
     let config = HeatmapConfig {
         max_visible_cells: 25,
