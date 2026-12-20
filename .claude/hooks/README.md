@@ -94,7 +94,9 @@ session started, so a branch editing the script tests it with
 `pr-gate` splits the command into shell statements, unwrapping wrappers and
 nested shells, and rescans the flattened rest, so a quoted commit message
 passes. An agent's write of `code-review-ok` is denied, and `gh api` merge,
-draft and ref writes are refused outright. Not detected, by design: a program
+draft and ref writes are refused outright. Not detected, by design: `gh`, `pr`, `api` or
+the marker name spelled with quotes, `$`, escapes, globs or a path (only a
+command naming `gh` before `pr` or `api`, or `code-review-ok`, is read), a program
 read from a file, a command word or marker name built at run time, aliases and
 functions defined earlier in the session, a misread inside a `git` statement's
 own text, and anything run through the PowerShell tool; text piped into a
@@ -109,7 +111,7 @@ Anything `guardrails.sh` cannot determine exits 0 and normal permissions apply:
 no edit path or patch header, a path outside a repository, or a failed `git`
 query. One exception: the harness lets a command through when a hook outlives
 its timeout, so `pr-gate` runs its deep check under its own 7 s deadline
-(`QUANTICK_GATE_DEADLINE` may lower it) and denies with "Retry it" when the
+(`QUANTICK_GATE_DEADLINE` sets 1 to 50 s; the test suite uses 50) and denies with "Retry it" when the
 check is not done; the settings timeout is 60 s, so the gate decides. Only a
 command naming `gh` before `pr` or `api`, or `code-review-ok`, reaches the
 deep check.

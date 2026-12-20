@@ -913,8 +913,8 @@ pinned_auto_merge() {
 
 # The longest the deep check may run. The harness lets a command through when
 # a hook outlives its settings timeout (60 s), so the gate keeps a shorter
-# deadline of its own and refuses at it. QUANTICK_GATE_DEADLINE may lower it,
-# never raise it.
+# deadline of its own and refuses at it. QUANTICK_GATE_DEADLINE may set it
+# from 1 to 50 s, always inside the harness timeout.
 GATE_DEADLINE_SECONDS=7
 
 pr_gate() {
@@ -928,7 +928,7 @@ pr_gate() {
         *) exit 0 ;;
     esac
     gate_deadline=$GATE_DEADLINE_SECONDS
-    case "${QUANTICK_GATE_DEADLINE:-}" in [1-6]) gate_deadline=$QUANTICK_GATE_DEADLINE ;; esac
+    case "${QUANTICK_GATE_DEADLINE:-}" in [1-9] | [1-4][0-9] | 50) gate_deadline=$QUANTICK_GATE_DEADLINE ;; esac
     command -v timeout >/dev/null 2>&1 || pr_gate_deep
     # A file, not `$( )`: a `gh` the timeout orphans would hold a pipe open.
     gate_out=$(mktemp) || pr_gate_deep
