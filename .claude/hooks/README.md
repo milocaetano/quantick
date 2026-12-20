@@ -13,44 +13,30 @@ trust in its `/hooks` screen
 | Mode | Event | Acts on | Effect |
 | --- | --- | --- | --- |
 | `worktree-guard` | `PreToolUse` | `Edit`, `Write`, `NotebookEdit`, `apply_patch` | Denies the write when it lands in the main checkout while that checkout is on `main`. |
-| `pr-gate` | `PreToolUse` | `Bash`, `exec_command` | Denies a non-draft `gh pr create`, `gh pr ready` and `gh pr merge` until a current `code-review-ok` matches the exact change; draft creation is ungated, except on an `implement` branch. Ready and merge also name the PR number and want full CI at the exact head. |
-| `commit-reminder` | `PostToolUse` | `Bash` | Cannot block (the commit already landed). After a `git commit` on a branch ahead of `origin/main`, says the gate is coming: a draft opens freely, and leaving draft wants `code-review-ok` (an `implement` branch owes it before any PR). |
+| `pr-gate` | `PreToolUse` | `Bash`, `exec_command` | Denies a non-draft `gh pr create`, `gh pr ready` and `gh pr merge` until a current `code-review-ok` matches the exact change; draft creation is ungated, except on an `implement` branch. Merge is only head-pinned auto-merge into `main`; ready also names the PR number and wants full CI at the exact head. Fails closed at a 7 s deadline. |
 | `guard-watch` | `PostToolUse` | `Edit`, `Write`, `apply_patch` | Cannot block. Runs the already-built `target/debug/quantick-guards --file` over each file just written, never cargo, and reports what the repository guards found. Silent when nothing was found, when the binary has not been built, or when the file is outside a repository. |
 | `review-verdict` | `PostToolUse`, `SubagentStop` | `SubagentHandback` | Cannot block. Records `code-review-ok` from a review subagent's `REVIEW-VERDICT` line; see the `implement` tier. Claude Code only. |
-| `machine-check` | `SessionStart` | the machine's cargo config | Cannot block. When cargo has no `build.jobs` cap, tells the session to bring [the machine setup](../../docs/dev-machine.md) to the user and run it only with their consent; silent once a cap exists. Fires on `startup` only. |
-
-## Non-main bases: `mission-base`
-
-A task that targets a `feat/*` or `feature/*` branch records
-`<branch> origin/<target> <parent issue|none> <grant|none>` in its git dir's
-`mission-base` (a legacy name), read by
-`mission_base.sh`. A `/feature` child names its parent issue and merge grant;
-its key binds the target ref and tip as well as the diff. Invalid records fail
-closed; ready verifies the PR base/head, and merge additionally requires the
-persisted grant, current base, passing CI and the explicit head-pinned
-command. Auto-merge and queue shortcuts into these bases stay the user's.
-GitHub branch protections are the security boundary.
 
 ## Where the gate sits
 
 A draft PR ships nothing - it cannot be merged - so it opens with no marker.
 Leaving draft is where work leaves the branch: a non-draft `gh pr create`,
 `gh pr ready` and `gh pr merge` each want a current `code-review-ok`, the
-exact-diff key recorded from the code-review skill's verdict. Ready and merge must name the PR
-number and want full CI green at the exact HEAD (see *Full CI at the exact
-head*). No agent merges to `main` by hand: after handoff it may run
-`gh pr merge <n> --auto --merge|--squash --match-head-commit <reviewed HEAD>`,
-alone or behind one `cd <worktree> &&`, on its own open non-draft PR into
-`main` (`mission_base.sh check-pr ... auto-merge`), and GitHub merges once
-the PR's protections pass. Any other merge form into `main` (immediate,
-unpinned, `--admin`, `--rebase`, another repository, compound) is refused, as
-are `gh api` merges; force-push and direct pushes are GitHub's to refuse. A
-`/feature` base keeps its identity, grant and CI check. No other review gates a
-PR.
+exact-diff key recorded from the code-review skill's verdict. Ready must name the PR
+number and wants full CI green at the exact HEAD (see *Full CI at the exact
+head*). No agent merges by hand: after handoff it may run
+`gh pr merge <n> --auto --merge|--squash --match-head-commit <reviewed HEAD>`
+on its own open non-draft PR into `main`, and the ruleset's required `ci-ok`
+holds the merge until CI is green. Any other merge form (immediate,
+unpinned, `--admin`, `--no-verify`, `--rebase`, another repository, a `$( )`
+sha, compound) is refused, as are `gh api` merges; force-push and direct
+pushes are GitHub's to refuse. No other review gates a PR.
 
-The pinned forms compare by string equality after stripping **one** leading
-`cd <dir> &&` (a directory without spaces), the directory the gate judges;
-a second `cd`, `;`, `||` or trailing command fails the comparison. Running
+The pinned merge is read after stripping **one** leading `cd <dir> &&` (a
+directory without spaces), the directory the gate judges, and a trailing
+`2>&1` or `| tail [-n] [-N]`; its flags may come in any order and the sha may
+be quoted. A second `cd`, `;`, `||`, `$`, another pipe or any other word is
+refused. Running
 `gh pr merge` or `gh pr ready` through the PowerShell tool, which the `Bash`
 matcher does not cover, is prohibited: a denial is reported to the
 coordinator, never routed around.
@@ -69,8 +55,8 @@ Python suites.
 
 | Event | Runs |
 | --- | --- |
-| Push to a draft PR | `gate`, then `fast` |
-| Push to a draft labelled `full-ci`, or adding that label | `gate`, then `fast` (push only) plus the nine full jobs |
+| Push to a draft PR | `gate` |
+| Push to a draft labelled `full-ci`, or adding that label | `gate`, then the nine full jobs |
 | Draft flipped to ready | `gate`, then the nine full jobs, unless `gate` finds them already green at this head |
 | Push to a ready PR, push to `main` | `gate`, then the nine full jobs |
 | Any of these on a prose-only pull request | `gate`, then `rust-skip` |
@@ -85,11 +71,10 @@ job, a missing `gate`, or a newer run whose `gate` built Rust. Exit 2 means
 GitHub could not answer, and the gate turns that into `ask`, never a pass; a
 commit GitHub has never seen is not green.
 
-`pr-gate` calls it for `gh pr ready` and `gh pr merge`, after the code-review
-marker, against the reviewed local HEAD. The denial names the way through:
-`gh pr edit <pr> --add-label full-ci`, wait for the full jobs, retry. The
-integration merge check accepts `skipping` as well as `pass`, since the
-draft-only `fast` job is skipped on every ready head.
+`pr-gate` calls it for `gh pr ready`, after the code-review marker, against
+the reviewed local HEAD. The denial names the way through:
+`gh pr edit <pr> --add-label full-ci`, wait for the full jobs, retry. A merge
+owes no such check here: the ruleset's required `ci-ok` holds auto-merge.
 
 ## The review marker
 
@@ -118,11 +103,16 @@ flattened scan. The markers are workflow evidence, not a security boundary; GitH
 protections own enforcement. `worktree-guard` likewise does not see writes
 driven from a shell.
 
-## Fail-open by design
+## Fail-open by design, except the deadline
 
 Anything `guardrails.sh` cannot determine exits 0 and normal permissions apply:
 no edit path or patch header, a path outside a repository, or a failed `git`
-query. The rules it protects are also written in `CLAUDE.md`.
+query. One exception: the harness lets a command through when a hook outlives
+its timeout, so `pr-gate` runs its deep check under its own 7 s deadline
+(`QUANTICK_GATE_DEADLINE` may lower it) and denies with "Retry it" when the
+check is not done; the settings timeout is 60 s, so the gate decides. Only a
+command naming `gh` before `pr` or `api`, or `code-review-ok`, reaches the
+deep check.
 
 ## Overrides
 
@@ -164,18 +154,9 @@ worktree still sits at that HEAD, whatever its tier: `pass` writes
 `review_key`, the key pr-gate computes, so a later commit leaves it stale;
 `fail` removes the record; no line changes nothing. Codex has no such event,
 and pr-gate refuses an agent's own write of the marker, so under Codex the user
-runs the recording command pr-gate prints, outside the agent. Against `main` or a plain
-target no full-CI check is asked for to open or ready a PR; the `main` auto-merge
-owes it like every merge. Into a `feature/*` base with a parent issue (a `/feature` child), the general gate applies:
-the same marker, full CI at the exact head and, for a merge, the persisted
-grant. A plain
-`/implement` PR into a `feat/*` or `feature/*` branch records
-`<branch> origin/<target> none none` in `mission-base`: the review and its key
-measure against that target, `gh pr create` must name `--base <target>`, and the
-merge stays the user's unless the user lists that exact target, one branch per
-line, in the common git dir's `agent-merge-grant`. A listed target lets the
-agent run `gh pr merge` once every PR check passes or is skipped; `main` is
-never grantable.
+runs the recording command pr-gate prints, outside the agent. No full-CI
+check is asked for to open or ready an `implement` PR; `ci-ok` holds its
+auto-merge.
 
 ## Tests
 

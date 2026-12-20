@@ -1,28 +1,22 @@
 #!/bin/sh
 # Agent guardrails for quantick. See .claude/hooks/README.md.
 #
-# Three CLAUDE.md rules were enforceable only by an agent remembering them.
-# The first three modes make the harness enforce them instead. The fourth
-# enforces nothing and is not a gate: it carries news from a check that
-# already exists, and says so where it is defined.
+# Two CLAUDE.md rules were enforceable only by an agent remembering them; the
+# first two modes make the harness enforce them. The others block nothing.
 #
 #   worktree-guard    PreToolUse on Edit|Write|NotebookEdit. Denies a write
 #                     that lands in the main checkout while it sits on the
 #                     main branch ("one goal, one worktree").
 #   pr-gate           PreToolUse on Bash. Denies an agent's write of
 #                     `code-review-ok`, a `gh api` merge or un-draft, and a
-#                     non-draft `gh pr
-#                     create`, `gh pr ready` and `gh pr merge` until a
-#                     current `code-review-ok` matches the exact change;
-#                     an `implement` branch owes it before any PR, draft
-#                     included. Ready and merge also want full CI (every
-#                     job in FULL_CI_CHECKS) green at the exact HEAD, read
-#                     by the sibling `full_ci.sh`: draft pushes run only
-#                     `gate` and the fast job, so readiness is where it is
-#                     owed (a prose-only head owes `gate` and `rust-skip`).
-#   commit-reminder   PostToolUse on Bash. Cannot block (the commit
-#                     already landed); says the gate is coming and how to
-#                     satisfy it.
+#                     non-draft `gh pr create`, `gh pr ready` and `gh pr
+#                     merge` until a current `code-review-ok` matches the
+#                     exact change; an `implement` branch owes it before any
+#                     PR, draft included. A merge is only head-pinned
+#                     auto-merge into main; `ci-ok` holds it until CI is
+#                     green. Ready also wants full CI (every job in
+#                     FULL_CI_CHECKS) green at the exact HEAD, read by the
+#                     sibling `full_ci.sh`. Fails closed at its own deadline.
 #   guard-watch       PostToolUse on Edit|Write. Not a gate: runs the
 #                     repository guards over the file just written, using
 #                     the already-built binary, and reports. It never
@@ -31,9 +25,6 @@
 #   review-verdict    PostToolUse on SubagentHandback, and SubagentStop.
 #                     Records `code-review-ok` from a review subagent's
 #                     verdict line, so the agent never writes it.
-#   machine-check     SessionStart. Not a gate: when cargo on this machine
-#                     has no `build.jobs` cap, tells the session to bring
-#                     docs/dev-machine.md to the user before building.
 #
 # What `shell_statements` can and cannot see is listed where it is defined and
 # in README.md; every spelling it claims has a case in guardrails_test.sh, and
@@ -44,10 +35,10 @@
 # gate that looks armed and is not, and the filtering is covered by
 # guardrails_test.sh either way.
 #
-# Fail-open by design: anything this script cannot determine exits 0 and the
-# normal permission flow applies. A guardrail that blocks the session over its
-# own bugs is worse than no guardrail, and the rules are also written down in
-# CLAUDE.md.
+# Fail-open by design, with one exception: pr-gate refuses a gated command its
+# deep check cannot finish by GATE_DEADLINE_SECONDS. Anything else this script
+# cannot determine exits 0 and the normal permission flow applies. A guardrail
+# that blocks the session over its own bugs is worse than no guardrail.
 #
 # POSIX sh, no jq: it runs under Git Bash on Windows, under dash in CI.
 
@@ -539,14 +530,6 @@ shell_statements() {
         END { split_all(s, 0) }'
 }
 
-# True when the command actually runs `$2` as a statement, rather than merely
-# mentioning it. A commit message body reaches the hook inside the command
-# string, so a free substring match blocks `git commit -F -` whenever the
-# message happens to name the gated command.
-runs_command() {
-    shell_statements "$1" | grep -qE "^$2([[:space:]]|\$)"
-}
-
 # The directory the command operates on. The payload's `cwd` is the session's,
 # which resets between calls, while every agent command reaches its worktree
 # with a leading `cd <dir> &&`. Trusting `cwd` alone made the gate judge the
@@ -663,21 +646,7 @@ declared_tier() {
 # The last row is the point. A sha-keyed marker survives a rebase that lands the
 # branch on top of someone else's edits to the very files it changes, which is
 # the case most deserving of a second look. A diff-keyed one does not.
-review_base() {
-    base_record=$(marker_path "$1" mission-base) || return 1
-    if [ -e "$base_record" ]; then
-        sh "$(dirname "$0")/mission_base.sh" base "$1"
-    else
-        printf 'origin/%s\n' "$MAIN_BRANCH"
-    fi
-}
-
 review_key() {
-    key_record=$(marker_path "$1" mission-base) || return 1
-    if [ -e "$key_record" ]; then
-        sh "$(dirname "$0")/mission_base.sh" key "$1"
-        return $?
-    fi
     # The preconditions are checked first, and the diff is then piped *raw*.
     # Capturing it in $( ) first would strip the trailing newline, so this
     # function and the recording command the denial prints - a plain
@@ -716,9 +685,6 @@ require_marker() {
     # Every doc on this branch spells the command with the `cd`; the message
     # must not be the one place that drops it.
     require_record="git -C \\\"$require_dir\\\" diff origin/$MAIN_BRANCH...HEAD | git hash-object --stdin > \\\"$require_file\\\""
-    if [ -e "$(marker_path "$require_dir" mission-base)" ]; then
-        require_record="sh .claude/hooks/mission_base.sh key \\\"$require_dir\\\" > \\\"$require_file\\\""
-    fi
     if [ "$require_name" = "$IMPLEMENT_MARKER" ]; then
         # The agent never writes this marker, and pr-gate refuses the write;
         # the review-verdict hook records it, and under Codex, which has no
@@ -917,22 +883,68 @@ pr_number() {
     printf '%s' "$number_words"
 }
 
-# Leave the gate without a decision, so the normal flow continues.
-pass_pr_gate() {
-    exit 0
+# The PR number of the one merge an agent may run into `main`, or failure:
+# `gh pr merge <n> --auto --squash|--merge --match-head-commit <HEAD>`, flags
+# in any order, the sha literal (quotes allowed) and equal to `$2`. Behind one
+# `cd <dir> &&` (see `bare_statement`) and before a trailing `2>&1` or
+# `| tail [-n] [-N]`, which only trim output. Any other character - `$`,
+# `(`, `;`, `&`, `|`, a newline, a `/` of `--repo o/r` - or any other word,
+# `--admin` and `--no-verify` among them, is refused.
+pinned_auto_merge() {
+    [ -n "$2" ] || return 1
+    pin=$(bare_statement "$1" |
+        sed 's/[[:space:]]*\(2>&1[[:space:]]*\)\{0,1\}|[[:space:]]*tail\([[:space:]]\{1,\}-n\{0,1\}[[:space:]]*-\{0,1\}[0-9]\{1,\}\)\{0,1\}[[:space:]]*$//; s/[[:space:]]\{1,\}2>&1[[:space:]]*$//')
+    case "$pin" in
+        '' | *[!A-Za-z0-9\ \'\"-]*) return 1 ;;
+    esac
+    printf '%s\n' "$pin" | tr -d "'\"" | awk -v head="$2" '
+        $1 != "gh" || $2 != "pr" || $3 != "merge" || $4 !~ /^[0-9]+$/ { exit 1 }
+        {
+            for (i = 5; i <= NF; i++) {
+                if ($i == "--auto") auto++
+                else if ($i == "--squash" || $i == "--merge") how++
+                else if ($i == "--match-head-commit" && i < NF) { pins++; sha = tolower($(++i)) }
+                else exit 1
+            }
+            if (auto != 1 || how != 1 || pins != 1 || sha != tolower(head)) exit 1
+            print $4
+        }'
 }
+
+# The longest the deep check may run. The harness lets a command through when
+# a hook outlives its settings timeout (60 s), so the gate keeps a shorter
+# deadline of its own and refuses at it. QUANTICK_GATE_DEADLINE may lower it,
+# never raise it.
+GATE_DEADLINE_SECONDS=7
 
 pr_gate() {
     gate_raw=$(json_string_field command)
     # Every Bash call passes here, and each spawn costs tens of milliseconds on
-    # Windows. A command with no `gh` or `review` in any case, and no quote,
-    # escape, `$`, backtick, brace or glob that could build either, runs none
-    # of them. A JSON quote is `\"`, so it counts as an escape here.
+    # Windows. Only a command naming `gh` before `pr` or `api`, or the review
+    # marker, reaches the deep check.
     case "$gate_raw" in
-        *[gG][hH]* | *[rR][eE][vV][iI][eE][wW]* | *[\\\'\$\`{?*[]*) ;;
+        *[gG][hH][[:space:]]*[pP][rR]* | *[gG][hH][[:space:]]*[aA][pP][iI]* | \
+            *[cC][oO][dD][eE]-[rR][eE][vV][iI][eE][wW]-[oO][kK]*) ;;
         *) exit 0 ;;
     esac
-    command=$(json_command "$gate_raw")
+    gate_deadline=$GATE_DEADLINE_SECONDS
+    case "${QUANTICK_GATE_DEADLINE:-}" in [1-6]) gate_deadline=$QUANTICK_GATE_DEADLINE ;; esac
+    command -v timeout >/dev/null 2>&1 || pr_gate_deep
+    # A file, not `$( )`: a `gh` the timeout orphans would hold a pipe open.
+    gate_out=$(mktemp) || pr_gate_deep
+    printf '%s' "$input" | timeout "$gate_deadline" sh "$0" pr-gate-deep > "$gate_out"
+    gate_status=$?
+    gate_decision=$(cat "$gate_out")
+    rm -f "$gate_out"
+    case "$gate_status" in
+        124 | 137) deny "\"pr-gate did not finish its check within $gate_deadline s, so the command is refused rather than let through. Retry it.\"" ;;
+    esac
+    [ -z "$gate_decision" ] || printf '%s\n' "$gate_decision"
+    exit 0
+}
+
+pr_gate_deep() {
+    command=$(json_command "$(json_string_field command)")
     gate_lines=$(shell_statements "$command")
 
     # The review's record is written by the review-verdict hook, or under
@@ -955,15 +967,8 @@ pr_gate() {
     gate_unknown=
     unknown_gated "$gate_lines" && gate_unknown=1
 
-    # Which of the three the command is, because they are gated differently:
-    # `create` opens the PR that carries the findings, while `ready` and
-    # `merge` are the two ways work leaves the branch.
-    #
-    # Tested most-restrictive first, and that order is the rule rather than a
-    # preference. A line may run more than one of them — `gh pr create --draft
-    # && gh pr ready` is the natural way to end phase one and open phase two —
-    # and matching `create` first would hand that line the draft exemption and
-    # let the `gh pr ready` beside it through with no review at all.
+    # Tested most-restrictive first, and that order is the rule: `gh pr create
+    # --draft && gh pr ready` must be judged as the ready, not as a draft.
     if has_statement "$gate_lines" "gh pr merge"; then
         gate_action=merge
     elif has_statement "$gate_lines" "gh pr ready"; then
@@ -978,212 +983,68 @@ pr_gate() {
     [ -z "$gate_unknown" ] ||
         deny '"Run the gated command alone: something beside it spells another gated call or a marker write the gate cannot read, and the two cannot share one check."'
 
-    # Phase one ends at a draft PR, and a draft ships nothing: it cannot be
-    # merged, and `gh pr ready` below is where the review is wanted.
-    #
-    # `--draft=false` is spelled out rather than left to the match. It is the
-    # one spelling that contains the flag and means the opposite of it, and a
-    # gate that reads it as a draft opens an ungated real PR.
     dir=$(effective_dir "$command" "$(normalize_path "$(json_string_field cwd)")")
     [ -d "$dir" ] || exit 0
-
-    # An `implement` branch owes its one code-review before any PR opens,
-    # draft included. Green CI and the PR's protections are what protect
-    # `main` past it. Against `main`, or a feat/* or feature/* branch recorded
-    # with no parent issue; a /feature child keeps its own authorization and
-    # identity checks in the full gate.
-    implement_base=$(review_base "$dir" 2>/dev/null) || implement_base=
+    gate_head=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
 
     # No agent merges to `main` by hand: after handoff it enables auto-merge
-    # pinned to the reviewed HEAD, run alone, and GitHub merges once the PR's
-    # protections pass. Any other form is refused before any marker read or
-    # network call: the hook runs under a 10 s timeout, and a hook that times
-    # out lets the command through. The review, full CI and PR identity are
-    # checked below, as for every merge.
-    if [ "$gate_action" = merge ] && [ "$implement_base" = "origin/$MAIN_BRANCH" ]; then
-        main_merge=$(gh_statement "$gate_lines" "gh pr merge" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-        main_pr=$(pr_number "$main_merge")
-        main_head=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
-        [ -n "$main_pr" ] && [ -n "$main_head" ] && [ "$main_merge" = "$(bare_statement "$command")" ] &&
-            case "$main_merge" in
-                "gh pr merge $main_pr --auto --merge --match-head-commit $main_head" | \
-                    "gh pr merge $main_pr --auto --squash --match-head-commit $main_head") ;;
-                *) false ;;
-            esac ||
-            deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>`; no immediate merge, --admin or alternate repository."'
+    # pinned to the reviewed HEAD, and GitHub merges once `ci-ok` passes.
+    # Refused before any marker read or network call.
+    if [ "$gate_action" = merge ]; then
+        gate_pr=$(pinned_auto_merge "$command" "$gate_head") ||
+            deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command."'
     fi
 
-    if [ "$(declared_tier "$dir")" = "$IMPLEMENT_TIER" ] &&
-        { [ "$implement_base" = "origin/$MAIN_BRANCH" ] ||
-            sh "$(dirname "$0")/mission_base.sh" implement-target "$dir" >/dev/null 2>&1; }; then
-        implement_target=${implement_base#origin/}
-        # `gh pr create` defaults to `main`, which would carry the target's
-        # whole stack into a PR nobody meant to open. Read from the unquoted
-        # words, one value exactly: `gh` takes the last of several, and a title
-        # may name the flag. Whichever verb ranks highest on the line.
-        if [ "$implement_target" != "$MAIN_BRANCH" ] &&
-            has_statement "$gate_lines" "gh pr create"; then
-            implement_named=$(unquoted_arguments "$(gh_statement "$gate_lines" "gh pr create")" |
-                sed 's/\\[nrt]/ /g' |
-                tr -s ' \t\r\n\\' '\n' |
-                awk 'named { print; named = 0; next }
-                    /^(--base|-B)$/ { named = 1; next }
-                    /^--base=/ { sub(/^--base=/, ""); print; next }
-                    /^-B./ { sub(/^-B/, ""); print }')
-            [ "$implement_named" = "$implement_target" ] ||
-                deny "\"This branch targets $implement_target: run \`gh pr create --base $implement_target\`, once and unquoted, with the text in \`--body-file\`.\""
-        fi
-        implement_key=$(review_key "$dir")
-        if [ -z "$implement_key" ]; then
-            [ "$implement_target" = "$MAIN_BRANCH" ] ||
-                deny '"Review identity against the target cannot be computed; no fallback approval is available."'
-            implement_key=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || exit 0
-        fi
-        require_marker "$dir" "$implement_key" "$IMPLEMENT_MARKER" \
-            "an implement branch opens its PR only after code-review" \
-            "Run the code-review skill over \`git diff $implement_base...HEAD\` and fix its valid findings"
-        if [ "$gate_action" = merge ] && [ "$implement_target" != "$MAIN_BRANCH" ]; then
-            # The trader may grant agent merges into a named non-main target by
-            # listing it, one branch per line, in the common git dir's
-            # `agent-merge-grant`. `main` is never grantable. A granted merge
-            # still needs every PR check passing or skipped.
-            implement_grant="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/agent-merge-grant"
-            if [ -f "$implement_grant" ] &&
-                grep -qxF "$implement_target" "$implement_grant"; then
-                implement_merge=$(gh_statement "$gate_lines" "gh pr merge")
-                implement_pr=$(pr_number "$implement_merge")
-                implement_head=$(git -C "$dir" rev-parse HEAD)
-                # The grant covers this reviewed branch's own PR into the
-                # target, in the head-pinned form only: no other PR, no
-                # --admin, --auto or alternate repository.
-                [ "$implement_merge" = "$(bare_statement "$command")" ] &&
-                    case "$implement_merge" in
-                        "gh pr merge $implement_pr --merge --match-head-commit $implement_head" | \
-                            "gh pr merge $implement_pr --squash --match-head-commit $implement_head") ;;
-                        *) false ;;
-                    esac ||
-                    deny '"Granted merges run alone, as `gh pr merge <number> --merge|--squash --match-head-commit <HEAD>`."'
-                sh "$(dirname "$0")/mission_base.sh" check-pr "$dir" "$implement_pr" ready >/dev/null 2>&1 ||
-                    deny "\"Name the PR whose base is $implement_target and whose head is this reviewed branch, after a fetch.\""
-                implement_checks=$(cd "$dir" && gh pr checks "$implement_pr" --json bucket --jq '.[].bucket' 2>/dev/null) ||
-                    deny '"Cannot read the PR checks for the granted merge."'
-                [ -n "$implement_checks" ] && [ -z "$(printf '%s\n' "$implement_checks" | grep -v -e '^pass$' -e '^skipping$')" ] ||
-                    deny '"Granted merge waits for every PR check to pass."'
-                exit 0
-            fi
-            deny "\"Merge to $implement_target is reserved exclusively for the user; do not enable auto-merge or enqueue it.\""
-        fi
-        # A reused worktree may hold a PR into another base, and this review
-        # covered only the diff against the target.
-        if [ "$gate_action" = ready ] && [ "$implement_target" != "$MAIN_BRANCH" ]; then
-            implement_pr=$(pr_number "$(gh_statement "$gate_lines" "gh pr ready")")
-            sh "$(dirname "$0")/mission_base.sh" check-pr "$dir" "$implement_pr" ready >/dev/null 2>&1 ||
-                deny "\"Name one PR number whose base is $implement_target and whose head is this reviewed branch, after a fetch.\""
-        fi
-        # A main auto-merge goes on to the full-CI and identity checks below.
-        [ "$gate_action" = merge ] || pass_pr_gate "$dir"
-    fi
-
-    if [ "$gate_action" = create ]; then
-        gate_statement=$(gh_statement "$gate_lines" "gh pr create")
-        if draft_flag "$gate_statement"; then
-            pass_pr_gate "$dir"
-        fi
-    fi
-
-    gate_base=$(review_base "$dir") || deny '"Review base is invalid or unavailable; reconcile the branch-bound mission-base record (campaign/* bases are retired: retarget to main, feat/* or feature/*)."'
     key=$(review_key "$dir")
-    if [ -z "$key" ]; then
-        [ "$gate_base" = "origin/$MAIN_BRANCH" ] || deny '"Review identity against the base cannot be computed; no fallback approval is available."'
-        # The branch's own change cannot be identified - no origin/<main>, an
-        # unrelated history. Fall back to the commit, which is what this gate
-        # keyed on before diffs. That is strictly stricter than failing open,
-        # and a checkout without origin/<main> is outside this workflow anyway:
-        # every review in it measures against that ref.
-        key=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || exit 0
-    fi
+    # No origin/<main> or an unrelated history: key on the commit, stricter
+    # than failing open.
+    [ -n "$key" ] || key=$gate_head
     [ -n "$key" ] || exit 0
 
-    # Every branch owes what an implement branch owes: the code-review at this
-    # exact change; full CI and the merge rules below still apply. A /feature
-    # child integrates under its persisted grant.
-    require_marker "$dir" "$key" "$IMPLEMENT_MARKER" \
-        "no branch ships without a code-review" \
-        "Run the code-review skill over \`git diff $gate_base...HEAD\` and fix its valid findings"
-    [ "$gate_action" = create ] && pass_pr_gate "$dir"
-    gate_pr=$(pr_number "$(gh_statement "$gate_lines" "gh pr $gate_action")")
+    # An `implement` branch owes its one code-review before any PR opens,
+    # draft included, and then goes ready on it alone. Any other branch opens
+    # a draft freely: a draft ships nothing.
+    if [ "$(declared_tier "$dir")" = "$IMPLEMENT_TIER" ]; then
+        require_marker "$dir" "$key" "$IMPLEMENT_MARKER" \
+            "an implement branch opens its PR only after code-review" \
+            "Run the code-review skill over \`git diff origin/$MAIN_BRANCH...HEAD\` and fix its valid findings"
+        [ "$gate_action" = merge ] || exit 0
+    else
+        [ "$gate_action" = create ] && draft_flag "$(gh_statement "$gate_lines" "gh pr create")" && exit 0
+        require_marker "$dir" "$key" "$IMPLEMENT_MARKER" \
+            "no branch ships without a code-review" \
+            "Run the code-review skill over \`git diff origin/$MAIN_BRANCH...HEAD\` and fix its valid findings"
+        [ "$gate_action" = create ] && exit 0
+    fi
+
+    # The ruleset's required `ci-ok` holds the auto-merge until full CI is
+    # green, so the merge owes only its own PR's identity here.
+    if [ "$gate_action" = merge ]; then
+        gate_identity=$(cd "$dir" && gh pr view "$gate_pr" --json baseRefName,headRefName,headRefOid,state,isDraft,isCrossRepository \
+            --jq '[.baseRefName,.headRefName,.headRefOid,.state,(.isDraft|tostring),(.isCrossRepository|tostring)] | join(" ")' 2>/dev/null)
+        [ "$gate_identity" = "$MAIN_BRANCH $(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null) $gate_head OPEN false false" ] ||
+            deny '"Auto-merge names the open, non-draft PR from this branch into main, its head at this reviewed HEAD, after a fetch."'
+        exit 0
+    fi
+
+    gate_pr=$(pr_number "$(gh_statement "$gate_lines" "gh pr ready")")
     [ -n "$gate_pr" ] || deny '"Name the PR number explicitly."'
 
-    # Draft pushes run only `gate` and the fast job, so readiness is where
-    # full CI is owed: every FULL_CI_CHECKS verdict at the exact reviewed HEAD
-    # (or, for a prose-only head, `gate` with its `rust-skip`), read from the
-    # sibling script that owns the list.
+    # Draft pushes run only `gate`, so readiness is where full CI is owed:
+    # every FULL_CI_CHECKS verdict at the exact reviewed HEAD (or, for a
+    # prose-only head, `gate` with its `rust-skip`), read from the sibling
+    # script that owns the list.
     full_ci_script="$(dirname "$0")/full_ci.sh"
     [ -f "$full_ci_script" ] ||
-        ask '"Full CI at the exact head cannot be verified because full_ci.sh is not beside the gate; the fast draft job is not readiness evidence."'
+        ask '"Full CI at the exact head cannot be verified because full_ci.sh is not beside the gate."'
     full_ci_reason=$(sh "$full_ci_script" verify "$dir" 2>&1 >/dev/null)
     full_ci_status=$?
     if [ "$full_ci_status" -eq 2 ]; then
         ask "\"Full CI at the exact head could not be read from GitHub; unknown is not green. $full_ci_reason\""
     elif [ "$full_ci_status" -ne 0 ]; then
-        deny "\"Full final-head CI gates \`gh pr $gate_action\`: $full_ci_reason The draft's fast job is a signal, not the verdict. Run full CI on this head with \`gh pr edit $gate_pr --add-label full-ci\`, wait for every full-CI job to pass, then retry.\""
+        deny "\"Full final-head CI gates \`gh pr ready\`: $full_ci_reason Run full CI on this head with \`gh pr edit $gate_pr --add-label full-ci\`, wait for every full-CI job to pass, then retry.\""
     fi
-
-    if [ "$gate_action" = merge ] && [ "$gate_base" != "origin/$MAIN_BRANCH" ]; then
-        # Only this explicit, head-pinned form is supported, bare or behind the
-        # single `cd <worktree> &&` that reaches the task worktree. This also
-        # rejects --admin, --auto, alternate repositories and merge-queue
-        # shortcuts.
-        gate_merge=$(gh_statement "$gate_lines" "gh pr merge" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-        gate_whole=$(bare_statement "$command")
-        [ "$gate_merge" = "$gate_whole" ] || deny '"Run one merge command from the task worktree; compound commands cannot share an authorization check."'
-        gate_head=$(git -C "$dir" rev-parse HEAD)
-        case "$gate_merge" in
-            "gh pr merge $gate_pr --merge --match-head-commit $gate_head"|"gh pr merge $gate_pr --squash --match-head-commit $gate_head") ;;
-            *) deny '"Agent merges require an explicit PR, --merge or --squash, and --match-head-commit with the reviewed HEAD; no auto-merge, admin override or alternate repository."' ;;
-        esac
-    fi
-    if [ "$gate_base" = "origin/$MAIN_BRANCH" ]; then
-        if [ "$gate_action" = merge ] &&
-            ! sh "$(dirname "$0")/mission_base.sh" check-pr "$dir" "$gate_pr" auto-merge >/dev/null 2>&1; then
-            deny '"Auto-merge names the open, non-draft PR from this branch into main, its head at this reviewed HEAD, after a fetch."'
-        fi
-    else
-        if [ "$gate_action" = ready ]; then
-            gate_ready=$(bare_statement "$command")
-            [ "$gate_ready" = "gh pr ready $gate_pr" ] || deny '"Run one explicit ready command in the task worktree, without repository overrides or compound commands."'
-        fi
-        if ! sh "$(dirname "$0")/mission_base.sh" check-pr "$dir" "$gate_pr" "$gate_action" >/dev/null 2>&1; then
-            deny '"PR identity, authorization or CI could not be verified. Reconcile its exact base/head, persisted merge grant and green checks before continuing."'
-        fi
-    fi
-
-    pass_pr_gate "$dir"
-}
-
-# --- commit-reminder --------------------------------------------------------
-
-commit_reminder() {
-    command=$(json_string_field command)
-    case "$command" in *commit*) ;; *) exit 0 ;; esac
-    command=$(json_command "$command")
-    runs_command "$command" "git commit" || exit 0
-
-    dir=$(effective_dir "$command" "$(normalize_path "$(json_string_field cwd)")")
-    [ -d "$dir" ] || exit 0
-
-    reminder_base=$(review_base "$dir") || exit 0
-    branch=$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null) || exit 0
-    [ "$branch" != "$MAIN_BRANCH" ] || exit 0
-
-    ahead=$(git -C "$dir" rev-list --count "$reminder_base..HEAD" 2>/dev/null) || exit 0
-    [ "${ahead:-0}" -gt 0 ] || exit 0
-
-    if [ "$(declared_tier "$dir")" = "$IMPLEMENT_TIER" ]; then
-        context "\"Branch \`$branch\` is $ahead commit(s) ahead of $reminder_base at the \`implement\` tier, so opening its PR needs a current \`$IMPLEMENT_MARKER\` from the code-review skill.\""
-    fi
-
-    context "\"Branch \`$branch\` is $ahead commit(s) ahead of $reminder_base. A draft PR opens freely; a non-draft PR, \`gh pr ready\` and \`gh pr merge\` need a current \`$IMPLEMENT_MARKER\` from the code-review skill.\""
+    exit 0
 }
 
 # PostToolUse on Edit|Write. Runs the repository guards over the file that was
@@ -1340,33 +1201,11 @@ review_verdict() {
     exit 0
 }
 
-# A machine whose cargo has no `build.jobs` cap runs every invocation at one
-# job per core, so N parallel agents ask for N times the cores and the RAM to
-# match. The fix is per machine and outside the repository, which is why it
-# reaches a session as news at its start rather than as a rule it must
-# remember: a gate cannot do it, and setup changes user-level config only with
-# the user's consent. Silent once a cap exists in the environment or in either
-# file cargo reads from CARGO_HOME.
-machine_check() {
-    [ -z "${CARGO_BUILD_JOBS:-}" ] || exit 0
-    machine_cargo_home=${CARGO_HOME:-${HOME:-}/.cargo}
-    for machine_config in "$machine_cargo_home/config.toml" "$machine_cargo_home/config"; do
-        [ -f "$machine_config" ] || continue
-        if grep -Eq '^[[:space:]]*jobs[[:space:]]*=' "$machine_config" 2>/dev/null; then
-            exit 0
-        fi
-    done
-    printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":%s}}\n' \
-        '"This machine has no cargo build.jobs cap, so every cargo command takes one job per core and parallel agents oversubscribe CPU and RAM. Before your first build, tell the user and, only with their consent, apply docs/dev-machine.md; on Windows that is: powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev_machine/setup.ps1"'
-    exit 0
-}
-
 case "$mode" in
     worktree-guard) worktree_guard ;;
     pr-gate) pr_gate ;;
-    commit-reminder) commit_reminder ;;
+    pr-gate-deep) pr_gate_deep ;;
     guard-watch) guard_watch ;;
     review-verdict) review_verdict ;;
-    machine-check) machine_check ;;
     *) exit 0 ;;
 esac

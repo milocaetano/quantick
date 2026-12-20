@@ -52,7 +52,6 @@ competing copies.
 | Skill | What it owns |
 | --- | --- |
 | `implement` | The default path. It writes a plan of about 200 tokens and a `/goal` line, and does nothing else. The goal then builds, takes one independent review at a level set by risk, gets a test agent for anything user-visible, and delivers a ready PR with green CI. |
-| `feature` | `implement` for work too large for one PR. It splits the work into the fewest child goals, cutting only at a crate or port boundary, fixes their shared design up front, and judges the combined result as one PR. |
 | `issue` | Turns an idea into an issue with scope, acceptance criteria, labels and board placement. `/issue start <N>` picks one up and hands it to `/implement`. |
 | `new-extension` | The build-time form of `CLAUDE.md`'s docking rule: a feature designed as a new file plus one registration line from the start. |
 | `ui-harness` | Every user-visible surface reachable from a fresh launch by environment hooks alone, zero clicks, and the QA pass built on it: it drives each affected surface, asks the live control plane what the application believes is on screen, and reads captures against a defect checklist. |
