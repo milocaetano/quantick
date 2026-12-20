@@ -56,14 +56,16 @@ pub(super) struct HeldTape {
     pass: FoldPass,
     /// The newest whole tape, the one published: `tape` once whole, else
     /// the tape before it while `tape` folds, or none on a first hold, which
-    /// the pane marks as book still loading, never as an empty book.
-    shown: Option<Arc<PastTape>>,
+    /// the pane marks as book still loading, never as an empty book. Beside
+    /// it, what its marks were folded from: a fold that left its blocks
+    /// copies what they share ([`FoldStep::whole`]).
+    shown: Option<(Arc<PastTape>, Option<PastFold>)>,
 }
 
 impl HeldTape {
     /// The tape the pane draws.
     pub(super) fn shown(&self) -> Option<&Arc<PastTape>> {
-        self.shown.as_ref()
+        self.shown.as_ref().map(|(tape, _)| tape)
     }
 
     /// Whether its fold stopped short, with pieces left to fold.
@@ -98,16 +100,21 @@ impl BookEngine {
     pub fn set_tape_end(&mut self, end_ms: Option<i64>) {
         self.view.tape_end_ms = end_ms;
         if end_ms.is_none() {
-            self.view.held = None;
-            self.note_held_pass(FoldPass::default());
+            self.drop_held();
         }
     }
 
+    /// Let the held tape go, journalling a fold in pieces it abandons.
+    pub(super) fn drop_held(&mut self) {
+        self.view.held = None;
+        self.note_held_pass(FoldPass::default(), true);
+    }
+
     /// Count a pass of the held tape's fold, journalling a fold in pieces
-    /// only where it starts and where it ends, or is dropped.
-    fn note_held_pass(&mut self, pass: FoldPass) {
+    /// only where it starts and where it ends: whole, or `dropped`.
+    fn note_held_pass(&mut self, pass: FoldPass, dropped: bool) {
         if self.rebuilds.note_held_pass(pass.folded, pass.pending) {
-            super::live_tape::journal_held_pieces(&self.symbol, pass.pending);
+            super::live_tape::journal_held_pieces(&self.symbol, pass.pending, dropped);
         }
     }
 
@@ -134,12 +141,18 @@ impl BookEngine {
         let (tape, fold, book, pass, shown) = held.map_or_else(Default::default, |held| {
             (Some(held.tape), held.fold, held.book, held.pass, held.shown)
         });
+        // The last whole tape is a source of its own only while the newest
+        // fold is partial: once whole, the newest is that tape.
+        let whole = shown
+            .as_ref()
+            .filter(|_| pass.pending > 0)
+            .and_then(|(tape, fold)| Some((&**tape, fold.as_ref()?)));
         let book = tape.as_ref().map(|tape| Arc::clone(&tape.heat)).zip(book);
         let mut tick = || clock.start();
         let mut reads = BookRead::new(book, &mut tick);
         let drawn = PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
             let ask = (request, settled, dots, visible);
-            let previous = (tape, fold.as_ref(), pass);
+            let previous = (tape, fold.as_ref(), pass, whole);
             self.project_past(ask, previous, refolds_the_same, &mut reads)
         });
         let (book, read) = reads.finish();
@@ -155,8 +168,7 @@ impl BookEngine {
         let spent = clock.since(started);
         let cost_us = u64::try_from(spent.as_micros()).unwrap_or(u64::MAX);
         let Some((tape, folded, next)) = drawn else {
-            self.view.held = None;
-            self.note_held_pass(FoldPass::default());
+            self.drop_held();
             return;
         };
         let fold = match folded {
@@ -174,9 +186,9 @@ impl BookEngine {
             }
             None => fold,
         };
-        self.note_held_pass(next);
+        self.note_held_pass(next, false);
         let shown = if next.pending == 0 {
-            Some(Arc::clone(&tape))
+            Some((Arc::clone(&tape), fold.clone()))
         } else {
             shown
         };
@@ -202,7 +214,12 @@ impl BookEngine {
             Option<&VolumeDots>,
             PriceWindow,
         ),
-        (held, fold, pass): (Option<Arc<PastTape>>, Option<&PastFold>, FoldPass),
+        (held, fold, pass, whole): (
+            Option<Arc<PastTape>>,
+            Option<&PastFold>,
+            FoldPass,
+            Option<(&PastTape, &PastFold)>,
+        ),
         refolds_the_same: bool,
         reads: &mut BookRead<'_>,
     ) -> Option<(Arc<PastTape>, Option<HeldFold>, FoldPass)> {
@@ -224,15 +241,14 @@ impl BookEngine {
             .map_or(0, |zoom| zoom.tape_lead_ms(window_ms));
         let lead = (lead_ms, request.tape_lead_capped());
         // A tape whose fold stopped short is gone on from, never reused.
-        let whole = held.as_ref().filter(|_| pass.pending == 0);
-        if let Some(reused) = whole.and_then(|held| {
+        let reusable = held.as_ref().filter(|_| pass.pending == 0);
+        if let Some(reused) = reusable.and_then(|held| {
             held.reused_at(
                 (latest_end, window_ms),
                 dots,
                 retained,
                 (&self.history, prices, settled.effective_grouping, lead),
                 refolds_the_same,
-                reads,
             )
         }) {
             return Some((Arc::new(reused), None, FoldPass::default()));
@@ -254,7 +270,7 @@ impl BookEngine {
             reads,
             Some(FoldStep {
                 pieces: self.view.held_fold_pieces(),
-                held: held.as_deref().map(|held| (held, pass.through_ms)),
+                whole,
             }),
         )
         .map(|(tape, fold, pass)| (Arc::new(tape), fold, pass))

@@ -7,7 +7,7 @@
 //! once in release; [`HELD_FOLD_PIECES_PER_PASS`] pieces of market time a
 //! pass bound it.
 use super::*;
-use crate::projection::HELD_FOLD_PIECES_PER_PASS;
+use crate::projection::{FoldStep, HELD_FOLD_PIECES_PER_PASS, PastTape};
 
 const WINDOW_MS: i64 = 600_000;
 const BACK_MS: i64 = 5_000;
@@ -94,6 +94,188 @@ fn a_first_hold_folds_in_pieces_and_ends_on_the_whole_fold() {
     }
 }
 
+/// A shorter window, whose two blocks fold in a few passes in a debug build.
+const SHORT_WINDOW_MS: i64 = 180_000;
+
+/// How a held tape's passes went until it was whole.
+struct Passes {
+    count: usize,
+    /// Pieces of marks folded in all.
+    folded: u64,
+    /// A whole tape stood published on every pass.
+    shown: bool,
+}
+
+/// Project `ask` until the held tape is whole, as the worker comes back for
+/// it, checking each pass against its bound: at most
+/// [`HELD_FOLD_PIECES_PER_PASS`] pieces of marks, and the pieces left
+/// shrinking by at most what the book reads a pass.
+fn until_whole(
+    session: &mut Session,
+    ask: impl Fn(&Session) -> ProjectionRequest,
+    row: &str,
+) -> Passes {
+    let book_pieces = FoldStep::book_pieces(HELD_FOLD_PIECES_PER_PASS) as u64;
+    let mut passes = Passes {
+        count: 0,
+        folded: 0,
+        shown: true,
+    };
+    let mut pending = None;
+    loop {
+        session.engine.project(&ask(session), SettledAge::Due);
+        passes.count += 1;
+        let published = session.engine.published();
+        let rebuilds = &published.rebuilds;
+        assert!(
+            rebuilds.held_fold_pass_pieces <= HELD_FOLD_PIECES_PER_PASS as u64,
+            "row {row}: pass {} folded {} pieces",
+            passes.count,
+            rebuilds.held_fold_pass_pieces
+        );
+        if let Some(before) = pending {
+            let read = before - rebuilds.held_fold_pending_pieces.min(before);
+            assert!(
+                read <= book_pieces,
+                "row {row}: pass {} read {read} pieces",
+                passes.count
+            );
+        }
+        pending = Some(rebuilds.held_fold_pending_pieces);
+        passes.folded += rebuilds.held_fold_pass_pieces;
+        passes.shown &= published.past_tape.is_some();
+        if !session.engine.held_fold_pending() {
+            return passes;
+        }
+    }
+}
+
+/// The held tape a fresh engine folds at once for `ask` at `end_ms`, over
+/// the same history, after `prepare`.
+fn folded_at_once(
+    window_ms: i64,
+    prepare: impl FnOnce(&mut Session),
+    ask: impl Fn(&Session) -> ProjectionRequest,
+    end_ms: i64,
+) -> Arc<PastTape> {
+    let mut whole = session(11, false, window_ms);
+    whole.engine.view.folds_whole = true;
+    prepare(&mut whole);
+    whole.engine.project(&ask(&whole), SettledAge::Due);
+    whole.engine.set_tape_end(Some(end_ms));
+    whole.engine.project(&ask(&whole), SettledAge::Due);
+    assert!(!whole.engine.held_fold_pending());
+    whole.engine.published().past_tape.expect("a held tape")
+}
+
+/// A pan that leaves the held blocks, back one block and then forward
+/// again, copies the block the whole tape shares and folds only the one it
+/// never held, while that whole tape stays drawn; the tape it ends on is
+/// the one a fold at once draws there.
+#[test]
+fn a_pan_across_a_block_boundary_folds_only_the_new_block() {
+    let mut session = session(11, false, SHORT_WINDOW_MS);
+    let ask = |session: &Session| request(session, 0, session.bars.len(), 2);
+    let held_ms = session.latest_ms - BACK_MS;
+    let (block_ms, from_ms, _) = crate::projection::past_span(held_ms, SHORT_WINDOW_MS, 100);
+    let block_pieces = (block_ms / FoldStep::piece_ms((100, 1))) as u64;
+    session.engine.project(&ask(&session), SettledAge::Due);
+    session.engine.set_tape_end(Some(held_ms));
+    let first = until_whole(&mut session, ask, "first hold");
+    assert!(
+        first.folded > block_pieces,
+        "a first hold folds both blocks, up to the newest print: {} pieces",
+        first.folded
+    );
+
+    for (row, end_ms) in [
+        ("back", from_ms + SHORT_WINDOW_MS - 1_000),
+        ("forward", held_ms),
+    ] {
+        session.engine.set_tape_end(Some(end_ms));
+        let pan = until_whole(&mut session, ask, row);
+        assert!(
+            pan.shown,
+            "row {row}: the whole tape stays drawn while the pan folds"
+        );
+        assert!(
+            (1..=block_pieces).contains(&pan.folded),
+            "row {row}: the pan folded {} pieces in {} passes, more than the new block",
+            pan.folded,
+            pan.count
+        );
+        assert_eq!(
+            session.engine.published().past_tape,
+            Some(folded_at_once(SHORT_WINDOW_MS, |_| (), ask, end_ms)),
+            "row {row}: the tape the pan folded is the one folded at once"
+        );
+    }
+}
+
+/// A price-axis move, a lead the divider moved and a tape window a wheel
+/// notch moved, each while the tape is held whole: the held tape is folded
+/// and read again in bounded passes, never in one, while the whole tape
+/// before stays drawn, and ends on the tape a fold at once draws.
+#[test]
+fn a_held_change_folds_again_in_pieces() {
+    let shifted = |session: &Session| {
+        let mut ask = request(session, 0, session.bars.len(), 2);
+        ask.price_range = (ask.price_range.0 + 20.0, ask.price_range.1 + 20.0);
+        ask
+    };
+    let led = |session: &Session| {
+        let mut ask = request(session, 0, session.bars.len(), 2);
+        if let Some(zoom) = ask.dot_zoom.as_mut() {
+            zoom.tape_lead_share = 0.1;
+        }
+        ask
+    };
+    let plain = |session: &Session| request(session, 0, session.bars.len(), 2);
+    let notch = |session: &mut Session| {
+        session
+            .engine
+            .apply_visual_config(config(false, SHORT_WINDOW_MS + 60_000));
+    };
+    type Ask = fn(&Session) -> ProjectionRequest;
+    let rows: [(&str, Ask, Option<fn(&mut Session)>); 3] = [
+        ("axis", shifted, None),
+        ("lead", led, None),
+        ("window", plain, Some(notch)),
+    ];
+    for (row, ask, change) in rows {
+        let mut session = session(11, false, SHORT_WINDOW_MS);
+        let end_ms = session.latest_ms - BACK_MS;
+        session.engine.project(&plain(&session), SettledAge::Due);
+        session.engine.set_tape_end(Some(end_ms));
+        until_whole(&mut session, plain, row);
+        if let Some(change) = change {
+            change(&mut session);
+        }
+        let again = until_whole(&mut session, ask, row);
+        assert!(
+            again.count > 1,
+            "row {row}: the change folded the held tape in one pass"
+        );
+        assert!(again.shown, "row {row}: the whole tape stays drawn");
+        let at_once = folded_at_once(
+            SHORT_WINDOW_MS,
+            |whole| {
+                if let Some(change) = change {
+                    whole.engine.project(&plain(whole), SettledAge::Due);
+                    change(whole);
+                }
+            },
+            ask,
+            end_ms,
+        );
+        assert_eq!(
+            session.engine.published().past_tape,
+            Some(at_once),
+            "row {row}: the tape folded again is the one folded at once"
+        );
+    }
+}
+
 /// What a hold's worker passes cost in release, folded at once (`whole`, as
 /// before pieces) and in pieces: the first pass and its live half, the
 /// dearest pass and how many until the tape is whole, after the worker's
@@ -138,6 +320,72 @@ fn first_hold_pass_cost() {
                 },
                 passes_ms[0],
                 passes_ms.len(),
+            );
+        }
+    }
+}
+
+/// What a held pan across a block boundary costs in release, back and then
+/// forward again, after a first hold made whole, and then a price-axis
+/// move: the passes until the held tape is whole, the dearest pass, and the
+/// pieces each pass folded, with the held book's and the whole held tape's
+/// share of the dearest pass and of all passes.
+#[test]
+#[ignore = "manual measurement; run in release with no concurrent compilation"]
+fn held_pan_pass_cost() {
+    for window_ms in [180_000, WINDOW_MS] {
+        let mut session = session(40, false, window_ms);
+        worker_loop(&mut session);
+        let bars = session.bars.len();
+        let ask = request(&session, 0, bars, u64::try_from(bars).unwrap());
+        session.engine.project(&ask, SettledAge::Recent);
+        let held_ms = session.latest_ms - BACK_MS;
+        let (_, from_ms, _) = crate::projection::past_span(held_ms, window_ms, 100);
+        let back_ms = from_ms + window_ms - 1_000;
+        let mut axis = ask.clone();
+        axis.price_range = (ask.price_range.0 + 20.0, ask.price_range.1 + 20.0);
+        for (step, end_ms, ask) in [
+            ("first_hold", held_ms, &ask),
+            ("pan_back", back_ms, &ask),
+            ("pan_forward", held_ms, &ask),
+            ("axis_move", held_ms, &axis),
+        ] {
+            session.engine.set_tape_end(Some(end_ms));
+            let (mut passes_ms, mut pieces) = (Vec::new(), Vec::new());
+            let (mut worst, mut worst_split) = (0.0, (0, 0));
+            let mut sums = (0_u64, 0_u64);
+            loop {
+                let started = Instant::now();
+                let frame = session
+                    .engine
+                    .project_timed(ask, SettledAge::Recent, Instant::now);
+                std::hint::black_box(frame);
+                let pass_ms = millis(started.elapsed());
+                passes_ms.push(pass_ms);
+                let rebuilds = session.engine.published().rebuilds;
+                pieces.push(rebuilds.held_fold_pass_pieces);
+                sums.0 += rebuilds.held_book_read_us;
+                sums.1 += rebuilds.held_tape_fold_us;
+                if pass_ms > worst {
+                    worst = pass_ms;
+                    worst_split = (rebuilds.held_book_read_us, rebuilds.held_tape_fold_us);
+                }
+                if !session.engine.held_fold_pending() {
+                    break;
+                }
+            }
+            println!(
+                "held_pan profile={} window_ms={window_ms} step={step} passes={} worst_pass_ms={worst:.2} worst_book_us={} worst_tape_us={} book_sum_us={} held_sum_us={} pieces={pieces:?} passes_ms={passes_ms:.1?}",
+                if cfg!(debug_assertions) {
+                    "debug"
+                } else {
+                    "release"
+                },
+                passes_ms.len(),
+                worst_split.0,
+                worst_split.1,
+                sums.0,
+                sums.1,
             );
         }
     }
