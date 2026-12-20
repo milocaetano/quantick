@@ -512,7 +512,8 @@ fn a_held_tape_without_volume_dots_still_draws_its_book() {
 /// A tape held near now reads its book again as the book arrives. A new
 /// delta goes on from the last read, past the cell cap too; a resync or
 /// another price axis reads the whole book. Either way the book is the one
-/// a read from scratch gives.
+/// a read from scratch gives. A print ahead of the book prunes the history
+/// by its own clock, and a prune reaching the runs read reads it all too.
 #[test]
 fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
     use crate::rebuild_cause::TapeRefold;
@@ -521,13 +522,27 @@ fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
     let level = |price: i64, quantity: i64| {
         BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
     };
+    // The newest book once the two deltas below are recorded; a retention
+    // that keeps the walls' start, 999, by the book's clock alone.
+    let book_ms = session(head, crate::config::DEFAULT_RETENTION_MS).1.book_ms + 2 * BOOK_STEP_MS;
+    let to_the_walls = book_ms - 999;
     for (action, cap, cause) in [
         ("a delta", None, None),
         ("a delta past the cell cap", Some(3), None),
         ("a resync", None, Some(TapeRefold::Coverage)),
         ("another price axis", None, Some(TapeRefold::Moved)),
+        (
+            "a print ahead of the book",
+            None,
+            Some(TapeRefold::HistoryCut),
+        ),
     ] {
-        let mut config = config(crate::config::DEFAULT_RETENTION_MS);
+        let retention_ms = if action == "a print ahead of the book" {
+            to_the_walls
+        } else {
+            crate::config::DEFAULT_RETENTION_MS
+        };
+        let mut config = config(retention_ms);
         config.max_visible_cells = cap.unwrap_or(config.max_visible_cells);
         let (mut engine, mut clock) = session_with(head, config);
         let end_ms = latest(head);
@@ -550,6 +565,13 @@ fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
                 ),
             }),
             "another price axis" => ask.price_range = (92.0, 112.0),
+            "a print ahead of the book" => engine.record_trade(&Trade {
+                agg_id: 10_000,
+                timestamp_ms: book_ms + 2 * BOOK_STEP_MS,
+                price: Decimal::from(101),
+                quantity: Decimal::ONE,
+                side: Side::Buy,
+            }),
             _ => {}
         }
         clock.book_ms += BOOK_STEP_MS;

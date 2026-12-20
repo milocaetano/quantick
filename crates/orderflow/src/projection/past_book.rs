@@ -348,9 +348,12 @@ fn kept(
     let cut_ms = book.sweep.cut_ms;
     refold_if(cut_ms <= window.start_ms, TapeRefold::Unsealed)?;
     // A reset clears the book, a prune rewrites or drops the runs before its
-    // cutoff, and either moves where the window's sweep begins.
-    let pruned = history
-        .retention_start_ms()
+    // cutoff, and either moves where the window's sweep begins. A print
+    // prunes by the newer of its clock and the book's, so the retention
+    // cutoff is read on both.
+    let retention_ms = history.config().retention_ms;
+    let pruned = (history.latest_ms())
+        .map(|latest| latest.saturating_sub(retention_ms))
         .max(history.runs_evicted_through_ms());
     refold_if(
         book.start_ms != window.start_ms
@@ -445,12 +448,14 @@ fn inside(
         let mut cells = Vec::with_capacity(limit.min(bands.settled.len() + open.len()));
         let mut from = 0;
         for (band, at) in places(&bands.settled, open, order) {
-            cells.extend((bands.settled[from..at].iter()).map(|band| band.cell.clone()));
-            cells.push(band.cell);
+            let room = limit.saturating_sub(cells.len());
+            let before = &bands.settled[from..at];
+            cells.extend(before.iter().take(room).map(|band| band.cell.clone()));
             from = at;
             if cells.len() >= limit {
                 break;
             }
+            cells.push(band.cell);
         }
         let rest = limit.saturating_sub(cells.len());
         let tail = &bands.settled[from.min(bands.settled.len())..];
