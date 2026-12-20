@@ -216,9 +216,9 @@ fn a_pan_across_a_block_boundary_folds_only_the_new_block() {
 /// A lead the divider moved and a tape window a wheel notch moved, each
 /// while the tape is held whole: the held tape is folded and read again in
 /// bounded passes, never in one, while the whole tape before stays drawn,
-/// and ends on the tape a fold at once draws. A price-axis move alone is
-/// read in one pass: the tape before stands on the old axis, so it may not
-/// stand in.
+/// and ends on the tape a fold at once draws. A price-axis move or zoom
+/// alone is read in one pass: the tape before stands on the old axis and
+/// rows, so it may not stand in.
 #[test]
 fn a_held_change_folds_again_in_pieces() {
     let shifted = |session: &Session| {
@@ -233,6 +233,11 @@ fn a_held_change_folds_again_in_pieces() {
         }
         ask
     };
+    let zoomed = |session: &Session| {
+        let mut ask = request(session, 0, session.bars.len(), 2);
+        ask.price_range = (ask.price_range.0 - 600.0, ask.price_range.1 + 600.0);
+        ask
+    };
     let plain = |session: &Session| request(session, 0, session.bars.len(), 2);
     let notch = |session: &mut Session| {
         session
@@ -241,8 +246,9 @@ fn a_held_change_folds_again_in_pieces() {
     };
     type Ask = fn(&Session) -> ProjectionRequest;
     type Change = Option<fn(&mut Session)>;
-    let rows: [(&str, Ask, Change); 3] = [
+    let rows: [(&str, Ask, Change); 4] = [
         ("axis", shifted, None),
+        ("zoom", zoomed, None),
         ("lead", led, None),
         ("window", plain, Some(notch)),
     ];
@@ -258,7 +264,7 @@ fn a_held_change_folds_again_in_pieces() {
         let again = until_whole(&mut session, ask, row);
         assert_eq!(
             again.count > 1,
-            row != "axis",
+            !matches!(row, "axis" | "zoom"),
             "row {row}: folded again in {} passes",
             again.count
         );
