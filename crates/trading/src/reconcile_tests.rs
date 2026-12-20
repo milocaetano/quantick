@@ -257,3 +257,51 @@ proptest! {
         prop_assert!(keys.windows(2).all(|w| w[0] <= w[1]));
     }
 }
+
+#[test]
+fn a_mismatch_reads_in_the_traders_words() {
+    let at = |ticket, kind| Mismatch {
+        symbol: "WINZ26".to_owned(),
+        ticket,
+        kind,
+    };
+    let (two, one) = (Decimal::from(2), Decimal::ONE);
+    let cases = [
+        (
+            at(Some(7), MismatchKind::PositionUnbooked { broker: two }),
+            "WINZ26 position: broker 2, book 0",
+        ),
+        (
+            at(
+                Some(7),
+                MismatchKind::QtyDiffers {
+                    broker: two,
+                    local: one,
+                },
+            ),
+            "WINZ26 position: broker 2, book 1",
+        ),
+        (
+            at(None, MismatchKind::PositionMissing { local: one }),
+            "WINZ26 position: broker 0, book 1",
+        ),
+        (
+            at(Some(9), MismatchKind::OrderMissing(order(9))),
+            "order 9 gone at the broker: buy 1 @ 100",
+        ),
+        (
+            at(Some(9), MismatchKind::OrderUnknown(order(9))),
+            "order 9 unknown to the book: buy 1 @ 100",
+        ),
+        (
+            at(
+                None,
+                MismatchKind::ExposureElsewhere(summary("WINZ26", -1, 1, 0)),
+            ),
+            "own exposure on WINZ26: net -1",
+        ),
+    ];
+    for (mismatch, words) in cases {
+        assert_eq!(mismatch.to_string(), words);
+    }
+}

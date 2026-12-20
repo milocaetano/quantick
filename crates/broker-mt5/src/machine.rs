@@ -254,9 +254,9 @@ struct Reconciling {
     unreconciled: Vec<Mismatch>,
     /// Acknowledged mismatches, whole: a change in their numbers unacks them.
     acked: Vec<Mismatch>,
-    /// Own positions held this session: a close deal arriving after its
-    /// position left the snapshot is still ours.
-    held: BTreeSet<u64>,
+    /// Own positions held this session, with their last open price: a close
+    /// deal arriving after its position left the snapshot is still ours.
+    held: BTreeMap<u64, Decimal>,
     /// The last state was not compared.
     paused: bool,
     revision: u64,

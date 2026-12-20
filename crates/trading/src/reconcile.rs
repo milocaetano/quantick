@@ -121,6 +121,28 @@ impl Mismatch {
     }
 }
 
+impl std::fmt::Display for OrderLine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {} @ {}", self.side.as_str(), self.volume, self.price)
+    }
+}
+
+impl std::fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use MismatchKind as K;
+        let (s, z) = (&self.symbol, Decimal::ZERO);
+        let (broker, book) = match &self.kind {
+            K::PositionUnbooked { broker } => (*broker, z),
+            K::QtyDiffers { broker, local } => (*broker, *local),
+            K::PositionMissing { local } => (z, *local),
+            K::OrderMissing(o) => return write!(f, "order {} gone at the broker: {o}", o.ticket),
+            K::OrderUnknown(o) => return write!(f, "order {} unknown to the book: {o}", o.ticket),
+            K::ExposureElsewhere(e) => return write!(f, "own exposure on {s}: net {}", e.net),
+        };
+        write!(f, "{s} position: broker {broker}, book {book}")
+    }
+}
+
 /// The book against the broker as a venue last compared them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReconcileReport {

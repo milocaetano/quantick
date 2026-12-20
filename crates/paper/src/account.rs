@@ -808,6 +808,7 @@ impl PaperAccount {
             if broker {
                 broker_log::log_broker_event(&event, word, &self.symbol);
             }
+            self.note_broker(&event);
             match event {
                 VenueEvent::Rejected(reason) => self.set_toast(format!("{word}: {reason}")),
                 VenueEvent::BracketDropped { reason } => {

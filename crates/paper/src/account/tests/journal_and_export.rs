@@ -793,7 +793,11 @@ fn an_acknowledged_broker_mismatch_is_journaled_first_and_own_exposure_elsewhere
 
     std::fs::remove_file(&folder).unwrap();
     account.ack_reconcile(0).expect("journaled, then acked");
-    assert_eq!(script.borrow().reconcile.acked.len(), 2);
+    assert_eq!(
+        script.borrow().reconcile.acked.len(),
+        1,
+        "own exposure is never acked"
+    );
     assert!(
         account.session_trades().is_empty(),
         "no round trip invented"
