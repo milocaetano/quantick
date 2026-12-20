@@ -407,7 +407,7 @@ fn a_warm_trades_dock_follows_broker_closes_on_either_tab_with_performance_close
     }
     for (writer, expected) in [(0, 1), (1, 2)] {
         let paper = &mut app.runtime.tabs.runtime_mut(writer).paper;
-        paper.account_mut().attach_broker(broker(TradeMode::Demo).0);
+        paper.core_mut().attach_broker(broker(TradeMode::Demo).0);
         paper.seed(&print(0, 100));
         paper.market(quantick_engine::Side::Buy);
         paper.on_trade(&print(1, 100));
@@ -451,7 +451,7 @@ fn frame_tail_a_closed_report_consumes_the_hint_and_reads_the_saved_close_on_ope
     assert!(!paper.report_state().is_open());
     paper.on_timeline_reset();
     paper.settle();
-    assert!(!paper.account_mut().take_journal_changed());
+    assert!(!paper.core_mut().take_journal_changed());
     assert!(paper.report_state().snapshot().is_none());
     let (report, env) = paper.report_parts();
     report.open(&env);

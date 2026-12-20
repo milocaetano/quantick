@@ -271,23 +271,23 @@ where
     A: ReportingAccount,
 {
     fn show_report(&mut self, report: quantick_paper::report::scope::PreparedReport) {
-        self.account.show_report(report);
+        self.account_mut().show_report(report);
     }
     fn reset_report(&mut self) {
-        self.account.reset_report();
+        self.account_mut().reset_report();
     }
     fn report_change(
         &mut self,
         change: Option<quantick_paper::report::snapshot::ReportChange>,
         tz: TzOffset,
     ) -> quantick_paper::report::snapshot::ReportReadout {
-        self.account.report_change(change, tz)
+        self.account_mut().report_change(change, tz)
     }
     fn selected_trade_index(&self) -> Option<usize> {
-        self.account.selected_trade_index()
+        self.account().selected_trade_index()
     }
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
-        self.account.ledger_view(change)
+        self.account_mut().ledger_view(change)
     }
 }
 

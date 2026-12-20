@@ -177,9 +177,9 @@ fn an_armed_click_places_the_order_at_the_clicked_price_and_disarms() {
     let consumed = paper.handle_chart_input(&frame(chart, &scale, 300.0, true, true, false));
     assert!(consumed, "the armed click never reaches the chart pan");
     assert!(paper.desk.armed.is_none(), "a successful placement disarms");
-    assert_eq!(paper.account.venue().working_orders().len(), 1);
+    assert_eq!(paper.account().venue().working_orders().len(), 1);
     assert_eq!(
-        paper.account.venue().working_orders()[0].price,
+        paper.account().venue().working_orders()[0].price,
         Some(Decimal::from(95))
     );
 }
@@ -745,9 +745,7 @@ fn a_picked_trades_dir_drops_the_loaded_ledger() {
     let dir_a = crate::scratch::ScratchDir::new("picked-dir-a");
     let dir_b = crate::scratch::ScratchDir::new("picked-dir-b");
     let paper = &mut app.active_tab_mut().paper;
-    paper
-        .account
-        .redirect_history_dir(dir_a.path().to_path_buf());
+    paper.redirect_history_dir(dir_a.path().to_path_buf());
     let (state, env) = paper.report_parts();
     state.reload_ledger(&env);
     assert!(paper.report_state().saved_rows_loaded().is_some());
@@ -771,7 +769,7 @@ fn a_picked_trades_dir_drops_the_loaded_ledger() {
 fn a_revealed_page_survives_the_ledgers_lazy_first_load() {
     let dir = crate::scratch::ScratchDir::new("paper-pages-test");
     let mut paper = PaperTrading::new();
-    paper.account.redirect_history_dir(dir.path().to_path_buf());
+    paper.redirect_history_dir(dir.path().to_path_buf());
     paper.set_symbol("PAGEX");
 
     paper.report_state_mut().autostart_ledger_pages(3);
@@ -826,8 +824,8 @@ fn a_close_refreshes_an_open_report_by_itself() {
     paper.seed(&print(0, 100));
     paper.market(Side::Buy);
     paper.on_trade(&print(1, 100));
-    let events = paper.account.dispatch(Command::ClosePosition);
-    paper.account.handle_events(events);
+    let events = paper.core_mut().dispatch(Command::ClosePosition);
+    paper.core_mut().handle_events(events);
     paper.on_trade(&print(2, 105));
 
     paper
@@ -860,6 +858,12 @@ fn default_cmd_trading_does_not_arm_a_sell_with_ctrl() {
 /// `.account.x()` at each of ~60 call sites, rustfmt wraps them into more
 /// lines than these forwarders cost.
 impl PaperTrading {
+    /// The headless account, mutably: production code reaches it only
+    /// through the host's named methods.
+    pub(crate) fn core_mut(&mut self) -> &mut quantick_paper::PaperAccount {
+        std::borrow::BorrowMut::borrow_mut(self.account_mut())
+    }
+
     pub(crate) fn report_state(&self) -> &crate::paper_report::ReportState {
         &self.account().report
     }
@@ -869,14 +873,14 @@ impl PaperTrading {
     }
 
     pub(crate) fn redirect_history_dir(&mut self, dir: std::path::PathBuf) {
-        self.account_mut().redirect_history_dir(dir);
+        self.core_mut().redirect_history_dir(dir);
     }
 
     pub(crate) fn apply_sim_command_for_tests(&mut self, command: Command) {
-        let account = self.account_mut();
+        let account = self.core_mut();
         let events = account.dispatch(command);
         account.handle_events(events);
-        account.follow_journal();
+        self.account_mut().follow_journal();
     }
 
     pub(crate) fn close_button_label(&self) -> Option<String> {

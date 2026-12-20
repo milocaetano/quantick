@@ -386,10 +386,10 @@ fn a_closed_trade_reads_back_whose_order_opened_it() {
     let mut round_trip = |opener, closer, id: u64| {
         let place = action(PLACE_CAPABILITY_ID);
         (place.handler)(&mut window, &mut access, opener, &market).expect("placed");
-        window.desk.account.on_trade(&print(id, 100));
+        window.desk.account_mut().on_trade(&print(id, 100));
         let flatten = action(FLATTEN_CAPABILITY_ID);
         (flatten.handler)(&mut window, &mut access, closer, &json!({})).expect("flattened");
-        window.desk.account.on_trade(&print(id + 1, 101));
+        window.desk.account_mut().on_trade(&print(id + 1, 101));
     };
     let (trader, agent) = (FakeWindow::trader(), FakeWindow::assistant());
     round_trip(&agent, &trader, 1);
@@ -403,7 +403,7 @@ fn a_closed_trade_reads_back_whose_order_opened_it() {
         0,
         1,
     );
-    let trades = window.desk.account.session_trades().iter();
+    let trades = window.desk.account().session_trades().iter();
     let origins: Vec<_> = (trades.chain([&unstamped]))
         .map(quantick_control_wire::session::closed_trade_origin)
         .map(|origin| origin.map(|origin| serde_json::to_value(origin).expect("encodes")))

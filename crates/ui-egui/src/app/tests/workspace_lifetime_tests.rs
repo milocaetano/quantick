@@ -266,12 +266,7 @@ fn workspace_lifetime_rebind_keeps_report_and_popup_while_unpresented_tail_settl
             report.snapshot().is_none(),
             "settlement reloads history and invalidates the previous painted view"
         );
-        assert!(
-            !app.active_tab_mut()
-                .paper
-                .account_mut()
-                .take_journal_changed()
-        );
+        assert!(!app.active_tab_mut().paper.core_mut().take_journal_changed());
     }
     // A destination can need its own sizing pass before the window paints text.
     native_frame(&mut app, &ctx, destination);

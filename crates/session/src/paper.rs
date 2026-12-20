@@ -85,7 +85,7 @@ pub struct TabPaper<A = PaperAccount> {
     /// typed, how far the ruler stands, what is aimed, armed and grabbed.
     pub desk: Desk,
     /// The money path, as its host holds it.
-    pub account: A,
+    pub(crate) account: A,
     /// Why new entries pause, while the chart is out of sync with its feed;
     /// told by the host every observation (`Self::set_trade_gate`).
     gate: Option<quantick_sources::sync::Desync>,
@@ -117,6 +117,24 @@ pub struct CaptureHooks<'a> {
     pub strategy_editor: bool,
     /// `QUANTICK_PAPER_RULER_TICKS`: where the ruler stands, clamped.
     pub ruler_ticks: Option<&'a str>,
+}
+
+impl<A> TabPaper<A> {
+    /// The account, as its host holds it.
+    pub fn account(&self) -> &A {
+        &self.account
+    }
+
+    /// The account, as its host holds it, mutably.
+    pub fn account_mut(&mut self) -> &mut A {
+        &mut self.account
+    }
+
+    /// The desk and the account at once, for a surface that edits one
+    /// beside the other.
+    pub fn desk_and_account(&mut self) -> (&mut Desk, &mut A) {
+        (&mut self.desk, &mut self.account)
+    }
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
@@ -159,16 +177,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             .ruler_ticks
             .and_then(|value| value.trim().parse().ok());
         self.desk.ruler.set_ticks(notches.unwrap_or(0));
-    }
-
-    /// The account, as its host holds it.
-    pub fn account(&self) -> &A {
-        &self.account
-    }
-
-    /// The account, as its host holds it, mutably.
-    pub fn account_mut(&mut self) -> &mut A {
-        &mut self.account
     }
 
     fn core(&self) -> &PaperAccount {

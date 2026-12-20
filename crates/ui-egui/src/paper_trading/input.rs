@@ -68,7 +68,7 @@ impl PaperTrading {
         self.paper
             .desk
             .gesture
-            .forced_hover_pointer(&self.paper.account, bounds(chart), tag_right, &Axis(scale))
+            .forced_hover_pointer(self.paper.account(), bounds(chart), tag_right, &Axis(scale))
             .map(pos)
     }
 
@@ -80,7 +80,7 @@ impl PaperTrading {
         if self.paper.desk.cancel_gesture() {
             return true;
         }
-        if self.paper.account.report.clear_selected_trade() {
+        if self.paper.account_mut().report.clear_selected_trade() {
             return true;
         }
         // The ruler is the *last* layer, not the first: putting it in front
@@ -95,8 +95,9 @@ impl PaperTrading {
     /// drawings must not select under it.
     pub fn handle_chart_input(&mut self, input: &ChartInput<'_>) -> bool {
         let axis = input.scale.map(Axis);
-        let outcome = self.paper.desk.handle_input(
-            &self.paper.account,
+        let (desk, account) = self.paper.desk_and_account();
+        let outcome = desk.handle_input(
+            account,
             &input.frame(),
             axis.as_ref().map(|axis| axis as &dyn PriceAxis),
         );
@@ -113,7 +114,7 @@ impl PaperTrading {
         if let Err(message) = self.paper.carry_out(command) {
             self.show_toast(message.to_string());
         }
-        self.paper.account.follow_journal();
+        self.paper.account_mut().follow_journal();
     }
 
     /// The cursor that announces what is under the pointer; `None` away
@@ -131,7 +132,7 @@ impl PaperTrading {
             .desk
             .gesture
             .hover_cursor(
-                &self.paper.account,
+                self.paper.account(),
                 point(pointer),
                 bounds(chart),
                 &Axis(scale),
@@ -153,7 +154,7 @@ impl PaperTrading {
         scale: &PriceScale,
     ) -> Option<quantick_paper::desk::PaperControl> {
         self.paper.desk.gesture.control_at(
-            &self.paper.account,
+            self.paper.account(),
             point(pointer),
             bounds(chart),
             &Axis(scale),

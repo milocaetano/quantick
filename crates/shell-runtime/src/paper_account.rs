@@ -15,20 +15,19 @@
 //! The cmd-trading settings and the armed chart click are the desk's
 //! (`quantick_paper::desk`), beside the ticket they belong to.
 //!
-//! It dereferences to the account, so every caller — the ticket, the dock,
-//! the control plane — keeps asking `account().place_intent(..)` and the
-//! rest of the money path by the names it already used, and it lends the
-//! account to the tab's paper (`quantick_session::paper::TabPaper`), which
-//! holds it. A print (`PaperTrading::on_trade`) and a chart command re-read
+//! It dereferences to the account for reading only: each edit the ticket
+//! makes is a named method here. It lends the account to the tab's paper
+//! (`quantick_session::paper::TabPaper`), which holds it. A print (`PaperTrading::on_trade`) and a chart command re-read
 //! the report at once; a close any other core call journals waits for
 //! `settle`, run before the report window paints. So the painted report never lags the journal it reads.
 
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::path::PathBuf;
 
 use quantick_control_handlers::trade::{DeskReport, ReportingAccount};
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount as Core;
+use quantick_paper::order_strategies::OrderStrategy;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::scope::PreparedReport;
 use quantick_paper::report::snapshot::{ReportChange, ReportEnv, ReportReadout};
@@ -42,8 +41,8 @@ pub use export::ExportFailure;
 /// The paper account, hosted: the headless account and the window-side state
 /// that travels with it.
 pub struct PaperAccount {
-    /// The money path. Reached through `Deref`, so its methods read as this
-    /// host's own.
+    /// The money path. Read through `Deref`; changed through this host's
+    /// named methods or the tab's paper.
     core: Core,
     /// A close this host has consumed that the other tabs still need to see.
     journal_written: bool,
@@ -65,12 +64,6 @@ impl Deref for PaperAccount {
 
     fn deref(&self) -> &Core {
         &self.core
-    }
-}
-
-impl DerefMut for PaperAccount {
-    fn deref_mut(&mut self) -> &mut Core {
-        &mut self.core
     }
 }
 
@@ -120,6 +113,38 @@ impl PaperAccount {
             );
         }
         Self::new(core)
+    }
+}
+
+/// The edits the ticket and the strategy editor make, by name: this host
+/// lends the account for reading only, so each change is one of these.
+impl PaperAccount {
+    pub fn set_pnl_primary(&mut self, primary: quantick_paper::pnl::PnlPrimary) {
+        self.core.set_pnl_primary(primary);
+    }
+
+    pub fn pick_pnl(&mut self, pick: quantick_paper::pnl::PnlPick) {
+        self.core.pick_pnl(pick);
+    }
+
+    pub fn apply_risk_draft(&mut self, draft: quantick_paper::risk_sizing::RiskDraft) {
+        self.core.apply_risk_draft(draft);
+    }
+
+    pub fn select_strategy(&mut self, index: Option<usize>) {
+        self.core.select_strategy(index);
+    }
+
+    pub fn add_order_strategy(&mut self, strategy: OrderStrategy) -> usize {
+        self.core.add_order_strategy(strategy)
+    }
+
+    pub fn remove_order_strategy(&mut self, index: usize) -> Option<OrderStrategy> {
+        self.core.remove_order_strategy(index)
+    }
+
+    pub fn order_strategy_mut(&mut self, index: usize) -> Option<&mut OrderStrategy> {
+        self.core.order_strategy_mut(index)
     }
 }
 
