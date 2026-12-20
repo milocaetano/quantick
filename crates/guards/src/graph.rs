@@ -3,17 +3,13 @@
 //! Three rules live here, and all guard against drift nobody notices.
 //!
 //! The dependency direction `CLAUDE.md` states. That line is the contract a
-//! reviewer cites to call a reverse edge a blocker, and nothing failed when it
-//! stopped matching the workspace: it shipped claiming `feed-* → pine`, an
-//! edge that must never exist. The same drift habit `dialect_doc` exists to
-//! break, applied to the crate graph.
+//! reviewer cites to call a reverse edge a blocker, so it fails when it stops
+//! matching the workspace.
 //!
 //! And where a third-party version may be written down — in
 //! `[workspace.dependencies]` in the root manifest, inherited from there, so
-//! that a version and its feature set are stated once. Nothing failed when
-//! `tokio` was declared in seven places with four different feature sets
-//! either. It simply cost a reader all seven openings to learn whether they
-//! agreed.
+//! that a version and its feature set are stated once and a reader opens one
+//! place to learn them.
 //!
 //! And a crate exactly one other crate links is signed for: a crate whose
 //! one consumer is `ui-egui` is `ui-egui` with a manifest, and backtest and
@@ -26,17 +22,12 @@
 //!
 //! # Why this is a guard and not an integration test
 //!
-//! It was one, under `crates/pine/tests/`, and none of it imported anything
-//! from `quantick-pine`: it reads manifests and compares strings. But an
-//! integration test in a crate's `tests/` directory makes cargo build that
-//! crate and its whole dependency tree first, so the one check that answers
-//! "did I just add a reverse edge?" was only ever asked by a session that
-//! happened to be building `pine`. A reverse edge is among the two mistakes an
-//! agent is most likely to make by accident, and it was guarded by the most
-//! expensive question in the repository.
-//!
-//! Here it costs what every other guard costs, which is the whole argument of
-//! [`crate`]'s own doc comment: a check nobody can afford to ask is a check
+//! It reads manifests and compares strings. An integration test in a crate's
+//! `tests/` directory makes cargo build that crate and its whole dependency
+//! tree first, so "did I just add a reverse edge?" would be asked only by a
+//! session building that crate. Here it costs what every other guard costs,
+//! which is the whole argument of [`crate`]'s own doc comment: a check nobody
+//! can afford to ask is a check
 //! that runs late, and late is exactly when its finding costs the most.
 //!
 //! # Where each finding's rule is written
@@ -155,18 +146,6 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 /// links with it and changes no number: the `ui-egui` → shell-layer edge is not
 /// counted, and a sibling both still link counts once. While the layer is
 /// `ui-egui` alone, that is exactly `ui-egui`'s own count.
-///
-/// Raised once, 24 to 25, when the tab moved into session (#1783): the shell
-/// names the feed values it paints (`quantick-sources`) directly instead of
-/// through a session re-export. Lowered back to 24 when the worker threads
-/// and the live envelope moved into `feed`, taking `quantick-backpressure`
-/// off the shell's own list.
-///
-/// Raised a second time, 24 to 25, when the control handlers stopped
-/// re-exporting the wire crate: the shell names `quantick-control-wire`
-/// directly instead of through `quantick-control-handlers`, so a hidden edge
-/// became an honest one. Lowered to 23 when `ui-egui` dropped direct
-/// production dependencies on `quantick-indicators` and `quantick-trading`.
 pub const APP_DEPENDENCY_CEILING: usize = 23;
 
 /// The shell layer: the crates that may link what owns threads, sockets and OS
@@ -446,10 +425,8 @@ pub(crate) fn crate_manifests(root: &Path) -> Vec<Manifest> {
 /// The sibling crates a manifest depends on, by directory name.
 ///
 /// Read through [`manifest`] rather than by scanning raw lines for the
-/// literal `path = "../`. That literal is the exact defect the version rule
-/// below already had to fix once: a perfectly valid `rust_decimal="1"` has no
-/// spaces around its `=`, and a `path="../pine"` written the same way would
-/// have yielded no dependency at all — a reverse edge passing green, which is
+/// literal `path = "../`: a valid `path="../pine"` has no spaces around its
+/// `=` and would yield no dependency at all — a reverse edge passing green,
 /// the silent pass [`REMEDY_COVERAGE`] itself warns about. The one parser also
 /// sees a sub-table, a rename and an edge inherited from the workspace, so
 /// every rule here reads the same edges.
