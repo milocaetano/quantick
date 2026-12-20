@@ -1,4 +1,5 @@
-//! The native tape held at a past instant, rebuilt with every projection.
+//! The native tape held at a past instant, rebuilt with the projection that
+//! moves it.
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
@@ -16,7 +17,8 @@ pub(super) struct ViewAsk {
     pub(super) price_window: Option<(Decimal, Decimal)>,
     /// Where the native tape's right edge is held; `None` follows live.
     pub(super) tape_end_ms: Option<i64>,
-    /// The native tape at `tape_end_ms`, rebuilt with every projection.
+    /// The native tape at `tape_end_ms`, folded again only when its blocks
+    /// or what they were folded from change ([`PastTape::reused_at`]).
     pub(super) past_tape: Option<Arc<PastTape>>,
     /// The averaged lane of the view's requests, folded once per closed run.
     pub(super) lane_fold: crate::projection::LaneFold,
@@ -52,6 +54,8 @@ impl BookEngine {
     }
 
     /// The past tape for this request, beside — never inside — its frame.
+    /// `refolds_the_same` when `held` was folded from this request, settings
+    /// and history, so only the held end can differ.
     pub(super) fn project_past(
         &self,
         request: &ProjectionRequest,
@@ -59,6 +63,7 @@ impl BookEngine {
         dots: Option<&VolumeDots>,
         prices: PriceWindow,
         held: Option<Arc<PastTape>>,
+        refolds_the_same: bool,
     ) -> Option<Arc<PastTape>> {
         let end_ms = self
             .view
@@ -84,6 +89,7 @@ impl BookEngine {
                 dots,
                 retained,
                 (&self.history, prices, settled.effective_grouping, lead),
+                refolds_the_same,
             )
         }) {
             return Some(Arc::new(reused));

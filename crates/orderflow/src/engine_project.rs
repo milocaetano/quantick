@@ -80,6 +80,17 @@ struct LiveKey {
     tape_end_ms: Option<i64>,
 }
 
+impl LiveKey {
+    /// Whether a frame built under this key is the live half `other` asks
+    /// for: of the held end, the live half reads only whether there is one.
+    fn draws_the_live_half_of(&self, other: &Self) -> bool {
+        self.request == other.request
+            && self.settled_revision == other.settled_revision
+            && self.config == other.config
+            && self.tape_end_ms.is_some() == other.tape_end_ms.is_some()
+    }
+}
+
 impl BookEngine {
     /// Remember the view's price window so published ladders clip to it. Separate from
     /// [`Self::project`] on purpose: the worker notes it for every request, so the ladder
@@ -270,12 +281,24 @@ impl BookEngine {
             config: self.config.without_painter_only(),
             tape_end_ms: self.view.tape_end_ms,
         };
-        if let (Some(cache), Some(frame)) = (&self.settled_cache.half, &self.last_frame)
+        if let (Some(cache), Some(frame)) = (&mut self.settled_cache.half, &self.last_frame)
             && Arc::ptr_eq(&cache.settled, &settled)
-            && cache.live_key.as_ref() == Some(&live_key)
+            && let Some(drawn) = cache.live_key.as_mut()
+            && drawn.draws_the_live_half_of(&live_key)
         {
-            self.view.past_tape = held;
-            return Some(Arc::clone(frame));
+            let frame = Arc::clone(frame);
+            if *drawn == live_key {
+                self.view.past_tape = held;
+                return Some(frame);
+            }
+            // Only the held end moved: the frame stands, and the held tape is
+            // all a pan redraws, from what it was folded from.
+            *drawn = live_key;
+            self.view.past_tape =
+                PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
+                    self.project_past(request, &settled, dots.as_ref(), visible, held, true)
+                });
+            return Some(frame);
         }
 
         let (fresh, framed) = (
@@ -309,8 +332,10 @@ impl BookEngine {
         });
         // The held tape's heat is painted on the axis as it stands, with no
         // price shift, so it is read on the visible window, not the rows.
-        self.view.past_tape = PriceWindow::from_f64_range(request.price_range)
-            .and_then(|visible| self.project_past(request, &settled, dots.as_ref(), visible, held));
+        self.view.past_tape =
+            PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
+                self.project_past(request, &settled, dots.as_ref(), visible, held, false)
+            });
         self.last_frame = Some(Arc::clone(&frame));
         if let Some(cache) = &mut self.settled_cache.half {
             cache.live_key = Some(live_key);

@@ -75,10 +75,13 @@ pub struct PastTape {
 }
 
 impl PastTape {
-    /// This stretch again for a window ending at `end_ms`, when nothing in it
-    /// can change (same blocks and rungs, all prints delivered, none evicted).
-    /// The book is re-read only when its price axis, grouping or lead moved,
-    /// or a trail read before its book was recorded can now be read.
+    /// This stretch again for a window ending at `end_ms`, when a fold would
+    /// give the same facts: same blocks and rungs, and either nothing in them
+    /// can change (all prints delivered, none evicted) or `refolds_the_same`,
+    /// the caller's word that the fold would read the same history and
+    /// request it read last time. The book is re-read only when its price
+    /// axis, grouping or lead moved, or a trail read before its book was
+    /// recorded can now be read.
     #[must_use]
     pub fn reused_at(
         &self,
@@ -92,6 +95,7 @@ impl PastTape {
             EffectiveGrouping,
             (i64, bool),
         ),
+        refolds_the_same: bool,
     ) -> Option<Self> {
         let rungs = rungs_of(dots);
         let (block_ms, from_ms, until_ms) = past_span(end_ms, window_ms, rungs.0);
@@ -106,7 +110,7 @@ impl PastTape {
         let frozen = self.settled_through_ms >= until_ms
             && retained_from_ms.is_none_or(|retained| retained <= from_ms);
         let (history, prices, grouping, lead) = book;
-        (same && frozen).then(|| Self {
+        (same && (frozen || refolds_the_same)).then(|| Self {
             end_ms,
             retained_from_ms,
             heat: if self.heat.fits(history, prices, grouping, lead) {
