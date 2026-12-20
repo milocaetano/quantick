@@ -23,7 +23,6 @@ pub mod engine;
 pub mod flow_read;
 pub mod frame_stages;
 pub mod grouping;
-pub mod health_words;
 pub mod heat_profile;
 pub use heat_profile::{BandRanks, BandRanksError, HeatProfile};
 pub mod heat_ramp;
@@ -31,6 +30,7 @@ pub use heat_ramp::HeatRamp;
 pub mod history;
 mod in_force;
 pub mod interaction;
+pub mod lane_window;
 pub mod pane_tape;
 pub mod projection;
 pub mod rebuild_cause;
@@ -38,7 +38,6 @@ pub mod scale;
 pub mod tape_clock;
 pub mod tape_view;
 pub mod timeline;
-pub mod widgets;
 
 // This facade is intentionally wider than the first UI integration. Keeping
 // the public DTOs here gives later renderers one stable import surface.
@@ -101,6 +100,9 @@ static TEST_ALLOCATOR: quantick_engine::work_meter::Counting =
     quantick_engine::work_meter::Counting;
 
 #[cfg(test)]
+mod lane_window_tests;
+
+#[cfg(test)]
 mod pane_tape_tests;
 
 #[cfg(test)]
@@ -108,5 +110,3 @@ mod tape_clock_tests;
 
 #[cfg(test)]
 mod tape_view_tests;
-
-pub mod status_appearance;

@@ -131,33 +131,44 @@ impl HeatKey<'_> {
     }
 }
 
-/// Colour `drafts` against `key`, keeping the strongest walls when
-/// there are more than the cap allows. Returns the bands and how many the
-/// cap dropped. Hidden heat drops nothing: the trader chose to hide it.
-pub(super) fn finish_cells(
+/// Colour `drafts` against `key`, keeping the `limit` strongest walls when
+/// there are more. Returns the bands and how many the cap dropped. Hidden
+/// heat drops nothing: the trader chose to hide it.
+pub(super) fn finish_capped(
     drafts: Vec<DraftCell>,
     key: HeatKey<'_>,
     config: &HeatmapConfig,
+    limit: usize,
 ) -> (Vec<HeatmapCell>, usize) {
-    finish_with_priority(drafts, key, config, false)
+    finish_limited(drafts, key, config, false, limit)
 }
 
-/// [`finish_cells`] for the live lane: an averaged lane, where only the
+/// [`finish_capped`] at the window's cap for the live lane: an averaged lane, where only the
 /// current book and the newest stretch are exact, keeps the current book's
 /// rows first and the newest bands next (`current_first`). Without averaging
 /// the current rows compete with the lane's runs like any band.
 pub(super) fn finish_with_priority(
-    mut drafts: Vec<DraftCell>,
+    drafts: Vec<DraftCell>,
     key: HeatKey<'_>,
     config: &HeatmapConfig,
     current_first: bool,
 ) -> (Vec<HeatmapCell>, usize) {
+    finish_limited(drafts, key, config, current_first, config.max_visible_cells)
+}
+
+fn finish_limited(
+    mut drafts: Vec<DraftCell>,
+    key: HeatKey<'_>,
+    config: &HeatmapConfig,
+    current_first: bool,
+    limit: usize,
+) -> (Vec<HeatmapCell>, usize) {
     if !config.show_liquidity {
         drafts.clear();
     }
-    let dropped = drafts.len().saturating_sub(config.max_visible_cells);
+    let dropped = drafts.len().saturating_sub(limit);
     if dropped > 0 {
-        keep_strongest(&mut drafts, config.max_visible_cells, current_first);
+        keep_strongest(&mut drafts, limit, current_first);
     }
     let cells = drafts
         .into_iter()
@@ -207,7 +218,7 @@ pub(super) fn recolour(
         };
 }
 
-/// [`finish_cells`] of bands already [`coloured`]: the cap ranks a band by
+/// [`finish_capped`] of bands already [`coloured`]: the cap ranks a band by
 /// what it keeps of its draft, so colouring first keeps the same bands in
 /// the same order.
 pub(super) fn finish_coloured(cells: &mut Vec<HeatmapCell>, config: &HeatmapConfig) {

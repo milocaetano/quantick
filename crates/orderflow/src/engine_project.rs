@@ -259,7 +259,8 @@ impl BookEngine {
                     )
                     .as_secs_f32()
                     * 1000.0;
-                self.last_projection_cells = settled.cells.len();
+                let tiled = settled.tiles.iter().map(|tile| tile.cells.len());
+                self.last_projection_cells = settled.cells.len() + tiled.sum::<usize>();
                 self.last_dropped_cells = settled.dropped_cells;
                 self.last_effective_grouping = settled.effective_grouping.bucket_width;
                 self.last_effective_grouping_multiple = settled.effective_grouping.multiple;
@@ -279,7 +280,7 @@ impl BookEngine {
                     &self.symbol,
                     cause,
                     self.last_projection_ms,
-                    settled.cells.len(),
+                    self.last_projection_cells,
                     self.settled_cache.blocks.stats().since(blocks_before),
                 );
                 settled
@@ -379,12 +380,10 @@ impl BookEngine {
     /// along the time axis less than [`super::PAN_INTERVAL`] after the last build,
     /// by the caller's clock ([`SettledAge::Pan`]); else why not, `None` when
     /// the request moved nothing to pan. Every slice is a new layout, so its
-    /// settled half is assembled again: on the full-depth book a five-bar
-    /// slice stitches, places and colours about 25,000 runs read from blocks
-    /// (about 10 ms) and sweeps its last bar, whose slot ends at the bar's
-    /// close so no block fits it (about 3.5 ms): about 18 ms a drag frame
-    /// built, 2.6 ms held (`full_depth_projection_cost`). Reading that last
-    /// bar from a block too would leave a built frame near 14 ms.
+    /// settled half is assembled again, each sealed bar's heat shared from
+    /// its tile ([`crate::projection::HeatTile`]): on the full-depth book
+    /// about 2.4 ms a five-bar drag frame built, 1.2 ms held
+    /// (`full_depth_projection_cost`), the rest the live half and the marks.
     ///
     /// A drag asks for a new slice every frame, and each one rebuilt the whole
     /// settled half; the pane paints a frame at the bars it was built for, so

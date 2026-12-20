@@ -921,7 +921,7 @@ fn disabled_projection_is_empty_even_with_data() {
     let prices = PriceWindow::new(dec("98"), dec("103")).unwrap();
     let projection = project(&history, &timeline, prices);
     assert!(!projection.enabled);
-    assert!(projection.cells.is_empty());
+    assert_eq!(projection.heat_cell_count(), 0);
     assert!(projection.aggressions.is_empty());
 }
 
@@ -990,8 +990,7 @@ fn a_bar_slot_summarizes_the_book_while_the_tape_keeps_the_runs() {
     let prices = PriceWindow::new(dec("99.5"), dec("100.5")).unwrap();
     let of_bucket = |projection: &HeatmapProjection| {
         let mut cells: Vec<_> = projection
-            .cells
-            .iter()
+            .heat_cells()
             .filter(|cell| cell.price_bucket == dec("100"))
             .map(|cell| (cell.x0, cell.x1, cell.quantity))
             .collect();
@@ -1265,7 +1264,7 @@ fn bubbles_project_with_l2_capture_off() {
     );
     assert!(projection.enabled);
     assert_eq!(projection.aggressions.len(), 2);
-    assert!(projection.cells.is_empty());
+    assert_eq!(projection.heat_cell_count(), 0);
     assert!(projection.gaps.is_empty());
 }
 
@@ -2317,7 +2316,7 @@ fn hidden_liquidity_clears_cells_but_keeps_reference_and_markers() {
         show_liquidity: false,
         ..event_config()
     });
-    assert!(projection.cells.is_empty());
+    assert_eq!(projection.heat_cell_count(), 0);
     assert_eq!(
         projection.dropped_cells, 0,
         "hidden cells are a choice, not a cap drop"

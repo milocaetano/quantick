@@ -17,7 +17,7 @@ use quantick_stores::bubble_presets;
 use quantick_stores::ui_state::PanelSection;
 
 use super::OrderflowView;
-use quantick_orderflow::status_appearance::status_token;
+use quantick_chart::flow_words::status_appearance::status_token;
 use quantick_session::pane_flow::PanelEdit;
 
 mod bubble_sections;

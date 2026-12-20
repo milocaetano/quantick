@@ -1,6 +1,6 @@
 //! Semantic status ink; the renderer converts the selected appearance token.
-use crate::engine::CaptureStatus;
 use quantick_appearance::Token;
+use quantick_orderflow::engine::CaptureStatus;
 
 pub fn status_token(status: &CaptureStatus) -> Token {
     match status {

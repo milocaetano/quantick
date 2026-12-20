@@ -37,11 +37,11 @@ impl FlowPresentation {
                 center: region.disc.center,
                 radius: region.disc.radius,
                 text: if floor.is_some() {
-                    quantick_orderflow::config::labels::format_quantity_compact(
+                    crate::flow_words::labels::format_quantity_compact(
                         frame.dots[region.dot_index].mark.quantity,
                     )
                 } else {
-                    quantick_orderflow::config::labels::format_quantity(
+                    crate::flow_words::labels::format_quantity(
                         frame.dots[region.dot_index].mark.quantity,
                     )
                 },
