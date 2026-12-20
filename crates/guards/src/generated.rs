@@ -13,11 +13,18 @@
 //! Comparing declarations against prose alone left the worst case invisible —
 //! a brand-new read declares nothing and is described nowhere, so both sets
 //! agreed and the guard passed a hook that existed and could not be found.
+//!
+//! # Links
+//!
+//! [`links`] fails a relative Markdown link, in the entrypoints, `.claude/skills/`,
+//! `.agents/` and `docs/`, whose target file is missing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::{Finding, workspace_root};
+use crate::Finding;
+
+mod links;
 
 /// The hand-written hook document, one row per hook.
 pub const PROSE_PATH: &str = "docs/ui-harness/hook-prose.md";
@@ -37,23 +44,15 @@ const HOOKS_MODULE: &str = "crates/ui-egui/src/hooks.rs";
 pub fn check(root: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
     check_hooks(root, &mut findings);
+    findings.extend(links::check(root));
     findings
 }
 
-/// Every violation this guard can attribute to one edited file.
-///
-/// The comparison is between a document and a directory of sources, so no
-/// single file carries the answer. Rather than stay silent — the failure mode
-/// this crate's own guards are written against — an edit to either side re-runs
-/// the whole check, which costs a few milliseconds and reports the real state.
-pub fn check_file(path: &Path, _contents: &str) -> Vec<Finding> {
-    let relative = path.to_string_lossy().replace('\\', "/");
-    let relevant =
-        relative.ends_with(PROSE_PATH) || HOOK_SOURCE_DIRS.iter().any(|dir| relative.contains(dir));
-    if !relevant {
-        return Vec::new();
-    }
-    check(&workspace_root())
+/// The edit-time question: links only. Deleting or renaming a link target
+/// breaks the links into it from files the edit never touched, so they are
+/// rescanned on every edit; the hook comparison runs in the full check.
+pub fn check_file(root: &Path, _relative: &str) -> Vec<Finding> {
+    links::check(root)
 }
 
 const REMEDY_HOOKS: &str = "Every `QUANTICK_*` the application reads owes a \

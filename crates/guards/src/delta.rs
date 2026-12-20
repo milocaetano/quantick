@@ -152,7 +152,7 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>, GuardError> {
 }
 
 /// A baseline's `!budget` and entry lines, as the ratchet parser reads them:
-/// comments, blanks, `!shape` and `!exempt` lines move no number.
+/// comments, blanks, and `!shape` lines move no number.
 fn numbers(root: &Path, relative: &str, section: &str) -> Result<Vec<String>, GuardError> {
     let lines = crate::guard_manifest::read_section(root, relative, section)?;
     let kept = lines
