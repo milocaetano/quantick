@@ -12,8 +12,8 @@
 //! type never takes one. The newest bars, not sealed yet, have no tile: the
 //! last frame that reached them lends its bands for them, cut to them, as
 //! that frame drew them (a forming bar may have grown since; the next frame
-//! redraws it). A new market clears everything kept. Owner: the pane that sends requests and receives
-//! frames, which notes each request's bars ([`HeatBackdrop::note_bars`]) and
+//! redraws it). A new market clears everything kept. Owner: the pane that
+//! sends requests and receives frames, which notes each request's bars ([`HeatBackdrop::note_bars`]) and
 //! each frame it paints ([`HeatBackdrop::keep`]).
 
 use std::collections::BTreeMap;

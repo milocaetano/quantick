@@ -1359,8 +1359,8 @@ fn a_settings_edit_keeps_the_heat_profile_the_tab_stated() {
 #[test]
 fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
     use quantick_orderflow::projection::HeatTile;
-    use std::sync::Arc;
     use quantick_orderflow::{DisplayGrouping, EffectiveGrouping, HeatmapProjection};
+    use std::sync::Arc;
 
     let mut view = pane_on("BTCUSDT");
     let mut projection = HeatmapProjection::empty(
