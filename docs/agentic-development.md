@@ -110,7 +110,7 @@ One maintainer directs several agent sessions in parallel, each in its own workt
 | Review before merge | An agent ships a change no one else read. An agent's pull request leaves draft or merges only after a recorded review of its exact diff, and an agent never merges into `main` by hand. | `.claude/hooks/README.md`, `.claude/hooks/guardrails.sh` |
 | `ci-ok` | A change merges with a failed or skipped job. The one required check passes only when every full CI job passed at the exact head. | `.github/workflows/ci.yml`, `.claude/hooks/full_ci.sh` |
 | cargo-deny | A dependency with a known advisory or an unwanted license enters the build. Checked on every pull request that changes code, and daily. | `deny.toml`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
-| Fuzz targets | A malformed exchange message or Pine script crashes a decoder or the parser. Short runs on every pull request that changes code, longer runs daily. | `fuzz/fuzz_targets/`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
+| Fuzz targets | A malformed exchange message or Pine script crashes a decoder or the parser. Every pull request that changes code type-checks them; every target runs daily. | `fuzz/fuzz_targets/`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
 
 A gate that stops serving a real risk gets deleted. The gates are not the goal; a safe, correct app is.
 
