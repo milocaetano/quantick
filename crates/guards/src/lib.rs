@@ -12,8 +12,7 @@
 //! reach further into the UI crate than its signed ceiling ([`window_reach`]),
 //! no file in the UI crate may paint through egui more directly than its
 //! signed count ([`direct_paint`]), no production file may return a
-//! `Result<_, String>` ([`panic_hygiene`]), no file may carry an inline test
-//! module ([`test_modules`]), the
+//! `Result<_, String>` nor carry an inline test module ([`panic_hygiene`]), the
 //! UI crate's test code may not grow in total ([`ui_tests`]), a
 //! test's temporary directory is minted by its crate's scratch module rather
 //! than spelled by hand ([`scratch`]), the crate graph runs one way and a
@@ -86,7 +85,6 @@ pub mod scratch_dir;
 pub mod size;
 #[cfg(test)]
 mod strategy_describe_tests;
-pub mod test_modules;
 pub mod ui_free;
 pub mod ui_tests;
 pub mod window_reach;
@@ -360,13 +358,6 @@ pub const GUARDS: &[Guard] = &[
         name: "panic-hygiene",
         check: panic_hygiene::check,
         check_file: panic_hygiene::check_file,
-        // A ban: no baseline, nothing to raise or tighten.
-        ratchets: &[],
-    },
-    Guard {
-        name: "test-modules",
-        check: test_modules::check,
-        check_file: test_modules::check_file,
         // A ban: no baseline, nothing to raise or tighten.
         ratchets: &[],
     },

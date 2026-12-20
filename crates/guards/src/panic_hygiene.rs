@@ -1,4 +1,5 @@
-//! Stringly errors in production code, banned.
+//! Stringly errors and inline test modules in production code, banned, in
+//! one lexical pass.
 //!
 //! A `Result<_, String>` hands its caller prose to branch on; the target shape
 //! is a typed error the caller can match. Clippy has no lint for it, so this
@@ -18,6 +19,16 @@
 //! blanked. The scan is lexical, so the count is a floor: an alias
 //! (`type Fallible<T> = Result<T, String>`) counts once where it is written,
 //! not where it is used.
+//!
+//! The same pass bans inline test modules in every `crates/<crate>/src` file
+//! that is not a test file, the exempt crates and dev-only modules included.
+//! Tests live in a sibling `<module>_tests.rs` declared `#[cfg(test)] mod
+//! <module>_tests;`, so the production file stays the size of its behaviour
+//! and a test edit never touches it. A `#[cfg(test)] mod x { .. }` body is the
+//! nearest precedent an agent copies; none is left, so none may come back.
+//! `mod x;` and `#[cfg(test)]` on a function, `use` or `impl` do not count; a
+//! file with two bodies counts one. That scan is over [`lex::mask`], since
+//! [`window_reach::production`] blanks the very modules it looks for.
 
 use std::fs;
 use std::path::Path;
@@ -26,7 +37,7 @@ use crate::Finding;
 use crate::lex;
 use crate::ratchet::Unmeasured;
 use crate::size;
-use crate::window_reach::{self, skip_space, words};
+use crate::window_reach::{self, is_ident, skip_space, words};
 
 /// The tree the sites are counted in.
 const SOURCE: &str = "crates";
@@ -48,28 +59,51 @@ pub const REMEDY: &str = "A production file returns a `Result<_, String>`, and n
     crates/engine/src/bar_registry/parameters.rs does with BarConfigurationError). There is no \
     exception list to add the file to.";
 
-/// The one verdict, shared by the scan and the edit-time hook.
-fn verdict(path: &str, count: usize) -> Option<Finding> {
-    Finding::over_cap(path, count, 0, "string errors", REMEDY)
-}
+/// What the guard asks for when a file gains an inline test module.
+pub const TEST_MODULE_REMEDY: &str = "A production file declares a `#[cfg(test)] mod x { .. }` \
+    body, and none may. Put the tests in a sibling `<module>_tests.rs` declared `#[cfg(test)] \
+    mod <module>_tests;` and keep `use super::*` in it. There is no exception list to add the \
+    file to.";
 
 /// What the guard asks for when the tree could not be scanned whole.
-pub const UNMEASURED_REMEDY: &str = "String errors could not be counted: a path under crates/ \
-    could not be listed, read or decoded. Fix the path the finding names. Until then the guard \
-    is not reporting a clean tree; it is reporting that it could not look.";
+pub const UNMEASURED_REMEDY: &str = "String errors and inline test modules could not be counted: \
+    a path under crates/ could not be listed, read or decoded. Fix the path the finding names. \
+    Until then the guard is not reporting a clean tree; it is reporting that it could not look.";
 
-/// Whether a workspace-relative path is a file this guard counts: production
-/// code under a crate's `src/`, outside the exempt crates and dev-only modules.
-fn counted(root: &Path, relative: &str) -> bool {
-    let mut parts = relative.split('/');
-    let (Some("crates"), Some(krate), Some("src")) = (parts.next(), parts.next(), parts.next())
-    else {
-        return false;
+/// Both verdicts on one file, shared by the scan and the edit-time hook.
+fn findings_of(root: &Path, path: &str, source: &str) -> Vec<Finding> {
+    let errors = if counted(root, path) {
+        sites_of(source)
+    } else {
+        0
     };
-    !EXEMPT_CRATES.contains(&krate)
-        && size::tracked(relative)
+    let errors = Finding::over_cap(path, errors, 0, "string errors", REMEDY);
+    let modules = Finding::over_cap(
+        path,
+        bodies_in(source),
+        0,
+        "inline test modules",
+        TEST_MODULE_REMEDY,
+    );
+    errors.into_iter().chain(modules).collect()
+}
+
+/// Whether a workspace-relative path is production code under a crate's
+/// `src/`: what the inline test module ban scans.
+fn scanned(relative: &str) -> bool {
+    let mut parts = relative.split('/');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some("crates"), Some(_), Some("src"))
+    ) && size::tracked(relative)
         && !lex::is_test_file(relative)
-        && !dev_only(root, relative)
+}
+
+/// Whether a scanned file's string errors count: outside the exempt crates
+/// and dev-only modules.
+fn counted(root: &Path, relative: &str) -> bool {
+    let krate = relative.split('/').nth(1).unwrap_or_default();
+    scanned(relative) && !EXEMPT_CRATES.contains(&krate) && !dev_only(root, relative)
 }
 
 /// Whether the path lies in a [`DEV_ONLY_MODULE`] (`test_support.rs` or under
@@ -168,44 +202,105 @@ fn string_error(text: &[u8], at: usize) -> bool {
     false
 }
 
-/// Each counted file under `crates/` with its count, sorted.
-pub fn counts(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
+/// One when the file declares a `#[cfg(test)]` module with a body, else zero.
+pub fn bodies_in(source: &str) -> usize {
+    let chars: Vec<char> = source.replace("\r\n", "\n").chars().collect();
+    let text: Vec<u8> = lex::mask(&chars)
+        .into_iter()
+        .collect::<String>()
+        .into_bytes();
+    let mut from = 0;
+    while let Some(offset) = text[from..].windows(2).position(|pair| pair == b"#[") {
+        let at = from + offset;
+        from = at + 2;
+        let Some(end) = bracket_end(&text, at + 1) else {
+            continue;
+        };
+        let inner: String = text[at + 2..end]
+            .iter()
+            .filter(|b| !b.is_ascii_whitespace())
+            .map(|b| *b as char)
+            .collect();
+        if inner == "cfg(test)" && module_body_follows(&text, end + 1) {
+            return 1;
+        }
+    }
+    0
+}
+
+/// The `]` closing the attribute bracket opened at `open`.
+fn bracket_end(text: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, byte) in text[open..].iter().enumerate() {
+        match byte {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether the item at `from` is `[pub(..)] mod name {`, after any further
+/// attributes.
+fn module_body_follows(text: &[u8], from: usize) -> bool {
+    let mut at = skip_space(text, from);
+    while text[at..].starts_with(b"#[") {
+        let Some(end) = bracket_end(text, at + 1) else {
+            return false;
+        };
+        at = skip_space(text, end + 1);
+    }
+    if words(&text[at..], "pub").next() == Some(0) {
+        at = skip_space(text, at + 3);
+        if text.get(at) == Some(&b'(') {
+            let Some(close) = window_reach::closing(text, at) else {
+                return false;
+            };
+            at = skip_space(text, close + 1);
+        }
+    }
+    if words(&text[at..], "mod").next() != Some(0) {
+        return false;
+    }
+    at = skip_space(text, at + 3);
+    let name = text[at..].iter().take_while(|b| is_ident(**b)).count();
+    text.get(skip_space(text, at + name)) == Some(&b'{')
+}
+
+/// Every scanned file under `crates/` over either ban.
+pub fn check(root: &Path) -> Vec<Finding> {
     let (mut found, mut missed) = (Vec::new(), Vec::new());
     // A missing source tree is a scan that failed, never a count of zero.
     window_reach::files(root, SOURCE, &mut found, &mut missed);
-    let mut counts = Vec::new();
-    for path in found.into_iter().filter(|path| counted(root, path)) {
+    let mut findings = Vec::new();
+    for path in found.into_iter().filter(|path| scanned(path)) {
         match fs::read(root.join(&path)).map(String::from_utf8) {
-            Ok(Ok(source)) => counts.push((path, sites_of(&source))),
+            Ok(Ok(source)) => findings.extend(findings_of(root, &path, &source)),
             Ok(Err(_)) => missed.push(format!("  {path}: does not decode as UTF-8")),
             Err(e) => missed.push(format!("  {path}: could not be read: {e}")),
         }
     }
     if missed.is_empty() {
-        Ok(counts)
+        findings
     } else {
-        Err(Unmeasured { missed })
+        let unmeasured = Unmeasured { missed };
+        vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)]
     }
 }
 
-/// Every counted file over the ban.
-pub fn check(root: &Path) -> Vec<Finding> {
-    match counts(root) {
-        Ok(counts) => counts
-            .iter()
-            .filter_map(|(path, count)| verdict(path, *count))
-            .collect(),
-        Err(unmeasured) => vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)],
-    }
-}
-
-/// The edit-time question: one counted file against the ban.
+/// The edit-time question: one scanned file against both bans.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !counted(root, relative) {
+    if !scanned(relative) {
         return Vec::new();
     }
     match fs::read(root.join(relative)).map(String::from_utf8) {
-        Ok(Ok(source)) => verdict(relative, sites_of(&source)).into_iter().collect(),
+        Ok(Ok(source)) => findings_of(root, relative, &source),
         // A deleted file holds nothing.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         _ => vec![Finding::new(

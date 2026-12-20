@@ -18,7 +18,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 18] = [
+const TESTED: [&str; 17] = [
     "size",
     "language",
     "encoding",
@@ -35,7 +35,6 @@ const TESTED: [&str; 18] = [
     "durable-write",
     "direct-paint",
     "panic-hygiene",
-    "test-modules",
     "ui-tests",
 ];
 
@@ -160,24 +159,17 @@ fn no_file_paints_through_egui_past_its_recorded_count() {
     assert_clean(TESTED[14]);
 }
 
-/// No production file holds more panic sites or string errors than its signed
-/// count, a file with no entry holds none, and a fall has been tightened.
+/// No production file returns a `Result<_, String>` or declares an inline
+/// `#[cfg(test)] mod x { .. }`.
 #[test]
-fn no_file_gains_a_panic_site_or_string_error_past_its_recorded_count() {
+fn no_file_holds_a_string_error_or_an_inline_test_module() {
     assert_clean(TESTED[15]);
-}
-
-/// No production file declares an inline `#[cfg(test)] mod x { .. }` past its
-/// signed count, and a count that fell has had its ceiling tightened.
-#[test]
-fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
-    assert_clean(TESTED[16]);
 }
 
 /// The UI crate's test code does not grow in total.
 #[test]
 fn the_ui_crate_test_code_stays_within_its_ceilings() {
-    assert_clean(TESTED[17]);
+    assert_clean(TESTED[16]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
