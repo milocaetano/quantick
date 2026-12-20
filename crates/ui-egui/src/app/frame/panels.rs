@@ -13,9 +13,9 @@ use crate::shell::Tab;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
-use crate::surfaces::{HostEffect, Surfaces, ViewContext};
+use crate::surfaces::{Surfaces, ViewContext};
 use quantick_stores::config::AppConfig;
-use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
+use quantick_ui_model::tool_rail::{Facts, Intent};
 
 /// The browser window and, while the *active* tab plays a session, its
 /// transport bar. A background tab's recording keeps advancing on its own
@@ -64,12 +64,13 @@ pub(super) fn draw_replay_browser(
 }
 
 /// The drawing rail, listing and managing the focused pane's objects: what
-/// a click on the canvas would act on.
+/// a click on the canvas would act on. What it asked for goes back to
+/// `settle_drawing_rail`.
 pub(super) fn draw_drawing_rail(
     ui: &mut egui::Ui,
     surfaces: &mut Surfaces,
     tabs: &mut ArrangementHost,
-) {
+) -> SurfaceResponse {
     let ctx = &ui.ctx().clone();
     let side = tabs[tabs.active_index()].focused_side();
     let tab = tabs.runtime_mut(tabs.active_index());
@@ -82,30 +83,10 @@ pub(super) fn draw_drawing_rail(
         all_locked: drawings.all_locked(),
         manager_open: surfaces.drawing_chrome.manager_open(),
     }));
-    let response = surfaces.draw_slot_unscoped(
+    surfaces.draw_slot_unscoped(
         quantick_ui_model::Slot::EdgePanels,
         &mut ViewContext { ctx, ui: Some(ui) },
-    );
-    settle_rail_effects(response, drawings, &mut surfaces.drawing_chrome);
-}
-
-pub(in crate::app) fn settle_rail_effects(
-    response: crate::surfaces::SurfaceResponse,
-    drawings: &mut crate::drawings::Drawings,
-    chrome: &mut crate::surfaces::DrawingChromeSurface,
-) {
-    for effect in response.model_effects {
-        if let HostEffect::ToolRail(effects) = effect {
-            for effect in effects {
-                match effect {
-                    Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
-                    Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
-                    Effect::SetManagerOpen(open) => chrome.set_manager_open(open),
-                    Effect::UnknownFavorites(_) => {}
-                }
-            }
-        }
-    }
+    )
 }
 
 /// The right dock. The Trading tab speaks for the market on screen: one tab,
