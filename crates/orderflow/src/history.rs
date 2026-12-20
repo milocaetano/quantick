@@ -9,9 +9,9 @@ use quantick_orderbook::{
 };
 use rust_decimal::Decimal;
 
-use super::config::theme::PRESENCE_INTENSITY;
-use super::config::{BubbleSizeReference, HeatmapConfig, IntensityMode};
 use super::scale::{SessionScale, SummaryScale};
+use crate::capture::{BubbleSizeReference, CaptureConfig, CaptureSettings, IntensityMode};
+use crate::constants::PRESENCE_INTENSITY;
 
 mod bbo;
 mod heat_scale;
@@ -244,8 +244,10 @@ type LevelKey = (SideKey, Decimal);
 /// Closed runs are bounded; active levels are retained separately so a
 /// capacity limit can never corrupt the current book view.
 #[derive(Debug, Clone)]
-pub struct LiquidityHistory {
-    config: HeatmapConfig,
+pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
+    config: C,
+    /// [`CaptureSettings::capture`] of `config`, kept beside it.
+    capture: CaptureConfig,
     book: OrderBook,
     generation: Option<u64>,
     last_generation: Option<u64>,
@@ -299,15 +301,17 @@ pub struct LiquidityHistory {
     heat_scales: heat_scale::HeatScaleLog,
 }
 
-impl LiquidityHistory {
+impl<C: CaptureSettings> LiquidityHistory<C> {
     /// Construct empty history from sanitized settings.
     #[must_use]
-    pub fn new(config: HeatmapConfig) -> Self {
+    pub fn new(config: C) -> Self {
         let config = config.sanitized();
+        let capture = config.capture();
         Self {
-            scale: SessionScale::new(config.price_grouping, config.bubble_cluster_ms),
-            summary_scale: SummaryScale::new(config.price_grouping),
+            scale: SessionScale::new(capture.price_grouping, capture.bubble_cluster_ms),
+            summary_scale: SummaryScale::new(capture.price_grouping),
             config,
+            capture,
             book: OrderBook::new(),
             generation: None,
             last_generation: None,

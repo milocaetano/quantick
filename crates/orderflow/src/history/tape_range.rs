@@ -1,8 +1,8 @@
 //! Bounded reads of the retained tape for a window that is not the live one.
 
-use super::{Aggression, LiquidityHistory};
+use super::{Aggression, CaptureSettings, LiquidityHistory};
 
-impl LiquidityHistory {
+impl<C: CaptureSettings> LiquidityHistory<C> {
     /// Retained prints a cut at `from_ms` must look at, up to the first one
     /// delivered after the tape had reached `reach_ms`; `None` walks to the
     /// newest delivery, as [`Self::aggressions_since`] does.

@@ -6,6 +6,7 @@ use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use rust_decimal::Decimal;
 
 use super::*;
+use crate::LiquidityHistory;
 use crate::config::HeatmapConfig;
 use crate::interaction::LiquidityEvidence;
 

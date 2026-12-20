@@ -16,12 +16,12 @@ use rust_decimal::prelude::ToPrimitive as _;
 use quantick_engine::Bar;
 
 use super::model::{AggressionPrimitive, normalized_area_size, price_span};
+use crate::LiquidityHistory;
 use crate::config::{
     BubbleSizeReference, BubbleStyle, CANDLE_DOT_RADIUS_SHARE, DisplayGrouping, HeatmapConfig,
     LiveLaneStyle, bubble_radius,
 };
 use crate::grouping::EffectiveGrouping;
-use crate::history::LiquidityHistory;
 use crate::interaction::{AggressionCluster, fold_by_key, sort_clusters};
 
 use super::constants::{

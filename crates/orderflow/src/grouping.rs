@@ -1,6 +1,6 @@
 //! Deterministic renderer-only grouping of captured liquidity runs.
 //!
-//! Capture always remains in `HeatmapConfig::price_grouping` base buckets.
+//! Capture always remains in `CaptureConfig::price_grouping` base buckets.
 //! This module performs a projection-time sweep into wider visual ranges, so
 //! changing zoom or display grouping never resets honest retained history.
 
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::config::{DisplayGrouping, MAX_DISPLAY_GROUP_MULTIPLE};
+use super::capture::{DisplayGrouping, MAX_DISPLAY_GROUP_MULTIPLE};
 use super::history::{CoverageSegment, LiquidityRun, RestingSide};
 
 /// Resolved visual grouping for one projection frame.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::LiquidityHistory;
 use crate::config::{HeatmapConfig, IntensityMode};
 use crate::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE, HeatProfile};
 use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};

@@ -5,9 +5,9 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
 
+use super::LiquidityHistory;
 use super::config::{DisplayGrouping, HeatmapConfig, IntensityMode};
 use super::grouping::EffectiveGrouping;
-use super::history::LiquidityHistory;
 pub use super::interaction::LiquidityEvidence;
 use super::interaction::{LiquidityEvent, correlate_liquidity};
 use super::rebuild_cause::{TapeFold, TapeRefold};

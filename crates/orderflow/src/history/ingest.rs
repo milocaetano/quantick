@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl LiquidityHistory {
+impl<C: CaptureSettings> LiquidityHistory<C> {
     /// Install a full snapshot and open `generation`.
     ///
     /// Coverage starts at this call's timestamp, never before it. Replacing an

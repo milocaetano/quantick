@@ -1,7 +1,7 @@
 use crate::StoreError;
 use crate::config::{AppConfig, EMBEDDED_DEFAULT};
-use quantick_orderflow::HeatProfile;
 use quantick_orderflow::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE};
+use quantick_orderflow::{HeatProfile, HeatRamp as _};
 
 /// Two feeds; `profiles` lands in the first one's table, where a
 /// `[heat_profiles.<name>]` header also may start.

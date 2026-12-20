@@ -2,24 +2,25 @@
 
 use super::*;
 
-impl LiquidityHistory {
+impl<C: CaptureSettings> LiquidityHistory<C> {
     /// Apply non-structural settings and retention limits immediately.
     ///
     /// Changing `price_grouping` is rejected because retained runs are encoded
     /// in the old bucket space. Use
     /// [`reset_price_grouping`](Self::reset_price_grouping) first.
-    pub fn update_config(&mut self, config: HeatmapConfig) -> Result<(), HistoryError> {
-        let next = config.sanitized();
-        if next.price_grouping != self.config.price_grouping {
+    pub fn update_config(&mut self, config: C) -> Result<(), HistoryError> {
+        let config = config.sanitized();
+        let next = config.capture();
+        if next.price_grouping != self.capture.price_grouping {
             return Err(HistoryError::PriceGroupingResetRequired {
-                current: self.config.price_grouping,
+                current: self.capture.price_grouping,
                 requested: next.price_grouping,
             });
         }
         // A new clustering window changes what "one cluster" means, so the
         // session scale restarts from the prints still retained (evicted prints cannot
         // be replayed). Other settings leave the scale alone: it is an accumulation.
-        if next.bubble_cluster_ms != self.config.bubble_cluster_ms {
+        if next.bubble_cluster_ms != self.capture.bubble_cluster_ms {
             let mut scale = SessionScale::new(next.price_grouping, next.bubble_cluster_ms);
             for trade in &self.aggressions {
                 scale.record(trade.timestamp_ms, trade.price, trade.quantity, trade.side);
@@ -29,8 +30,9 @@ impl LiquidityHistory {
         // A new heat profile reads the retained book again in its own cuts:
         // the scales measured in the old one go, and the book in hand is
         // measured now, so no cell paints old cuts on the new ramp.
-        let reprofiled = next.heat_profile != self.config.heat_profile;
-        self.config = next;
+        let reprofiled = next.heat_profile != self.capture.heat_profile;
+        self.config = config;
+        self.capture = next;
         if reprofiled {
             self.heat_scales.clear();
             if let Some(now_ms) = self.latest_book_ms {
@@ -74,7 +76,7 @@ impl LiquidityHistory {
             return Err(HistoryError::InvalidPriceGrouping(grouping));
         }
         let reset = GroupingReset {
-            previous: self.config.price_grouping,
+            previous: self.capture.price_grouping,
             current: grouping,
             dropped_runs: self.runs().count(),
             dropped_aggressions: if preserve_tape {
@@ -83,8 +85,9 @@ impl LiquidityHistory {
                 self.aggressions.len()
             },
         };
-        self.config.price_grouping = grouping;
-        self.scale = SessionScale::new(grouping, self.config.bubble_cluster_ms);
+        self.config.set_price_grouping(grouping);
+        self.capture.price_grouping = grouping;
+        self.scale = SessionScale::new(grouping, self.capture.bubble_cluster_ms);
         self.summary_scale = SummaryScale::new(grouping);
         self.book = OrderBook::new();
         self.generation = None;
@@ -122,8 +125,8 @@ impl LiquidityHistory {
     }
 
     /// Keep every print at or after `from_ms` past the print count cap
-    /// ([`HeatmapConfig::max_aggressions`]); retention and the byte cap
-    /// ([`HeatmapConfig::max_history_bytes`]) still apply.
+    /// ([`CaptureConfig::max_aggressions`]); retention and the byte cap
+    /// ([`CaptureConfig::max_history_bytes`]) still apply.
     ///
     /// The worker protects the live half of the drawn tape: a count cap a
     /// busy book outruns inside the window would evict prints from the

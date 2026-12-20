@@ -12,7 +12,7 @@ use quantick_orderbook::BookSide;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
 
-use super::{LiquidityHistory, LiquidityRun, PRESENCE_INTENSITY};
+use super::{CaptureSettings, LiquidityHistory, LiquidityRun, PRESENCE_INTENSITY};
 use crate::heat_profile::BandRanks;
 use crate::in_force::InForce;
 
@@ -81,8 +81,8 @@ impl HeatScale {
     /// `None` when nothing holds a positive size. The trader's pinned maximum
     /// is not read here: [`LiquidityHistory::heat_scale_at`] applies it.
     #[must_use]
-    pub fn measure(history: &LiquidityHistory) -> Option<Self> {
-        let profile = history.config.heat_profile;
+    pub fn measure<C: CaptureSettings>(history: &LiquidityHistory<C>) -> Option<Self> {
+        let profile = history.capture.heat_profile;
         let once = profile.once_per_level;
         let sample = match history.latest_book_ms() {
             Some(latest) => near_touch(once, || {
