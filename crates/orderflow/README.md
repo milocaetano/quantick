@@ -139,6 +139,15 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   the cutoff stays at or before the held window; `history_cut` climbing with
   every read means the window starts past retention or the cap cuts inside
   it.
+- **How busy the worker is.** `worker_duty` is the book worker's newest
+  closed one-second window (absent before one closes; an idle worker keeps
+  its last): `window_ms`, its busy time per second of window by stage
+  (`settled_busy_ms_per_s`, `live_busy_ms_per_s`, `held_tape_busy_ms_per_s`,
+  `held_book_busy_ms_per_s`; 1000 on one stage is a worker that never
+  rests) and its depth traffic (`depth_updates_received_per_s`, and
+  `depth_updates_projected_per_s`, the updates a published frame covered).
+  Read it on a live feed to size the synthetic bench's deltas per second.
+  It only measures: nothing coalesces or throttles because of it.
 - **Whether closed bars were swept again.** A settled rebuild sweeps only
   what no heat block holds (`projection/heat_blocks.rs`): the open bar, a
   bar the window clips, a bar not yet sealed. Its `HEATMAP_SETTLED_REBUILT`

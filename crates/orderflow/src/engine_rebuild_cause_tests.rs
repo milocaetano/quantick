@@ -123,3 +123,33 @@ fn each_live_rebuild_names_what_moved() {
     .map(|(cause, count)| (cause.to_string(), count));
     assert_eq!(live, expected, "an unchanged request rebuilds nothing");
 }
+
+#[test]
+fn the_duty_cycle_charges_each_rebuild_to_its_stage_on_the_callers_clock() {
+    let mut engine = engine();
+    let base = std::time::Instant::now();
+    let mut ticks = 0_u32;
+    // Every reading of the clock is 10 ms later than the one before.
+    let mut clock = || {
+        ticks += 1;
+        base + std::time::Duration::from_millis(10 * u64::from(ticks))
+    };
+    engine.note_depth_received(base);
+    let bars = [bar(900, 1_100)];
+    let mut ask = request(&bars, (98.0, 102.0));
+    engine
+        .project_timed(&ask, SettledAge::Due, &mut clock)
+        .unwrap();
+    engine.note_depth_projected(clock());
+    ask.price_range = (103.0, 107.0);
+    engine
+        .project_timed(&ask, SettledAge::Due, &mut clock)
+        .unwrap();
+    engine.note_depth_received(base + std::time::Duration::from_secs(1));
+    let duty = engine.published().rebuilds.duty.clone();
+    let last = duty.last.expect("a second passed on the clock");
+    assert_eq!((last.received, last.projected), (1, 1), "{last:?}");
+    assert_eq!(last.settled_us % 10_000, 0, "whole clock steps: {last:?}");
+    assert!(last.settled_us > 0 && last.live_us > 0, "{last:?}");
+    assert_eq!(last.window_us, 1_000_000, "{last:?}");
+}

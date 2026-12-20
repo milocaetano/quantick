@@ -16,6 +16,7 @@ pub mod book_worker;
 pub mod config;
 mod config_door;
 mod constants;
+pub mod duty_cycle;
 pub mod engine;
 pub mod flow_read;
 pub mod frame_stages;
