@@ -108,11 +108,9 @@ pub enum BudgetRefusal {
     /// Never converted: there is no exchange rate in this workspace.
     NoCapital(Currency),
     /// The fixed amount was entered in one currency and this instrument
-    /// trades in another; nothing here converts, so it is refused, never re-stamped.
-    AmountInAnotherCurrency {
-        amount: Currency,
-        instrument: Currency,
-    },
+    /// trades in another; nothing here converts, so it is refused, never
+    /// re-stamped, and with the lock on the entry is refused too.
+    AmountInAnotherCurrency { budget: Money, instrument: Currency },
 }
 
 /// The practice capital, one amount per currency.
@@ -314,7 +312,7 @@ pub fn budget_for(
                 && entered != currency
             {
                 return Err(BudgetRefusal::AmountInAnotherCurrency {
-                    amount: entered.clone(),
+                    budget: Money::new(settings.amount, entered.clone()),
                     instrument: currency.clone(),
                 });
             }
@@ -404,9 +402,14 @@ impl RiskState {
         }
     }
 
-    /// Whether an entry in this state is refused, given the trader's lock.
+    /// Whether an entry in this state is refused, given the trader's lock:
+    /// over the budget, or measured against a budget in another currency,
+    /// which nothing here converts and the lock must not let by unjudged.
     pub fn blocks_entry(&self, lock: bool) -> bool {
-        lock && matches!(self, Self::OverBudget { .. })
+        lock && matches!(
+            self,
+            Self::OverBudget { .. } | Self::NoBudget(BudgetRefusal::AmountInAnotherCurrency { .. })
+        )
     }
 
     /// The line the trader reads, and the line an operator reads. One
@@ -485,11 +488,9 @@ impl BudgetRefusal {
             Self::NotSet => "set a risk per trade to size the entry from your stop".to_owned(),
             Self::AmountNotPositive => "set a risk per trade above zero".to_owned(),
             Self::PercentNotPositive => "set a risk percentage above zero".to_owned(),
-            Self::AmountInAnotherCurrency { amount, instrument } => format!(
-                "your risk per trade is {} and this instrument trades in {} - nothing here \
-                 converts between currencies. Set a risk in {} to size on it.",
-                amount.code(),
-                instrument.code(),
+            Self::AmountInAnotherCurrency { budget, instrument } => format!(
+                "{} - nothing here converts between currencies. Set a risk in {} to size on it.",
+                currency_mismatch(budget, instrument),
                 instrument.code()
             ),
             Self::NoCapital(currency) => format!(
@@ -652,6 +653,15 @@ fn exact(value: Decimal) -> String {
 /// A decimal as a trader reads it in a sentence: at most two places.
 fn number(value: Decimal) -> String {
     crate::format::fmt_decimal(value)
+}
+
+/// The clause every currency-mismatch sentence opens with, naming both.
+pub(crate) fn currency_mismatch(budget: &Money, instrument: &Currency) -> String {
+    format!(
+        "risk budget is {}; this instrument trades in {}",
+        money(budget),
+        instrument.code()
+    )
 }
 
 /// An amount with its currency, in the order a trader reads it.

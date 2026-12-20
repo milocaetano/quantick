@@ -392,7 +392,7 @@ fn an_amount_entered_in_another_currency_is_refused_not_restamped() {
     assert_eq!(
         refusal,
         BudgetRefusal::AmountInAnotherCurrency {
-            amount: brl(),
+            budget: Money::new(d("100"), brl()),
             instrument: usdt,
         }
     );

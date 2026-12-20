@@ -61,7 +61,7 @@ fn every_budget_refusal(amount: &Currency, instrument: &Currency) -> Vec<BudgetR
         BudgetRefusal::PercentNotPositive,
         BudgetRefusal::NoCapital(amount.clone()),
         BudgetRefusal::AmountInAnotherCurrency {
-            amount: amount.clone(),
+            budget: Money::new(Decimal::ONE, amount.clone()),
             instrument: instrument.clone(),
         },
     ];

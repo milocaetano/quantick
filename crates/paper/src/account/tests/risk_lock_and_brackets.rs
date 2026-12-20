@@ -49,7 +49,7 @@ fn the_lock_refuses_through_the_outbox() {
 #[test]
 fn the_refusal_sentence_has_no_stray_spaces() {
     let brl = Currency::new("BRL").expect("BRL");
-    let refusal = RiskRefusal {
+    let refusal = RiskRefusal::OverBudget {
         risk: Money::new(Decimal::new(1980, 2), brl.clone()),
         budget: Money::new(Decimal::ONE, brl),
     };
@@ -79,24 +79,32 @@ fn no_refusal_sentence_carries_a_run_of_spaces() {
     let brl = Currency::new("BRL").expect("BRL");
     let usd = Currency::new("USD").expect("USD");
 
-    let risk_refusal = RiskRefusal {
+    let risk_refusal = RiskRefusal::OverBudget {
         risk: Money::new(Decimal::new(1980, 2), brl.clone()),
         budget: Money::new(Decimal::ONE, brl.clone()),
     };
+    let mismatch_refusal = RiskRefusal::InAnotherCurrency {
+        budget: Money::new(Decimal::from(100), brl.clone()),
+        instrument: usd.clone(),
+    };
 
     let mismatch = BudgetRefusal::AmountInAnotherCurrency {
-        amount: brl.clone(),
+        budget: Money::new(Decimal::from(100), brl.clone()),
         instrument: usd.clone(),
     };
     assert_eq!(
         mismatch.sentence(),
-        "your risk per trade is BRL and this instrument trades in USD - nothing here converts \
+        "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
          between currencies. Set a risk in USD to size on it.",
         "the currency mismatch wording is pinned, tidied"
     );
 
     let budget_refusals = every_budget_refusal(&brl, &usd);
-    let sentences = std::iter::once(("RiskRefusal", risk_refusal.sentence())).chain(
+    let risk_refusals = [risk_refusal.sentence(), mismatch_refusal.sentence()];
+    let sentences = (risk_refusals
+        .into_iter()
+        .map(|sentence| ("RiskRefusal", sentence)))
+    .chain(
         budget_refusals
             .iter()
             .map(|refusal| ("BudgetRefusal", refusal.sentence())),
@@ -209,9 +217,12 @@ fn a_refusal_is_typed_for_a_caller_and_worded_for_the_trader() {
     let Err(EntryRefusal::Risk(refusal)) = account.try_place_intent(intent()) else {
         panic!("99 points x 0.20 x 1000 is past a 1 BRL budget");
     };
-    assert_eq!(refusal.budget.amount, Decimal::from(1));
-    assert_eq!(refusal.risk.amount, Decimal::from(19_800));
-    assert_eq!(refusal.risk.currency.code(), "BRL");
+    let RiskRefusal::OverBudget { risk, budget } = &refusal else {
+        panic!("one currency: over the budget, {refusal:?}");
+    };
+    assert_eq!(budget.amount, Decimal::from(1));
+    assert_eq!(risk.amount, Decimal::from(19_800));
+    assert_eq!(risk.currency.code(), "BRL");
     assert!(
         account.peek_toast().is_none(),
         "a typed refusal posts nothing"
@@ -377,4 +388,98 @@ fn one_unreadable_offset_stands_the_whole_bracket_down() {
     let spoiled = account.armed_bracket(Side::Buy, reference, Decimal::ONE, &env(&ticket));
     assert_eq!(spoiled.stop_loss(), None);
     assert_eq!(spoiled.take_profit(), None, "the readable target goes too");
+}
+
+/// With the lock on, a fixed amount in one currency refuses an entry on an
+/// instrument trading in another - on the ticket's hand path and on a named
+/// order alike - rather than let it by unjudged. A percent of the capital
+/// declared in the instrument's currency, and the lock off, change nothing.
+#[test]
+fn the_lock_refuses_an_entry_against_an_amount_in_another_currency() {
+    let dir = ScratchDir::new("account-risk-other-currency");
+    let mut account = account(&dir, "ESZ5");
+    account.seed(&print(0, 100));
+    let usd = Currency::new("USD").expect("USD");
+    let mut book = InstrumentBook::new();
+    book.insert(
+        "ESZ5".to_owned(),
+        InstrumentMoney {
+            point_value: Decimal::from(50),
+            size_step: Decimal::ONE,
+            min_size: Decimal::ONE,
+            max_size: None,
+            currency: usd.clone(),
+            source: MoneySource::Declared,
+        },
+    );
+    account.set_instrument_money(book);
+    let mut risk = account.risk_settings().clone();
+    risk.basis = RiskBasis::Amount;
+    risk.amount = Decimal::from(100);
+    risk.amount_currency = Currency::new("BRL");
+    assert!(risk.lock, "the lock stands by default");
+    account.set_risk_settings(risk.clone());
+    let intent = || {
+        OrderIntent::market(Side::Buy, Decimal::ONE)
+            .with_bracket(Bracket::whole(Some(Decimal::from(99)), None))
+    };
+
+    let sentence = "risk budget is 100 BRL; this instrument trades in USD - nothing here \
+                    converts between currencies. Set a risk in USD to size on it.";
+    let (state, blocks) = account.risk_report(&plain_env());
+    assert!(blocks, "the ticket's entry is refused");
+    assert_eq!(state.sentence(), sentence);
+    let ticket = Bracket::whole(Some(Decimal::from(99)), None);
+    let sized = account.entry_size(Side::Buy, Decimal::from(100), ticket, &plain_env());
+    assert_eq!(sized, None, "a hand entry sends nothing");
+    assert_eq!(
+        account.peek_toast().map(String::as_str),
+        Some(format!("SIM: {sentence}").as_str())
+    );
+    let Err(EntryRefusal::Risk(refusal)) = account.try_place_intent(intent()) else {
+        panic!("a named order against a BRL budget on a USD instrument is refused");
+    };
+    assert_eq!(
+        refusal,
+        RiskRefusal::InAnotherCurrency {
+            budget: Money::new(Decimal::from(100), Currency::new("BRL").expect("BRL")),
+            instrument: usd.clone(),
+        }
+    );
+    assert_eq!(
+        refusal.sentence(),
+        "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
+         between currencies. Set a risk in USD, or turn the lock off."
+    );
+    assert!(account.is_flat(), "nothing reached the venue");
+
+    let mut percent = risk.clone();
+    percent.basis = RiskBasis::PercentOfCapital;
+    percent.percent = Decimal::ONE;
+    account.set_risk_settings(percent);
+    account.set_capital(crate::risk_sizing::Capital::from([(
+        "USD".to_owned(),
+        Decimal::from(10_000),
+    )]));
+    assert!(
+        !account.risk_report(&plain_env()).1,
+        "a percent risk is not affected"
+    );
+    assert_eq!(
+        account.risk_refusal(&intent()),
+        None,
+        "50 USD inside 100 USD"
+    );
+
+    risk.lock = false;
+    account.set_risk_settings(risk);
+    let (state, blocks) = account.risk_report(&plain_env());
+    assert!(!blocks, "the lock off refuses nothing");
+    assert_eq!(
+        state.sentence(),
+        sentence,
+        "and still says why nothing is sized"
+    );
+    let events = (account.try_place_intent(intent())).expect("the lock off admits it");
+    assert!(!events.is_empty(), "the entry reached the venue");
 }
