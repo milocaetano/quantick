@@ -170,15 +170,15 @@ impl PaperTrading {
         // The whole risk surface, in its own module: this file already
         // carries the order form, and a second feature inside it is how the
         // trunk grew the first time.
-        let editor = self.paper.account.risk_editor();
+        let mut draft = self.paper.account.risk_draft();
         let risk_changed = crate::risk_sizing::draw_risk_block(
             ui,
             crate::risk_sizing::RiskBlock {
-                symbol: editor.symbol,
-                settings: editor.settings,
-                capital: editor.capital,
-                book: editor.book,
-                seeded: editor.seeded,
+                symbol: &draft.symbol,
+                settings: &mut draft.settings,
+                capital: &mut draft.capital,
+                book: &mut draft.book,
+                seeded: draft.seeded.take(),
                 amount_text: &mut self.paper.desk.ticket.risk_amount_text,
                 percent_text: &mut self.paper.desk.ticket.risk_percent_text,
                 capital_text: &mut self.paper.desk.ticket.capital_text,
@@ -187,6 +187,7 @@ impl PaperTrading {
                 currency_text: &mut self.paper.desk.ticket.currency_text,
             },
         );
+        self.paper.account.apply_risk_draft(draft);
         ui.add_space(4.0);
 
         // The lock, enforced on the surface as well as at the click: a

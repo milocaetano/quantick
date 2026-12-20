@@ -36,7 +36,7 @@ pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, STRATEGY_ENTRY_LOCKED};
 pub use orders::STRATEGIES_SIM_ONLY;
-pub use risk::{RiskEditor, RiskRefusal};
+pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
 pub use venues::{
     BROKER_TRADES_FOLDER, PARKED_ENTRY_BLOCK, RECONNECTING_BLOCK, STANDBY_ENTRY_BLOCK,

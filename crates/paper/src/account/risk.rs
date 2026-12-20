@@ -51,21 +51,6 @@ impl RiskRefusal {
     }
 }
 
-/// The risk surface's three editable halves and the symbol they are read
-/// for, borrowed together: three `&mut self` accessors could never be held at once.
-pub struct RiskEditor<'a> {
-    /// The instrument the book entry being edited belongs to.
-    pub symbol: &'a str,
-    /// What one trade may lose, and whether the lock stands.
-    pub settings: &'a mut RiskSettings,
-    /// The declared practice capital, one amount per currency.
-    pub capital: &'a mut Capital,
-    /// What one point of each instrument is worth, by bare symbol.
-    pub book: &'a mut InstrumentBook,
-    /// The catalog's money for the symbol, shown until the trader declares their own.
-    pub seeded: Option<InstrumentMoney>,
-}
-
 impl PaperAccount {
     /// The bracket an entry would carry at this size: the ruler first (the most
     /// recent gesture), then the armed strategy, then the ticket's own offsets.
@@ -279,19 +264,12 @@ impl PaperAccount {
         }
     }
 
-    /// The risk settings, capital and instrument book, borrowed together; see [`RiskEditor`].
-    pub fn risk_editor(&mut self) -> RiskEditor<'_> {
-        RiskEditor {
-            symbol: &self.symbol,
-            settings: &mut self.risk,
-            capital: &mut self.capital,
-            book: &mut self.instrument_money,
-            seeded: self
-                .pnl
-                .catalog
-                .lookup(&self.feed, &self.symbol)
-                .map(|spec| spec.money.clone()),
-        }
+    /// The catalog's money for the symbol on this feed, shown until the
+    /// trader declares their own.
+    #[must_use]
+    pub fn seeded_money(&self) -> Option<InstrumentMoney> {
+        let spec = self.pnl.catalog.lookup(&self.feed, &self.symbol);
+        spec.map(|spec| spec.money.clone())
     }
 
     /// What actually guards the open position, whatever shape it is in: under a

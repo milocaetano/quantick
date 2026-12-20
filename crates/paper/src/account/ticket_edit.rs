@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 
 use super::PaperAccount;
 use crate::pnl::PnlBook;
-use crate::risk_sizing::{Capital, RiskBasis, RiskSettings};
+use crate::risk_sizing::{Capital, RiskBasis, RiskDraft, RiskSettings};
 use crate::route::Actor;
 
 /// A risk-per-trade change, validated before any account is touched.
@@ -306,6 +306,59 @@ impl PaperAccount {
         };
         self.set_instrument_money(book);
         Ok(())
+    }
+}
+
+impl PaperAccount {
+    /// The risk surface for the ticket to draw on; see [`RiskDraft`].
+    #[must_use]
+    pub fn risk_draft(&self) -> RiskDraft {
+        RiskDraft {
+            symbol: self.symbol().to_owned(),
+            settings: self.risk_settings().clone(),
+            capital: self.capital().clone(),
+            book: self.instrument_money().clone(),
+            seeded: self.seeded_money(),
+        }
+    }
+
+    /// Hand what the trader changed on `draft` to the trader's own edits,
+    /// the path `trade.set_risk` and `trade.set_instrument_money` take: a new
+    /// amount is stamped with the instrument's currency, and a declaration
+    /// keeps the strictest size limits any feed reads. Never judged.
+    pub fn apply_risk_draft(&mut self, draft: RiskDraft) {
+        let (was, risk) = (self.risk_settings(), &draft.settings);
+        let changed = |now: Decimal, was: Decimal| (now != was).then_some(now);
+        let mut codes = draft.capital.keys().chain(self.capital().keys());
+        let capital = codes
+            .find(|code| draft.capital.get(*code) != self.capital().get(*code))
+            .and_then(|code| Currency::new(code))
+            .map(|currency| {
+                let amount = draft.capital.get(currency.code()).copied();
+                (amount.unwrap_or_default(), currency)
+            });
+        let edit = RiskEdit {
+            basis: risk.basis,
+            amount: changed(risk.amount, was.amount),
+            percent: changed(risk.percent, was.percent),
+            lock: (risk.lock != was.lock).then_some(risk.lock),
+            capital,
+            currency: None,
+        };
+        if *risk != *was || edit.capital.is_some() {
+            let _ = self.apply_risk_edit(edit, Actor::Trader);
+        }
+        let money = draft.book.get(&draft.symbol);
+        if money == self.instrument_money().get(&draft.symbol) {
+            return;
+        }
+        let fact = |value: fn(&InstrumentMoney) -> Decimal| money.map(|m| value(m).to_string());
+        let (point_value, size_step) = (fact(|m| m.point_value), fact(|m| m.size_step));
+        let currency = money.map(|money| money.currency.code());
+        let (point_value, size_step) = (point_value.as_deref(), size_step.as_deref());
+        if let Ok(edit) = self.money_edit(Some(&draft.symbol), point_value, size_step, currency) {
+            let _ = self.apply_money_edit(edit, Actor::Trader);
+        }
     }
 }
 
