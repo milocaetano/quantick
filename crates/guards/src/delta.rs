@@ -5,62 +5,33 @@ use std::fs;
 use std::path::Path;
 
 use crate::error::GuardError;
-use crate::ratchet::{Baseline, Policy};
-use crate::type_size::{fields, spread};
-use crate::{
-    Finding, Guard, Ratchet, app_lines, extension_boundary, ui_free, ui_tests, window_reach,
-};
+use crate::ratchet::{Baseline, Policy, Unmeasured};
+use crate::{Delta, Finding, Guard, Ratchet};
 
 const REMEDY: &str = "Compare with the checked-out merge base and add this branch's signed \
     growth to a new baseline fragment. Existing fragments and base data must remain intact; \
     use --tighten --fold for a downward-only consolidation.";
 
-/// Only these aggregate ratchets add a delta check, and drop their cleanup
-/// findings when the base was already loose.
-pub fn selected(name: &str) -> bool {
-    matches!(
-        name,
-        "app-lines"
-            | "app-ui-free"
-            | "window-reach"
-            | "extension-boundary"
-            | "struct-width"
-            | "impl-spread"
-            | "ui-test-lines"
-            | "ui-test-files"
-    )
-}
-
 /// Whether any of a guard's ratchets takes a delta check.
 pub fn applies(guard: &Guard) -> bool {
-    guard.ratchets.iter().any(|ratchet| selected(ratchet.name))
+    guard.ratchets.iter().any(|ratchet| ratchet.delta.is_some())
 }
 
-fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, GuardError> {
-    let scalar = |label: &str, value: Result<usize, crate::ratchet::Unmeasured>| {
-        value
+/// A measurement that failed, as the error a delta check reports.
+pub fn invalid(error: Unmeasured) -> GuardError {
+    GuardError::invalid(error.to_string())
+}
+
+fn counts(root: &Path, ratchet: &Ratchet) -> Result<BTreeMap<String, usize>, GuardError> {
+    match ratchet.delta {
+        Some(Delta::Scalar(label)) => (ratchet.measured)(root)
             .map(|value| BTreeMap::from([(label.to_owned(), value)]))
-            .map_err(|error| GuardError::invalid(error.to_string()))
-    };
-    match name {
-        "app-lines" => scalar(app_lines::ENTRY, app_lines::measured(root)),
-        "app-ui-free" => scalar(ui_free::ENTRY, ui_free::measured(root)),
-        "window-reach" => scalar(window_reach::LABEL, window_reach::measured(root)),
-        "impl-spread" => scalar(spread::LABEL, spread::measured(root)),
-        "ui-test-lines" => scalar(ui_tests::ENTRY, ui_tests::measured(root)),
-        // Only the files over the cap: one that falls under it leaves the
-        // ratchet, and its dropped exception is a cut, not a shrink to explain.
-        "ui-test-files" => ui_tests::over_cap(root)
-            .map(|counts| counts.into_iter().collect())
-            .map_err(|error| GuardError::invalid(error.to_string())),
-        "extension-boundary" => Ok(extension_boundary::inventory(root)?
-            .counts
-            .into_iter()
-            .collect()),
-        "struct-width" => fields::counts(root)
-            .map(|counts| counts.into_iter().collect())
-            .map_err(|error| GuardError::invalid(error.to_string())),
-        _ => Err(GuardError::located(name, "not an aggregate delta ratchet")),
+            .map_err(invalid),
+        Some(Delta::Each(counts)) => Ok(counts(root)?.into_iter().collect()),
+        None => Err(GuardError::located(
+            ratchet.name,
+            "not an aggregate delta ratchet",
+        )),
     }
 }
 
@@ -84,7 +55,7 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     };
     let base = base.as_path();
     let mut base_findings = None;
-    for ratchet in guard.ratchets.iter().filter(|r| selected(r.name)) {
+    for ratchet in guard.ratchets.iter().filter(|r| r.delta.is_some()) {
         // Compared first, so the base is a valid separate checkout before it is scanned.
         let compared = compare(root, base, ratchet);
         let policy = ratchet.policy;
@@ -119,8 +90,8 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
     let policy = ratchet.policy;
     let before = policy.baseline(base)?;
     let after = policy.baseline(root)?;
-    let old_counts = counts(base, ratchet.name)?;
-    let new_counts = counts(root, ratchet.name)?;
+    let old_counts = counts(base, ratchet)?;
+    let new_counts = counts(root, ratchet)?;
     let folded = validate_fragments(root, base, policy, &before, &after)?;
     for entry in &after.entries {
         if before.entry(&entry.path).is_none()

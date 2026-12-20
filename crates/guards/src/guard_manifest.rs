@@ -18,22 +18,6 @@ pub const MANIFEST_FILE: &str = "crates/guards/manifest.txt";
 /// named `<policy>--<branch>.txt`.
 pub const RAISES_DIR: &str = "crates/guards/raises";
 
-/// Every ratchet policy section name accepted as a `<policy>--<branch>.txt`
-/// prefix in [`RAISES_DIR`].
-pub const RATCHET_SECTIONS: &[&str] = &[
-    "app-lines",
-    "app-ui-free",
-    "context",
-    "direct-paint",
-    "extension-boundary",
-    "impl-spread",
-    "struct-width",
-    "ui-handler-mentions",
-    "ui-test-files",
-    "ui-test-lines",
-    "window-reach",
-];
-
 /// One line inside a manifest section, carrying its 0-based line index in the
 /// manifest file so diagnostics report exact file:line locations.
 #[derive(Debug, Clone)]
@@ -51,9 +35,8 @@ pub fn section_header(raw: &str) -> Option<&str> {
 
 /// Read the lines belonging to `[section]` from `file` under `root`.
 ///
-/// When `section` is empty, returns every line in `file` (for standalone unit
-/// test fixtures). Refuses duplicate `[section]` headers and non-comment lines
-/// before the first header.
+/// Refuses duplicate `[section]` headers and non-comment lines before the
+/// first header.
 pub fn read_section(
     root: &Path,
     file: &str,
@@ -61,16 +44,6 @@ pub fn read_section(
 ) -> Result<Vec<SectionLine>, GuardError> {
     let path = root.join(file);
     let text = fs::read_to_string(&path).map_err(|e| GuardError::unreadable(path.display(), e))?;
-    if section.is_empty() {
-        return Ok(text
-            .lines()
-            .enumerate()
-            .map(|(line, raw)| SectionLine {
-                line,
-                raw: raw.to_owned(),
-            })
-            .collect());
-    }
     let mut seen = BTreeMap::<String, usize>::new();
     let mut current: Option<String> = None;
     let mut out = Vec::new();

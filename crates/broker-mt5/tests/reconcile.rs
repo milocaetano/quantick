@@ -9,7 +9,7 @@ use quantick_broker_mt5::machine::BrokerCore;
 use quantick_broker_mt5::wire::EXEC_SCHEMA_VERSION;
 use quantick_engine::Side;
 use quantick_trading::reconcile::{ACCOUNT_UNREAD, MismatchKind, UNRECONCILED};
-use quantick_trading::{OrderIntent, RejectReason, TradingVenue, VenueEvent};
+use quantick_trading::{OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice};
 use serde_json::{Value, json};
 use support::{AutoBroker, MAGIC, Snapshot, config, connected, deal, dec, position, reply};
 
@@ -278,7 +278,19 @@ fn a_stop_deal_after_its_position_left_still_moves_the_booked_net() {
     push(&mut core, &Snapshot::new().line());
     let mut stopped = deal(602, 502, 9, "sell", "out", "sl", 1, 95);
     stopped["magic"] = json!(0);
-    push(&mut core, &Snapshot::new().deal(stopped).line());
+    let events = push(&mut core, &Snapshot::new().deal(stopped).line());
+    let close = VenueNotice::UnattributedClose {
+        side: Side::Sell,
+        volume: dec(1),
+        price: dec(95),
+        reason: "sl".to_owned(),
+        pnl_points: Some(dec(-5)),
+    };
+    assert!(events.contains(&VenueEvent::Notice(close)), "{events:?}");
+    assert!(
+        !(events.iter()).any(|e| matches!(e, VenueEvent::Closed { .. })),
+        "no round trip invented"
+    );
     push(&mut core, &Snapshot::new().line());
     assert!(
         core.unreconciled().is_empty(),
@@ -378,5 +390,23 @@ fn the_traders_ack_journals_an_adjustment_and_rebases_the_book() {
     assert!(
         core.unreconciled().is_empty(),
         "the next own trade churns no key"
+    );
+}
+
+#[test]
+fn own_exposure_in_the_first_state_is_named_once() {
+    let mut core = BrokerCore::new(config());
+    let hello = json!({"type": "exec_hello", "schema": EXEC_SCHEMA_VERSION, "instance": "b"});
+    core.on_line(&hello.to_string());
+    let held = Snapshot::new().position(position(9, "sell", 2, 100, MAGIC));
+    let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect {
+        net: dec(-2),
+        orders: 0,
+    });
+    assert!(push(&mut core, &held.line()).contains(&adopted));
+    assert!(!push(&mut core, &held.line()).contains(&adopted), "once");
+    assert!(
+        core.unreconciled().is_empty(),
+        "the baseline is no mismatch"
     );
 }

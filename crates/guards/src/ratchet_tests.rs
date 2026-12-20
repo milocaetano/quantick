@@ -1,9 +1,11 @@
 use super::*;
 use std::fs;
 
+/// A scratch ratchet in a registered section, so its raise files are
+/// named as the real ones are.
 const POLICY: Policy = Policy {
     baseline_file: "baseline.txt",
-    section: "",
+    section: "context",
     threshold: 100,
     slack: 10,
     budget_slack: 50,
@@ -15,10 +17,14 @@ const POLICY: Policy = Policy {
     baseline_remedy: "syntax",
 };
 
-/// A scratch workspace holding one baseline file.
+/// A scratch workspace holding one baseline section.
 fn workspace(baseline: &str) -> crate::scratch_dir::ScratchDir {
     let dir = crate::scratch_dir::ScratchDir::new("ratchet");
-    fs::write(dir.path().join("baseline.txt"), baseline).expect("baseline is writable");
+    fs::write(
+        dir.path().join("baseline.txt"),
+        format!("[context]\n{baseline}"),
+    )
+    .expect("baseline is writable");
     dir
 }
 
@@ -48,7 +54,7 @@ fn a_path_recorded_twice_is_refused_rather_than_charged_twice() {
     assert!(
         problem
             .to_string()
-            .contains("is already recorded on line 2"),
+            .contains("is already recorded on line 3"),
         "{problem}"
     );
 }
@@ -57,7 +63,7 @@ fn a_path_recorded_twice_is_refused_rather_than_charged_twice() {
 fn a_count_that_is_not_a_number_names_its_line() {
     let dir = workspace("!budget 100\nsrc/a.md lots\n");
     let problem = POLICY.baseline(dir.path()).expect_err("bad count");
-    assert!(problem.to_string().contains("baseline.txt:2"), "{problem}");
+    assert!(problem.to_string().contains("baseline.txt:3"), "{problem}");
 }
 
 #[test]
@@ -207,8 +213,12 @@ fn tighten_writes_a_cut_and_leaves_the_baseline_alone() {
         .tighten(dir.path(), &[("src/a.md".into(), 20)], 0)
         .expect("tighten runs");
     let text = fs::read_to_string(dir.path().join("baseline.txt")).expect("readable");
-    assert_eq!(text, before, "the baseline is never rewritten");
-    let cut = fs::read_to_string(dir.path().join("baseline.d/tighten.txt")).expect("cut");
+    assert_eq!(
+        text,
+        format!("[context]\n{before}"),
+        "the baseline is never rewritten"
+    );
+    let cut = fs::read_to_string(dir.path().join("raises/context--tighten.txt")).expect("cut");
     assert!(cut.contains("src/a.md -70\n!budget -80\n"), "{cut}");
     assert_eq!(effective(&dir, "src/a.md"), (Some(20), 20));
     assert!(
@@ -269,8 +279,7 @@ fn an_entry_with_no_measurement_still_spends_its_ceiling_against_the_budget() {
 
 /// One raise file beside the scratch baseline.
 fn raise(dir: &crate::scratch_dir::ScratchDir, name: &str, text: &str) {
-    let raises = dir.path().join("baseline.d");
-    let file = raises.join(name);
+    let file = dir.path().join(format!("raises/context--{name}"));
     let parent = file.parent().expect("a raise file has a directory");
     fs::create_dir_all(parent).expect("raises directory is creatable");
     fs::write(file, text).expect("raise file is writable");
@@ -286,7 +295,7 @@ fn a_raise_file_adds_to_the_entry_and_the_budget_it_names() {
     assert_eq!(recorded.budget.expect("budget").allowed, 125);
     assert_eq!(
         recorded.raise_files,
-        ["baseline.d/feat-x.txt", "baseline.d/feat-y.txt"]
+        ["raises/context--feat-x.txt", "raises/context--feat-y.txt"]
     );
 }
 
@@ -307,7 +316,7 @@ fn a_raise_without_a_sign_is_refused_rather_than_read_as_a_ceiling() {
     raise(&dir, "x.txt", "src/a.md 120\n");
     let problem = POLICY.baseline(dir.path()).expect_err("unsigned");
     assert!(
-        problem.to_string().contains("baseline.d/x.txt:1")
+        problem.to_string().contains("raises/context--x.txt:1")
             && problem.to_string().contains("has no sign"),
         "{problem}"
     );
@@ -331,10 +340,10 @@ fn a_cut_below_zero_and_a_budget_change_with_no_budget_are_refused() {
 
 #[test]
 fn the_ratchet_owns_its_baseline_and_its_raise_files_only() {
-    assert_eq!(POLICY.raises_dir(), "baseline.d");
+    assert_eq!(POLICY.raises_dir(), "raises");
     assert!(POLICY.owns("baseline.txt"));
-    assert!(POLICY.owns("baseline.d/feat-x.txt"));
-    assert!(!POLICY.owns("baseline.dx/feat-x.txt"));
+    assert!(POLICY.owns("raises/context--feat-x.txt"));
+    assert!(!POLICY.owns("raises/app-lines--feat-x.txt"));
     assert!(!POLICY.owns("src/a.md"));
 }
 
@@ -346,7 +355,7 @@ fn tighten_with_nothing_to_lower_writes_nothing() {
         .tighten(dir.path(), &[("src/a.md".into(), 100)], 0)
         .expect("tighten runs");
     assert!(applied.is_empty(), "{applied:?}");
-    assert!(!dir.path().join("baseline.d/tighten.txt").exists());
+    assert!(!dir.path().join("raises/context--tighten.txt").exists());
 }
 
 #[test]
@@ -365,7 +374,7 @@ fn tighten_cuts_a_raised_entry_from_its_raised_ceiling() {
             0,
         )
         .expect("tighten runs");
-    assert!(dir.path().join("baseline.d/x.txt").is_file());
+    assert!(dir.path().join("raises/context--x.txt").is_file());
     let recorded = POLICY.baseline(dir.path()).expect("baseline parses");
     // 20 + 110 + 5 = 135, 80 under the raised budget of 215.
     assert_eq!(recorded.recorded(), 135);
@@ -411,7 +420,7 @@ fn a_nested_or_misnamed_raise_file_is_refused_rather_than_skipped() {
     assert!(
         problem
             .to_string()
-            .contains("baseline.d/fix: a raise file is a flat"),
+            .contains("raises/context--fix: a raise file is a flat"),
         "{problem}"
     );
 
@@ -419,7 +428,7 @@ fn a_nested_or_misnamed_raise_file_is_refused_rather_than_skipped() {
     raise(&dir, "feat-x.md", "src/a.md +1\n");
     let problem = POLICY.baseline(dir.path()).expect_err("not .txt");
     assert!(
-        problem.to_string().contains("baseline.d/feat-x.md"),
+        problem.to_string().contains("raises/context--feat-x.md"),
         "{problem}"
     );
 }
@@ -433,7 +442,7 @@ fn a_budget_finding_names_the_raise_files_behind_its_number() {
     assert!(
         finding
             .line
-            .contains("baseline.txt:1 plus 1 raise file(s) in baseline.d/"),
+            .contains("baseline.txt:2 plus 1 raise file(s) in raises/"),
         "{}",
         finding.line
     );

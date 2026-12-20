@@ -3,23 +3,17 @@
 //! The menus and the keyboard are two doors onto one set of commands: each
 //! view records a [`MenuCommand`] instead of reaching into the window, and
 //! [`super::apply_menu_command_on`] carries them out in the order they were
-//! recorded. A [`MenuCall`] goes through the port its named call's handler
-//! takes, so a click and an agent reach the same owner method.
+//! recorded. A [`UiCommand`] goes through the port the named calls' handlers
+//! take, so a click and an agent reach the same owner method.
 
 use eframe::egui;
-use quantick_control::error::ControlError;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
-use quantick_control_wire::strategy_describe::Command as StrategyDescribeCommand;
 use quantick_session::window_act::WindowAct;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
-use quantick_shell_runtime::ui_commands::{UiCommandHost, commands};
-use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
+use quantick_ui_model::command::UiCommand;
 
-use crate::app::{ChromePort, GatewayPort, TabsPort};
-use crate::canvas_layout::LayoutPreset;
 use crate::layout_strip::StripAction;
 use quantick_layers::ChartLayer;
-use quantick_stores::ui_state::PanelSection;
 
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
@@ -30,122 +24,54 @@ use super::{
 };
 
 /// One thing a menu entry or shortcut asked for. A new command is a named call
-/// and a [`MenuCall`]; the variants here are the window's own state.
+/// and a [`UiCommand`]; the other variants have no `UiCommand` yet.
 #[derive(Debug)]
 pub(in crate::app) enum MenuCommand {
-    /// What a named call also does, through the door its handler takes.
-    Call(MenuCall),
-    /// A workspace menu row: `apply_row_command`, as the `workspace.*` calls.
-    Workspace(WorkspaceCommand),
-    /// `settings.open`'s desk act, on the window that asked.
-    OpenSettings(SettingsSection),
-    /// `F10`: open or close the `⋮` window menu.
-    ToggleWindowMenu,
-}
-
-/// A menu command sent through the port the named calls' handlers take.
-#[derive(Debug)]
-pub(in crate::app) enum MenuCall {
-    /// `alerts.open`.
-    OpenAlerts,
+    /// What a named call also does, through the port its handler takes.
+    Ui(UiCommand),
     /// `layers.visibility.set`: flip it on the focused pane, unless blocked.
     ToggleLayer(ChartLayer),
-    /// `layout.preset.apply` on the active tab.
-    ApplyLayoutPreset(&'static LayoutPreset),
     /// `layout.tab.switch` to the layout at this strip position.
     SwitchLayoutIndex(usize),
     /// `layout.tab.switch`, `.create`; rename box and delete have no call yet.
     Strip(StripAction),
-    /// `layout.pane.move`: the active tab's context chart at `from` to `to`.
-    MoveContextChart { from: usize, to: usize },
     /// `attention.mark.create`.
     TakeMark,
-    /// `desk.*`.
-    Desk(DeskAct),
-    /// `trade.*`: the active desk's `TradeDesk::execute`.
-    Trade(TradeCommand),
-    /// `orderflow.settings.open` on the active tab, while its flow pane shows.
-    OpenOrderFlowPanel(PanelSection),
-    /// A window surface's act, owned by `window_act`.
-    Window(WindowAct),
-    /// `strategy.describe`: open the strategy-describe conversation.
-    DescribeStrategy,
+    /// `F10`: open or close the `⋮` window menu.
+    ToggleWindowMenu,
 }
 
 impl MenuCommand {
     pub(in crate::app) const fn window(act: WindowAct) -> Self {
-        Self::Call(MenuCall::Window(act))
+        Self::Ui(UiCommand::Window(act))
+    }
+
+    pub(in crate::app) const fn settings(section: SettingsSection) -> Self {
+        Self::Ui(UiCommand::Desk(DeskAct::OpenSettings(section)))
     }
 
     /// Whether this changes or trades the chart on screen, so means nothing
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
     /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) const fn needs_chart(&self) -> bool {
+        use UiCommand::{ApplyLayoutPreset, MoveContextChart, OpenOrderFlowPanel, Trade, Window};
         matches!(
             self,
-            Self::Call(
-                MenuCall::ToggleLayer(_)
-                    | MenuCall::ApplyLayoutPreset(_)
-                    | MenuCall::SwitchLayoutIndex(_)
-                    | MenuCall::Strip(_)
-                    | MenuCall::MoveContextChart { .. }
-                    | MenuCall::OpenOrderFlowPanel(_)
-                    | MenuCall::Trade(_)
-                    | MenuCall::Window(
-                        WindowAct::CloseReplay
-                            | WindowAct::ToggleContextCharts
-                            | WindowAct::ToggleLegend
-                    )
-            )
-        ) && !matches!(self, Self::Call(MenuCall::Trade(TradeCommand::Kill { .. })))
-    }
-}
-
-impl MenuCall {
-    /// Carry the command out through the port its named call's handler
-    /// takes. A refusal the trader should read comes back as the error.
-    pub(in crate::app) fn run<W>(self, window: &mut W) -> Result<(), ControlError>
-    where
-        W: TabsPort + ChromePort + GatewayPort + UiCommandHost + ?Sized,
-    {
-        let mut ui = |cmd| _ = commands(window).send(cmd);
-        match self {
-            Self::OpenAlerts => ui(UiCommand::OpenAlerts),
-            Self::ToggleLayer(layer) => {
-                let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
-                let index = reads.active_tab_index();
-                let tab = &reads.tabs()[index];
-                let (pane, side) = (tab.focused_pane(), tab.focused_side());
-                if pane
-                    .layer_blocked(layer, tab.capabilities(reads.config()))
-                    .is_none()
-                {
-                    let visible = !pane.layer_visible(layer, style);
-                    window.layers().set_visible(index, side, layer, visible);
-                }
-            }
-            Self::ApplyLayoutPreset(preset) => ui(UiCommand::ApplyLayoutPreset(preset.id)),
-            Self::SwitchLayoutIndex(index) => {
-                return window
-                    .workspace_calls()
-                    .layout()
-                    .switch_layout_index(index)
-                    .map(|_| ())
-                    .map_err(|error| ControlError::invalid_request(error.to_string()));
-            }
-            Self::Strip(action) => window.workspace_calls().layout().apply_strip_action(action),
-            Self::MoveContextChart { from, to } => ui(UiCommand::MoveContextChart { from, to }),
-            Self::TakeMark => window.take_mark(None),
-            Self::Desk(act) => ui(UiCommand::Desk(act)),
-            Self::Trade(command) => ui(UiCommand::Trade(command)),
-            Self::Window(act) => ui(UiCommand::Window(act)),
-            Self::OpenOrderFlowPanel(section) => ui(UiCommand::OpenOrderFlowPanel(section)),
-            Self::DescribeStrategy => {
-                commands(window)
-                    .send(UiCommand::DescribeStrategy(StrategyDescribeCommand::Open))?;
-            }
-        }
-        Ok(())
+            Self::ToggleLayer(_)
+                | Self::SwitchLayoutIndex(_)
+                | Self::Strip(_)
+                | Self::Ui(
+                    ApplyLayoutPreset(_)
+                        | MoveContextChart { .. }
+                        | OpenOrderFlowPanel(_)
+                        | Trade(_)
+                        | Window(
+                            WindowAct::CloseReplay
+                                | WindowAct::ToggleContextCharts
+                                | WindowAct::ToggleLegend
+                        )
+                )
+        ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
     }
 }
 
@@ -173,7 +99,7 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::ToggleWindowMenu);
     }
     if pressed(&SETTINGS_SHORTCUT) {
-        commands.push(MenuCommand::OpenSettings(SettingsSection::Display));
+        commands.push(MenuCommand::settings(SettingsSection::Display));
     }
     if pressed(&REPLAY_SHORTCUT) {
         let replay = quantick_control_wire::windows::REPLAY_BROWSER;
@@ -187,7 +113,7 @@ pub(super) fn read_shortcuts(
             if let Some(shortcut) = crate::chart_layers::shortcuts::binding(layer)
                 && pressed(&shortcut)
             {
-                commands.push(MenuCommand::Call(MenuCall::ToggleLayer(layer)));
+                commands.push(MenuCommand::ToggleLayer(layer));
             }
         }
     }
@@ -202,7 +128,7 @@ pub(super) fn read_shortcuts(
             break;
         };
         if chart_on_screen && pressed(&shortcut) {
-            commands.push(MenuCommand::Call(MenuCall::ApplyLayoutPreset(preset)));
+            commands.push(MenuCommand::Ui(UiCommand::ApplyLayoutPreset(preset.id)));
         }
     }
     // Layout tabs by number: `Alt+1..9`, beside `Ctrl+Shift+1..9` for the
@@ -215,24 +141,26 @@ pub(super) fn read_shortcuts(
             break;
         };
         if chart_on_screen && !typing && pressed(&shortcut) {
-            commands.push(MenuCommand::Call(MenuCall::SwitchLayoutIndex(index)));
+            commands.push(MenuCommand::SwitchLayoutIndex(index));
         }
     }
     if chart_on_screen && pressed(&LEGEND_SHORTCUT) {
         commands.push(MenuCommand::window(WindowAct::ToggleLegend));
     }
     if pressed(&crate::surfaces::access_panel::MARK_SHORTCUT) {
-        commands.push(MenuCommand::Call(MenuCall::TakeMark));
+        commands.push(MenuCommand::TakeMark);
     }
     if pressed(&SAVE_WORKSPACE_SHORTCUT) {
-        commands.push(MenuCommand::Call(MenuCall::Desk(DeskAct::Save("shortcut"))));
+        commands.push(MenuCommand::Ui(UiCommand::Desk(DeskAct::Save("shortcut"))));
     }
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
     if chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT) {
-        commands.push(MenuCommand::Workspace(WorkspaceCommand::SaveTo));
+        commands.push(MenuCommand::Ui(UiCommand::Workspace(
+            WorkspaceCommand::SaveTo,
+        )));
     }
     if pressed(&PAPER_KILL_SHORTCUT) {
-        commands.push(MenuCommand::Call(MenuCall::Trade(TradeCommand::Kill {
+        commands.push(MenuCommand::Ui(UiCommand::Trade(TradeCommand::Kill {
             on: true,
         })));
     }
@@ -249,7 +177,7 @@ pub(super) fn read_shortcuts(
             (PAPER_CANCEL_SHORTCUT, TradeCommand::CancelAll),
         ] {
             if pressed(&shortcut) {
-                commands.push(MenuCommand::Call(MenuCall::Trade(command)));
+                commands.push(MenuCommand::Ui(UiCommand::Trade(command)));
             }
         }
     }

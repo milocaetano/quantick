@@ -184,7 +184,7 @@ fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError>
     exemption::read(
         root,
         BASELINE_FILE,
-        Some(POLICY.section),
+        POLICY.section,
         directive,
         EXEMPTION_REMEDY,
         &|path| {
@@ -274,8 +274,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
             ));
         }
     }
-    let counts = [(ENTRY.to_owned(), total(&files, &exempt))];
-    findings.extend(POLICY.against(&recorded, &counts, 0, &|path| path == ENTRY));
+    findings.extend(POLICY.against_one(&recorded, ENTRY, total(&files, &exempt)));
     findings
 }
 
@@ -292,9 +291,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 /// than [`SLACK`] below. Refused when the tree could not be measured whole:
 /// a partial walk would write a ceiling the real tree is already over.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    let total =
-        measured(root).map_err(|unmeasured| GuardError::unmeasured("app-ui-free", unmeasured))?;
-    POLICY.tighten(root, &[(ENTRY.to_owned(), total)], 0)
+    POLICY.tighten_scalar(root, ENTRY, measured(root))
 }
 
 #[cfg(test)]

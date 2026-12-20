@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::GUARDS;
 use crate::error::GuardError;
 use crate::guard_manifest;
 use crate::ratchet::Policy;
@@ -13,33 +12,23 @@ use crate::ratchet::Policy;
 /// This is a plain rewrite: after an I/O failure, restore affected files from Git
 /// before retrying. It deliberately provides no crash recovery or concurrent writer.
 pub fn run(root: &Path) -> Result<(), GuardError> {
-    let pending = GUARDS
-        .iter()
-        .flat_map(|guard| guard.ratchets)
+    let pending = crate::ratchets()
         .map(|ratchet| prepare(root, ratchet.policy))
         .collect::<Result<Vec<_>, _>>()?;
     let mut manifest_updates: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    let mut standalone: Vec<(String, String)> = Vec::new();
     let mut to_remove: Vec<String> = Vec::new();
     for (baseline, section, text, fragments) in pending {
         if fragments.is_empty() {
             continue;
         }
-        if section.is_empty() {
-            standalone.push((baseline, text));
-        } else {
-            manifest_updates
-                .entry(baseline)
-                .or_default()
-                .insert(section, text);
-        }
+        manifest_updates
+            .entry(baseline)
+            .or_default()
+            .insert(section, text);
         to_remove.extend(fragments);
     }
     for (file, updates) in manifest_updates {
         guard_manifest::rewrite_sections(root, &file, &updates)?;
-    }
-    for (baseline, text) in standalone {
-        fs::write(root.join(&baseline), text).map_err(|error| GuardError::io(&baseline, error))?;
     }
     for fragment in to_remove {
         fs::remove_file(root.join(&fragment)).map_err(|error| GuardError::io(&fragment, error))?;
@@ -76,9 +65,7 @@ fn prepare(
     for entry in &baseline.entries {
         text.push_str(&format!("{} {}\n", entry.path, entry.ceiling));
     }
-    if !policy.section.is_empty() {
-        text.push('\n');
-    }
+    text.push('\n');
     Ok((
         policy.baseline_file.to_owned(),
         policy.section.to_owned(),

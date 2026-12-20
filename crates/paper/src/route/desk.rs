@@ -257,6 +257,8 @@ impl BrokerDesk {
         press: RoutePress,
         now_ms: i64,
     ) {
+        let ack = matches!(press, RoutePress::AckReconcile(_));
+        let word = (self.facts(port, source).account.filter(|_| ack)).map_or("SIM", Route::word);
         let refused = match press {
             RoutePress::ToggleList => {
                 self.sheet_open = !self.sheet_open;
@@ -294,7 +296,7 @@ impl BrokerDesk {
         if let Err(refusal) = refused
             && refusal != Refusal::ExposureNeedsChoice
         {
-            self.toast = Some(format!("{}: {}", Route::Sim.word(), refusal.sentence()));
+            self.toast = Some(format!("{word}: {}", refusal.sentence()));
         }
     }
 

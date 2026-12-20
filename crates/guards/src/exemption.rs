@@ -19,7 +19,7 @@ pub struct Exemption {
     pub line: usize,
 }
 
-/// Read `file` under `root`. Blank lines and `#` comments are skipped; every
+/// Read `[section]` of `file` under `root`. Blank lines and `#` comments are skipped; every
 /// other line is `<key> <reason>`. A malformed line is a finding carrying
 /// `remedy` and no exemption. `invalid` names what is wrong with a key this
 /// guard cannot exempt, or `None` for one it can.
@@ -32,12 +32,12 @@ pub struct Exemption {
 pub fn read(
     root: &Path,
     file: &str,
-    section: Option<&str>,
+    section: &str,
     directive: Option<&str>,
     remedy: &'static str,
     invalid: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
-    let lines = crate::guard_manifest::read_section(root, file, section.unwrap_or(""))?;
+    let lines = crate::guard_manifest::read_section(root, file, section)?;
     let mut found: Vec<Exemption> = Vec::new();
     let mut findings = Vec::new();
     for section_line in &lines {

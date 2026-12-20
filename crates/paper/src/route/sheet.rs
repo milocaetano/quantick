@@ -5,7 +5,7 @@
 
 use rust_decimal::Decimal;
 
-use quantick_trading::reconcile::{ACCOUNT_UNREAD, Mismatch};
+use quantick_trading::reconcile::{ACCOUNT_UNREAD, Mismatch, MismatchKind};
 use quantick_trading::{AccountFacts, BrokerVenue, LinkState};
 use quantick_workspace::dock::DockTab;
 
@@ -353,12 +353,13 @@ impl BrokerDesk {
             open: self.sheet_open || route.leaving(),
             status,
             reconcile: venue.map(BrokerVenue::reconcile).and_then(|r| {
-                let fresh = |m: &&Mismatch| !r.acked.contains(m);
-                let open: Vec<_> = r.mismatches.iter().filter(fresh).collect();
-                let (n, ack) = (open.len(), r.unacked().next().map(|_| r.revision));
-                let line = |m| (format!("broker and book disagree ({n}): {m:?}"), ack);
-                let unread = r.account_unread.then(|| (ACCOUNT_UNREAD.to_owned(), None));
-                open.first().map(line).or(unread)
+                let open: Vec<_> = r.unacked().collect();
+                let (n, ack) = (open.len(), open.first().map(|_| r.revision));
+                let line = |m| format!("broker and book disagree ({n}): {m}");
+                let unread = r.account_unread.then(|| ACCOUNT_UNREAD.to_owned());
+                let own = |m: &&Mismatch| matches!(m.kind, MismatchKind::ExposureElsewhere(_));
+                let elsewhere = r.mismatches.iter().find(own).map(ToString::to_string);
+                Some((open.first().map(line).or(unread).or(elsewhere)?, ack))
             }),
         }
     }

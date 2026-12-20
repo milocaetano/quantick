@@ -298,34 +298,13 @@ fn total(root: &Path, count: fn(&str) -> usize) -> Result<usize, Unmeasured> {
 
 /// Every way the tree and the recorded ceiling disagree.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let mut findings = verdicts(root, &POLICY, measured(root));
-    findings.extend(verdicts(root, &MENTIONS_POLICY, mentions(root)));
-    findings
-}
-
-fn verdicts(root: &Path, policy: &Policy, reach: Result<usize, Unmeasured>) -> Vec<Finding> {
-    let recorded = match policy.baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![policy.unparsed(&problem)],
-    };
-    let reach = match reach {
-        Ok(reach) => reach,
-        Err(unmeasured) => {
-            return vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)];
-        }
-    };
-    let mut findings: Vec<Finding> = policy
-        .verdict(recorded.entry(policy.section), policy.section, reach)
-        .into_iter()
-        .collect();
-    findings.extend(policy.budget_verdict(&recorded, 0));
-    findings.extend(
-        recorded
-            .entries
-            .iter()
-            .filter(|entry| entry.path != policy.section)
-            .map(|entry| policy.stale(&entry.path)),
-    );
+    let mut findings = POLICY.check_scalar(root, LABEL, measured(root), UNMEASURED_REMEDY);
+    findings.extend(MENTIONS_POLICY.check_scalar(
+        root,
+        MENTIONS_POLICY.section,
+        mentions(root),
+        UNMEASURED_REMEDY,
+    ));
     findings
 }
 
@@ -343,14 +322,11 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 
 /// Lower the ceiling to the reach, and the budget with it, when it fell.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    let reach =
-        measured(root).map_err(|unmeasured| GuardError::unmeasured("window-reach", unmeasured))?;
-    POLICY.tighten(root, &[(LABEL.to_owned(), reach)], 0)
+    POLICY.tighten_scalar(root, LABEL, measured(root))
 }
 
 pub fn tighten_mentions(root: &Path) -> Result<Vec<String>, GuardError> {
-    let count = mentions(root).map_err(|e| GuardError::unmeasured(MENTIONS_POLICY.section, e))?;
-    MENTIONS_POLICY.tighten(root, &[(MENTIONS_POLICY.section.to_owned(), count)], 0)
+    MENTIONS_POLICY.tighten_scalar(root, MENTIONS_POLICY.section, mentions(root))
 }
 
 pub(crate) fn is_ident(byte: u8) -> bool {

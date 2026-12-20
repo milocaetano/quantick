@@ -618,9 +618,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 /// Lower the ceiling to the widest spread, and the budget with it, when the
 /// spread fell. Refused when the tree could not be scanned whole.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    let widest =
-        measured(root).map_err(|unmeasured| GuardError::unmeasured("impl-spread", unmeasured))?;
-    POLICY.tighten(root, &[(LABEL.to_owned(), widest)], 0)
+    POLICY.tighten_scalar(root, LABEL, measured(root))
 }
 
 #[cfg(test)]

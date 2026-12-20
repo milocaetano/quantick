@@ -129,12 +129,7 @@ struct PositionMark {
 impl RouteDay {
     /// Count one close under the day's `rules`, at `now_ms`.
     pub(super) fn record(&mut self, rules: &LockRules, trade: &ClosedTrade, now_ms: i64) {
-        let pnl = trade.pnl_points;
-        self.net_points += pnl;
-        if pnl < Decimal::ZERO {
-            self.gross_loss_points -= pnl;
-        }
-        self.best_points = self.best_points.max(self.net_points);
+        self.count_points(rules, trade.pnl_points);
         self.count_streak(trade);
         let pause = &rules.pause;
         if pause.enabled && pause.after_losses > 0 && self.losing_streak >= pause.after_losses {
@@ -145,6 +140,14 @@ impl RouteDay {
                 last.spent = true;
             }
         }
+    }
+
+    pub(super) fn count_points(&mut self, rules: &LockRules, pnl: Decimal) {
+        self.net_points += pnl;
+        if pnl < Decimal::ZERO {
+            self.gross_loss_points -= pnl;
+        }
+        self.best_points = self.best_points.max(self.net_points);
         let loss = &rules.daily_loss;
         if loss.enabled && self.locked.is_none() {
             let counted = self.loss_points(loss.basis);

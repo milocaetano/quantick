@@ -623,12 +623,17 @@ impl TradingLock {
 
     /// Count one close journaled on `at`, at the time last told.
     pub fn record_close<'a>(&mut self, at: impl Into<RouteAsset<'a>>, trade: &ClosedTrade) {
-        let (at, now_ms) = (at.into(), self.now_ms);
+        let now_ms = self.now_ms;
+        self.count_on(at.into(), |day, rules| day.record(rules, trade, now_ms));
+    }
+
+    /// Count on `at`'s ledger under its rules, if a day runs, and keep the cutoff.
+    fn count_on(&mut self, at: RouteAsset<'_>, count: impl FnOnce(&mut RouteDay, &LockRules)) {
         let Some(day) = &mut self.day else {
             return;
         };
         let rules = day.rules.for_asset(at.asset).clone();
-        day.ledger_mut(at).record(&rules, trade, now_ms);
+        count(day.ledger_mut(at), &rules);
         self.changed = true;
         self.trip_cutoff();
     }
@@ -955,6 +960,11 @@ impl LockHandle {
     /// [`TradingLock::record_close`].
     pub fn record_close<'a>(&self, at: impl Into<RouteAsset<'a>>, trade: &ClosedTrade) {
         self.0.borrow_mut().record_close(at, trade);
+    }
+
+    /// Count points no round trip carries (an unattributed broker close): never the losing run.
+    pub fn record_unattributed<'a>(&self, at: impl Into<RouteAsset<'a>>, points: Decimal) {
+        (self.0.borrow_mut()).count_on(at.into(), |day, rules| day.count_points(rules, points));
     }
 
     /// [`TradingLock::judge`].

@@ -497,18 +497,29 @@ fn the_route_block_counts_the_mismatches_and_its_press_acks_the_revision_shown()
         .sheet()
         .and_then(|s| s.reconcile.clone())
         .expect("shown");
-    assert!(line.starts_with("broker and book disagree (2): "), "{line}");
+    let shown = "broker and book disagree (1): order 777 unknown to the book: sell 1 @ 110";
+    assert_eq!(line, shown, "the blocking one, counted alone, in words");
     assert_eq!(ack, Some(3));
     session.press(&mut host, RoutePress::AckReconcile(2));
     assert!(
         script.borrow().reconcile.acked.is_empty(),
         "a stale press acks nothing"
     );
+    session.frame(&mut host);
+    let refused = "DEMO: the mismatches changed since they were shown";
+    assert_eq!(host.toasts.last().map(String::as_str), Some(refused));
     session.press(&mut host, RoutePress::AckReconcile(3));
     assert_eq!(
         script.borrow().reconcile.acked.len(),
-        2,
-        "acked through the venue"
+        1,
+        "acked through the venue, own exposure elsewhere never"
+    );
+    let own = session.sheet().and_then(|s| s.reconcile.clone());
+    let elsewhere = "own exposure on WDOZ26: net 0".to_owned();
+    assert_eq!(
+        own,
+        Some((elsewhere, None)),
+        "shown, nothing to acknowledge"
     );
 }
 

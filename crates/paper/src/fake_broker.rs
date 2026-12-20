@@ -164,7 +164,8 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().reconcile.clone()
     }
     fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
-        self.script.borrow_mut().reconcile.acked = self.reconcile().mismatches;
+        let fresh: Vec<_> = self.reconcile().unacked().cloned().collect();
+        self.script.borrow_mut().reconcile.acked.extend(fresh);
         Ok(())
     }
 }
