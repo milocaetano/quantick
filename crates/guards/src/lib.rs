@@ -223,7 +223,7 @@ pub struct Ratchet {
     ///
     /// Deliberately not derivable from [`Ratchet::policy`]: a policy owns the
     /// rationing, and each guard measures its own tree — production lines of
-    /// Rust, bytes of markdown and module cycles per crate have nothing in
+    /// Rust, bytes of markdown and painter calls per file have nothing in
     /// common but the number they end at. [`report`] needs that number beside
     /// the recorded ceilings to show the debt still to be written off, and
     /// asking the registry for it is what keeps a fourth ratchet from
@@ -387,12 +387,8 @@ pub const GUARDS: &[Guard] = &[
         name: "cycle",
         check: cycle::check,
         check_file: cycle::check_file,
-        ratchets: &[Ratchet {
-            name: "cycle",
-            tighten: cycle::tighten,
-            policy: &cycle::POLICY,
-            measured: cycle::measured,
-        }],
+        // A ban: no baseline, nothing to raise or tighten.
+        ratchets: &[],
     },
     Guard {
         name: "scratch",

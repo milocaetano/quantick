@@ -1,4 +1,4 @@
-//! Ratchet guard for module cycles inside a crate.
+//! Guard against module cycles inside a crate: a ban, like [`crate::size`].
 //!
 //! `CLAUDE.md` states the dependency rule one level up — `app` → `pine` →
 //! `indicators` → `engine`, never a reverse edge — and cargo enforces it,
@@ -44,89 +44,26 @@
 //! Root files (`lib.rs`, `main.rs`) are skipped. A `crate::` path always
 //! begins with a top-level module name, so the root has no incoming edges
 //! and can never sit inside a cycle.
-//!
-//! # Why the baseline does not start at zero
-//!
-//! Because the repository does not. When this guard was written it found
-//! three cycles, not the one that prompted it: the `paper` pair that this
-//! branch removed, `app`/`surfaces`/`control` (the control plane operates
-//! on `QuantickApp`, which draws the surfaces that open the control
-//! plane's popup), and `events`/`position` in `quantick-trading`. Starting
-//! at zero would have meant rewriting two architectures nobody asked to
-//! touch, in the branch that adds the guard.
-//!
-//! So the honest start is the ratchet's own answer, the one `size` gives
-//! for `app.rs`: record what exists, signed, and forbid it from growing.
-//! Every crate not listed is capped at zero — the [`THRESHOLD`] — so a new
-//! cycle anywhere fails the build, which is the whole point, and the two
-//! signed entries can only ever move down.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
-use crate::error::GuardError;
-use crate::ratchet::{self, Policy};
 use crate::size::production_source;
 
-/// The number of cycles a crate may have without a signed baseline entry.
-///
-/// Zero, unlike its sibling ratchets, and the difference is the point: a
-/// large file is a cost to weigh, while a cycle is a defect to fix. There
-/// is no size below which one is acceptable.
-pub const THRESHOLD: usize = 0;
-
-/// How far below its ceiling a crate may sit before the entry must be
-/// tightened. Zero: breaking a cycle is a whole event, not a gradual
-/// shrink, and an entry left at 2 after one was broken is permission
-/// nobody re-earned to weld the pair back together.
-pub const SLACK: usize = 0;
-
-/// The recorded ceilings, workspace-relative.
-pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
-
-/// Both budget tolerances are zero for [`SLACK`]'s reason: this total
-/// counts defects, and every movement in it is deliberate.
-pub const BUDGET_SLACK: usize = 0;
-
-/// See [`BUDGET_SLACK`].
-pub const BUDGET_HEADROOM: usize = 0;
-
+/// What the guard asks for when a crate has a cycle. There is no exception
+/// list: breaking a cycle is the only way through.
 pub const REMEDY: &str = "A module cycle is two modules welded into one: neither can be read, moved or tested \
      without the other, and the next extraction out of the trunk is blocked by it. Break it \
      by moving what they share *down* into a module below both — `plot_area` came out of \
      `pane`, `paper_chrome` out of `paper_trading` — and not by re-exporting one from the \
-     other, which hides the edge without removing it. If the cycle is genuinely deliberate, \
-     write a new file at crates/guards/raises/cycle--<branch>.txt that raises the \
-     crate's entry (`<crate> +N`) and lowers another (`<crate> -N`), with the reason beside it.";
+     other, which hides the edge without removing it.";
 
-pub const BUDGET_REMEDY: &str = "The cycle budget is every welded module pair this repository has signed for. It is the \
-     one number that says whether the codebase is getting easier or harder to take apart, so \
-     a new cycle is paid for by breaking an old one in the same change — not by raising the \
-     cap.";
-
-pub const BUDGET_SLACK_REMEDY: &str = "A signed cycle has been broken and the budget still reserves room for it. Good news with \
-     the number already computed: run `cargo run -p quantick-guards -- --tighten`, which only \
-     ever moves these numbers down.";
-
-pub const BASELINE_REMEDY: &str = "The cycle baseline could not be read as data, so no crate was checked at all — this is a \
-     syntax error in a data file, not a design problem. Each line is `path ceiling`, `#` \
-     starts a comment, and exactly one `!budget <total>` caps the sum.";
-
-pub const POLICY: Policy = Policy {
-    baseline_file: BASELINE_FILE,
-    section: "cycle",
-    threshold: THRESHOLD,
-    slack: SLACK,
-    budget_slack: BUDGET_SLACK,
-    budget_headroom: BUDGET_HEADROOM,
-    unit: "module cycles",
-    remedy: REMEDY,
-    budget_remedy: BUDGET_REMEDY,
-    budget_slack_remedy: BUDGET_SLACK_REMEDY,
-    baseline_remedy: BASELINE_REMEDY,
-};
+/// What the guard asks for when a crate could not be walked whole.
+pub const UNMEASURED_REMEDY: &str = "A path under crates/ could not be listed or read, so module cycles were \
+     not checked there. Fix the path the finding names. Until then the guard is not reporting \
+     a clean tree; it is reporting that it could not look.";
 
 /// One strongly connected component larger than a single module: the
 /// modules welded together, and the `use crate::` statements that weld
@@ -145,9 +82,7 @@ pub struct Cycle {
 
 /// What a walk of `crates/` found.
 pub struct Measured {
-    /// Cycle counts by crate path (`crates/ui-egui`), sorted.
-    pub counts: Vec<(String, usize)>,
-    /// The components behind those counts, by the same crate path.
+    /// The cycles in each crate, by crate path (`crates/ui-egui`).
     pub cycles: BTreeMap<String, Vec<Cycle>>,
     /// Files that exist and could not be read. Reported rather than
     /// skipped, for [`crate::size`]'s reason: a file the guard could not
@@ -525,28 +460,16 @@ fn collect_sources(
     }
 }
 
-/// What every tracked path measures today, summed, for
-/// [`crate::report`]. The *how* is [`ratchet::total`]; this only names the
-/// walk it sums, which is the one thing that differs per guard.
-///
-/// An error rather than a smaller total when the walk missed anything, as
-/// for the other ratchets.
-pub fn measured(root: &Path) -> Result<usize, ratchet::Unmeasured> {
-    let found = measure(root);
-    ratchet::complete_total(&found.counts, &found.unreadable)
-}
-
-/// Cycle counts for every crate in the workspace, sorted by crate path.
+/// The cycles in every crate of the workspace, by crate path.
 pub fn measure(root: &Path) -> Measured {
     let mut found = Measured {
-        counts: Vec::new(),
         cycles: BTreeMap::new(),
         unreadable: Vec::new(),
     };
     let entries = match fs::read_dir(root.join("crates")) {
         Ok(entries) => entries,
         // Named rather than returned empty: an empty measurement is zero
-        // cycles, which is the best number this ratchet can print.
+        // cycles, which is the best answer this guard can print.
         Err(e) => {
             found
                 .unreadable
@@ -563,97 +486,59 @@ pub fn measure(root: &Path) -> Measured {
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
         let crate_path = format!("crates/{name}");
         let cycles = measure_crate(&dir, &crate_path, &mut found.unreadable);
-        found.counts.push((crate_path.clone(), cycles.len()));
         found.cycles.insert(crate_path, cycles);
     }
-    found.counts.sort();
     found
 }
 
-/// The findings for one crate: the ratchet's verdict, and — whenever there
-/// is one — the components behind the number.
-///
-/// The detail lines carry the same remedy as the verdict, so
+/// The findings for one crate: a verdict line naming the count, then the
+/// components behind it. Every line carries [`REMEDY`], so
 /// [`crate::remedies`] prints the instruction once however many cycles a
 /// crate has.
-fn detailed(found: &Measured, path: &str, verdict: Option<Finding>) -> Vec<Finding> {
-    let Some(verdict) = verdict else {
+fn detailed(path: &str, cycles: &[Cycle]) -> Vec<Finding> {
+    if cycles.is_empty() {
         return Vec::new();
-    };
-    let remedy = verdict.remedy;
-    let mut out = vec![verdict];
-    for cycle in found.cycles.get(path).into_iter().flatten() {
+    }
+    let mut out = vec![Finding::new(
+        format!("  {path}: {} module cycle(s), allowed 0", cycles.len()),
+        REMEDY,
+    )];
+    for cycle in cycles {
         out.push(Finding::new(
             format!("    {}", cycle.modules.join(" <-> ")),
-            remedy,
+            REMEDY,
         ));
         out.extend(
             cycle
                 .edges
                 .iter()
-                .map(|edge| Finding::new(format!("      {edge}"), remedy)),
+                .map(|edge| Finding::new(format!("      {edge}"), REMEDY)),
         );
     }
     out
 }
 
-/// What the budget counts outside the baseline: nothing.
-///
-/// [`crate::context`] passes a real sum here because a tracked file can be
-/// split into sub-threshold pieces whose weight the ceilings stop seeing.
-/// Nothing can hide below a threshold of zero, so this ratchet passes `0`
-/// like [`crate::size`] does, and the budget stays a pure statement of
-/// signed permissions.
-///
-/// Written as a named constant rather than a literal at the two call sites
-/// because the first version summed the unrecorded counts, and every new
-/// cycle in an unlisted crate then reported *twice* — once as a crate over
-/// its threshold, once as a repository over budget, each with a different
-/// remedy. Two instructions for one defect is how an author ends up
-/// following the wrong one.
-const UNRECORDED: usize = 0;
-
-/// Every way the recorded baseline and the module graph disagree.
+/// Every module cycle in the workspace, and every path the walk could not read.
 pub fn check(root: &Path) -> Vec<Finding> {
     let sources = root.join("crates");
     if !sources.is_dir() {
-        // For [`crate::size::check`]'s reason: an unreadable `crates/`
-        // measures as empty, which reports every entry stale — and the
-        // stated remedy for a stale entry is to delete it.
         return vec![Finding::new(
             format!(
-                "  {} is not a readable directory — there is nothing to measure, and every \
-                 baseline entry would otherwise be reported stale",
+                "  {} is not a readable directory — there is nothing to measure",
                 sources.display()
             ),
-            BASELINE_REMEDY,
+            UNMEASURED_REMEDY,
         )];
     }
-    let recorded = match POLICY.baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
     let found = measure(root);
     let mut violations: Vec<Finding> = found
         .unreadable
         .iter()
-        .map(|line| Finding::new(line.clone(), BASELINE_REMEDY))
+        .map(|line| Finding::new(line.clone(), UNMEASURED_REMEDY))
         .collect();
-    for (path, count) in &found.counts {
-        violations.extend(detailed(
-            &found,
-            path,
-            POLICY.verdict(recorded.entry(path), path, *count),
-        ));
+    for (path, cycles) in &found.cycles {
+        violations.extend(detailed(path, cycles));
     }
-    violations.extend(POLICY.budget_verdict(&recorded, UNRECORDED));
-    violations.extend(
-        recorded
-            .entries
-            .iter()
-            .filter(|entry| !found.counts.iter().any(|(path, _)| path == &entry.path))
-            .map(|entry| POLICY.stale(&entry.path)),
-    );
     violations
 }
 
@@ -666,44 +551,21 @@ pub fn check(root: &Path) -> Vec<Finding> {
 /// is the crate, which is a few dozen small reads rather than a walk of the
 /// workspace.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    // The whole scan, not just the budget: with a threshold of zero every
-    // entry in this baseline is load-bearing, so *lowering* one below its
-    // crate's real count is the edit that matters here — and a hook that
-    // answered only the budget would have called that edit clean and left
-    // the suite to find it. The scan is a few hundred small reads.
-    if POLICY.owns(relative) {
-        return check(root);
-    }
     let Some(crate_name) = crate_of(relative) else {
         return Vec::new();
     };
-    let recorded = match POLICY.baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
     let crate_path = format!("crates/{crate_name}");
-    let mut found = Measured {
-        counts: Vec::new(),
-        cycles: BTreeMap::new(),
-        unreadable: Vec::new(),
-    };
+    let mut unreadable = Vec::new();
     let cycles = measure_crate(
         &root.join("crates").join(&crate_name),
         &crate_path,
-        &mut found.unreadable,
+        &mut unreadable,
     );
-    let count = cycles.len();
-    found.cycles.insert(crate_path.clone(), cycles);
-    let mut violations: Vec<Finding> = found
-        .unreadable
-        .iter()
-        .map(|line| Finding::new(line.clone(), BASELINE_REMEDY))
+    let mut violations: Vec<Finding> = unreadable
+        .into_iter()
+        .map(|line| Finding::new(line, UNMEASURED_REMEDY))
         .collect();
-    violations.extend(detailed(
-        &found,
-        &crate_path,
-        POLICY.verdict(recorded.entry(&crate_path), &crate_path, count),
-    ));
+    violations.extend(detailed(&crate_path, &cycles));
     violations
 }
 
@@ -717,13 +579,6 @@ fn crate_of(relative: &str) -> Option<String> {
         return None;
     }
     Some(name.to_owned())
-}
-
-/// Lower any entry whose crate now has fewer cycles than it is signed for.
-/// Down only, like every other ratchet here.
-pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    let found = measure(root);
-    POLICY.tighten(root, &found.counts, UNRECORDED)
 }
 
 #[cfg(test)]

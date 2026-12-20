@@ -1,6 +1,6 @@
 //! Single hand-parsed manifest for all guard baselines, allowlists and exemptions.
 //!
-//! All ratchet ceilings (`[app-lines]`, `[cycle]`, ...) and signed exception
+//! All ratchet ceilings (`[app-lines]`, `[context]`, ...) and signed exception
 //! lists (`[durable-write]`, `[headless]`, `[single-consumer]`) live in
 //! [`MANIFEST_FILE`] under `[section]` headers. Branch-local ratchet deltas
 //! live in [`RAISES_DIR`] as flat `<policy>--<branch>.txt` files.
@@ -24,7 +24,6 @@ pub const RATCHET_SECTIONS: &[&str] = &[
     "app-lines",
     "app-ui-free",
     "context",
-    "cycle",
     "direct-paint",
     "extension-boundary",
     "impl-spread",

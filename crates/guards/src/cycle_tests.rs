@@ -102,7 +102,7 @@ fn a_cycle_through_a_third_module_is_found() {
 }
 
 /// Two independent cycles in one crate count as two, not one: the
-/// baseline number is what a reviewer reads to know how much is left
+/// verdict number is what a reviewer reads to know how much is left
 /// to untangle.
 #[test]
 fn independent_cycles_are_counted_separately() {
@@ -255,7 +255,7 @@ fn test_trees_are_not_measured() {
 }
 
 /// The hook and the suite must say the same thing about the same
-/// crate. Both sibling ratchets pin this, and the failure it forbids is
+/// crate. The size guard pins this too, and the failure it forbids is
 /// the worst one a guard has: an author edits, is told nothing, and
 /// finds the violation in CI.
 #[test]
@@ -263,7 +263,7 @@ fn check_file_agrees_with_the_whole_repo_scan() {
     let root = crate::workspace_root();
     let scan = check(&root);
     let whole: Vec<&str> = scan.iter().map(|f| f.line.as_str()).collect();
-    for (crate_path, _) in measure(&root).counts {
+    for crate_path in measure(&root).cycles.into_keys() {
         let source = ["src/lib.rs", "src/main.rs"]
             .into_iter()
             .map(|tail| format!("{crate_path}/{tail}"))
