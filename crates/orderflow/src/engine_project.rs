@@ -7,6 +7,7 @@ use rust_decimal::prelude::FromPrimitive as _;
 
 use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
+use crate::duty_cycle::{DutyCycle, DutyStage};
 use crate::projection::{HeatBlocks, project_settled_grouped};
 use crate::rebuild_cause::PanRefusal;
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
@@ -247,7 +248,14 @@ impl BookEngine {
                     dots.as_ref(),
                     &mut self.settled_cache.blocks,
                 ));
-                self.last_projection_ms = clock.ms_since(projection_started);
+                self.last_projection_ms = clock
+                    .charge(
+                        &mut self.rebuilds.duty,
+                        DutyStage::Settled,
+                        projection_started,
+                    )
+                    .as_secs_f32()
+                    * 1000.0;
                 self.last_projection_cells = settled.cells.len();
                 self.last_dropped_cells = settled.dropped_cells;
                 self.last_effective_grouping = settled.effective_grouping.bucket_width;
@@ -309,7 +317,10 @@ impl BookEngine {
         let mut projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
         projection.lane_ms = timeline.lane_bounds_ms();
         projection.price_window = Some(prices);
-        self.last_live_ms = clock.ms_since(live_started);
+        self.last_live_ms = clock
+            .charge(&mut self.rebuilds.duty, DutyStage::Live, live_started)
+            .as_secs_f32()
+            * 1000.0;
         self.last_projection_aggressions = projection.mark_count();
         self.last_projection_liquidity_events = projection.liquidity_events.len();
         self.last_folded_aggressions = projection.folded_aggressions;
@@ -444,8 +455,20 @@ impl Stopwatch<'_> {
         }
     }
 
-    /// Milliseconds since `started`; zero without a clock.
-    fn ms_since(&mut self, started: Option<Instant>) -> f32 {
-        self.since(started).as_secs_f32() * 1000.0
+    /// Time since `started`, added to `duty`'s `stage`; zero without a clock.
+    pub(super) fn charge(
+        &mut self,
+        duty: &mut DutyCycle,
+        stage: DutyStage,
+        started: Option<Instant>,
+    ) -> Duration {
+        match (started, self.start()) {
+            (Some(started), Some(ended)) => {
+                let spent = ended.saturating_duration_since(started);
+                duty.busy(stage, ended, spent);
+                spent
+            }
+            _ => Duration::ZERO,
+        }
     }
 }

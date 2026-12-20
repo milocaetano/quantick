@@ -253,6 +253,8 @@ pub struct RebuildRecord {
     /// What the newest read of a held tape's book cost, as
     /// [`Self::held_tape_fold_us`].
     pub held_book_read_us: u64,
+    /// The worker's busy time and depth traffic over the newest second.
+    pub duty: crate::duty_cycle::DutyCycle,
     /// The newest settled rebuilds' causes, oldest first.
     pub recent_settled: VecDeque<SettledCause>,
     /// What last dropped the cache, until a rebuild names it.

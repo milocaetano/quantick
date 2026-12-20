@@ -1,11 +1,13 @@
 //! The native tape held at a past instant, rebuilt with the projection that
 //! moves it.
 use std::sync::Arc;
+use std::time::Duration;
 
 use rust_decimal::Decimal;
 
 use super::project::Stopwatch;
 use super::{BookEngine, ProjectionRequest, typical_bar_ms};
+use crate::duty_cycle::DutyStage;
 use crate::projection::{
     BookRead, HeldBook, HeldFold, PastBars, PastBook, PastFold, PastTape, PriceWindow,
     SettledProjection, VolumeDots, continue_past_tape,
@@ -88,14 +90,22 @@ impl BookEngine {
         });
         let (book, read) = reads.finish();
         self.view.past_book = book;
+        let book_us = read.as_ref().map_or(0, |read| read.cost_us);
         if let Some(HeldBook { outcome, cost_us }) = read
             && self.rebuilds.note_held_book(outcome, cost_us)
         {
             super::live_tape::journal_tape_fold(&self.symbol, "held_book", outcome);
         }
-        let cost_us = u64::try_from(clock.since(started).as_micros()).unwrap_or(u64::MAX);
+        let spent = clock.since(started);
+        let cost_us = u64::try_from(spent.as_micros()).unwrap_or(u64::MAX);
         let (tape, fold) = drawn.unzip();
         if let Some(HeldFold { fold, outcome }) = fold.flatten() {
+            if let Some(ended) = clock.start() {
+                let duty = &mut self.rebuilds.duty;
+                let book = Duration::from_micros(book_us);
+                duty.busy(DutyStage::HeldBook, ended, book);
+                duty.busy(DutyStage::HeldTape, ended, spent.saturating_sub(book));
+            }
             self.view.past_fold = Some(fold);
             if self.rebuilds.note_held_tape(outcome, cost_us) {
                 super::live_tape::journal_tape_fold(&self.symbol, "held", outcome);
