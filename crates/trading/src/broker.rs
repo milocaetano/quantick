@@ -173,9 +173,9 @@ pub trait BrokerVenue: TradingVenue {
         crate::reconcile::ReconcileReport::default()
     }
 
-    /// The trader's ack of what [`Self::reconcile`] reports, as adjustments.
-    fn ack_reconcile(&mut self) -> Vec<VenueEvent> {
-        Vec::new()
+    /// The trader's ack of what [`Self::reconcile`] reported at `revision`.
+    fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
+        Ok(())
     }
 }
 

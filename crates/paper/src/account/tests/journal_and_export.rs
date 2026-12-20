@@ -752,33 +752,60 @@ fn the_saved_history_scopes_by_symbol_folder() {
 }
 
 #[test]
-fn an_acknowledged_broker_mismatch_is_journaled_as_a_labelled_comment_row() {
-    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+fn an_acknowledged_broker_mismatch_is_journaled_first_and_own_exposure_elsewhere_never() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind, SymbolSummary};
     let dir = ScratchDir::new("account-reconcile-ack");
     let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
     account.set_symbol("ACKX");
-    assert!(!account.ack_reconcile(), "no broker venue, nothing to ack");
     let (venue, script) = crate::fake_broker::broker(quantick_trading::TradeMode::Demo);
     account.attach_broker(venue);
-    let mismatch = Mismatch {
+    let unbooked = Mismatch {
         symbol: "ACKX".to_owned(),
         ticket: Some(9),
         kind: MismatchKind::PositionUnbooked {
             broker: Decimal::from(2),
         },
     };
-    let adjusted = quantick_trading::VenueNotice::BrokerAdjustment(mismatch);
-    script.borrow_mut().acks.push(VenueEvent::Notice(adjusted));
-    assert!(account.ack_reconcile());
+    let elsewhere = Mismatch {
+        symbol: "WDOZ26".to_owned(),
+        ticket: None,
+        kind: MismatchKind::ExposureElsewhere(SymbolSummary::default()),
+    };
+    script.borrow_mut().reconcile.mismatches = vec![unbooked, elsewhere];
+    let refused = account.ack_reconcile(0);
+    assert_eq!(refused, Err("no broker time yet to name the journal by"));
+    account.seed(&print(1, 100));
+    account.on_trade(&print(2, 100));
+    assert_eq!(
+        account.ack_reconcile(1),
+        Err("the mismatches changed since they were shown")
+    );
+    // A file where the symbol's folder belongs: the row cannot land.
+    let folder = dir.path().join("real-trades").join("ACKX");
+    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    let refused = account.ack_reconcile(0);
+    assert_eq!(
+        refused,
+        Err("the adjustment could not be journaled - nothing was acknowledged")
+    );
+    assert!(script.borrow().reconcile.acked.is_empty(), "nothing acked");
+
+    std::fs::remove_file(&folder).unwrap();
+    account.ack_reconcile(0).expect("journaled, then acked");
+    assert_eq!(script.borrow().reconcile.acked.len(), 2);
     assert!(
         account.session_trades().is_empty(),
         "no round trip invented"
     );
-    let folder = dir.path().join("real-trades").join("ACKX");
     let file = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
     let text = std::fs::read_to_string(file.path()).unwrap();
-    let row = "# unattributed broker adjustment acknowledged: Mismatch { symbol: \"ACKX\", ticket: Some(9), kind: PositionUnbooked { broker: 2 } }; P&L unknown without a price, quantity only";
+    let row = "# unattributed broker adjustment acknowledged, P&L unknown without a price, quantity only: {\"symbol\":\"ACKX\",\"ticket\":9,\"kind\":{\"position_unbooked\":{\"broker\":\"2\"}}}";
     assert!(text.contains(row), "{text}");
+    assert!(
+        !text.contains("WDOZ26"),
+        "own exposure elsewhere is no adjustment"
+    );
     let parsed = quantick_sim::history::parse(&text).unwrap();
     assert!(parsed.trades.is_empty() && parsed.problems.is_empty());
 }

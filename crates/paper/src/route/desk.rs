@@ -48,8 +48,8 @@ pub enum RoutePress {
     HoldRelease,
     /// The choice asked for when leaving with exposure; `None` stays.
     Leave(Option<Leave>),
-    /// Acknowledge the broker's mismatches (`BrokerSession::ack_reconcile`).
-    AckReconcile,
+    /// Acknowledge the broker's mismatches the sheet showed at this revision.
+    AckReconcile(u64),
 }
 
 /// What the host knows about the active chart and the config.
@@ -282,7 +282,7 @@ impl BrokerDesk {
                 self.route.cancel_leave();
                 Ok(())
             }
-            RoutePress::AckReconcile => Ok(()),
+            RoutePress::AckReconcile(rev) => self.ack(port, Actor::Trader, rev),
             RoutePress::Leave(Some(leave)) => self
                 .request(
                     port,
@@ -388,6 +388,16 @@ impl BrokerDesk {
             account.stand_by(true);
         }
         self.standby = standby;
+    }
+
+    /// The trader's ack, on the account that holds the venue.
+    pub fn ack(&self, port: &mut dyn AccountsPort, by: Actor, rev: u64) -> Result<(), Refusal> {
+        if by == Actor::Agent {
+            return Err(Refusal::AgentCannotAckReconcile);
+        }
+        let home = self.home.and_then(|key| port.account_mut(key));
+        let acked = home.ok_or(Refusal::NoAccount)?.ack_reconcile(rev);
+        acked.map_err(Refusal::Reconcile)
     }
 
     /// The tab whose account holds the venue, if one does.

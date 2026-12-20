@@ -256,7 +256,7 @@ impl BrokerVenue for Mt5Venue {
         self.core.reconcile_report()
     }
 
-    fn ack_reconcile(&mut self) -> Vec<VenueEvent> {
-        self.core.ack_reconcile()
+    fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
+        self.core.ack_reconcile(revision)
     }
 }

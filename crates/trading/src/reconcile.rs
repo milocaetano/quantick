@@ -10,9 +10,8 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Why entries wait while a persisting mismatch is unacknowledged.
+/// Why entries wait: a persisting mismatch unacknowledged, or the account unread.
 pub const UNRECONCILED: &str = "the broker and the book disagree - the trader must acknowledge it in the Trading panel (trade.reconcile.ack)";
-/// Why entries wait while the bridge cannot list the account.
 pub const ACCOUNT_UNREAD: &str =
     "the broker's account could not be read - entries wait until it can";
 
@@ -111,13 +110,12 @@ impl Mismatch {
         MismatchKey(self.symbol.clone(), rank, self.ticket)
     }
 
-    /// The broker's net on the watched symbol, for a position mismatch.
-    pub fn broker_net(&self) -> Option<Decimal> {
+    /// What acking it moves the deal-booked net by: the broker's less the book's.
+    pub fn delta(&self) -> Option<Decimal> {
         match self.kind {
-            MismatchKind::PositionUnbooked { broker } | MismatchKind::QtyDiffers { broker, .. } => {
-                Some(broker)
-            }
-            MismatchKind::PositionMissing { .. } => Some(Decimal::ZERO),
+            MismatchKind::PositionUnbooked { broker } => Some(broker),
+            MismatchKind::QtyDiffers { broker, local } => Some(broker - local),
+            MismatchKind::PositionMissing { local } => Some(-local),
             _ => None,
         }
     }
@@ -134,6 +132,24 @@ pub struct ReconcileReport {
     pub account_unread: bool,
     /// The last state was not compared: a request in flight, or unread.
     pub paused: bool,
+    /// Moves whenever `mismatches` does: an ack names the one it saw.
+    pub revision: u64,
+}
+
+impl ReconcileReport {
+    /// What blocks entries until acked; own exposure elsewhere is reported only.
+    pub fn unacked(&self) -> impl Iterator<Item = &Mismatch> {
+        let blocks = |m: &&Mismatch| !matches!(m.kind, MismatchKind::ExposureElsewhere(_));
+        (self.mismatches.iter().filter(blocks)).filter(|m| !self.acked.contains(m))
+    }
+
+    /// Why an ack of what `revision` showed is refused now, if it is.
+    pub fn ack_block(&self, revision: u64) -> Option<&'static str> {
+        if self.paused {
+            return Some("the broker view is settling - acknowledge again in a moment");
+        }
+        (revision != self.revision).then_some("the mismatches changed since they were shown")
+    }
 }
 
 /// What identifies a [`Mismatch`] across snapshots, whatever its numbers, and

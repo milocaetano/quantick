@@ -364,7 +364,7 @@ fn only_the_trader_acknowledges_a_broker_mismatch_and_the_read_reports_it() {
     let mut window = SessionWindow(quantick_paper::route::BrokerSession::default());
     let mut access = FakeAccess::with_budget(0);
     let agent = FakeWindow::assistant();
-    let refused = call::<Ack, _>(&mut window, &mut access, &agent, &json!({}))
+    let refused = call::<Ack, _>(&mut window, &mut access, &agent, &json!({"revision": 0}))
         .expect_err("an agent never acknowledges");
     assert_eq!(
         route_code(&refused),
@@ -375,4 +375,143 @@ fn only_the_trader_acknowledges_a_broker_mismatch_and_the_read_reports_it() {
     let reconcile = &read["reconcile"];
     assert_eq!(reconcile["mismatches"], json!([]));
     assert_eq!(reconcile["account_unread"], false);
+}
+
+/// One chart, `WINZ26` marked at 100, whose route offers a demo broker.
+struct OneTab(quantick_paper::PaperAccount);
+
+impl quantick_paper::route::AccountsPort for OneTab {
+    fn active_tab(&self) -> u64 {
+        1
+    }
+    fn account(&self, key: u64) -> Option<&quantick_paper::PaperAccount> {
+        (key == 1).then_some(&self.0)
+    }
+    fn account_mut(&mut self, key: u64) -> Option<&mut quantick_paper::PaperAccount> {
+        (key == 1).then_some(&mut self.0)
+    }
+    fn tabs(&self) -> Vec<u64> {
+        vec![1]
+    }
+}
+
+impl quantick_paper::route::RouteHost for &mut OneTab {
+    fn source(&self) -> quantick_paper::route::SourceFacts {
+        quantick_paper::route::SourceFacts {
+            broker_enabled: true,
+            source_routes: true,
+            replay: false,
+        }
+    }
+    fn now_ms(&self) -> i64 {
+        0
+    }
+    fn ticket_quantity(&self) -> Option<rust_decimal::Decimal> {
+        None
+    }
+    fn toast(&mut self, _text: String) {}
+}
+
+impl quantick_paper::route::AccountsPort for &mut OneTab {
+    fn active_tab(&self) -> u64 {
+        1
+    }
+    fn account(&self, key: u64) -> Option<&quantick_paper::PaperAccount> {
+        (**self).account(key)
+    }
+    fn account_mut(&mut self, key: u64) -> Option<&mut quantick_paper::PaperAccount> {
+        (**self).account_mut(key)
+    }
+    fn tabs(&self) -> Vec<u64> {
+        vec![1]
+    }
+}
+
+type Script = std::rc::Rc<std::cell::RefCell<quantick_paper::fake_broker::Script>>;
+
+/// Builds the demo broker double once and keeps its script.
+struct Demo(std::rc::Rc<std::cell::RefCell<Option<Script>>>);
+
+impl quantick_trading::BrokerConnector for Demo {
+    fn connect(&mut self, _symbol: &str) -> Option<Box<dyn quantick_trading::BrokerVenue>> {
+        let (venue, script) =
+            quantick_paper::fake_broker::broker(quantick_trading::TradeMode::Demo);
+        *self.0.borrow_mut() = Some(script);
+        Some(venue)
+    }
+}
+
+/// A window whose route holds the demo broker on its one chart.
+struct LiveWindow(quantick_paper::route::BrokerSession, OneTab);
+
+impl crate::lend::WorkspaceLender for LiveWindow {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
+    }
+}
+
+impl PaperOwner for LiveWindow {
+    fn active_desk(&self) -> Option<&dyn TradeDesk> {
+        None
+    }
+    fn active_desk_mut(&mut self) -> Option<&mut dyn TradeDesk> {
+        None
+    }
+    fn persist(&mut self, _change: SharedChange) {}
+    fn journal_scope(&self) -> JournalScope {
+        NoDesk.journal_scope()
+    }
+    fn journal_timezone(&self) -> quantick_engine::civil::TzOffset {
+        NoDesk.journal_timezone()
+    }
+    fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
+        NoDesk.edit_journal(edit)
+    }
+    fn route_call(&mut self) -> Option<quantick_paper::route::RouteCall<'_>> {
+        Some(quantick_paper::route::RouteCall::new(
+            &mut self.0,
+            Box::new(&mut self.1),
+        ))
+    }
+}
+
+#[test]
+fn the_traders_ack_through_the_call_names_the_revision_it_read() {
+    use crate::trade_reconcile::Ack;
+    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+    let dir = crate::scratch::ScratchDir::new("handler-reconcile-ack");
+    let mut account = quantick_paper::PaperAccount::with_trades_dir(dir.path().join("paper"));
+    account.set_symbol("WINZ26");
+    let built = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let session = quantick_paper::route::BrokerSession::new(Box::new(Demo(built.clone())), false);
+    let mut window = LiveWindow(session, OneTab(account));
+    let demo = RouteRequest::new(quantick_paper::route::Route::Demo, Actor::Trader, None);
+    window.request_route(demo).expect("DEMO arms");
+    let print = quantick_engine::Trade {
+        agg_id: 1,
+        timestamp_ms: 1_000,
+        price: rust_decimal::Decimal::from(100),
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    window.1.0.on_trade(&print);
+    let script = built.borrow().clone().expect("built");
+    script.borrow_mut().reconcile.mismatches = vec![Mismatch {
+        symbol: "WINZ26".to_owned(),
+        ticket: Some(9),
+        kind: MismatchKind::PositionUnbooked {
+            broker: rust_decimal::Decimal::from(2),
+        },
+    }];
+    script.borrow_mut().reconcile.revision = 4;
+    let mut access = FakeAccess::with_budget(0);
+    let trader = FakeWindow::trader();
+    let stale = call::<Ack, _>(&mut window, &mut access, &trader, &json!({"revision": 3}))
+        .expect_err("a stale revision");
+    assert_eq!(route_code(&stale), Some("route.reconcile_refused"));
+    let acked = call::<Ack, _>(&mut window, &mut access, &trader, &json!({"revision": 4}))
+        .expect("the trader acks what was read");
+    assert_eq!(acked["revision"], 4);
+    assert_eq!(acked["acked"][0]["ticket"], 9);
 }

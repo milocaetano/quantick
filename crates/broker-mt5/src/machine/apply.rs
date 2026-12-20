@@ -341,8 +341,10 @@ impl BrokerCore {
             orders: self.working.iter().filter_map(order).collect(),
         };
         let found = reconcile::reconcile(&expected, &self.observed(state));
+        // An ack holds while its mismatch is seen, through states not compared.
+        self.recon.acked.retain(|m| found.contains(m));
         let persisting = self.recon.persisting.observe(found);
-        self.recon.acked.retain(|m| persisting.contains(m));
+        self.recon.revision += u64::from(persisting != self.recon.unreconciled);
         self.recon.unreconciled = persisting;
     }
 

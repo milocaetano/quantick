@@ -259,6 +259,7 @@ struct Reconciling {
     held: BTreeSet<u64>,
     /// The last state was not compared.
     paused: bool,
+    revision: u64,
     /// Own exposure on other symbols, as the last state reported it.
     elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
@@ -984,26 +985,24 @@ impl BrokerCore {
             acked: self.recon.acked.clone(),
             account_unread: self.account_unread(),
             paused: self.recon.paused,
+            revision: self.recon.revision,
         }
     }
 
-    /// The trader's ack of the mismatches persisting now, each whole; a
-    /// position's re-bases the deal-booked net on the broker's.
-    pub fn ack_reconcile(&mut self) -> Vec<VenueEvent> {
-        let mut fresh = self.recon.unreconciled.clone();
-        fresh.retain(|m| !self.recon.acked.contains(m));
-        for net in fresh.iter().filter_map(Mismatch::broker_net) {
-            self.recon.booked = net;
-        }
-        self.recon.acked.extend(fresh.iter().cloned());
-        let adjusted = |m| VenueEvent::Notice(VenueNotice::BrokerAdjustment(m));
-        fresh.into_iter().map(adjusted).collect()
+    /// The trader's ack of what `revision` showed; a position's re-bases by its delta.
+    pub fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
+        let report = self.reconcile_report();
+        report.ack_block(revision).map_or(Ok(()), Err)?;
+        let fresh: Vec<_> = report.unacked().cloned().collect();
+        self.recon.booked += fresh.iter().filter_map(Mismatch::delta).sum::<Decimal>();
+        self.recon.acked.extend(fresh);
+        Ok(())
     }
 
     /// Whether a mismatch is unacknowledged, or changed since its ack.
     #[must_use]
     pub fn unreconciled_unacked(&self) -> bool {
-        (self.recon.unreconciled.iter()).any(|m| !self.recon.acked.contains(m))
+        self.reconcile_report().unacked().next().is_some()
     }
 
     /// Whether the last state could not say what is open elsewhere.

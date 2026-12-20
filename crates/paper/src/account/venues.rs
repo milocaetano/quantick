@@ -604,17 +604,18 @@ impl PaperAccount {
         self.append_broker(trade.closed_ms, &rows)
     }
 
-    /// The trader's ack, each adjustment a labelled journal comment row, never a round trip.
-    pub fn ack_reconcile(&mut self) -> bool {
-        let Some(events) = self.venue_broker_mut().map(|venue| venue.ack_reconcile()) else {
-            return false;
-        };
-        let stamp_ms = self.broker().and_then(TradingVenue::mark_timestamp_ms);
-        for notice in notices_of(&events) {
-            let _ = self.append_broker(stamp_ms.unwrap_or_default(), &format!("# {notice}\n"));
+    /// The trader's ack of what `revision` showed, journaled first as comment rows.
+    pub fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
+        let venue = self.broker().ok_or("no broker venue on this chart")?;
+        let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
+        report.ack_block(revision).map_or(Ok(()), Err)?;
+        let row = |m| ADJUSTED.to_owned() + &serde_json::to_string(m).unwrap_or_default() + "\n";
+        let rows: String = report.unacked().map(row).collect();
+        let stamp_ms = stamp_ms.ok_or("no broker time yet to name the journal by")?;
+        if !rows.is_empty() && !self.append_broker(stamp_ms, &rows) {
+            return Err("the adjustment could not be journaled - nothing was acknowledged");
         }
-        self.handle_events(events);
-        true
+        (self.venue_broker_mut()).map_or(Ok(()), |venue| venue.ack_reconcile(revision))
     }
 
     /// Append `rows` to the broker journal, a new file named from `stamp_ms`.
@@ -685,3 +686,6 @@ fn notices_of(events: &[VenueEvent]) -> Vec<VenueNotice> {
         })
         .collect()
 }
+
+const ADJUSTED: &str =
+    "# unattributed broker adjustment acknowledged, P&L unknown without a price, quantity only: ";

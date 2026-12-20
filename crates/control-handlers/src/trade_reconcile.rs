@@ -7,20 +7,28 @@ use quantick_control_host::authority::{Spec, TRADE_MODULE_ID};
 use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal};
 use quantick_paper::route::Refusal;
 use quantick_trading::reconcile::ReconcileReport;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::trade::{PaperHost, RETRYABLE, TRADE_PERMISSION_ID};
 use crate::trade_account::{actor_of, refusal_error};
-use crate::trade_kill::KillInput;
 
 pub const ACK_CAPABILITY_ID: &str = "trade.reconcile.ack";
 pub const EVENT_KIND: &str = "trade.reconcile.acked";
 
 pub struct Ack;
 
+/// The `revision` of `trade.account.read`'s `reconcile` the trader acknowledges.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AckInput {
+    pub revision: u64,
+}
+
 impl<H: PaperHost + ?Sized> Call<H> for Ack {
-    type Input = KillInput;
+    type Input = AckInput;
     type Answer = ReconcileReport;
 
     const SPEC: CallSpec = CallSpec::journaled(
@@ -28,7 +36,7 @@ impl<H: PaperHost + ?Sized> Call<H> for Ack {
             id: ACK_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Acknowledge the broker's mismatches",
-            description: "Acknowledges every mismatch between the broker and the book persisting now, so entries go again: each is journaled to the real-trades journal as an unattributed broker adjustment with both sides' numbers, and a position's re-bases the book's deal-booked net on the broker's. A changed or new mismatch blocks again; an unread account is never acknowledged. Only the trader's own hand acknowledges (route.agent_cannot_ack_reconcile). Answers trade.account.read's reconcile.",
+            description: "Acknowledges the mismatches between the broker and the book that trade.account.read's reconcile showed at `revision`, so entries go again: each is first journaled to the real-trades journal as an unattributed broker adjustment with both sides' numbers, then acked, and a position's re-bases the book's deal-booked net by the broker's difference. Own exposure on other symbols is reported only and needs no ack. Refused (route.reconcile_refused) when the revision moved, while the comparison is paused or when the row could not be journaled; a changed or new mismatch blocks again. Only the trader's own hand acknowledges (route.agent_cannot_ack_reconcile). Answers the reconcile report.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some("Acknowledging what is acknowledged journals nothing again."),
             posture: RETRYABLE,
@@ -38,15 +46,15 @@ impl<H: PaperHost + ?Sized> Call<H> for Ack {
     );
 
     fn run<A: JournalAccess>(
-        _input: KillInput,
+        input: AckInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ReconcileReport, ControlError> {
         let mut paper = host.paper();
         let route = paper.route_call().ok_or(Refusal::BrokerOff);
         let (mut route, actor) = (route.map_err(refusal_error)?, actor_of(cx.actor));
-        route.ack_reconcile(actor).map_err(refusal_error)?;
-        Ok(route.read().reconcile)
+        (route.ack_reconcile(actor, input.revision)).map_err(refusal_error)?;
+        Ok(route.reconcile())
     }
 }
 

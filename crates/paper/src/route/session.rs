@@ -151,17 +151,6 @@ impl BrokerSession {
         (!refused).then_some(()).ok_or(Refusal::LinkDown)
     }
 
-    /// The trader's ack of the broker's mismatches now, on the chart holding the venue.
-    pub fn ack_reconcile(&mut self, host: &mut dyn RouteHost, actor: Actor) -> Result<(), Refusal> {
-        if actor == Actor::Agent {
-            return Err(Refusal::AgentCannotAckReconcile);
-        }
-        let home = self.desk.home_tab().and_then(|key| host.account_mut(key));
-        let acked = home.is_some_and(PaperAccount::ack_reconcile);
-        self.refresh(host);
-        acked.then_some(()).ok_or(Refusal::NoAccount)
-    }
-
     /// While tripped, latch a chart opened or a venue built since; until the
     /// trip's day is locked, try again.
     fn hold_kill(&mut self, host: &mut dyn RouteHost) {
@@ -238,12 +227,6 @@ impl BrokerSession {
     /// Carry out a press on the route block or the toolbar notice. Opening the
     /// list first builds the venue, whose rows are the terminal's account facts.
     pub fn press(&mut self, host: &mut dyn RouteHost, press: RoutePress) {
-        if press == RoutePress::AckReconcile {
-            if let Err(refusal) = self.ack_reconcile(host, Actor::Trader) {
-                host.toast(refusal.sentence().to_owned());
-            }
-            return;
-        }
         if matches!(press, RoutePress::OpenList | RoutePress::ToggleList) {
             self.ensure_venue(host);
         }
@@ -441,8 +424,16 @@ impl<'a> RouteCall<'a> {
         self.session.kill(&mut *self.host, on, actor)
     }
 
-    /// See [`BrokerSession::ack_reconcile`].
-    pub fn ack_reconcile(&mut self, actor: Actor) -> Result<(), Refusal> {
-        self.session.ack_reconcile(&mut *self.host, actor)
+    /// The trader's ack of the broker's mismatches `revision` showed.
+    pub fn ack_reconcile(&mut self, actor: Actor, revision: u64) -> Result<(), Refusal> {
+        let acked = self.session.desk.ack(&mut *self.host, actor, revision);
+        self.session.refresh(&*self.host);
+        acked
+    }
+
+    /// The broker against the book, without the sheet.
+    pub fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
+        let venue = self.session.desk.venue(&*self.host);
+        venue.map(BrokerVenue::reconcile).unwrap_or_default()
     }
 }
