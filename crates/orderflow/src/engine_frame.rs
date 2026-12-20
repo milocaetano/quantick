@@ -75,8 +75,7 @@ impl VisibleOrderflow {
         }
         let min_x0 = self
             .projection
-            .cells
-            .iter()
+            .heat_cells()
             .map(|cell| cell.x0)
             .fold(f64::INFINITY, f64::min);
         if !min_x0.is_finite() {

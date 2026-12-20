@@ -200,8 +200,7 @@ fn unexplained(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<f32
                 .unwrap_or(slots - 1);
             let (x0, x1) = (slot as f64 / slots as f64, (slot + 1) as f64 / slots as f64);
             projection
-                .cells
-                .iter()
+                .heat_cells()
                 .any(|cell| cell.x1 > x0 && cell.x0 < x1)
                 || projection.gaps.iter().any(|gap| gap.x1 > x0 && gap.x0 < x1)
         };

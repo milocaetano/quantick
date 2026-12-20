@@ -38,13 +38,29 @@ end, so the colour is fixed when the band seals. Nothing drawn beside it
 enters: no pan, zoom or cell cap recolours it. Before any book was measured a
 band reads the presence band; there is no visible-window reference.
 
+Without a tape, each sealed bar's heat is drawn from a tile
+(`projection/heat_tiles.rs`, built in `heat_blocks/tiles.rs`): its bands
+coloured once, with `x` in the bar's own time, and moved into the bar's slot
+by the painter (`HeatmapProjection::heat_cells`). A drag along the bars shares
+every tile and places no band. A run crossing bars is one band a bar, each
+the colour the whole run had (they share size, peak and start). The cell cap
+is per tile: each bar keeps at most its share of the window's cap
+(`max_visible_cells` over the bars shown, rounded up to a power of two, so a
+bar closing at the edge recaps nothing), strongest first, so a drag keeps
+the same bands in every bar and the window never draws more than its cap. A
+bar busier than its share loses its weakest bands even when quieter bars
+left room; the cap ranked the window as a whole before. A closed slice's last
+bar, drawn to its last print, keeps the bands its tile kept over the whole
+bar, cut at the slot's end. A hover over one bar's piece of a long band
+reports that bar's slots.
+
 The engine's caches, and what each one is keyed on:
 
 | Cache | Holds | Keyed on |
 | --- | --- | --- |
 | `SettledCache.half` (`engine_project.rs`) | the settled half last built | layout, dot rungs, seam, bar timeline and history versions; new history waits for `SettledAge::Due` |
-| `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value (the marks' also hold the settings they read) |
-| `LiveKey` + last frame (`engine_project.rs`) | the last frame, also answering a drag along the bars (`BookEngine::pan_frame`) | the request, the history version, the settings but painter-only ones, whether a tape is held; a drag, `SettledAge::Pan` (a drag frame built instead costs about 18 ms on the full-depth book, mostly assembling the slice's runs again) |
+| `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, its tile (`heat_blocks/tiles.rs`), and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value (the marks' also hold the settings they read; a tile its cap share, opacity, row ranking and the history's restart cutoff) |
+| `LiveKey` + last frame (`engine_project.rs`) | the last frame, also answering a drag along the bars (`BookEngine::pan_frame`) | the request, the history version, the settings but painter-only ones, whether a tape is held; a drag, `SettledAge::Pan` (a drag frame built instead costs about 2.4 ms on the full-depth book, the tiles shared; a bar seen only at the slice's right edge is swept each frame) |
 | `TapeSeal` (`projection/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
 | `ViewAsk.held` (`engine_past_tape.rs`) | the tape held at a past instant; what its cells were folded from (`projection/past_fold.rs`), so the next fold copies the windows no print since reached; where its book sweep stopped and the coloured bands of the runs that ended before then (`projection/past_book.rs`) | the tape: its own end, window and price rows (`PastTape::reused_at`); the fold: its `TapeKey`, prints recorded, coverage and mark placement; the book: its blocks, lead, price rows, grouping, the settings, snapshots and gaps, the sweep's start, and no prune reaching the runs it read |
 | `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
@@ -175,7 +191,9 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   what no heat block holds (`projection/heat_blocks.rs`): the open bar, a
   bar the window clips, a bar not yet sealed. Its `HEATMAP_SETTLED_REBUILT`
   line counts `closed_bars_swept` and `blocks_built`; a `new_data` rebuild
-  on a live book should show 0 and 0. Many closed bars swept on every
+  on a live book should show 0 and 0. `cells_placed` counts the bands a
+  build placed and `tiles_built` the bars coloured again: a drag along the
+  candles over bars already shown should show 0 and 0. Many closed bars swept on every
   rebuild means the blocks were dropped: a new epoch (grouping, price rows,
   tape on or off) or a book invalidation. On a native tape a closed bar's
   reductions are kept per bar too, once its book is complete and it is left
