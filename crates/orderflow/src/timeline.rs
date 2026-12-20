@@ -4,6 +4,11 @@ use quantick_engine::Bar;
 
 use crate::constants::{DEFAULT_RESERVE_MS, MIN_LANE_SPAN_MS, RESERVE_SAMPLE_BARS};
 
+/// The most depth the native tape reads beyond each side of its window, in
+/// lane windows: enough for a lane about 2.3 insets wide; the rest is a
+/// labelled gap (the projection's `BOOK_BEYOND_LEAD`).
+pub const MAX_LEAD_SHARE: f64 = 8.0;
+
 /// A timestamp located inside one equal-width bar slot.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimelinePosition {
@@ -216,7 +221,7 @@ impl BarTimeline {
     }
 
     /// Mark the lead as stopped at its cap
-    /// ([`MAX_LEAD_SHARE`](crate::projection::MAX_LEAD_SHARE)): the inset
+    /// ([`MAX_LEAD_SHARE`]): the inset
     /// farther out than it is a labelled gap, never an empty book.
     #[must_use]
     pub fn with_lane_lead_capped(mut self, capped: bool) -> Self {

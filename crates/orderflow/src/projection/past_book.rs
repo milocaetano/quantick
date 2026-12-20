@@ -30,9 +30,9 @@ use super::heat_cells::{
 };
 use super::model::{BOOK_BEYOND_LEAD, HISTORY_EVICTED, HeatmapCell, PriceWindow};
 use super::past_heat::{PastHeat, reason_gap};
+use crate::LiquidityHistory;
 use crate::config::HeatmapConfig;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, SweepCut, side_key, sweep_resumable};
-use crate::history::LiquidityHistory;
 use crate::rebuild_cause::{TapeFold, TapeRefold};
 
 /// What a held tape's book was read from, kept beside it so the next read

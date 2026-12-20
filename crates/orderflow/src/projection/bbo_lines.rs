@@ -9,7 +9,8 @@ use rust_decimal::Decimal;
 
 use super::lane_heat::{CARRIED_BOOK_ALPHA, book_carry};
 use super::model::PriceWindow;
-use crate::history::{BboStep, BboTrail, LiquidityHistory, RestingSide};
+use crate::LiquidityHistory;
+use crate::history::{BboStep, BboTrail, RestingSide};
 use crate::timeline::BarTimeline;
 
 /// A step vertex in market terms: `(time_ms, price)`.

@@ -267,7 +267,7 @@ impl BookEngine {
                     dots.as_ref(),
                     &mut self.settled_cache.blocks,
                 ));
-                self.last_projection_ms = clock
+                self.stats.projection_ms = clock
                     .charge(
                         &mut self.rebuilds.duty,
                         DutyStage::Settled,
@@ -276,10 +276,10 @@ impl BookEngine {
                     .as_secs_f32()
                     * 1000.0;
                 let tiled = settled.tiles.iter().map(|tile| tile.cells.len());
-                self.last_projection_cells = settled.cells.len() + tiled.sum::<usize>();
-                self.last_dropped_cells = settled.dropped_cells;
-                self.last_effective_grouping = settled.effective_grouping.bucket_width;
-                self.last_effective_grouping_multiple = settled.effective_grouping.multiple;
+                self.stats.cells = settled.cells.len() + tiled.sum::<usize>();
+                self.stats.dropped_cells = settled.dropped_cells;
+                self.stats.effective_grouping = settled.effective_grouping.bucket_width;
+                self.stats.effective_grouping_multiple = settled.effective_grouping.multiple;
                 self.projection_builds = self.projection_builds.saturating_add(1);
                 self.settled_cache.half = Some(ProjectionCache {
                     layout,
@@ -296,8 +296,8 @@ impl BookEngine {
                 causes::journal_settled(
                     &self.symbol,
                     cause,
-                    self.last_projection_ms,
-                    self.last_projection_cells,
+                    self.stats.projection_ms,
+                    self.stats.cells,
                     self.settled_cache.blocks.stats().since(blocks_before),
                 );
                 settled
@@ -374,15 +374,15 @@ impl BookEngine {
         projection.lane_ms = timeline.lane_bounds_ms();
         projection.forming_ms = timeline.forming_bounds_ms();
         projection.price_window = Some(prices);
-        self.last_live_ms = clock
+        self.stats.live_ms = clock
             .charge(&mut self.rebuilds.duty, DutyStage::Live, live_started)
             .as_secs_f32()
             * 1000.0;
-        self.last_projection_aggressions = projection.mark_count();
-        self.last_projection_liquidity_events = projection.liquidity_events.len();
-        self.last_folded_aggressions = projection.folded_aggressions;
-        self.last_floored_quantity = projection.floored_quantity;
-        self.last_dropped_liquidity_events = projection.dropped_liquidity_events;
+        self.stats.aggressions = projection.mark_count();
+        self.stats.liquidity_events = projection.liquidity_events.len();
+        self.stats.folded_aggressions = projection.folded_aggressions;
+        self.stats.floored_quantity = projection.floored_quantity;
+        self.stats.dropped_liquidity_events = projection.dropped_liquidity_events;
         let frame = Arc::new(VisibleOrderflow {
             projection: Arc::new(projection),
             first_bar_index: request.first_bar_index,

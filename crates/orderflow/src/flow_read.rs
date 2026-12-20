@@ -77,7 +77,7 @@ use std::ops::ControlFlow;
 
 use rust_decimal::Decimal;
 
-use crate::config::DisplayGrouping;
+use crate::capture::{CaptureSettings, DisplayGrouping};
 use crate::grouping::{
     EffectiveGrouping, GroupingWindow, bucket_for_price, side_key, sweep_grouped_runs,
 };
@@ -174,7 +174,7 @@ pub trait FlowRead {
     fn gaps(&self, window: FlowWindow, visit: &mut Visit<'_, CoverageGap>) -> FlowReadEnd;
 }
 
-impl FlowRead for LiquidityHistory {
+impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
     fn meta(&self) -> FlowReadMeta {
         let retained_from_ms = [
             self.recorded_from_ms(),
@@ -193,7 +193,7 @@ impl FlowRead for LiquidityHistory {
         };
         FlowReadMeta {
             version: FLOW_READ_VERSION,
-            base_grouping: self.config().price_grouping,
+            base_grouping: self.capture().price_grouping,
             retained_from_ms,
             complete_through_ms,
         }
@@ -420,8 +420,8 @@ fn page<'h, T: 'h>(
 /// The runs intersecting `[from_ms, until_ms)`, keyed by their end clamped
 /// to the window, lazily in key order: closed runs are kept in end order and
 /// open runs end at the book's latest instant, after every closed one.
-fn resting_items(
-    history: &LiquidityHistory,
+fn resting_items<C: CaptureSettings>(
+    history: &LiquidityHistory<C>,
     from_ms: i64,
     until_ms: i64,
 ) -> impl Iterator<Item = (i64, &LiquidityRun)> {
@@ -435,7 +435,7 @@ fn resting_items(
 
 /// The first instant whose reductions are all known: after the floor, and
 /// after the last instant whose earlier depth retention or a cap evicted.
-fn reduction_floor(history: &LiquidityHistory) -> Option<i64> {
+fn reduction_floor<C: CaptureSettings>(history: &LiquidityHistory<C>) -> Option<i64> {
     let depth_evicted_at = [
         history.retention_start_ms(),
         history
@@ -453,13 +453,13 @@ fn reduction_floor(history: &LiquidityHistory) -> Option<i64> {
 }
 
 /// Every reduction timestamped in `[from_ms, until_ms)`, labelled, unfiltered.
-fn reductions_in(
-    history: &LiquidityHistory,
+fn reductions_in<C: CaptureSettings>(
+    history: &LiquidityHistory<C>,
     from_ms: i64,
     until_ms: i64,
     multiple: u32,
 ) -> Vec<LiquidityEvent> {
-    let base = history.config().price_grouping;
+    let base = history.capture().price_grouping;
     let grouping =
         EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), base, Decimal::ZERO);
     // The sweep reports a change only after its window's start: start one
@@ -501,7 +501,7 @@ fn reductions_in(
 
     // Raw clusters (one per print), so what lies near a reduction does not
     // depend on where the window cut the tape.
-    let reach = history.config().liquidity_correlation_ms.max(0);
+    let reach = history.capture().liquidity_correlation_ms.max(0);
     let near_from = first_ms.saturating_sub(reach);
     let near_until = last_ms.saturating_add(reach);
     let prints = history

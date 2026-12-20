@@ -16,7 +16,7 @@ use rust_decimal::Decimal;
 use super::backdrop::HeatBackdrop;
 use super::bubble_support::rect;
 use super::heatmap::PENDING_DEPTH_LABEL;
-use super::pane::{DepthPass, depth_layers};
+use super::pane::{DepthPass, KeptFlow, depth_layers};
 use super::uncovered::{KeptHeat, Uncovered, newest_book_cells, uncovered_bands, uncovered_depth};
 use crate::flow_geometry::{ProjectedLayout, overscan, overscan_reach};
 use crate::viewport::Viewport;
@@ -346,13 +346,12 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
                 frame: &built,
                 layout: shown,
                 style: &style,
-                held: None,
                 tape_live: true,
                 pointer: None,
                 bbo_lines: false,
                 price_range: asset.price_range(),
                 bubbles: None,
-                backdrop: None,
+                kept: KeptFlow::default(),
             },
             &mut (),
         );

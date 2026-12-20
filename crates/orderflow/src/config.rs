@@ -2,6 +2,12 @@
 
 use rust_decimal::Decimal;
 
+use crate::capture::{CaptureConfig, CaptureSettings};
+pub use crate::capture::{
+    DEFAULT_ADAPTIVE_ROWS, DisplayGrouping, IntensityMode, MAX_ADAPTIVE_ROWS,
+    MAX_BUBBLE_CLUSTER_MS, MAX_DISPLAY_GROUP_MULTIPLE, MAX_LIQUIDITY_CORRELATION_MS,
+    MAX_RETENTION_MS, MIN_ADAPTIVE_ROWS, MIN_RETENTION_MS,
+};
 use crate::heat_profile::HeatProfile;
 
 mod bubble_colors;
@@ -104,22 +110,12 @@ pub fn sane_volume_dot_full_quantity(quantity: f64) -> f64 {
     }
 }
 
-pub const MIN_RETENTION_MS: i64 = 1_000;
-pub const MAX_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 /// Default history window: ten hours, so a whole futures day (B3 trades from
 /// 09:00 to 18:25) keeps its story — every bubble since the open, and where a
 /// wall lived, when it was eaten and when it was pulled. The run, aggression
 /// and byte caps below still bound it.
 pub const DEFAULT_RETENTION_MS: i64 = 10 * 60 * 60 * 1_000;
-/// Default number of price rows requested by adaptive visual grouping.
-/// Thin rows are the Bookmap look: aggregating too much sums liquidity until
-/// every band saturates into one yellow wall.
-pub const DEFAULT_ADAPTIVE_ROWS: u32 = 128;
-pub const MIN_ADAPTIVE_ROWS: u32 = 16;
-pub const MAX_ADAPTIVE_ROWS: u32 = 2_000;
-pub const MAX_DISPLAY_GROUP_MULTIPLE: u32 = 1_000_000;
 pub const DEFAULT_BUBBLE_CLUSTER_MS: i64 = 200;
-pub const MAX_BUBBLE_CLUSTER_MS: i64 = 2_000;
 /// Default window over which prints too small to read are folded together.
 pub const DEFAULT_BUBBLE_DUST_MERGE_MS: i64 = 1_500;
 pub const MAX_BUBBLE_DUST_MERGE_MS: i64 = 30_000;
@@ -130,57 +126,6 @@ pub const DEFAULT_BUBBLE_REGION_MS: i64 = 1_000;
 pub const MAX_BUBBLE_REGION_MS: i64 = 10_000;
 /// Default distance accepted when correlating a depth reduction and aggression.
 pub const DEFAULT_LIQUIDITY_CORRELATION_MS: i64 = 250;
-pub const MAX_LIQUIDITY_CORRELATION_MS: i64 = 10_000;
-
-/// Renderer-only price grouping layered over the exact capture buckets.
-///
-/// Changing this setting never asks [`LiquidityHistory`](super::history::LiquidityHistory)
-/// to reinterpret or reset retained history.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DisplayGrouping {
-    /// Render each captured base bucket independently.
-    Native,
-    /// Combine this many adjacent base buckets.
-    Multiple(u32),
-    /// Choose an integer base-bucket multiple near the requested row count.
-    Adaptive {
-        /// Approximate number of rows across the visible price window.
-        target_rows: u32,
-    },
-}
-
-impl Default for DisplayGrouping {
-    fn default() -> Self {
-        Self::Adaptive {
-            target_rows: DEFAULT_ADAPTIVE_ROWS,
-        }
-    }
-}
-
-impl DisplayGrouping {
-    /// The words the settings picker names this grouping by.
-    #[must_use]
-    pub fn label(self) -> String {
-        match self {
-            Self::Native => "Native \u{b7} 1\u{d7}".to_owned(),
-            Self::Multiple(multiple) => format!("Range \u{b7} {multiple}\u{d7}"),
-            Self::Adaptive { target_rows } => format!("Auto \u{b7} {target_rows} rows"),
-        }
-    }
-
-    fn sanitized(self) -> Self {
-        match self {
-            Self::Native => Self::Native,
-            Self::Multiple(multiple) => {
-                Self::Multiple(multiple.clamp(1, MAX_DISPLAY_GROUP_MULTIPLE))
-            }
-            Self::Adaptive { target_rows: 0 } => Self::default(),
-            Self::Adaptive { target_rows } => Self::Adaptive {
-                target_rows: target_rows.clamp(MIN_ADAPTIVE_ROWS, MAX_ADAPTIVE_ROWS),
-            },
-        }
-    }
-}
 
 /// Visual palette selected by the renderer.
 #[derive(
@@ -195,27 +140,6 @@ pub enum HeatmapTheme {
     HighContrast,
     /// Palette that avoids relying on red/green discrimination.
     ColorBlind,
-}
-
-/// How displayed liquidity is normalized before applying the colour ramp.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IntensityMode {
-    /// Rank each level in the book's own distribution of resting sizes
-    /// ([`HeatScale`](super::projection::HeatScale)) as it stood when the
-    /// band began; before any book was measured a band reads the presence
-    /// band, never a reference taken from what is drawn.
-    BookScale,
-    /// Use an explicit quantity as full intensity.
-    Fixed(Decimal),
-}
-
-impl IntensityMode {
-    fn sanitized(self) -> Self {
-        match self {
-            Self::Fixed(maximum) if maximum > Decimal::ZERO => Self::Fixed(maximum),
-            Self::Fixed(_) | Self::BookScale => Self::BookScale,
-        }
-    }
 }
 
 fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
@@ -614,19 +538,21 @@ impl HeatmapConfig {
     /// Sanitize in place, returning whether any field was changed.
     pub fn sanitize(&mut self) -> bool {
         let before = self.clone();
-        self.retention_ms = self.retention_ms.clamp(MIN_RETENTION_MS, MAX_RETENTION_MS);
-        if self.price_grouping <= Decimal::ZERO {
-            self.price_grouping = Decimal::new(1, 2);
-        }
+        let capture = self.capture().sanitized();
+        self.retention_ms = capture.retention_ms;
+        self.price_grouping = capture.price_grouping;
+        self.gamma = capture.gamma;
+        self.bubble_cluster_ms = capture.bubble_cluster_ms;
+        self.liquidity_correlation_ms = capture.liquidity_correlation_ms;
+        self.max_history_runs = capture.max_history_runs;
+        self.max_history_bytes = capture.max_history_bytes;
+        self.max_aggressions = capture.max_aggressions;
+        self.intensity_mode = capture.intensity_mode;
         self.display_grouping = self.display_grouping.sanitized();
         if !self.opacity.is_finite() {
             self.opacity = 0.9;
         }
         self.opacity = self.opacity.clamp(0.0, 1.0);
-        if !self.gamma.is_finite() || self.gamma <= 0.0 {
-            self.gamma = 1.0;
-        }
-        self.gamma = self.gamma.clamp(0.1, 5.0);
         if !self.min_unattributed_reduction.is_finite() {
             self.min_unattributed_reduction = 0.5;
         }
@@ -635,7 +561,6 @@ impl HeatmapConfig {
             self.min_unattributed_pull_share = 0.25;
         }
         self.min_unattributed_pull_share = self.min_unattributed_pull_share.clamp(0.0, 1.0);
-        self.bubble_cluster_ms = self.bubble_cluster_ms.clamp(0, MAX_BUBBLE_CLUSTER_MS);
         self.bubble_dust_merge_ms = self.bubble_dust_merge_ms.clamp(0, MAX_BUBBLE_DUST_MERGE_MS);
         self.bubble_region_rows = self.bubble_region_rows.clamp(1, MAX_BUBBLE_REGION_ROWS);
         self.bubble_region_ms = self.bubble_region_ms.clamp(0, MAX_BUBBLE_REGION_MS);
@@ -646,16 +571,36 @@ impl HeatmapConfig {
         self.volume_dots.full_quantity =
             sane_volume_dot_full_quantity(self.volume_dots.full_quantity);
         self.live_lane.sanitize();
-        self.liquidity_correlation_ms = self
-            .liquidity_correlation_ms
-            .clamp(0, MAX_LIQUIDITY_CORRELATION_MS);
-        self.max_history_runs = self.max_history_runs.clamp(1, 10_000_000);
-        self.max_history_bytes = self.max_history_bytes.clamp(1_024, 2 * 1024 * 1024 * 1024);
-        self.max_aggressions = self.max_aggressions.clamp(1, 5_000_000);
         self.max_visible_cells = self.max_visible_cells.clamp(1, 4_000_000);
         self.max_aggression_primitives = self.max_aggression_primitives.clamp(1, 1_000_000);
-        self.intensity_mode = self.intensity_mode.clone().sanitized();
         *self != before
+    }
+}
+
+impl CaptureSettings for HeatmapConfig {
+    fn sanitized(self) -> Self {
+        HeatmapConfig::sanitized(self)
+    }
+
+    fn capture(&self) -> CaptureConfig {
+        CaptureConfig {
+            price_grouping: self.price_grouping,
+            retention_ms: self.retention_ms,
+            bubble_cluster_ms: self.bubble_cluster_ms,
+            liquidity_correlation_ms: self.liquidity_correlation_ms,
+            max_history_runs: self.max_history_runs,
+            max_history_bytes: self.max_history_bytes,
+            max_aggressions: self.max_aggressions,
+            intensity_mode: self.intensity_mode.clone(),
+            gamma: self.gamma,
+            heat_profile: self.heat_profile,
+            size_reference: self.bubbles.size_reference,
+            fixed_size_reference: self.bubbles.fixed_reference_decimal().unwrap_or_default(),
+        }
+    }
+
+    fn set_price_grouping(&mut self, grouping: Decimal) {
+        self.price_grouping = grouping;
     }
 }
 

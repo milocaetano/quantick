@@ -511,7 +511,7 @@ impl<H: AnnotateHost + ?Sized> Call<H> for HorizontalLevels {
 }
 
 /// Remove an annotation, over [`RemoveInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct RemoveAnnotation;
 
 impl<H: AnnotateHost + ?Sized> Call<H> for RemoveAnnotation {

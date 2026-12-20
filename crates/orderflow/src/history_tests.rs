@@ -1,4 +1,5 @@
 use super::*;
+use crate::{HeatmapConfig, LiquidityHistory};
 use quantick_orderbook::{BookCoverage, BookLevel};
 use std::str::FromStr as _;
 

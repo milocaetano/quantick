@@ -23,7 +23,8 @@ use super::dots::window_start;
 use super::tape_reuse::clipped;
 use super::tiers::TapeExecutionGeometry;
 use super::{HeatmapProjection, PastTape, TapeKey, VolumeDots};
-use crate::history::{CoverageSegment, LiquidityHistory};
+use crate::LiquidityHistory;
+use crate::history::CoverageSegment;
 use crate::rebuild_cause::{TapeFold, TapeRefold};
 
 /// What a held tape's marks were folded from, kept beside it so the next fold

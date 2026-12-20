@@ -2,6 +2,8 @@
 
 pub use super::palette::PaletteChoice;
 use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle};
+use crate::HeatRamp as _;
+pub use crate::constants::{HEAT_LEVELS, PRESENCE_INTENSITY};
 use quantick_orderbook::BookSide;
 
 // Bookmap-style thermal ramp with green and orange phases, so adjacent
@@ -91,7 +93,7 @@ pub struct OrderflowRenderStyle {
     /// ground as the live chart.
     pub canvas_background: [u8; 4],
     /// The asset's heat profile when it paints its own ramp over the
-    /// palette's ([`HeatProfile::owns_ramp`](crate::heat_profile::HeatProfile::owns_ramp));
+    /// palette's ([`HeatRamp::owns_ramp`](crate::HeatRamp::owns_ramp));
     /// never over a palette bound to its surface (the lit pane's white ground).
     pub heat_ramp: Option<crate::heat_profile::HeatProfile>,
 }
@@ -434,14 +436,6 @@ pub fn heat_fill_parts(
     }
     Some((style.resting_rgb(side, intensity), alpha))
 }
-
-/// Number of discrete magnitude bands the heatmap collapses intensity into:
-/// sixteen, so about a dozen sizes of a real book read apart on screen, few
-/// enough that per-update jitter does not fragment a band.
-pub const HEAT_LEVELS: f32 = 16.0;
-
-/// The lowest ramp position a band with resting size reads at: one band.
-pub const PRESENCE_INTENSITY: f32 = 1.0 / HEAT_LEVELS;
 
 /// The share of the look's opacity a band with resting size never falls
 /// below, so it stays visibly apart from an empty level on every canvas.

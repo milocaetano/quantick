@@ -3,6 +3,7 @@ use super::{
     HeatmapTheme,
     theme::{OrderflowRenderStyle, Palette, finite_unit, mix_rgb},
 };
+use crate::HeatRamp as _;
 use quantick_appearance::orderflow::OrderflowAppearance;
 use quantick_orderbook::BookSide;
 use serde::{Deserialize, Serialize};

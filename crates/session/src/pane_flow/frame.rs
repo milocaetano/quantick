@@ -8,7 +8,7 @@ use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_chart::flow_scene::backdrop::HeatBackdrop;
 use quantick_chart::flow_scene::bubbles::PaintedBubbles;
-use quantick_chart::flow_scene::pane::{self, BubblePass, TapeMemory};
+use quantick_chart::flow_scene::pane::{self, BubblePass, KeptFlow, TapeMemory};
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
 use quantick_chart::state::ChartState;
 use quantick_engine::BarFootprint;
@@ -97,6 +97,16 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     #[must_use]
     pub fn heat_backdrop(&self) -> &HeatBackdrop {
         &self.heat_backdrop
+    }
+
+    /// What the pane keeps beside the frame for the depth pass: the held
+    /// tape's book ([`Self::held_heat`]) and the heat earlier frames drew.
+    #[must_use]
+    pub fn kept_flow<'a>(&'a self, held: Option<&'a HeldHeat>) -> KeptFlow<'a> {
+        KeptFlow {
+            held,
+            backdrop: Some(&self.heat_backdrop),
+        }
     }
 
     /// Add one stage pass's laps to the frame [`Self::project_visible`] opened.

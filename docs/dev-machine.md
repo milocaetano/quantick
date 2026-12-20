@@ -42,14 +42,6 @@ On another OS the jobs cap is the step that matters:
 jobs = 8   # about half the logical cores
 ```
 
-## How agents learn about it
-
-The `machine-check` hook (`.claude/hooks/guardrails.sh`, SessionStart on
-`startup`, wired for Claude Code and Codex) is
-silent once a cap exists, either in `CARGO_BUILD_JOBS` or as a `jobs` key in
-cargo's config. Without one, it tells the session to raise this with the user
-and to run the script only with their consent. It never blocks.
-
 ## What it deliberately does not do
 
 - **Share one `CARGO_TARGET_DIR` across worktrees.** Workspace crates hash to

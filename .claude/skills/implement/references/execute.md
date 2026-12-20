@@ -9,7 +9,6 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
 1. **Isolate:** verify the pinned base, target, remote and CI.
    The base must contain each `After:` PR's merge, not be its branch; else stop `BLOCKED`.
    Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
-   Target not `main`: `echo "$(git branch --show-current) origin/<target> none none" > "$(git rev-parse --absolute-git-dir)/mission-base"`.
    Preserve unrelated changes; run tools in its directory.
    Note `cargo run -q -p quantick-guards -- --report` crate.lines.ui-egui and .total at base; Size also reports the `git diff --shortstat <base>` net, tests included.
    Declare the tier there: `echo "$(git branch --show-current) implement" > "$(git rev-parse --absolute-git-dir)/mission-tier"`.

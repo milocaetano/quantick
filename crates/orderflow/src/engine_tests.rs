@@ -994,8 +994,8 @@ fn the_callers_clock_times_the_settled_and_live_halves() {
         .project_timed(&request(&bars, (98.0, 102.0)), SettledAge::Due, stepping)
         .unwrap();
     assert_eq!(engine.projection_builds, 1);
-    assert_eq!(engine.last_projection_ms, 3.0, "the settled half");
-    assert_eq!(engine.last_live_ms, 3.0, "the live half");
+    assert_eq!(engine.stats.projection_ms, 3.0, "the settled half");
+    assert_eq!(engine.stats.live_ms, 3.0, "the live half");
 }
 
 #[test]

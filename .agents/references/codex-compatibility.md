@@ -13,7 +13,6 @@ Resolve references relative to the canonical file that names them; load them onl
 - An explicit request to implement, fix or create a PR authorizes execution without another planning handoff.
   Use a supplied plan or record its missing execution facts, then follow [execute.md](../../.claude/skills/implement/references/execute.md) with these mappings.
   A fresh goal or worker reads both; only an explicit goal request permits `create_goal`.
-- `$feature` loads its [canonical workflow](../../.claude/skills/feature/SKILL.md), including serial lanes for work without trader-visible behaviour.
 
 ## Host mechanics
 

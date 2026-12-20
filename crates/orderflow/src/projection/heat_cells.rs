@@ -13,10 +13,11 @@ use super::model::{
     BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow, exact_keys,
     keep_ranked,
 };
+use crate::LiquidityHistory;
 use crate::config::HeatmapConfig;
 use crate::config::theme::PRESENCE_INTENSITY;
 use crate::grouping::EffectiveGrouping;
-use crate::history::{LiquidityHistory, RestingSide};
+use crate::history::RestingSide;
 
 /// A band before it is coloured: the scale is read from all of them first.
 #[derive(Debug, Clone, PartialEq)]

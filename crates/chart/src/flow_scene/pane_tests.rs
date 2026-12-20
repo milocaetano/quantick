@@ -22,7 +22,7 @@ use super::context::RenderContext;
 use super::context::TapeProjector;
 use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{
-    BubblePass, DepthPass, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
+    BubblePass, DepthPass, KeptFlow, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
     painted_bubbles,
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -137,13 +137,15 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
                 frame: &frame,
                 layout,
                 style: &style,
-                held,
+                kept: KeptFlow {
+                    held,
+                    backdrop: None,
+                },
                 tape_live,
                 pointer: None,
                 bbo_lines: true,
                 price_range: (0.0, 1.0),
                 bubbles: None,
-                backdrop: None,
             },
             &mut (),
         ))
@@ -187,16 +189,18 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
             frame: &frame,
             layout,
             style: &style,
-            held: Some(&HeldHeat {
-                projection: frame.projection.clone(),
-                shift: quantick_orderflow::projection::MarketTransform::IDENTITY,
-            }),
+            kept: KeptFlow {
+                held: Some(&HeldHeat {
+                    projection: frame.projection.clone(),
+                    shift: quantick_orderflow::projection::MarketTransform::IDENTITY,
+                }),
+                backdrop: None,
+            },
             tape_live: false,
             pointer: None,
             bbo_lines: true,
             price_range: (0.0, 1.0),
             bubbles: None,
-            backdrop: None,
         },
         &mut marks,
     );
@@ -238,13 +242,12 @@ fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
                 frame: &frame,
                 layout,
                 style: &style,
-                held: None,
                 tape_live: true,
                 pointer: None,
                 bbo_lines: false,
                 price_range: (0.0, 1.0),
                 bubbles: None,
-                backdrop: None,
+                kept: KeptFlow::default(),
             },
             &mut (),
         );
@@ -400,13 +403,12 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
                 frame: &frame,
                 layout,
                 style: &style,
-                held: None,
                 tape_live: true,
                 pointer: None,
                 bbo_lines: false,
                 price_range: (0.0, 1.0),
                 bubbles: None,
-                backdrop: None,
+                kept: KeptFlow::default(),
             },
             &mut (),
         );

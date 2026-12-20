@@ -13,8 +13,8 @@ use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
     HISTORY_EVICTED, HeatmapCell, HeatmapProjection, PriceWindow,
 };
+use crate::LiquidityHistory;
 use crate::grouping::EffectiveGrouping;
-use crate::history::LiquidityHistory;
 
 /// The recorded book over a past tape's blocks. Horizontal positions are
 /// fractions of `[from_ms, until_ms]`, not chart positions: see

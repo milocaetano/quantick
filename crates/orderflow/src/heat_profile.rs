@@ -4,15 +4,10 @@
 //! define profiles of its own (`[heat_profiles.<name>]`), so no symbol or
 //! venue in code decides how a book looks. Neither half depends on the zoom:
 //! a band reads its largest level's rank, whatever the display grouping
-//! ([`HeatScale::band`](crate::projection::HeatScale::band)).
-
-use quantick_appearance::orderflow::LEGACY_RAMP_STOPS;
+//! ([`HeatScale::band`](crate::history::HeatScale::band)).
 
 /// One whole rank in the units [`BandRanks`] counts: ten-thousandths.
 const RANK_UNIT: f64 = 10_000.0;
-
-/// One whole intensity in the units [`LEGACY_RAMP_STOPS`] counts.
-const STOP_UNIT: f32 = 1_000.0;
 
 /// Why a set of band cuts is refused.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -156,39 +151,6 @@ impl HeatProfile {
         BUILT_IN_HEAT_PROFILES
             .into_iter()
             .find_map(|(built_in, profile)| (built_in == name).then_some(profile))
-    }
-
-    /// Whether the profile paints its own ramp rather than the palette's.
-    #[must_use]
-    pub fn owns_ramp(&self) -> bool {
-        self.ramp.is_some()
-    }
-
-    /// The colour at `intensity` on the profile's own ramp, laid on the
-    /// legacy ramp stops; `None` when it paints the palette's.
-    #[must_use]
-    pub fn ramp_rgb(&self, intensity: f32) -> Option<[u8; 3]> {
-        let ramp = self.ramp?;
-        let t = if intensity.is_finite() {
-            intensity.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let at = |index: usize| f32::from(LEGACY_RAMP_STOPS[index]) / STOP_UNIT;
-        let upper = (1..ramp.len())
-            .find(|index| t <= at(*index))
-            .unwrap_or(ramp.len() - 1);
-        let (from, to) = (at(upper - 1), at(upper));
-        let amount = ((t - from) / (to - from).max(f32::EPSILON)).clamp(0.0, 1.0);
-        let mix = |low: u8, high: u8| {
-            (f32::from(low) + (f32::from(high) - f32::from(low)) * amount).round() as u8
-        };
-        let [low, high] = [ramp[upper - 1], ramp[upper]];
-        Some([
-            mix(low[0], high[0]),
-            mix(low[1], high[1]),
-            mix(low[2], high[2]),
-        ])
     }
 }
 

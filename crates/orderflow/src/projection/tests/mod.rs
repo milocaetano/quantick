@@ -8,8 +8,8 @@
 // the line the module already had inline.
 
 use super::*;
+use crate::LiquidityHistory;
 use crate::config::{BubbleSizeReference, BubbleStyle, DisplayGrouping, LiveLaneStyle};
-use crate::history::LiquidityHistory;
 use quantick_engine::{Bar, Side, Trade};
 use quantick_orderbook::BookSide;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};

@@ -15,8 +15,9 @@ use super::heat_cells::{DraftCell, HeatKey, PriceRows, book_gaps, finish_with_pr
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BookSource, GapPrimitive, HeatmapCell, PriceWindow,
 };
+use crate::LiquidityHistory;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, bucket_for_price};
-use crate::history::{HistoryStatus, LiquidityHistory, RestingSide};
+use crate::history::{HistoryStatus, RestingSide};
 use crate::timeline::BarTimeline;
 
 mod lane_cap;
