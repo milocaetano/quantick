@@ -149,7 +149,8 @@ pub struct CaptureConfig {
     pub fixed_size_reference: Decimal,
 }
 
-/// The capture defaults; the view's config starts from these.
+/// The capture defaults. The view's config takes each field from these but
+/// the bubble size reference, which its bubble style owns.
 impl Default for CaptureConfig {
     fn default() -> Self {
         Self {

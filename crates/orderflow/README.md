@@ -21,12 +21,13 @@ nothing of the chart in it:
   the synchronization status, the diagnostic counters and the projection caches,
   driven synchronously by whoever holds it.
 
-`history`, `grouping`, `timeline`, `interaction` and `scale` live in
+`capture`, `history`, `grouping`, `interaction`, `flow_read`, `scale`,
+`heat_profile`, `timeline`, `tape_clock` and `lane_window` live in
 `quantick-orderflow-core` and are re-exported here under the same paths.
 
 It depends on `quantick-orderflow-core`, `quantick-engine` (bars, trades) and
-`quantick-orderbook` (depth events) and on nothing above them. No egui, no channels, no network, no wall
-clock: every projection cache is keyed by what it was built from, never by a
+`quantick-orderbook` (depth events) and on nothing above them. No egui, no
+channels, no network, no wall clock: every projection cache is keyed by what it was built from, never by a
 time, and the caller tells the engine how old the settled half is
 (`SettledAge`, from the worker's `SettledCadence`): when new history may reach
 it, and whether a drag may still be answered with the last frame. The two

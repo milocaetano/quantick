@@ -1,6 +1,12 @@
 //! Books the history's tests and the view's tests share: a top-of-book
 //! sequence, a B3 mini-index book and two recorded depth fixtures
 //! (`tests/fixtures`). Compiled for tests and the `test-support` feature only.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test fixtures only: a malformed fixture panics like `assert!`"
+)]
 
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use rust_decimal::Decimal;
