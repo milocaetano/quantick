@@ -1,0 +1,3 @@
+# The route block's broker-mismatch line and its Acknowledge button; the ack itself is the
+# route session's, below ui-egui (paper, control-handlers).
+crates/ui-egui +10

@@ -54,6 +54,7 @@ pub struct RouteRead {
     pub route: Route,
     pub broker_enabled: bool,
     pub kill: KillReport,
+    pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
 /// The kill switch as `trade.account.read` reports it.
@@ -287,6 +288,7 @@ impl BrokerSession {
         let sheet = self
             .desk
             .sheet(host, source, host.ticket_quantity(), host.now_ms());
+        let reconcile = self.desk.venue(host).map(BrokerVenue::reconcile);
         RouteRead {
             sheet,
             route: self.desk.route().route(),
@@ -300,6 +302,7 @@ impl BrokerSession {
                 broker_unreached: source.broker_enabled && !self.desk.has_venue(),
                 day_lock_pending: self.day_pending,
             },
+            reconcile: reconcile.unwrap_or_default(),
         }
     }
 
@@ -419,5 +422,18 @@ impl<'a> RouteCall<'a> {
     /// An agent's clear.
     pub fn kill(&mut self, on: bool, actor: Actor) -> Result<(), Refusal> {
         self.session.kill(&mut *self.host, on, actor)
+    }
+
+    /// The trader's ack of the broker's mismatches `revision` showed.
+    pub fn ack_reconcile(&mut self, actor: Actor, revision: u64) -> Result<(), Refusal> {
+        let acked = self.session.desk.ack(&mut *self.host, actor, revision);
+        self.session.refresh(&*self.host);
+        acked
+    }
+
+    /// The broker against the book, without the sheet.
+    pub fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
+        let venue = self.session.desk.venue(&*self.host);
+        venue.map(BrokerVenue::reconcile).unwrap_or_default()
     }
 }

@@ -600,6 +600,26 @@ impl PaperAccount {
 
     /// Append one broker round trip to its own journal; returns whether it landed.
     pub(super) fn journal_broker(&mut self, trade: &ClosedTrade, mode: TradeMode) -> bool {
+        let rows = history::write_account(mode).to_owned() + &history::write_trade(trade);
+        self.append_broker(trade.closed_ms, &rows)
+    }
+
+    /// The trader's ack of what `revision` showed, journaled first as comment rows.
+    pub fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
+        let venue = self.broker().ok_or("no broker venue on this chart")?;
+        let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
+        report.ack_block(revision).map_or(Ok(()), Err)?;
+        let row = |m| ADJUSTED.to_owned() + &serde_json::to_string(m).unwrap_or_default() + "\n";
+        let rows: String = report.unacked().map(row).collect();
+        let stamp_ms = stamp_ms.ok_or("no broker time yet to name the journal by")?;
+        if !rows.is_empty() && !self.append_broker(stamp_ms, &rows) {
+            return Err("the adjustment could not be journaled - nothing was acknowledged");
+        }
+        (self.venue_broker_mut()).map_or(Ok(()), |venue| venue.ack_reconcile(revision))
+    }
+
+    /// Append `rows` to the broker journal, a new file named from `stamp_ms`.
+    pub(super) fn append_broker(&mut self, stamp_ms: i64, rows: &str) -> bool {
         if self.symbol.is_empty() {
             return false;
         }
@@ -616,7 +636,7 @@ impl PaperAccount {
         let path = self.broker_journal.path.get_or_insert_with(|| {
             folder.join(format!(
                 "{}.{}",
-                super::utc_compact(trade.closed_ms),
+                super::utc_compact(stamp_ms),
                 history::FILE_EXTENSION
             ))
         });
@@ -630,8 +650,7 @@ impl PaperAccount {
                 history::SessionSource::Broker(TradeMode::Unknown),
             ));
         }
-        text.push_str(history::write_account(mode));
-        text.push_str(&history::write_trade(trade));
+        text.push_str(rows);
         let written = std::fs::create_dir_all(&folder).and_then(|()| {
             use std::io::Write;
             std::fs::OpenOptions::new()
@@ -667,3 +686,6 @@ fn notices_of(events: &[VenueEvent]) -> Vec<VenueNotice> {
         })
         .collect()
 }
+
+const ADJUSTED: &str =
+    "# unattributed broker adjustment acknowledged, P&L unknown without a price, quantity only: ";

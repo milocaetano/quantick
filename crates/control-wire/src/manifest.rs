@@ -116,6 +116,7 @@ macro_rules! control_families {
             trade_kill { wire: [handler_readbacks: trade_kill], handlers: [pub trade_kill], actions: [register], ui: BEHAVIOURS }
             trade_lock { wire: [readbacks], handlers: [pub trade_lock], actions: [], ui: BEHAVIOURS }
             trade_position { wire: [handler_readbacks: trade_position], handlers: [pub trade_position], actions: [register], ui: BEHAVIOURS }
+            trade_reconcile { wire: [handler_readbacks: trade_reconcile], handlers: [pub trade_reconcile], actions: [register] }
             widget { wire: [catalog, readbacks], handlers: [], actions: [] }
             widgets { wire: none, handlers: [pub widgets], actions: [register] }
             window_menu { wire: [], handlers: [], actions: [] }
