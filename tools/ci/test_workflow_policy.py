@@ -136,9 +136,12 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_the_gate_carries_the_fast_checks(self):
         gate = JOB_BODIES["gate"]
-        self.assertNotRegex(gate, r"(?m)^    (?:needs|continue-on-error):")
+        # It waits on classify for the mode alone, and on nothing else.
+        self.assertEqual("classify", scalar(gate, "needs"))
+        self.assertNotIn("continue-on-error:", gate)
         self.assertIn("fetch-depth: 0", gate)
-        for step in ("cargo fmt --all -- --check",
+        for step in ("cargo fmt --all -- --check || status=1",
+                     "-exec rustfmt --edition 2024 --check {} + || status=1",
                      'git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"',
                      "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}",
                      "uses: ./.github/actions/ratchet-delta",
@@ -227,6 +230,27 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertTrue(expression(folded_if(JOB_BODIES["rust-skip"]), fixture))
         self.assertFalse(expression(folded_if(JOB_BODIES["rust-skip"]), event()))
         self.assertEqual("classify", scalar(JOB_BODIES["rust-skip"], "needs"))
+
+    def test_drift_runs_exactly_when_linux_tests_does_not(self):
+        # linux-tests' `cargo test --workspace` runs the drift tests too, so
+        # the gate skips them only where that job runs, and on every other
+        # event the gate runs is the one place they run.
+        gate = JOB_BODIES["gate"]
+        drift = re.search(r"- name: Generated-file drift\n        if: >-\n(.*?)^        run:",
+                          gate, re.MULTILINE | re.DOTALL)[1]
+        for mode in ("build", "prose", "reused"):
+            for fixture in (event(name="push", mode=mode), event(mode=mode),
+                            event(draft=True, mode=mode),
+                            event(draft=True, labels=("full-ci",), mode=mode),
+                            event(action="ready_for_review", mode=mode),
+                            event(action="labeled", label="full-ci", labels=("full-ci",), mode=mode),
+                            event(draft=True, action="labeled", label="full-ci",
+                                  labels=("full-ci",), mode=mode)):
+                with self.subTest(event=fixture):
+                    self.assertTrue(expression(folded_if(gate), fixture))
+                    self.assertEqual(not expression(FULL_PREDICATE, fixture),
+                                     expression(drift, fixture))
+        self.assertEqual(scalar(JOB_BODIES["linux-tests"], "run"), "cargo test --workspace")
 
     def test_no_job_runs_on_drafts_alone(self):
         # The draft-only job is gone: a draft runs gate, and the full jobs

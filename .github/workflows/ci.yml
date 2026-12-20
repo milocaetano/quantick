@@ -7,6 +7,8 @@ name: CI
 #               reused (full CI already green at this head). Runs no Rust.
 #   gate        Every event. The fast checks: format, ratchet deltas, guards,
 #               generated-file drift, workflow policy, hooks, Python tests.
+#               It waits on classify only to skip the drift tests when
+#               linux-tests runs them anyway.
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
 #   ci          Full Linux check: lint, build, wasm32 core and goldens, and a
 #               type-check of the fuzz targets (supply-chain.yml runs them daily).
@@ -80,6 +82,7 @@ jobs:
 
   # Fast checks on every event: format, ratchet deltas, guards, generated-file drift, workflow policy, hooks and Python tests.
   gate:
+    needs: classify
     if: >-
       github.event_name != 'pull_request' ||
       github.event.action != 'labeled' || github.event.label.name == 'full-ci'
@@ -96,11 +99,16 @@ jobs:
           cache-key: gate
           save-cache: "true"
       # -- Formatting ------------------------------------------------------
+      # Two checks, and both always run: the second runs rustfmt on every file
+      # in the control family folders, which catches files the module walk of
+      # `cargo fmt` misses.
       - name: Format
-        run: cargo fmt --all -- --check
-      - name: Format control families
         shell: bash
-        run: find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
+        run: |
+          status=0
+          cargo fmt --all -- --check || status=1
+          find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} + || status=1
+          exit "$status"
       # -- Ratchets: nothing may grow past its limit --------------------------
       - name: Drop ratchet checkouts a cache restored
         shell: bash
@@ -119,7 +127,16 @@ jobs:
       # -- Guards and generated files -------------------------------------
       - name: Guard tests
         run: cargo test -p quantick-guards
+      # linux-tests' `cargo test --workspace` runs these same tests, so this
+      # step runs only when linux-tests does not: a prose or reused head, or a
+      # draft without the full-ci label. It is the negation of the full-job
+      # predicate for the events this job runs on.
       - name: Generated-file drift
+        if: >-
+          needs.classify.outputs.mode != 'build' ||
+          (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
+           github.event.pull_request.draft &&
+           !contains(github.event.pull_request.labels.*.name, 'full-ci'))
         run: |
           cargo test -p quantick-control -p quantick-operability
           cargo test -p quantick-control-wire --lib
@@ -379,8 +396,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           NEEDS: ${{ toJSON(needs) }}
+          UNLABELLED_DRAFT: ${{ github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # Red here is by design, not a fault: a draft runs only gate. This
+          # job still runs and fails rather than skipping, because a branch
+          # rule reads a skipped required check as passing.
+          if [ "$UNLABELLED_DRAFT" = true ]; then
+            echo "::notice::Draft without the full-ci label: the full jobs did not run, so ci-ok stays red. Mark the PR ready, or add the full-ci label, for the full verdict."
+          fi
           if echo "$NEEDS" | jq -e 'any(.[]; .result == "failure")' >/dev/null; then
             echo "A job this run needs failed." >&2
             exit 1
