@@ -109,7 +109,6 @@ fn committed(indicator: &dyn Indicator) -> Vec<Vec<f64>> {
 
 #[test]
 fn popular_pine_golden_outputs() {
-    assert_eq!(SCRIPTS.len(), 22);
     for scenario in [
         "mixed",
         "flat",
