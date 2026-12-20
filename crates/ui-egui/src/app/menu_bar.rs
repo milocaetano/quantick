@@ -12,6 +12,7 @@ use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
+use quantick_control::error::ControlError;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
@@ -24,7 +25,7 @@ use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
 
 use super::{ControlWindow, QuantickApp};
-pub(super) use commands::{MenuCall, MenuCommand};
+pub(super) use commands::MenuCommand;
 pub(in crate::app) use menus::{MenuDoor, WindowMenuState};
 
 mod commands;
@@ -282,7 +283,7 @@ impl QuantickApp {
             self.chrome.window_menu.toggle(ctx.viewport_id(), false);
         }
         if std::mem::take(&mut self.chrome.title_bar.agent_clicked) {
-            commands.push(MenuCommand::OpenSettings(SettingsSection::AgentAccess));
+            commands.push(MenuCommand::settings(SettingsSection::AgentAccess));
         }
         super::chrome::menu_bar::draw(self, ctx, &mut commands);
         help_window::show(self, ctx);
@@ -291,7 +292,7 @@ impl QuantickApp {
         let focused = self.runtime.tabs.windows().focused();
         let menu = &self.chrome.window_menu.tab_workspace;
         if let Some(answer) = super::native_windows::prompt_answer(focused, menu, ctx) {
-            apply_menu_command_on(self, ctx, MenuCommand::Workspace(answer));
+            apply_menu_command_on(self, ctx, MenuCommand::Ui(UiCommand::Workspace(answer)));
             let queue = &mut self.chrome.window_menu.tab_workspace.close;
             self.presentation.native.exit_when_settled(queue, ctx);
         }
@@ -382,33 +383,57 @@ pub(super) fn workspace_cell(
     app.chrome.window_menu.cell_rows = drawn.unwrap_or_default();
 }
 
-/// Carry out one command a menu entry or shortcut recorded: a [`MenuCall`] through
-/// its named call's door. Only the window menu's own state is an arm here.
+/// Carry out one command a menu entry or shortcut recorded: a [`UiCommand`]
+/// through its named call's port, the rest through the ports their calls take.
 pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, ask: MenuCommand) {
     if ask.needs_chart() && app.chrome.title_bar.surface.is_home() {
         return;
     }
     let viewport = ctx.viewport_id();
     // Settings and Help open on the window that asked.
+    use UiCommand::{Desk, Window};
     use quantick_session::window_act::WindowAct::Open;
     let help = |id: &&str| quantick_ui_model::chrome_menu_bar::HELP_PAGES.contains(id);
-    if matches!(&ask, MenuCommand::Call(MenuCall::Window(Open(id))) if help(id))
-        || matches!(ask, MenuCommand::OpenSettings(_))
+    if matches!(&ask, MenuCommand::Ui(Window(Open(id))) if help(id))
+        || matches!(ask, MenuCommand::Ui(Desk(DeskAct::OpenSettings(_))))
     {
         app.chrome.window_menu.windows_viewport = Some(viewport);
     }
-    match ask {
-        MenuCommand::Call(call) => {
-            if let Err(error) = call.run(app as &mut ControlWindow) {
-                toast::note(&mut app.surfaces.toast, error.message, instant_now());
+    let window = app as &mut ControlWindow;
+    let refused = match ask {
+        MenuCommand::Ui(command) => commands(window).send(command).err(),
+        MenuCommand::ToggleLayer(layer) => {
+            let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
+            let index = reads.active_tab_index();
+            let tab = &reads.tabs()[index];
+            let (pane, side) = (tab.focused_pane(), tab.focused_side());
+            let blocked = pane.layer_blocked(layer, tab.capabilities(reads.config()));
+            if blocked.is_none() {
+                let visible = !pane.layer_visible(layer, style);
+                window.layers().set_visible(index, side, layer, visible);
             }
+            None
         }
-        MenuCommand::Workspace(command) => {
-            _ = commands(app.as_window()).send(UiCommand::Workspace(command))
+        MenuCommand::SwitchLayoutIndex(index) => {
+            let switched = window.workspace_calls().layout().switch_layout_index(index);
+            switched
+                .err()
+                .map(|error| ControlError::invalid_request(error.to_string()))
         }
-        MenuCommand::OpenSettings(section) => {
-            _ = MenuCall::Desk(DeskAct::OpenSettings(section)).run(app as &mut ControlWindow);
+        MenuCommand::Strip(action) => {
+            window.workspace_calls().layout().apply_strip_action(action);
+            None
         }
-        MenuCommand::ToggleWindowMenu => app.chrome.window_menu.toggle(viewport, true),
+        MenuCommand::TakeMark => {
+            window.take_mark(None);
+            None
+        }
+        MenuCommand::ToggleWindowMenu => {
+            app.chrome.window_menu.toggle(viewport, true);
+            None
+        }
+    };
+    if let Some(error) = refused {
+        toast::note(&mut app.surfaces.toast, error.message, instant_now());
     }
 }

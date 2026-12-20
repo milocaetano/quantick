@@ -1,14 +1,15 @@
 //! Adapt domain snapshots and execute registered window-menu effects.
 use crate::app::{
     QuantickApp,
-    menu_bar::{MenuCall, MenuCommand, MenuDoor},
+    menu_bar::{MenuCommand, MenuDoor},
 };
 use eframe::egui;
 use quantick_control_wire::settings_sections::DeskAct;
+use quantick_control_wire::strategy_describe::Command as Describe;
 use quantick_control_wire::window_menu::{self as menu, RowId};
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
-use quantick_ui_model::command::window_act_of_row;
+use quantick_ui_model::command::{UiCommand, window_act_of_row};
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
 use crate::toolrail::ToolRailExt as _;
@@ -145,27 +146,18 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
 fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
     use crate::layout_strip::StripAction;
     let command = match action {
-        Action::DescribeStrategy => MenuCommand::Call(MenuCall::DescribeStrategy),
+        Action::DescribeStrategy => MenuCommand::Ui(UiCommand::DescribeStrategy(Describe::Open)),
         Action::Row(id) => return settle_row(id, commands),
         Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
-        Action::Workspace(command) => MenuCommand::Workspace(command),
-        Action::SaveOnExit(on) => MenuCommand::Call(MenuCall::Desk(DeskAct::SetReopen(on))),
-        Action::SwitchLayout(id) => MenuCommand::Call(MenuCall::Strip(StripAction::Switch(id))),
-        Action::CreateLayout => MenuCommand::Call(MenuCall::Strip(StripAction::Create)),
-        Action::RenameLayout(id) => {
-            MenuCommand::Call(MenuCall::Strip(StripAction::BeginRename(id)))
-        }
-        Action::DeleteLayout(id) => MenuCommand::Call(MenuCall::Strip(StripAction::Delete(id))),
-        Action::Preset(id) => {
-            if let Some(preset) = quantick_workspace::canvas::preset(id) {
-                commands.push(MenuCommand::Call(MenuCall::ApplyLayoutPreset(preset)));
-            }
-            return;
-        }
+        Action::Workspace(command) => MenuCommand::Ui(UiCommand::Workspace(command)),
+        Action::SaveOnExit(on) => MenuCommand::Ui(UiCommand::Desk(DeskAct::SetReopen(on))),
+        Action::SwitchLayout(id) => MenuCommand::Strip(StripAction::Switch(id)),
+        Action::CreateLayout => MenuCommand::Strip(StripAction::Create),
+        Action::RenameLayout(id) => MenuCommand::Strip(StripAction::BeginRename(id)),
+        Action::DeleteLayout(id) => MenuCommand::Strip(StripAction::Delete(id)),
+        Action::Preset(id) => MenuCommand::Ui(UiCommand::ApplyLayoutPreset(id)),
         Action::ContextCharts => MenuCommand::window(WindowAct::ToggleContextCharts),
-        Action::MoveChart { from, to } => {
-            MenuCommand::Call(MenuCall::MoveContextChart { from, to })
-        }
+        Action::MoveChart { from, to } => MenuCommand::Ui(UiCommand::MoveContextChart { from, to }),
         Action::Legend => MenuCommand::window(WindowAct::ToggleLegend),
         Action::Recent(path) => MenuCommand::window(WindowAct::OpenRecentDesk(path)),
     };
@@ -174,7 +166,7 @@ fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
 fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
     use quantick_control_wire::settings_sections::SettingsSection;
     if let Some(section) = menu::panel_section_of(id) {
-        commands.push(MenuCommand::Call(MenuCall::OpenOrderFlowPanel(section)));
+        commands.push(MenuCommand::Ui(UiCommand::OpenOrderFlowPanel(section)));
         return;
     }
     if let Some(act) = window_act_of_row(id) {
@@ -182,11 +174,11 @@ fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
         return;
     }
     let command = match id {
-        RowId::SaveDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::Save("menu"))),
-        RowId::Alerts => MenuCommand::Call(MenuCall::OpenAlerts),
-        RowId::Settings => MenuCommand::OpenSettings(SettingsSection::Display),
-        RowId::ExportDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::PickExport)),
-        RowId::ImportDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::PickImport)),
+        RowId::SaveDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::Save("menu"))),
+        RowId::Alerts => MenuCommand::Ui(UiCommand::OpenAlerts),
+        RowId::Settings => MenuCommand::settings(SettingsSection::Display),
+        RowId::ExportDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::PickExport)),
+        RowId::ImportDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::PickImport)),
         _ => return,
     };
     commands.push(command);
