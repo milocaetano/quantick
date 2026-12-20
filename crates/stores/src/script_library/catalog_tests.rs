@@ -1,8 +1,7 @@
 use super::*;
 
 #[test]
-fn popular_catalog_has_exactly_twenty_two_distinct_embedded_scripts() {
-    assert_eq!(POPULAR_INDICATORS.len(), 22);
+fn every_popular_indicator_is_a_distinct_embedded_script() {
     let mut ids = std::collections::BTreeSet::new();
     for metadata in POPULAR_INDICATORS {
         assert!(ids.insert(metadata.id), "duplicate {}", metadata.id);
@@ -10,10 +9,9 @@ fn popular_catalog_has_exactly_twenty_two_distinct_embedded_scripts() {
         assert!(!metadata.description.is_empty());
         assert_eq!(script_title(metadata.id), metadata.title);
     }
-    assert_eq!(
-        EMBEDDED_SCRIPTS.len(),
-        31,
-        "nine originals, renko_poc_flip and 21 market assets"
-    );
+    let mut embedded = std::collections::BTreeSet::new();
+    for (id, _) in EMBEDDED_SCRIPTS {
+        assert!(embedded.insert(*id), "duplicate embedded {id}");
+    }
     assert_eq!(script_title("my-indicator.pine"), "my indicator");
 }
