@@ -83,6 +83,20 @@ pub(crate) const MAX_DECORATED_INSET_SHARE: f32 = 0.45;
 /// largest radius as a share of the pane's height.
 pub(crate) const MAX_VERTICAL_RADIUS_SHARE: f32 = 0.4;
 
+// Held tape fold (`past_fold.rs`, `past_book.rs`).
+
+/// Market time one piece of a held tape's fold covers, rounded up to whole
+/// native windows: the unit [`HELD_FOLD_PIECES_PER_PASS`] counts. A 15 s
+/// window's two blocks fold in one pass.
+pub(crate) const HELD_FOLD_PIECE_MS: i64 = 30_000;
+
+/// Pieces of a held tape a worker pass folds at most, marks and book alike:
+/// a count of market time, never a clock, so the same history folds the same
+/// pieces on every machine. The tape is published once whole. On the
+/// full-depth book a 600 s hold folds in 20 passes of 5 to 21 ms beside the
+/// live half, against 185 ms at once (release, `first_hold_pass_cost`).
+pub(crate) const HELD_FOLD_PIECES_PER_PASS: usize = 2;
+
 // Past tape memory (`tape_past_memory.rs`).
 
 /// Most frozen blocks held at once; the farthest from the window go first.

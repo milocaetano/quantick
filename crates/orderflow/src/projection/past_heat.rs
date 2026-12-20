@@ -488,7 +488,7 @@ pub fn project_past_heat(
     prices: PriceWindow,
     grouping: EffectiveGrouping,
 ) -> PastHeat {
-    super::past_book::read_book(history, blocks, lead, prices, grouping, None).0
+    super::past_book::read_book(history, (blocks, None), lead, prices, grouping, None).0
 }
 
 /// A stretch of the tape, `[x0, x1]`, with no book read for `reason`.

@@ -2,8 +2,8 @@
 //!
 //! Every mission of the refactor sprint has been graded on the same dozen
 //! numbers — how much of the workspace is `ui-egui`, which files are still the
-//! largest, how wide the widest structs are, what the two ratchets have signed
-//! for against what the tree actually weighs — and each grading re-derived
+//! largest, what the ratchets have signed for against what the tree actually
+//! weighs — and each grading re-derived
 //! them by hand from ad-hoc `wc`, `grep` and `awk` runs. Re-derivation is not
 //! free and it is not reproducible: two sessions counting "production lines"
 //! with two different `grep` invocations produce two different answers, and
@@ -37,7 +37,6 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::type_size::fields;
 use crate::{graph, headless, size, ui_free};
 
 /// How many of the largest production files the report names.
@@ -114,7 +113,6 @@ pub fn render(root: &Path) -> Rendered {
     let mut out = String::new();
     crates_section(&mut out, &sizes.counts);
     largest_files_section(&mut out, &sizes.counts);
-    wide_structs_section(&mut out, &scanned);
     let failures = ratchets_section(&mut out, root);
     sites_section(&mut out, &scanned);
     // The number the `app-ui-free` ratchet rations, under the label it had
@@ -223,13 +221,6 @@ fn largest_files_section(out: &mut String, counts: &[(String, usize)]) {
     }
 }
 
-/// Every wide struct the scan found, by crate-qualified name.
-fn wide_structs_section(out: &mut String, scanned: &Scan) {
-    for (name, fields) in &scanned.wide_structs {
-        row(out, format!("struct.wide.{name}"), fields);
-    }
-}
-
 /// Each ratchet's signed `!budget`, the recorded ceilings it caps, and what
 /// the files it tracks weigh today.
 ///
@@ -294,10 +285,8 @@ fn sites_section(out: &mut String, scanned: &Scan) {
 ///
 /// The paths come from [`size::measure`], so this never decides for itself
 /// which files are in scope; it only re-reads what that walk already found
-/// and asks three more questions of each one.
+/// and asks two more questions of each one.
 struct Scan {
-    /// Wide structs by crate-qualified name, sorted.
-    wide_structs: Vec<(String, usize)>,
     /// One count per entry of [`SITES`], in the same order.
     sites: Vec<usize>,
     /// `#[cfg(test)]` occurrences in files that are not themselves test files.
@@ -307,7 +296,6 @@ struct Scan {
 impl Scan {
     fn of(root: &Path, counts: &[(String, usize)]) -> Self {
         let mut scan = Scan {
-            wide_structs: Vec::new(),
             sites: vec![0; SITES.len()],
             test_modules: 0,
         };
@@ -325,15 +313,7 @@ impl Scan {
             for (total, found) in scan.sites.iter_mut().zip(site_counts(&production)) {
                 *total += found;
             }
-            if let Some(name) = crate_of(path) {
-                scan.wide_structs.extend(
-                    fields::wide_structs(&production)
-                        .into_iter()
-                        .map(|(struct_name, fields)| (format!("{name}::{struct_name}"), fields)),
-                );
-            }
         }
-        scan.wide_structs.sort();
         scan
     }
 }

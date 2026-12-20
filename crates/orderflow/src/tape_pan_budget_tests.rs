@@ -49,13 +49,13 @@ fn a_tape_pan_step_redraws_only_the_held_tape() {
     let ask = request(&session, 0, bars, 2);
     let live = session
         .engine
-        .project(&ask, SettledAge::Due)
+        .project_held(&ask, SettledAge::Due)
         .expect("the worker publishes");
     session
         .engine
         .set_tape_end(Some(session.latest_ms - PAN_MS));
     let before = work_meter::tally();
-    let hold = session.engine.project(&ask, SettledAge::Due);
+    let hold = session.engine.project_held(&ask, SettledAge::Due);
     let hold_bytes = work_meter::tally().since(before).alloc_bytes;
     assert!(
         hold.is_some_and(|frame| !Arc::ptr_eq(&frame, &live)),
@@ -75,7 +75,7 @@ fn a_tape_pan_step_redraws_only_the_held_tape() {
         let before = work_meter::tally();
         let frame = session
             .engine
-            .project(&ask, SettledAge::Due)
+            .project_held(&ask, SettledAge::Due)
             .expect("a frame");
         let bytes = work_meter::tally().since(before).alloc_bytes;
         let elapsed_ms = millis(started.elapsed());
@@ -105,12 +105,12 @@ fn a_tape_pan_step_redraws_only_the_held_tape() {
     let mut fresh = self::session(11, false, WINDOW_MS);
     fresh
         .engine
-        .project(&ask, SettledAge::Due)
+        .project_held(&ask, SettledAge::Due)
         .expect("a frame");
     fresh.engine.set_tape_end(Some(past.end_ms));
     fresh
         .engine
-        .project(&ask, SettledAge::Due)
+        .project_held(&ask, SettledAge::Due)
         .expect("a frame");
     assert_eq!(
         fresh.engine.published().past_tape.as_deref(),
@@ -131,7 +131,7 @@ fn a_print_recorded_during_the_drag_folds_the_held_tape_again() {
         .set_tape_end(Some(session.latest_ms - PAN_MS));
     session
         .engine
-        .project(&ask, SettledAge::Due)
+        .project_held(&ask, SettledAge::Due)
         .expect("a frame");
     let held = session.engine.published().past_tape.expect("a held tape");
 
@@ -140,7 +140,7 @@ fn a_print_recorded_during_the_drag_folds_the_held_tape_again() {
     session.engine.set_tape_end(Some(end_ms));
     session
         .engine
-        .project(&ask, SettledAge::Due)
+        .project_held(&ask, SettledAge::Due)
         .expect("a frame");
     let past = session.engine.published().past_tape.expect("still held");
     assert!(
@@ -166,7 +166,7 @@ fn a_pan_step_after_new_prints_continues_the_held_fold() {
         let before = work_meter::tally();
         session
             .engine
-            .project(&ask, SettledAge::Recent)
+            .project_held(&ask, SettledAge::Recent)
             .expect("a frame");
         work_meter::tally().since(before).alloc_bytes
     };
@@ -230,20 +230,22 @@ fn a_pan_step_after_new_prints_over_the_book_continues_the_held_fold() {
         let ask = request(session, 0, session.bars.len(), 2);
         session
             .engine
-            .project(&ask, SettledAge::Recent)
+            .project_held(&ask, SettledAge::Recent)
             .expect("a frame");
     };
     session
         .engine
         .set_tape_end(Some(session.latest_ms - PAN_MS));
     project(&mut session);
+    // The hold folds in pieces, each going on from the last.
+    let hold_folds = session.engine.published().rebuilds.held_tape_continued;
     session.delta();
     session
         .engine
         .set_tape_end(Some(session.latest_ms - 2 * PAN_MS));
     project(&mut session);
     let published = session.engine.published();
-    assert_eq!(published.rebuilds.held_tape_continued, 1);
+    assert_eq!(published.rebuilds.held_tape_continued, hold_folds + 1);
     let past = published.past_tape.expect("still held");
 
     let mut fresh = self::session(11, false, WINDOW_MS);
@@ -294,7 +296,7 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         let before = work_meter::tally();
         session
             .engine
-            .project(&ask, SettledAge::Recent)
+            .project_held(&ask, SettledAge::Recent)
             .expect("a frame");
         work_meter::tally().since(before).alloc_bytes
     };
@@ -303,6 +305,8 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         .set_tape_end(Some(session.latest_ms - PAN_MS));
     let hold_bytes = step(session);
     let only_the_hold_read = BTreeMap::from([(TapeRefold::Unsealed, 1)]);
+    // The hold reads its book in pieces, each going on from the last.
+    let hold_reads = session.engine.published().rebuilds.held_book_continued;
     let mut settled = session.engine.published().rebuilds.settled.clone();
     let mut budgeted = 0;
     for pan in 2..=PANS + 1 {
@@ -318,7 +322,10 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
                 rebuilds.held_book_reread.clone(),
                 rebuilds.held_book_continued
             ),
-            (only_the_hold_read.clone(), u64::try_from(pan - 1).unwrap()),
+            (
+                only_the_hold_read.clone(),
+                hold_reads + u64::try_from(pan - 1).unwrap()
+            ),
             "{case}: pan step {pan} goes on from the book's last read"
         );
         // A bar closing rebuilds the settled half, whatever the tape does.

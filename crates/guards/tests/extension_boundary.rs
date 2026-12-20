@@ -7,7 +7,6 @@ mod scratch_dir;
 use std::fs;
 use std::process::Command;
 
-use quantick_guards::type_size::{fields, spread};
 use quantick_guards::{
     GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, ui_free, ui_tests,
     window_reach,
@@ -123,19 +122,14 @@ fn fixture() -> ScratchDir {
         app_lines::POLICY.section,
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
-    write_sec(fields::POLICY.section, "!budget 0\n");
     // The fixture source calls no painter, so no file needs a ceiling.
     write_sec(direct_paint::POLICY.section, "!budget 0\n");
-    // The UI test total: the same ceiling-equals-slack trick. No fixture
-    // file reaches the per-file cap, so none needs an exception.
+    // The UI test total: the same ceiling-equals-slack trick.
     let ceiling = ui_tests::SLACK;
     write_sec(
         ui_tests::LINES_POLICY.section,
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
-    write_sec(ui_tests::FILES_POLICY.section, "!budget 0\n");
-    // No crate in the fixture reaches the impl-spread size, so no ceiling.
-    write_sec(spread::POLICY.section, "!budget 0\n");
     write_sec(graph::EXEMPTIONS_SECTION, "");
     fs::write(root.join("crates/ui-egui/src/app.rs"), SOURCE).unwrap();
     // Lexical tokens deliberately keep & and the lifetime separate.

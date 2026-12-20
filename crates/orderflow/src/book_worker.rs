@@ -422,6 +422,17 @@ fn run(
             });
         }
 
+        // A held tape folds a few pieces a pass: come back for the rest
+        // within a frame, though nothing else arrives. A flush is answered
+        // once the fold is whole, so its frame holds the hold it asked for.
+        while project
+            && !flushes.is_empty()
+            && engine.held_fold_pending()
+            && let Some(request) = &last_request
+        {
+            cadence.project(&mut engine, request, now(), now);
+        }
+        owed |= engine.held_fold_pending();
         coalescing.publishing();
         {
             let mut mailbox = recovered(shared);
@@ -442,6 +453,9 @@ mod commit_tests;
 
 #[cfg(test)]
 mod fold_tests;
+
+#[cfg(test)]
+mod held_fold_tests;
 
 #[cfg(test)]
 mod progress_tests;

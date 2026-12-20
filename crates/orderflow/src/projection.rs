@@ -58,6 +58,7 @@ pub use candle_dots::{
     CandleDot, CandleDotFrame, CandleDotGrid, CandleDotView, CandleFootprint,
     CandleFootprintSource, CandleGroupMemory, project_candle_dots,
 };
+pub(crate) use constants::HELD_FOLD_PIECES_PER_PASS;
 pub use constants::{
     CANDLE_GROUP_HOLD_BAND, CANDLE_GROUP_MIN_WIDTH_PX, CANDLE_MARK_MAX_RADIUS_PX,
     DOT_LEVEL_LADDER_TICKS, DOT_WINDOW_CELL_PX, DOT_WINDOW_LADDER_MS, FRAME_WORK_BUDGET,
@@ -82,7 +83,7 @@ pub use native_cells::{CellRun, NativeCells};
 pub(crate) use past_book::{BookRead, HeldBook, PastBook};
 pub(crate) use past_fold::{HeldFold, PastFold};
 pub use past_heat::{HeldHeat, PastHeat, PlacedPastHeat, project_past_heat};
-pub(crate) use past_tape::continue_past_tape;
+pub(crate) use past_tape::{FoldPass, FoldStep, continue_past_tape};
 pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
 pub use pending::PendingTape;
 pub use price_shift::PriceShift;
