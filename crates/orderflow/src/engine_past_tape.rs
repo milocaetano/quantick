@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
+use super::project::Stopwatch;
 use super::{BookEngine, ProjectionRequest, typical_bar_ms};
 use crate::projection::{
-    PastBars, PastTape, PriceWindow, SettledProjection, VolumeDots, project_past_tape,
+    HeldFold, PastBars, PastFold, PastTape, PriceWindow, SettledProjection, VolumeDots,
+    continue_past_tape,
 };
 
 /// What the view last asked of the engine beside its frame.
@@ -20,6 +22,9 @@ pub(super) struct ViewAsk {
     /// The native tape at `tape_end_ms`, folded again only when its blocks
     /// or what they were folded from change ([`PastTape::reused_at`]).
     pub(super) past_tape: Option<Arc<PastTape>>,
+    /// What [`Self::past_tape`]'s marks were folded from, so the next fold
+    /// continues it (`projection/past_fold.rs`).
+    pub(super) past_fold: Option<PastFold>,
     /// The averaged lane of the view's requests, folded once per closed run.
     pub(super) lane_fold: crate::projection::LaneFold,
     /// The last request was a pan answered with the last frame
@@ -50,13 +55,42 @@ impl BookEngine {
         self.view.tape_end_ms = end_ms;
         if end_ms.is_none() {
             self.view.past_tape = None;
+            self.view.past_fold = None;
         }
     }
 
-    /// The past tape for this request, beside — never inside — its frame.
-    /// `refolds_the_same` when `held` was folded from this request, settings
-    /// and history, so only the held end can differ.
-    pub(super) fn project_past(
+    /// Draw the held tape for this request beside its frame, counting what
+    /// its fold did, what it cost on `clock`, and journalling a change.
+    /// The held tape's heat is painted on the axis as it stands, with no
+    /// price shift, so it is read on the visible window, not the rows.
+    pub(super) fn draw_past(
+        &mut self,
+        request: &ProjectionRequest,
+        settled: &SettledProjection,
+        dots: Option<&VolumeDots>,
+        (held, refolds_the_same): (Option<Arc<PastTape>>, bool),
+        clock: &mut Stopwatch<'_>,
+    ) {
+        let started = clock.start();
+        let drawn = PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
+            self.project_past(request, settled, dots, visible, held, refolds_the_same)
+        });
+        let cost_us = u64::try_from(clock.since(started).as_micros()).unwrap_or(u64::MAX);
+        let (tape, fold) = drawn.unzip();
+        if let Some(HeldFold { fold, outcome }) = fold.flatten() {
+            self.view.past_fold = Some(fold);
+            if self.rebuilds.note_held_tape(outcome, cost_us) {
+                super::live_tape::journal_tape_fold(&self.symbol, "held", outcome);
+            }
+        }
+        self.view.past_tape = tape;
+    }
+
+    /// The past tape for this request, beside — never inside — its frame,
+    /// and what its fold did when it folded. `refolds_the_same` when `held`
+    /// was folded from this request, settings and history, so only the held
+    /// end can differ.
+    fn project_past(
         &self,
         request: &ProjectionRequest,
         settled: &SettledProjection,
@@ -64,7 +98,7 @@ impl BookEngine {
         prices: PriceWindow,
         held: Option<Arc<PastTape>>,
         refolds_the_same: bool,
-    ) -> Option<Arc<PastTape>> {
+    ) -> Option<(Arc<PastTape>, Option<HeldFold>)> {
         let end_ms = self
             .view
             .tape_end_ms
@@ -82,7 +116,7 @@ impl BookEngine {
             .as_ref()
             .map_or(0, |zoom| zoom.tape_lead_ms(window_ms));
         let lead = (lead_ms, request.tape_lead_capped());
-        if let Some(reused) = held.and_then(|held| {
+        if let Some(reused) = held.as_ref().and_then(|held| {
             held.reused_at(
                 latest_end,
                 window_ms,
@@ -92,23 +126,23 @@ impl BookEngine {
                 refolds_the_same,
             )
         }) {
-            return Some(Arc::new(reused));
+            return Some((Arc::new(reused), None));
         }
-        project_past_tape(
+        let previous = held.as_deref().zip(self.view.past_fold.as_ref());
+        continue_past_tape(
             &self.history,
             PastBars {
                 first_bar_index: request.first_bar_index,
                 closed: &request.closed,
                 partial: request.partial.as_ref(),
             },
-            end_ms,
-            window_ms,
-            reference_ms,
+            (end_ms, window_ms, reference_ms),
             prices,
             settled,
             dots,
             lead,
+            previous,
         )
-        .map(Arc::new)
+        .map(|(tape, fold)| (Arc::new(tape), fold))
     }
 }

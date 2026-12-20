@@ -1,6 +1,6 @@
 //! Building a frame: the settled-half cache, the live edge and the per-request projection.
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
@@ -9,7 +9,7 @@ use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::projection::{HeatBlocks, project_settled_grouped};
 use crate::rebuild_cause::PanRefusal;
-use crate::{BarTimeline, HeatmapConfig, LiveEdge, PriceWindow, SettledProjection, VolumeDots};
+use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
 
 #[path = "engine_project_causes.rs"]
 mod causes;
@@ -294,10 +294,7 @@ impl BookEngine {
             // Only the held end moved: the frame stands, and the held tape is
             // all a pan redraws, from what it was folded from.
             *drawn = live_key;
-            self.view.past_tape =
-                PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
-                    self.project_past(request, &settled, dots.as_ref(), visible, held, true)
-                });
+            self.draw_past(request, &settled, dots.as_ref(), (held, true), clock);
             return Some(frame);
         }
 
@@ -330,12 +327,7 @@ impl BookEngine {
             tape_overlay: None,
             current_book_live: true,
         });
-        // The held tape's heat is painted on the axis as it stands, with no
-        // price shift, so it is read on the visible window, not the rows.
-        self.view.past_tape =
-            PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
-                self.project_past(request, &settled, dots.as_ref(), visible, held, false)
-            });
+        self.draw_past(request, &settled, dots.as_ref(), (held, false), clock);
         self.last_frame = Some(Arc::clone(&frame));
         if let Some(cache) = &mut self.settled_cache.half {
             cache.live_key = Some(live_key);
@@ -437,20 +429,23 @@ fn same_axis(a: (f64, f64), b: (f64, f64)) -> bool {
 }
 
 /// The caller's clock for the diagnostic timings, if it passed one.
-struct Stopwatch<'a>(Option<&'a mut dyn FnMut() -> Instant>);
+pub(super) struct Stopwatch<'a>(Option<&'a mut dyn FnMut() -> Instant>);
 
 impl Stopwatch<'_> {
-    fn start(&mut self) -> Option<Instant> {
+    pub(super) fn start(&mut self) -> Option<Instant> {
         self.0.as_mut().map(|clock| clock())
+    }
+
+    /// Time since `started`; zero without a clock.
+    pub(super) fn since(&mut self, started: Option<Instant>) -> Duration {
+        match (started, self.start()) {
+            (Some(started), Some(ended)) => ended.saturating_duration_since(started),
+            _ => Duration::ZERO,
+        }
     }
 
     /// Milliseconds since `started`; zero without a clock.
     fn ms_since(&mut self, started: Option<Instant>) -> f32 {
-        match (started, self.start()) {
-            (Some(started), Some(ended)) => {
-                ended.saturating_duration_since(started).as_secs_f32() * 1000.0
-            }
-            _ => 0.0,
-        }
+        self.since(started).as_secs_f32() * 1000.0
     }
 }

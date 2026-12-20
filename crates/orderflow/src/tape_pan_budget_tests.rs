@@ -8,7 +8,9 @@
 //! at the new end. These tests count the heap work of each pan step on the
 //! thread doing it.
 use super::*;
+use crate::rebuild_cause::TapeRefold;
 use quantick_engine::work_meter;
+use std::collections::BTreeMap;
 
 /// The held tape's window: the longest the trader runs.
 const WINDOW_MS: i64 = 600_000;
@@ -21,6 +23,11 @@ const PAN_MS: i64 = 5_000;
 /// megabytes. Calibrated at 1,872 bytes a step, declared at twice that,
 /// rounded to a readable number.
 const PAN_STEP_BYTES: u64 = 4 * 1_024;
+/// What one pan step after a delta may allocate without the tape's book: the
+/// live half and copying the held cells and marks; folding the window
+/// allocates about 180 MB. Calibrated at 28.5 MB a step, declared at about
+/// one and a half times that.
+const NEW_DATA_STEP_BYTES: u64 = 44 * 1_024 * 1_024;
 
 #[test]
 fn a_tape_pan_step_redraws_only_the_held_tape() {
@@ -126,5 +133,113 @@ fn a_print_recorded_during_the_drag_folds_the_held_tape_again() {
     assert!(
         !Arc::ptr_eq(&past.projection, &held.projection),
         "new history near the live edge is folded into the held tape"
+    );
+}
+
+/// A pan step after new prints at the live edge folds only the windows they
+/// reached: the held tape continues its last fold, at a fraction of what
+/// folding the window costs, and draws what a fresh fold draws.
+#[test]
+fn a_pan_step_after_new_prints_continues_the_held_fold() {
+    let mut config = config(false, WINDOW_MS);
+    // Without the tape's book, a step costs the live half and the held marks.
+    config.live_lane.show_depth = false;
+    let mut session = session_with(11, config.clone());
+    session
+        .engine
+        .set_tape_end(Some(session.latest_ms - PAN_MS));
+    let hold = |session: &mut Session| {
+        let ask = request(session, 0, session.bars.len(), 2);
+        let before = work_meter::tally();
+        session
+            .engine
+            .project(&ask, SettledAge::Recent)
+            .expect("a frame");
+        work_meter::tally().since(before).alloc_bytes
+    };
+    let hold_bytes = hold(&mut session);
+    let only_the_hold_refolded = BTreeMap::from([(TapeRefold::Unsealed, 1)]);
+    assert_eq!(
+        session.engine.published().rebuilds.held_tape_refolded,
+        only_the_hold_refolded,
+        "the hold folds the window once"
+    );
+    assert!(
+        hold_bytes > 3 * NEW_DATA_STEP_BYTES,
+        "the hold folds the window: {hold_bytes} bytes"
+    );
+
+    for step in 2..=PANS + 1 {
+        session.delta();
+        session
+            .engine
+            .set_tape_end(Some(session.latest_ms - step * PAN_MS));
+        let bytes = hold(&mut session);
+        println!("new-data tape pan step {step}: {bytes} bytes");
+        let rebuilds = session.engine.published().rebuilds;
+        assert_eq!(
+            rebuilds.held_tape_refolded, only_the_hold_refolded,
+            "pan step {step} continues the held fold"
+        );
+        assert!(
+            bytes <= NEW_DATA_STEP_BYTES,
+            "pan step {step} allocated {bytes} bytes, over {NEW_DATA_STEP_BYTES}: the window \
+             was folded again"
+        );
+    }
+    assert!(
+        session.engine.published().rebuilds.held_tape_continued > 0,
+        "new prints near the live edge were folded into the held tape"
+    );
+
+    // The tape the drag ends on is the one a fresh engine folds there.
+    let past = session.engine.published().past_tape.expect("still held");
+    let mut fresh = session_with(11, config);
+    for _ in 2..=PANS + 1 {
+        fresh.delta();
+    }
+    fresh.engine.set_tape_end(Some(past.end_ms));
+    hold(&mut fresh);
+    assert_eq!(
+        fresh.engine.published().past_tape.as_deref(),
+        Some(&*past),
+        "a continued held tape is the tape a fresh fold at its end draws"
+    );
+}
+
+/// With the tape's book drawn, prints are keyed on its coverage: a pan step
+/// after a delta still continues the held fold, and draws what a fresh fold
+/// draws.
+#[test]
+fn a_pan_step_after_new_prints_over_the_book_continues_the_held_fold() {
+    let mut session = session(11, false, WINDOW_MS);
+    let project = |session: &mut Session| {
+        let ask = request(session, 0, session.bars.len(), 2);
+        session
+            .engine
+            .project(&ask, SettledAge::Recent)
+            .expect("a frame");
+    };
+    session
+        .engine
+        .set_tape_end(Some(session.latest_ms - PAN_MS));
+    project(&mut session);
+    session.delta();
+    session
+        .engine
+        .set_tape_end(Some(session.latest_ms - 2 * PAN_MS));
+    project(&mut session);
+    let published = session.engine.published();
+    assert_eq!(published.rebuilds.held_tape_continued, 1);
+    let past = published.past_tape.expect("still held");
+
+    let mut fresh = self::session(11, false, WINDOW_MS);
+    fresh.delta();
+    fresh.engine.set_tape_end(Some(past.end_ms));
+    project(&mut fresh);
+    assert_eq!(
+        fresh.engine.published().past_tape.as_deref(),
+        Some(&*past),
+        "a continued held tape over the book is the tape a fresh fold draws"
     );
 }

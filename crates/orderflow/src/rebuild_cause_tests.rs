@@ -139,4 +139,22 @@ fn a_tape_fold_is_counted_and_a_change_of_outcome_is_worth_a_journal_line() {
         counted,
         [("window".to_owned(), 1), ("late_print".to_owned(), 2)]
     );
+
+    // A held tape's folds are counted apart, with the newest one's cost.
+    let mut held = RebuildRecord::default();
+    for (pass, (fold, changed)) in rows.into_iter().enumerate() {
+        let cost_us = u64::try_from(pass).unwrap() + 1;
+        assert_eq!(
+            held.note_held_tape(fold, cost_us),
+            changed,
+            "held fold {pass}: {fold:?}"
+        );
+    }
+    assert_eq!((held.held_tape_continued, held.held_tape_fold_us), (3, 6));
+    assert_eq!(held.held_tape_refolded, record.tape_refolded);
+    assert_eq!(
+        (held.tape_continued, held.tape_refolded.len()),
+        (0, 0),
+        "a held fold is never a live pass"
+    );
 }

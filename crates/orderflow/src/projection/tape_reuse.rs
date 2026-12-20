@@ -206,7 +206,7 @@ fn refold_if(refolds: bool, cause: TapeRefold) -> Result<(), TapeRefold> {
 }
 
 /// The coverage a print or reduction before `until_ms` can be keyed on.
-fn clipped(
+pub(super) fn clipped(
     coverage: &[CoverageSegment],
     until_ms: i64,
 ) -> impl Iterator<Item = (u64, i64, Option<i64>)> + '_ {

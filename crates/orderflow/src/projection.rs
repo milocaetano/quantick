@@ -29,6 +29,7 @@ mod heat_cells;
 mod lane_heat;
 mod lane_shift;
 mod model;
+mod past_fold;
 mod past_heat;
 mod past_tape;
 mod pending;
@@ -75,7 +76,9 @@ pub use model::{
     HeatmapCell, HeatmapProjection, LiquidityEventPrimitive, LiveMarks, PriceWindow,
     SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size, normalized_log_intensity,
 };
+pub(crate) use past_fold::{HeldFold, PastFold};
 pub use past_heat::{PastHeat, PlacedPastHeat, project_past_heat};
+pub(crate) use past_tape::continue_past_tape;
 pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
 pub use pending::PendingTape;
 pub use price_shift::PriceShift;

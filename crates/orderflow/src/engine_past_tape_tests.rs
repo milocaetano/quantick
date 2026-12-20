@@ -395,3 +395,30 @@ fn a_frozen_block_leaves_the_past_once_its_prints_are_evicted() {
     assert!(!after.is_empty());
     assert_eq!(after, frame(&mut PastTapeMemory::default(), &evicted, end));
 }
+
+/// A print delivered long after it executed is read by a fold whose walk
+/// reaches it and not by one whose walk stops before it: a pan that moves
+/// the walk's reach folds that print's window again rather than copy it.
+#[test]
+fn a_pan_that_moves_the_walk_folds_a_late_print_it_now_reaches() {
+    let mut trades = tape();
+    // Executed at 250_050, delivered after the newest print.
+    trades.push(print(9_999, 250_050, 101, 3, Side::Buy));
+    let mut engine = engine(&trades);
+    let ask = request(&trades);
+    for end_ms in [265_000, 275_000] {
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&ask, SettledAge::Due).expect("a frame");
+    }
+    let published = engine.published();
+    assert_eq!(
+        published.rebuilds.held_tape_continued, 1,
+        "the pan continues the hold's fold"
+    );
+    let continued = published.past_tape.expect("held");
+    assert_eq!(
+        *continued,
+        *past_tape(&trades, 275_000),
+        "a continued held tape is the tape a fresh fold draws"
+    );
+}
