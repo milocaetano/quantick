@@ -17,7 +17,7 @@ use std::str::FromStr as _;
 
 mod candle_dots_tests;
 mod dots_tests;
-mod heat_colour_tests;
+pub(crate) mod heat_colour_tests;
 mod mark_order_tests;
 mod past_size_tests;
 mod pending_tests;

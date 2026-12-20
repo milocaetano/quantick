@@ -1,7 +1,7 @@
 use rust_decimal::Decimal;
 
-use super::LaneShift;
-use crate::projection::{HeatmapCell, HeatmapProjection};
+use super::MarketTransform;
+use crate::projection::{HeatmapCell, HeatmapProjection, PriceWindow};
 use crate::{DisplayGrouping, EffectiveGrouping, LiveEdge, RestingSide};
 
 /// A frame of two regions, a bar and the lane, whose lane was placed on
@@ -18,8 +18,10 @@ fn edge(now_ms: i64, window_ms: i64) -> Option<LiveEdge> {
 }
 
 /// The tape panned a quarter window on: its clock reads `1_500..7_500`.
-fn panned() -> LaneShift {
-    LaneShift::between(&placed(), edge(7_500, 6_000), 2).expect("the window moved")
+fn panned() -> MarketTransform {
+    let shift = MarketTransform::on_clock(&placed(), edge(7_500, 6_000), 2);
+    assert!(shift.moves_time(), "the window moved");
+    shift
 }
 
 fn cell(x0: f64, x1: f64, current_book: bool, lead_span: Option<(f64, f64)>) -> HeatmapCell {
@@ -49,7 +51,8 @@ fn the_shift_maps_the_placed_window_onto_the_clock_affinely() {
         ("zoomed out", edge(6_000, 12_000), [(0.0, 0.5), (1.0, 1.0)]),
     ];
     for (row, now, pairs) in rows {
-        let shift = LaneShift::between(&placed(), now, 2).expect(row);
+        let shift = MarketTransform::on_clock(&placed(), now, 2);
+        assert!(shift.moves_time(), "{row}");
         for (from, to) in pairs {
             assert!((shift.fraction(from) - to).abs() < 1e-9, "{row}: {from}");
         }
@@ -63,7 +66,11 @@ fn the_shift_maps_the_placed_window_onto_the_clock_affinely() {
         ("no clock", placed(), None),
         ("no recorded lane", unplaced, edge(7_500, 6_000)),
     ] {
-        assert_eq!(LaneShift::between(&projection, now, 2), None, "{row}");
+        assert_eq!(
+            MarketTransform::on_clock(&projection, now, 2),
+            MarketTransform::IDENTITY,
+            "{row}"
+        );
     }
 }
 
@@ -126,5 +133,47 @@ fn a_line_vertex_moves_with_its_window_uncut() {
     ];
     for (row, x, expected) in rows {
         assert!((shift.line_x(x) - expected).abs() < 1e-9, "{row}");
+    }
+}
+
+/// A frame whose rows were placed on prices `100..200`.
+fn priced() -> HeatmapProjection {
+    let mut projection = placed();
+    projection.price_window = PriceWindow::new(Decimal::from(100), Decimal::from(200));
+    projection
+}
+
+/// Each pair is (normalized y on `100..200`, normalized y on the axis), so a
+/// price keeps its place on the axis painted now.
+#[test]
+fn the_shift_maps_the_placed_prices_onto_the_axis_affinely() {
+    let rows = [
+        ("panned up", (150.0, 250.0), [(0.0, 0.5), (0.5, 1.0)]),
+        ("zoomed in", (125.0, 175.0), [(0.25, 0.0), (0.5, 0.5)]),
+        ("zoomed out", (0.0, 400.0), [(0.0, 0.5), (1.0, 0.75)]),
+    ];
+    for (row, axis, pairs) in rows {
+        let shift = MarketTransform::IDENTITY.onto_axis(&priced(), axis);
+        assert_ne!(shift, MarketTransform::IDENTITY, "{row}");
+        for (from, to) in pairs {
+            assert!((shift.y(from) - to).abs() < 1e-9, "{row}: {from}");
+        }
+    }
+    let unplaced = HeatmapProjection {
+        price_window: None,
+        ..priced()
+    };
+    for (row, projection, axis) in [
+        ("the same axis", priced(), (100.0, 200.0)),
+        ("a degenerate axis", priced(), (150.0, 150.0)),
+        ("an axis upside down", priced(), (200.0, 100.0)),
+        ("a non-finite axis", priced(), (f64::NAN, 200.0)),
+        ("no recorded window", unplaced, (150.0, 250.0)),
+    ] {
+        assert_eq!(
+            MarketTransform::IDENTITY.onto_axis(&projection, axis),
+            MarketTransform::IDENTITY,
+            "{row}"
+        );
     }
 }

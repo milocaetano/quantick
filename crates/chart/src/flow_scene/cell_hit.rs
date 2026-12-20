@@ -71,12 +71,9 @@ pub fn flow_cell_at(
         ) || preview(cell)
     })?;
     // A held band is placed on its read's clock: it reads its slots where
-    // the painter's shift puts it ([`LaneShift::cell`]).
-    let moved = held
-        .as_ref()
-        .and(layout.lane_shift)
-        .and_then(|shift| shift.cell(cell));
-    let cell = moved.as_ref().unwrap_or(cell);
+    // the painter's transform puts it ([`MarketTransform::cell`]).
+    let moved = held.as_ref().and_then(|_| layout.transform.cell(cell));
+    let cell = moved.as_deref().unwrap_or(cell);
 
     FlowCellHit::from_cell(
         cell,

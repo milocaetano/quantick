@@ -243,7 +243,9 @@ pub struct LiquidityEventPrimitive {
     pub price_bucket: Decimal,
     /// Exchange timestamp of the before/after observation.
     pub timestamp_ms: i64,
-    /// Displayed quantity immediately before the reduction.
+    /// Opening quantity of the run held before the reduction, not the live depth: the
+    /// run's total may have drifted up to 10% (churn band) since it opened, so `before`
+    /// and `removed` carry that tolerance and reductions under 10% are not events.
     pub before: Decimal,
     /// Displayed quantity immediately after the reduction.
     pub after: Decimal,
@@ -374,11 +376,11 @@ pub struct HeatmapProjection {
     pub live_now_x: Option<f64>,
     /// The lane's `(start, end)` market time its cells, gaps and reductions
     /// were placed on, which a painter maps onto the tape's clock
-    /// ([`LaneShift`](super::LaneShift)); `None` keeps them where they are.
+    /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
     pub lane_ms: Option<(i64, i64)>,
     /// The price window its rows, gaps, reductions and best bid and ask were
     /// placed on, which a painter maps onto the axis it paints now
-    /// ([`PriceShift`](super::PriceShift)); `None` keeps them where they are.
+    /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
     pub price_window: Option<PriceWindow>,
     /// Exact visual grouping resolved for this frame.
     pub effective_grouping: EffectiveGrouping,

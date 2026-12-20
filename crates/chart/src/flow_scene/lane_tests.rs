@@ -3,7 +3,7 @@
 
 use quantick_appearance::scene::ScenePrim;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::projection::{BboPath, LaneShift, PriceShift, PriceWindow};
+use quantick_orderflow::projection::{BboPath, MarketTransform, PriceWindow};
 use quantick_orderflow::{
     DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveEdge, LiveLaneStyle, RestingSide,
 };
@@ -193,9 +193,10 @@ fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
         reference_ms: 6_000,
         on_newest_bar: true,
     };
-    let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 1, 0, 2, 400.0)
-        .with_lane_shift(LaneShift::between(&projection, Some(edge), 2))
-        .with_price_shift(PriceShift::between(&projection, (125.0, 225.0)));
+    let layout =
+        ProjectedLayout::new(chart(600.0, 400.0), &viewport, 1, 0, 2, 400.0).with_transform(
+            MarketTransform::between(&projection, Some(edge), 2, Some((125.0, 225.0))),
+        );
     let style = OrderflowRenderStyle::default();
     let frame = FlowFrame {
         projection: &projection,

@@ -94,7 +94,9 @@ pub struct LiquidityEvent {
     /// Inclusive lower edge of the visual price range.
     pub price_bucket: Decimal,
     pub timestamp_ms: i64,
-    /// Displayed quantity immediately before the reduction.
+    /// Opening quantity of the run held before the reduction, not the live depth: the
+    /// run's total may have drifted up to 10% (churn band) since it opened, so `before`
+    /// and `removed` carry that tolerance and reductions under 10% are not events.
     pub before: Decimal,
     /// Displayed quantity immediately after the reduction.
     pub after: Decimal,

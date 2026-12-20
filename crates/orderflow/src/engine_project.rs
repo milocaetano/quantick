@@ -9,7 +9,7 @@ use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::duty_cycle::{DutyCycle, DutyStage};
 use crate::projection::{HeatBlocks, project_settled_grouped};
-use crate::rebuild_cause::{PanRefusal, RequestPart};
+use crate::rebuild_cause::PanRefusal;
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
 
 #[path = "engine_project_causes.rs"]
@@ -86,7 +86,7 @@ impl LiveKey {
     /// for: of the held end, the live half reads only whether there is one.
     /// Of the axis it reads nothing: it is built on the price rows, which
     /// the settled half it joins keys on, and the painter's price shift
-    /// moves it onto the axis ([`crate::projection::PriceShift`]).
+    /// moves it onto the axis ([`crate::projection::MarketTransform`]).
     fn draws_the_live_half_of(&self, other: &Self) -> bool {
         same_but_axis(&self.request, &other.request)
             && self.settled_revision == other.settled_revision
@@ -465,15 +465,33 @@ fn same_axis(a: (f64, f64), b: (f64, f64)) -> bool {
     a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits()
 }
 
-/// Whether two requests ask for the same thing but the price axis.
-/// [`RequestPart::changed`] names the first field that differs, and only the
-/// dot zoom comes after the axis.
+/// Whether two requests ask for the same thing but the price axis. Every
+/// field is named, so one added to the request is a compile error here until
+/// it is placed on one side or the other.
 fn same_but_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
-    match RequestPart::changed(a, b) {
-        None => true,
-        Some(RequestPart::PriceRange) => a.dot_zoom == b.dot_zoom,
-        Some(_) => false,
-    }
+    let ProjectionRequest {
+        timeline_revision,
+        first_bar_index,
+        closed,
+        partial,
+        lane,
+        on_newest_bar,
+        lane_reference_ms,
+        lane_now_ms,
+        lane_end_cap_ms,
+        price_range: _,
+        dot_zoom,
+    } = a;
+    *timeline_revision == b.timeline_revision
+        && *first_bar_index == b.first_bar_index
+        && *lane == b.lane
+        && *on_newest_bar == b.on_newest_bar
+        && *lane_reference_ms == b.lane_reference_ms
+        && *lane_now_ms == b.lane_now_ms
+        && *lane_end_cap_ms == b.lane_end_cap_ms
+        && *dot_zoom == b.dot_zoom
+        && *partial == b.partial
+        && *closed == b.closed
 }
 
 /// The caller's clock for the diagnostic timings, if it passed one.
@@ -509,3 +527,7 @@ impl Stopwatch<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "engine_project_tests.rs"]
+mod tests;

@@ -576,7 +576,7 @@ fn a_pinned_maximum_and_a_new_grid_replace_the_measured_scale() {
         history.heat_scale_at(0),
         HeatScale::pinned(Decimal::from(1000), pinned.gamma, DEFAULT)
     );
-    pinned.intensity_mode = IntensityMode::VisibleP99;
+    pinned.intensity_mode = IntensityMode::BookScale;
     history.update_config(pinned).unwrap();
     assert_eq!(history.heat_scale_at(0), measured);
     history.reset_price_grouping(Decimal::from(10)).unwrap();
