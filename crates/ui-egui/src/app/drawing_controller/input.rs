@@ -183,7 +183,7 @@ fn nudge_selected(host: &mut DrawingAccess<'_>, bars: f32, px: f32) {
 }
 
 use quantick_drawings::DrawingIntent;
-use quantick_ui_model::drawing_chrome::execute::{self, DUPLICATE_OFFSET_BARS};
+use quantick_ui_model::drawing_chrome::execute::{self, DUPLICATE_OFFSET_BARS, DrawingDesk};
 impl DrawingControllerAccess<'_> {
     pub(crate) fn request_delete_selected(
         &mut self,

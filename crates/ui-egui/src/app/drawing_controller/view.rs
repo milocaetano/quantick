@@ -18,6 +18,8 @@ use crate::toolrail::ToolRail;
 #[cfg(any(feature = "drawing-harness", test))]
 use super::DrawingAccess;
 use super::{DrawingController, DrawingControllerAccess, DrawingReadAccess};
+#[cfg(any(feature = "drawing-harness", test))]
+use quantick_ui_model::drawing_chrome::execute::DrawingDesk as _;
 
 /// The slice the drawing chrome reads, assembled from the pieces of the
 /// application it is allowed to see.
