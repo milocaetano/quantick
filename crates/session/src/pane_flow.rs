@@ -597,6 +597,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// provider task only after the new feed handle is installed.
     pub fn reset_for_symbol(&mut self, symbol: impl Into<String>) {
         self.reset_flow_executions();
+        self.heat_backdrop.clear();
         self.symbol = symbol.into();
         self.pane_tape.reset_clock();
         self.config.enabled = false;

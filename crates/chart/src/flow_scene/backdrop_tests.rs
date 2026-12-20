@@ -50,10 +50,10 @@ fn a_kept_tile_is_painted_only_on_its_own_bar() {
             true,
         ),
         (
-            "the newest bar requested",
+            "the newest bar requested, with no next",
             103,
             opens(10..14).collect(),
-            true,
+            false,
         ),
         ("its open, a longer bar", 100, vec![10_000, 15_000], false),
         ("another bar's open", 100, opens(30..34).collect(), false),

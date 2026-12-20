@@ -10,7 +10,9 @@
 //! ([`super::uncovered::Uncovered::Remembered`]). A tile is matched by its
 //! bar's open and the next bar's open, so a bar of another series or bar
 //! type never takes one. The newest bars, not sealed yet, have no tile: the
-//! last frame that reached them lends its bands for them, cut to them. Owner: the pane that sends requests and receives
+//! last frame that reached them lends its bands for them, cut to them, as
+//! that frame drew them (a forming bar may have grown since; the next frame
+//! redraws it). A new market clears everything kept. Owner: the pane that sends requests and receives
 //! frames, which notes each request's bars ([`HeatBackdrop::note_bars`]) and
 //! each frame it paints ([`HeatBackdrop::keep`]).
 
@@ -130,16 +132,14 @@ impl HeatBackdrop {
     }
 
     /// The tile kept for the bar `slot` draws: its open and the next bar's
-    /// open, as last requested, both match one kept. The last bar requested
-    /// has no next one requested; a request reaches past every bar on screen
-    /// but at the newest, so it is the newest, matched by its open alone.
+    /// open, as last requested, both match one kept. The newest bar has no
+    /// next one and no tile: the kept live frame lends its bands.
     fn kept(&self, slot: usize) -> Option<&Kept> {
         let at = slot.checked_sub(self.first_slot)?;
-        let open = self.opens.get(at)?;
-        let next = self.opens.get(at + 1);
+        let (open, next) = (self.opens.get(at)?, self.opens.get(at + 1)?);
         self.tiles
             .get(open)
-            .filter(|kept| next.is_none_or(|next| kept.sealed_end_ms == *next))
+            .filter(|kept| kept.sealed_end_ms == *next)
     }
 
     /// The global slots of the kept live frame's bars past its last tile, up
@@ -150,7 +150,8 @@ impl HeatBackdrop {
         let last = live.projection.tiles.last()?;
         let sealed = live.first_bar_index + (last.slot.0 * live.slot_count as f64).round() as usize;
         let at = sealed.checked_sub(self.first_slot)?;
-        if self.opens.get(at) != Some(&last.bar_ms.0) {
+        let bar = (self.opens.get(at), self.opens.get(at + 1));
+        if bar != (Some(&last.bar_ms.0), Some(&last.bar_ms.1)) {
             return None;
         }
         let bar_slots = live.slot_count - usize::from(live.live_edge.is_some());
@@ -187,7 +188,14 @@ impl HeatBackdrop {
         let Some((live_slots, live)) = self.live_slots() else {
             return;
         };
+        // A bar sealed since the live frame was built paints from its tile.
         let shown = slots.start.max(live_slots.start)..slots.end.min(live_slots.end);
+        let shown = shown.start.max(
+            (shown.clone())
+                .rev()
+                .find(|&slot| self.kept(slot).is_some())
+                .map_or(0, |slot| slot + 1),
+        )..shown.end;
         if shown.is_empty() {
             return;
         }
@@ -195,15 +203,19 @@ impl HeatBackdrop {
         let count = live.slot_count as f64;
         let at = |slot: usize| (slot - live.first_bar_index) as f64 / count;
         let (from, to) = (at(shown.start), at(shown.end));
+        // Bars only: no lane, so a lane band cut to the bars draws nothing.
         let frame = ProjectedLayout {
             first_bar_index: live.first_bar_index,
             slot_count: live.slot_count,
+            lane_width_px: 0.0,
+            lane_only: false,
+            tape_geometry: None,
             ..layout
         }
         .on_frame(live, Some(axis));
         for cell in live.projection.cells.iter() {
             let (x0, x1) = (cell.x0.max(from), cell.x1.min(to));
-            if x1 > x0 && !cell.current_book {
+            if x1 > x0 && !cell.current_book && cell.lead_span.is_none() {
                 let cut = HeatmapCell {
                     x0,
                     x1,

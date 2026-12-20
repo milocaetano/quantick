@@ -412,15 +412,18 @@ impl<'a> ProjectedLayout<'a> {
 
     /// The global slots of `slots` that show in `rect` more than a hair
     /// ([`SLOT_HAIR_PX`]) of their width: a rect cut on slot edges names
-    /// its own slots, never a neighbour.
+    /// its own slots, never a neighbour. Measured from the frame's first
+    /// slot, which is on or near the screen: from slot zero, a long
+    /// history's f32 edges would misplace every slot.
     #[must_use]
     pub fn slots_within(self, slots: Range<usize>, rect: FlowRect) -> Range<usize> {
-        let x0 = self.slot_edge_x(0);
-        let step = self.slot_edge_x(1) - x0;
+        let base = self.first_bar_index;
+        let x0 = self.slot_edge_x(base);
+        let step = self.slot_edge_x(base + 1) - x0;
         if !(step.is_finite() && step > 0.0) {
             return slots.start..slots.start;
         }
-        let at = |x: f32| ((x - x0) / step).max(0.0);
+        let at = |x: f32| (base as f64 + f64::from((x - x0) / step)).max(0.0);
         let first = (at(rect.left + SLOT_HAIR_PX).floor() as usize).max(slots.start);
         let end = (at(rect.right - SLOT_HAIR_PX).ceil() as usize).min(slots.end);
         first..end.max(first)
