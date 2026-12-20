@@ -346,7 +346,6 @@ jobs:
         run: cargo test -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5
 
   # Windows tests for every crate the other two Windows test jobs leave out.
-  # The longest Windows job, so it writes the Windows cache the others restore.
   windows-tests:
     needs: classify
     if: *full-ci
@@ -359,12 +358,12 @@ jobs:
         with:
           desktop-deps: "false"
           cache-key: windows
-          save-cache: "true"
           verbose-toolchain: "true"
       - name: Test
         run: cargo test --workspace --exclude quantick-ui-egui --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5
 
-  # Windows tests for the app crate.
+  # Windows tests for the app crate. Its dependency tree holds nearly every
+  # other crate's plus the GUI stack, so it writes the Windows cache.
   windows-app-tests:
     needs: classify
     if: *full-ci
@@ -377,6 +376,7 @@ jobs:
         with:
           desktop-deps: "false"
           cache-key: windows
+          save-cache: "true"
       - name: Test
         run: cargo test -p quantick-ui-egui
 
