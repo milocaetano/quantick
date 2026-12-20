@@ -404,6 +404,7 @@ pub(super) struct CopiedCells<'a> {
     pub(super) through_ms: i64,
     /// The eviction horizon: no window it has passed is copied.
     pub(super) evicted_through_ms: Option<i64>,
+    /// The native tape's window width.
     pub(super) window_ms: i64,
 }
 
