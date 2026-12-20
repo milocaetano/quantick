@@ -489,9 +489,9 @@ fn a_stale_heat_row_paints_at_its_price_on_the_current_axis() {
     );
     projection.price_window =
         quantick_orderflow::projection::PriceWindow::new(Decimal::from(100), Decimal::from(200));
-    let shift = PriceShift::between(&projection, (150.0, 250.0));
+    let shift = MarketTransform::IDENTITY.onto_axis(&projection, (150.0, 250.0));
     let layout = ProjectedLayout::new(rect(0.0, 0.0, 1000.0, 100.0), &viewport, 3, 0, 4, 300.0)
-        .with_price_shift(shift);
+        .with_transform(shift);
     // Prices 160..150 were rows 0.4..0.5; on 150..250 they are 0.9..1.0.
     let row = layout.band(0.1, 0.4, 0.4, 0.5, 1.0);
     assert!(

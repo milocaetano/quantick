@@ -27,7 +27,7 @@ mod fold;
 mod heat_blocks;
 mod heat_cells;
 mod lane_heat;
-mod lane_shift;
+mod market_transform;
 mod model;
 mod native_cells;
 mod past_book;
@@ -36,7 +36,6 @@ mod past_heat;
 mod past_tape;
 mod pending;
 mod pending_overlay;
-mod price_shift;
 mod reduction_band;
 mod tape;
 mod tape_display;
@@ -72,7 +71,7 @@ pub use heat_blocks::{HeatBlockStats, HeatBlocks};
 pub use lane_heat::{
     BOOK_CARRY_MAX_MS, BookCarry, CARRIED_BOOK_ALPHA, LaneFold, book_carry, book_is_current,
 };
-pub use lane_shift::LaneShift;
+pub use market_transform::MarketTransform;
 pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
     BookSource, CellHitContext, FlowCellHit, FrameEvents, GapPrimitive, HISTORY_EVICTED,
@@ -86,7 +85,6 @@ pub use past_heat::{HeldHeat, PastHeat, PlacedPastHeat, project_past_heat};
 pub(crate) use past_tape::{FoldPass, FoldStep, continue_past_tape};
 pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
 pub use pending::PendingTape;
-pub use price_shift::PriceShift;
 pub use reduction_band::{EventBand, marker_band};
 pub use tape::{TapeDotGeometry, merge_tape_dots, position_tape_at};
 pub use tape_display::TapeBubbleDisplay;
@@ -780,7 +778,7 @@ impl<'a> ReductionFloor<'a> {
         }
         let reference = match config.intensity_mode {
             IntensityMode::Fixed(maximum) => Some(maximum),
-            IntensityMode::VisibleP99 => {
+            IntensityMode::BookScale => {
                 self.history
                     .heat_scale_at(event.timestamp_ms)
                     .and_then(|scale| match self.last {
@@ -875,4 +873,4 @@ fn lane_grouping(config: &HeatmapConfig) -> EffectiveGrouping {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

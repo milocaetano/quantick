@@ -33,10 +33,9 @@ fn unmeasured(history: &LiquidityHistory) -> HeatKey<'_> {
 }
 
 /// Before any book was measured a band reads the presence band, whatever
-/// its size: never a reference taken from what else is drawn, which a pan
-/// would move.
+/// its size, so nothing else drawn and no pan can move it.
 #[test]
-fn an_unmeasured_band_reads_presence_whatever_is_drawn_beside_it() {
+fn an_unmeasured_band_reads_presence_whatever_its_size() {
     let history = LiquidityHistory::new(HeatmapConfig::default());
     let key = unmeasured(&history);
     for size in [Decimal::new(5, 1), Decimal::from(4), Decimal::from(300_000)] {

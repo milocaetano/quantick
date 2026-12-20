@@ -42,7 +42,7 @@ use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookLevel, DepthEvent, ImageOutcome, SnapshotDiffer};
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::projection::{PriceShift, TapeHorizontalGeometry};
+use quantick_orderflow::projection::{MarketTransform, TapeHorizontalGeometry};
 use quantick_orderflow::{HeatmapConfig, LiquidityEvidence};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
@@ -242,7 +242,7 @@ struct Layout<'a> {
     lane_width_px: f32,
     lane_only: bool,
     tape_geometry: Option<TapeHorizontalGeometry>,
-    price_shift: Option<PriceShift>,
+    transform: MarketTransform,
 }
 
 impl Layout<'_> {
@@ -340,7 +340,7 @@ impl Layout<'_> {
 
     fn y(self, normalized: f64) -> f32 {
         let unit = finite_unit(normalized);
-        let unit = self.price_shift.map_or(unit, |shift| shift.y(unit)) as f32;
+        let unit = self.transform.y(unit) as f32;
         self.chart.top + unit * self.chart.height()
     }
 
@@ -428,7 +428,7 @@ fn paint(frame: &VisibleOrderflow, config: &HeatmapConfig, canvas: &Canvas<'_>) 
         lane_only: false,
         tape_geometry: TapeHorizontalGeometry::from_style(&style, lane_width_px, chart.height()),
         // `ProjectedLayout::on_frame`: the frame's rows on the axis painted now.
-        price_shift: PriceShift::between(&frame.projection, canvas.price_range),
+        transform: MarketTransform::IDENTITY.onto_axis(&frame.projection, canvas.price_range),
     };
     let Some(divider) = layout.lane_left_x() else {
         out.push_str("no tape\n");
