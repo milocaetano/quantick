@@ -91,7 +91,7 @@ impl BookEngine {
             }
             return;
         }
-        self.view.held = None;
+        self.drop_held();
         self.config = config;
         self.invalidate_projection(Invalidation::Config(changed));
         if !self.config.any_layer_enabled() {
