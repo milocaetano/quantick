@@ -165,6 +165,7 @@ fn play_zooming(
         let request = ProjectionRequest {
             timeline_revision: next as u64,
             first_bar_index: closed.len().saturating_sub(40),
+            zoom_slots: 0,
             closed: closed[closed.len().saturating_sub(40)..].to_vec(),
             partial: bars.partial().cloned(),
             lane: true,
@@ -632,6 +633,7 @@ fn grid_request(bars: &TickBarBuilder, closed: &[Bar], now_ms: i64) -> Projectio
     ProjectionRequest {
         timeline_revision: closed.len() as u64,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: closed.to_vec(),
         partial: bars.partial().cloned(),
         lane: true,

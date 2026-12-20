@@ -143,6 +143,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
                 bbo_lines: true,
                 price_range: (0.0, 1.0),
                 bubbles: None,
+                backdrop: None,
             },
             &mut (),
         ))
@@ -195,6 +196,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
             bbo_lines: true,
             price_range: (0.0, 1.0),
             bubbles: None,
+            backdrop: None,
         },
         &mut marks,
     );
@@ -242,6 +244,7 @@ fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
                 bbo_lines: false,
                 price_range: (0.0, 1.0),
                 bubbles: None,
+                backdrop: None,
             },
             &mut (),
         );
@@ -403,6 +406,7 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
                 bbo_lines: false,
                 price_range: (0.0, 1.0),
                 bubbles: None,
+                backdrop: None,
             },
             &mut (),
         );

@@ -79,6 +79,7 @@ fn inferred_grid_does_not_tombstone_the_initial_native_tape_window() {
             &ProjectionRequest {
                 timeline_revision: 1,
                 first_bar_index: 0,
+                zoom_slots: 0,
                 closed: Vec::new(),
                 partial: Some(partial),
                 lane: true,

@@ -8,12 +8,12 @@
 use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextRun};
 use quantick_appearance::{FontRole, Token};
-use quantick_orderflow::HeatmapProjection;
 use quantick_orderflow::config::painting::GAP_HOVER_PX;
 use quantick_orderflow::config::theme::{
     OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
 };
 use quantick_orderflow::projection::{GapMarks, drawn_gaps};
+use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
 use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -147,44 +147,62 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         .reserve(frame.projection.heat_cell_count().saturating_mul(2));
     for cell in frame.projection.heat_cells() {
         let cell = cell.as_ref();
-        let rect = layout.heat_cell_rect(cell, style.min_cell_height, frame.current_book_live);
-        let in_lane = rect.is_positive();
-        if !in_lane && !cell.current_book {
-            continue;
-        }
-        let Some((rgb, alpha)) = heat_fill_parts(style, cell.side, cell.intensity, cell.alpha)
-        else {
-            continue;
-        };
-        let fill = rgba(rgb, alpha);
-        let solid = |mesh: &mut Quads, rect: FlowRect, color| {
-            mesh.gradient_rect(corners(rect), color, color);
-        };
-        let seamed = in_lane.then(|| level_seam(rect)).flatten();
-        if in_lane && seamed.is_none() && style.edge_glow > 0.0 {
-            let spread = 0.55 + quantize_heat(style.heat_position(cell.intensity)) * 0.85;
-            let glow_rect = FlowRect {
-                left: rect.left,
-                top: rect.top - spread,
-                right: rect.right,
-                bottom: rect.bottom + spread,
-            }
-            .intersect(union(layout.span_pane(cell.x0, cell.x1), rect));
-            solid(&mut mesh, glow_rect, rgba(rgb, alpha * style.edge_glow));
-        }
-        // Solid fill (no horizontal gradient), so a short run is a clean block
-        // rather than a bright-headed streak.
-        if in_lane {
-            solid(&mut mesh, seamed.unwrap_or(rect), fill);
-        }
-        if quantick_orderflow::projection::current_book_preview(cell, previews) {
-            let preview = layout.current_book_preview_rect(cell.y0, cell.y1);
-            if preview.is_positive() && style.depth_layer {
-                solid(&mut mesh, preview, fill);
-            }
-        }
+        push_heat_cell(
+            &mut mesh,
+            cell,
+            layout,
+            style,
+            (previews, frame.current_book_live),
+        );
     }
     mesh
+}
+
+/// One heat band's fill, its glow and the current book's preview onto
+/// `mesh`, where `layout` places it; `(previews, live)` are the frame's
+/// preview switch and its verdict on its current book.
+pub(super) fn push_heat_cell(
+    mesh: &mut Quads,
+    cell: &HeatmapCell,
+    layout: ProjectedLayout<'_>,
+    style: &OrderflowRenderStyle,
+    (previews, live): (bool, bool),
+) {
+    let rect = layout.heat_cell_rect(cell, style.min_cell_height, live);
+    let in_lane = rect.is_positive();
+    if !in_lane && !cell.current_book {
+        return;
+    }
+    let Some((rgb, alpha)) = heat_fill_parts(style, cell.side, cell.intensity, cell.alpha) else {
+        return;
+    };
+    let fill = rgba(rgb, alpha);
+    let solid = |mesh: &mut Quads, rect: FlowRect, color| {
+        mesh.gradient_rect(corners(rect), color, color);
+    };
+    let seamed = in_lane.then(|| level_seam(rect)).flatten();
+    if in_lane && seamed.is_none() && style.edge_glow > 0.0 {
+        let spread = 0.55 + quantize_heat(style.heat_position(cell.intensity)) * 0.85;
+        let glow_rect = FlowRect {
+            left: rect.left,
+            top: rect.top - spread,
+            right: rect.right,
+            bottom: rect.bottom + spread,
+        }
+        .intersect(union(layout.span_pane(cell.x0, cell.x1), rect));
+        solid(mesh, glow_rect, rgba(rgb, alpha * style.edge_glow));
+    }
+    // Solid fill (no horizontal gradient), so a short run is a clean block
+    // rather than a bright-headed streak.
+    if in_lane {
+        solid(mesh, seamed.unwrap_or(rect), fill);
+    }
+    if quantick_orderflow::projection::current_book_preview(cell, previews) {
+        let preview = layout.current_book_preview_rect(cell.y0, cell.y1);
+        if preview.is_positive() && style.depth_layer {
+            solid(mesh, preview, fill);
+        }
+    }
 }
 
 /// A row tall enough to stand as its own price level, less the seam it

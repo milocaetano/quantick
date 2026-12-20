@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::flow_geometry::ProjectedLayout;
+use quantick_chart::flow_scene::backdrop::HeatBackdrop;
 use quantick_chart::flow_scene::bubbles::PaintedBubbles;
 use quantick_chart::flow_scene::pane::{self, BubblePass, TapeMemory};
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
@@ -50,6 +51,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let request = ProjectionRequest {
             timeline_revision: timeline.revision,
             first_bar_index: timeline.first_bar_index,
+            zoom_slots: timeline.zoom_slots,
             closed: timeline.closed.to_vec(),
             partial: timeline.partial.cloned(),
             lane,
@@ -70,6 +72,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         // only thing a gate here could add is a bar snapshot older than the
         // prints it is supposed to place — which is how a fresh print ends up
         // outside the timeline and drawn nowhere.
+        let opens = request.closed.iter().chain(&request.partial);
+        self.heat_backdrop
+            .note_bars(request.first_bar_index, opens.map(|bar| bar.open_time));
+        if let Some(frame) = &self.published.frame {
+            self.heat_backdrop.keep(frame);
+        }
         marks.ended(FrameStage::Request, None);
         let frame = self.complete_pending_frame(&request);
         marks.ended(
@@ -82,6 +90,13 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             let edge = self.tape_edge(&frame).filter(|_| live);
             frame.on_clock(edge)
         })
+    }
+
+    /// Sealed bars' heat from the frames painted, for the depth pass to
+    /// show on bars the frame on screen was not built over.
+    #[must_use]
+    pub fn heat_backdrop(&self) -> &HeatBackdrop {
+        &self.heat_backdrop
     }
 
     /// Add one stage pass's laps to the frame [`Self::project_visible`] opened.

@@ -154,6 +154,9 @@ pub struct FlowWindow {
     pub lane: bool,
     /// Whether the projected slice reaches the newest bar.
     pub on_newest_bar: bool,
+    /// The most slots [`Self::projected`] spans at this zoom, wherever the
+    /// view stands ([`overscan_reach`]): a pan keeps it.
+    pub zoom_slots: usize,
     px_per_bar: f32,
     lane_width_px: f32,
 }
@@ -186,6 +189,7 @@ impl FlowWindow {
             trail_strip_px: chart.right - lane_width_px - history.right,
             lane: lane_width_px > 0.0,
             on_newest_bar: projected.1 == total,
+            zoom_slots: overscan_reach(history.width(), px_per_bar),
             px_per_bar,
             lane_width_px,
         }
@@ -210,6 +214,10 @@ impl FlowWindow {
     }
 }
 
+/// The least of a slot's width, in px, that counts as showing in a rect
+/// ([`ProjectedLayout::slots_within`]).
+const SLOT_HAIR_PX: f32 = 0.25;
+
 /// The fewest slots [`overscan`] widens a side by.
 const OVERSCAN_MIN_BLOCK: usize = 4;
 
@@ -228,9 +236,7 @@ const OVERSCAN_MIN_BLOCK: usize = 4;
 pub fn overscan(start: usize, end: usize, total: usize) -> (usize, usize) {
     let end = end.min(total);
     let start = start.min(end);
-    let block = ((end - start) / 4)
-        .max(OVERSCAN_MIN_BLOCK)
-        .next_power_of_two();
+    let block = overscan_block(end - start);
     let low = (start / block).saturating_sub(1) * block;
     let high = end
         .div_ceil(block)
@@ -238,6 +244,25 @@ pub fn overscan(start: usize, end: usize, total: usize) -> (usize, usize) {
         .saturating_mul(block)
         .min(total);
     (low, high)
+}
+
+/// The block [`overscan`] widens each side of a `slots`-wide slice by.
+fn overscan_block(slots: usize) -> usize {
+    (slots / 4).max(OVERSCAN_MIN_BLOCK).next_power_of_two()
+}
+
+/// The most slots [`overscan`] projects for a pane `width` px wide at
+/// `px_per_bar`: the widest slice it shows, and up to two blocks each side
+/// but for one slot, as its ends snap outward to the block.
+#[must_use]
+pub fn overscan_reach(width: f32, px_per_bar: f32) -> usize {
+    let shown = (width / px_per_bar).ceil();
+    let shown = if shown.is_finite() && shown > 0.0 {
+        shown as usize + 1
+    } else {
+        1
+    };
+    shown + 4 * overscan_block(shown)
 }
 
 /// Mapping between normalized projection coordinates and the chart viewport.
@@ -383,6 +408,22 @@ impl<'a> ProjectedLayout<'a> {
     #[must_use]
     pub fn slot_edge_x(self, slot: usize) -> f32 {
         self.x_at_ext(slot as f32 - self.first_bar_index as f32)
+    }
+
+    /// The global slots of `slots` that show in `rect` more than a hair
+    /// ([`SLOT_HAIR_PX`]) of their width: a rect cut on slot edges names
+    /// its own slots, never a neighbour.
+    #[must_use]
+    pub fn slots_within(self, slots: Range<usize>, rect: FlowRect) -> Range<usize> {
+        let x0 = self.slot_edge_x(0);
+        let step = self.slot_edge_x(1) - x0;
+        if !(step.is_finite() && step > 0.0) {
+            return slots.start..slots.start;
+        }
+        let at = |x: f32| ((x - x0) / step).max(0.0);
+        let first = (at(rect.left + SLOT_HAIR_PX).floor() as usize).max(slots.start);
+        let end = (at(rect.right - SLOT_HAIR_PX).ceil() as usize).min(slots.end);
+        first..end.max(first)
     }
 
     /// `band`'s width over one heat cell's rows, grown to `min` height like

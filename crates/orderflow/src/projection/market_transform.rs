@@ -12,7 +12,7 @@
 //! so both maps are affine; bars are not touched.
 use std::borrow::Cow;
 
-use super::{GapPrimitive, HeatmapCell, HeatmapProjection};
+use super::{GapPrimitive, HeatmapCell, HeatmapProjection, PriceWindow};
 use crate::LiveEdge;
 
 /// The affine maps from where a frame's book was placed to where it is
@@ -124,7 +124,14 @@ impl MarketTransform {
     /// either is unknown, degenerate or they are the same.
     #[must_use]
     pub fn onto_axis(self, projection: &HeatmapProjection, axis: (f64, f64)) -> Self {
-        let price = projection.price_window.and_then(|built| {
+        self.onto_axis_from(projection.price_window, axis)
+    }
+
+    /// [`Self::onto_axis`] from rows placed on `window`, for bands kept
+    /// apart from their projection.
+    #[must_use]
+    pub fn onto_axis_from(self, window: Option<PriceWindow>, axis: (f64, f64)) -> Self {
+        let price = window.and_then(|built| {
             let (low, high) = (decimal_f64(built.low)?, decimal_f64(built.high)?);
             let span = axis.1 - axis.0;
             let map = PriceMap {

@@ -74,6 +74,7 @@ fn request(first_bar_index: usize) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 1,
         first_bar_index,
+        zoom_slots: 0,
         closed: vec![Bar {
             open_time: 999,
             close_time: 1002,

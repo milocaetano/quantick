@@ -8,7 +8,8 @@
 //! carried as it stands (a book is state that persists until it changes);
 //! recorded bars the worker has not projected yet read as loading; and where
 //! no book exists — venue bars before capture, a gap open at the edge, a book
-//! no longer current — the band says why.
+//! no longer current — the band says why. A bar not projected yet whose
+//! sealed heat an earlier frame drew shows that heat ([`super::backdrop`]).
 
 use std::borrow::Cow;
 
@@ -20,6 +21,7 @@ use quantick_orderflow::projection::{
     BEFORE_CAPTURE, BOOK_NOT_CURRENT, BOOK_PENDING, forward_book_preview, gap_label,
 };
 
+use super::backdrop::HeatBackdrop;
 use super::heatmap::{DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, palette_of, text_with_shadow};
 use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -39,6 +41,9 @@ pub enum Uncovered {
     CarriedBook,
     /// Recorded bars the worker has not projected yet.
     Pending,
+    /// Sealed bars the worker has not projected for this view, whose heat
+    /// an earlier frame drew: that heat, kept ([`HeatBackdrop`]).
+    Remembered,
     /// No book exists here; the label says why.
     NoBook(&'static str),
 }
@@ -48,11 +53,19 @@ impl Uncovered {
     #[must_use]
     pub fn label(self) -> Option<&'static str> {
         match self {
-            Self::CarriedBook => None,
+            Self::CarriedBook | Self::Remembered => None,
             Self::Pending => Some(gap_label(BOOK_PENDING)),
             Self::NoBook(label) => Some(label),
         }
     }
+}
+
+/// The sealed bars' heat kept from earlier frames, and the `(low, high)`
+/// price axis painted now, which it is moved onto.
+#[derive(Clone, Copy)]
+pub struct KeptHeat<'a> {
+    pub backdrop: &'a HeatBackdrop,
+    pub axis: (f64, f64),
 }
 
 /// One stretch of the candles' pane outside the frame.
@@ -65,10 +78,13 @@ pub struct UncoveredBand {
 /// Every stretch of the candles' pane the frame has no slot for, left to
 /// right: older than its first slot, newer than its last, and the forward
 /// space past the newest bar. Empty when the frame covers the whole pane.
+/// Of the bars not projected yet, those `kept` holds a tile for are
+/// [`Uncovered::Remembered`].
 #[must_use]
 pub fn uncovered_bands(
     layout: ProjectedLayout<'_>,
     frame: &VisibleOrderflow,
+    kept: Option<&HeatBackdrop>,
 ) -> Vec<UncoveredBand> {
     let history = layout.history_rect();
     let first = frame.first_bar_index;
@@ -92,16 +108,42 @@ pub fn uncovered_bands(
         Uncovered::Pending
     };
     let edge = |slot: usize| layout.slot_edge_x(slot);
-    let stretches = [
-        (
-            f32::NEG_INFINITY,
-            edge(prefix),
-            Uncovered::NoBook(gap_label(BEFORE_CAPTURE)),
-        ),
-        (edge(prefix), edge(first), Uncovered::Pending),
-        (edge(end), edge(newest_bar), newer_bars),
-        (edge(newest_bar), f32::INFINITY, newest),
-    ];
+    let mut stretches = vec![(
+        f32::NEG_INFINITY,
+        edge(prefix),
+        Uncovered::NoBook(gap_label(BEFORE_CAPTURE)),
+    )];
+    for (slots, kind) in [
+        (prefix..first, Uncovered::Pending),
+        (end..newest_bar, newer_bars),
+    ] {
+        let (from, to) = (edge(slots.start), edge(slots.end));
+        match (kind, kept) {
+            (Uncovered::Pending, Some(kept)) => {
+                let shown = layout.slots_within(slots, layout.history_rect());
+                let mut runs = vec![(from, Uncovered::Pending)];
+                for slot in shown {
+                    let kind = if kept.holds(slot) {
+                        Uncovered::Remembered
+                    } else {
+                        Uncovered::Pending
+                    };
+                    if runs.last().is_some_and(|(_, last)| *last != kind) {
+                        runs.push((edge(slot), kind));
+                    }
+                }
+                let ends = runs.iter().skip(1).map(|(left, _)| *left).chain([to]);
+                let runs: Vec<_> = runs
+                    .iter()
+                    .zip(ends)
+                    .map(|(&(l, k), r)| (l, r, k))
+                    .collect();
+                stretches.extend(runs);
+            }
+            _ => stretches.push((from, to, kind)),
+        }
+    }
+    stretches.push((edge(newest_bar), f32::INFINITY, newest));
     stretches
         .into_iter()
         .filter_map(|(left, right, kind)| {
@@ -164,11 +206,12 @@ pub fn uncovered_depth(
     layout: ProjectedLayout<'_>,
     frame: &VisibleOrderflow,
     style: &OrderflowRenderStyle,
+    kept: Option<KeptHeat<'_>>,
 ) -> Option<SceneLayer> {
     if !style.depth_layer {
         return None;
     }
-    let bands = uncovered_bands(layout, frame);
+    let bands = uncovered_bands(layout, frame, kept.map(|kept| kept.backdrop));
     if bands.is_empty() {
         return None;
     }
@@ -182,6 +225,12 @@ pub fn uncovered_depth(
     for band in &bands {
         let rect = band.rect;
         match band.kind {
+            Uncovered::Remembered => {
+                if let Some(KeptHeat { backdrop, axis }) = kept {
+                    let slots = layout.slots_within(0..layout.total_bars, rect);
+                    backdrop.paint(&mut mesh, slots, (layout, axis), &style);
+                }
+            }
             Uncovered::CarriedBook if previewed => {}
             Uncovered::CarriedBook => {
                 for cell in newest_book_cells(frame) {

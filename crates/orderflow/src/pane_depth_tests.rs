@@ -56,6 +56,7 @@ fn fixture(native: bool) -> (HeatmapConfig, LiquidityHistory, ProjectionRequest)
     let request = ProjectionRequest {
         timeline_revision: 1,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: vec![bar],
         partial: None,
         lane: true,

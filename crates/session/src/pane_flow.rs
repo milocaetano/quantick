@@ -48,6 +48,9 @@ mod tests;
 pub struct VisibleBarTimeline<'a> {
     revision: u64,
     first_bar_index: usize,
+    /// The most slots a window of the view's zoom spans
+    /// ([`FlowWindow::zoom_slots`]); zero when no window says.
+    zoom_slots: usize,
     closed: &'a [Bar],
     partial: Option<&'a Bar>,
 }
@@ -63,6 +66,7 @@ impl<'a> VisibleBarTimeline<'a> {
         Self {
             revision,
             first_bar_index,
+            zoom_slots: 0,
             closed,
             partial,
         }
@@ -77,7 +81,10 @@ impl<'a> VisibleBarTimeline<'a> {
         series: (&'a [Bar], &'a [Bar], Option<&'a Bar>),
     ) -> Self {
         let (_, closed, partial) = window_slices(series, window.projected);
-        Self::new(revision, window.first_state_slot, closed, partial)
+        Self {
+            zoom_slots: window.zoom_slots,
+            ..Self::new(revision, window.first_state_slot, closed, partial)
+        }
     }
 }
 
@@ -145,6 +152,9 @@ macro_rules! orderflow_pane {
             /// The price axis the last depth pass painted the book on, so the
             /// pointer reads its rows where they were painted.
             pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,
+            /// Sealed bars' heat from the frames painted, for the bars a
+            /// frame on screen was not built over.
+            pub(crate) heat_backdrop: quantick_chart::flow_scene::backdrop::HeatBackdrop,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
@@ -193,6 +203,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             past_heat: Default::default(),
             placed: Default::default(),
             painted_axis: Default::default(),
+            heat_backdrop: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
             prefix_len: 0,
@@ -834,6 +845,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;
         };
+        self.heat_backdrop.clear();
         if commit.regroups_tape {
             self.tape_rebuilds
                 .get_mut()

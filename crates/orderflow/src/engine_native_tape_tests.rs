@@ -52,6 +52,7 @@ fn request(closed: Vec<Bar>, partial: Option<Bar>, now_ms: i64) -> ProjectionReq
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed,
         partial,
         lane: true,

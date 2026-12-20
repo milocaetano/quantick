@@ -45,9 +45,11 @@ by the painter (`HeatmapProjection::heat_cells`). A drag along the bars shares
 every tile and places no band. A run crossing bars is one band a bar, each
 the colour the whole run had (they share size, peak and start). The cell cap
 is per tile: each bar keeps at most its share of the window's cap
-(`max_visible_cells` over the bars shown, rounded up to a power of two, so a
-bar closing at the edge recaps nothing), strongest first, so a drag keeps
-the same bands in every bar and the window never draws more than its cap. A
+(`max_visible_cells` over the most slots a window of the view's zoom spans,
+the request's `zoom_slots`, rounded up to a power of two, so neither a pan,
+whatever window it asks for, nor a bar closing at the edge recaps anything),
+strongest first, so a drag keeps the same bands in every bar and the window
+never draws more than its cap. A
 bar busier than its share loses its weakest bands even when quieter bars
 left room; the cap ranked the window as a whole before. A closed slice's last
 bar, drawn to its last print, keeps the bands its tile kept over the whole

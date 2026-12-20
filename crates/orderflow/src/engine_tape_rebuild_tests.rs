@@ -119,6 +119,7 @@ fn play_hosted(prints: &[Trade], first: &HeatmapConfig, schedule: &Schedule<'_>)
         let request = ProjectionRequest {
             timeline_revision: next as u64,
             first_bar_index: closed.len().saturating_sub(40),
+            zoom_slots: 0,
             closed: closed[closed.len().saturating_sub(40)..].to_vec(),
             partial: bars.partial().cloned(),
             lane: true,
@@ -350,6 +351,7 @@ fn the_overlay_folded_where_prints_land_is_the_overlay_folded_whole() {
         let request = ProjectionRequest {
             timeline_revision: next as u64,
             first_bar_index: closed.len().saturating_sub(40),
+            zoom_slots: 0,
             closed: closed[closed.len().saturating_sub(40)..].to_vec(),
             partial: bars.partial().cloned(),
             lane: true,

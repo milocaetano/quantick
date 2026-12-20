@@ -60,6 +60,8 @@ pub enum Invalidation {
 pub enum LayoutPart {
     FirstBar,
     SlotCount,
+    /// The view's zoom: the slots the cell cap is shared over.
+    ZoomSlots,
     Lane,
     NewestBar,
     /// The quantized price window: a vertical pan or zoom, or an auto-fit.
@@ -90,6 +92,7 @@ pub enum SettledCause {
 pub enum RequestPart {
     TimelineRevision,
     FirstBar,
+    ZoomSlots,
     ClosedBars,
     PartialBar,
     Lane,
@@ -108,6 +111,7 @@ impl RequestPart {
         let ProjectionRequest {
             timeline_revision,
             first_bar_index,
+            zoom_slots,
             closed,
             partial,
             lane,
@@ -124,6 +128,7 @@ impl RequestPart {
                 Self::TimelineRevision,
             ),
             (*first_bar_index != new.first_bar_index, Self::FirstBar),
+            (*zoom_slots != new.zoom_slots, Self::ZoomSlots),
             (*closed != new.closed, Self::ClosedBars),
             (*partial != new.partial, Self::PartialBar),
             (*lane != new.lane, Self::Lane),
@@ -380,6 +385,7 @@ impl fmt::Display for LayoutPart {
         f.write_str(match self {
             Self::FirstBar => "first_bar",
             Self::SlotCount => "slot_count",
+            Self::ZoomSlots => "zoom_slots",
             Self::Lane => "lane",
             Self::NewestBar => "newest_bar",
             Self::PriceRows => "price_rows",
@@ -406,6 +412,7 @@ impl fmt::Display for RequestPart {
         f.write_str(match self {
             Self::TimelineRevision => "timeline_revision",
             Self::FirstBar => "first_bar",
+            Self::ZoomSlots => "zoom_slots",
             Self::ClosedBars => "closed_bars",
             Self::PartialBar => "partial_bar",
             Self::Lane => "lane",

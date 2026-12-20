@@ -26,6 +26,10 @@ pub struct HeatTile {
     /// The bands, `x` in the bar's own fractions; shared by every frame
     /// that shows the bar.
     pub cells: Arc<Vec<HeatmapCell>>,
+    /// The bar's sealed stretch in market time: its open, then the next
+    /// bar's open. Names the bar to a painter that keeps a tile past its
+    /// frame, whatever slot the bar has moved to.
+    pub bar_ms: (i64, i64),
 }
 
 impl HeatTile {

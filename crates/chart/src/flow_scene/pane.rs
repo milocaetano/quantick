@@ -16,6 +16,7 @@ use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
 use quantick_orderflow::projection::{HeldHeat, PastTape, PastTapeMemory, TapeDotMemory};
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
+use super::backdrop::HeatBackdrop;
 use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
@@ -23,7 +24,7 @@ use super::heatmap::{heatmap_background, pending_depth};
 use super::lane::{live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::liquidity_events;
-use super::uncovered::uncovered_depth;
+use super::uncovered::{KeptHeat, uncovered_depth};
 use crate::flow_execution::FlowRegionVisual;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -48,6 +49,9 @@ pub struct DepthPass<'a> {
     /// The frame's bubbles as the bubble pass paints them: the liquidity
     /// they ate is carved around them.
     pub bubbles: Option<&'a PaintedBubbles>,
+    /// Sealed bars' heat earlier frames drew, painted on the bars this
+    /// frame was not built over.
+    pub backdrop: Option<&'a HeatBackdrop>,
 }
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
@@ -74,7 +78,11 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
         heatmap_background(book, pass.pointer),
         depth,
     );
-    let uncovered = uncovered_depth(layout, pass.frame, pass.style);
+    let kept = pass.backdrop.map(|backdrop| KeptHeat {
+        backdrop,
+        axis: pass.price_range,
+    });
+    let uncovered = uncovered_depth(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FrameStage::Coverage, uncovered, depth);
     let bar_slots = pass
         .frame

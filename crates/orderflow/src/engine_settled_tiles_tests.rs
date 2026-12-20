@@ -88,6 +88,48 @@ fn a_candle_drag_places_no_band() {
     );
 }
 
+/// A pan asks for windows of other widths, as the overscan snaps to its
+/// block and the newest bar clamps it. Shared over the slots a window of
+/// the zoom spans, each bar's cap stands and a second pan builds no tile;
+/// shared over each window's own slots, a width across a power of two
+/// recaps every bar.
+#[test]
+fn a_pan_across_window_widths_builds_no_tile() {
+    for (zoom_slots, recaps) in [(8, false), (0, true)] {
+        let mut session = dragged_session(12_000);
+        let last_from = session.bars.len() - 2 - 5;
+        let windows: Vec<_> = (0..=last_from)
+            .map(|from| (from, if from % 2 == 0 { 3 } else { 5 }))
+            .collect();
+        let mut built = 0;
+        for _ in 0..2 {
+            let before = session.engine.settled_cache.blocks.stats();
+            for &(from, len) in &windows {
+                let ask = ProjectionRequest {
+                    zoom_slots,
+                    ..request(&session, from, from + len, 1)
+                };
+                session
+                    .engine
+                    .project(&ask, SettledAge::Due)
+                    .expect("a frame");
+            }
+            built = session
+                .engine
+                .settled_cache
+                .blocks
+                .stats()
+                .since(before)
+                .tiles_built;
+        }
+        assert_eq!(
+            built > 0,
+            recaps,
+            "zoom slots {zoom_slots}: {built} tiles built again"
+        );
+    }
+}
+
 #[test]
 fn each_bar_keeps_the_same_capped_bands_whatever_the_drag() {
     // Three screens of rows share 3 × 40 cells: 30 a bar of a three-bar
