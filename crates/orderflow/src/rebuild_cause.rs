@@ -155,7 +155,8 @@ pub enum LiveCause {
     NewData,
     /// A setting changed.
     Config,
-    /// The tape's held end moved.
+    /// The tape was held or let go: only a live tape draws the live book's
+    /// lines. Moving a held end rebuilds no live half, only the held tape.
     TapeEnd,
     /// The view asked for something else.
     Request(RequestPart),
