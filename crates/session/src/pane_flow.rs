@@ -218,28 +218,14 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.pane_tape.drawn(self.published.frame.as_ref())
     }
 
-    /// The volume-dot rungs in use, for the bubble painter's sizing.
-    #[must_use]
-    pub fn dot_rungs(&self) -> &quantick_orderflow::DotRungMemory {
-        &self.dot_rungs
-    }
-
     /// The tape's memories the bubble painter places prints through: its
     /// dots, its rebuilds and its held past, shared with [`Self::project_visible`].
     #[must_use]
     pub fn tape_memories(&self) -> TapeMemories<'_, T> {
         (&self.tape_dots, &self.tape_rebuilds, &self.past_dots)
     }
-    /// The health mirror already used by the last application frame. Unlike [`Self::health`] it
-    /// does not synchronize with the worker, so a control capture reads the frame the user saw and
-    /// one scope cannot advance another underneath it.
-    #[must_use]
-    pub fn cached_health(&self) -> &OrderflowHealth {
-        &self.published.health
-    }
-
-    /// The live lane's right edge as the last application frame published it, under the same
-    /// no-sync contract as [`Self::cached_health`]. `None` when no flow layer is drawn: a chart
+    /// The live lane's right edge as the last application frame published it, under the no-sync
+    /// contract of [`Self::published`]. `None` when no flow layer is drawn: a chart
     /// with no lane has no edge to report.
     #[must_use]
     pub fn cached_live_end_ms(&self) -> Option<i64> {
@@ -1024,42 +1010,6 @@ pub type TapeMemories<'a, T> = (
 /// Shortcuts and doors for app's controller tests.
 #[cfg(any(test, feature = "test-support"))]
 impl<T: WorkerThreads> OrderflowPane<T> {
-    /// Whether the aggression layer is on over the candles. Independent of the
-    /// depth map: it reads the trade stream the chart already consumes.
-    #[must_use]
-    pub fn bubbles_enabled(&self) -> bool {
-        self.config.show_aggressions
-    }
-
-    /// Whether the tape is on the canvas at all.
-    #[must_use]
-    pub fn lane_enabled(&self) -> bool {
-        self.config.lane_enabled()
-    }
-
-    /// The candles' depth switch alone, whatever capture lets through it. [`Self::depth_visible`]
-    /// answers "is it drawn" (renderer); this answers "did anyone ask for it" (persistence). On a
-    /// source with no book the map is undrawn however the switch stands, and saving that as the
-    /// trader's answer would outrank the shipped default on every market. The rule
-    /// [`quantick_chart::orderflow_layers::write_switch`] uses.
-    #[must_use]
-    pub fn depth_switched_on(&self) -> bool {
-        self.config.show_depth
-    }
-
-    /// Whether aggression bubbles are switched on for the tape.
-    #[cfg(test)]
-    #[must_use]
-    pub fn lane_bubbles_enabled(&self) -> bool {
-        self.config.lane_aggressions_visible()
-    }
-
-    /// The last capture bucket adopted into the UI mirror.
-    #[must_use]
-    pub fn base_capture_grouping(&self) -> Decimal {
-        self.published.base_price_grouping
-    }
-
     /// Deterministic shorthand for tests that do not inspect arrival latency.
     pub fn handle_depth_event(&mut self, event: DepthEvent) {
         let received_at_ms = match &event {
@@ -1083,16 +1033,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// ([`BubbleLook::apply_preset`]).
     pub fn apply_preset(&mut self, name: &str, spheres: bool) -> bool {
         self.look.apply_preset(name, &mut self.config, spheres)
-    }
-
-    /// Name of the preset the panel currently wears.
-    pub fn active_preset_for_test(&self) -> &str {
-        self.look.look_name()
-    }
-
-    /// Read-only view of the heatmap config, for app-level assertions.
-    pub fn config_for_test(&self) -> &HeatmapConfig {
-        &self.config
     }
 
     pub fn stage_capture_grouping_for_test(&mut self, grouping: Decimal) -> bool {

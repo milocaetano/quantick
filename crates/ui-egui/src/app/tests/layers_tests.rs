@@ -727,7 +727,7 @@ fn the_time_pane_has_no_tape_and_no_flow_layers() {
     );
     // The toggles still reached the flow pane, which is what owns them.
     assert!(app.active_tab().tape().depth_visible());
-    assert!(app.active_tab().tape().bubbles_enabled());
+    assert!(app.active_tab().tape().cached_config().show_aggressions);
     assert!(
         app.active_tab()
             .flow_pane

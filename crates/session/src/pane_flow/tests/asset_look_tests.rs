@@ -94,7 +94,7 @@ fn whole_preset_api_commits_the_changed_configuration_to_the_actual_worker() {
     view.edit_config(|config| config.live_lane.stable_size = false);
     fn revision(view: &mut OrderflowPane<TestThreads>) -> u64 {
         view.flush_for_test();
-        view.cached_health().config_revision
+        view.published().health.config_revision
     }
     let before = revision(&mut view);
     assert!(

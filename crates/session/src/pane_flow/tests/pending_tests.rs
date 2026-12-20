@@ -635,7 +635,7 @@ fn worker_byte_eviction_cannot_resurrect_a_partial_window_in_the_pending_frame()
     view.flush_for_test();
     let prefix = tape(&frame(&mut view, &prints).unwrap());
     assert!(
-        view.cached_health().aggressions_evicted > 0,
+        view.published().health.aggressions_evicted > 0,
         "the byte budget, not count or time retention, evicted facts"
     );
     assert!(

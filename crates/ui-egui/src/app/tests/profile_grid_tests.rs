@@ -132,7 +132,7 @@ fn collapsed_flow_adopts_published_grid_before_context_profiles_draw() {
     let ctx = egui::Context::default();
     let mut app = profile_fixture_unadopted(&ctx, false);
     app.active_tab_mut().canvas.fold(true, true);
-    let before = app.active_tab_mut().tape_mut().base_capture_grouping();
+    let before = app.active_tab().tape().published().base_price_grouping;
     assert_ne!(before, Decimal::from(5), "the view mirror must start stale");
     for side in [PaneSide::Time(0), PaneSide::Time(1)] {
         let pane = app.active_tab_mut().pane_mut(side);
