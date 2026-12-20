@@ -595,17 +595,18 @@ fn alert_removal_contract_is_irreversible_and_separately_granted() {
     }
 }
 
-/// The trader's own call journals as an agent's does, under the hand that
-/// gave it; a window with no journal still runs it and records nothing.
+/// The trader's own command journals as an agent's call does, under the
+/// hand that gave it and the operation its capability names; a window with
+/// no journal still runs it and records nothing.
 #[test]
-fn a_hand_call_journals_under_the_hand_that_gave_it() {
+fn a_command_by_hand_journals_under_the_hand_that_gave_it() {
     use crate::test_support::{FakeAccess, FakeWindow};
     let path = scratch::thread_dir("alert-hand").join("alerts.toml");
     let mut runtime = quantick_stores::alerts::AlertRuntime::open(path, 100);
-    let input = json!({"spec":draft()});
+    let create = AlertCommand::Create(read_spec(draft()).unwrap());
     let (mut access, trader) = (FakeAccess::default(), FakeWindow::trader());
     let journal = Some((&mut access, &trader));
-    let created = hand_call(&mut runtime, journal, 100, schema::CREATE, &input).unwrap();
+    let created = apply(&mut runtime, journal, 100, create.clone()).unwrap();
     assert_eq!(access.events.len(), 1, "one command, one record");
     let event = &access.events[0];
     assert_eq!(event.kind.as_str(), schema::CHANGED_EVENT);
@@ -613,7 +614,7 @@ fn a_hand_call_journals_under_the_hand_that_gave_it() {
     assert_eq!(event.actor, Some(actor));
     assert_eq!(event.payload["operation"], schema::CREATE);
     assert_eq!(event.payload["receipt"], created);
-    hand_call::<FakeAccess>(&mut runtime, None, 100, schema::CREATE, &input).unwrap();
+    apply::<FakeAccess>(&mut runtime, None, 100, create).unwrap();
     assert_eq!(
         runtime.views().unwrap().len(),
         2,
@@ -624,53 +625,11 @@ fn a_hand_call_journals_under_the_hand_that_gave_it() {
         1,
         "with no journal nothing is recorded"
     );
-    let refused = hand_call::<FakeAccess>(&mut runtime, None, 100, schema::LIST, &json!({}));
-    assert!(refused.is_err(), "a read is not a hand command");
-}
-
-/// Every command the editor gives is the call an agent makes: its input
-/// passes the published schema, a resolved drawing target included, and
-/// reads back as the same command.
-#[test]
-fn an_editor_command_is_the_call_an_agent_makes() {
-    let spec = read_spec(draft()).unwrap();
-    let mut on_drawing = spec.clone();
-    on_drawing.conditions[0].target = quantick_alerts::TargetRef::Drawing(
-        serde_json::from_value(json!({"workspace":"desk","origin":"origin","pane":"flow",
-            "drawing":4,"incarnation":"first"}))
-        .unwrap(),
-    );
-    let (id, expected_revision) = (quantick_alerts::AlertId(7), 3);
-    let commands = [
-        AlertCommand::Create(spec.clone()),
-        AlertCommand::Create(on_drawing),
-        AlertCommand::Edit {
-            spec,
-            expected_revision,
-        },
-        AlertCommand::Pause {
-            id,
-            expected_revision,
-        },
-        AlertCommand::Resume {
-            id,
-            expected_revision,
-        },
-        AlertCommand::Rearm {
-            id,
-            expected_revision,
-        },
-        AlertCommand::Delete {
-            id,
-            expected_revision,
-        },
-        AlertCommand::ClearHistory,
-    ];
-    for command in commands {
-        let (capability, input) = call(&command);
-        let published = schema::descriptor(capability).input_schema;
-        quantick_control::schema::validate_instance(&published, &input)
-            .unwrap_or_else(|error| panic!("{capability}: {error:?}"));
-        assert_eq!(command_of(capability, &input).unwrap(), command);
-    }
+    let id = quantick_alerts::AlertId(created["id"].as_u64().unwrap());
+    let delete = AlertCommand::Delete {
+        id,
+        expected_revision: created["revision"].as_u64().unwrap(),
+    };
+    apply(&mut runtime, Some((&mut access, &trader)), 100, delete).unwrap();
+    assert_eq!(access.events[1].payload["operation"], schema::DELETE);
 }

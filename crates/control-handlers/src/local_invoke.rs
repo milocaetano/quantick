@@ -122,11 +122,7 @@ where
     } = call;
     let actor_kind = origin.actor_kind();
     let Some(local_actor) = local_actor else {
-        return Err(known_error(
-            codes::CAPABILITY_UNAVAILABLE,
-            "local actions need a process identity, which failed to generate",
-            false,
-        ));
+        return Err(no_identity());
     };
     let action = registry
         .lookup(capability_id, capability_version)
@@ -223,6 +219,15 @@ where
     })
 }
 
+/// The refusal of a local action when the window has no process identity.
+#[must_use]
+pub fn no_identity() -> ControlError {
+    known_error(
+        codes::CAPABILITY_UNAVAILABLE,
+        "local actions need a process identity, which failed to generate",
+        false,
+    )
+}
 /// Everything after the handler: the result checked against the output
 /// schema, the result line appended, and — for every origin but the trace's
 /// own re-injection — the recording's walk taught the action, so an
