@@ -560,7 +560,8 @@ pub fn project_live_folded(
             (events, None)
         }
     };
-    events.retain(|event| shows_reduction(event, history));
+    let mut floor = ReductionFloor::new(history);
+    events.retain(|event| floor.shows(event));
     let dropped_liquidity_events = cap_reductions(&mut events, config.max_visible_cells, |event| {
         (
             event.evidence,
@@ -580,15 +581,16 @@ pub fn project_live_folded(
         dots.map(|dots| (dots, DotHorizon::of(history))),
     );
     let mut floored_quantity: Decimal = floored.iter().map(|(_, quantity)| quantity).sum();
+    // Only the native tape's marks are left unbuilt, and only it continues.
+    let leaves_marks = native.is_some() && leave_tape_marks;
     if let (Some(previous), Some(through_ms), Some(dots)) = (previous, through_ms, dots) {
         floored_quantity += tape_reuse::continue_tape(
             &mut marks,
             previous,
-            through_ms,
-            lane_from_ms,
+            (through_ms, lane_from_ms),
             history.evicted_through_ms(),
             dots.tape_window_ms,
-            config,
+            (config, leaves_marks),
         );
     }
     let tape_facts = marks.tape_facts.take().map(|clusters| {
@@ -613,9 +615,24 @@ pub fn project_live_folded(
     // per pane, so a merged mark would be wrong in both.
     // Dots carry the typed scale the settled half carries; the painter sizes
     // each pane on screen.
-    let unbuilt = native.as_ref().filter(|_| leave_tape_marks).map(|native| {
+    let unbuilt = native.as_ref().filter(|_| leaves_marks).map(|native| {
+        // The copied marks were left in `previous` (`continue_tape`).
+        let floor = config.bubbles.min_quantity_decimal();
+        let copied = previous
+            .zip(through_ms)
+            .into_iter()
+            .flat_map(|(previous, through_ms)| {
+                tape_reuse::copied_cells(
+                    previous,
+                    lane_from_ms,
+                    through_ms,
+                    history.evicted_through_ms(),
+                    native.dots.tape_window_ms,
+                )
+                .filter(move |cell| floor.is_none_or(|floor| cell.quantity >= floor))
+            });
         tiers::native_tape_summary(
-            &std::mem::take(&mut marks.tape),
+            copied.chain(std::mem::take(&mut marks.tape).iter()),
             timeline,
             prices,
             native.dots,
@@ -714,6 +731,12 @@ fn correlate_tier(
     }
 }
 
+/// One reduction through [`ReductionFloor`].
+#[cfg(test)]
+fn shows_reduction(event: &LiquidityEvent, history: &LiquidityHistory) -> bool {
+    ReductionFloor::new(history).shows(event)
+}
+
 /// Whether a reduction is worth a marker. Display floors: an unattributed
 /// pull must be deep (fraction of its level, or a full pull) AND big (share of
 /// the book's reference) to draw; aligned reductions are exempt, and the cap
@@ -730,22 +753,58 @@ fn correlate_tier(
 /// The per-layer display switches apply after correlation, so bubbles keep
 /// their matched evidence (and their consumption marks) even when the
 /// depletion markers themselves are hidden.
-fn shows_reduction(event: &LiquidityEvent, history: &LiquidityHistory) -> bool {
-    let config = history.config();
-    match event.evidence {
-        LiquidityEvidence::AggressionAligned => return config.show_aligned_depletion,
-        LiquidityEvidence::DepthOnly if !config.show_unattributed_reductions => return false,
-        LiquidityEvidence::DepthOnly => {}
+///
+/// The pull share is read once, and a scale's top size is computed once for
+/// a run of reductions under the same scale, so a window of thousands costs
+/// what its scale steps do.
+struct ReductionFloor<'a> {
+    history: &'a LiquidityHistory,
+    share: Decimal,
+    /// The last scale's top band cut and the top size it gives.
+    last: Option<(i32, Option<Decimal>)>,
+}
+
+impl<'a> ReductionFloor<'a> {
+    fn new(history: &'a LiquidityHistory) -> Self {
+        let share = Decimal::from_f32(history.config().min_unattributed_pull_share)
+            .unwrap_or(Decimal::ZERO);
+        Self {
+            history,
+            share,
+            last: None,
+        }
     }
-    let reference = match config.intensity_mode {
-        IntensityMode::Fixed(maximum) => Some(maximum),
-        IntensityMode::VisibleP99 => history
-            .heat_scale_at(event.timestamp_ms)
-            .and_then(|scale| scale.top_size()),
-    };
-    let share = Decimal::from_f32(config.min_unattributed_pull_share).unwrap_or(Decimal::ZERO);
-    (event.full_removal || event.fraction >= config.min_unattributed_reduction)
-        && event.removed >= reference.unwrap_or_default() * share
+
+    fn shows(&mut self, event: &LiquidityEvent) -> bool {
+        let config = self.history.config();
+        match event.evidence {
+            LiquidityEvidence::AggressionAligned => return config.show_aligned_depletion,
+            LiquidityEvidence::DepthOnly if !config.show_unattributed_reductions => return false,
+            LiquidityEvidence::DepthOnly => {}
+        }
+        if !(event.full_removal || event.fraction >= config.min_unattributed_reduction) {
+            return false;
+        }
+        if self.share.is_zero() {
+            return event.removed >= Decimal::ZERO;
+        }
+        let reference = match config.intensity_mode {
+            IntensityMode::Fixed(maximum) => Some(maximum),
+            IntensityMode::VisibleP99 => {
+                self.history
+                    .heat_scale_at(event.timestamp_ms)
+                    .and_then(|scale| match self.last {
+                        Some((cut, top)) if cut == scale.cuts[14] => top,
+                        _ => {
+                            let top = scale.top_size();
+                            self.last = Some((scale.cuts[14], top));
+                            top
+                        }
+                    })
+            }
+        };
+        event.removed >= reference.unwrap_or_default() * self.share
+    }
 }
 
 /// Keep the `limit` reductions the safety cap ranks first (aligned

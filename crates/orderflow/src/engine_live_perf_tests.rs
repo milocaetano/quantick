@@ -9,6 +9,8 @@ use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
 use std::hint::black_box;
 
+#[path = "live_half_budget_tests.rs"]
+mod live_half_budget_tests;
 #[path = "engine_live_reuse_tests.rs"]
 mod live_reuse_tests;
 #[path = "engine_mark_blocks_tests.rs"]
@@ -298,6 +300,7 @@ fn full_depth_projection_cost() {
     ] {
         let built = Instant::now();
         let mut session = session(15, averaging, window_ms);
+        session.engine.view.leaves_tape_marks = true;
         let setup_ms = millis(built.elapsed());
         let health = session.engine.health();
         let (live_ms, settled_ms, rebuilt) = worker_loop(&mut session);
