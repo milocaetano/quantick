@@ -35,6 +35,8 @@ sh tools/verify.sh --no-ci                # fmt, guards, clippy and the tests of
 
 Anything else docks through a port: [new-extension](../.claude/skills/new-extension/SKILL.md).
 
+Why the gates exist: [what each one prevents, with the commit that shows it](agentic-development.md#what-each-gate-prevents).
+
 ## Read next
 
 [architecture.md](architecture.md) · [glossary.md](glossary.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [control plane](control-plane/README.md) · [pine-dialect.md](pine-dialect.md) · [ADRs](architecture/decisions/) · [all docs](README.md)
