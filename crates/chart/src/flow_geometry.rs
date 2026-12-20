@@ -422,7 +422,7 @@ impl<'a> ProjectedLayout<'a> {
             let x0 = self.slot_edge_x(base);
             let step = self.slot_edge_x(base + 1) - x0;
             (step.is_finite() && step > 0.0)
-                .then(|| move |x: f32| (base as f64 + f64::from((x - x0) / step)).max(0.0))
+                .then_some(move |x: f32| (base as f64 + f64::from((x - x0) / step)).max(0.0))
         };
         let Some(at) = near(self.first_bar_index) else {
             return slots.start..slots.start;
