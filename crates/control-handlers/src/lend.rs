@@ -18,8 +18,8 @@
 //!
 //! Three names, three jobs: the family's owner trait is the port its handlers
 //! act through; its host trait lends one borrow of that owner for a call (an
-//! `Option` where a window may have none); `lent_host!` generates the host
-//! from this trait, so no family writes it by hand.
+//! `Option` where a window may have none); `lent_host!` writes the host's
+//! blanket over this trait, so the window gains no impl per family.
 
 /// The window, lending its split borrow for the length of one call.
 pub trait WorkspaceLender {

@@ -56,7 +56,7 @@ macro_rules! ui_command_host {
 
 ui_command_host! {
     /// Any host capable of executing UI commands through `control-handlers`.
-    /// Each family bound is a lent host; see `quantick_control_handlers::lend`.
+    /// Most bounds are lent family hosts; see `quantick_control_handlers::lend`.
     trait WindowHost
         + SwitchHost
         + CanvasHost
