@@ -5,7 +5,7 @@
 use quantick_orderbook::BookLevel;
 use rust_decimal::Decimal;
 
-use crate::engine::{BookPublished, OrderflowHealth};
+use quantick_orderflow::engine::{BookPublished, OrderflowHealth};
 
 /// What the "book now" line reads from.
 pub const BOOK_NOW_HOVER: &str =

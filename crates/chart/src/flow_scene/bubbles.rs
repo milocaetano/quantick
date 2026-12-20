@@ -533,7 +533,7 @@ fn label(
     if radius.is_nan() || radius < bubbles.label_min_radius {
         return;
     }
-    let Some(text) = quantick_orderflow::config::labels::bubble_label(
+    let Some(text) = crate::flow_words::labels::bubble_label(
         trade.quantity,
         trade.trade_count,
         trade.folded_marks,

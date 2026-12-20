@@ -15,6 +15,8 @@ use quantick_control_host::authority::{WIDGET_MODULE_ID, spec_descriptor};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use quantick_chart::flow_words::widgets::big_trades::{BigTradesParams, big_trades};
+use quantick_chart::flow_words::widgets::depth::{DepthInput, build_depth};
 use quantick_chart::widgets::big_trades::{BigTradesLayout, NotionalUnit, big_trades_view};
 use quantick_chart::widgets::depth::{
     DEPTH_RESTING_BAR_SHARE, DEPTH_VOLUME_BAR_SHARE, depth_rows_per_side, depth_view,
@@ -30,8 +32,6 @@ use quantick_engine::civil::TzOffset;
 use quantick_engine::trade_tape::TradeTape;
 use quantick_orderflow::engine::BookLadder;
 use quantick_orderflow::history::Aggression;
-use quantick_orderflow::widgets::big_trades::{BigTradesParams, big_trades};
-use quantick_orderflow::widgets::depth::{DepthInput, build_depth};
 use quantick_stores::config::{FeedCapabilities, NotionalKind, WidgetSetup};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};

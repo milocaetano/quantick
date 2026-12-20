@@ -4,11 +4,11 @@
 //! Chrome, not data: everything it names keeps drawing while it is hidden,
 //! and it stands down rather than print over a stack of indicator chips.
 
+use crate::flow_words::legend::{LegendGlyph, legend_entries};
 use quantick_appearance::color::{RgbaExt, TRANSPARENT};
 use quantick_appearance::scene::{Align, Mesh, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba};
 use quantick_orderflow::config::BubbleColors;
-use quantick_orderflow::config::legend::{LegendGlyph, legend_entries};
 use quantick_orderflow::config::painting::{
     LEGEND_BAND_WIDTH_PX, LEGEND_BORDER_WIDTH_PX, LEGEND_CORNER_RADIUS_PX, LEGEND_DOT_WIDTH_PX,
     LEGEND_ENTRY_GAP_PX, LEGEND_ENTRY_HEIGHT_PX, LEGEND_ENTRY_PADDING_PX, LEGEND_FONT_PX,

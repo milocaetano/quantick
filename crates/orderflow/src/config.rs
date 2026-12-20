@@ -15,11 +15,9 @@ pub use bubble_display_scale::{
 pub mod crown;
 pub mod dressing;
 pub(crate) mod exact;
-pub mod labels;
 mod lane;
 mod lane_fold;
 mod lane_view;
-pub mod legend;
 mod palette;
 pub mod theme;
 mod tick_bubbles;
@@ -664,4 +662,3 @@ mod config_tests;
 
 pub mod controls;
 pub mod painting;
-pub mod preview;

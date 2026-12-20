@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_engine::Side;
 use rust_decimal::Decimal;
 
-use crate::history::Aggression;
+use quantick_orderflow::history::Aggression;
 
 /// The span the footer totals cover, ending at the passed clock.
 pub const BIG_TRADES_WINDOW_MS: i64 = 300_000;
