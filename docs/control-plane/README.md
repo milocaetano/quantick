@@ -10,6 +10,8 @@ to honour.
   rendered from the registry [on demand](#on-demand-outputs), never committed.
 - [Control contract](control-contract.md) fixes identifier, schema, revision,
   authority, limit, tool-surface, determinism, and trade-annotation rules.
+- [Published schema compatibility](published-schema-compatibility.md)
+  pins released schemas against same-version breaks.
 - [Text notes](text-notes.md) explains chosen sizes, chart zoom and persistence.
 - [ADR 0001](adr-0001-local-transport-and-instance-discovery.md) selects the
   local transport and running-instance discovery mechanism.
