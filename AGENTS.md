@@ -40,7 +40,7 @@ Load only relevant `.agents/skills/` adapters.
 | `feed` | `FeedEvent`/`FeedCommand`, adapters. |
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `sources` | Feed config vocabulary and history reach. |
-| `orderflow` | Liquidity history, grouping, timeline, heatmaps; told the time. |
+| `orderflow` | Heatmaps over `orderflow-core` (history, grouping, timeline); told the time. |
 | `engine` | Trades in, bars out; civil dates. |
 | `orderbook` | L2 book core. |
 | `control` | Control-plane contracts and `fake` ports. |

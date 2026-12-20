@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::config::IntensityMode;
-use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, win_snapshot};
+use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, win_snapshot};
 use crate::interaction::LiquidityEvent;
 
 const AT_MS: i64 = 100;

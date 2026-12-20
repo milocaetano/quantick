@@ -1,5 +1,5 @@
-use super::super::config::DisplayGrouping;
 use super::*;
+use crate::capture::DisplayGrouping;
 use std::str::FromStr as _;
 
 fn dec(value: &str) -> Decimal {

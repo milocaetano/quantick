@@ -4,9 +4,10 @@ use rust_decimal::Decimal;
 
 use crate::capture::{CaptureConfig, CaptureSettings};
 pub use crate::capture::{
-    DEFAULT_ADAPTIVE_ROWS, DisplayGrouping, IntensityMode, MAX_ADAPTIVE_ROWS,
-    MAX_BUBBLE_CLUSTER_MS, MAX_DISPLAY_GROUP_MULTIPLE, MAX_LIQUIDITY_CORRELATION_MS,
-    MAX_RETENTION_MS, MIN_ADAPTIVE_ROWS, MIN_RETENTION_MS,
+    DEFAULT_ADAPTIVE_ROWS, DEFAULT_BUBBLE_CLUSTER_MS, DEFAULT_LIQUIDITY_CORRELATION_MS,
+    DEFAULT_RETENTION_MS, DisplayGrouping, IntensityMode, MAX_ADAPTIVE_ROWS, MAX_BUBBLE_CLUSTER_MS,
+    MAX_DISPLAY_GROUP_MULTIPLE, MAX_LIQUIDITY_CORRELATION_MS, MAX_RETENTION_MS, MIN_ADAPTIVE_ROWS,
+    MIN_RETENTION_MS,
 };
 use crate::heat_profile::HeatProfile;
 
@@ -110,12 +111,6 @@ pub fn sane_volume_dot_full_quantity(quantity: f64) -> f64 {
     }
 }
 
-/// Default history window: ten hours, so a whole futures day (B3 trades from
-/// 09:00 to 18:25) keeps its story — every bubble since the open, and where a
-/// wall lived, when it was eaten and when it was pulled. The run, aggression
-/// and byte caps below still bound it.
-pub const DEFAULT_RETENTION_MS: i64 = 10 * 60 * 60 * 1_000;
-pub const DEFAULT_BUBBLE_CLUSTER_MS: i64 = 200;
 /// Default window over which prints too small to read are folded together.
 pub const DEFAULT_BUBBLE_DUST_MERGE_MS: i64 = 1_500;
 pub const MAX_BUBBLE_DUST_MERGE_MS: i64 = 30_000;
@@ -124,8 +119,6 @@ pub const MAX_BUBBLE_REGION_ROWS: u32 = 64;
 /// Default temporal window of one regional fold.
 pub const DEFAULT_BUBBLE_REGION_MS: i64 = 1_000;
 pub const MAX_BUBBLE_REGION_MS: i64 = 10_000;
-/// Default distance accepted when correlating a depth reduction and aggression.
-pub const DEFAULT_LIQUIDITY_CORRELATION_MS: i64 = 250;
 
 /// Visual palette selected by the renderer.
 #[derive(
@@ -276,18 +269,17 @@ pub struct HeatmapConfig {
 
 impl Default for HeatmapConfig {
     fn default() -> Self {
+        let capture = CaptureConfig::default();
         Self {
             enabled: false,
-            retention_ms: DEFAULT_RETENTION_MS,
-            price_grouping: Decimal::new(1, 2),
+            retention_ms: capture.retention_ms,
+            price_grouping: capture.price_grouping,
             display_grouping: DisplayGrouping::default(),
             opacity: 0.9,
-            // Above one so quiet liquidity sinks into the dark canvas and only
-            // real walls glow; below one paints a dense book edge-to-edge.
-            gamma: 1.8,
+            gamma: capture.gamma,
             show_aggressions: false,
             projection_demand: false,
-            bubble_cluster_ms: DEFAULT_BUBBLE_CLUSTER_MS,
+            bubble_cluster_ms: capture.bubble_cluster_ms,
             bubble_dust_merge_ms: DEFAULT_BUBBLE_DUST_MERGE_MS,
             bubble_region_rows: 1,
             bubble_region_ms: DEFAULT_BUBBLE_REGION_MS,
@@ -304,18 +296,17 @@ impl Default for HeatmapConfig {
             show_gaps: true,
             min_unattributed_reduction: 0.5,
             min_unattributed_pull_share: 0.25,
-            liquidity_correlation_ms: DEFAULT_LIQUIDITY_CORRELATION_MS,
+            liquidity_correlation_ms: capture.liquidity_correlation_ms,
             show_legend: true,
             show_status_badge: true,
             palette: theme::PaletteChoice::Inherited,
-            max_history_runs: 500_000,
-            // A WIN day is several hundred thousand aggressions after deal coalescing.
-            max_history_bytes: 160 * 1024 * 1024,
-            max_aggressions: 1_000_000,
+            max_history_runs: capture.max_history_runs,
+            max_history_bytes: capture.max_history_bytes,
+            max_aggressions: capture.max_aggressions,
             max_visible_cells: 12_000,
             max_aggression_primitives: 700,
-            intensity_mode: IntensityMode::BookScale,
-            heat_profile: HeatProfile::default(),
+            intensity_mode: capture.intensity_mode,
+            heat_profile: capture.heat_profile,
         }
     }
 }

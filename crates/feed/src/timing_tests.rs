@@ -2,7 +2,7 @@
 //! status bar; the hover formats as the bar does.
 
 use super::*;
-use quantick_orderflow::format_window_ms;
+use quantick_orderflow_core::lane_window::format_window_ms;
 
 #[test]
 fn lag_cell_reports_replay_live_and_waiting() {

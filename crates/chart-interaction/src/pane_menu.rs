@@ -3,7 +3,7 @@ use crate::drawing_model::{ChartPoint, DrawingId};
 use crate::pane::{DrawingFact, MenuIntent, Model, ObjectAction};
 use crate::trade_display::{TRADES_BROKER, TRADES_LIVE, TRADES_REPLAY, TradeDisplay, TradeScope};
 use quantick_layers::{ChartLayer, LayerBlock};
-use quantick_orderflow::{
+use quantick_orderflow_core::lane_window::{
     LaneWindow, MAX_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_WINDOW_MS, lane_window_label,
     lane_window_options, lane_window_pick, same_lane_window,
 };

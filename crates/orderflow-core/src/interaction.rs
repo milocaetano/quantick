@@ -502,7 +502,7 @@ fn fold_clusters<K: Ord>(
 /// the volume dots' fold, whose key already holds the window. It sums what
 /// every fold sums (quantity, the bought share, matched evidence, ids), so matched
 /// evidence survives. A cluster with no key passes through untouched.
-pub(crate) fn fold_by_key<K: Ord>(
+pub fn fold_by_key<K: Ord>(
     clusters: Vec<AggressionCluster>,
     key_of: impl Fn(&AggressionCluster) -> Option<K>,
 ) -> Vec<AggressionCluster> {
@@ -518,7 +518,7 @@ pub fn sort_clusters(clusters: &mut [AggressionCluster]) {
 }
 
 /// The order [`sort_clusters`] puts two clusters in.
-pub(crate) fn cluster_order(a: &AggressionCluster, b: &AggressionCluster) -> std::cmp::Ordering {
+pub fn cluster_order(a: &AggressionCluster, b: &AggressionCluster) -> std::cmp::Ordering {
     a.first_timestamp_ms
         .cmp(&b.first_timestamp_ms)
         .then_with(|| a.last_timestamp_ms.cmp(&b.last_timestamp_ms))
@@ -716,7 +716,7 @@ pub fn correlate_liquidity(
 /// events were processed against them identically: an event walks its
 /// candidates nearest first, so what it gives the newer ones is the greedy
 /// over them alone with its carried share taken off its budget.
-pub(crate) fn correlate_carried(
+pub fn correlate_carried(
     events: &mut [LiquidityEvent],
     clusters: &mut [AggressionCluster],
     correlation_ms: i64,

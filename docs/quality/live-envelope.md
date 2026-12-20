@@ -76,7 +76,7 @@ error; nothing vanishes uncounted.
 | --- | --- | --- |
 | A pane's tape (`ChartState::trades`, `state.rs`) | none in code; `RETAINED_TRADES_PER_PANE` = 3,960,000 is the envelope | nothing is evicted. `retained_trades` on the health line reports the largest pane; `LIVE_ENVELOPE_EXCEEDED` warns once when a pane crosses the envelope (again if another pane becomes the one past it, or after the tape is back inside), with the excess. An evicting cap is a product decision (below) |
 | A pane's bars (`ChartState::bars`) | none in code; `RETAINED_BARS_PER_PANE` = 79,200 at tick:50 is the envelope | nothing is evicted; `LIVE_ENVELOPE_EXCEEDED` carries the pane's bars beside the envelope's |
-| Heatmap aggressions and liquidity runs (`crates/orderflow/src/history.rs`, `HeatmapConfig`) | existing caps: 30 min retention, 100,000 aggressions, 500,000 runs, 64 MiB | the oldest leave the canvas; counted, cumulative, as `APP_HEALTH_SUMMARY.heatmap_aggressions_evicted` / `heatmap_runs_evicted` (the active tab's book, like every `heatmap_*` field) |
+| Heatmap aggressions and liquidity runs (`crates/orderflow-core/src/history.rs`, `HeatmapConfig`) | existing caps: 30 min retention, 100,000 aggressions, 500,000 runs, 64 MiB | the oldest leave the canvas; counted, cumulative, as `APP_HEALTH_SUMMARY.heatmap_aggressions_evicted` / `heatmap_runs_evicted` (the active tab's book, like every `heatmap_*` field) |
 
 ### Other bounded state on the live path
 

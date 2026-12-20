@@ -1,49 +1,10 @@
 use super::*;
-use crate::LiquidityHistory;
-use crate::config::{HeatmapConfig, IntensityMode};
+use crate::capture::{CaptureConfig, IntensityMode};
 use crate::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE, HeatProfile};
+use crate::history::fixtures::{
+    WIN_ASKS, WIN_BIDS, WIN_TOUCH, btc_books, mt5_win_books, win_snapshot,
+};
 use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
-
-/// A real B3 mini-index book, lots per 5-point level: 74 asks ascending from
-/// the touch, then 72 bids descending from the touch.
-pub(crate) const WIN_ASKS: [u32; 74] = [
-    79, 151, 321, 378, 434, 418, 422, 410, 455, 401, 470, 451, 517, 583, 558, 705, 664, 430, 487,
-    529, 592, 527, 525, 514, 499, 478, 428, 524, 445, 456, 420, 386, 405, 367, 450, 362, 520, 460,
-    557, 463, 566, 533, 509, 640, 420, 374, 645, 342, 459, 345, 520, 385, 421, 465, 358, 299, 671,
-    399, 513, 344, 378, 348, 546, 258, 489, 376, 582, 333, 319, 275, 359, 291, 593, 391,
-];
-pub(crate) const WIN_BIDS: [u32; 72] = [
-    15, 178, 339, 310, 259, 249, 345, 363, 524, 501, 604, 492, 583, 980, 588, 547, 590, 469, 578,
-    466, 483, 565, 579, 651, 537, 535, 405, 434, 731, 585, 580, 434, 447, 1213, 374, 407, 483, 511,
-    377, 331, 365, 407, 367, 577, 371, 317, 339, 356, 315, 313, 301, 282, 433, 607, 252, 327, 272,
-    270, 289, 288, 326, 359, 289, 623, 341, 257, 290, 508, 484, 436, 263, 326,
-];
-
-/// The best bid; the best ask is one 5-point level above it.
-pub(crate) const WIN_TOUCH: i64 = 99_995;
-
-/// `bids` descending and `asks` ascending from the touch, 5 points apart.
-pub(crate) fn win_snapshot(update_id: u64, bids: &[u32], asks: &[u32]) -> BookSnapshot {
-    let levels = |sizes: &[u32], from: i64, step: i64| -> Vec<BookLevel> {
-        sizes
-            .iter()
-            .enumerate()
-            .map(|(index, size)| {
-                BookLevel::new(
-                    Decimal::from(from + step * index as i64),
-                    Decimal::from(*size),
-                )
-                .unwrap()
-            })
-            .collect()
-    };
-    BookSnapshot::new(
-        update_id,
-        levels(bids, WIN_TOUCH, -5),
-        levels(asks, WIN_TOUCH + 5, 5),
-        BookCoverage::Full,
-    )
-}
 
 fn win_sample() -> Vec<Decimal> {
     WIN_ASKS
@@ -97,10 +58,9 @@ fn heat_scale_golden() {
 
 #[test]
 fn the_scale_is_measured_on_the_whole_newest_book() {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
-        enabled: true,
+    let mut history = LiquidityHistory::new(CaptureConfig {
         price_grouping: Decimal::from(5),
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     });
     assert_eq!(HeatScale::measure(&history), None);
     history
@@ -136,43 +96,6 @@ fn calm_shares(bands: &[u32]) -> [f64; 4] {
         share(|band| band >= 6),
         share(|band| band >= 15),
     ]
-}
-
-/// A real depth fixture (`tests/fixtures`): each snapshot's bids and asks,
-/// touch first, counted in `unit`s of the book's size.
-pub(crate) fn real_book(source: &str, unit: &str) -> Vec<[Vec<u32>; 2]> {
-    let unit: Decimal = unit.parse().unwrap();
-    let sides: Vec<Vec<u32>> = source
-        .lines()
-        .filter(|line| !line.starts_with('#'))
-        .map(|line| {
-            line.split(' ')
-                .skip(2)
-                .map(|size| (size.parse::<Decimal>().unwrap() / unit).to_u32().unwrap())
-                .collect()
-        })
-        .collect();
-    sides
-        .chunks(2)
-        .map(|pair| [pair[0].clone(), pair[1].clone()])
-        .collect()
-}
-
-/// Binance BTCUSDT perpetual, 200 levels a side, counted in thousandths of
-/// a coin.
-pub(crate) fn btc_books() -> Vec<[Vec<u32>; 2]> {
-    real_book(
-        include_str!("../../tests/fixtures/btcusdt_2026_12_16_depth.txt"),
-        "0.001",
-    )
-}
-
-/// The MT5 DOM of WINZ26, about ten levels a side, in lots.
-fn mt5_win_books() -> Vec<[Vec<u32>; 2]> {
-    real_book(
-        include_str!("../../tests/fixtures/winz26_2026_12_15_mt5_depth.txt"),
-        "1",
-    )
 }
 
 /// One side of a deep book of log-normal sizes (median a quarter) from a
@@ -357,10 +280,9 @@ fn deep_snapshot(count: usize, far: usize, far_size: u32, wall: u32) -> BookSnap
 }
 
 fn measured(snapshot: BookSnapshot) -> Option<HeatScale> {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
-        enabled: true,
+    let mut history = LiquidityHistory::new(CaptureConfig {
         price_grouping: Decimal::from(5),
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     });
     history.install_snapshot(0, 1, snapshot).unwrap();
     HeatScale::measure(&history)
@@ -418,7 +340,7 @@ fn a_wall_that_comes_and_goes_does_not_move_the_scale() {
 fn a_new_profile_reads_the_retained_book_in_its_own_cuts_at_once() {
     let mut history = win_history();
     assert_eq!(history.heat_scale_at(0).unwrap().ranks, DEFAULT);
-    let calm = HeatmapConfig {
+    let calm = CaptureConfig {
         heat_profile: CALM_HEAT_PROFILE,
         ..history.config.clone()
     };
@@ -430,11 +352,10 @@ fn a_new_profile_reads_the_retained_book_in_its_own_cuts_at_once() {
 
 /// Six updates of a shallow WIN book, its fourth bid a wall every other one.
 fn blinking_wall(heat_profile: HeatProfile) -> LiquidityHistory {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
-        enabled: true,
+    let mut history = LiquidityHistory::new(CaptureConfig {
         price_grouping: Decimal::from(5),
         heat_profile,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     });
     let bids = &WIN_BIDS[..10];
     let asks = &WIN_ASKS[..10];
@@ -455,10 +376,9 @@ fn blinking_wall(heat_profile: HeatProfile) -> LiquidityHistory {
 }
 
 fn win_history() -> LiquidityHistory {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
-        enabled: true,
+    let mut history = LiquidityHistory::new(CaptureConfig {
         price_grouping: Decimal::from(5),
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     });
     history
         .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
@@ -504,11 +424,10 @@ fn a_later_book_never_changes_the_scale_of_a_past_instant() {
 /// retention's cutoff already did.
 #[test]
 fn a_capped_history_reads_the_scale_at_its_cutoff_before_it() {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
-        enabled: true,
+    let mut history = LiquidityHistory::new(CaptureConfig {
         price_grouping: Decimal::from(5),
         max_history_runs: 1,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     });
     history
         .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))

@@ -21,8 +21,11 @@ nothing of the chart in it:
   the synchronization status, the diagnostic counters and the projection caches,
   driven synchronously by whoever holds it.
 
-It depends on `quantick-engine` (bars, trades) and `quantick-orderbook` (depth
-events) and on nothing above them. No egui, no channels, no network, no wall
+`history`, `grouping`, `timeline`, `interaction` and `scale` live in
+`quantick-orderflow-core` and are re-exported here under the same paths.
+
+It depends on `quantick-orderflow-core`, `quantick-engine` (bars, trades) and
+`quantick-orderbook` (depth events) and on nothing above them. No egui, no channels, no network, no wall
 clock: every projection cache is keyed by what it was built from, never by a
 time, and the caller tells the engine how old the settled half is
 (`SettledAge`, from the worker's `SettledCadence`): when new history may reach
@@ -32,7 +35,7 @@ settled and live halves took; their numbers reach the diagnostic counters and
 never an output.
 
 Drawn heat never changes colour. A band is coloured on the book's heat
-scale (`history/heat_scale.rs`) in force when it began: a step function of
+scale (the core's `history/heat_scale.rs`) in force when it began: a step function of
 book time measured from the book up to then and extended only at its newest
 end, so the colour is fixed when the band seals. Nothing drawn beside it
 enters: no pan, zoom or cell cap recolours it. Before any book was measured a

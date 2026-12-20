@@ -13,31 +13,24 @@
 //! clock that times each half.
 
 pub mod book_worker;
-pub mod capture;
 pub use capture::{CaptureConfig, CaptureSettings};
+pub use quantick_orderflow_core::{
+    capture, flow_read, grouping, heat_profile, history, interaction, lane_window, scale,
+    tape_clock, timeline,
+};
 pub mod config;
 mod config_door;
 mod constants;
 pub mod duty_cycle;
 pub mod engine;
-pub mod flow_read;
 pub mod frame_stages;
-pub mod grouping;
-pub mod heat_profile;
 pub use heat_profile::{BandRanks, BandRanksError, HeatProfile};
 pub mod heat_ramp;
 pub use heat_ramp::HeatRamp;
-pub mod history;
-mod in_force;
-pub mod interaction;
-pub mod lane_window;
 pub mod pane_tape;
 pub mod projection;
 pub mod rebuild_cause;
-pub mod scale;
-pub mod tape_clock;
 pub mod tape_view;
-pub mod timeline;
 
 // This facade is intentionally wider than the first UI integration. Keeping
 // the public DTOs here gives later renderers one stable import surface.
@@ -100,13 +93,16 @@ static TEST_ALLOCATOR: quantick_engine::work_meter::Counting =
     quantick_engine::work_meter::Counting;
 
 #[cfg(test)]
-mod lane_window_tests;
+mod flow_read_tests;
+
+#[cfg(test)]
+mod heat_profile_view_tests;
+
+#[cfg(test)]
+mod history_view_tests;
 
 #[cfg(test)]
 mod pane_tape_tests;
-
-#[cfg(test)]
-mod tape_clock_tests;
 
 #[cfg(test)]
 mod tape_view_tests;

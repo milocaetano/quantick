@@ -87,7 +87,7 @@ impl LaneWindow {
     }
 
     /// Market time the lane shows, given the automatic reference — the recent
-    /// bars' typical duration ([`reserved_span_ms`](crate::reserved_span_ms)).
+    /// bars' typical duration ([`reserved_span_ms`](crate::timeline::reserved_span_ms)).
     /// Both modes end in the same clamp to the accepted window range.
     #[must_use]
     pub fn resolve_ms(self, reference_ms: i64) -> i64 {
@@ -108,7 +108,7 @@ impl LaneWindow {
     /// The factor the clustering window is divided by (reference over resolved
     /// window), so a cluster covers a constant distance on screen.
     #[must_use]
-    pub(crate) fn cluster_scale(self, reference_ms: i64) -> f64 {
+    pub fn cluster_scale(self, reference_ms: i64) -> f64 {
         reference_ms.max(1) as f64 / self.resolve_ms(reference_ms).max(1) as f64
     }
 

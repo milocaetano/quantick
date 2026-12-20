@@ -1,4 +1,5 @@
-use super::*;
+use crate::history::TapeAge;
+use crate::lane_window::*;
 
 /// One duration, one wording. The tape's axis and the menu that sets its
 /// window sit a hand's width apart, so "1.5 min" under the tape while the

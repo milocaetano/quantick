@@ -4,7 +4,7 @@ use crate::drawing_model::{ChartPoint, DrawingId};
 use crate::pane_ask::PaneAsk;
 use crate::viewport::Viewport;
 use quantick_layers::ChartLayer;
-use quantick_orderflow::LaneWindow;
+use quantick_orderflow_core::lane_window::LaneWindow;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -139,7 +139,7 @@ pub enum MenuIntent {
 /// [`MenuIntent::SetLaneWindow`] on the wire, through the parser the tape's
 /// typed window uses, so a typo is refused rather than guessed.
 mod lane_window_wire {
-    use quantick_orderflow::LaneWindow;
+    use quantick_orderflow_core::lane_window::LaneWindow;
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 
     pub fn serialize<S: Serializer>(window: &LaneWindow, out: S) -> Result<S::Ok, S::Error> {
