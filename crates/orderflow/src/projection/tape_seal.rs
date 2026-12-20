@@ -14,7 +14,9 @@ use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
 use super::dots::{native_grouping, window_start};
-use super::{AggressionPrimitive, HeatmapProjection, PriceWindow, TapeFacts, VolumeDots, pending};
+use super::{
+    AggressionPrimitive, CellRun, HeatmapProjection, PriceWindow, TapeFacts, VolumeDots, pending,
+};
 use crate::HeatmapConfig;
 use crate::config::theme::OrderflowRenderStyle;
 use crate::interaction::AggressionCluster;
@@ -157,23 +159,25 @@ fn sealed_cells<'a>(
     front: Option<&AggressionCluster>,
     through_ms: i64,
     window_ms: i64,
-) -> &'a [AggressionCluster] {
+) -> CellRun<'a> {
     let front = front
         .map_or(through_ms, |cell| {
             window_start(cell.first_timestamp_ms, window_ms)
         })
         .min(through_ms);
-    window_run(facts, front, through_ms, window_ms)
+    facts
+        .clusters
+        .range(window_run(facts, front, through_ms, window_ms))
 }
 
-/// The cells of `facts` whose window starts in `from_ms..through_ms`. Cells
-/// are ordered by their first execution, so the run is contiguous.
+/// Where the cells of `facts` whose window starts in `from_ms..through_ms`
+/// lie. Cells are ordered by their first execution, so the run is contiguous.
 pub(super) fn window_run(
     facts: &TapeFacts,
     from_ms: i64,
     through_ms: i64,
     window_ms: i64,
-) -> &[AggressionCluster] {
+) -> std::ops::Range<usize> {
     let window = |cell: &AggressionCluster| window_start(cell.first_timestamp_ms, window_ms);
     let low = facts
         .clusters
@@ -181,7 +185,7 @@ pub(super) fn window_run(
     let high = facts
         .clusters
         .partition_point(|cell| window(cell) < through_ms);
-    &facts.clusters[low..high.max(low)]
+    low..high.max(low)
 }
 
 /// The accepted prints a published frame does not hold yet, as the native

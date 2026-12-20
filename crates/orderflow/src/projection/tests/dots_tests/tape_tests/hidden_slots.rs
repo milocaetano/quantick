@@ -177,7 +177,14 @@ fn slot_omission_keeps_subfloor_pending_prefix_and_same_frame_handoff_exact() {
     let prefix = frame_at(&history, &timeline, prices("90", "110"), &dots);
     assert!(live_marks(&prefix).is_empty());
     assert_eq!(
-        prefix.tape_facts.as_ref().unwrap().clusters[0].quantity,
+        prefix
+            .tape_facts
+            .as_ref()
+            .unwrap()
+            .clusters
+            .first()
+            .unwrap()
+            .quantity,
         dec("6")
     );
     let suffix = Trade {

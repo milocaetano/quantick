@@ -12,13 +12,13 @@ const WINDOW_MS: i64 = 600_000;
 const WARMUP_DELTAS: usize = 5;
 /// Deltas counted.
 const DELTAS: u64 = 30;
-/// What one delta's live half may allocate. Calibrated at 16,590,730 bytes
-/// in 26,715 allocations a delta, declared about 2% over: the 17,374,964
-/// bytes in 27,077 allocations a delta took while each held lane run was
-/// drafted and coloured again every pass, and each fresh run's bands took
-/// an allocation, are over it. The counts are the same in debug and release.
-const DELTA_BYTES: u64 = 16_900_000;
-const DELTA_ALLOCS: u64 = 26_900;
+/// What one delta's live half may allocate. Calibrated at 16,141,519 bytes
+/// in 2,785 allocations a delta, declared about 2% over: the 16,590,738
+/// bytes in 26,715 allocations a delta took while every pass cloned the
+/// sealed native cells instead of sharing them are over it. The counts are
+/// the same in debug and release.
+const DELTA_BYTES: u64 = 16_460_000;
+const DELTA_ALLOCS: u64 = 2_840;
 
 #[test]
 fn a_depth_delta_rebuilds_the_live_half_within_its_budget() {

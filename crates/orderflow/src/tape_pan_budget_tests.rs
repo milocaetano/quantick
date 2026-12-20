@@ -33,8 +33,12 @@ const NEW_DATA_STEP_BYTES: u64 = 44 * 1_024 * 1_024;
 /// and the held book going on from its last read. Reading the whole held book
 /// again makes it about 83 MB, and refolding both tapes past retention about
 /// 220 MB. Calibrated at 49.3 MB a step within retention and 51.1 MB past
-/// it, declared at about one and a quarter times that, under either.
-const NEW_DATA_BOOK_STEP_BYTES: u64 = 60 * 1_024 * 1_024;
+/// it, declared at about one and a quarter times that, under either. The
+/// first continued live pass after a fold also seals the folded cells into
+/// one shared chunk, about 5.4 MB the meter counts as an allocation where
+/// growing a list in place was a reallocation it does not count: 63.5 MB
+/// past retention, under the budget by about 2%.
+const NEW_DATA_BOOK_STEP_BYTES: u64 = 62 * 1_024 * 1_024;
 
 #[test]
 fn a_tape_pan_step_redraws_only_the_held_tape() {

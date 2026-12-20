@@ -50,7 +50,7 @@ fn pending_projection_stage_costs_for_complete_native_cells() {
     measure("clone native facts", || facts.clusters.clone());
     measure("clone native primitives", || actual.aggressions.clone());
     measure("clone and canonical-sort native facts", || {
-        let mut clusters = facts.clusters.clone();
+        let mut clusters = facts.clusters.to_vec();
         sort_clusters(&mut clusters);
         clusters
     });
@@ -64,7 +64,7 @@ fn pending_projection_stage_costs_for_complete_native_cells() {
     });
     measure("clone facts and derive all tier primitives", || {
         tape_tier(
-            facts.clusters.clone(),
+            facts.clusters.to_vec(),
             &scene.timeline,
             scene.prices,
             reference,
@@ -83,7 +83,7 @@ fn pending_projection_stage_costs_for_complete_native_cells() {
     let from = Decimal::from(from);
     let now_window = window_start(now, scene.dots.tape_window_ms);
     measure("exact time moments and x coordinates only", || {
-        for cluster in &facts.clusters {
+        for cluster in facts.clusters.iter() {
             let x = if window_start(cluster.last_timestamp_ms, scene.dots.tape_window_ms)
                 == now_window
             {
@@ -97,17 +97,17 @@ fn pending_projection_stage_costs_for_complete_native_cells() {
         }
     });
     measure("exact price to y coordinates only", || {
-        for cluster in &facts.clusters {
+        for cluster in facts.clusters.iter() {
             black_box(scene.prices.y_unclamped(cluster.price));
         }
     });
     measure("area sizes only", || {
-        for cluster in &facts.clusters {
+        for cluster in facts.clusters.iter() {
             black_box(normalized_area_size(cluster.quantity, reference));
         }
     });
     measure("buy shares and matched fractions only", || {
-        for cluster in &facts.clusters {
+        for cluster in facts.clusters.iter() {
             black_box((cluster.buy_share(), cluster.matched_fraction()));
         }
     });

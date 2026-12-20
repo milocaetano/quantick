@@ -408,7 +408,7 @@ pub struct HeatmapProjection {
 /// bookkeeping for its next pass, and a painter's frame never holds one.
 #[derive(Debug, Clone, Default)]
 pub struct TapeFacts {
-    pub clusters: Vec<crate::interaction::AggressionCluster>,
+    pub clusters: super::NativeCells,
     pub evicted_through_ms: Option<i64>,
     pub floored_quantity: Decimal,
     /// First recorded native window per recent UTC date, not the visible front.

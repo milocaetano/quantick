@@ -100,7 +100,11 @@ impl TapeDotMemory {
         let cells = &source.facts.clusters;
         let first = cells.partition_point(|cell| window(cell) < from);
         let overlay = source.overlay.map_or(&[][..], |overlay| &overlay.cells[..]);
-        let windows = cells[first..].iter().chain(overlay).map(window);
+        let windows = cells
+            .range(first..usize::MAX)
+            .iter()
+            .chain(overlay)
+            .map(window);
         Some(self.priced(below.is_none(), starts_over, windows, view))
     }
 
