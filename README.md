@@ -25,6 +25,8 @@
 
 > **Status:** in active development and used daily on crypto and Brazilian (B3) futures. APIs still change. **Orders are paper by default**; routing to a MetaTrader 5 account exists but is off until enabled in configuration.
 
+**New to the code?** Read [docs/onboarding.md](docs/onboarding.md) first: the crate map, one command each to build, run and test, and where to change what.
+
 ## What it is
 
 Quantick is a desktop program for reading order flow: who traded, at what price, and how the resting orders in the book reacted. It runs on your machine, reads public market data, and keeps what it saves in local files.
@@ -138,10 +140,6 @@ The backtest builds its bars with the same engine builders, which is why a backt
 - Presets for bubbles and the footprint are in [`config/`](config/README.md). Stores are versioned local files; the app never writes your hand-edited `quantick.toml`.
 - A second family of `QUANTICK_*` variables exists only in harness builds, for scripted captures. A harness build's `quantick-app --dump-hook-registry` lists them, and a default build reads only the documented operator settings.
 
-## Build, run and test
-
-Setup, running the app, the test commands and the one check to run before a push are in [CONTRIBUTING.md](CONTRIBUTING.md).
-
 ## Testing
 
 - **Engine code is test-first.** Fixture trades go in, expected bars are stored beside them, and the builder is changed until they match. Those golden files live in each crate's `tests/fixtures/`; the engine's are under [`crates/engine/tests`](crates/engine/tests).
@@ -150,26 +148,9 @@ Setup, running the app, the test commands and the one check to run before a push
 - **Parsers and decoders are fuzzed.** [`fuzz/`](fuzz/README.md) holds `cargo-fuzz` targets for the Pine parser and the Binance, Hyperliquid and MetaTrader decoders.
 - **Structure is tested too.** The [`guards`](crates/guards) crate checks dependency direction, module cycles, file sizes and similar rules on every pull request.
 
-## Where to start reading the code
-
-1. [`docs/architecture.md`](docs/architecture.md): the crate map, where a new indicator, bar type or UI surface goes, and how one trade travels from a feed thread to a painted bar.
-2. [`crates/engine/src/lib.rs`](crates/engine/src/lib.rs) and `bar_registry/`: the bar builders. Start here to see what a bar is.
-3. [`crates/session`](crates/session): how a tab drains a feed, folds trades into panes and reads history.
-4. [`crates/ui-egui/src`](crates/ui-egui/src): the window, `pane/` for the chart and `surfaces/` for the panels.
-5. [`docs/glossary.md`](docs/glossary.md) for the terms, and [`docs/README.md`](docs/README.md) for the rest of the documentation.
-
 ## Documentation
 
-| For | Read |
-| --- | --- |
-| The layers and where a feature goes | [docs/architecture.md](docs/architecture.md) |
-| Why the structure is the way it is | [Architecture decision records](docs/architecture/decisions/) |
-| Terms | [docs/glossary.md](docs/glossary.md) |
-| Replay, the heatmap, Pine | [market-replay](docs/market-replay.md), [liquidity-map](docs/liquidity-map.md), [pine-dialect](docs/pine-dialect.md) |
-| Paper trading | [docs/ux/paper-trading.md](docs/ux/paper-trading.md) |
-| The control plane and agent access | [docs/control-plane/](docs/control-plane/), [crates/mcp/README.md](crates/mcp/README.md) |
-| The MetaTrader 5 bridge | [bridge/mt5/README.md](bridge/mt5/README.md) |
-| Everything else | [docs/README.md](docs/README.md) |
+[docs/onboarding.md](docs/onboarding.md) first, then [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/architecture/decisions/); [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks; [docs/README.md](docs/README.md) indexes the rest, including [paper trading](docs/ux/paper-trading.md), the [control plane](docs/control-plane/) and the [MetaTrader 5 bridge](bridge/mt5/README.md).
 
 ## What an agent can and cannot do
 
