@@ -5,6 +5,9 @@ nothing of the chart in it:
 
 - `history` — the authoritative `LiquidityHistory`: honest coverage of the L2
   book over time, resting-liquidity runs, aggressions, tape age.
+  Apart from a level appearing, vanishing or leaving the view, a run is cut only when a bucket total moves more than 10%; it keeps its opening
+  quantity, so a reduction's `before`/`removed` are exact to that 10% band and
+  smaller reductions never become events.
 - `grouping` — price grouping of displayed liquidity into visual runs.
 - `timeline` — bars and the live edge laid out as a `BarTimeline`.
 - `projection` — the settled half of the chart projected once and cached, and

@@ -48,6 +48,10 @@
 //!   name.
 //!
 //! Honesty rules:
+//! - A reduction is a fall in displayed depth of more than the 10% churn band
+//!   (`quantity_diverged`): smaller falls never become events, and `before` is the
+//!   opening quantity of the run it ends, so `before`/`removed` are exact only to
+//!   that band.
 //! - A reduction is a fall in displayed depth. Its label is
 //!   [`DepthOnly`](interaction::LiquidityEvidence::DepthOnly) or
 //!   [`AggressionAligned`](interaction::LiquidityEvidence::AggressionAligned),
