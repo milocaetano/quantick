@@ -305,42 +305,6 @@ impl BarFootprint {
         found
     }
 
-    /// Maximal runs of at least `min_run` consecutive same-side imbalances; a gap breaks the stack.
-    /// Ascending by `low_bucket`, buy before sell.
-    #[must_use]
-    pub fn stacked_zones(
-        &self,
-        ratio: Decimal,
-        min_qty: Decimal,
-        min_run: usize,
-    ) -> Vec<StackedZone> {
-        let imbalances = self.imbalances(ratio, min_qty);
-        let mut zones = Vec::new();
-        for side in [Side::Buy, Side::Sell] {
-            let buckets: Vec<i64> = imbalances
-                .iter()
-                .filter(|i| i.side == side)
-                .map(|i| i.bucket)
-                .collect();
-            let mut run_start = 0usize;
-            for i in 0..buckets.len() {
-                let run_breaks = i + 1 == buckets.len() || buckets[i + 1] != buckets[i] + 1;
-                if run_breaks {
-                    if i + 1 - run_start >= min_run.max(1) {
-                        zones.push(StackedZone {
-                            low_bucket: buckets[run_start],
-                            high_bucket: buckets[i],
-                            side,
-                        });
-                    }
-                    run_start = i + 1;
-                }
-            }
-        }
-        zones.sort_by_key(|zone| (zone.low_bucket, zone.side == Side::Sell));
-        zones
-    }
-
     /// The aggression ratio at one extreme of the bar: dominant side over the other at that level.
     /// `None` for an empty ladder or a zero smaller side: no finite ratio, and a stand-in would
     /// lie.

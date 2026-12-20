@@ -147,40 +147,6 @@ fn empty_diagonal_neighbour_is_gated_by_min_qty_alone() {
 }
 
 #[test]
-fn stacked_zones_need_consecutive_same_side_runs() {
-    // Buy imbalances at 10, 11, 12 (each buy dwarfs the sell below);
-    // an isolated one at 15 must not form a zone of its own.
-    let trades = [
-        trade(0, "9", "1", Side::Sell),
-        trade(1, "10", "30", Side::Buy),
-        trade(2, "11", "30", Side::Buy),
-        trade(3, "12", "30", Side::Buy),
-        trade(4, "15", "30", Side::Buy),
-    ];
-    let fp = ladder(&trades, "1");
-    assert_eq!(
-        fp.stacked_zones(dec("3"), dec("20"), 3),
-        vec![StackedZone {
-            low_bucket: 10,
-            high_bucket: 12,
-            side: Side::Buy
-        }]
-    );
-    // A run of two is not a stack of three.
-    assert!(
-        ladder(
-            &[
-                trade(0, "10", "30", Side::Buy),
-                trade(1, "11", "30", Side::Buy),
-            ],
-            "1"
-        )
-        .stacked_zones(dec("3"), dec("20"), 3)
-        .is_empty()
-    );
-}
-
-#[test]
 fn extreme_ratio_reads_the_ladder_ends_and_refuses_one_sided_levels() {
     // Low level: sell 49.1 vs buy 5 -> 9.82, the reference badge value.
     let fp = ladder(
