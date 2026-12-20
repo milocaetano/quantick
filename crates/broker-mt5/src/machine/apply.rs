@@ -311,11 +311,12 @@ impl BrokerCore {
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
         let idle = !in_flight && self.entries.is_empty() && self.closing.is_empty();
-        if self.has_state && idle && !self.account_unread() {
-            self.reconcile(state);
-        } else {
+        self.recon.paused = !(self.has_state && idle && !self.account_unread());
+        if self.recon.paused {
             // Two transients either side of a skip are not one that persists.
             self.recon.persisting = Persisting::default();
+        } else {
+            self.reconcile(state);
         }
         self.has_state = true;
         events

@@ -48,6 +48,8 @@ pub enum RoutePress {
     HoldRelease,
     /// The choice asked for when leaving with exposure; `None` stays.
     Leave(Option<Leave>),
+    /// Acknowledge the broker's mismatches (`BrokerSession::ack_reconcile`).
+    AckReconcile,
 }
 
 /// What the host knows about the active chart and the config.
@@ -280,6 +282,7 @@ impl BrokerDesk {
                 self.route.cancel_leave();
                 Ok(())
             }
+            RoutePress::AckReconcile => Ok(()),
             RoutePress::Leave(Some(leave)) => self
                 .request(
                     port,

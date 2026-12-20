@@ -53,6 +53,14 @@ pub(crate) fn draw_route_block(ui: &mut egui::Ui, sheet: &Sheet) -> Option<Route
             press = Some(RoutePress::ToggleList);
         }
     });
+    if let Some((line, ackable)) = &sheet.reconcile {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(line).color(palette.text_muted()));
+            if *ackable && ui.small_button("Acknowledge").clicked() {
+                press = Some(RoutePress::AckReconcile);
+            }
+        });
+    }
     if !sheet.open {
         return press;
     }

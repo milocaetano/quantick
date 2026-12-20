@@ -7,6 +7,14 @@ use std::collections::BTreeSet;
 
 use quantick_engine::Side;
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Why entries wait while a persisting mismatch is unacknowledged.
+pub const UNRECONCILED: &str = "the broker and the book disagree - the trader must acknowledge it in the Trading panel (trade.reconcile.ack)";
+/// Why entries wait while the bridge cannot list the account.
+pub const ACCOUNT_UNREAD: &str =
+    "the broker's account could not be read - entries wait until it can";
 
 /// A net position on the watched symbol: positive long, negative short.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,16 +25,25 @@ pub struct PositionLine {
 }
 
 /// One own working order on the watched symbol.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct OrderLine {
     pub ticket: u64,
+    #[serde(with = "SideDef")]
+    #[schemars(with = "SideDef")]
     pub side: Side,
     pub volume: Decimal,
     pub price: Decimal,
 }
 
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "Side", rename_all = "snake_case")]
+enum SideDef {
+    Buy,
+    Sell,
+}
+
 /// The broker's own exposure on a symbol other than the watched one.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SymbolSummary {
     pub symbol: String,
     pub net: Decimal,
@@ -54,7 +71,7 @@ pub struct Observed {
 
 /// One disagreement between the local view and the broker: where it is,
 /// and what each side says.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Mismatch {
     pub symbol: String,
     /// The position's or order's ticket, where one is known.
@@ -63,7 +80,8 @@ pub struct Mismatch {
 }
 
 /// What disagrees, with the broker's and the local numbers verbatim.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum MismatchKind {
     /// The broker holds a position the local book does not.
     PositionUnbooked { broker: Decimal },
@@ -92,6 +110,30 @@ impl Mismatch {
         };
         MismatchKey(self.symbol.clone(), rank, self.ticket)
     }
+
+    /// The broker's net on the watched symbol, for a position mismatch.
+    pub fn broker_net(&self) -> Option<Decimal> {
+        match self.kind {
+            MismatchKind::PositionUnbooked { broker } | MismatchKind::QtyDiffers { broker, .. } => {
+                Some(broker)
+            }
+            MismatchKind::PositionMissing { .. } => Some(Decimal::ZERO),
+            _ => None,
+        }
+    }
+}
+
+/// The book against the broker as a venue last compared them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReconcileReport {
+    /// Each mismatch seen in two states in a row, with the newest numbers.
+    pub mismatches: Vec<Mismatch>,
+    /// Those the trader acknowledged as they stand (`trade.reconcile.ack`).
+    pub acked: Vec<Mismatch>,
+    /// The bridge could not list the account: never read as flat.
+    pub account_unread: bool,
+    /// The last state was not compared: a request in flight, or unread.
+    pub paused: bool,
 }
 
 /// What identifies a [`Mismatch`] across snapshots, whatever its numbers, and

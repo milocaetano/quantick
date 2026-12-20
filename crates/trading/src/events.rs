@@ -344,6 +344,8 @@ pub enum VenueNotice {
     /// resending it could repeat it. Its outcome is whatever the venue's own
     /// state shows next, never assumed.
     OutcomeUnknown { id: Option<OrderId> },
+    /// The trader acknowledged a mismatch: the broker's numbers stand.
+    BrokerAdjustment(crate::reconcile::Mismatch),
 }
 
 impl std::fmt::Display for VenueNotice {
@@ -379,6 +381,10 @@ impl std::fmt::Display for VenueNotice {
             Self::OutcomeUnknown { id: None } => write!(
                 f,
                 "the answer for an action was lost with the link - check the broker's state before acting again"
+            ),
+            Self::BrokerAdjustment(m) => write!(
+                f,
+                "unattributed broker adjustment acknowledged: {m:?}; P&L unknown without a price, quantity only"
             ),
         }
     }

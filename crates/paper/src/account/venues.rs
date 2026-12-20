@@ -600,6 +600,25 @@ impl PaperAccount {
 
     /// Append one broker round trip to its own journal; returns whether it landed.
     pub(super) fn journal_broker(&mut self, trade: &ClosedTrade, mode: TradeMode) -> bool {
+        let rows = history::write_account(mode).to_owned() + &history::write_trade(trade);
+        self.append_broker(trade.closed_ms, &rows)
+    }
+
+    /// The trader's ack, each adjustment a labelled journal comment row, never a round trip.
+    pub fn ack_reconcile(&mut self) -> bool {
+        let Some(events) = self.venue_broker_mut().map(|venue| venue.ack_reconcile()) else {
+            return false;
+        };
+        let stamp_ms = self.broker().and_then(TradingVenue::mark_timestamp_ms);
+        for notice in notices_of(&events) {
+            let _ = self.append_broker(stamp_ms.unwrap_or_default(), &format!("# {notice}\n"));
+        }
+        self.handle_events(events);
+        true
+    }
+
+    /// Append `rows` to the broker journal, a new file named from `stamp_ms`.
+    pub(super) fn append_broker(&mut self, stamp_ms: i64, rows: &str) -> bool {
         if self.symbol.is_empty() {
             return false;
         }
@@ -616,7 +635,7 @@ impl PaperAccount {
         let path = self.broker_journal.path.get_or_insert_with(|| {
             folder.join(format!(
                 "{}.{}",
-                super::utc_compact(trade.closed_ms),
+                super::utc_compact(stamp_ms),
                 history::FILE_EXTENSION
             ))
         });
@@ -630,8 +649,7 @@ impl PaperAccount {
                 history::SessionSource::Broker(TradeMode::Unknown),
             ));
         }
-        text.push_str(history::write_account(mode));
-        text.push_str(&history::write_trade(trade));
+        text.push_str(rows);
         let written = std::fs::create_dir_all(&folder).and_then(|()| {
             use std::io::Write;
             std::fs::OpenOptions::new()

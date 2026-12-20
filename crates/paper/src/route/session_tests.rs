@@ -459,6 +459,26 @@ fn a_trip_latches_every_simulator_and_the_broker_armed_on_another_chart_and_only
 }
 
 #[test]
+fn only_the_trader_acknowledges_a_broker_mismatch() {
+    let (mut session, _wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    let refused = session.ack_reconcile(&mut host, Actor::Trader);
+    assert_eq!(
+        refused,
+        Err(Refusal::NoAccount),
+        "no chart holds a venue yet"
+    );
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    let refused = session.ack_reconcile(&mut host, Actor::Agent);
+    assert_eq!(refused, Err(Refusal::AgentCannotAckReconcile));
+    session
+        .ack_reconcile(&mut host, Actor::Trader)
+        .expect("the trader acks");
+    assert_eq!(session.read(&host).reconcile, Default::default());
+}
+
+#[test]
 fn a_session_tripped_at_start_latches_every_simulator_on_its_first_frame() {
     let (session, _wiring) = session(None, None);
     let mut session = session.tripped(true);

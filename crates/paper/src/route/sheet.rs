@@ -5,6 +5,7 @@
 
 use rust_decimal::Decimal;
 
+use quantick_trading::reconcile::ACCOUNT_UNREAD;
 use quantick_trading::{AccountFacts, BrokerVenue, LinkState};
 use quantick_workspace::dock::DockTab;
 
@@ -138,6 +139,8 @@ pub struct Sheet {
     /// The status line's words while a broker account is shown without a
     /// link: `no link with the broker for 14 s · disarmed`.
     pub status: Option<String>,
+    /// An unacked mismatch (`true`: the trader can ack it), or the account unread.
+    pub reconcile: Option<(String, bool)>,
 }
 
 /// What the REAL row says about the next order: the instrument, what one
@@ -349,6 +352,12 @@ impl BrokerDesk {
             leave_prompt: route.leaving(),
             open: self.sheet_open || route.leaving(),
             status,
+            reconcile: venue.map(BrokerVenue::reconcile).and_then(|r| {
+                let open = r.mismatches.iter().find(|m| !r.acked.contains(m));
+                let unread = r.account_unread.then(|| (ACCOUNT_UNREAD.to_owned(), false));
+                open.map(|m| (format!("broker and book disagree: {m:?}"), true))
+                    .or(unread)
+            }),
         }
     }
 }

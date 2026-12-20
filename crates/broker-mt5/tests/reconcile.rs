@@ -1,6 +1,6 @@
 //! The broker's own lines against the deal-booked book: a disagreement seen
-//! in two states in a row is reported, never patched into the book. Entries
-//! are not blocked on it yet: the next change does that, with the ack.
+//! in two states in a row is reported, never patched into the book, and
+//! blocks entries until the trader acknowledges it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
@@ -8,8 +8,8 @@ mod support;
 use quantick_broker_mt5::machine::BrokerCore;
 use quantick_broker_mt5::wire::EXEC_SCHEMA_VERSION;
 use quantick_engine::Side;
-use quantick_trading::reconcile::MismatchKind;
-use quantick_trading::{OrderIntent, TradingVenue, VenueEvent};
+use quantick_trading::reconcile::{ACCOUNT_UNREAD, MismatchKind, UNRECONCILED};
+use quantick_trading::{OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice};
 use serde_json::{Value, json};
 use support::{AutoBroker, MAGIC, Snapshot, config, connected, deal, dec, position, reply};
 
@@ -77,11 +77,7 @@ fn a_position_the_book_never_booked_is_reported_once_it_persists() {
         vec![MismatchKind::PositionUnbooked { broker }]
     );
     assert!(core.unreconciled_unacked());
-    assert_eq!(
-        core.entry_block(),
-        None,
-        "not enforced until the ack exists"
-    );
+    assert_eq!(core.entry_block(), Some(UNRECONCILED));
 }
 
 #[test]
@@ -138,6 +134,8 @@ fn an_account_the_bridge_could_not_read_is_reported_unread() {
     push_twice(&mut core, &unread);
     assert!(core.account_unread());
     assert!(core.unreconciled().is_empty(), "never compared as flat");
+    assert_eq!(core.entry_block(), Some(ACCOUNT_UNREAD));
+    assert!(core.reconcile_report().account_unread && core.reconcile_report().paused);
     push(&mut core, &Snapshot::new().line());
     assert!(!core.account_unread());
 }
@@ -150,8 +148,7 @@ fn an_ack_holds_while_its_key_persists_and_a_new_key_blocks_again() {
         json!([{"symbol": "WDOZ26", "net_volume": "1", "positions": 1, "orders": 0}]);
     push_twice(&mut core, &elsewhere);
     assert!(core.unreconciled_unacked());
-    let keys: Vec<_> = core.unreconciled().iter().map(|m| m.key()).collect();
-    core.ack_unreconciled(&keys);
+    let _ = core.ack_reconcile();
     assert!(!core.unreconciled_unacked());
     push(&mut core, &elsewhere);
     assert!(!core.unreconciled_unacked(), "sticky while it persists");
@@ -186,16 +183,16 @@ fn an_ack_covers_the_numbers_not_only_the_key() {
     let mut core = long_one();
     let grown = |volume| Snapshot::new().position(position(9, "buy", volume, 100, MAGIC));
     push_twice(&mut core, &grown(2).line());
-    let keys: Vec<_> = core.unreconciled().iter().map(|m| m.key()).collect();
-    core.ack_unreconciled(&keys);
+    let _ = core.ack_reconcile();
     assert!(!core.unreconciled_unacked());
     push(&mut core, &grown(3).line());
-    let (broker, local) = (dec(3), dec(1));
+    let (broker, local) = (dec(3), dec(2));
     assert_eq!(
         kinds(&core),
-        vec![MismatchKind::QtyDiffers { broker, local }]
+        vec![MismatchKind::QtyDiffers { broker, local }],
+        "the ack re-based the book on the broker's 2"
     );
-    assert!(core.unreconciled_unacked(), "a bigger gap is acked again");
+    assert!(core.unreconciled_unacked(), "a bigger gap is unacked again");
 }
 
 #[test]
@@ -250,4 +247,63 @@ fn agreeing_views_never_block() {
     assert!(venue.core().book().position().is_some());
     assert_eq!(venue.core().working_orders().len(), 1);
     assert_eq!(venue.entry_block(), None);
+}
+
+#[test]
+fn entries_wait_on_an_unacked_mismatch_while_a_close_still_goes() {
+    let mut core = long_one();
+    push_twice(
+        &mut core,
+        &Snapshot::new()
+            .position(position(9, "buy", 2, 100, MAGIC))
+            .line(),
+    );
+    let blocked = VenueEvent::Rejected(RejectReason::Blocked(UNRECONCILED));
+    assert_eq!(core.submit(buy()), vec![blocked]);
+    assert!(core.take_outbox().is_empty(), "nothing sent");
+    let _ = core.flatten();
+    assert_eq!(core.take_outbox().len(), 1, "the close goes");
+}
+
+#[test]
+fn the_traders_ack_journals_an_adjustment_and_rebases_the_book() {
+    let mut core = ready();
+    let unbooked = Snapshot::new().position(position(9, "buy", 2, 100, MAGIC));
+    push_twice(&mut core, &unbooked.line());
+    let report = core.reconcile_report();
+    let broker = dec(2);
+    assert_eq!(
+        report.mismatches[0].kind,
+        MismatchKind::PositionUnbooked { broker }
+    );
+    assert!(report.acked.is_empty());
+    let read = serde_json::to_value(&report).unwrap();
+    assert_eq!(
+        read["mismatches"][0]["kind"],
+        json!({"position_unbooked": {"broker": "2"}})
+    );
+    assert_eq!(
+        (
+            read["mismatches"][0]["ticket"].clone(),
+            read["paused"].clone()
+        ),
+        (json!(9), json!(false))
+    );
+    let acked = core.ack_reconcile();
+    match acked.as_slice() {
+        [VenueEvent::Notice(VenueNotice::BrokerAdjustment(m))] => assert_eq!(m.ticket, Some(9)),
+        other => panic!("{other:?}"),
+    }
+    assert!(core.ack_reconcile().is_empty(), "acked once");
+    assert_eq!(core.entry_block(), None, "entries go again");
+    let report = core.reconcile_report();
+    assert_eq!(report.acked, report.mismatches);
+    let grown = Snapshot::new()
+        .deal(deal(601, 501, 9, "buy", "in", "expert", 1, 101))
+        .position(position(9, "buy", 3, 100, MAGIC));
+    push_twice(&mut core, &grown.line());
+    assert!(
+        core.unreconciled().is_empty(),
+        "the next own trade churns no key"
+    );
 }

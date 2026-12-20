@@ -21,7 +21,9 @@ mod apply;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Side, Trade};
-use quantick_trading::reconcile::{Mismatch, MismatchKey, Persisting};
+use quantick_trading::reconcile::{
+    ACCOUNT_UNREAD, Mismatch, Persisting, ReconcileReport, UNRECONCILED,
+};
 use quantick_trading::{
     Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
     OrderIntent, OrderRole, RejectReason, VenueEvent, VenueNotice, VenueRequest,
@@ -255,6 +257,8 @@ struct Reconciling {
     /// Own positions held this session: a close deal arriving after its
     /// position left the snapshot is still ours.
     held: BTreeSet<u64>,
+    /// The last state was not compared.
+    paused: bool,
     /// Own exposure on other symbols, as the last state reported it.
     elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
@@ -400,6 +404,8 @@ impl BrokerCore {
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
+            .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
+            .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
     }
 
     /// Whether the last state could not say what is open elsewhere: the
@@ -967,18 +973,31 @@ impl BrokerCore {
 
     /// Where the broker and the book disagreed in two states in a row, as of
     /// the last state that could be compared. Never patched into the book.
-    /// Reported only: the next change blocks entries on it, with the ack.
     #[must_use]
     pub fn unreconciled(&self) -> &[Mismatch] {
         &self.recon.unreconciled
     }
 
-    /// Let entries through despite these mismatches, each while its key
-    /// persists: a key that goes drops its ack, a new one blocks again.
-    pub fn ack_unreconciled(&mut self, keys: &[MismatchKey]) {
-        let open = self.recon.unreconciled.iter();
-        let acked: Vec<_> = open.filter(|m| keys.contains(&m.key())).cloned().collect();
-        self.recon.acked.extend(acked);
+    pub fn reconcile_report(&self) -> ReconcileReport {
+        ReconcileReport {
+            mismatches: self.recon.unreconciled.clone(),
+            acked: self.recon.acked.clone(),
+            account_unread: self.account_unread(),
+            paused: self.recon.paused,
+        }
+    }
+
+    /// The trader's ack of the mismatches persisting now, each whole; a
+    /// position's re-bases the deal-booked net on the broker's.
+    pub fn ack_reconcile(&mut self) -> Vec<VenueEvent> {
+        let mut fresh = self.recon.unreconciled.clone();
+        fresh.retain(|m| !self.recon.acked.contains(m));
+        for net in fresh.iter().filter_map(Mismatch::broker_net) {
+            self.recon.booked = net;
+        }
+        self.recon.acked.extend(fresh.iter().cloned());
+        let adjusted = |m| VenueEvent::Notice(VenueNotice::BrokerAdjustment(m));
+        fresh.into_iter().map(adjusted).collect()
     }
 
     /// Whether a mismatch is unacknowledged, or changed since its ack.

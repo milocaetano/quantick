@@ -54,6 +54,7 @@ pub struct RouteRead {
     pub route: Route,
     pub broker_enabled: bool,
     pub kill: KillReport,
+    pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
 /// The kill switch as `trade.account.read` reports it.
@@ -150,6 +151,17 @@ impl BrokerSession {
         (!refused).then_some(()).ok_or(Refusal::LinkDown)
     }
 
+    /// The trader's ack of the broker's mismatches now, on the chart holding the venue.
+    pub fn ack_reconcile(&mut self, host: &mut dyn RouteHost, actor: Actor) -> Result<(), Refusal> {
+        if actor == Actor::Agent {
+            return Err(Refusal::AgentCannotAckReconcile);
+        }
+        let home = self.desk.home_tab().and_then(|key| host.account_mut(key));
+        let acked = home.is_some_and(PaperAccount::ack_reconcile);
+        self.refresh(host);
+        acked.then_some(()).ok_or(Refusal::NoAccount)
+    }
+
     /// While tripped, latch a chart opened or a venue built since; until the
     /// trip's day is locked, try again.
     fn hold_kill(&mut self, host: &mut dyn RouteHost) {
@@ -226,6 +238,12 @@ impl BrokerSession {
     /// Carry out a press on the route block or the toolbar notice. Opening the
     /// list first builds the venue, whose rows are the terminal's account facts.
     pub fn press(&mut self, host: &mut dyn RouteHost, press: RoutePress) {
+        if press == RoutePress::AckReconcile {
+            if let Err(refusal) = self.ack_reconcile(host, Actor::Trader) {
+                host.toast(refusal.sentence().to_owned());
+            }
+            return;
+        }
         if matches!(press, RoutePress::OpenList | RoutePress::ToggleList) {
             self.ensure_venue(host);
         }
@@ -287,6 +305,7 @@ impl BrokerSession {
         let sheet = self
             .desk
             .sheet(host, source, host.ticket_quantity(), host.now_ms());
+        let reconcile = self.desk.venue(host).map(BrokerVenue::reconcile);
         RouteRead {
             sheet,
             route: self.desk.route().route(),
@@ -300,6 +319,7 @@ impl BrokerSession {
                 broker_unreached: source.broker_enabled && !self.desk.has_venue(),
                 day_lock_pending: self.day_pending,
             },
+            reconcile: reconcile.unwrap_or_default(),
         }
     }
 
@@ -419,5 +439,10 @@ impl<'a> RouteCall<'a> {
     /// An agent's clear.
     pub fn kill(&mut self, on: bool, actor: Actor) -> Result<(), Refusal> {
         self.session.kill(&mut *self.host, on, actor)
+    }
+
+    /// See [`BrokerSession::ack_reconcile`].
+    pub fn ack_reconcile(&mut self, actor: Actor) -> Result<(), Refusal> {
+        self.session.ack_reconcile(&mut *self.host, actor)
     }
 }

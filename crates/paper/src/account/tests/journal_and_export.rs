@@ -750,3 +750,35 @@ fn the_saved_history_scopes_by_symbol_folder() {
     assert_eq!(one.rows.len(), 1);
     assert_eq!(one.rows[0].symbol, "BBBUSDT");
 }
+
+#[test]
+fn an_acknowledged_broker_mismatch_is_journaled_as_a_labelled_comment_row() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+    let dir = ScratchDir::new("account-reconcile-ack");
+    let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
+    account.set_symbol("ACKX");
+    assert!(!account.ack_reconcile(), "no broker venue, nothing to ack");
+    let (venue, script) = crate::fake_broker::broker(quantick_trading::TradeMode::Demo);
+    account.attach_broker(venue);
+    let mismatch = Mismatch {
+        symbol: "ACKX".to_owned(),
+        ticket: Some(9),
+        kind: MismatchKind::PositionUnbooked {
+            broker: Decimal::from(2),
+        },
+    };
+    let adjusted = quantick_trading::VenueNotice::BrokerAdjustment(mismatch);
+    script.borrow_mut().acks.push(VenueEvent::Notice(adjusted));
+    assert!(account.ack_reconcile());
+    assert!(
+        account.session_trades().is_empty(),
+        "no round trip invented"
+    );
+    let folder = dir.path().join("real-trades").join("ACKX");
+    let file = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+    let text = std::fs::read_to_string(file.path()).unwrap();
+    let row = "# unattributed broker adjustment acknowledged: Mismatch { symbol: \"ACKX\", ticket: Some(9), kind: PositionUnbooked { broker: 2 } }; P&L unknown without a price, quantity only";
+    assert!(text.contains(row), "{text}");
+    let parsed = quantick_sim::history::parse(&text).unwrap();
+    assert!(parsed.trades.is_empty() && parsed.problems.is_empty());
+}

@@ -32,6 +32,7 @@ pub struct Script {
     pub poll_print: Option<Trade>,
     /// Every flatten the account sent.
     pub flattens: u32,
+    pub acks: Vec<VenueEvent>,
 }
 
 struct FakeBroker {
@@ -158,6 +159,9 @@ impl BrokerVenue for FakeBroker {
     }
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.script.borrow().tickets.contains_key(&id)
+    }
+    fn ack_reconcile(&mut self) -> Vec<VenueEvent> {
+        std::mem::take(&mut self.script.borrow_mut().acks)
     }
 }
 

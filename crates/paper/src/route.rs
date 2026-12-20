@@ -144,6 +144,7 @@ pub enum Refusal {
     NotThisAccount,
     AgentCannotArm,
     AgentCannotClearKill,
+    AgentCannotAckReconcile,
     RealNeedsHold,
     ExposureNeedsChoice,
     AgentOrdersOff,
@@ -162,6 +163,7 @@ impl Refusal {
             Self::NotThisAccount => "route.not_this_account",
             Self::AgentCannotArm => "route.agent_cannot_arm",
             Self::AgentCannotClearKill => "route.agent_cannot_clear_kill",
+            Self::AgentCannotAckReconcile => "route.agent_cannot_ack_reconcile",
             Self::RealNeedsHold => "route.real_needs_hold",
             Self::ExposureNeedsChoice => "route.exposure_needs_choice",
             Self::AgentOrdersOff => "route.agent_orders_off",
@@ -182,6 +184,7 @@ impl Refusal {
             Self::NotThisAccount => "the terminal is not logged into that kind of account",
             Self::AgentCannotArm => "only the trader's own hand arms a broker account",
             Self::AgentCannotClearKill => "only the trader's own hand clears the kill switch",
+            Self::AgentCannotAckReconcile => "only the trader acknowledges a broker mismatch",
             Self::RealNeedsHold => {
                 "a REAL account arms only by holding its row in the Trading panel"
             }

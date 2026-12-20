@@ -167,6 +167,16 @@ pub trait BrokerVenue: TradingVenue {
             ..KillBridge::default()
         }
     }
+
+    /// The book against the broker's state; the default compares nothing.
+    fn reconcile(&self) -> crate::reconcile::ReconcileReport {
+        crate::reconcile::ReconcileReport::default()
+    }
+
+    /// The trader's ack of what [`Self::reconcile`] reports, as adjustments.
+    fn ack_reconcile(&mut self) -> Vec<VenueEvent> {
+        Vec::new()
+    }
 }
 
 /// What builds the one broker venue the first time a route needs it, with

@@ -81,6 +81,7 @@ impl PaperOwner for RouteWindow {
             footer: None,
             leave_pending: self.route.leaving(),
             kill: quantick_paper::route::KillReport::default(),
+            reconcile: Default::default(),
         })
     }
     fn request_route(&mut self, request: RouteRequest) -> Result<(), Refusal> {
@@ -355,4 +356,23 @@ fn an_agent_trips_the_kill_switch_but_only_the_trader_clears_it() {
         .expect("the trader clears it");
     assert_eq!(cleared["tripped"], false);
     assert_eq!(cleared["broker"], serde_json::Value::Null);
+}
+
+#[test]
+fn only_the_trader_acknowledges_a_broker_mismatch_and_the_read_reports_it() {
+    use crate::trade_reconcile::Ack;
+    let mut window = SessionWindow(quantick_paper::route::BrokerSession::default());
+    let mut access = FakeAccess::with_budget(0);
+    let agent = FakeWindow::assistant();
+    let refused = call::<Ack, _>(&mut window, &mut access, &agent, &json!({}))
+        .expect_err("an agent never acknowledges");
+    assert_eq!(
+        route_code(&refused),
+        Some("route.agent_cannot_ack_reconcile")
+    );
+    assert_eq!(refused.code.as_str(), codes::PERMISSION_DENIED);
+    let read = call::<AccountReadInput, _>(&mut window, &mut access, &agent, &json!({})).unwrap();
+    let reconcile = &read["reconcile"];
+    assert_eq!(reconcile["mismatches"], json!([]));
+    assert_eq!(reconcile["account_unread"], false);
 }
