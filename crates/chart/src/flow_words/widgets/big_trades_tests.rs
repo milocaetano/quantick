@@ -2,7 +2,7 @@ use quantick_engine::Side;
 use rust_decimal::Decimal;
 
 use super::big_trades::{BIG_TRADES_WINDOW_MS, BigTrade, BigTradesParams, big_trades};
-use crate::history::Aggression;
+use quantick_orderflow::history::Aggression;
 
 fn d(text: &str) -> Decimal {
     text.parse().expect("fixture decimal")

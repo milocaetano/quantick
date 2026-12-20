@@ -2,12 +2,12 @@
 //! a bubble sized by notional, the threshold chips and the five-minute
 //! footer.
 
+use crate::flow_words::widgets::big_trades::{
+    BIG_TRADES_WINDOW_MS, BigTrade, BigTrades, MIN_NOTIONAL_PRESETS,
+};
 use quantick_appearance::Token;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
-use quantick_orderflow::widgets::big_trades::{
-    BIG_TRADES_WINDOW_MS, BigTrade, BigTrades, MIN_NOTIONAL_PRESETS,
-};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 

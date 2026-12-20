@@ -4,7 +4,7 @@
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::{BubbleRenderMode, BubbleSizeReference, ConsumptionMark};
+use quantick_orderflow::config::{BubbleRenderMode, BubbleSizeReference, ConsumptionMark};
 
 /// The cluster window, or raw.
 #[must_use]

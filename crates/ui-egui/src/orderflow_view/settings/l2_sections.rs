@@ -4,9 +4,9 @@
 //! `show`; the tab composes them in order and commits whatever changed once.
 
 use eframe::egui;
+use quantick_chart::flow_words::health_words::{BOOK_NOW_HOVER, BookHealthWords};
 use quantick_orderflow::config::theme::PaletteChoice;
 use quantick_orderflow::engine::BookPublished;
-use quantick_orderflow::health_words::{BOOK_NOW_HOVER, BookHealthWords};
 use quantick_orderflow::{DisplayGrouping, HeatmapConfig, IntensityMode};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};

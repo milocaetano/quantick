@@ -1,5 +1,5 @@
+use crate::flow_words::widgets::depth::{DepthModel, DepthRow};
 use quantick_appearance::Token;
-use quantick_orderflow::widgets::depth::{DepthModel, DepthRow};
 use rust_decimal::Decimal;
 
 use super::depth::{DEPTH_CLIPPED, DEPTH_COLUMNS, DEPTH_EMPTY, DepthView, depth_view};

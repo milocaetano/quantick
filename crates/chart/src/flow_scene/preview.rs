@@ -140,7 +140,7 @@ fn resting_walls(input: &PreviewInput<'_>, opacity: f32) -> ScenePrim {
     // make additions and reductions visible without animation or live data.
     let style = input.style;
     let mut quads = Quads::default();
-    for (y, height, x0, x1, intensity, side) in quantick_orderflow::config::preview::WALLS {
+    for (y, height, x0, x1, intensity, side) in crate::flow_words::preview::WALLS {
         let band = input.normalized_rect(x0, x1, y - height / 2.0, y + height / 2.0);
         let rgb = style.resting_rgb(side, intensity);
         let alpha = opacity.clamp(0.0, 1.0) * 0.94;
@@ -156,7 +156,7 @@ fn resting_walls(input: &PreviewInput<'_>, opacity: f32) -> ScenePrim {
 /// A subdued price path gives the liquidity/trade interaction context while
 /// keeping the preview focused on the order-flow layers.
 fn price_path(input: &PreviewInput<'_>) -> ScenePrim {
-    let points = quantick_orderflow::config::preview::PATH
+    let points = crate::flow_words::preview::PATH
         .into_iter()
         .map(|(x, y)| [input.x(x), input.y(y)])
         .collect();
