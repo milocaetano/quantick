@@ -3620,6 +3620,7 @@ version = "0.1.0"
 name = "quantick-trading"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "quantick-engine",
  "rust_decimal",
  "schemars",
