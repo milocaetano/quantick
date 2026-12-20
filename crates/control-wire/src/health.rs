@@ -363,6 +363,13 @@ pub struct FlowDiagnosisSnapshot {
     /// What the newest read of a held tape's book cost; absent before one.
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub held_book_read_ms: Option<CanonicalDecimal>,
+    /// Pieces of market time left before a held tape is whole and drawn. A
+    /// hold folds a few pieces a worker pass, so the app never freezes on
+    /// it; until whole, the held stretch reads as book still loading. Zero
+    /// once whole; a fold in pieces also writes `HEATMAP_TAPE_FOLD_CHANGED`
+    /// with `tape` `held` and `outcome` `folding` where it starts and
+    /// `folded` where it ends.
+    pub held_fold_pending_pieces: WireU64,
 }
 
 impl FlowDiagnosisSnapshot {
@@ -384,6 +391,7 @@ impl FlowDiagnosisSnapshot {
             held_book_continued: WireU64::new(rebuilds.held_book_continued),
             held_book_reread_causes: counted(&rebuilds.held_book_reread),
             held_book_read_ms: milliseconds(rebuilds.held_book_read_us),
+            held_fold_pending_pieces: WireU64::new(rebuilds.held_fold_pending_pieces),
         }
     }
 }

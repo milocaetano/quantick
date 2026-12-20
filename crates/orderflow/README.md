@@ -53,7 +53,7 @@ Which file owns each half, and what it writes:
 | settled | `engine_project.rs` → `projection.rs` `project_settled`, `projection/heat_blocks.rs` | `HEATMAP_SETTLED_REBUILT` | `settled_rebuild_causes`, `recent_settled_rebuild_causes` |
 | live | `engine_project.rs` → `projection.rs` `project_live`, `projection/lane_heat.rs` | — | `live_rebuild_causes`, `pan_refusals` |
 | live native tape | `projection/tape_reuse.rs`, `projection/tape_seal.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=live` | `tape_continued`, `tape_refold_causes` |
-| held tape | `engine_past_tape.rs` → `projection/past_tape.rs`, `projection/past_fold.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held` | `held_tape_fold_ms`, `held_tape_continued`, `held_tape_refold_causes` |
+| held tape | `engine_past_tape.rs` → `projection/past_tape.rs`, `projection/past_fold.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held` | `held_tape_fold_ms`, `held_tape_continued`, `held_tape_refold_causes`, `held_fold_pending_pieces` |
 | held book | `projection/past_book.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held_book` | `held_book_read_ms`, `held_book_continued`, `held_book_reread_causes` |
 | frame stages | `frame_stages.rs` | — | `frame_stages` |
 | settings | `engine_settings.rs` | `HEATMAP_CONFIG_CHANGED` | — |
@@ -119,7 +119,15 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   exposed (`projection/past_fold.rs`); `held_tape_continued` counts those.
   `held_tape_refold_causes` counts the folds of every block: `unsealed`
   (the first since the hold), `moved` (a jump to blocks the last fold shares
-  none of), and the live tape's codes.
+  none of), and the live tape's codes. A fold of new blocks goes a few
+  pieces of market time a worker pass (`FoldStep`, `projection/past_tape.rs`;
+  `HELD_FOLD_PIECES_PER_PASS` in `projection/constants.rs`), marks and book
+  alike, each pass going on from the last, so a first hold never freezes
+  the app; the tape is published once whole, and until then the held
+  stretch reads as book still loading. `held_fold_pending_pieces` counts
+  the pieces left, and `HEATMAP_TAPE_FOLD_CHANGED` with `outcome`
+  `folding` and `folded` marks where such a fold starts and ends; the
+  passes between write no line.
 - **Whether the held book was read again.** A held tape near now reads its
   book again as the book arrives. A read goes on from where the last one
   stopped, sweeping only the runs that changed since and copying the bands

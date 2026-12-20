@@ -253,6 +253,11 @@ pub struct RebuildRecord {
     /// What the newest read of a held tape's book cost, as
     /// [`Self::held_tape_fold_us`].
     pub held_book_read_us: u64,
+    /// Pieces of market time the newest pass of a held tape's fold reached
+    /// (`HELD_FOLD_PIECES_PER_PASS` at most).
+    pub held_fold_pass_pieces: u64,
+    /// Pieces left before the held tape is whole and drawn; zero once it is.
+    pub held_fold_pending_pieces: u64,
     /// The newest settled rebuilds' causes, oldest first.
     pub recent_settled: VecDeque<SettledCause>,
     /// What last dropped the cache, until a rebuild names it.
@@ -323,6 +328,16 @@ impl RebuildRecord {
         }
         self.held_tape_fold_us = cost_us;
         self.last_held_tape.replace(fold) != Some(fold)
+    }
+
+    /// Note a pass of a held tape's fold; `true` when a fold in pieces
+    /// starts or ends, the two moments worth a journal line.
+    pub(crate) fn note_held_pass(&mut self, folded: usize, pending: usize) -> bool {
+        let was = self.held_fold_pending_pieces;
+        let wide = |pieces: usize| u64::try_from(pieces).unwrap_or(u64::MAX);
+        self.held_fold_pass_pieces = wide(folded);
+        self.held_fold_pending_pieces = wide(pending);
+        (was == 0) != (pending == 0)
     }
 
     /// Count what a read of a held tape's book did and what it cost; `true`

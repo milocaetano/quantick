@@ -128,3 +128,20 @@ pub(super) fn journal_tape_fold(symbol: &str, tape: &str, fold: TapeFold) {
         "order-flow native tape fold changed"
     );
 }
+
+/// Journal a held tape's fold in pieces starting, with the pieces it has
+/// left, or ending at zero: whole and drawn, or dropped with its hold. The
+/// passes between are counted (`held_fold_pending_pieces`), never journalled.
+pub(super) fn journal_held_pieces(symbol: &str, pending_pieces: usize) {
+    tracing::info!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "HEATMAP_TAPE_FOLD_CHANGED",
+        symbol,
+        tape = "held",
+        outcome = if pending_pieces > 0 { "folding" } else { "folded" },
+        pending_pieces,
+        action = "observe",
+        "order-flow held tape fold in pieces changed"
+    );
+}

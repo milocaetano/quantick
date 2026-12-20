@@ -287,12 +287,16 @@ impl BookEngine {
             && drawn.draws_the_live_half_of(&live_key)
         {
             let frame = Arc::clone(frame);
-            if *drawn == live_key {
+            let folding = held
+                .as_ref()
+                .is_some_and(super::past_tape::HeldTape::folding);
+            if *drawn == live_key && !folding {
                 self.view.held = held;
                 return Some(frame);
             }
-            // Only the held end moved: the frame stands, and the held tape is
-            // all a pan redraws, from what it was folded from.
+            // Only the held end moved, or the held tape is still folding: the
+            // frame stands, and the held tape is all a pass redraws, from
+            // what it was folded from.
             *drawn = live_key;
             self.draw_past(request, &settled, dots.as_ref(), (held, true), clock);
             return Some(frame);

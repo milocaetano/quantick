@@ -127,7 +127,8 @@ impl<'a> BookRead<'a> {
     }
 
     /// The book over `[from_ms, until_ms)` and `lead` ([`project_past_heat`](super::project_past_heat)),
-    /// continued from the last read where it can be.
+    /// continued from the last read where it can be; with `through_ms`, as
+    /// if the recorded book ended there ([`read_book`]).
     pub(crate) fn read(
         &mut self,
         history: &LiquidityHistory,
@@ -135,11 +136,12 @@ impl<'a> BookRead<'a> {
         lead: (i64, bool),
         prices: PriceWindow,
         grouping: EffectiveGrouping,
+        through_ms: Option<i64>,
     ) -> Arc<PastHeat> {
         let started = (self.clock)();
         let (heat, book, outcome) = read_book(
             history,
-            blocks,
+            (blocks, through_ms),
             lead,
             prices,
             grouping,
@@ -169,9 +171,13 @@ impl<'a> BookRead<'a> {
 /// [`project_past_heat`](super::project_past_heat) documents, going on from
 /// `previous` where nothing it read can have changed. Returns what this read
 /// was read from and, when there was a book to read, whether it continued.
+///
+/// With `through_ms` the sweep stops there, as a read made when the newest
+/// book stood there stops: the next read goes on from its cut, so a book
+/// read piece by piece is the one read at once.
 pub(super) fn read_book(
     history: &LiquidityHistory,
-    (blocks_from_ms, blocks_until_ms): (i64, i64),
+    ((blocks_from_ms, blocks_until_ms), through_ms): ((i64, i64), Option<i64>),
     (lead_ms, lead_capped): (i64, bool),
     prices: PriceWindow,
     grouping: EffectiveGrouping,
@@ -184,7 +190,12 @@ pub(super) fn read_book(
     );
     let mut heat = PastHeat::empty(from_ms, until_ms, prices, grouping);
     (heat.lead_ms, heat.lead_capped) = (lead_ms, lead_capped);
-    heat.bbo_lines = super::past_bbo_lines(history, from_ms, until_ms);
+    // A read that stops short is the next read's to go on from, never drawn:
+    // its lines and gaps wait for the whole read.
+    let drawn = through_ms.is_none();
+    if drawn {
+        heat.bbo_lines = super::past_bbo_lines(history, from_ms, until_ms);
+    }
     let config = history.config();
     let span_ms = until_ms - from_ms;
     if !config.lane_depth_drawn() || span_ms <= 0 {
@@ -199,25 +210,28 @@ pub(super) fn read_book(
         |time_ms: i64| (time_ms.clamp(from_ms, until_ms) - from_ms) as f64 / span_ms as f64;
     let retained_ms = history.retention_start_ms();
     let start_ms = retained_ms.map_or(from_ms, |retained| retained.max(from_ms));
+    let newest_ms = history.latest_book_ms().unwrap_or(until_ms);
     let window = GroupingWindow {
         start_ms,
         end_ms: until_ms,
-        open_run_end_ms: history.latest_book_ms().unwrap_or(until_ms),
+        open_run_end_ms: through_ms.map_or(newest_ms, |through| newest_ms.min(through)),
         price_low: prices.low,
         price_high: prices.high,
     };
     let kept = kept(previous, &heat, history, window);
     let truncated_ms = history.truncated_through_ms();
+    // No run that starts after the sweep's end is swept.
+    let runs_until_ms = window.open_run_end_ms.saturating_add(1).min(until_ms);
     let (runs, cut) = match &kept {
         Ok(book) => sweep_resumable(
-            history.runs_intersecting(book.sweep.cut_ms.saturating_sub(1), until_ms),
+            history.runs_intersecting(book.sweep.cut_ms.saturating_sub(1), runs_until_ms),
             grouping,
             window,
             Some(&book.sweep),
             truncated_ms,
         ),
         Err(_) => sweep_resumable(
-            history.runs_intersecting(start_ms, until_ms),
+            history.runs_intersecting(start_ms, runs_until_ms),
             grouping,
             window,
             None,
@@ -323,7 +337,7 @@ pub(super) fn read_book(
     finish_coloured(&mut beside, config);
     cells.extend(beside);
     heat.cells = cells;
-    if config.show_gaps {
+    if config.show_gaps && drawn {
         heat.gaps = book_gaps(history, from_ms, until_ms, |time_ms| {
             Some(fraction(time_ms))
         });
