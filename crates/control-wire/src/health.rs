@@ -348,6 +348,19 @@ pub struct FlowDiagnosisSnapshot {
     /// before one.
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub held_tape_fold_ms: Option<CanonicalDecimal>,
+    /// Reads of a held tape's book that went on from the last read, cutting
+    /// only the runs that changed since. A held tape near now reads its book
+    /// again whenever new book arrives.
+    pub held_book_continued: WireU64,
+    /// Reads of a held tape's whole book, by cause: `unsealed` (the first
+    /// read since the hold), `moved` (other blocks, lead, price rows or
+    /// grouping), `fold_settings`, `coverage` (a snapshot or a gap),
+    /// `history_cut` (a prune or reset reached the runs read) and `unscaled`
+    /// (coloured with no heat scale).
+    pub held_book_reread_causes: BTreeMap<String, WireU64>,
+    /// What the newest read of a held tape's book cost; absent before one.
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub held_book_read_ms: Option<CanonicalDecimal>,
 }
 
 impl FlowDiagnosisSnapshot {
@@ -365,12 +378,20 @@ impl FlowDiagnosisSnapshot {
             tape_refold_causes: counted(&rebuilds.tape_refolded),
             held_tape_continued: WireU64::new(rebuilds.held_tape_continued),
             held_tape_refold_causes: counted(&rebuilds.held_tape_refolded),
-            held_tape_fold_ms: (rebuilds.held_tape_fold_us > 0).then(|| {
-                let micros = i64::try_from(rebuilds.held_tape_fold_us).unwrap_or(i64::MAX);
-                canonical_decimal(Decimal::new(micros, 3))
-            }),
+            held_tape_fold_ms: milliseconds(rebuilds.held_tape_fold_us),
+            held_book_continued: WireU64::new(rebuilds.held_book_continued),
+            held_book_reread_causes: counted(&rebuilds.held_book_reread),
+            held_book_read_ms: milliseconds(rebuilds.held_book_read_us),
         }
     }
+}
+
+/// `micros` in milliseconds; absent when zero, before any reading.
+fn milliseconds(micros: u64) -> Option<CanonicalDecimal> {
+    (micros > 0).then(|| {
+        let micros = i64::try_from(micros).unwrap_or(i64::MAX);
+        canonical_decimal(Decimal::new(micros, 3))
+    })
 }
 
 fn counted<K: Display>(counts: &BTreeMap<K, u64>) -> BTreeMap<String, WireU64> {

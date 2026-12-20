@@ -314,3 +314,90 @@ fn a_clipped_range_is_dated_by_its_last_change() {
         assert_eq!(dated, expected, "x{multiple}");
     }
 }
+
+/// A book that changes a few levels at each instant, some instants twice,
+/// recorded as a history records it: `(runs ended, runs open)` after each
+/// instant.
+fn recorded_book() -> Vec<(i64, Vec<LiquidityRun>)> {
+    let mut seed = 11_u64;
+    let mut next = move |below: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % below
+    };
+    let mut open: BTreeMap<(u8, i64), LiquidityRun> = BTreeMap::new();
+    let mut ended = Vec::new();
+    let mut recorded = Vec::new();
+    // Instants from before the window's start; every third one twice.
+    for step in 0..120_i64 {
+        let at_ms = step / 3 * 2 * 25 + (step % 3).min(1) * 25 - 200;
+        for _ in 0..6 {
+            let side = u8::try_from(next(2)).unwrap();
+            let price = 98 + i64::try_from(next(8)).unwrap();
+            if let Some(mut run) = open.remove(&(side, price)) {
+                run.end_ms = Some(at_ms);
+                ended.push(run);
+            }
+            let quantity = next(5);
+            if quantity > 0 {
+                let side = if side == 0 {
+                    BookSide::Bid
+                } else {
+                    BookSide::Ask
+                };
+                let level = run(side, &price.to_string(), &quantity.to_string(), at_ms, None);
+                open.insert((side_key(side), price), level);
+            }
+        }
+        let mut runs = ended.clone();
+        runs.extend(open.values().cloned());
+        recorded.push((at_ms, runs));
+    }
+    recorded
+}
+
+/// A sweep resumed at each new instant of a recorded book returns, beside
+/// the runs the sweeps before it settled, exactly the runs one whole sweep
+/// returns: at one and at two levels a range, from a window start some runs
+/// began before, at instants a second change shares.
+#[test]
+fn a_resumed_sweep_returns_what_a_whole_sweep_returns() {
+    for multiple in [1, 2] {
+        let grouping =
+            EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), Decimal::ONE, dec("5"));
+        let (mut settled, mut cut): (Vec<VisualLiquidityRun>, Option<SweepCut>) =
+            (Vec::new(), None);
+        for (at_ms, runs) in recorded_book()
+            .into_iter()
+            .filter(|(at_ms, _)| (1..1_000).contains(at_ms))
+        {
+            let window = GroupingWindow {
+                open_run_end_ms: at_ms,
+                ..window()
+            };
+            let whole = sweep_grouped_runs(&runs, [&coverage(0, None)], grouping, window).runs;
+            let tail = runs.iter().filter(|run| {
+                cut.as_ref()
+                    .is_none_or(|cut| run.end_ms.is_none_or(|end_ms| end_ms >= cut.cut_ms))
+            });
+            let (fresh, next) = sweep_resumable(tail, grouping, window, cut.as_ref());
+            let mut resumed: Vec<VisualLiquidityRun> = settled
+                .iter()
+                .cloned()
+                .chain(fresh.iter().cloned())
+                .collect();
+            resumed.sort_unstable_by(visual_run_order);
+            assert_eq!(resumed, whole, "x{multiple} at {at_ms}");
+            let next = next.expect("a cut");
+            assert_eq!(
+                next.cut_ms, at_ms,
+                "x{multiple}: a sweep stops at the newest book"
+            );
+            settled.extend(fresh.into_iter().filter(|run| run.end_ms < next.cut_ms));
+            cut = Some(next);
+        }
+        assert!(
+            settled.len() > 50,
+            "x{multiple}: the book settles runs to resume over"
+        );
+    }
+}

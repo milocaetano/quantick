@@ -10,14 +10,11 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 
 use super::bbo_lines::{BboLine, StepPoint};
-use super::heat_cells::{
-    DraftCell, HeatKey, book_gaps, bucket_rows, finish_cells, liquidity_reference,
-};
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
     HISTORY_EVICTED, HeatmapCell, HeatmapProjection, PriceWindow,
 };
-use crate::grouping::{EffectiveGrouping, GroupingWindow, sweep_grouped_runs};
+use crate::grouping::EffectiveGrouping;
 use crate::history::LiquidityHistory;
 
 /// The recorded book over a past tape's blocks. Horizontal positions are
@@ -363,132 +360,16 @@ impl Placement {
 #[must_use]
 pub fn project_past_heat(
     history: &LiquidityHistory,
-    (blocks_from_ms, blocks_until_ms): (i64, i64),
-    (lead_ms, lead_capped): (i64, bool),
+    blocks: (i64, i64),
+    lead: (i64, bool),
     prices: PriceWindow,
     grouping: EffectiveGrouping,
 ) -> PastHeat {
-    let lead_ms = lead_ms.max(0);
-    let (from_ms, until_ms) = (
-        blocks_from_ms.saturating_sub(lead_ms),
-        blocks_until_ms.saturating_add(lead_ms),
-    );
-    let mut heat = PastHeat::empty(from_ms, until_ms, prices, grouping);
-    (heat.lead_ms, heat.lead_capped) = (lead_ms, lead_capped);
-    heat.bbo_lines = super::past_bbo_lines(history, from_ms, until_ms);
-    let config = history.config();
-    let span_ms = until_ms - from_ms;
-    if !config.lane_depth_drawn() || span_ms <= 0 {
-        return heat;
-    }
-    // A held tape near NOW re-reads its trail as the book arrives
-    // ([`PastHeat::fits`]).
-    heat.recorded_until_ms = history
-        .latest_book_ms()
-        .map_or(from_ms, |latest| latest.clamp(from_ms, until_ms));
-    let fraction =
-        |time_ms: i64| (time_ms.clamp(from_ms, until_ms) - from_ms) as f64 / span_ms as f64;
-    let retained_ms = history.retention_start_ms();
-    let start_ms = retained_ms.map_or(from_ms, |retained| retained.max(from_ms));
-    let grouped = sweep_grouped_runs(
-        history.runs_intersecting(start_ms, until_ms),
-        history.coverage_segments(),
-        grouping,
-        GroupingWindow {
-            start_ms,
-            end_ms: until_ms,
-            open_run_end_ms: history.latest_book_ms().unwrap_or(until_ms),
-            price_low: prices.low,
-            price_high: prices.high,
-        },
-    );
-    let (blocks_x0, blocks_x1) = (fraction(blocks_from_ms), fraction(blocks_until_ms));
-    let mut blocks = Vec::with_capacity(grouped.runs.len());
-    let mut beside = Vec::new();
-    for run in &grouped.runs {
-        let Some((y0, y1)) = bucket_rows(run.price_bucket, grouping, prices) else {
-            continue;
-        };
-        let (x0, x1) = (fraction(run.start_ms), fraction(run.end_ms));
-        // Cut where the blocks begin and end, so each piece is ranked with
-        // the part of the tape it is drawn in.
-        for (low, high, inside) in [
-            (f64::NEG_INFINITY, blocks_x0, false),
-            (blocks_x0, blocks_x1, true),
-            (blocks_x1, f64::INFINITY, false),
-        ] {
-            let (x0, x1) = (x0.max(low), x1.min(high));
-            if x1 <= x0 {
-                continue;
-            }
-            let draft = DraftCell {
-                generation: run.generation,
-                side: run.side,
-                price_bucket: run.price_bucket,
-                quantity: run.quantity,
-                peak: run.peak,
-                x0,
-                x1,
-                y0,
-                y1,
-                at_ms: run.since_ms,
-                carried: false,
-                time_averaged: false,
-                current_book: false,
-                lead_span: None,
-            };
-            if inside {
-                blocks.push(draft);
-            } else {
-                beside.push(draft);
-            }
-        }
-    }
-    heat.liquidity_reference =
-        liquidity_reference(config, blocks.iter().map(|draft| draft.quantity));
-    let key = HeatKey {
-        reference: heat.liquidity_reference,
-        scales: Some(history),
-        row_levels: super::heat_cells::row_levels(config, grouping),
-    };
-    (heat.cells, _) = finish_cells(blocks, key, config);
-    // The insets take a budget of their own, nearest the window first; past
-    // the budget is a labelled gap, never a dark strip.
-    let distance = |draft: &DraftCell| (blocks_x0 - draft.x1).max(draft.x0 - blocks_x1);
-    beside.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
-    let budget = config.max_visible_cells;
-    let unread = (budget > 0 && beside.len() > budget).then(|| {
-        let reach = distance(&beside[budget]);
-        beside.retain(|draft| distance(draft) < reach);
-        reach
-    });
-    heat.cells.extend(finish_cells(beside, key, config).0);
-    if config.show_gaps {
-        heat.gaps = book_gaps(history, from_ms, until_ms, |time_ms| {
-            Some(fraction(time_ms))
-        });
-        if let Some(reach) = unread {
-            for (x0, x1) in [(0.0, blocks_x0 - reach), (blocks_x1 + reach, 1.0)] {
-                if x1 > x0 {
-                    heat.gaps.push(reason_gap(x0, x1, BOOK_BEYOND_LEAD));
-                }
-            }
-        }
-        if let Some(retained) = retained_ms.filter(|&retained| retained > from_ms)
-            && !heat
-                .gaps
-                .iter()
-                .any(|gap| gap.precedes_capture() && gap.x1 >= fraction(retained))
-        {
-            heat.gaps
-                .push(reason_gap(0.0, fraction(retained), HISTORY_EVICTED));
-        }
-    }
-    heat
+    super::past_book::read_book(history, blocks, lead, prices, grouping, None).0
 }
 
 /// A stretch of the tape, `[x0, x1]`, with no book read for `reason`.
-fn reason_gap(x0: f64, x1: f64, reason: &str) -> GapPrimitive {
+pub(super) fn reason_gap(x0: f64, x1: f64, reason: &str) -> GapPrimitive {
     GapPrimitive {
         from_generation: None,
         to_generation: None,

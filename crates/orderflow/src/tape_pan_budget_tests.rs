@@ -28,6 +28,12 @@ const PAN_STEP_BYTES: u64 = 4 * 1_024;
 /// allocates about 180 MB. Calibrated at 28.5 MB a step, declared at about
 /// one and a half times that.
 const NEW_DATA_STEP_BYTES: u64 = 44 * 1_024 * 1_024;
+/// What one pan step after a delta may allocate with the tape's book drawn,
+/// when the settled half stands: the live half and held marks over the book,
+/// and the held book going on from its last read. Reading the whole held book
+/// again makes it about 83 MB. Calibrated at 49.3 MB a step, declared at
+/// about one and a quarter times that, under the whole read.
+const NEW_DATA_BOOK_STEP_BYTES: u64 = 60 * 1_024 * 1_024;
 
 #[test]
 fn a_tape_pan_step_redraws_only_the_held_tape() {
@@ -241,5 +247,57 @@ fn a_pan_step_after_new_prints_over_the_book_continues_the_held_fold() {
         fresh.engine.published().past_tape.as_deref(),
         Some(&*past),
         "a continued held tape over the book is the tape a fresh fold draws"
+    );
+}
+
+/// With the tape's book drawn, a pan step after a delta reads only what the
+/// book recorded since its last read: the held book goes on from there
+/// (`projection/past_book.rs`) at a fraction of what reading it costs.
+#[test]
+fn a_pan_step_after_new_book_goes_on_reading_the_held_book() {
+    let mut session = session(11, false, WINDOW_MS);
+    let step = |session: &mut Session| {
+        let ask = request(session, 0, session.bars.len(), 2);
+        let before = work_meter::tally();
+        session
+            .engine
+            .project(&ask, SettledAge::Recent)
+            .expect("a frame");
+        work_meter::tally().since(before).alloc_bytes
+    };
+    session
+        .engine
+        .set_tape_end(Some(session.latest_ms - PAN_MS));
+    let hold_bytes = step(&mut session);
+    let only_the_hold_read = BTreeMap::from([(TapeRefold::Unsealed, 1)]);
+    let mut settled = session.engine.published().rebuilds.settled.clone();
+    for pan in 2..=PANS + 1 {
+        session.delta();
+        session
+            .engine
+            .set_tape_end(Some(session.latest_ms - pan * PAN_MS));
+        let bytes = step(&mut session);
+        let rebuilds = session.engine.published().rebuilds;
+        println!("new-book tape pan step {pan}: {bytes} bytes (hold {hold_bytes})");
+        assert_eq!(
+            (
+                rebuilds.held_book_reread.clone(),
+                rebuilds.held_book_continued
+            ),
+            (only_the_hold_read.clone(), u64::try_from(pan - 1).unwrap()),
+            "pan step {pan} goes on from the book's last read"
+        );
+        // A bar closing rebuilds the settled half, whatever the tape does.
+        let stood = rebuilds.settled == settled;
+        settled.clone_from(&rebuilds.settled);
+        assert!(
+            !stood || bytes <= NEW_DATA_BOOK_STEP_BYTES,
+            "pan step {pan} allocated {bytes} bytes, over {NEW_DATA_BOOK_STEP_BYTES}: the \
+             book was read again"
+        );
+    }
+    assert!(
+        hold_bytes > 3 * NEW_DATA_BOOK_STEP_BYTES,
+        "the hold reads the whole book: {hold_bytes} bytes"
     );
 }

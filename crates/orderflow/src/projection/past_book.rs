@@ -1,0 +1,503 @@
+//! The book beside a held tape, continued from its last read the way the
+//! held tape's marks continue their last fold (`past_fold.rs`): the sweep of
+//! the recorded runs goes on from where the last read stopped
+//! ([`sweep_resumable`]), and the bands of runs that ended before then are
+//! copied, coloured, instead of being cut and coloured again.
+//!
+//! Contract: a continued book equals a read from scratch, band for band and
+//! gap for gap. A band that ended before the last read's cut reads only base
+//! runs no later book can change, the fixed price rows and fraction of the
+//! blocks, and the heat scale in force when it began, which no later scale
+//! replaces. The p99 reference and the cell cap rank every band again on
+//! each read, and gaps and best-price lines are read again in full. Anything
+//! that could change a copied band — other blocks, axis, grouping or lead,
+//! settings, a snapshot or gap, a prune or reset reaching the runs read, a
+//! book coloured without a scale — reads the whole book again.
+
+use std::cmp::Ordering;
+use std::sync::{Arc, Weak};
+use std::time::Instant;
+
+use rust_decimal::Decimal;
+
+use super::heat_cells::{
+    DraftCell, HeatKey, PriceRows, book_gaps, coloured, finish_coloured, held_cap_key,
+    liquidity_reference, rank_held,
+};
+use super::model::{BOOK_BEYOND_LEAD, HISTORY_EVICTED, HeatmapCell, PriceWindow};
+use super::past_heat::{PastHeat, reason_gap};
+use crate::config::HeatmapConfig;
+use crate::grouping::{EffectiveGrouping, GroupingWindow, SweepCut, side_key, sweep_resumable};
+use crate::history::LiquidityHistory;
+use crate::rebuild_cause::{TapeFold, TapeRefold};
+
+/// What a held tape's book was read from, kept beside it so the next read
+/// goes on from there.
+#[derive(Debug)]
+pub(crate) struct PastBook {
+    /// The book this describes; weak, as [`super::PastFold`]'s tape.
+    of: Weak<PastHeat>,
+    config: HeatmapConfig,
+    /// Where the sweep's window began: the blocks' start, or retention's.
+    start_ms: i64,
+    /// Snapshots installed and gaps opened when it was read.
+    resyncs: (u64, u64),
+    /// Its bands were coloured on a measured or pinned heat scale.
+    scaled: bool,
+    sweep: SweepCut,
+    /// The coloured bands of every run that ended before the cut: inside
+    /// the blocks, and in their insets in the order a read cuts them.
+    blocks: Inside,
+    beside: Vec<Settled>,
+}
+
+/// The settled bands inside the blocks, in the order the next read needs:
+/// the order a read cuts them while all fit the cell cap, else the cap's.
+#[derive(Debug, Default)]
+struct Inside {
+    settled: Vec<Settled>,
+    ranked: bool,
+    /// The buffer the next read merges into, so a read allocates nothing
+    /// for the bands it keeps.
+    spare: Vec<Settled>,
+}
+
+/// A band of a run that ended before a read's cut, and where a read puts it.
+#[derive(Debug)]
+struct Settled {
+    order: Order,
+    cell: HeatmapCell,
+}
+
+/// The run's order ([`crate::grouping::sweep_grouped_runs`]), then which of
+/// its pieces: before, inside or after the blocks.
+type Order = (i64, i64, u64, u8, Decimal, u8);
+
+/// What a read of the held book did, and what it cost.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HeldBook {
+    pub(crate) outcome: TapeFold,
+    /// By the caller's clock, in microseconds; zero without one.
+    pub(crate) cost_us: u64,
+}
+
+/// The held book's reads for one request: the last read, to go on from, and
+/// the caller's clock.
+pub(crate) struct BookRead<'a> {
+    previous: Option<(Arc<PastHeat>, PastBook)>,
+    clock: &'a mut dyn FnMut() -> Option<Instant>,
+    read: Option<HeldBook>,
+}
+
+impl<'a> BookRead<'a> {
+    /// `previous`, the held book and what it was read from, when both are
+    /// still held.
+    pub(crate) fn new(
+        previous: Option<(Arc<PastHeat>, PastBook)>,
+        clock: &'a mut dyn FnMut() -> Option<Instant>,
+    ) -> Self {
+        Self {
+            previous,
+            clock,
+            read: None,
+        }
+    }
+
+    /// The book over `[from_ms, until_ms)` and `lead` ([`project_past_heat`](super::project_past_heat)),
+    /// continued from the last read where it can be.
+    pub(crate) fn read(
+        &mut self,
+        history: &LiquidityHistory,
+        blocks: (i64, i64),
+        lead: (i64, bool),
+        prices: PriceWindow,
+        grouping: EffectiveGrouping,
+    ) -> Arc<PastHeat> {
+        let started = (self.clock)();
+        let (heat, book, outcome) = read_book(
+            history,
+            blocks,
+            lead,
+            prices,
+            grouping,
+            self.previous.take(),
+        );
+        let heat = Arc::new(heat);
+        self.previous = book.map(|mut book| {
+            book.of = Arc::downgrade(&heat);
+            (Arc::clone(&heat), book)
+        });
+        let cost_us = started.zip((self.clock)()).map_or(0, |(started, ended)| {
+            let micros = ended.saturating_duration_since(started).as_micros();
+            u64::try_from(micros).unwrap_or(u64::MAX)
+        });
+        self.read = outcome.map(|outcome| HeldBook { outcome, cost_us });
+        heat
+    }
+
+    /// What the newest read was read from, or the last one when none was
+    /// read; and what a read did.
+    pub(crate) fn finish(self) -> (Option<PastBook>, Option<HeldBook>) {
+        (self.previous.map(|(_, book)| book), self.read)
+    }
+}
+
+/// Read the book over `[blocks_from_ms, blocks_until_ms)` and its lead, as
+/// [`project_past_heat`](super::project_past_heat) documents, going on from
+/// `previous` where nothing it read can have changed. Returns what this read
+/// was read from and, when there was a book to read, whether it continued.
+pub(super) fn read_book(
+    history: &LiquidityHistory,
+    (blocks_from_ms, blocks_until_ms): (i64, i64),
+    (lead_ms, lead_capped): (i64, bool),
+    prices: PriceWindow,
+    grouping: EffectiveGrouping,
+    previous: Option<(Arc<PastHeat>, PastBook)>,
+) -> (PastHeat, Option<PastBook>, Option<TapeFold>) {
+    let lead_ms = lead_ms.max(0);
+    let (from_ms, until_ms) = (
+        blocks_from_ms.saturating_sub(lead_ms),
+        blocks_until_ms.saturating_add(lead_ms),
+    );
+    let mut heat = PastHeat::empty(from_ms, until_ms, prices, grouping);
+    (heat.lead_ms, heat.lead_capped) = (lead_ms, lead_capped);
+    heat.bbo_lines = super::past_bbo_lines(history, from_ms, until_ms);
+    let config = history.config();
+    let span_ms = until_ms - from_ms;
+    if !config.lane_depth_drawn() || span_ms <= 0 {
+        return (heat, None, None);
+    }
+    // A held tape near NOW re-reads its trail as the book arrives
+    // ([`PastHeat::fits`]).
+    heat.recorded_until_ms = history
+        .latest_book_ms()
+        .map_or(from_ms, |latest| latest.clamp(from_ms, until_ms));
+    let fraction =
+        |time_ms: i64| (time_ms.clamp(from_ms, until_ms) - from_ms) as f64 / span_ms as f64;
+    let retained_ms = history.retention_start_ms();
+    let start_ms = retained_ms.map_or(from_ms, |retained| retained.max(from_ms));
+    let window = GroupingWindow {
+        start_ms,
+        end_ms: until_ms,
+        open_run_end_ms: history.latest_book_ms().unwrap_or(until_ms),
+        price_low: prices.low,
+        price_high: prices.high,
+    };
+    let kept = kept(previous, &heat, history, window);
+    let (runs, cut) = match &kept {
+        Ok(book) => sweep_resumable(
+            history.runs_intersecting(book.sweep.cut_ms.saturating_sub(1), until_ms),
+            grouping,
+            window,
+            Some(&book.sweep),
+        ),
+        Err(_) => sweep_resumable(
+            history.runs_intersecting(start_ms, until_ms),
+            grouping,
+            window,
+            None,
+        ),
+    };
+    let outcome = Some(match &kept {
+        Ok(_) => TapeFold::Continued,
+        Err(cause) => TapeFold::Refolded(*cause),
+    });
+    let (settled_blocks, settled_beside) = kept
+        .map(|book| (book.blocks, book.beside))
+        .unwrap_or_default();
+    let cut_ms = cut.as_ref().map_or(i64::MIN, |cut| cut.cut_ms);
+
+    let (blocks_x0, blocks_x1) = (fraction(blocks_from_ms), fraction(blocks_until_ms));
+    let mut rows = PriceRows::new(grouping, prices);
+    let (mut blocks, mut beside) = (Vec::with_capacity(runs.len()), Vec::new());
+    for run in &runs {
+        let Some((y0, y1)) = rows.get(run.price_bucket) else {
+            continue;
+        };
+        let (x0, x1) = (fraction(run.start_ms), fraction(run.end_ms));
+        let settles = run.end_ms < cut_ms;
+        // Cut where the blocks begin and end, so each piece is ranked with
+        // the part of the tape it is drawn in.
+        for (piece, (low, high, inside)) in [
+            (f64::NEG_INFINITY, blocks_x0, false),
+            (blocks_x0, blocks_x1, true),
+            (blocks_x1, f64::INFINITY, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (x0, x1) = (x0.max(low), x1.min(high));
+            if x1 <= x0 {
+                continue;
+            }
+            let order = (
+                run.start_ms,
+                run.end_ms,
+                run.generation,
+                side_key(run.side),
+                run.price_bucket,
+                piece as u8,
+            );
+            let draft = DraftCell {
+                generation: run.generation,
+                side: run.side,
+                price_bucket: run.price_bucket,
+                quantity: run.quantity,
+                peak: run.peak,
+                x0,
+                x1,
+                y0,
+                y1,
+                at_ms: run.since_ms,
+                carried: false,
+                time_averaged: false,
+                current_book: false,
+                lead_span: None,
+            };
+            if inside {
+                blocks.push((order, draft, settles));
+            } else {
+                beside.push((order, draft, settles));
+            }
+        }
+    }
+    heat.liquidity_reference = liquidity_reference(
+        config,
+        (settled_blocks.settled.iter().map(|band| band.cell.quantity))
+            .chain(blocks.iter().map(|(_, draft, _)| draft.quantity)),
+    );
+    let key = HeatKey {
+        reference: heat.liquidity_reference,
+        scales: Some(history),
+        row_levels: super::heat_cells::row_levels(config, grouping),
+    };
+    let (mut cells, settled_blocks) = inside(settled_blocks, blocks, key, config);
+    let (mut beside, settled_beside) = merged(settled_beside, beside, key, config);
+    // The insets take a budget of their own, nearest the window first; past
+    // the budget is a labelled gap, never a dark strip.
+    let distance = |cell: &HeatmapCell| (blocks_x0 - cell.x1).max(cell.x0 - blocks_x1);
+    beside.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+    let budget = config.max_visible_cells;
+    let unread = (budget > 0 && beside.len() > budget).then(|| {
+        let reach = distance(&beside[budget]);
+        beside.retain(|cell| distance(cell) < reach);
+        reach
+    });
+    finish_coloured(&mut beside, config);
+    cells.extend(beside);
+    heat.cells = cells;
+    if config.show_gaps {
+        heat.gaps = book_gaps(history, from_ms, until_ms, |time_ms| {
+            Some(fraction(time_ms))
+        });
+        if let Some(reach) = unread {
+            for (x0, x1) in [(0.0, blocks_x0 - reach), (blocks_x1 + reach, 1.0)] {
+                if x1 > x0 {
+                    heat.gaps.push(reason_gap(x0, x1, BOOK_BEYOND_LEAD));
+                }
+            }
+        }
+        if let Some(retained) = retained_ms.filter(|&retained| retained > from_ms)
+            && !heat
+                .gaps
+                .iter()
+                .any(|gap| gap.precedes_capture() && gap.x1 >= fraction(retained))
+        {
+            heat.gaps
+                .push(reason_gap(0.0, fraction(retained), HISTORY_EVICTED));
+        }
+    }
+    let counters = history.counters();
+    let book = cut.map(|sweep| PastBook {
+        of: Weak::new(),
+        config: config.clone(),
+        start_ms,
+        resyncs: (counters.snapshots, counters.gaps),
+        scaled: history.heat_scale_at(sweep.cut_ms).is_some(),
+        sweep,
+        blocks: settled_blocks,
+        beside: settled_beside,
+    });
+    (heat, book, outcome)
+}
+
+/// What a read of `heat`'s blocks over `window` may go on from, out of
+/// `previous`; otherwise why the whole book is read again.
+fn kept(
+    previous: Option<(Arc<PastHeat>, PastBook)>,
+    heat: &PastHeat,
+    history: &LiquidityHistory,
+    window: GroupingWindow,
+) -> Result<PastBook, TapeRefold> {
+    let (held, book) = previous.ok_or(TapeRefold::Unsealed)?;
+    refold_if(book.of.as_ptr() != Arc::as_ptr(&held), TapeRefold::Unsealed)?;
+    let read = |heat: &PastHeat| {
+        (
+            (heat.from_ms, heat.until_ms, heat.lead_ms, heat.lead_capped),
+            heat.prices,
+            heat.effective_grouping,
+        )
+    };
+    refold_if(read(&held) != read(heat), TapeRefold::Moved)?;
+    refold_if(history.config() != &book.config, TapeRefold::FoldSettings)?;
+    let counters = history.counters();
+    refold_if(
+        (counters.snapshots, counters.gaps) != book.resyncs,
+        TapeRefold::Coverage,
+    )?;
+    let cut_ms = book.sweep.cut_ms;
+    refold_if(cut_ms <= window.start_ms, TapeRefold::Unsealed)?;
+    // A reset clears the book, a prune rewrites or drops the runs before its
+    // cutoff, and either moves where the window's sweep begins.
+    let pruned = history
+        .retention_start_ms()
+        .max(history.runs_evicted_through_ms());
+    refold_if(
+        book.start_ms != window.start_ms
+            || history
+                .latest_book_ms()
+                .is_none_or(|latest| latest < cut_ms)
+            || pruned.is_some_and(|pruned| pruned > book.sweep.floor_ms),
+        TapeRefold::HistoryCut,
+    )?;
+    refold_if(
+        !book.scaled || history.heat_scale_at(cut_ms).is_none(),
+        TapeRefold::Unscaled,
+    )?;
+    Ok(book)
+}
+
+/// `settled` and `fresh`, both in read order, as one read's bands, and the
+/// bands that settle: `settled` and the fresh ones that do.
+fn merged(
+    settled: Vec<Settled>,
+    fresh: Vec<(Order, DraftCell, bool)>,
+    key: HeatKey<'_>,
+    config: &HeatmapConfig,
+) -> (Vec<HeatmapCell>, Vec<Settled>) {
+    let mut cells = Vec::with_capacity(settled.len() + fresh.len());
+    let mut kept = Vec::with_capacity(settled.len() + fresh.len());
+    let mut settled = settled.into_iter().peekable();
+    for (order, draft, settles) in fresh {
+        while let Some(band) = settled.next_if(|band| band.order < order) {
+            cells.push(band.cell.clone());
+            kept.push(band);
+        }
+        let cell = coloured(draft, key, config);
+        if settles {
+            cells.push(cell.clone());
+            kept.push(Settled { order, cell });
+        } else {
+            cells.push(cell);
+        }
+    }
+    for band in settled {
+        cells.push(band.cell.clone());
+        kept.push(band);
+    }
+    (cells, kept)
+}
+
+/// The bands inside the blocks as [`finish_coloured`] keeps them, out of
+/// `bands` and `fresh`, both in read order, and the bands that settle. Past
+/// the cell cap, the settled bands are kept in the cap's order, so a read
+/// ranks only its fresh bands and takes the strongest of both.
+fn inside(
+    mut bands: Inside,
+    fresh: Vec<(Order, DraftCell, bool)>,
+    key: HeatKey<'_>,
+    config: &HeatmapConfig,
+) -> (Vec<HeatmapCell>, Inside) {
+    let (mut settles, mut open): (Vec<Settled>, Vec<Settled>) = (Vec::new(), Vec::new());
+    for (order, draft, settled) in fresh {
+        let band = Settled {
+            order,
+            cell: coloured(draft, key, config),
+        };
+        if settled {
+            settles.push(band);
+        } else {
+            open.push(band);
+        }
+    }
+    let limit = config.max_visible_cells;
+    let capped = bands.settled.len() + settles.len() + open.len() > limit;
+    let order: fn(&Settled, &Settled) -> Ordering = if capped {
+        |a, b| held_cap_key(&a.cell, a.order).cmp(&held_cap_key(&b.cell, b.order))
+    } else {
+        |a, b| a.order.cmp(&b.order)
+    };
+    let rank = |bands: &mut Vec<Settled>| rank_held(bands, |band| &band.cell);
+    if bands.ranked != capped {
+        if capped {
+            rank(&mut bands.settled);
+        } else {
+            bands.settled.sort_unstable_by(order);
+        }
+        bands.ranked = capped;
+    }
+    if capped {
+        rank(&mut settles);
+        rank(&mut open);
+    }
+    merge(&mut bands, settles, order);
+    let cells = if config.show_liquidity {
+        let mut cells = Vec::with_capacity(limit.min(bands.settled.len() + open.len()));
+        let mut from = 0;
+        for (band, at) in places(&bands.settled, open, order) {
+            cells.extend((bands.settled[from..at].iter()).map(|band| band.cell.clone()));
+            cells.push(band.cell);
+            from = at;
+            if cells.len() >= limit {
+                break;
+            }
+        }
+        let rest = limit.saturating_sub(cells.len());
+        let tail = &bands.settled[from.min(bands.settled.len())..];
+        cells.extend(tail.iter().take(rest).map(|band| band.cell.clone()));
+        cells.truncate(limit);
+        cells
+    } else {
+        Vec::new()
+    };
+    (cells, bands)
+}
+
+/// `bands`' settled bands and `settles`, both sorted by `order`, as its
+/// settled bands, through its spare buffer.
+fn merge(bands: &mut Inside, settles: Vec<Settled>, order: fn(&Settled, &Settled) -> Ordering) {
+    if settles.is_empty() {
+        return;
+    }
+    let places: Vec<(Settled, usize)> = places(&bands.settled, settles, order).collect();
+    let merged = &mut bands.spare;
+    merged.clear();
+    merged.reserve(bands.settled.len() + places.len());
+    let (mut settled, mut from) = (bands.settled.drain(..), 0);
+    for (band, at) in places {
+        merged.extend(settled.by_ref().take(at - from));
+        merged.push(band);
+        from = at;
+    }
+    merged.extend(settled);
+    std::mem::swap(&mut bands.settled, &mut bands.spare);
+}
+
+/// Each of `few`, sorted by `order`, with where it goes among `many`,
+/// sorted alike: the bands of `many` it precedes begin there. Keys never
+/// tie, since a band's place among the drafts breaks every tie.
+fn places(
+    many: &[Settled],
+    few: Vec<Settled>,
+    order: fn(&Settled, &Settled) -> Ordering,
+) -> impl Iterator<Item = (Settled, usize)> {
+    let at: Vec<usize> = few
+        .iter()
+        .map(|band| many.partition_point(|settled| order(settled, band).is_lt()))
+        .collect();
+    few.into_iter().zip(at)
+}
+
+fn refold_if(refolds: bool, cause: TapeRefold) -> Result<(), TapeRefold> {
+    if refolds { Err(cause) } else { Ok(()) }
+}

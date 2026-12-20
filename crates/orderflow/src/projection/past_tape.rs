@@ -8,8 +8,9 @@ use quantick_engine::Bar;
 use rust_decimal::Decimal;
 
 use super::model::price_span;
+use super::past_book::BookRead;
 use super::past_fold::{self, FoldRead, HeldFold, PastFold};
-use super::past_heat::{PastHeat, project_past_heat};
+use super::past_heat::PastHeat;
 use super::tiers::{SizeScale, TapeExecutionGeometry, native_tape_primitives};
 use super::{
     DotHorizon, HeatmapProjection, PriceWindow, SettledProjection, TapeFacts, TapeKey, TierCut,
@@ -83,11 +84,11 @@ impl PastTape {
     /// give the same facts: same blocks and rungs, and either nothing in them
     /// can change (all prints delivered, none evicted) or `refolds_the_same`,
     /// the caller's word that the fold would read the same history and
-    /// request it read last time. The book is re-read only when its price
-    /// axis, grouping or lead moved, or a trail read before its book was
-    /// recorded can now be read.
+    /// request it read last time. The book is read again, through `reads`,
+    /// only when its price axis, grouping or lead moved, or a trail read
+    /// before its book was recorded can now be read.
     #[must_use]
-    pub fn reused_at(
+    pub(crate) fn reused_at(
         &self,
         end_ms: i64,
         window_ms: i64,
@@ -100,6 +101,7 @@ impl PastTape {
             (i64, bool),
         ),
         refolds_the_same: bool,
+        reads: &mut BookRead<'_>,
     ) -> Option<Self> {
         let rungs = rungs_of(dots);
         let (block_ms, from_ms, until_ms) = past_span(end_ms, window_ms, rungs.0);
@@ -120,13 +122,7 @@ impl PastTape {
             heat: if self.heat.fits(history, prices, grouping, lead) {
                 Arc::clone(&self.heat)
             } else {
-                Arc::new(project_past_heat(
-                    history,
-                    (from_ms, until_ms),
-                    lead,
-                    prices,
-                    grouping,
-                ))
+                reads.read(history, (from_ms, until_ms), lead, prices, grouping)
             },
             ..self.clone()
         })
@@ -181,13 +177,15 @@ pub fn project_past_tape(
         dots,
         lead,
         None,
+        &mut BookRead::new(None, &mut || None),
     )
     .map(|(tape, _)| tape)
 }
 
 /// [`project_past_tape`], copying from `previous`, the held tape and what
 /// its marks were folded from, every cell and mark a fold would give the
-/// same (`past_fold.rs`). With volume dots, also what this fold read and did.
+/// same (`past_fold.rs`), its book read through `reads` (`past_book.rs`).
+/// With volume dots, also what this fold read and did.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn continue_past_tape(
     history: &LiquidityHistory,
@@ -198,6 +196,7 @@ pub(crate) fn continue_past_tape(
     dots: Option<&VolumeDots>,
     lead: (i64, bool),
     previous: Option<(&PastTape, &PastFold)>,
+    reads: &mut BookRead<'_>,
 ) -> Option<(PastTape, Option<HeldFold>)> {
     let latest = history.latest_ms()?;
     let end_ms = end_ms.min(latest);
@@ -224,16 +223,16 @@ pub(crate) fn continue_past_tape(
             None,
         ),
     };
-    // The book is read again on every fold: its trail, lines and gaps move
-    // with the book wherever the blocks reach it ([`PastTape::reused_at`]
-    // keeps it while they cannot).
-    let heat = Arc::new(project_past_heat(
+    // The book is read on every fold: its trail, lines and gaps move with
+    // the book wherever the blocks reach it ([`PastTape::reused_at`] keeps
+    // it while they cannot), going on from its last read where it can.
+    let heat = reads.read(
         history,
         (from_ms, until_ms),
         lead,
         prices,
         settled.effective_grouping,
-    ));
+    );
     Some((
         PastTape {
             end_ms,

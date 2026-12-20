@@ -508,3 +508,96 @@ fn a_held_tape_without_volume_dots_still_draws_its_book() {
         assert!(!side(&heat, wall).is_empty(), "the {wall:?} wall is drawn");
     }
 }
+
+/// A tape held near now reads its book again as the book arrives. A new
+/// delta goes on from the last read, past the cell cap too; a resync or
+/// another price axis reads the whole book. Either way the book is the one
+/// a read from scratch gives.
+#[test]
+fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
+    use crate::rebuild_cause::TapeRefold;
+    let trades = tape();
+    let (head, _) = trades.split_at(1_200);
+    let level = |price: i64, quantity: i64| {
+        BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
+    };
+    for (action, cap, cause) in [
+        ("a delta", None, None),
+        ("a delta past the cell cap", Some(3), None),
+        ("a resync", None, Some(TapeRefold::Coverage)),
+        ("another price axis", None, Some(TapeRefold::Moved)),
+    ] {
+        let mut config = config(crate::config::DEFAULT_RETENTION_MS);
+        config.max_visible_cells = cap.unwrap_or(config.max_visible_cells);
+        let (mut engine, mut clock) = session_with(head, config);
+        let end_ms = latest(head);
+        panned(&mut engine, head, end_ms);
+        let mut ask = request(head);
+        match action {
+            "a resync" => engine.handle_depth_event(DepthEvent::Snapshot {
+                symbol: "WINV26".to_owned(),
+                generation: GENERATION + 1,
+                observed_at_ms: clock.book_ms,
+                effective_at_ms: clock.book_ms,
+                price_step: Some(Decimal::ONE),
+                snapshot: BookSnapshot::new(
+                    clock.update_id,
+                    vec![level(96, 30)],
+                    vec![level(108, 40)],
+                    BookCoverage::Limited {
+                        levels_per_side: 10,
+                    },
+                ),
+            }),
+            "another price axis" => ask.price_range = (92.0, 112.0),
+            _ => {}
+        }
+        clock.book_ms += BOOK_STEP_MS;
+        update(&mut engine, &mut clock, vec![level(97, 20)]);
+        update(&mut engine, &mut clock, vec![level(97, 0), level(95, 70)]);
+        let read_before = engine.rebuilds.clone();
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&ask, SettledAge::Due).expect("projects");
+
+        let past = engine.published().past_tape.expect("still held");
+        let rebuilds = &engine.rebuilds;
+        let continued = rebuilds.held_book_continued - read_before.held_book_continued;
+        let reread: Vec<TapeRefold> = (rebuilds.held_book_reread.iter())
+            .filter(|(cause, count)| read_before.held_book_reread.get(cause) != Some(count))
+            .map(|(cause, _)| *cause)
+            .collect();
+        match cause {
+            None => assert_eq!((continued, reread), (1, Vec::new()), "{action}"),
+            Some(cause) => assert_eq!((continued, reread), (0, vec![cause]), "{action}"),
+        }
+        let heat = &past.heat;
+        let fresh = crate::projection::project_past_heat(
+            &engine.history,
+            (past.from_ms, past.until_ms),
+            (heat.lead_ms, heat.lead_capped),
+            heat.prices,
+            heat.effective_grouping,
+        );
+        assert_eq!(
+            **heat, fresh,
+            "{action}: the book a read from scratch gives"
+        );
+        if let Some(cap) = cap {
+            assert_eq!(
+                heat.cells.len(),
+                cap,
+                "{action}: the cap keeps its strongest bands"
+            );
+        }
+        // A resync's generation refuses the old one's deltas.
+        assert!(
+            cause == Some(TapeRefold::Coverage)
+                || cap.is_some()
+                || heat
+                    .cells
+                    .iter()
+                    .any(|cell| cell.price_bucket == Decimal::from(97)),
+            "{action}: the book since the last read is drawn"
+        );
+    }
+}
