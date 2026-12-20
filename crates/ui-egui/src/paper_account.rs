@@ -10,12 +10,14 @@ quantick_feed::hooks::declare_hooks!["QUANTICK_PAPER_DEMO", "QUANTICK_PAPER_RISK
 #[must_use]
 pub(crate) fn with_trades_dir(dir: std::path::PathBuf) -> PaperAccount {
     #[cfg(any(feature = "scenario-harness", test))]
-    let (risk, demo) = (
-        quantick_feed::hooks::captured::var("QUANTICK_PAPER_RISK"),
-        quantick_feed::hooks::captured::var("QUANTICK_PAPER_DEMO")
-            .is_some_and(|value| value == "1"),
-    );
+    {
+        let risk = quantick_feed::hooks::captured::var("QUANTICK_PAPER_RISK");
+        let demo = quantick_feed::hooks::captured::var("QUANTICK_PAPER_DEMO")
+            .is_some_and(|value| value == "1");
+        PaperAccount::with_trades_dir_and_hooks(dir, risk.as_deref(), demo)
+    }
     #[cfg(not(any(feature = "scenario-harness", test)))]
-    let (risk, demo) = (None::<String>, false);
-    PaperAccount::with_trades_dir_and_hooks(dir, risk.as_deref(), demo)
+    {
+        PaperAccount::new(quantick_paper::PaperAccount::with_trades_dir(dir))
+    }
 }
