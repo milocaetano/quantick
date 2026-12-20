@@ -2,7 +2,7 @@
 //! - Owner: the family's port, the trait its handlers act through.
 //! - Host: lends one borrow of that owner per call (an `Option` where a window may have none).
 //! - `lent_host!`: writes the host's blanket over [`WorkspaceLender`], which only the window and
-//!   test windows implement, so a family adds no impl on the window.
+//!   test windows implement, so a family adds no impl on the window. Handlers name the host.
 
 /// The window, lending its split borrow for the length of one call.
 pub trait WorkspaceLender {

@@ -6,7 +6,7 @@ Most of this repository is written by AI agents working under one human maintain
 
 Quantick is a desktop order-flow trading app its maintainer uses with real money. Orders are paper by default; a MetaTrader 5 account is routed only once enabled in configuration and armed by hand ([README](../README.md#paper-by-default-local-only)). One deterministic engine (`crates/engine`) builds bars for the chart, the backtest and the bot, so a bug in it lands in all three.
 
-One maintainer directs several agent sessions in parallel, each in its own worktree and pull request: from 12 to 15 December 2026, 25 to 43 pull requests merged each day. There is no second human reviewer; the gates stand in for one, checking every change the same way whichever session wrote it.
+One maintainer directs several agent sessions in parallel, each in its own worktree and pull request: from 12 to 15 December 2026, 25 to 43 pull requests merged each day (`gh pr list --state merged --search "merged:<date>"`). There is no second human reviewer; the gates stand in for one, checking every change the same way whichever session wrote it.
 
 ## What each gate prevents
 
@@ -14,18 +14,18 @@ Each case is a commit you can open with `git show`. A gate that stops serving a 
 
 | Gate | The failure it prevents | A case | Where |
 | --- | --- | --- | --- |
-| Trading lock | An order breaks the trader's own day rules: largest position, daily loss limit, pause after losing closes, a stop on every entry. | `9a2ec0a42`: Shift+R, the menu, the HUD and the position card could each reverse a position past the lock. | `crates/paper/src/trading_lock.rs`, `crates/paper/src/account/lock.rs`, `crates/control-handlers/src/trade_lock.rs` |
+| Trading lock | An order breaks the trader's own day rules: largest position, daily loss limit, pause after losing closes, a stop on every entry. Breaking entries are refused before they are sent. | `9a2ec0a42`: Shift+R, the menu, the HUD and the position card could each reverse a position past the lock; the account now measures a reverse's opening leg against it. | `crates/paper/src/trading_lock.rs`, `crates/paper/src/account/lock.rs`, `crates/control-handlers/src/trade_lock.rs` |
 | Review before merge | An agent's PR leaves draft or merges with no recorded review of its exact diff. | `0ce8a52e4` (#1244): four `gh` command shapes slipped past the gate; each was closed. | `.claude/hooks/README.md`, `.claude/hooks/guardrails.sh` |
-| `ci-ok` | A change merges with a failed or skipped job; a skipped check passes a branch rule. | `8f4110456`: `ci-ok` runs on every event. | `.github/workflows/ci.yml`, `.claude/hooks/full_ci.sh` |
-| cargo-deny | A dependency with a known advisory or an unwanted license enters the build, checked per PR and daily. | `4ad151c97` (#1239): `url` 2.5.8 overflowed the stack on nested `blob:` URLs (RUSTSEC-2026-0592). | `deny.toml`, `.github/workflows/supply-chain.yml` |
-| Trader-approved goldens | What the trader reads on a chart he approved changes without him. | `eadc48088` (#1849): the cyan depth colour reached the WIN tape goldens only after his approval. | `crates/stores/tests/approved_win_tape.rs` |
-| Engine goldens and determinism | The same trades give different bars, so chart, backtest and bot disagree, also on wasm32. | `a4b6a8fec` (#1773): the portable-core claim became a run of the golden fixtures. | `crates/engine/tests/golden_*.rs`, `crates/engine/tests/fixtures/` |
-| Dependency direction, cycles, headless | The core grows a reverse edge, an import loop, a clock or a UI call. | `6db6367c7` (#1943): the `control` error and wire modules shared a cycle. | `crates/guards/src/graph.rs`, `cycle.rs`, `headless.rs` |
-| Size and app-lines ratchets | Files and the UI crate grow a few lines at a time; no file passes 1,500 lines and the UI crate's limit only goes down. | [ADR 0004](architecture/decisions/0004-process-weight.md): 141 signed raises in 30 days. | `crates/guards/src/size.rs`, `app_lines.rs`, `crates/guards/manifest.txt` |
-| UI test ratchet | The UI crate's app-driven tests grow with every feature instead of moving to the owning headless crate. The total only goes down. | | `crates/guards/src/ui_tests.rs` |
+| `ci-ok` | A change merges with a failed or skipped job; a skipped check passes a branch rule. The one required check passes only when every full CI job passed at the exact head. | `8f4110456`: `ci-ok` runs on every event. | `.github/workflows/ci.yml`, `.claude/hooks/full_ci.sh` |
+| cargo-deny | A dependency with a known advisory or an unwanted license enters the build, checked per PR and daily. | `4ad151c97` (#1239): `url` 2.5.8 overflowed the stack on nested `blob:` URLs (RUSTSEC-2026-0592). | `deny.toml`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
+| Trader-approved goldens | What the trader reads on a chart he approved changes without him. | `eadc48088` (#1849): the cyan depth colour from #1838 reached the WIN tape goldens only after his approval of 2026-12-16. | `crates/stores/tests/approved_win_tape.rs`, `crates/stores/tests/approved_win_tape/` |
+| Engine goldens and determinism | The same trades give different bars, so chart, backtest and bot disagree, also on wasm32. | `a4b6a8fec` (#1773): the portable-core claim became a run of the golden fixtures. | `crates/engine/tests/golden_*.rs`, `crates/engine/tests/fixtures/`, `.github/workflows/ci.yml` |
+| Dependency direction, cycles, headless | The core grows a reverse edge, an import loop, a clock or a UI call. | `6db6367c7` (#1943): the `control` error and wire modules shared a cycle. | `crates/guards/src/graph.rs`, `crates/guards/src/cycle.rs`, `crates/guards/src/headless.rs` |
+| Size and app-lines ratchets | Files and the UI crate grow a few lines at a time; no file passes 1,500 lines and the UI crate's limit only goes down unless a raise is signed. | [ADR 0004](architecture/decisions/0004-process-weight.md): 141 signed raises in the 30 days to 2026-12-13. | `crates/guards/src/size.rs`, `crates/guards/src/app_lines.rs`, `crates/guards/manifest.txt` |
+| UI test ratchet | The UI crate's app-driven tests grow with every feature instead of moving to the owning headless crate. The total only goes down. | | `crates/guards/src/ui_tests.rs`, `crates/guards/manifest.txt` |
 | Panic rules | A bad input panics mid-session. Clippy denies `unwrap_used`, `expect_used`, `panic` and `unreachable`; `panic_hygiene` keeps out `Result<_, String>` and inline test modules. | `7a0417ee8` (#1961): an undeclared startup feed became a `StoreError`. | `Cargo.toml` `[workspace.lints.clippy]`, `crates/guards/src/panic_hygiene.rs` |
 | Warnings and `unsafe` denied | A lint ignored once becomes the norm; unchecked memory access in a trading app. | | `Cargo.toml` `[workspace.lints]` |
-| Fuzz targets | A malformed exchange message or Pine script crashes a decoder or the parser. PRs type-check them; every target runs daily. | | `fuzz/fuzz_targets/`, `.github/workflows/supply-chain.yml` |
+| Fuzz targets | A malformed exchange message or Pine script crashes a decoder or the parser. PRs type-check them; every target runs daily. | | `fuzz/fuzz_targets/`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
 
 ## Why skills plus hooks
 
@@ -68,12 +68,12 @@ No human reviews each PR: the maintainer delegated that to agents, and each PR r
 
 `CLAUDE.md` states each working rule operatively and keeps no argument. The arguments still true are here.
 
-**The headless rule names the feeds as an exception because they always were.** A feed's whole job is a socket: it awaits and stamps arrival with the clock. An unwritten standing exception makes the rule look false to the first agent that checks it. So it is stated narrowly: neither the async nor the clock read *crosses the `FeedEvent` channel*, which is what the golden tests protect.
+**The headless rule names the feeds as an exception because they always were.** A feed's whole job is a socket: it awaits and stamps arrival with the clock. An unwritten standing exception makes the rule look false to the first agent that checks it, and it cannot tell which half is wrong. So it is stated narrowly: neither the async nor the clock read *crosses the `FeedEvent` channel*, which is what the golden tests protect.
 
-**Lint levels live in `[workspace.lints]` and the toolchain is pinned.** A command-line flag is in force only when somebody types it, so a session's narrow `cargo clippy -p <crate>` once checked at a laxer level than CI. `rust-toolchain.toml` does the same one layer down: an unpinned `stable` made a toolchain release look like a regression. Both buy one property: a red means the change is wrong.
+**Lint levels live in `[workspace.lints]` and the toolchain is pinned.** A command-line flag is in force only when somebody types it, so a session's narrow `cargo clippy -p <crate>` once checked at a laxer level than CI, and the red arrived late on code that was clean locally. In the manifest the level applies to every cargo invocation. `rust-toolchain.toml` does the same one layer down: an unpinned `stable` made a toolchain release look like a regression. Both buy one property: a red means the change is wrong.
 
 **`guards` has an empty manifest by design.** The guards read files and count lines; inside a large crate, the cheapest question waits for the biggest build, and a ratchet that is expensive to consult gets consulted late, when its finding costs most.
 
-**The edit loop is `cargo check`, not the gate.** A one-package `cargo check` skips codegen and linking and answers in well under a minute, where a workspace build takes many.
+**The edit loop is `cargo check`, not the gate.** An agent with no name for the fast path runs the slow one on every edit. A one-package `cargo check` skips codegen and linking and answers in well under a minute, where a workspace build takes many.
 
 **Reviews diff against `origin/main`.** `git fetch` moves `origin/main` and leaves the local `main` behind, so `main...HEAD` credits other branches' merged work to the branch under review.
