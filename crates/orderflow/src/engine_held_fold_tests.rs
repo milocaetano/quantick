@@ -217,8 +217,7 @@ fn a_pan_across_a_block_boundary_folds_only_the_new_block() {
 /// while the tape is held whole: the held tape is folded and read again in
 /// bounded passes, never in one, while the whole tape before stays drawn,
 /// and ends on the tape a fold at once draws. A price-axis move or zoom
-/// alone is read in one pass: the tape before stands on the old axis and
-/// rows, so it may not stand in.
+/// alone is read in one pass: a book read on other rows may not stand in.
 #[test]
 fn a_held_change_folds_again_in_pieces() {
     let shifted = |session: &Session| {
@@ -269,6 +268,13 @@ fn a_held_change_folds_again_in_pieces() {
             again.count
         );
         assert!(again.shown, "row {row}: the whole tape stays drawn");
+        // An axis move or zoom keeps the rows its book was read on and the
+        // marks it placed: the painter moves both onto the axis
+        // (`a_vertical_drag_over_a_held_tape_reads_no_book`), so a fold at
+        // once on that axis alone is no oracle for it.
+        if matches!(row, "axis" | "zoom") {
+            continue;
+        }
         let at_once = folded_at_once(
             SHORT_WINDOW_MS,
             |whole| {

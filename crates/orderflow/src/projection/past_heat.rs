@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use super::LaneShift;
 use super::bbo_lines::{BboLine, StepPoint};
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
@@ -109,7 +110,7 @@ impl PastHeat {
         let Some(place) = Placement::new(
             (self.from_ms, self.until_ms),
             (end_ms, window_ms),
-            self.lead_ms,
+            (self.lead_ms, None),
             slot_count,
         ) else {
             return projection;
@@ -129,6 +130,48 @@ impl PastHeat {
                 })
                 .collect(),
         );
+        self.lines_and_gaps(&mut projection, &place, (end_ms, window_ms));
+        projection
+    }
+
+    /// The clock these bands are placed on once, for a window of
+    /// `window_ms`: lane fractions from [`from_ms`](Self::from_ms), the
+    /// oldest instant read, so every band reads at or right of the opening.
+    fn reference(&self, window_ms: i64) -> (i64, i64) {
+        (self.from_ms, self.from_ms.saturating_add(window_ms.max(1)))
+    }
+
+    /// Every band placed on the [`reference`](Self::reference) clock for a
+    /// window of `window_ms` on a frame of `slot_count` regions, whole: its
+    /// span as lane fractions ([`HeatmapCell::lead_span`]) and `x` unclamped
+    /// on that span. No pan moves them; the painter's shift
+    /// ([`LaneShift::held`]) does, cutting each to the lead read.
+    fn reference_cells(&self, window_ms: i64, slot_count: usize) -> Vec<HeatmapCell> {
+        let regions = slot_count.max(1) as f64;
+        let (lane_x0, lane_width) = ((regions - 1.0) / regions, 1.0 / regions);
+        let unit = (self.until_ms - self.from_ms) as f64 / window_ms.max(1) as f64;
+        self.cells
+            .iter()
+            .map(|cell| {
+                let span = (cell.x0 * unit, cell.x1 * unit);
+                HeatmapCell {
+                    x0: lane_x0 + span.0 * lane_width,
+                    x1: lane_x0 + span.1 * lane_width,
+                    lead_span: Some(span),
+                    ..cell.clone()
+                }
+            })
+            .collect()
+    }
+
+    /// `projection`'s best-price lines and gaps for the window of
+    /// `window_ms` ending at `end_ms`, on `place`'s clock.
+    fn lines_and_gaps(
+        &self,
+        projection: &mut HeatmapProjection,
+        place: &Placement,
+        (end_ms, window_ms): (i64, i64),
+    ) {
         let mut gaps: Vec<GapPrimitive> = self
             .gaps
             .iter()
@@ -191,18 +234,17 @@ impl PastHeat {
                         BEFORE_CAPTURE
                     }
                 });
-            let lane_end = place.lane_x0 + place.lane_width;
-            for (from, to, x, reason) in [
+            for (from, to, edge, reason) in [
                 (
                     f64::NEG_INFINITY,
                     -place.lead,
-                    place.lane_x0,
+                    0.0,
                     before_read.unwrap_or(BOOK_BEYOND_LEAD),
                 ),
                 (
                     1.0 + place.lead,
                     f64::INFINITY,
-                    lane_end,
+                    1.0,
                     if self.recorded_until_ms < self.until_ms {
                         BOOK_NOT_CURRENT
                     } else {
@@ -210,36 +252,57 @@ impl PastHeat {
                     },
                 ),
             ] {
+                let x = place.x(edge);
                 gaps.push(GapPrimitive {
-                    lead_span: Some((from, to)),
+                    lead_span: Some(place.span(from, to)),
                     ..reason_gap(x, x, reason)
                 });
             }
         }
         gaps.sort_by(|a, b| a.x0.total_cmp(&b.x0).then_with(|| a.x1.total_cmp(&b.x1)));
         projection.gaps = Arc::new(gaps);
-        projection
     }
 }
 
-/// [`PastHeat::placed`], cached until its book or its clock moves.
+/// The held book on the clock painted now: its bands placed once on the
+/// clock they were read on, and the shift onto this one.
+#[derive(Debug, Clone)]
+pub struct HeldHeat {
+    /// Bands, gaps and lines on [`HeatmapProjection::lane_ms`], `y` on its
+    /// [`HeatmapProjection::price_window`]: the rows the book was read on.
+    pub projection: Arc<HeatmapProjection>,
+    /// Onto the held tape's clock now ([`LaneShift::held`]); `None` paints
+    /// the projection where it is, as with no book read yet.
+    pub shift: Option<LaneShift>,
+}
+
+/// [`PastHeat`]'s bands placed once per book and window, its gaps and lines
+/// once per clock: a drag places no band.
 #[derive(Debug, Default)]
 pub struct PlacedPastHeat {
-    held: Option<(PlacedKey, Arc<HeatmapProjection>)>,
+    cells: Option<ReferenceCells>,
+    held: Option<(PlacedKey, HeldHeat)>,
+    /// Bands placed since the pane opened: a drag adds none.
+    placed_cells: u64,
 }
 
 type PlacedKey = (Option<Arc<PastHeat>>, (i64, i64, usize));
 
+/// The bands of one book on its reference clock, for `(window_ms,
+/// slot_count)`.
+type ReferenceCells = (Arc<PastHeat>, (i64, usize), Arc<Vec<HeatmapCell>>);
+
 impl PlacedPastHeat {
-    /// `heat` placed on `clock` (`(end_ms, window_ms, slot_count)`), re-placed
-    /// only when one changed. With no book yet the whole held window is
+    /// `heat` on `clock` (`(end_ms, window_ms, slot_count)`), its bands
+    /// placed again only for another book, window or frame, its gaps and
+    /// lines for another clock. With no book yet the whole held window is
     /// [`BOOK_PENDING`] on `grouping`.
     pub fn place(
         &mut self,
         heat: Option<&Arc<PastHeat>>,
         clock: (i64, i64, usize),
         grouping: EffectiveGrouping,
-    ) -> Arc<HeatmapProjection> {
+    ) -> HeldHeat {
         if let Some(((held, at), placed)) = &self.held
             && *at == clock
             && match (held, heat) {
@@ -248,24 +311,74 @@ impl PlacedPastHeat {
                 _ => false,
             }
         {
-            return Arc::clone(placed);
+            return placed.clone();
         }
         let (end_ms, window_ms, slot_count) = clock;
-        let placed = Arc::new(match heat {
-            Some(heat) => heat.placed(end_ms, window_ms, slot_count),
+        let placed = match heat {
+            Some(heat) => self.held_at(heat, clock),
             None => {
                 let mut unread = HeatmapProjection::empty(true, grouping);
                 if let Some(place) =
-                    Placement::new((end_ms, end_ms), (end_ms, window_ms), 0, slot_count)
+                    Placement::new((end_ms, end_ms), (end_ms, window_ms), (0, None), slot_count)
                 {
                     let lane = (place.lane_x0, place.lane_x0 + place.lane_width);
                     unread.gaps = Arc::new(vec![reason_gap(lane.0, lane.1, BOOK_PENDING)]);
                 }
-                unread
+                HeldHeat {
+                    projection: Arc::new(unread),
+                    shift: None,
+                }
             }
-        });
-        self.held = Some(((heat.cloned(), clock), Arc::clone(&placed)));
+        };
+        self.held = Some(((heat.cloned(), clock), placed.clone()));
         placed
+    }
+
+    /// Bands placed since the pane opened ([`Self::place`]).
+    #[must_use]
+    pub fn placed_cells(&self) -> u64 {
+        self.placed_cells
+    }
+
+    fn held_at(
+        &mut self,
+        heat: &Arc<PastHeat>,
+        (end_ms, window_ms, slot_count): (i64, i64, usize),
+    ) -> HeldHeat {
+        let frame = (window_ms, slot_count);
+        let cells = match &self.cells {
+            Some((of, at, cells)) if Arc::ptr_eq(of, heat) && *at == frame => Arc::clone(cells),
+            _ => {
+                let cells = Arc::new(heat.reference_cells(window_ms, slot_count));
+                self.placed_cells += cells.len() as u64;
+                self.cells = Some((Arc::clone(heat), frame, Arc::clone(&cells)));
+                cells
+            }
+        };
+        let reference = heat.reference(window_ms);
+        let mut projection = HeatmapProjection::empty(true, heat.effective_grouping);
+        projection.lane_ms = Some(reference);
+        projection.price_window = Some(heat.prices);
+        let place = Placement::new(
+            (heat.from_ms, heat.until_ms),
+            (end_ms, window_ms),
+            (heat.lead_ms, Some(reference.0)),
+            slot_count,
+        );
+        if let Some(place) = &place {
+            projection.cells = cells;
+            heat.lines_and_gaps(&mut projection, place, (end_ms, window_ms));
+        }
+        let lead = place.as_ref().map_or(0.0, |place| place.lead);
+        HeldHeat {
+            projection: Arc::new(projection),
+            shift: LaneShift::held(
+                reference,
+                (end_ms, window_ms),
+                slot_count,
+                (-lead, 1.0 + lead),
+            ),
+        }
     }
 }
 
@@ -278,30 +391,37 @@ struct Placement {
     lead: f64,
     lane_x0: f64,
     lane_width: f64,
+    /// Where the window starts on the clock placed on, in windows: zero on
+    /// the window's own clock; on a reference clock
+    /// ([`PastHeat::reference`]) every piece also carries its span there.
+    offset: Option<f64>,
 }
 
 /// One placed piece: frame `x0`, `x1`, and its span on the dots' clock when
-/// it lies in an inset ([`HeatmapCell::lead_span`]).
+/// it lies in an inset or the clock is a reference ([`HeatmapCell::lead_span`]).
 type Piece = (f64, f64, Option<(f64, f64)>);
 
 impl Placement {
     fn new(
         (from_ms, until_ms): (i64, i64),
         (end_ms, window_ms): (i64, i64),
-        lead_ms: i64,
+        (lead_ms, reference_ms): (i64, Option<i64>),
         slot_count: usize,
     ) -> Option<Self> {
         let (span_ms, window_ms) = (until_ms - from_ms, window_ms.max(1));
         (slot_count >= 1 && span_ms >= 0).then(|| {
             let regions = slot_count as f64;
+            let window_start_ms = end_ms.saturating_sub(window_ms);
             Self {
                 from_ms: from_ms as f64,
                 span_ms: span_ms as f64,
-                window_start_ms: end_ms.saturating_sub(window_ms) as f64,
+                window_start_ms: window_start_ms as f64,
                 window_ms: window_ms as f64,
                 lead: lead_ms.max(0) as f64 / window_ms as f64,
                 lane_x0: (regions - 1.0) / regions,
                 lane_width: 1.0 / regions,
+                offset: reference_ms
+                    .map(|reference| (window_start_ms - reference) as f64 / window_ms as f64),
             }
         })
     }
@@ -311,9 +431,20 @@ impl Placement {
         (time_ms - self.window_start_ms) / self.window_ms
     }
 
+    /// The window's unit `unit` as `x` on the clock placed on.
+    fn x(&self, unit: f64) -> f64 {
+        self.lane_x0 + (unit + self.offset.unwrap_or(0.0)) * self.lane_width
+    }
+
+    /// The window's units `[from, to]` as a span on the clock placed on.
+    fn span(&self, from: f64, to: f64) -> (f64, f64) {
+        let offset = self.offset.unwrap_or(0.0);
+        (from + offset, to + offset)
+    }
+
     /// Where `time_ms` lands on the lane, clamped to the window.
     fn at(&self, time_ms: f64) -> f64 {
-        self.lane_x0 + self.time_unit(time_ms).clamp(0.0, 1.0) * self.lane_width
+        self.x(self.time_unit(time_ms).clamp(0.0, 1.0))
     }
 
     /// [`Self::time_unit`] of a fraction of the blocks.
@@ -324,21 +455,20 @@ impl Placement {
     /// The window units `[u0, u1]` cut into lead, window and trail, each only
     /// where it is not empty.
     fn pieces(&self, u0: f64, u1: f64) -> impl Iterator<Item = Piece> + '_ {
-        let lane_end = self.lane_x0 + self.lane_width;
         [
-            (-self.lead, 0.0, Some(self.lane_x0)),
+            (-self.lead, 0.0, Some(0.0)),
             (0.0, 1.0, None),
-            (1.0, 1.0 + self.lead, Some(lane_end)),
+            (1.0, 1.0 + self.lead, Some(1.0)),
         ]
         .into_iter()
         .filter_map(move |(low, high, inset)| {
             let (from, to) = (u0.max(low), u1.min(high));
-            (to > from).then_some(match inset {
-                Some(x) => (x, x, Some((from, to))),
+            (to > from).then(|| match inset {
+                Some(edge) => (self.x(edge), self.x(edge), Some(self.span(from, to))),
                 None => (
-                    self.lane_x0 + from * self.lane_width,
-                    self.lane_x0 + to * self.lane_width,
-                    None,
+                    self.x(from),
+                    self.x(to),
+                    self.offset.map(|_| self.span(from, to)),
                 ),
             })
         })

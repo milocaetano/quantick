@@ -4,15 +4,15 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use quantick_orderflow::projection::HeldHeat;
+
 use quantick_appearance::scene::{ScenePrim, texts};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::projection::{
     PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
 };
-use quantick_orderflow::{
-    BubbleRenderMode, DotRungMemory, HeatmapCell, HeatmapProjection, LiveEdge, RestingSide,
-};
+use quantick_orderflow::{BubbleRenderMode, DotRungMemory, HeatmapCell, LiveEdge, RestingSide};
 use rust_decimal::Decimal;
 
 use super::bubble_support::{
@@ -127,8 +127,11 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
     let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
     let style = OrderflowRenderStyle::default();
     let frame = frame();
-    let held = frame.projection.clone();
-    let pass = |held: Option<&HeatmapProjection>, tape_live| {
+    let held = HeldHeat {
+        projection: frame.projection.clone(),
+        shift: None,
+    };
+    let pass = |held: Option<&HeldHeat>, tape_live| {
         describe(&depth_layers(
             &DepthPass {
                 frame: &frame,
@@ -183,7 +186,10 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
             frame: &frame,
             layout,
             style: &style,
-            held: Some(&frame.projection),
+            held: Some(&HeldHeat {
+                projection: frame.projection.clone(),
+                shift: None,
+            }),
             tape_live: false,
             pointer: None,
             bbo_lines: true,

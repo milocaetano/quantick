@@ -17,6 +17,9 @@ pub struct LaneShift {
     scale: f64,
     offset: f64,
     regions: f64,
+    /// Lane fractions of the current window every cell's lead span is cut
+    /// to: a held tape's book, read beyond the lead it shows ([`Self::held`]).
+    clip: Option<(f64, f64)>,
 }
 
 impl LaneShift {
@@ -36,6 +39,31 @@ impl LaneShift {
             scale: (end - start) as f64 / window,
             offset: (start - now_start) as f64 / window,
             regions: regions as f64,
+            clip: None,
+        })
+    }
+
+    /// From cells placed on the lane window `reference`, `(start, end)`,
+    /// onto the window of `window_ms` ending at `end_ms`, each cell's span
+    /// cut to `clip`, lane fractions of that window: a held tape's book,
+    /// placed once and moved by every pan. A shift even onto `reference`
+    /// itself, so the cut always holds; `None` for no regions or an empty
+    /// reference.
+    #[must_use]
+    pub fn held(
+        reference: (i64, i64),
+        (end_ms, window_ms): (i64, i64),
+        regions: usize,
+        clip: (f64, f64),
+    ) -> Option<Self> {
+        let (start, end) = reference;
+        let window = window_ms.max(1) as f64;
+        let now_start = end_ms.saturating_sub(window_ms.max(1));
+        (regions > 0 && end > start).then(|| Self {
+            scale: (end - start) as f64 / window,
+            offset: (start - now_start) as f64 / window,
+            regions: regions as f64,
+            clip: Some(clip),
         })
     }
 
@@ -46,10 +74,12 @@ impl LaneShift {
     }
 
     /// Normalized `x` as a lane fraction on the current window; `None` for a
-    /// bar's, left of the lane.
+    /// bar's, left of the lane. A held book ([`Self::held`]) has no bars:
+    /// left of the opening is its lane before the reference window.
     fn lane_fraction(self, x: f64) -> Option<f64> {
         let opening = self.regions - 1.0;
-        (x * self.regions >= opening).then(|| self.fraction(x * self.regions - opening))
+        (self.clip.is_some() || x * self.regions >= opening)
+            .then(|| self.fraction(x * self.regions - opening))
     }
 
     /// A lane fraction back to normalized x, cut to the lane.
@@ -87,12 +117,24 @@ impl LaneShift {
             .map_or(x, |fraction| (self.regions - 1.0 + fraction) / self.regions)
     }
 
-    /// `cell` on the current window; `None` once it left the lane's. The
-    /// current book keeps its row: it is carried to NOW wherever it starts.
+    /// `cell` on the current window; `None` once it left the lane's, or the
+    /// cut ([`Self::held`]) left it no span. The current book keeps its row:
+    /// it is carried to NOW wherever it starts.
     #[must_use]
     pub fn cell(self, cell: &HeatmapCell) -> Option<HeatmapCell> {
         let (x0, x1, lead_span) =
             self.interval((cell.x0, cell.x1), cell.lead_span, cell.current_book)?;
+        let lead_span = match (self.clip, lead_span) {
+            (Some((low, high)), Some((from, to))) => {
+                let cut = (from.max(low), to.min(high));
+                if cut.1 <= cut.0 {
+                    return None;
+                }
+                Some(cut)
+            }
+            (_, lead_span) => lead_span,
+        };
+        let lead_span = self.held_lead(lead_span);
         Some(HeatmapCell {
             x0,
             x1,
@@ -105,7 +147,8 @@ impl LaneShift {
     /// left the lane's.
     #[must_use]
     pub fn gap(self, gap: Cow<'_, GapPrimitive>) -> Option<Cow<'_, GapPrimitive>> {
-        let moved @ (x0, x1, lead_span) = self.interval((gap.x0, gap.x1), gap.lead_span, false)?;
+        let (x0, x1, lead_span) = self.interval((gap.x0, gap.x1), gap.lead_span, false)?;
+        let moved @ (x0, x1, lead_span) = (x0, x1, self.held_lead(lead_span));
         if moved == (gap.x0, gap.x1, gap.lead_span) {
             return Some(gap);
         }
@@ -115,6 +158,16 @@ impl LaneShift {
             lead_span,
             ..gap.into_owned()
         }))
+    }
+
+    /// A held book's span ([`Self::held`]) on the current window: kept only
+    /// where it reaches an inset; inside the window `x0..x1` places it, as
+    /// the window's own pieces are, with or without insets.
+    fn held_lead(self, lead_span: Option<(f64, f64)>) -> Option<(f64, f64)> {
+        match self.clip {
+            Some(_) => lead_span.filter(|&(from, to)| from < 0.0 || to > 1.0),
+            None => lead_span,
+        }
     }
 }
 

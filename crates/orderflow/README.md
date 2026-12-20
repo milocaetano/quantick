@@ -99,7 +99,10 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `request.dot_zoom`, `tape_window`) and `pan_refusals` (for example
   `tape_held`). Moving the price axis inside the held price rows rebuilds no
   live half: the painter's price shift moves it, and only its dots' sizing
-  follows the axis. Moving a held tape's end rebuilds no live half: `tape_end`
+  follows the axis. A held tape's book is read on the same rows, placed once
+  per read and moved by the painter (`HeldHeat`): a drag of its end or of the
+  axis inside the rows reads and places no band; only its marks are folded
+  on the axis again. Moving a held tape's end rebuilds no live half: `tape_end`
   counts only a hold or a release, and the held tape is folded again only
   when its blocks, the request or the settings change, or new history
   arrives while it is near the live edge. Every settled rebuild writes a
@@ -135,15 +138,15 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   first hold, a pan to other blocks nor a tape setting freezes the app.
   Pieces start where what a fold copies ends: a pan that leaves the blocks
   copies the block the last whole tape shares and folds only the new one,
-  and market time past the newest book or print costs no piece. A price-axis
-  move or zoom alone reads the book at once: the last whole tape is drawn on
-  the axis and rows it was read on, so it may not stand in while the book is
-  read again. The tape is published once whole; until then the last whole
-  tape stays drawn, and a stretch it does not reach, all of it on a first
-  hold, reads as book still loading. `held_fold_pending_pieces` counts the
-  pieces left, and `HEATMAP_TAPE_FOLD_CHANGED` with `outcome` `folding`
-  marks where such a fold starts, `folded` where it ends and `dropped` where
-  the hold let it go; the passes between write no line.
+  and market time past the newest book or print costs no piece. A move of
+  the rows the book is read on, over the same blocks, reads it at once: the
+  painter moves a book onto the axis, never onto other rows. The tape is
+  published once whole; until then the last whole tape stays drawn, and a
+  stretch it does not reach, all of it on a first hold, reads as book still
+  loading. `held_fold_pending_pieces` counts the pieces left, and
+  `HEATMAP_TAPE_FOLD_CHANGED` with `outcome` `folding` marks where such a
+  fold starts, `folded` where it ends and `dropped` where the hold let it
+  go; the passes between write no line.
 - **Whether the held book was read again.** A held tape near now reads its
   book again as the book arrives. A read goes on from where the last one
   stopped, sweeping only the runs that changed since and copying the bands

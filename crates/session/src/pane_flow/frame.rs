@@ -11,14 +11,14 @@ use quantick_chart::flow_scene::pane::{self, BubblePass, TapeMemory};
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
 use quantick_chart::state::ChartState;
 use quantick_engine::BarFootprint;
+use quantick_orderflow::LiveEdge;
 use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
 use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks, StageReading};
-use quantick_orderflow::projection::PaneGeometry;
 use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowTapeFrame};
+use quantick_orderflow::projection::{HeldHeat, PaneGeometry};
 use quantick_orderflow::tape_view::TapeEnd;
-use quantick_orderflow::{HeatmapProjection, LiveEdge};
 
 use super::{OrderflowPane, VisibleBarTimeline};
 
@@ -105,8 +105,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             .complete_frame(&self.config, request, self.published.frame.as_ref())
     }
 
-    /// The book beside a tape held in the past, on the tape's clock.
-    pub fn held_heat(&self, frame: &VisibleOrderflow) -> Option<Arc<HeatmapProjection>> {
+    /// The book beside a tape held in the past, and its shift onto the
+    /// tape's clock: a drag moves it and places no band.
+    pub fn held_heat(&self, frame: &VisibleOrderflow) -> Option<HeldHeat> {
         let edge = self.tape_edge(frame).filter(|_| !self.tape_end.is_live())?;
         let past = self.published.past_tape.as_ref().map(|past| &past.heat);
         let clock = (edge.now_ms, edge.window_ms, frame.slot_count);

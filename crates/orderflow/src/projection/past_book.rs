@@ -216,10 +216,10 @@ pub(super) fn read_book(
         .as_ref()
         .filter(|(held, _)| read_of(held) == read_of(&heat))
         .and_then(|(_, book)| book.through_ms);
-    // The book drawn until this read is whole stands on the axis and rows it
-    // was read on, and nothing places it on others: a read over the same
-    // blocks whose axis or rows moved (a vertical zoom regroups them) is read
-    // at once, so the tape follows the axis, never left on the old one.
+    // The painter moves a book onto the axis but never onto other rows: a
+    // read over the same blocks whose rows or grouping moved (a vertical
+    // zoom regroups them) is read at once, so the last whole tape, read on
+    // the old rows, never stands in for it.
     let axis_moved = previous.as_ref().is_some_and(|(held, _)| {
         let (blocks, prices, grouping) = read_of(held);
         blocks == read_of(&heat).0 && (prices, grouping) != (heat.prices, heat.effective_grouping)

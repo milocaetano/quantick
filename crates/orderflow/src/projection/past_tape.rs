@@ -257,7 +257,7 @@ pub fn project_past_tape(
         history,
         bars,
         (end_ms, window_ms, reference_ms),
-        prices,
+        (prices, prices),
         settled,
         dots,
         lead,
@@ -271,7 +271,8 @@ pub fn project_past_tape(
 /// [`project_past_tape`], copying from `previous`, the held tape and what
 /// its marks were folded from, every cell and mark a fold would give the
 /// same (`past_fold.rs`), its book read through `reads` (`past_book.rs`).
-/// With volume dots, also what this fold read and did. With a `step`, the
+/// With volume dots, also what this fold read and did. The marks are
+/// folded on `prices.0`, the book read on `prices.1`. With a `step`, the
 /// marks and book stop where its pieces run out, counted from where what
 /// they copy or go on from ends: a tape that stopped short is the next
 /// step's to go on from, never one to draw.
@@ -280,7 +281,7 @@ pub(crate) fn continue_past_tape(
     history: &LiquidityHistory,
     bars: PastBars<'_>,
     (end_ms, window_ms, reference_ms): (i64, i64, i64),
-    prices: PriceWindow,
+    (prices, book_prices): (PriceWindow, PriceWindow),
     settled: &SettledProjection,
     dots: Option<&VolumeDots>,
     lead: (i64, bool),
@@ -323,7 +324,7 @@ pub(crate) fn continue_past_tape(
         history,
         (from_ms, until_ms),
         lead,
-        prices,
+        book_prices,
         settled.effective_grouping,
         step.map(|step| step.book_ms(rungs)),
     );
