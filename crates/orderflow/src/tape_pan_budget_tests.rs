@@ -32,12 +32,12 @@ const NEW_DATA_STEP_BYTES: u64 = 44 * 1_024 * 1_024;
 /// when the settled half stands: the live half and held marks over the book,
 /// and the held book going on from its last read. Reading the whole held book
 /// again makes it about 83 MB, and refolding both tapes past retention about
-/// 220 MB. Calibrated at 49.3 MB a step within retention and 51.1 MB past
-/// it, declared at about one and a quarter times that, under either. The
-/// first continued live pass after a fold also seals the folded cells into
-/// one shared chunk, about 5.4 MB the meter counts as an allocation where
-/// growing a list in place was a reallocation it does not count: 63.5 MB
-/// past retention, under the budget by about 2%.
+/// 220 MB. Calibrated at 48.1 MB a step within retention and 49.9 MB past
+/// it (decimal megabytes; the budget is 62 MiB, 65.0 MB). The first
+/// continued live pass after a fold also seals the folded cells into one
+/// shared chunk, about 5.4 MB the meter counts as an allocation where
+/// growing a list in place was a reallocation it does not count: 61.8 MB
+/// within retention and 63.5 MB past it, under the budget by about 2%.
 const NEW_DATA_BOOK_STEP_BYTES: u64 = 62 * 1_024 * 1_024;
 
 #[test]

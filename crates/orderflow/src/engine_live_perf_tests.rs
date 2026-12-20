@@ -343,6 +343,21 @@ fn full_depth_projection_cost() {
         let pan_builds = session.engine.projection_builds - builds;
         let pans = frames;
 
+        // A vertical drag of the live chart at 60 frames a second, inside
+        // the price rows its first frame holds: the axis alone moves.
+        let mut ask = request(&session, 0, bars, 1);
+        black_box(session.engine.project(&ask, SettledAge::Due));
+        let lives = session.engine.rebuilds.live.values().sum::<u64>();
+        let started = Instant::now();
+        for step in 0..60_i64 {
+            let shift = (step % 30) as f64 * 2.0;
+            ask.price_range = ((MID - 150) as f64 - shift, (MID + 150) as f64 - shift);
+            let cache_now = session.clock(4_000 + 16 * step);
+            black_box(cadence.project(&mut session.engine, &ask, cache_now, || cache_now));
+        }
+        let price_pan_ms = millis(started.elapsed()) / 60.0;
+        let price_pan_lives = session.engine.rebuilds.live.values().sum::<u64>() - lives;
+
         // A drag of the tape into the past: the hold, then pan steps with
         // nothing new recorded, then pan steps with a delta before each.
         let live_request = request(&session, 0, bars, 2);
@@ -370,7 +385,7 @@ fn full_depth_projection_cost() {
         session.engine.set_tape_end(None);
 
         println!(
-            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2}",
+            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} price_pan_ms_per_frame={price_pan_ms:.2} price_pan_live_builds={price_pan_lives}/60 tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2}",
             if cfg!(debug_assertions) {
                 "debug"
             } else {
