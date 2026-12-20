@@ -185,6 +185,7 @@ impl LiquidityHistory {
     }
 
     fn truncate_before(&mut self, cutoff: i64) {
+        self.truncated_through_ms = self.truncated_through_ms.max(Some(cutoff));
         if let Some(front) = self
             .coverage
             .front()

@@ -355,8 +355,10 @@ pub struct FlowDiagnosisSnapshot {
     /// Reads of a held tape's whole book, by cause: `unsealed` (the first
     /// read since the hold), `moved` (other blocks, lead, price rows or
     /// grouping), `fold_settings`, `coverage` (a snapshot or a gap),
-    /// `history_cut` (a prune or reset reached the runs read) and `unscaled`
-    /// (coloured with no heat scale).
+    /// `history_cut` (a reset, retention moving the window's start or a
+    /// truncation after it) and `unscaled` (coloured with no heat scale). A
+    /// change of outcome or cause also writes `HEATMAP_TAPE_FOLD_CHANGED`
+    /// with `tape` `held_book`.
     pub held_book_reread_causes: BTreeMap<String, WireU64>,
     /// What the newest read of a held tape's book cost; absent before one.
     #[schemars(extend("x-unit" = "milliseconds"))]

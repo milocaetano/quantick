@@ -157,4 +157,16 @@ fn a_tape_fold_is_counted_and_a_change_of_outcome_is_worth_a_journal_line() {
         (0, 0),
         "a held fold is never a live pass"
     );
+
+    // Its book's reads are counted and journalled apart from its folds.
+    for (pass, (read, changed)) in rows.into_iter().enumerate() {
+        let cost_us = u64::try_from(pass).unwrap() + 1;
+        assert_eq!(
+            held.note_held_book(read, cost_us),
+            changed,
+            "held book read {pass}: {read:?}"
+        );
+    }
+    assert_eq!((held.held_book_continued, held.held_book_read_us), (3, 6));
+    assert_eq!(held.held_book_reread, record.tape_refolded);
 }

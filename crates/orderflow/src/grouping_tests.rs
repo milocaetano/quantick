@@ -379,7 +379,7 @@ fn a_resumed_sweep_returns_what_a_whole_sweep_returns() {
                 cut.as_ref()
                     .is_none_or(|cut| run.end_ms.is_none_or(|end_ms| end_ms >= cut.cut_ms))
             });
-            let (fresh, next) = sweep_resumable(tail, grouping, window, cut.as_ref());
+            let (fresh, next) = sweep_resumable(tail, grouping, window, cut.as_ref(), None);
             let mut resumed: Vec<VisualLiquidityRun> = settled
                 .iter()
                 .cloned()
@@ -400,4 +400,54 @@ fn a_resumed_sweep_returns_what_a_whole_sweep_returns() {
             "x{multiple}: the book settles runs to resume over"
         );
     }
+}
+
+/// A truncation starts the runs standing at its cutoff there. A sweep resumed
+/// across it, dated from the cutoff, pairs a run's end with its start again:
+/// the range's peak falls when its largest level leaves, and the runs equal
+/// a whole sweep's but for dates before the cutoff, which read one scale.
+#[test]
+fn a_sweep_resumed_across_a_truncation_returns_what_a_whole_sweep_returns() {
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("5"));
+    let cutoff_ms = -10;
+    let at = |open_run_end_ms| GroupingWindow {
+        open_run_end_ms,
+        ..window()
+    };
+    let wall = run(BookSide::Bid, "100", "5", -50, None);
+    let beside = run(BookSide::Bid, "101", "3", 20, None);
+    let (mut runs, cut) = sweep_resumable([&wall, &beside], grouping, at(200), None, None);
+    runs.retain(|run| cut.as_ref().is_some_and(|cut| run.end_ms < cut.cut_ms));
+    // Truncated at the cutoff, then the wall leaves.
+    let wall = LiquidityRun {
+        start_ms: cutoff_ms,
+        end_ms: Some(300),
+        ..wall
+    };
+    let (fresh, _) = sweep_resumable(
+        [&wall, &beside],
+        grouping,
+        at(400),
+        cut.as_ref(),
+        Some(cutoff_ms),
+    );
+    runs.extend(fresh);
+    let (whole, _) = sweep_resumable([&wall, &beside], grouping, at(400), None, Some(cutoff_ms));
+    let dated = |runs: Vec<VisualLiquidityRun>| {
+        let mut runs: Vec<_> = (runs.into_iter())
+            .map(|run| VisualLiquidityRun {
+                since_ms: run.since_ms.max(cutoff_ms),
+                ..run
+            })
+            .collect();
+        runs.sort_unstable_by(visual_run_order);
+        runs
+    };
+    let runs = dated(runs);
+    assert_eq!(runs, dated(whole));
+    assert_eq!(
+        runs.last().map(|run| (run.start_ms, run.peak)),
+        Some((300, dec("3"))),
+        "the wall's end takes its size off the range"
+    );
 }

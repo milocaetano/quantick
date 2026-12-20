@@ -8,11 +8,15 @@
 //! gap for gap. A band that ended before the last read's cut reads only base
 //! runs no later book can change, the fixed price rows and fraction of the
 //! blocks, and the heat scale in force when it began, which no later scale
-//! replaces. The p99 reference and the cell cap rank every band again on
-//! each read, and gaps and best-price lines are read again in full. Anything
-//! that could change a copied band — other blocks, axis, grouping or lead,
-//! settings, a snapshot or gap, a prune or reset reaching the runs read, a
-//! book coloured without a scale — reads the whole book again.
+//! replaces but a truncation of the history can: every instant up to
+//! [`LiquidityHistory::truncated_through_ms`] then reads the scale in force
+//! there, so a copied band dated before it is coloured again. The p99
+//! reference and the cell cap rank every band again on each read, and gaps
+//! and best-price lines are read again in full. Anything that could change a
+//! copied band's place or size — other blocks, axis, grouping or lead,
+//! settings, a snapshot or gap, a reset, retention moving the window's start
+//! or a truncation after it, a book coloured without a scale — reads the
+//! whole book again.
 
 use std::cmp::Ordering;
 use std::sync::{Arc, Weak};
@@ -22,7 +26,7 @@ use rust_decimal::Decimal;
 
 use super::heat_cells::{
     DraftCell, HeatKey, PriceRows, book_gaps, coloured, finish_coloured, held_cap_key,
-    liquidity_reference, rank_held,
+    liquidity_reference, rank_held, recolour,
 };
 use super::model::{BOOK_BEYOND_LEAD, HISTORY_EVICTED, HeatmapCell, PriceWindow};
 use super::past_heat::{PastHeat, reason_gap};
@@ -44,6 +48,9 @@ pub(crate) struct PastBook {
     resyncs: (u64, u64),
     /// Its bands were coloured on a measured or pinned heat scale.
     scaled: bool,
+    /// The history's truncation when it was read: a later one colours the
+    /// bands dated before it again.
+    truncated_ms: Option<i64>,
     sweep: SweepCut,
     /// The coloured bands of every run that ended before the cut: inside
     /// the blocks, and in their insets in the order a read cuts them.
@@ -62,11 +69,27 @@ struct Inside {
     spare: Vec<Settled>,
 }
 
-/// A band of a run that ended before a read's cut, and where a read puts it.
+/// A band of a run that ended before a read's cut, where a read puts it,
+/// and what it is coloured by: when it is dated and its largest base level.
 #[derive(Debug)]
 struct Settled {
     order: Order,
     cell: HeatmapCell,
+    at_ms: i64,
+    peak: Decimal,
+}
+
+impl Settled {
+    fn coloured(order: Order, draft: DraftCell, key: HeatKey<'_>, config: &HeatmapConfig) -> Self {
+        let (at_ms, peak) = (draft.at_ms, draft.peak);
+        let cell = coloured(draft, key, config);
+        Self {
+            order,
+            cell,
+            at_ms,
+            peak,
+        }
+    }
 }
 
 /// The run's order ([`crate::grouping::sweep_grouped_runs`]), then which of
@@ -184,25 +207,31 @@ pub(super) fn read_book(
         price_high: prices.high,
     };
     let kept = kept(previous, &heat, history, window);
+    let truncated_ms = history.truncated_through_ms();
     let (runs, cut) = match &kept {
         Ok(book) => sweep_resumable(
             history.runs_intersecting(book.sweep.cut_ms.saturating_sub(1), until_ms),
             grouping,
             window,
             Some(&book.sweep),
+            truncated_ms,
         ),
         Err(_) => sweep_resumable(
             history.runs_intersecting(start_ms, until_ms),
             grouping,
             window,
             None,
+            truncated_ms,
         ),
     };
+    let recolour_before = (kept.as_ref().ok())
+        .filter(|book| book.truncated_ms != truncated_ms)
+        .and(truncated_ms);
     let outcome = Some(match &kept {
         Ok(_) => TapeFold::Continued,
         Err(cause) => TapeFold::Refolded(*cause),
     });
-    let (settled_blocks, settled_beside) = kept
+    let (mut settled_blocks, mut settled_beside) = kept
         .map(|book| (book.blocks, book.beside))
         .unwrap_or_default();
     let cut_ms = cut.as_ref().map_or(i64::MIN, |cut| cut.cut_ms);
@@ -271,6 +300,14 @@ pub(super) fn read_book(
         scales: Some(history),
         row_levels: super::heat_cells::row_levels(config, grouping),
     };
+    if let Some(truncated_ms) = recolour_before {
+        for band in (settled_blocks.settled.iter_mut())
+            .chain(settled_beside.iter_mut())
+            .filter(|band| band.at_ms < truncated_ms)
+        {
+            recolour(&mut band.cell, band.at_ms, band.peak, key, config);
+        }
+    }
     let (mut cells, settled_blocks) = inside(settled_blocks, blocks, key, config);
     let (mut beside, settled_beside) = merged(settled_beside, beside, key, config);
     // The insets take a budget of their own, nearest the window first; past
@@ -314,6 +351,7 @@ pub(super) fn read_book(
         start_ms,
         resyncs: (counters.snapshots, counters.gaps),
         scaled: history.heat_scale_at(sweep.cut_ms).is_some(),
+        truncated_ms,
         sweep,
         blocks: settled_blocks,
         beside: settled_beside,
@@ -347,20 +385,16 @@ fn kept(
     )?;
     let cut_ms = book.sweep.cut_ms;
     refold_if(cut_ms <= window.start_ms, TapeRefold::Unsealed)?;
-    // A reset clears the book, a prune rewrites or drops the runs before its
-    // cutoff, and either moves where the window's sweep begins. A print
-    // prunes by the newer of its clock and the book's, so the retention
-    // cutoff is read on both.
-    let retention_ms = history.config().retention_ms;
-    let pruned = (history.latest_ms())
-        .map(|latest| latest.saturating_sub(retention_ms))
-        .max(history.runs_evicted_through_ms());
+    // A reset clears the book, and retention moves where the window's sweep
+    // begins. A truncation drops the runs that ended by its cutoff and starts
+    // the standing ones there: up to the window's start that only dates them
+    // ([`sweep_resumable`]), after it a run starts inside the window.
     refold_if(
         book.start_ms != window.start_ms
             || history
                 .latest_book_ms()
                 .is_none_or(|latest| latest < cut_ms)
-            || pruned.is_some_and(|pruned| pruned > book.sweep.floor_ms),
+            || (history.truncated_through_ms()).is_some_and(|cutoff| cutoff > window.start_ms),
         TapeRefold::HistoryCut,
     )?;
     refold_if(
@@ -386,12 +420,12 @@ fn merged(
             cells.push(band.cell.clone());
             kept.push(band);
         }
-        let cell = coloured(draft, key, config);
         if settles {
-            cells.push(cell.clone());
-            kept.push(Settled { order, cell });
+            let band = Settled::coloured(order, draft, key, config);
+            cells.push(band.cell.clone());
+            kept.push(band);
         } else {
-            cells.push(cell);
+            cells.push(coloured(draft, key, config));
         }
     }
     for band in settled {
@@ -413,10 +447,7 @@ fn inside(
 ) -> (Vec<HeatmapCell>, Inside) {
     let (mut settles, mut open): (Vec<Settled>, Vec<Settled>) = (Vec::new(), Vec::new());
     for (order, draft, settled) in fresh {
-        let band = Settled {
-            order,
-            cell: coloured(draft, key, config),
-        };
+        let band = Settled::coloured(order, draft, key, config);
         if settled {
             settles.push(band);
         } else {
