@@ -18,36 +18,7 @@
 pub(crate) use quantick_paper::state::*;
 
 /// The instrument catalog this build ships.
-const INSTRUMENTS: &str = include_str!("../config/instruments.toml");
-
-/// The declared instrument money, the catalog and the stored P&L display an
-/// account opens with. A scratch run reads only the shipped catalog and
-/// fetches no rates: no trader's file may leak in.
-pub(crate) fn restore_money(account: &mut quantick_paper::PaperAccount, state: &PaperState) {
-    account.set_instrument_money(crate::risk_sizing::book_from_records(
-        &state.instrument_money,
-    ));
-    let trader = crate::store_home::SCRATCH
-        .is_none()
-        .then(|| crate::store_home::resolve(INSTRUMENTS_FILE));
-    let pnl = quantick_paper::pnl::PnlSettings::restored(INSTRUMENTS, trader.as_deref(), state);
-    if crate::store_home::SCRATCH.is_none() {
-        let rates = quantick_paper::rates::store_path(account.trades_dir());
-        quantick_feed::rates::refresh_in_background(rates, pnl.catalog.currencies().pairs());
-    }
-    account.set_pnl_settings(pnl);
-}
-
-/// The trading lock every tab's account answers to, from the trader's rules
-/// and the day it saved last.
-pub(crate) fn open_trading_lock() -> quantick_paper::trading_lock::store::HostedLock {
-    use quantick_paper::trading_lock::store;
-    let path = |file| {
-        crate::store_home::SCRATCH.map_or_else(|| crate::store_home::resolve(file), |s| s(file))
-    };
-    let [rules, day] = [store::RULES_FILE, store::DAY_FILE].map(path);
-    store::HostedLock::open(rules, day)
-}
+pub(crate) const INSTRUMENTS: &str = include_str!("../config/instruments.toml");
 
 #[cfg(test)]
 /// A store of its own per call, for tests: tests must not restore one

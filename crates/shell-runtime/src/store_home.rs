@@ -80,3 +80,39 @@ pub fn rescue_notice() -> Option<String> {
 pub fn footprint_preset(captured: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     quantick_stores::footprint_config::preset_path(captured("QUANTICK_FOOTPRINT"))
 }
+
+/// Where a trader's file lives this run: the test build's scratch when it
+/// has one, else the resolver over the home and the captured environment.
+pub type TraderFiles = (Option<fn(&str) -> PathBuf>, fn(&str) -> PathBuf);
+
+/// The declared instrument money, the catalog (the shipped `instruments`
+/// under the trader's own file) and the stored P&L display an account opens
+/// with. A `scratch` run reads only the shipped catalog and fetches no rates:
+/// no trader's file may leak in.
+pub fn restore_money(
+    account: &mut quantick_paper::PaperAccount,
+    state: &quantick_paper::state::PaperState,
+    instruments: &str,
+    (scratch, resolve): TraderFiles,
+) {
+    use quantick_paper::{pnl::PnlSettings, risk_sizing, state::INSTRUMENTS_FILE};
+    account.set_instrument_money(risk_sizing::book_from_records(&state.instrument_money));
+    let trader = scratch.is_none().then(|| resolve(INSTRUMENTS_FILE));
+    let pnl = PnlSettings::restored(instruments, trader.as_deref(), state);
+    if scratch.is_none() {
+        let rates = quantick_paper::rates::store_path(account.trades_dir());
+        quantick_feed::rates::refresh_in_background(rates, pnl.catalog.currencies().pairs());
+    }
+    account.set_pnl_settings(pnl);
+}
+
+/// The trading lock every tab's account answers to, from the trader's rules
+/// and the day it saved last, under `scratch` when given, else `resolve`.
+pub fn open_trading_lock(
+    (scratch, resolve): TraderFiles,
+) -> quantick_paper::trading_lock::store::HostedLock {
+    use quantick_paper::trading_lock::store;
+    let path = |file| scratch.map_or_else(|| resolve(file), |s| s(file));
+    let [rules, day] = [store::RULES_FILE, store::DAY_FILE].map(path);
+    store::HostedLock::open(rules, day)
+}
