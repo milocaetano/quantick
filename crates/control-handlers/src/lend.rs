@@ -1,25 +1,8 @@
-//! The window's write lend, which every writing family migrates onto: the
-//! family's owner is built from what the window lends for one call.
-//!
-//! Contract: [`WorkspaceLender`] is implemented once, by the window
-//! (`ControlWindow` in the app, over its bound workspace) and by test
-//! windows; never per family. The family blanket's `for<'a>` bound holds
-//! only for a `'static` lender, as the window and every fake are. A fake
-//! that lends no owner (`FakeWindow`) may implement a family host directly,
-//! only while it implements no lender. A family that writes through the
-//! window adds no impl on it. It declares, in its own file here, its owner
-//! port and, through `lent_host!`, its host trait with the blanket over
-//! this trait and, optionally, a `From` boxing any owner; the app's lent
-//! calls, `shell-runtime`'s workspace owners, implement the owner
-//! (`shell-runtime/src/workspace_owners/trading.rs`), or convert into an
-//! adapter owner there. Handlers keep naming the family host, never this trait. This
-//! module names no family, so every family may import it without a module
-//! cycle.
-//!
-//! Three names, three jobs: the family's owner trait is the port its handlers
-//! act through; its host trait lends one borrow of that owner for a call (an
-//! `Option` where a window may have none); `lent_host!` writes the host's
-//! blanket over this trait, so the window gains no impl per family.
+//! The window's write lend: a family's owner is built from what the window lends for one call.
+//! - Owner: the family's port, the trait its handlers act through.
+//! - Host: lends one borrow of that owner per call (an `Option` where a window may have none).
+//! - `lent_host!`: writes the host's blanket over [`WorkspaceLender`], which only the window and
+//!   test windows implement, so a family adds no impl on the window.
 
 /// The window, lending its split borrow for the length of one call.
 pub trait WorkspaceLender {
