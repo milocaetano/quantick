@@ -93,3 +93,34 @@ A feature is a new file plus one registration line, not edits spread through
 - Portability is tested, not assumed: CI checks the headless core for
   `wasm32-unknown-unknown` and runs `quantick-cli`, a shell with no UI, feed
   or network, against the goldens in `crates/cli/tests/fixtures/`.
+
+## Counts you can check
+
+Each count below names the command that reproduces it. A row such as
+`graph.edges` is a line of `cargo run -q -p quantick-guards -- --report`;
+read the number there, because it moves with every merge.
+
+- **Size and shape.** `crate.lines.<crate>` is a crate's production lines,
+  `crate.lines.total` the workspace's and `crate.lines.ui-egui_percent` the
+  window crate's share. `graph.edges` and `graph.max_depth` measure the
+  dependency graph between workspace crates.
+- **egui-free code in `ui-egui`.** `ratchet.app-ui-free.measured` is the
+  production lines there that name neither `egui` nor `eframe`: whole files,
+  plus the items of files that name them rarely, with comments and test
+  modules left out. The guard is `crates/guards/src/ui_free.rs`.
+  Most of `crates/ui-egui/src` is tests: at 3fa607dca it held 560 `.rs`
+  files, and 258 were production
+  (`git ls-files 'crates/ui-egui/src/*.rs' | grep -vcE '/tests/|/tests\.rs$|_tests\.rs$|_tests/'`).
+  The egui-free files are window adapters, egui glue and module wiring.
+- **Panics.** `[workspace.lints.clippy]` in `Cargo.toml` denies
+  `unwrap_used`, `expect_used`, `panic` and `unreachable`; `clippy.toml` lets
+  tests use them. Outside tests, only the dev-only `guards` and
+  `test-support` crates opt out of `unwrap_used`. At 3fa607dca, 84 attributes
+  in 50 production files opted out of one of the other three, each with a
+  `reason`; 13 crates keep all of theirs in an `invariant.rs` file. To list
+  them:
+  `git grep -nE 'clippy::(expect_used|panic|unreachable)\b' -- 'crates/*/src/*.rs' ':!*_tests.rs' ':!*/tests.rs' ':!*/tests/*' ':!*test_support*' ':!crates/guards' ':!crates/test-support' | grep -v 'deny('`.
+- **Dependencies of one crate.** A crate's `Cargo.toml` entries are not its
+  dependency count: dev-only entries, and normal ones re-listed with a test
+  feature, add lines. `cargo tree -p quantick-control-handlers --edges normal --depth 1`
+  lists the real ones; at 3fa607dca that was 27, 21 of them workspace crates.
