@@ -64,9 +64,8 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `live_projection_ms` grows with the tape's window, not with the delta:
   every delta places the lane's book bands again (up to
   `max_visible_cells`), copies the tape's sealed native cells and filters
-  the window's reductions again. On the full-depth suite
-  (`full_depth_projection_cost`) that is about 8.6 ms at a 180 s window and
-  18 ms at 600 s.
+  the window's reductions again; `full_depth_projection_cost` measures it
+  per window.
 - **Why the projection rebuilt.** Rebuilds are counted by cause code
   (`rebuild_cause.rs`): `settled_rebuild_causes` (for example
   `invalidated.config.live_lane`, `layout.price_rows`, `new_data`),
