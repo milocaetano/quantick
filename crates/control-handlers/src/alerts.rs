@@ -82,8 +82,11 @@ fn open<H: AlertsHost + ?Sized, A>(
     if input != &json!({}) {
         return Err(ControlError::invalid_request("expected an empty object"));
     }
-    host.alerts().alert_open().map_err(domain)?;
+    open_window(host)?;
     Ok(json!({"open":true}))
+}
+pub fn open_window<H: AlertsHost + ?Sized>(host: &mut H) -> Result<(), ControlError> {
+    host.alerts().alert_open().map_err(domain)
 }
 fn domain(error: AlertError) -> ControlError {
     use quantick_control::error::codes;
