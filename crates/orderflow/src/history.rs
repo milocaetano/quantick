@@ -264,6 +264,8 @@ pub struct LiquidityHistory {
     evicted_through_ms: Option<i64>,
     /// The latest end among the runs retention or a cap has evicted.
     runs_evicted_through_ms: Option<i64>,
+    /// [`Self::truncated_through_ms`].
+    truncated_through_ms: Option<i64>,
     /// [`Self::book_eviction`]: where the recorded book began, and the first
     /// instant whose book retention or a cap has kept.
     book_eviction: Option<BookEviction>,
@@ -315,6 +317,7 @@ impl LiquidityHistory {
             opening_bursts: RecordedOpenings::default(),
             evicted_through_ms: None,
             runs_evicted_through_ms: None,
+            truncated_through_ms: None,
             book_eviction: None,
             protected_from_ms: None,
             archived: VecDeque::new(),

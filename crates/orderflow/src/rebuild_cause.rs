@@ -263,6 +263,8 @@ pub struct RebuildRecord {
     last_tape: Option<TapeFold>,
     /// The last fold of a held tape.
     last_held_tape: Option<TapeFold>,
+    /// The last read of a held tape's book.
+    last_held_book: Option<TapeFold>,
 }
 
 impl RebuildRecord {
@@ -323,8 +325,9 @@ impl RebuildRecord {
         self.last_held_tape.replace(fold) != Some(fold)
     }
 
-    /// Count what a read of a held tape's book did and what it cost.
-    pub(crate) fn note_held_book(&mut self, read: TapeFold, cost_us: u64) {
+    /// Count what a read of a held tape's book did and what it cost; `true`
+    /// when it did something else than the read before, as [`Self::note_tape`].
+    pub(crate) fn note_held_book(&mut self, read: TapeFold, cost_us: u64) -> bool {
         match read {
             TapeFold::Continued => {
                 self.held_book_continued = self.held_book_continued.saturating_add(1);
@@ -332,6 +335,7 @@ impl RebuildRecord {
             TapeFold::Refolded(cause) => bump(&mut self.held_book_reread, cause),
         }
         self.held_book_read_us = cost_us;
+        self.last_held_book.replace(read) != Some(read)
     }
 }
 

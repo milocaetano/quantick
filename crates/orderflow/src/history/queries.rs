@@ -121,6 +121,15 @@ impl LiquidityHistory {
         self.runs_evicted_through_ms
     }
 
+    /// The latest cutoff retention or a cap truncated the book at, before
+    /// any book too: every run still standing then begins there at the
+    /// earliest, and every instant up to it reads one heat scale. `None`
+    /// before the first record, and after a grouping reset.
+    #[must_use]
+    pub fn truncated_through_ms(&self) -> Option<i64> {
+        self.truncated_through_ms
+    }
+
     /// Where the recorded book began and where what is kept of it begins,
     /// once retention or a cap has evicted part of it: the book between the
     /// two was recorded and is gone, never an empty book. `None` until the

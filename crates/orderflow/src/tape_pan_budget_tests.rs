@@ -252,10 +252,37 @@ fn a_pan_step_after_new_prints_over_the_book_continues_the_held_fold() {
 
 /// With the tape's book drawn, a pan step after a delta reads only what the
 /// book recorded since its last read: the held book goes on from there
-/// (`projection/past_book.rs`) at a fraction of what reading it costs.
+/// (`projection/past_book.rs`) at a fraction of what reading it costs. So it
+/// does in a session past retention, every delta truncating the history
+/// behind the held window, a bid in the window resting since before the
+/// cutoff. There the tapes' own folds refold on the truncated coverage
+/// (#2029), so only the step within retention is held to the budget.
 #[test]
 fn a_pan_step_after_new_book_goes_on_reading_the_held_book() {
-    let mut session = session(11, false, WINDOW_MS);
+    let mut past_retention = config(false, WINDOW_MS);
+    // Twenty-two minutes recorded: the held book begins at the ten-minute
+    // block edge, and thirteen minutes of retention cut before it.
+    past_retention.retention_ms = 13 * 60_000;
+    for (case, mut session, budgeted) in [
+        ("within retention", session(11, false, WINDOW_MS), true),
+        (
+            "past retention",
+            session_churning(22, past_retention, 0, Some(MID - 20 * TICK)),
+            false,
+        ),
+    ] {
+        goes_on_reading_the_held_book(case, &mut session, budgeted);
+    }
+}
+
+fn goes_on_reading_the_held_book(case: &str, session: &mut Session, budgeted: bool) {
+    let truncated = (session.engine.history.truncated_through_ms())
+        .is_some_and(|cutoff_ms| cutoff_ms > START_MS);
+    assert_eq!(
+        truncated,
+        case == "past retention",
+        "{case}: retention truncated the recorded history"
+    );
     let step = |session: &mut Session| {
         let ask = request(session, 0, session.bars.len(), 2);
         let before = work_meter::tally();
@@ -268,7 +295,7 @@ fn a_pan_step_after_new_book_goes_on_reading_the_held_book() {
     session
         .engine
         .set_tape_end(Some(session.latest_ms - PAN_MS));
-    let hold_bytes = step(&mut session);
+    let hold_bytes = step(session);
     let only_the_hold_read = BTreeMap::from([(TapeRefold::Unsealed, 1)]);
     let mut settled = session.engine.published().rebuilds.settled.clone();
     for pan in 2..=PANS + 1 {
@@ -276,28 +303,28 @@ fn a_pan_step_after_new_book_goes_on_reading_the_held_book() {
         session
             .engine
             .set_tape_end(Some(session.latest_ms - pan * PAN_MS));
-        let bytes = step(&mut session);
+        let bytes = step(session);
         let rebuilds = session.engine.published().rebuilds;
-        println!("new-book tape pan step {pan}: {bytes} bytes (hold {hold_bytes})");
+        println!("{case}: new-book tape pan step {pan}: {bytes} bytes (hold {hold_bytes})");
         assert_eq!(
             (
                 rebuilds.held_book_reread.clone(),
                 rebuilds.held_book_continued
             ),
             (only_the_hold_read.clone(), u64::try_from(pan - 1).unwrap()),
-            "pan step {pan} goes on from the book's last read"
+            "{case}: pan step {pan} goes on from the book's last read"
         );
         // A bar closing rebuilds the settled half, whatever the tape does.
-        let stood = rebuilds.settled == settled;
+        let stood = budgeted && rebuilds.settled == settled;
         settled.clone_from(&rebuilds.settled);
         assert!(
             !stood || bytes <= NEW_DATA_BOOK_STEP_BYTES,
-            "pan step {pan} allocated {bytes} bytes, over {NEW_DATA_BOOK_STEP_BYTES}: the \
-             book was read again"
+            "{case}: pan step {pan} allocated {bytes} bytes, over {NEW_DATA_BOOK_STEP_BYTES}: \
+             the book was read again"
         );
     }
     assert!(
         hold_bytes > 3 * NEW_DATA_BOOK_STEP_BYTES,
-        "the hold reads the whole book: {hold_bytes} bytes"
+        "{case}: the hold reads the whole book: {hold_bytes} bytes"
     );
 }

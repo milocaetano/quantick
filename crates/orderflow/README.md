@@ -89,8 +89,8 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `evidence`. A healthy live tape shows one `unsealed` and every other pass
   continued; a count that climbs with every frame names what keeps the tape
   from continuing. A `HEATMAP_TAPE_FOLD_CHANGED` journal line is written
-  only when the outcome or the cause changes, with `tape` (`live` or
-  `held`), `outcome` (`continued` or `refolded`) and `cause`.
+  only when the outcome or the cause changes, with `tape` (`live`, `held`
+  or `held_book`), `outcome` (`continued` or `refolded`) and `cause`.
 - **Whether the held tape was folded again.** A tape held in the past is
   folded beside the live half, so its cost is never in
   `live_projection_ms`: `held_tape_fold_ms` is the newest fold's, its book
@@ -107,7 +107,10 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `held_book_continued` counts those, and `held_book_read_ms` is the newest
   read's cost. `held_book_reread_causes` counts the reads of the whole book:
   `unsealed` (the first since the hold), `moved`, `fold_settings`,
-  `coverage` (a snapshot or a gap), `history_cut` and `unscaled`.
+  `coverage` (a snapshot or a gap), `history_cut` and `unscaled`. Retention
+  or a run or byte cap pruning a long session keeps the read going on while
+  the cutoff stays before the held window; `history_cut` climbing with every
+  read means the window starts past retention or the cap cuts inside it.
 - **Whether closed bars were swept again.** A settled rebuild sweeps only
   what no heat block holds (`projection/heat_blocks.rs`): the open bar, a
   bar the window clips, a bar not yet sealed. Its `HEATMAP_SETTLED_REBUILT`

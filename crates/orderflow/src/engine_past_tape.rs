@@ -88,8 +88,10 @@ impl BookEngine {
         });
         let (book, read) = reads.finish();
         self.view.past_book = book;
-        if let Some(HeldBook { outcome, cost_us }) = read {
-            self.rebuilds.note_held_book(outcome, cost_us);
+        if let Some(HeldBook { outcome, cost_us }) = read
+            && self.rebuilds.note_held_book(outcome, cost_us)
+        {
+            super::live_tape::journal_tape_fold(&self.symbol, "held_book", outcome);
         }
         let cost_us = u64::try_from(clock.since(started).as_micros()).unwrap_or(u64::MAX);
         let (tape, fold) = drawn.unzip();

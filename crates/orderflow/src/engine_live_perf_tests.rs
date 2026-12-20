@@ -95,6 +95,8 @@ struct Session {
     step: i64,
     /// Changes per delta at levels no row draws, on top of the usual four.
     off_rows_changes: usize,
+    /// A bid price no delta changes: it rests from the snapshot on.
+    resting_bid: Option<i64>,
     /// The cache clock's origin: market milliseconds are added to it.
     epoch: Instant,
 }
@@ -105,12 +107,18 @@ fn session(minutes: i64, averaging: bool, window_ms: i64) -> Session {
 
 /// [`session`] recorded under `config`.
 fn session_with(minutes: i64, config: HeatmapConfig) -> Session {
-    session_churning(minutes, config, 0)
+    session_churning(minutes, config, 0, None)
 }
 
 /// [`session_with`], with `off_rows_changes` more changes a delta deep in
-/// the book, outside every request's price rows.
-fn session_churning(minutes: i64, config: HeatmapConfig, off_rows_changes: usize) -> Session {
+/// the book, outside every request's price rows, and `resting_bid` never
+/// changed.
+fn session_churning(
+    minutes: i64,
+    config: HeatmapConfig,
+    off_rows_changes: usize,
+    resting_bid: Option<i64>,
+) -> Session {
     let mut engine = BookEngine::new("WINZ26");
     engine.set_enabled(true, GENERATION);
     engine.apply_visual_config(config);
@@ -138,6 +146,7 @@ fn session_churning(minutes: i64, config: HeatmapConfig, off_rows_changes: usize
         agg_id: 1,
         step: 0,
         off_rows_changes,
+        resting_bid,
         epoch: Instant::now(),
     };
     session.advance(minutes * 60_000);
@@ -184,6 +193,9 @@ impl Session {
                 let depth = depth.min(ASK_LEVELS - 1);
                 ask_changes.insert(MID + TICK + depth * TICK, quantity);
             }
+        }
+        if let Some(price) = self.resting_bid {
+            bid_changes.remove(&price);
         }
         for _ in 0..self.off_rows_changes {
             let depth = OFF_ROWS_DEPTH + random.below(BID_LEVELS - OFF_ROWS_DEPTH);
@@ -375,7 +387,7 @@ const OFF_ROWS_GROWTH: f64 = 1.25;
 #[ignore = "manual measurement; run in release with no concurrent compilation"]
 fn build_cost_does_not_grow_with_the_book_outside_the_rows() {
     let measured = [0, 12].map(|off_rows| {
-        let mut session = session_churning(15, config(false, 15_000), off_rows);
+        let mut session = session_churning(15, config(false, 15_000), off_rows, None);
         let archived = session.engine.health().archived_runs;
         let (live_ms, settled_ms, _) = worker_loop(&mut session);
         println!(
