@@ -61,9 +61,7 @@ fn evidence_gateway(
 /// 1455 allocations, 97432 bytes on Windows once each chart pane carried its
 /// `late_prints`; the byte ceiling keeps the same few hundred bytes of room.
 /// 1458 allocations, 97720 bytes on Windows once the heat took per-asset
-/// profiles and a band its date; the same room again. 1450 allocations,
-/// 98062 bytes on Windows once `flow_diagnosis` counted the held book's
-/// reads; the same room again.
+/// profiles and a band its date; 98062 bytes once health counted held book reads.
 const CORE_CAPTURE_MAX_ALLOCS: u64 = 1480;
 const CORE_CAPTURE_MAX_ALLOC_BYTES: u64 = 98350;
 
