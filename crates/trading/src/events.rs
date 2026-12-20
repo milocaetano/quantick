@@ -344,6 +344,16 @@ pub enum VenueNotice {
     /// resending it could repeat it. Its outcome is whatever the venue's own
     /// state shows next, never assumed.
     OutcomeUnknown { id: Option<OrderId> },
+    /// An own position the book no longer held, closed at the broker: no round trip.
+    UnattributedClose {
+        side: Side,
+        volume: Decimal,
+        price: Decimal,
+        reason: String,
+        pnl_points: Option<Decimal>,
+    },
+    /// Own exposure at the broker in the first state, taken as the baseline.
+    AdoptedAtConnect { net: Decimal, orders: usize },
 }
 
 impl std::fmt::Display for VenueNotice {
@@ -379,6 +389,21 @@ impl std::fmt::Display for VenueNotice {
             Self::OutcomeUnknown { id: None } => write!(
                 f,
                 "the answer for an action was lost with the link - check the broker's state before acting again"
+            ),
+            Self::UnattributedClose {
+                side,
+                volume,
+                price,
+                reason,
+                pnl_points,
+            } => {
+                let pnl = pnl_points.map_or("P&L unknown".to_owned(), |p| format!("{p} points"));
+                let deal = format!("{} {volume} @ {price} ({reason})", side.as_str());
+                write!(f, "unattributed broker close: {deal}, {pnl}")
+            }
+            Self::AdoptedAtConnect { net, orders } => write!(
+                f,
+                "own exposure at the broker at connect, taken as the starting point: net {net}, {orders} working order(s)"
             ),
         }
     }

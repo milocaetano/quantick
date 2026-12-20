@@ -534,6 +534,7 @@ impl PaperAccount {
             // notices to the log; nothing may reach the simulator's bot buffer.
             for event in events {
                 super::broker_log::log_broker_event(&event, "parked", &self.symbol);
+                self.note_broker(&event);
                 if let VenueEvent::Closed {
                     trade,
                     broker_account: Some(mode),
@@ -616,6 +617,22 @@ impl PaperAccount {
             return Err("the adjustment could not be journaled - nothing was acknowledged");
         }
         (self.venue_broker_mut()).map_or(Ok(()), |venue| venue.ack_reconcile(revision))
+    }
+
+    /// An unattributed broker close: a journal comment row and its points on the day's loss.
+    pub(super) fn note_broker(&mut self, event: &VenueEvent) {
+        let VenueEvent::Notice(notice @ VenueNotice::UnattributedClose { pnl_points, .. }) = event
+        else {
+            return;
+        };
+        let facts = self.broker().and_then(BrokerVenue::account);
+        let route = facts.map_or(Route::Real, |f| Route::of_mode(f.trade_mode));
+        let stamp = self.broker().and_then(TradingVenue::mark_timestamp_ms);
+        if let (Some(points), Some(lock)) = (pnl_points, self.trading_lock()) {
+            let asset = self.lock_at().asset;
+            lock.record_unattributed(crate::trading_lock::RouteAsset { route, asset }, *points);
+        }
+        let _ = stamp.is_some_and(|ms| self.append_broker(ms, &format!("# {notice}\n")));
     }
 
     /// Append `rows` to the broker journal, a new file named from `stamp_ms`.

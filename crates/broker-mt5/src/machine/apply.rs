@@ -5,7 +5,7 @@ use quantick_engine::Side;
 use quantick_trading::reconcile::{self, Expected, Observed, Persisting, SymbolSummary};
 use quantick_trading::{
     Bracket, CancelReason, EntryKind, ExitReason, Fill, FillRole, Order, OrderId, OrderRole,
-    Position, RejectReason, VenueEvent, VenueNotice, VenueRequest, VenueText,
+    Position, RejectReason, VenueEvent, VenueNotice, VenueRequest, VenueText, signed_points,
 };
 use rust_decimal::Decimal;
 
@@ -290,6 +290,9 @@ impl BrokerCore {
         self.apply_orders(&state.orders);
         if baseline {
             self.ids.adopted.clear();
+            let (net, orders) = (self.recon.booked, self.working.len());
+            let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
+            events.extend((!net.is_zero() || orders > 0).then_some(adopted));
         }
         self.apply_closed_orders(&state.closed_orders, &mut events);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
@@ -468,7 +471,7 @@ impl BrokerCore {
         }
         self.book.set_position(Some(position));
         self.position_ticket = Some(line.ticket);
-        self.recon.held.insert(line.ticket);
+        self.recon.held.insert(line.ticket, avg_price);
     }
 
     fn apply_orders(&mut self, lines: &[OrderLine]) {
@@ -619,8 +622,18 @@ impl BrokerCore {
             // A close of an own position the snapshot already dropped (a
             // terminal close, a stop or a target): the deals move, the book
             // does not.
-            if self.recon.held.contains(&deal.position_id) {
+            if let Some(&open) = self.recon.held.get(&deal.position_id) {
                 self.recon.booked += signed(side, quantity);
+                let plain_close = matches!(deal.entry.as_str(), "out" | "out_by");
+                let close = VenueNotice::UnattributedClose {
+                    side,
+                    volume: quantity,
+                    price,
+                    reason: deal.reason.replace(char::is_control, " "),
+                    pnl_points: plain_close
+                        .then(|| signed_points(side.opposite(), open, price, quantity)),
+                };
+                events.push(VenueEvent::Notice(close));
             }
             return;
         }

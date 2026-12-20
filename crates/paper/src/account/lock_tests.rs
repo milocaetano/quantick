@@ -339,6 +339,74 @@ fn a_close_at_a_parked_broker_counts_on_its_route() {
     assert_eq!(report.routes[0].result_points, "-10", "SIM kept its own");
 }
 
+fn unattributed(price: i64, pnl_points: Option<i64>) -> VenueEvent {
+    VenueEvent::Notice(quantick_trading::VenueNotice::UnattributedClose {
+        side: Side::Sell,
+        volume: Decimal::ONE,
+        price: Decimal::from(price),
+        reason: "sl".to_owned(),
+        pnl_points: pnl_points.map(Decimal::from),
+    })
+}
+
+#[test]
+fn a_losing_unattributed_close_at_the_broker_trips_the_daily_limit_and_is_journaled() {
+    let dir = ScratchDir::new("account-lock-unattributed");
+    let mut rules = LockRules::default();
+    rules.daily_loss.enabled = true;
+    rules.daily_loss.limit_points = Decimal::from(5);
+    let (mut account, lock) = account_under(&dir, rules);
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.on_trade(&print(1, 100));
+    script.borrow_mut().on_tick.push(unattributed(94, Some(-6)));
+    script.borrow_mut().on_tick.push(unattributed(95, None));
+    let _ = account.poll_broker(0);
+    let report = lock.report();
+    let demo = report.routes.iter().find(|r| r.route == "demo").unwrap();
+    assert_eq!(demo.result_points, "-6", "on DEMO's day");
+    assert_eq!(demo.losing_streak, 0, "no round trip, so no losing run");
+    let at = crate::trading_lock::RouteAsset {
+        route: crate::route::Route::Demo,
+        asset: account.lock_at().asset,
+    };
+    let verdict = lock.judge(at, None);
+    assert!(
+        matches!(verdict, Verdict::Refuse(_)),
+        "the limit stands: {verdict:?}"
+    );
+    assert!(
+        account.session_trades().is_empty(),
+        "no round trip invented"
+    );
+    let folder = dir.path().join("real-trades").join("LOCKX");
+    let file = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+    let text = std::fs::read_to_string(file.path()).unwrap();
+    for row in [
+        "# unattributed broker close: sell 1 @ 94 (sl), -6 points\n",
+        "# unattributed broker close: sell 1 @ 95 (sl), P&L unknown\n",
+    ] {
+        assert!(text.contains(row), "{text}");
+    }
+    let parsed = quantick_sim::history::parse(&text).unwrap();
+    assert!(parsed.trades.is_empty() && parsed.problems.is_empty());
+}
+
+#[test]
+fn an_unattributed_close_at_a_parked_broker_counts_on_its_own_route() {
+    let dir = ScratchDir::new("account-lock-unattributed-parked");
+    let (mut account, lock) = account_under(&dir, LockRules::default());
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.on_trade(&print(1, 100));
+    account.park_broker();
+    script.borrow_mut().on_tick.push(unattributed(97, Some(-3)));
+    let _ = account.poll_broker(0);
+    let report = lock.report();
+    let demo = report.routes.iter().find(|r| r.route == "demo").unwrap();
+    assert_eq!(demo.result_points, "-3", "the broker's route, not SIM's");
+}
+
 #[test]
 fn deleting_the_journal_leaves_the_day_as_it_was() {
     let dir = ScratchDir::new("account-lock-history");
