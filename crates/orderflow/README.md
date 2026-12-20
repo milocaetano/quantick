@@ -99,7 +99,10 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `request.dot_zoom`, `tape_window`) and `pan_refusals` (for example
   `tape_held`). Moving the price axis inside the held price rows rebuilds no
   live half: the painter's price shift moves it, and only its dots' sizing
-  follows the axis. Moving a held tape's end rebuilds no live half: `tape_end`
+  follows the axis. A held tape's book is read on the same rows, placed once
+  per read and moved by the painter (`HeldHeat`): a drag of its end or of the
+  axis inside the rows reads and places no band; only its marks are folded
+  on the axis again. Moving a held tape's end rebuilds no live half: `tape_end`
   counts only a hold or a release, and the held tape is folded again only
   when its blocks, the request or the settings change, or new history
   arrives while it is near the live edge. Every settled rebuild writes a

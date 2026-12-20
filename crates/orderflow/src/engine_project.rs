@@ -307,8 +307,9 @@ impl BookEngine {
             // Only the held end or the axis moved, or the held tape is still
             // folding: the live half stands. The dots are sized on the axis,
             // and the held tape is all a pass redraws, from what it was
-            // folded from unless the axis moved, as its book is read on the
-            // axis.
+            // folded from unless the axis moved, as its marks are folded on
+            // the axis. Its book is read on the rows, as the live half's is,
+            // so an axis move reads none.
             let same_axis = same_axis(drawn.request.price_range, request.price_range);
             let frame = if same_axis {
                 Arc::clone(frame)
@@ -323,7 +324,8 @@ impl BookEngine {
                 frame
             };
             *drawn = live_key;
-            self.draw_past(request, &settled, dots.as_ref(), (held, same_axis), clock);
+            let past = (held, same_axis);
+            self.draw_past(request, (&settled, prices), dots.as_ref(), past, clock);
             return Some(frame);
         }
 
@@ -359,7 +361,13 @@ impl BookEngine {
             tape_overlay: None,
             current_book_live: true,
         });
-        self.draw_past(request, &settled, dots.as_ref(), (held, false), clock);
+        self.draw_past(
+            request,
+            (&settled, prices),
+            dots.as_ref(),
+            (held, false),
+            clock,
+        );
         self.last_frame = Some(Arc::clone(&frame));
         if let Some(cache) = &mut self.settled_cache.half {
             cache.live_key = Some(live_key);
@@ -384,7 +392,7 @@ impl BookEngine {
     /// the next build. The newest bar is never held: its prints may not wait.
     /// A held tape is no reason to rebuild while the axis stands: its stretch
     /// is keyed on its own clock, not on the bars the candles show, but its
-    /// book is read on the axis, which a diagonal drag moves.
+    /// marks are folded on the axis, which a diagonal drag moves.
     fn pan_frame(
         &self,
         request: &ProjectionRequest,

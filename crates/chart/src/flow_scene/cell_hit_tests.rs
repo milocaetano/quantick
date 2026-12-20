@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::projection::HeldHeat;
 use quantick_orderflow::{
     DisplayGrouping, EffectiveGrouping, HeatmapCell, HeatmapConfig, HeatmapProjection, RestingSide,
 };
@@ -171,7 +172,14 @@ fn the_held_book_is_read_only_in_the_lane_and_carries_its_end() {
         };
         let hit = flow_cell_at(probe, &config(), &frame(), || {
             asked.set(asked.get() + 1);
-            Some((projection(vec![held_cell.clone()]), Some(5_000)))
+            let projection = projection(vec![held_cell.clone()]);
+            Some((
+                HeldHeat {
+                    projection,
+                    shift: None,
+                },
+                Some(5_000),
+            ))
         })
         .unwrap();
         assert_eq!(asked.get(), calls, "{row}");

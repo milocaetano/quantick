@@ -120,12 +120,14 @@ impl BookEngine {
 
     /// Draw the held tape for this request beside its frame, counting what
     /// its fold did, what it cost on `clock`, and journalling a change.
-    /// The held tape's heat is painted on the axis as it stands, with no
-    /// price shift, so it is read on the visible window, not the rows.
+    /// The held tape's marks are folded on the visible axis; its book is
+    /// read on `rows`, the price rows the settled half was built over, and
+    /// the painter's price shift moves it onto the axis, so a vertical drag
+    /// inside the rows reads no book.
     pub(super) fn draw_past(
         &mut self,
         request: &ProjectionRequest,
-        settled: &SettledProjection,
+        (settled, rows): (&SettledProjection, PriceWindow),
         dots: Option<&VolumeDots>,
         (held, refolds_the_same): (Option<HeldTape>, bool),
         clock: &mut Stopwatch<'_>,
@@ -138,7 +140,7 @@ impl BookEngine {
         let mut tick = || clock.start();
         let mut reads = BookRead::new(book, &mut tick);
         let drawn = PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
-            let ask = (request, settled, dots, visible);
+            let ask = (request, settled, dots, (visible, rows));
             let previous = (tape, fold.as_ref(), pass);
             self.project_past(ask, previous, refolds_the_same, &mut reads)
         });
@@ -200,7 +202,7 @@ impl BookEngine {
             &ProjectionRequest,
             &SettledProjection,
             Option<&VolumeDots>,
-            PriceWindow,
+            (PriceWindow, PriceWindow),
         ),
         (held, fold, pass): (Option<Arc<PastTape>>, Option<&PastFold>, FoldPass),
         refolds_the_same: bool,
@@ -230,7 +232,7 @@ impl BookEngine {
                 (latest_end, window_ms),
                 dots,
                 retained,
-                (&self.history, prices, settled.effective_grouping, lead),
+                (&self.history, prices.1, settled.effective_grouping, lead),
                 refolds_the_same,
                 reads,
             )
