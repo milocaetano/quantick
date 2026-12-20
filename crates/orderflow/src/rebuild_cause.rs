@@ -210,8 +210,12 @@ pub enum TapeRefold {
     /// The depth evidence the last pass allocated no longer matches: switched
     /// on or off, another grid or price window, or its prints gone.
     Evidence,
-    /// A held tape moved to blocks its last fold shares none of.
+    /// A held tape moved to blocks its last fold shares none of; for its
+    /// book, to other blocks, lead, price rows or grouping.
     Moved,
+    /// A held tape's book was coloured with no heat scale, against a
+    /// reference new bands move.
+    Unscaled,
 }
 
 /// What one live pass did with the native tape.
@@ -241,6 +245,14 @@ pub struct RebuildRecord {
     /// What the newest fold of a held tape cost, by the caller's clock, in
     /// microseconds; zero before one or without a clock.
     pub held_tape_fold_us: u64,
+    /// Reads of a held tape's book that went on from the last one, cutting
+    /// only the runs that changed since (`projection/past_book.rs`).
+    pub held_book_continued: u64,
+    /// Reads of a held tape's whole book, by cause.
+    pub held_book_reread: BTreeMap<TapeRefold, u64>,
+    /// What the newest read of a held tape's book cost, as
+    /// [`Self::held_tape_fold_us`].
+    pub held_book_read_us: u64,
     /// The newest settled rebuilds' causes, oldest first.
     pub recent_settled: VecDeque<SettledCause>,
     /// What last dropped the cache, until a rebuild names it.
@@ -309,6 +321,17 @@ impl RebuildRecord {
         }
         self.held_tape_fold_us = cost_us;
         self.last_held_tape.replace(fold) != Some(fold)
+    }
+
+    /// Count what a read of a held tape's book did and what it cost.
+    pub(crate) fn note_held_book(&mut self, read: TapeFold, cost_us: u64) {
+        match read {
+            TapeFold::Continued => {
+                self.held_book_continued = self.held_book_continued.saturating_add(1);
+            }
+            TapeFold::Refolded(cause) => bump(&mut self.held_book_reread, cause),
+        }
+        self.held_book_read_us = cost_us;
     }
 }
 
@@ -416,6 +439,7 @@ impl fmt::Display for TapeRefold {
             Self::LatePrint => "late_print",
             Self::Evidence => "evidence",
             Self::Moved => "moved",
+            Self::Unscaled => "unscaled",
         })
     }
 }

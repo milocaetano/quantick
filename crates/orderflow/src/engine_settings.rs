@@ -93,6 +93,7 @@ impl BookEngine {
         }
         self.view.past_tape = None;
         self.view.past_fold = None;
+        self.view.past_book = None;
         self.config = config;
         self.invalidate_projection(Invalidation::Config(changed));
         if !self.config.any_layer_enabled() {

@@ -9,7 +9,7 @@
 //! fold's settings, so copying it is exact while none of those moved for its
 //! window; its mark is copied
 //! only on the same placement, else every cell is placed again. The book
-//! beside the tape is not continued: every fold reads it again.
+//! beside the tape goes on from its own last read (`past_book.rs`).
 
 use std::sync::{Arc, Weak};
 

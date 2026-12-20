@@ -7,8 +7,8 @@ use rust_decimal::Decimal;
 use super::project::Stopwatch;
 use super::{BookEngine, ProjectionRequest, typical_bar_ms};
 use crate::projection::{
-    HeldFold, PastBars, PastFold, PastTape, PriceWindow, SettledProjection, VolumeDots,
-    continue_past_tape,
+    BookRead, HeldBook, HeldFold, PastBars, PastBook, PastFold, PastTape, PriceWindow,
+    SettledProjection, VolumeDots, continue_past_tape,
 };
 
 /// What the view last asked of the engine beside its frame.
@@ -25,6 +25,9 @@ pub(super) struct ViewAsk {
     /// What [`Self::past_tape`]'s marks were folded from, so the next fold
     /// continues it (`projection/past_fold.rs`).
     pub(super) past_fold: Option<PastFold>,
+    /// What [`Self::past_tape`]'s book was read from, so the next read goes
+    /// on from there (`projection/past_book.rs`).
+    pub(super) past_book: Option<PastBook>,
     /// The averaged lane of the view's requests, folded once per closed run.
     pub(super) lane_fold: crate::projection::LaneFold,
     /// The last request was a pan answered with the last frame
@@ -56,6 +59,7 @@ impl BookEngine {
         if end_ms.is_none() {
             self.view.past_tape = None;
             self.view.past_fold = None;
+            self.view.past_book = None;
         }
     }
 
@@ -72,9 +76,21 @@ impl BookEngine {
         clock: &mut Stopwatch<'_>,
     ) {
         let started = clock.start();
+        let book = held
+            .as_ref()
+            .map(|held| Arc::clone(&held.heat))
+            .zip(self.view.past_book.take());
+        let mut tick = || clock.start();
+        let mut reads = BookRead::new(book, &mut tick);
         let drawn = PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
-            self.project_past(request, settled, dots, visible, held, refolds_the_same)
+            let ask = (request, settled, dots, visible);
+            self.project_past(ask, held, refolds_the_same, &mut reads)
         });
+        let (book, read) = reads.finish();
+        self.view.past_book = book;
+        if let Some(HeldBook { outcome, cost_us }) = read {
+            self.rebuilds.note_held_book(outcome, cost_us);
+        }
         let cost_us = u64::try_from(clock.since(started).as_micros()).unwrap_or(u64::MAX);
         let (tape, fold) = drawn.unzip();
         if let Some(HeldFold { fold, outcome }) = fold.flatten() {
@@ -92,12 +108,15 @@ impl BookEngine {
     /// end can differ.
     fn project_past(
         &self,
-        request: &ProjectionRequest,
-        settled: &SettledProjection,
-        dots: Option<&VolumeDots>,
-        prices: PriceWindow,
+        (request, settled, dots, prices): (
+            &ProjectionRequest,
+            &SettledProjection,
+            Option<&VolumeDots>,
+            PriceWindow,
+        ),
         held: Option<Arc<PastTape>>,
         refolds_the_same: bool,
+        reads: &mut BookRead<'_>,
     ) -> Option<(Arc<PastTape>, Option<HeldFold>)> {
         let end_ms = self
             .view
@@ -118,12 +137,12 @@ impl BookEngine {
         let lead = (lead_ms, request.tape_lead_capped());
         if let Some(reused) = held.as_ref().and_then(|held| {
             held.reused_at(
-                latest_end,
-                window_ms,
+                (latest_end, window_ms),
                 dots,
                 retained,
                 (&self.history, prices, settled.effective_grouping, lead),
                 refolds_the_same,
+                reads,
             )
         }) {
             return Some((Arc::new(reused), None));
@@ -142,6 +161,7 @@ impl BookEngine {
             dots,
             lead,
             previous,
+            reads,
         )
         .map(|(tape, fold)| (Arc::new(tape), fold))
     }

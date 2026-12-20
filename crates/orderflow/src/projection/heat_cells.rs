@@ -188,33 +188,48 @@ pub(super) fn finish_with_priority(
     }
     let cells = drafts
         .into_iter()
-        .map(|draft| {
-            let intensity = key.intensity(draft.at_ms, draft.quantity, draft.peak, config.gamma);
-            HeatmapCell {
-                generation: draft.generation,
-                side: draft.side,
-                price_bucket: draft.price_bucket,
-                quantity: draft.quantity,
-                x0: draft.x0,
-                x1: draft.x1,
-                y0: draft.y0,
-                y1: draft.y1,
-                intensity,
-                alpha: intensity
-                    * config.opacity
-                    * if draft.carried {
-                        super::CARRIED_BOOK_ALPHA
-                    } else {
-                        1.0
-                    },
-                carried: draft.carried,
-                time_averaged: draft.time_averaged,
-                current_book: draft.current_book,
-                lead_span: draft.lead_span,
-            }
-        })
+        .map(|draft| coloured(draft, key, config))
         .collect();
     (cells, dropped)
+}
+
+/// `draft` coloured against `key`: a band of its own, whatever else is drawn.
+pub(super) fn coloured(draft: DraftCell, key: HeatKey<'_>, config: &HeatmapConfig) -> HeatmapCell {
+    let intensity = key.intensity(draft.at_ms, draft.quantity, draft.peak, config.gamma);
+    HeatmapCell {
+        generation: draft.generation,
+        side: draft.side,
+        price_bucket: draft.price_bucket,
+        quantity: draft.quantity,
+        x0: draft.x0,
+        x1: draft.x1,
+        y0: draft.y0,
+        y1: draft.y1,
+        intensity,
+        alpha: intensity
+            * config.opacity
+            * if draft.carried {
+                super::CARRIED_BOOK_ALPHA
+            } else {
+                1.0
+            },
+        carried: draft.carried,
+        time_averaged: draft.time_averaged,
+        current_book: draft.current_book,
+        lead_span: draft.lead_span,
+    }
+}
+
+/// [`finish_cells`] of bands already [`coloured`]: the cap ranks a band by
+/// what it keeps of its draft, so colouring first keeps the same bands in
+/// the same order.
+pub(super) fn finish_coloured(cells: &mut Vec<HeatmapCell>, config: &HeatmapConfig) {
+    if !config.show_liquidity {
+        cells.clear();
+    }
+    if cells.len() > config.max_visible_cells {
+        keep_strongest(cells, config.max_visible_cells, false);
+    }
 }
 
 /// The cell cap's order wherever bands compete for it: biggest quantity
@@ -245,8 +260,9 @@ impl<Q, T> CapKey<Q, T> {
 /// position breaks equal ranks, so ties at the cap preserve side, geometry
 /// and carried/observed provenance. With `current_first` the current book's
 /// rows lead, then the newest bands; exact rows lead averaged ones.
-fn keep_strongest(drafts: &mut Vec<DraftCell>, limit: usize, current_first: bool) {
-    let key = |draft: &DraftCell| {
+fn keep_strongest<T: Ranked>(drafts: &mut Vec<T>, limit: usize, current_first: bool) {
+    let key = |draft: &T| {
+        let draft = draft.ranked();
         (
             current_first && !draft.current_book,
             draft.time_averaged,
@@ -257,9 +273,10 @@ fn keep_strongest(drafts: &mut Vec<DraftCell>, limit: usize, current_first: bool
             }),
         )
     };
-    let quantities = exact_keys(drafts.iter().map(|draft| draft.quantity));
-    let buckets = exact_keys(drafts.iter().map(|draft| draft.price_bucket));
-    keep_ranked(drafts, limit, |index, draft| {
+    let quantities = exact_keys(drafts.iter().map(|draft| draft.ranked().quantity));
+    let buckets = exact_keys(drafts.iter().map(|draft| draft.ranked().price_bucket));
+    keep_ranked(drafts, limit, |index, item| {
+        let draft = item.ranked();
         let start = total_key(draft.x0);
         let cap = CapKey::new(
             quantities[index],
@@ -268,7 +285,83 @@ fn keep_strongest(drafts: &mut Vec<DraftCell>, limit: usize, current_first: bool
             start,
             (),
         );
-        (key(draft), cap)
+        (key(item), cap)
+    });
+}
+
+/// What the cell cap reads of a band, drafted or coloured.
+struct Rank {
+    current_book: bool,
+    time_averaged: bool,
+    x0: f64,
+    x1: f64,
+    quantity: Decimal,
+    generation: u64,
+    price_bucket: Decimal,
+}
+
+trait Ranked {
+    fn ranked(&self) -> Rank;
+}
+
+impl Ranked for DraftCell {
+    fn ranked(&self) -> Rank {
+        Rank {
+            current_book: self.current_book,
+            time_averaged: self.time_averaged,
+            x0: self.x0,
+            x1: self.x1,
+            quantity: self.quantity,
+            generation: self.generation,
+            price_bucket: self.price_bucket,
+        }
+    }
+}
+
+impl Ranked for HeatmapCell {
+    fn ranked(&self) -> Rank {
+        Rank {
+            current_book: self.current_book,
+            time_averaged: self.time_averaged,
+            x0: self.x0,
+            x1: self.x1,
+            quantity: self.quantity,
+            generation: self.generation,
+            price_bucket: self.price_bucket,
+        }
+    }
+}
+
+/// Where [`finish_coloured`] ranks `cell` among bands with no current book
+/// and no averaging, as a held tape's are: the cap's order, `tie` ordering
+/// equal ranks as the cell's place among the drafts does.
+pub(super) fn held_cap_key<T>(cell: &HeatmapCell, tie: T) -> CapKey<Decimal, T> {
+    debug_assert!(!cell.current_book && !cell.time_averaged);
+    CapKey::new(
+        cell.quantity,
+        cell.generation,
+        cell.price_bucket,
+        total_key(cell.x0),
+        tie,
+    )
+}
+
+/// Sort `items`, in their order among the drafts, by [`held_cap_key`] of
+/// their `cell`s, that order breaking equal ranks: the cap's order, each key
+/// computed once.
+pub(super) fn rank_held<T>(items: &mut Vec<T>, cell: impl Fn(&T) -> &HeatmapCell) {
+    let quantities = exact_keys(items.iter().map(|item| cell(item).quantity));
+    let buckets = exact_keys(items.iter().map(|item| cell(item).price_bucket));
+    let limit = items.len();
+    keep_ranked(items, limit, |index, item| {
+        let band = cell(item);
+        CapKey::new(
+            quantities[index],
+            band.generation,
+            buckets[index],
+            total_key(band.x0),
+            (),
+        )
     });
 }
 

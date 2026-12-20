@@ -39,6 +39,7 @@ The engine's caches, and what each one is keyed on:
 | `TapeSeal` (`projection/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
 | `ViewAsk.past_tape` (`engine_past_tape.rs`) | the tape held at a past instant | its own end, window and price rows (`PastTape::reused_at`) |
 | `ViewAsk.past_fold` (`projection/past_fold.rs`) | what the held tape's cells were folded from, so the next fold copies the windows no print since reached | its `TapeKey`, prints recorded, coverage and mark placement |
+| `ViewAsk.past_book` (`projection/past_book.rs`) | where the held tape's book sweep stopped, and the coloured bands of the runs that ended before then | its book (blocks, lead, price rows, grouping), the settings, snapshots and gaps, the sweep's start, and no prune reaching the runs it read |
 | `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
 
 The desktop chart is the first consumer: `book_worker` owns one `BookEngine`
@@ -98,8 +99,15 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   exposed (`projection/past_fold.rs`); `held_tape_continued` counts those.
   `held_tape_refold_causes` counts the folds of every block: `unsealed`
   (the first since the hold), `moved` (a jump to blocks the last fold shares
-  none of), and the live tape's codes. The held book is read again on every
-  fold: on the full-depth book it is most of a fold near the live edge.
+  none of), and the live tape's codes.
+- **Whether the held book was read again.** A held tape near now reads its
+  book again as the book arrives. A read goes on from where the last one
+  stopped, sweeping only the runs that changed since and copying the bands
+  of runs that ended before then (`projection/past_book.rs`);
+  `held_book_continued` counts those, and `held_book_read_ms` is the newest
+  read's cost. `held_book_reread_causes` counts the reads of the whole book:
+  `unsealed` (the first since the hold), `moved`, `fold_settings`,
+  `coverage` (a snapshot or a gap), `history_cut` and `unscaled`.
 - **Whether closed bars were swept again.** A settled rebuild sweeps only
   what no heat block holds (`projection/heat_blocks.rs`): the open bar, a
   bar the window clips, a bar not yet sealed. Its `HEATMAP_SETTLED_REBUILT`
