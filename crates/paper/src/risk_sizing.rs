@@ -77,6 +77,17 @@ impl Default for RiskSettings {
     }
 }
 
+/// The risk surface as the ticket draws it: copies of the account's, so the
+/// account changes only through its own edits (`apply_risk_draft`).
+pub struct RiskDraft {
+    pub symbol: String,
+    pub settings: RiskSettings,
+    pub capital: Capital,
+    pub book: InstrumentBook,
+    /// The catalog's money for the symbol, shown until the trader declares their own.
+    pub seeded: Option<InstrumentMoney>,
+}
+
 /// What the trader set, and for which instrument.
 pub struct RiskContext<'a> {
     pub settings: &'a RiskSettings,

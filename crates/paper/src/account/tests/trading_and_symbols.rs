@@ -157,7 +157,7 @@ fn the_account_reads_the_shipped_catalog_whatever_the_tab_feed() {
             "USDT",
             "a risk amount is stamped USDT"
         );
-        let seeded = account.risk_editor().seeded;
+        let seeded = account.seeded_money();
         assert_eq!(seeded.as_ref(), Some(&money));
         assert!(
             crate::risk_sizing::money_note(seeded.as_ref()).contains("from instruments.toml"),

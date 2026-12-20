@@ -117,13 +117,12 @@ impl RiskBlock<'_> {
             if edit_decimal(ui, self.amount_text, &mut self.settings.amount, 64.0) {
                 changed = true;
             }
+            // The amount's own currency: 100 BRL never reads as 100 USD.
+            let stamped = self.settings.amount_currency.as_ref();
+            let code = stamped.map_or(currency_code, |stamped| stamped.code());
             ui.label(
-                egui::RichText::new(if currency_code.is_empty() {
-                    "per trade"
-                } else {
-                    currency_code
-                })
-                .color(palette.text_support()),
+                egui::RichText::new(if code.is_empty() { "per trade" } else { code })
+                    .color(palette.text_support()),
             );
         });
         changed

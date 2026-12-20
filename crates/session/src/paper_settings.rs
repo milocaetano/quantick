@@ -173,6 +173,8 @@ impl SharedSettings {
             } => {
                 state.risk_per_trade_basis = Some(risk.basis.token().to_owned());
                 state.risk_per_trade_amount = Some(risk.amount.normalize().to_string());
+                state.risk_per_trade_currency =
+                    (risk.amount_currency.as_ref()).map(|code| code.code().to_owned());
                 state.risk_per_trade_percent = Some(risk.percent.normalize().to_string());
                 state.risk_per_trade_lock = Some(risk.lock);
                 state.paper_capital = records_from_capital(capital);
