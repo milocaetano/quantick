@@ -9,7 +9,7 @@ use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::duty_cycle::{DutyCycle, DutyStage};
 use crate::projection::{HeatBlocks, project_settled_grouped};
-use crate::rebuild_cause::PanRefusal;
+use crate::rebuild_cause::{PanRefusal, RequestPart};
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
 
 #[path = "engine_project_causes.rs"]
@@ -84,8 +84,11 @@ struct LiveKey {
 impl LiveKey {
     /// Whether a frame built under this key is the live half `other` asks
     /// for: of the held end, the live half reads only whether there is one.
+    /// Of the axis it reads nothing: it is built on the price rows, which
+    /// the settled half it joins keys on, and the painter's price shift
+    /// moves it onto the axis ([`crate::projection::PriceShift`]).
     fn draws_the_live_half_of(&self, other: &Self) -> bool {
-        self.request == other.request
+        same_but_axis(&self.request, &other.request)
             && self.settled_revision == other.settled_revision
             && self.config == other.config
             && self.tape_end_ms.is_some() == other.tape_end_ms.is_some()
@@ -294,15 +297,29 @@ impl BookEngine {
             && let Some(drawn) = cache.live_key.as_mut()
             && drawn.draws_the_live_half_of(&live_key)
         {
-            let frame = Arc::clone(frame);
             if *drawn == live_key {
                 self.view.held = held;
-                return Some(frame);
+                return Some(Arc::clone(frame));
             }
-            // Only the held end moved: the frame stands, and the held tape is
-            // all a pan redraws, from what it was folded from.
+            // Only the held end or the axis moved: the live half stands. The
+            // dots are sized on the axis, and the held tape is all a pan
+            // redraws, from what it was folded from unless the axis moved,
+            // as its book is read on the axis.
+            let same_axis = same_axis(drawn.request.price_range, request.price_range);
+            let frame = if same_axis {
+                Arc::clone(frame)
+            } else {
+                let frame = Arc::new(VisibleOrderflow {
+                    volume_dots: dots
+                        .as_ref()
+                        .map(|dots| dots.scale(&self.config, request.price_range)),
+                    ..VisibleOrderflow::clone(frame)
+                });
+                self.last_frame = Some(Arc::clone(&frame));
+                frame
+            };
             *drawn = live_key;
-            self.draw_past(request, &settled, dots.as_ref(), (held, true), clock);
+            self.draw_past(request, &settled, dots.as_ref(), (held, same_axis), clock);
             return Some(frame);
         }
 
@@ -434,6 +451,17 @@ impl BookEngine {
 /// Whether two `(low, high)` axes are the very same.
 fn same_axis(a: (f64, f64), b: (f64, f64)) -> bool {
     a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits()
+}
+
+/// Whether two requests ask for the same thing but the price axis.
+/// [`RequestPart::changed`] names the first field that differs, and only the
+/// dot zoom comes after the axis.
+fn same_but_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
+    match RequestPart::changed(a, b) {
+        None => true,
+        Some(RequestPart::PriceRange) => a.dot_zoom == b.dot_zoom,
+        Some(_) => false,
+    }
 }
 
 /// The caller's clock for the diagnostic timings, if it passed one.
