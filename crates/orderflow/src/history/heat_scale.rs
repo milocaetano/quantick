@@ -280,6 +280,9 @@ pub(super) struct HeatScaleLog {
     steps: InForce<(i64, HeatScale)>,
     /// When the book was last measured.
     measured_ms: Option<i64>,
+    /// Bumped whenever a step is added or dropped, so a reader that
+    /// coloured bands on these steps knows whether it may keep them.
+    revision: u64,
 }
 
 impl HeatScaleLog {
@@ -294,7 +297,7 @@ impl HeatScaleLog {
     /// scale in force by [`SCALE_HYSTERESIS`].
     pub(super) fn record(&mut self, now_ms: i64, measured: HeatScale) {
         self.measured_ms = Some(now_ms);
-        self.steps.observe((now_ms, measured), |(_, held)| {
+        let added = self.steps.observe((now_ms, measured), |(_, held)| {
             (measured.wall - held.wall).abs() >= SCALE_HYSTERESIS
                 || measured
                     .cuts
@@ -302,6 +305,7 @@ impl HeatScaleLog {
                     .zip(held.cuts)
                     .any(|(cut, held)| (cut - held).abs() >= SCALE_HYSTERESIS)
         });
+        self.revision += u64::from(added);
     }
 
     /// The scale in force at `time_ms`; before the first one, the first.
@@ -309,13 +313,23 @@ impl HeatScaleLog {
         self.steps.at_or_first(time_ms).map(|step| step.1)
     }
 
+    /// Changes whenever [`Self::at`] may answer differently for some instant.
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Drop the steps no instant at or after `cutoff_ms` reads.
     pub(super) fn prune(&mut self, cutoff_ms: i64) {
+        let held = self.steps.len();
         self.steps.prune(cutoff_ms);
+        self.revision += u64::from(self.steps.len() != held);
     }
 
     pub(super) fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            revision: self.revision + 1,
+            ..Self::default()
+        };
     }
 }
 

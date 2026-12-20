@@ -44,6 +44,10 @@ impl<S: Timed> InForce<S> {
         append
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.steps.len()
+    }
+
     pub(crate) fn last(&self) -> Option<&S> {
         self.steps.back()
     }

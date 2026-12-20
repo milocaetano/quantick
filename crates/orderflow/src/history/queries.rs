@@ -260,6 +260,13 @@ impl LiquidityHistory {
         }
     }
 
+    /// Changes whenever [`Self::heat_scale_at`] may answer differently for
+    /// an instant under the same settings: a scale step added or dropped.
+    #[must_use]
+    pub fn heat_scale_revision(&self) -> u64 {
+        self.heat_scales.revision()
+    }
+
     /// Retained aggressive executions.
     pub fn aggressions(&self) -> impl Iterator<Item = &Aggression> {
         self.aggressions.iter()

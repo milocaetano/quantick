@@ -309,9 +309,17 @@ fn full_depth_projection_cost() {
         (false, 180_000),
         (true, 180_000),
         (false, 600_000),
+        (false, -600_000),
     ] {
         let built = Instant::now();
-        let mut session = session(15, averaging, window_ms);
+        // A negative window is the 600 s tape in a session past retention.
+        let mut session = if window_ms < 0 {
+            let mut past = config(averaging, -window_ms);
+            past.retention_ms = 13 * 60_000;
+            session_churning(22, past, 0, Some(MID - 20 * TICK))
+        } else {
+            session(15, averaging, window_ms)
+        };
         session.engine.view.leaves_tape_marks = true;
         let setup_ms = millis(built.elapsed());
         let health = session.engine.health();

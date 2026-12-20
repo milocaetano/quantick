@@ -11,8 +11,10 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 
 use super::lane_cap::Tie;
+use crate::HeatmapConfig;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
 use crate::history::{CoverageSegment, LiquidityHistory};
+use crate::projection::PriceWindow;
 use crate::projection::heat_cells::CapKey;
 use quantick_orderbook::BookSide;
 
@@ -26,6 +28,29 @@ type Depth = (Decimal, Decimal, i64);
 /// A settled run's place in the cell cap's order, tied as a run's band
 /// ([`Tie`]); the peak and the date ride last.
 pub(super) type Rank = (CapKey<Decimal, Tie>, Decimal, i64);
+
+/// What a settled run's band reads besides its x: its rows, `None` when
+/// the price window shows none of it, and its colour. Valid while it bears
+/// the stamp [`LaneRuns::place_stamp`] gives the pass.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Placed {
+    pub(super) stamp: u64,
+    pub(super) rows: Option<(f64, f64)>,
+    pub(super) intensity: f32,
+    pub(super) alpha: f32,
+}
+
+/// Everything a band's rows and colour are read from but its run: the price
+/// window and grouping, the reference and scale it colours on, the settings.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct PlaceKey {
+    pub(super) prices: PriceWindow,
+    pub(super) grouping: EffectiveGrouping,
+    pub(super) reference: Decimal,
+    pub(super) scaled: bool,
+    pub(super) scale_revision: u64,
+    pub(super) config: HeatmapConfig,
+}
 
 /// The lane's runs ([`sweep_grouped_runs`] over the window), kept between
 /// passes so a pass sweeps only what changed since the last one.
@@ -49,8 +74,11 @@ pub(crate) struct LaneRuns {
     open: BTreeMap<Range, (i64, Depth)>,
     /// The swept runs not settled: those reaching the frontier or after it.
     live: Vec<(Order, Depth)>,
-    /// The settled runs in the cap's order.
-    ranked: std::collections::BTreeSet<Rank>,
+    /// The settled runs in the cap's order, each with its band's rows and
+    /// colour as last placed.
+    ranked: BTreeMap<Rank, Placed>,
+    /// What the placed rows and colours were read under, and its stamp.
+    placed_under: Option<(PlaceKey, u64)>,
     /// How many settled runs each bucket holds.
     per_bucket: BTreeMap<Decimal, usize>,
     /// How many passes swept the whole window.
@@ -128,8 +156,21 @@ impl LaneRuns {
     /// The settled runs in the cap's order. Each ends after the window's
     /// start and before its end; one that starts before the window's start
     /// is clipped there, so it is among [`Self::runs`]' fresh ones.
-    pub(super) fn ranked(&self) -> impl Iterator<Item = &Rank> {
-        self.ranked.iter()
+    pub(super) fn ranked(&mut self) -> impl Iterator<Item = (&Rank, &mut Placed)> {
+        self.ranked.iter_mut()
+    }
+
+    /// The stamp of bands placed under `key`: the one of the last pass when
+    /// it was the same, so its bands keep their rows and colour.
+    pub(super) fn place_stamp(&mut self, key: PlaceKey) -> u64 {
+        match &mut self.placed_under {
+            Some((under, stamp)) if *under == key => *stamp,
+            placed => {
+                let stamp = placed.as_ref().map_or(1, |(_, stamp)| stamp + 1);
+                *placed = Some((key, stamp));
+                stamp
+            }
+        }
     }
 
     /// The buckets of the settled runs starting before `start_ms`.
@@ -330,7 +371,8 @@ impl LaneRuns {
         for (order, quantity) in stitched {
             if order.1 < frontier_ms {
                 self.settled.insert(order, quantity);
-                self.ranked.insert(rank_of(&order, quantity));
+                self.ranked
+                    .insert(rank_of(&order, quantity), Placed::default());
                 *self.per_bucket.entry(order.4).or_default() += 1;
                 continue;
             }
