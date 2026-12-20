@@ -12,10 +12,10 @@ use std::hint::black_box;
 
 #[path = "engine_held_fold_tests.rs"]
 mod held_fold_tests;
-#[path = "live_half_budget_tests.rs"]
-mod live_half_budget_tests;
 #[path = "engine_lane_slide_tests.rs"]
 mod lane_slide_tests;
+#[path = "live_half_budget_tests.rs"]
+mod live_half_budget_tests;
 #[path = "engine_live_reuse_tests.rs"]
 mod live_reuse_tests;
 #[path = "engine_mark_blocks_tests.rs"]
@@ -274,11 +274,16 @@ fn worker_loop(session: &mut Session) -> (f64, f64, u64) {
 /// projected as the worker does. Returns the worker's milliseconds busy a
 /// second and the live halves built.
 fn clock_slide(session: &mut Session) -> (f64, u64) {
-    let built = session.engine.published().rebuilds.live.values().sum::<u64>();
+    let built = session
+        .engine
+        .published()
+        .rebuilds
+        .live
+        .values()
+        .sum::<u64>();
     let mut cadence = crate::book_worker::SettledCadence::default();
     let mut now_ms = session.latest_ms;
     let started = Instant::now();
-    let (mut slide_ms, mut slide_n, mut other_ms) = (0.0, 0, 0.0);
     for _ in 0..(10_000 / 16) {
         now_ms += 16;
         if session.latest_ms + 105 <= now_ms {
@@ -289,14 +294,16 @@ fn clock_slide(session: &mut Session) -> (f64, u64) {
         let mut ask = request(session, 0, bars, u64::try_from(bars).unwrap());
         ask.lane_now_ms = Some(now_ms);
         let cache_now = session.clock(now_ms - session.latest_ms);
-        let slides0 = session.engine.published().rebuilds.lane_slides;
-        let t = Instant::now();
         black_box(cadence.project(&mut session.engine, &ask, cache_now, Instant::now));
-        let dt = millis(t.elapsed());
-        if session.engine.published().rebuilds.lane_slides > slides0 { slide_ms += dt; slide_n += 1; } else { other_ms += dt; }
     }
-    println!("PROBE slide_ms_total={slide_ms:.1} slides={slide_n} other_ms_total={other_ms:.1}");
-    let builds = session.engine.published().rebuilds.live.values().sum::<u64>() - built;
+    let builds = session
+        .engine
+        .published()
+        .rebuilds
+        .live
+        .values()
+        .sum::<u64>()
+        - built;
     (millis(started.elapsed()) / 10.0, builds)
 }
 

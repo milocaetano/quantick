@@ -124,6 +124,8 @@ pub struct BarTimeline {
     full_lane_coverage: bool,
     /// The slots the cell cap is shared over ([`Self::with_cap_slots`]).
     cap_slots: usize,
+    /// Whether the last slot is the newest bar's, stretched to the live edge.
+    forming_stretches: bool,
 }
 
 impl BarTimeline {
@@ -173,6 +175,7 @@ impl BarTimeline {
             lane,
             full_lane_coverage: false,
             cap_slots: 0,
+            forming_stretches: live.is_some_and(|edge| edge.on_newest_bar) && !bars.is_empty(),
         }
     }
 
@@ -249,6 +252,19 @@ impl BarTimeline {
     #[must_use]
     pub fn lane_bounds_ms(&self) -> Option<(i64, i64)> {
         self.lane.map(|lane| (lane.start_ms, lane.end_ms))
+    }
+
+    /// The forming bar's slot `(start, end)` in market time while it
+    /// stretches to the live edge, its end the later of the bar's own close
+    /// and the edge; `None` when the last slot is not the newest bar's or
+    /// no live edge is followed.
+    #[must_use]
+    pub fn forming_bounds_ms(&self) -> Option<(i64, i64)> {
+        let slot = self
+            .slots
+            .last()
+            .filter(|_| self.forming_stretches && self.lane.is_some())?;
+        Some((slot.start_ms, slot.end_ms))
     }
 
     /// The automatic reference the lane's window was resolved against, for

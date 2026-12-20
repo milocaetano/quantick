@@ -82,7 +82,12 @@ impl BookEngine {
             && cache.live_key.as_ref()?.slides_to(ask.key)
             && (1..=LANE_SLIDE_MAX_MS).contains(&(edge.now_ms - base.now_ms))
             && base.frame.slot_count == ask.timeline.region_count()
-            && !base.frame.projection.aggressions.iter().any(|mark| mark.live)
+            && !base
+                .frame
+                .projection
+                .aggressions
+                .iter()
+                .any(|mark| mark.live)
             && carry_state(&self.history, base.now_ms) == carry_state(&self.history, edge.now_ms);
         if !slides {
             return None;

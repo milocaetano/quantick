@@ -372,6 +372,7 @@ impl BookEngine {
         let live_started = clock.start();
         let mut projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
         projection.lane_ms = timeline.lane_bounds_ms();
+        projection.forming_ms = timeline.forming_bounds_ms();
         projection.price_window = Some(prices);
         self.last_live_ms = clock
             .charge(&mut self.rebuilds.duty, DutyStage::Live, live_started)

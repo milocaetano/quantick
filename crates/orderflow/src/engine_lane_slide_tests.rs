@@ -83,7 +83,10 @@ fn a_clock_slide_rebuilds_the_live_half_only_for_new_data() {
         let mut session = recorded(averaging);
         let mut first = request(&session, 0, session.bars.len(), 1);
         first.lane_now_ms = Some(session.latest_ms + UPDATE_LAG_MS);
-        session.engine.project(&first, SettledAge::Due).expect("a frame");
+        session
+            .engine
+            .project(&first, SettledAge::Due)
+            .expect("a frame");
         let (rebuilt, slid) = (
             live_rebuilds(&session.engine),
             session.engine.published().rebuilds.lane_slides,
@@ -92,7 +95,8 @@ fn a_clock_slide_rebuilds_the_live_half_only_for_new_data() {
         let rebuilds = live_rebuilds(&session.engine) - rebuilt;
         let slides = session.engine.published().rebuilds.lane_slides - slid;
         assert_eq!(
-            rebuilds, updates as u64,
+            rebuilds,
+            updates as u64,
             "{row}: one live build per depth update over {FRAMES} frames, the clock alone \
              builds none: {:?}",
             session.engine.published().rebuilds.live
@@ -140,15 +144,19 @@ fn painted(frame: &VisibleOrderflow, edge: Option<LiveEdge>) -> Vec<String> {
         let gap = map.gap(Cow::Borrowed(gap))?;
         Some(format!("gap {} {} {}", q(gap.x0), q(gap.x1), gap.reason))
     }));
-    drawn.extend(
-        projection
-            .liquidity_events
-            .iter()
-            .filter_map(|event| Some(format!("event {} {}", event.event_id, q(map.point(event.x)?)))),
-    );
+    drawn.extend(projection.liquidity_events.iter().filter_map(|event| {
+        Some(format!(
+            "event {} {}",
+            event.event_id,
+            q(map.point(event.x)?)
+        ))
+    }));
     for path in map.carried_paths(&projection.bbo_lines).iter() {
         for pair in path.points.windows(2) {
-            let (a, b) = ([map.line_x(pair[0][0]), pair[0][1]], [map.line_x(pair[1][0]), pair[1][1]]);
+            let (a, b) = (
+                [map.line_x(pair[0][0]), pair[0][1]],
+                [map.line_x(pair[1][0]), pair[1][1]],
+            );
             let (x0, x1) = (a[0].max(opening), b[0].max(opening));
             if x1 > x0 || (a[0] == b[0] && a[0] >= opening) {
                 drawn.push(format!(
@@ -176,8 +184,13 @@ fn a_slid_frame_paints_what_a_build_at_its_edge_paints() {
             let mut twin = recorded(averaging);
             let mut first = request(&session, 0, session.bars.len(), 1);
             first.lane_now_ms = Some(session.latest_ms + UPDATE_LAG_MS);
-            session.engine.project(&first, SettledAge::Due).expect("a frame");
-            twin.engine.project(&first, SettledAge::Due).expect("a frame");
+            session
+                .engine
+                .project(&first, SettledAge::Due)
+                .expect("a frame");
+            twin.engine
+                .project(&first, SettledAge::Due)
+                .expect("a frame");
             let mut slides = session.engine.published().rebuilds.lane_slides;
             let mut compared = 0;
             run_clock(&mut session, book, |session, ask, slid| {
@@ -200,14 +213,20 @@ fn a_slid_frame_paints_what_a_build_at_its_edge_paints() {
                 slides = now_slides;
                 compared += 1;
                 let at = ask.lane_now_ms;
-                assert_eq!(built.projection.dropped_cells, 0, "{row}: the lane fits its cap");
+                assert_eq!(
+                    built.projection.dropped_cells, 0,
+                    "{row}: the lane fits its cap"
+                );
                 assert_eq!(
                     painted(slid, built.live_edge),
                     painted(&built, built.live_edge),
                     "{row} at {at:?}: the slid frame paints what the build does"
                 );
             });
-            assert!(compared > 10, "{row}: slid frames were compared: {compared}");
+            assert!(
+                compared > 10,
+                "{row}: slid frames were compared: {compared}"
+            );
         }
     }
 }

@@ -38,6 +38,22 @@ struct TimeMap {
     /// Normalized x of the live edge the frame was placed at, while its book
     /// is still carried there ([`MarketTransform::carrying_to_now`]).
     now_x: Option<f64>,
+    /// The forming bar's slot, which stretches with the clock.
+    forming: Option<Forming>,
+}
+
+/// The forming bar's slot, the one left of the lane, on the clock painted
+/// now: it runs from the bar's open to the later of its close and the live
+/// edge, so what was placed in it stretches with the clock, and what leaves
+/// the lane's window lands in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Forming {
+    /// A fraction of the slot as placed, on the slot now.
+    slot_scale: f64,
+    /// A lane fraction on the current window, as a fraction of the slot now:
+    /// `offset + fraction * scale`.
+    lane_offset: f64,
+    lane_scale: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,6 +108,16 @@ impl MarketTransform {
                         regions: regions as f64,
                         clip: None,
                         now_x: None,
+                        forming: projection.forming_ms.filter(|_| regions > 1).and_then(
+                            |(open, placed_end)| {
+                                let span = (placed_end.max(edge.now_ms) - open) as f64;
+                                (placed_end > open).then(|| Forming {
+                                    slot_scale: (placed_end - open) as f64 / span,
+                                    lane_offset: (now_start - open) as f64 / span,
+                                    lane_scale: window / span,
+                                })
+                            },
+                        ),
                     },
                 )
             });
@@ -120,6 +146,7 @@ impl MarketTransform {
             regions: regions as f64,
             clip: Some(clip),
             now_x: None,
+            forming: None,
         });
         Self { time, price: None }
     }
@@ -158,7 +185,9 @@ impl MarketTransform {
     #[must_use]
     pub fn carrying_to_now(self, projection: &HeatmapProjection, live: bool) -> Self {
         let time = self.time.map(|time| TimeMap {
-            now_x: projection.live_now_x.filter(|_| live && time.clip.is_none()),
+            now_x: projection
+                .live_now_x
+                .filter(|_| live && time.clip.is_none()),
             ..time
         });
         Self { time, ..self }
@@ -224,15 +253,28 @@ impl MarketTransform {
         self.time.map_or(fraction, |time| time.fraction(fraction))
     }
 
-    /// A reduction's `x`: `None` once it left the lane's window.
+    /// A reduction's `x`: in the forming bar's slot once it left the lane's
+    /// window, stretched with it there; `None` once it left both.
     #[must_use]
     pub fn point(self, x: f64) -> Option<f64> {
         let Some(time) = self.time else {
             return Some(x);
         };
-        match time.lane_fraction(x) {
-            None => Some(x),
-            Some(fraction) => (0.0..=1.0).contains(&fraction).then(|| time.x(fraction)),
+        let slot = |fraction: f64| (time.regions - 2.0 + fraction) / time.regions;
+        // A reduction at the lane's very opening stays in it: the map's own
+        // rounding must not move it into the slot before.
+        let in_lane = -LANE_EDGE_TOLERANCE..=1.0 + LANE_EDGE_TOLERANCE;
+        match (time.lane_fraction(x), time.forming) {
+            (Some(fraction), _) if in_lane.contains(&fraction) => Some(time.x(fraction)),
+            (Some(fraction), Some(forming)) => {
+                let fraction = forming.lane_offset + fraction * forming.lane_scale;
+                (fraction >= 0.0).then(|| slot(fraction.min(1.0)))
+            }
+            (Some(_), None) => None,
+            (None, Some(forming)) if x * time.regions >= time.regions - 2.0 => Some(slot(
+                (x * time.regions - (time.regions - 2.0)) * forming.slot_scale,
+            )),
+            (None, _) => Some(x),
         }
     }
 
@@ -258,8 +300,12 @@ impl MarketTransform {
         };
         let to_now = |x: f64| (cell.carried || cell.current_book) && time.now_x == Some(x);
         let pinned = (to_now(cell.x0), to_now(cell.x1));
-        let (x0, x1, lead_span) =
-            time.interval((cell.x0, cell.x1), cell.lead_span, cell.current_book, pinned)?;
+        let (x0, x1, lead_span) = time.interval(
+            (cell.x0, cell.x1),
+            cell.lead_span,
+            cell.current_book,
+            pinned,
+        )?;
         let lead_span = match (time.clip, lead_span) {
             (Some((low, high)), Some((from, to))) => {
                 let cut = (from.max(low), to.min(high));
@@ -354,6 +400,10 @@ impl TimeMap {
         }
     }
 }
+
+/// How far past a lane edge, as a lane fraction, the affine map's rounding
+/// may put a reduction placed on it: a billionth of the window.
+const LANE_EDGE_TOLERANCE: f64 = 1e-9;
 
 /// Normalized `x0`, `x1` and a lead span.
 type Span = (f64, f64, Option<(f64, f64)>);
