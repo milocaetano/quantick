@@ -2,9 +2,9 @@
 //!
 //! Cells before the previous publication's seal are final, so the live pass
 //! copies them and folds only later prints. Anything that could make an old
-//! cell differ (another [`TapeKey`](super::TapeKey), coverage, a tape
-//! reaching further back, a horizon moving back, a print behind the seal)
-//! refolds all.
+//! cell differ (another [`TapeKey`](super::TapeKey), coverage over what the
+//! tape shows, a tape reaching further back, a horizon moving back, a print
+//! behind the seal) refolds all.
 //!
 //! With depth evidence on, a reduction is allocated to the nearest prints of
 //! its range on either side of the seal, so a publication also carries
@@ -157,8 +157,13 @@ pub(crate) fn reusable_through<'a>(
         !dots.native_tape || dots.tape_level_ticks != 1,
         TapeRefold::Level,
     )?;
+    // Nothing the pass copies reads coverage before the live half, whose
+    // sweeps begin a millisecond before it: a truncation cutting there
+    // changes none of it.
+    let coverage_from = live_from_ms.min(lane_from_ms).saturating_sub(1);
+    let coverage_read = (coverage_from, coverage_until);
     refold_if(
-        !clipped(inputs.coverage, coverage_until).eq(clipped(&carry.coverage, coverage_until)),
+        !clipped(inputs.coverage, coverage_read).eq(clipped(&carry.coverage, coverage_read)),
         TapeRefold::Coverage,
     )?;
     refold_if(
@@ -205,18 +210,23 @@ fn refold_if(refolds: bool, cause: TapeRefold) -> Result<(), TapeRefold> {
     if refolds { Err(cause) } else { Ok(()) }
 }
 
-/// The coverage a print or reduction before `until_ms` can be keyed on.
+/// The coverage a print or reduction in `[from_ms, until_ms)` can be keyed
+/// on. Two coverages that clip alike key every instant there alike, so a
+/// truncation raising the first segment's start to a cutoff at or before
+/// `from_ms` changes nothing a fold of that range read.
 pub(super) fn clipped(
     coverage: &[CoverageSegment],
-    until_ms: i64,
+    (from_ms, until_ms): (i64, i64),
 ) -> impl Iterator<Item = (u64, i64, Option<i64>)> + '_ {
     coverage
         .iter()
-        .filter(move |segment| segment.start_ms < until_ms)
+        .filter(move |segment| {
+            segment.start_ms < until_ms && segment.end_ms.is_none_or(|end| end > from_ms)
+        })
         .map(move |segment| {
             (
                 segment.generation,
-                segment.start_ms,
+                segment.start_ms.max(from_ms),
                 segment.end_ms.filter(|end| *end < until_ms),
             )
         })
@@ -430,3 +440,7 @@ pub(super) fn continue_tape(
     }
     floored
 }
+
+#[cfg(test)]
+#[path = "tape_reuse_tests.rs"]
+mod tests;

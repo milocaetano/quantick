@@ -320,6 +320,40 @@ fn retention_clips_runs_and_coverage_to_the_honest_window() {
     assert!(history.counters().runs_evicted > 0);
 }
 
+/// Retention names the latest cutoff it truncated the book at, and a
+/// grouping reset, dropping the book, forgets it.
+#[test]
+fn a_truncation_names_its_cutoff_until_a_reset() {
+    let config = HeatmapConfig {
+        enabled: true,
+        retention_ms: 1_000,
+        price_grouping: Decimal::ONE,
+        ..HeatmapConfig::default()
+    };
+    let mut history = LiquidityHistory::new(config);
+    assert_eq!(history.truncated_through_ms(), None, "nothing recorded");
+    history.install_snapshot(0, 1, snapshot(10)).unwrap();
+    for (id, timestamp_ms, cutoff_ms) in [(11, 1_500, 500), (12, 1_700, 700)] {
+        history
+            .apply_delta(
+                timestamp_ms,
+                &BookDelta::new(id, id, vec![level("100", "7")], vec![]),
+            )
+            .unwrap();
+        assert_eq!(
+            history.truncated_through_ms(),
+            Some(cutoff_ms),
+            "after the book at {timestamp_ms}"
+        );
+    }
+    history.reset_price_grouping(dec("2")).unwrap();
+    assert_eq!(
+        history.truncated_through_ms(),
+        None,
+        "after a grouping reset"
+    );
+}
+
 #[test]
 fn run_and_aggression_caps_evict_oldest_records() {
     let config = HeatmapConfig {

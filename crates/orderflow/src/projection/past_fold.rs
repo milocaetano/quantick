@@ -124,7 +124,7 @@ pub(super) fn kept<'a>(
         TapeRefold::HistoryCut,
     )?;
     refold_if(
-        !clipped(coverage, hi).eq(clipped(&fold.coverage, hi)),
+        !clipped(coverage, (lo, hi)).eq(clipped(&fold.coverage, (lo, hi))),
         TapeRefold::Coverage,
     )?;
     Ok(Kept {
