@@ -347,7 +347,12 @@ pub struct HeatmapProjection {
     /// Visible heatmap rectangles.
     ///
     /// Shared: rebuilt on the projection cadence, the frame around it per frame.
+    /// The sealed bars' bands are in [`tiles`](Self::tiles): read both, placed,
+    /// through [`Self::heat_cells`].
     pub cells: Arc<Vec<HeatmapCell>>,
+    /// The sealed bars' bands, one tile a bar, placed by the painter
+    /// ([`super::HeatTile`]).
+    pub tiles: Arc<Vec<super::HeatTile>>,
     pub aggressions: Vec<AggressionPrimitive>,
     /// Native tape facts before the user floor, for exact pending handoff.
     pub tape_facts: Option<Arc<TapeFacts>>,
@@ -459,6 +464,7 @@ impl HeatmapProjection {
             summarized: false,
             floored_quantity: Decimal::ZERO,
             cells: Arc::new(Vec::new()),
+            tiles: Arc::new(Vec::new()),
             aggressions: Vec::new(),
             tape_facts: None,
             volume_dots: false,
@@ -495,6 +501,8 @@ pub struct SettledProjection {
     pub volume_dots: bool,
     pub enabled: bool,
     pub cells: Arc<Vec<HeatmapCell>>,
+    /// The sealed bars' bands ([`HeatmapProjection::tiles`]).
+    pub tiles: Arc<Vec<super::HeatTile>>,
     /// Bubbles of the bars that are done.
     pub aggressions: Vec<AggressionPrimitive>,
     /// Shared with every frame built on this half ([`FrameEvents`]).
@@ -568,6 +576,7 @@ impl SettledProjection {
             volume_dots: false,
             floored_quantity: Decimal::ZERO,
             cells: Arc::new(Vec::new()),
+            tiles: Arc::new(Vec::new()),
             aggressions: Vec::new(),
             liquidity_events: Arc::new(Vec::new()),
             gaps: Arc::new(Vec::new()),
@@ -647,6 +656,7 @@ impl SettledProjection {
             } else {
                 Arc::new(self.cells.iter().cloned().chain(live.cells).collect())
             },
+            tiles: Arc::clone(&self.tiles),
             aggressions,
             tape_facts: live.tape_facts,
             volume_dots: self.volume_dots,

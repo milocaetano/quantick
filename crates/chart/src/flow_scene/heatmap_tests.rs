@@ -460,3 +460,42 @@ fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
         }
     }
 }
+
+/// A sealed bar's band read from its tile paints, to a thousandth of a
+/// pixel, the box the same band placed on the window paints, its edge cut at
+/// the slot's end included.
+#[test]
+fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
+    let chart = rect(0.0, 0.0, 1000.0, 100.0);
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 50, 4, 0.0);
+    let style = OrderflowRenderStyle::default();
+    let mut tiled = projection();
+    tiled.tiles = Arc::new(vec![quantick_orderflow::projection::HeatTile {
+        slot: (0.25, 0.5),
+        stretch: 1.25,
+        cells: Arc::new(vec![
+            cell([0.2, 0.6], [0.2, 0.3], false),
+            cell([0.6, 0.9], [0.4, 0.5], false),
+        ]),
+    }]);
+    let mut placed = projection();
+    placed.cells = Arc::new(vec![
+        cell([0.3125, 0.4375], [0.2, 0.3], false),
+        cell([0.4375, 0.5], [0.4, 0.5], false),
+    ]);
+    let paint = |projection: &HeatmapProjection| {
+        quad_rects(
+            &heatmap_background(frame(projection, layout, &style, true), None)
+                .expect("a pane draws a layer"),
+        )
+    };
+    let (tiled, placed) = (paint(&tiled), paint(&placed));
+    assert_eq!(tiled.len(), placed.len());
+    assert!(!tiled.is_empty(), "the bands paint");
+    for (tiled, placed) in tiled.iter().zip(&placed) {
+        for (a, b) in tiled.iter().zip(placed) {
+            assert!((a - b).abs() < 1e-3, "{tiled:?} != {placed:?}");
+        }
+    }
+}

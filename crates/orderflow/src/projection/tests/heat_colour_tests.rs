@@ -104,10 +104,10 @@ fn colour_of_a_level_is_identical_across_zoom_and_pan() {
             window(99_700, 99_990),
         ] {
             let settled = project_settled(&history, &timeline, prices, None);
-            assert!(!settled.cells.is_empty());
+            assert!(!settled.bands().is_empty());
             scales.insert(format!("{:?}", settled.heat_scale));
-            assert_present(&settled.cells);
-            for (level, colour) in colours(&settled.cells) {
+            assert_present(&settled.bands());
+            for (level, colour) in colours(&settled.bands()) {
                 let first = *seen.entry(level).or_insert(colour);
                 assert_eq!(first, colour, "{level:?} recoloured by the window");
             }
@@ -147,15 +147,15 @@ fn grouped_cells_colour_by_their_largest_level() {
     ] {
         grouped(&mut history, grouping);
         let settled = project_settled(&history, &timeline, prices, None);
-        assert_present(&settled.cells);
+        assert_present(&settled.bands());
         let intensities: BTreeSet<u32> = settled
-            .cells
+            .bands()
             .iter()
             .map(|cell| cell.intensity.to_bits())
             .collect();
         assert_eq!(intensities.len(), 1, "{grouping:?}: {intensities:?}");
         let multiple = settled.effective_grouping.multiple;
-        let intensity = settled.cells[0].intensity;
+        let intensity = settled.bands()[0].intensity;
         assert_eq!(*read.entry(multiple).or_insert(intensity), intensity);
     }
     assert_eq!(
@@ -176,9 +176,9 @@ fn grouped_cells_colour_by_their_largest_level() {
     for multiple in [1_u32, 2, 5] {
         grouped(&mut history, DisplayGrouping::Multiple(multiple));
         let settled = project_settled(&history, &timeline, window(99_600, 100_400), None);
-        assert_present(&settled.cells);
-        let bids: Vec<&HeatmapCell> = settled
-            .cells
+        assert_present(&settled.bands());
+        let bands = settled.bands();
+        let bids: Vec<&HeatmapCell> = bands
             .iter()
             .filter(|cell| cell.side == BookSide::Bid)
             .collect();
@@ -246,8 +246,8 @@ fn resting_size_is_always_painted() {
         .unwrap();
     let timeline = BarTimeline::from_bars(0, &bars(), None, None);
     let settled = project_settled(&history, &timeline, window(99_900, 100_100), None);
-    assert_present(&settled.cells);
-    let levels: BTreeSet<_> = colours(&settled.cells).into_keys().collect();
+    assert_present(&settled.bands());
+    let levels: BTreeSet<_> = colours(&settled.bands()).into_keys().collect();
     assert_eq!(
         levels,
         BTreeSet::from([
@@ -268,7 +268,7 @@ fn resting_size_is_always_painted() {
             .orderflow,
     );
     let opacity = heat_config(DisplayGrouping::Native).opacity;
-    for cell in settled.cells.iter() {
+    for cell in settled.bands().iter() {
         let (_, alpha) = fill(&lit, cell).unwrap();
         assert!(
             alpha >= PRESENCE_ALPHA * opacity - 1e-6,
@@ -290,11 +290,12 @@ fn the_cap_is_not_the_scale() {
         })
         .unwrap();
     let capped = project_settled(&history, &timeline, prices, None);
-    assert_eq!(capped.cells.len(), 20);
-    assert_eq!(capped.dropped_cells, free.cells.len() - 20);
+    let held = |settled: &SettledProjection| settled.heat_cells().count();
+    assert!(held(&capped) <= 20, "{} bands", held(&capped));
+    assert_eq!(capped.dropped_cells, held(&free) - held(&capped));
     assert_eq!(capped.heat_scale, free.heat_scale);
-    let free = colours(&free.cells);
-    for (level, colour) in colours(&capped.cells) {
+    let free = colours(&free.bands());
+    for (level, colour) in colours(&capped.bands()) {
         assert_eq!(free[&level].0, colour.0, "{level:?}");
     }
 }
@@ -365,7 +366,7 @@ fn a_later_wall_does_not_recolour_the_past() {
     let prices = window(99_600, 100_400);
     let before = project_settled(&history, &timeline, prices, None);
     let before_scale = before.heat_scale.unwrap();
-    let was = painted(&before.cells);
+    let was = painted(&before.bands());
     assert_eq!(was.len(), WIN_BIDS.len() + WIN_ASKS.len());
 
     raise_walls(&mut history);
@@ -376,12 +377,13 @@ fn a_later_wall_does_not_recolour_the_past() {
         "the walls must move the scale: {before_scale:?} to {after_scale:?}"
     );
     assert_eq!(history.heat_scale_at(39_999), Some(before_scale));
-    let now = painted(&after.cells);
+    let now = painted(&after.bands());
     for (band, colour) in &was {
         assert_eq!(now.get(band), Some(colour), "{band:?} was recoloured");
     }
     // What began after the scale moved reads the new one.
-    let fresh: Vec<&HeatmapCell> = after.cells.iter().filter(|cell| cell.x0 > 0.0).collect();
+    let bands = after.bands();
+    let fresh: Vec<&HeatmapCell> = bands.iter().filter(|cell| cell.x0 > 0.0).collect();
     assert_eq!(fresh.len(), 20);
     for cell in fresh {
         let peak = cell.quantity.to_f64().unwrap();
@@ -393,7 +395,7 @@ fn a_later_wall_does_not_recolour_the_past() {
     let late = BarTimeline::from_bars(5, &closed[5..], None, None);
     let clipped = project_settled(&history, &late, prices, None);
     let mut rested = 0;
-    for cell in clipped.cells.iter() {
+    for cell in clipped.bands().iter() {
         let level = (cell.side == BookSide::Bid, cell.price_bucket);
         let walled = cell.side == BookSide::Bid
             && (20..40).any(|index| cell.price_bucket == Decimal::from(WIN_TOUCH - 5 * index));
@@ -432,7 +434,7 @@ fn zoom_never_recolours_a_level_under_adaptive_grouping() {
     ] {
         let native = project_settled(&history, &late, window(99_600, 100_400), None);
         let native: BTreeMap<(bool, Decimal), (Decimal, u32)> = native
-            .cells
+            .bands()
             .iter()
             .map(|cell| {
                 let level = (cell.side == BookSide::Bid, cell.price_bucket);
@@ -451,8 +453,8 @@ fn zoom_never_recolours_a_level_under_adaptive_grouping() {
             let settled = project_settled(&history, &late, prices, None);
             let width = settled.effective_grouping.bucket_width;
             multiples.insert(settled.effective_grouping.multiple);
-            assert!(!settled.cells.is_empty(), "{book} {prices:?}");
-            for cell in settled.cells.iter() {
+            assert!(!settled.bands().is_empty(), "{book} {prices:?}");
+            for cell in settled.bands().iter() {
                 let bid = cell.side == BookSide::Bid;
                 let (_, largest) = native
                     .range((bid, cell.price_bucket)..(bid, cell.price_bucket + width))
@@ -491,7 +493,7 @@ fn a_real_deep_book_reads_calm_at_every_zoom() {
     let settled = project_settled(&history, &timeline, whole, None);
     let scale = settled.heat_scale.unwrap();
     let native: BTreeMap<(bool, Decimal), Decimal> = settled
-        .cells
+        .bands()
         .iter()
         .map(|cell| {
             (
@@ -502,7 +504,7 @@ fn a_real_deep_book_reads_calm_at_every_zoom() {
         .collect();
     assert_eq!(native.len(), bids.len() + asks.len());
     let lit = settled
-        .cells
+        .bands()
         .iter()
         .filter(|cell| scale.band(cell.quantity.to_f64().unwrap()) >= 6)
         .count();
@@ -524,9 +526,9 @@ fn a_real_deep_book_reads_calm_at_every_zoom() {
         let settled = project_settled(&history, &timeline, prices, None);
         let grouping = settled.effective_grouping;
         multiples.insert(grouping.multiple);
-        assert!(!settled.cells.is_empty(), "{prices:?}");
+        assert!(!settled.bands().is_empty(), "{prices:?}");
         let mut lit = 0;
-        for cell in settled.cells.iter() {
+        for cell in settled.bands().iter() {
             let bid = cell.side == BookSide::Bid;
             let largest = native
                 .range((bid, cell.price_bucket)..(bid, cell.price_bucket + grouping.bucket_width))
@@ -541,7 +543,7 @@ fn a_real_deep_book_reads_calm_at_every_zoom() {
             );
             lit += usize::from(scale.row_band(peak, grouping.multiple) >= 6);
         }
-        let rows = settled.cells.len();
+        let rows = settled.bands().len();
         assert!(lit * 4 <= rows, "{prices:?}: {lit} of {rows} rows lit");
     }
     assert!(multiples.len() >= 3, "the zooms regroup: {multiples:?}");
@@ -631,14 +633,14 @@ fn colour_of_a_sealed_cell_is_unchanged_across_a_ten_step_pan() {
             None,
             &mut blocks,
         );
-        check(&settled.cells, "time pan");
+        check(&settled.bands(), "time pan");
     }
     let timeline = BarTimeline::from_bars(40, &closed[40..80], None, None);
     for step in 0..10_i64 {
         let prices = window(99_600 + 30 * step, 100_000 + 30 * step);
         let settled =
             project_settled_grouped(&history, &timeline, prices, dec("400"), None, &mut blocks);
-        check(&settled.cells, "price pan");
+        check(&settled.bands(), "price pan");
     }
     assert!(compared > 1_000, "{compared}");
 }

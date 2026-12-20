@@ -26,6 +26,7 @@ pub mod flow_tape;
 mod fold;
 mod heat_blocks;
 mod heat_cells;
+mod heat_tiles;
 mod lane_heat;
 mod market_transform;
 mod model;
@@ -68,6 +69,7 @@ pub use dots::{
     dot_level_ticks, dot_radius_range, dot_window_ms, hold_rung, lane_bars, tape_price_range,
 };
 pub use heat_blocks::{HeatBlockStats, HeatBlocks};
+pub use heat_tiles::HeatTile;
 pub use lane_heat::{
     BOOK_CARRY_MAX_MS, BookCarry, CARRIED_BOOK_ALPHA, LaneFold, book_carry, book_is_current,
 };
@@ -117,7 +119,7 @@ use tiers::{
 
 pub use crate::history::HeatScale;
 use heat_blocks::{HeatAsk, MarkAsk, SettledHeat, SettledMarks};
-use heat_cells::{HeatKey, PriceRows, book_gaps, finish_cells};
+use heat_cells::{HeatKey, PriceRows, book_gaps, finish_capped};
 
 /// Project retained order flow into `[0,1] × [0,1]` chart primitives.
 ///
@@ -223,6 +225,16 @@ pub fn project_settled_grouped(
     } else {
         Vec::new()
     };
+    // Colour reads the scale the book had when a band began, never the drawn
+    // slice nor a later book: zoom, pan and time cannot recolour a level.
+    let key = HeatKey {
+        scales: history,
+        row_levels: heat_cells::row_levels(config, effective_grouping),
+    };
+    // Each sealed bar keeps its share of the window's cap: the window never
+    // draws more, and a drag, which keeps the bars' count, keeps each bar's
+    // bands ([`HeatTile`]).
+    let tile_cap = config.max_visible_cells / timeline.len().max(1);
     let heat_ask = HeatAsk {
         history,
         timeline,
@@ -233,6 +245,8 @@ pub fn project_settled_grouped(
         start_ms: retained_start,
         end_ms: time_end,
         open_run_end_ms,
+        key,
+        tile_cap,
     };
     let heat = if depth_enabled {
         blocks.assemble(&heat_ask)
@@ -242,16 +256,15 @@ pub fn project_settled_grouped(
 
     // Hidden heat is gated before the drop accounting, so the health counters
     // never blame the cap for hidden cells. The cap keeps the strongest walls.
-    // Colour reads the scale the book had when a band began, never the drawn
-    // slice nor a later book: zoom, pan and time cannot recolour a level.
     let heat_scale = depth_enabled
         .then(|| history.heat_scale_at(open_run_end_ms))
         .flatten();
-    let key = HeatKey {
-        scales: history,
-        row_levels: heat_cells::row_levels(config, effective_grouping),
-    };
-    let (cells, dropped_cells) = finish_cells(heat.drafts, key, config);
+    let untiled_cap = config
+        .max_visible_cells
+        .saturating_sub(tile_cap.saturating_mul(heat.tiles.len()));
+    let (cells, dropped_cells) = finish_capped(heat.drafts, key, config, untiled_cap);
+    let dropped_cells = dropped_cells + heat.tile_dropped;
+    let tiles = Arc::new(heat.tiles);
 
     // A print is on the tape while inside the rolling window, and belongs to its bar's
     // slot once it ages out or, while summarizing, immediately: a summary must be
@@ -370,6 +383,7 @@ pub fn project_settled_grouped(
         volume_dots: dots.is_some(),
         floored_quantity,
         cells: Arc::new(cells),
+        tiles,
         aggressions,
         liquidity_events: Arc::new(liquidity_events),
         gaps: Arc::new(gaps),

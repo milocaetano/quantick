@@ -123,9 +123,19 @@ fn selection_keeps_the_stable_full_sort_prefix_and_drop_count() {
                 });
                 expected.truncate(cap);
             }
-            let actual = finish_cells(drafts(count), unmeasured(&history), &config);
+            let actual = finish_capped(
+                drafts(count),
+                unmeasured(&history),
+                &config,
+                config.max_visible_cells,
+            );
             config.max_visible_cells = usize::MAX;
-            let (expected, _) = finish_cells(expected, unmeasured(&history), &config);
+            let (expected, _) = finish_capped(
+                expected,
+                unmeasured(&history),
+                &config,
+                config.max_visible_cells,
+            );
             assert_eq!(actual, (expected, count.saturating_sub(cap)));
         }
     }
@@ -140,7 +150,12 @@ fn hidden_heat_does_not_report_a_cap_drop() {
         ..HeatmapConfig::default()
     };
     assert_eq!(
-        finish_cells(drafts(97), unmeasured(&history), &config),
+        finish_capped(
+            drafts(97),
+            unmeasured(&history),
+            &config,
+            config.max_visible_cells
+        ),
         (Vec::new(), 0)
     );
 }

@@ -990,8 +990,7 @@ fn a_bar_slot_summarizes_the_book_while_the_tape_keeps_the_runs() {
     let prices = PriceWindow::new(dec("99.5"), dec("100.5")).unwrap();
     let of_bucket = |projection: &HeatmapProjection| {
         let mut cells: Vec<_> = projection
-            .cells
-            .iter()
+            .heat_cells()
             .filter(|cell| cell.price_bucket == dec("100"))
             .map(|cell| (cell.x0, cell.x1, cell.quantity))
             .collect();

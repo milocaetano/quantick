@@ -6,8 +6,10 @@
 //! it) is swept once into a [`HeatBlock`] keyed by its open under a
 //! [`BlockEpoch`] compared by value; every later build sweeps only what no
 //! block holds (the open zone, a bar the window clips, a bar never sealed
-//! here) and stitches the pieces. Colour, the cell cap and the coverage gaps
-//! are never cached: the settled build reads them at assembly. A reduction
+//! here) and stitches the pieces. Without a tape each bar a block fits is
+//! drawn from its tile ([`tiles`]): its bands coloured and capped once, in
+//! the bar's own time, and placed by the painter, so a drag along the bars
+//! places none. The coverage gaps are never cached. A reduction
 //! id collision (a 64-bit hash) is stepped within one stretch only, where
 //! one sweep stepped it across the window. On a native tape each bar's
 //! reductions are kept beside its heat ([`marks`]). Owner: the
@@ -19,7 +21,8 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 
 use super::constants;
-use super::heat_cells::{DraftCell, PriceRows};
+use super::heat_cells::{DraftCell, HeatKey, PriceRows};
+use super::heat_tiles::HeatTile;
 use super::model::PriceWindow;
 use super::tape_reuse::seal_from_ms;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
@@ -28,6 +31,7 @@ use crate::interaction::{LiquidityEvent, liquidity_events};
 use crate::timeline::{BarTimeline, SlotSpan};
 
 mod marks;
+mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
 
 /// Everything a block's content depends on besides its bar's span, compared
@@ -77,12 +81,20 @@ pub(super) struct HeatAsk<'a> {
     pub(super) start_ms: i64,
     pub(super) end_ms: i64,
     pub(super) open_run_end_ms: i64,
+    /// What a sealed bar's bands are coloured against.
+    pub(super) key: HeatKey<'a>,
+    /// The most bands one sealed bar's tile keeps ([`tiles`]).
+    pub(super) tile_cap: usize,
 }
 
 /// The settled half's heat before colour and cap.
 #[derive(Debug, Default)]
 pub(super) struct SettledHeat {
+    /// The bands no tile holds, placed on the window.
     pub(super) drafts: Vec<DraftCell>,
+    /// The sealed bars' tiles, in slot order, and the bands their cap left out.
+    pub(super) tiles: Vec<HeatTile>,
+    pub(super) tile_dropped: usize,
     /// Reductions in time order, before correlation.
     pub(super) events: Vec<LiquidityEvent>,
 }
@@ -97,6 +109,10 @@ pub struct HeatBlockStats {
     /// instead of reading them from a block.
     pub closed_mark_bars: u64,
     pub mark_blocks_built: u64,
+    /// Bands a build placed: the window's swept bands, and those of each
+    /// tile it built. A drag over bars whose tiles stand places none.
+    pub cells_placed: u64,
+    pub tiles_built: u64,
 }
 
 impl HeatBlockStats {
@@ -114,6 +130,8 @@ impl HeatBlockStats {
             mark_blocks_built: self
                 .mark_blocks_built
                 .saturating_sub(earlier.mark_blocks_built),
+            cells_placed: self.cells_placed.saturating_sub(earlier.cells_placed),
+            tiles_built: self.tiles_built.saturating_sub(earlier.tiles_built),
         }
     }
 }
@@ -124,8 +142,13 @@ impl HeatBlockStats {
 pub struct HeatBlocks {
     epoch: Option<BlockEpoch>,
     blocks: BTreeMap<i64, Arc<HeatBlock>>,
+    tiles: tiles::Tiles,
     marks: marks::MarkBlocks,
     stats: HeatBlockStats,
+    /// Every build sweeps its whole window and draws no tile: the one sweep
+    /// tests compare the blocks and tiles against.
+    #[cfg(test)]
+    untiled: bool,
 }
 
 /// A stretch of the window no block holds, swept at this build.
@@ -134,6 +157,52 @@ struct Fresh {
     to_ms: i64,
     pieces: Vec<Piece>,
     events: Vec<LiquidityEvent>,
+}
+
+impl Fresh {
+    /// The same stretch's runs with `cuts`, disjoint `[from, to)` spans in
+    /// time order, cut out: a piece the cut splits continues past it. No
+    /// reductions: they are joined from the stretches themselves.
+    fn outside(&self, cuts: &[(i64, i64)]) -> Self {
+        let mut pieces = Vec::with_capacity(self.pieces.len());
+        for piece in &self.pieces {
+            let mut from = piece.run.start_ms;
+            let first = cuts.partition_point(|(_, to)| *to <= from);
+            for &(cut_from, cut_to) in &cuts[first..] {
+                if cut_from >= piece.run.end_ms {
+                    break;
+                }
+                if cut_from > from {
+                    pieces.push(piece.clipped(from, cut_from));
+                }
+                from = from.max(cut_to);
+            }
+            if from < piece.run.end_ms {
+                pieces.push(piece.clipped(from, piece.run.end_ms));
+            }
+        }
+        Self {
+            from_ms: self.from_ms,
+            to_ms: self.to_ms,
+            pieces,
+            events: Vec::new(),
+        }
+    }
+}
+
+impl Piece {
+    /// The piece over `[from, to)`, inside it; one cut after its start
+    /// continues.
+    fn clipped(&self, from: i64, to: i64) -> Self {
+        Self {
+            run: VisualLiquidityRun {
+                start_ms: from,
+                end_ms: to,
+                ..self.run.clone()
+            },
+            continues: self.continues || from > self.run.start_ms,
+        }
+    }
 }
 
 impl HeatBlocks {
@@ -145,12 +214,32 @@ impl HeatBlocks {
     /// Forget every block that ends after `from_ms`: a fact arrived there.
     pub(crate) fn drop_from(&mut self, from_ms: i64) {
         self.blocks.retain(|_, block| block.end_ms <= from_ms);
+        self.tiles.keep_blocks(&self.blocks);
         self.marks.drop_from(from_ms);
     }
 
     pub(crate) fn clear(&mut self) {
         self.blocks.clear();
+        self.tiles.clear();
         self.marks.clear();
+    }
+
+    /// Blocks that serve nothing: every build is one sweep of its window.
+    #[cfg(test)]
+    pub(crate) fn untiled() -> Self {
+        Self {
+            untiled: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether a kept block may draw its bar.
+    fn serves(&self) -> bool {
+        #[cfg(test)]
+        if self.untiled {
+            return false;
+        }
+        true
     }
 
     /// The block of the bar that opens at `open_ms`, if one is kept.
@@ -180,6 +269,7 @@ impl HeatBlocks {
         });
         if self.epoch != epoch {
             self.blocks.clear();
+            self.tiles.clear();
             self.epoch = epoch;
         }
         // Runs at or before the floor are evicted, or soon will be: a block
@@ -204,6 +294,7 @@ impl HeatBlocks {
         let restarted = restarted.unwrap_or(i64::MIN);
         if let Some(floor) = floor {
             self.blocks = self.blocks.split_off(&floor.saturating_add(1));
+            self.tiles.keep_blocks(&self.blocks);
         }
         let sealed = seal_from_ms(ask.history, ask.timeline)
             .zip(ask.history.latest_book_ms())
@@ -216,6 +307,22 @@ impl HeatBlocks {
                 && floor.is_none_or(|floor| slot.start_ms > floor)
                 && sealed.is_some_and(|sealed| slot.end_ms <= sealed)
         };
+        // A closed slice's last bar is never stored from this window, whose
+        // seal stops short of its end, but a block sealed from another one
+        // still draws it, cut at the slot's end (a fact arriving later drops
+        // the block). A summary band fills its slot, so with a tape only an
+        // exact block does.
+        let serves = self.serves();
+        let fits = |slot: &SlotSpan, block: &HeatBlock| {
+            serves
+                && ((block.end_ms == slot.end_ms && storable(slot))
+                    || (!lane_form
+                        && Some(slot.index) == last_slot
+                        && slot.end_ms == ask.end_ms
+                        && block.end_ms >= slot.end_ms
+                        && slot.start_ms >= ask.start_ms
+                        && floor.is_none_or(|floor| slot.start_ms > floor)))
+        };
         let slots: Vec<SlotSpan> = ask
             .timeline
             .slots_between(ask.start_ms, ask.end_ms)
@@ -227,7 +334,7 @@ impl HeatBlocks {
             match self
                 .blocks
                 .get(&slot.start_ms)
-                .filter(|block| block.end_ms == slot.end_ms && storable(slot))
+                .filter(|block| fits(slot, block))
             {
                 Some(block) => served.push((*slot, Arc::clone(block))),
                 None if served.is_empty() => {}
@@ -275,6 +382,7 @@ impl HeatBlocks {
                 .collect();
             let built = build_blocks(&sealed, part, &fresh_summary, &mut rows, lane_form);
             for (slot, block) in sealed.iter().zip(built) {
+                self.tiles.forget(slot.start_ms);
                 self.blocks.insert(slot.start_ms, Arc::new(block));
                 self.stats.blocks_built = self.stats.blocks_built.saturating_add(1);
             }
@@ -300,7 +408,21 @@ impl HeatBlocks {
             heat.drafts
                 .extend(after.iter().map(|(_, draft)| draft.clone()));
         } else {
-            let runs = stitch(ask, &fresh, &served, restarted);
+            // Every bar a block now fits is drawn from its tile; the swept
+            // stretches keep only what lies outside them.
+            let tiled: Vec<(SlotSpan, Arc<HeatBlock>)> = slots
+                .iter()
+                .filter_map(|slot| {
+                    let block = self.blocks.get(&slot.start_ms)?;
+                    fits(slot, block).then(|| (*slot, Arc::clone(block)))
+                })
+                .collect();
+            let cuts: Vec<(i64, i64)> = tiled
+                .iter()
+                .map(|(slot, _)| (slot.start_ms, slot.end_ms))
+                .collect();
+            let untiled: Vec<Fresh> = fresh.iter().map(|part| part.outside(&cuts)).collect();
+            let runs = stitch(ask, &untiled, restarted);
             heat.drafts.reserve(runs.len());
             for run in runs {
                 let Some((y0, y1)) = rows.get(run.price_bucket) else {
@@ -315,9 +437,27 @@ impl HeatBlocks {
                         .push(run_draft(&run, x0.normalized, x1.normalized, y0, y1));
                 }
             }
+            self.stats.cells_placed = self
+                .stats
+                .cells_placed
+                .saturating_add(heat.drafts.len() as u64);
+            for (slot, block) in &tiled {
+                let (tile, dropped) =
+                    self.tiles
+                        .tile(slot, block, ask, restarted, &mut rows, &mut self.stats);
+                heat.tiles.push(tile);
+                heat.tile_dropped += dropped;
+            }
         }
 
         heat.events = joined_events(ask.start_ms, &fresh, served_from, &served);
+        // A block cut at a closed slice's last print holds reductions past it.
+        if served
+            .last()
+            .is_some_and(|(slot, block)| block.end_ms > slot.end_ms)
+        {
+            heat.events.retain(|event| event.timestamp_ms < ask.end_ms);
+        }
         heat
     }
 }
@@ -577,22 +717,12 @@ fn sweep_order(a: &VisualLiquidityRun, b: &VisualLiquidityRun) -> std::cmp::Orde
     ))
 }
 
-/// The window's runs, joined across the edges where one stretch or block
-/// cut them, in the sweep's order.
-fn stitch(
-    ask: &HeatAsk<'_>,
-    fresh: &[Fresh],
-    served: &[(SlotSpan, Arc<HeatBlock>)],
-    restarted: i64,
-) -> Vec<VisualLiquidityRun> {
+/// The swept stretches' runs, joined across the edges where one stretch cut
+/// them, in the sweep's order.
+fn stitch(ask: &HeatAsk<'_>, fresh: &[Fresh], restarted: i64) -> Vec<VisualLiquidityRun> {
     let mut stretches: Vec<(i64, &[Piece])> = fresh
         .iter()
         .map(|part| (part.from_ms, part.pieces.as_slice()))
-        .chain(
-            served
-                .iter()
-                .map(|(slot, block)| (slot.start_ms, block.pieces.as_slice())),
-        )
         .collect();
     stretches.sort_by_key(|(from_ms, _)| *from_ms);
     let mut runs: Vec<VisualLiquidityRun> = Vec::new();
