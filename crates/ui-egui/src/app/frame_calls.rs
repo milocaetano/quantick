@@ -187,9 +187,9 @@ pub(super) trait FrameCalls: GatewayPort {
             self.commit_desk(DeskWrite::ReplayDayBefore(enabled));
         }
     }
-    /// Everything the drawing rail asked for, in one place: a new rail
-    /// button's action is a `tool_rail::Effect` with its arm here, and one MCP
-    /// also reaches calls that capability, as `flip_rail_magnet` does. A star
+    /// Everything the drawing rail asked for, in one place: a new rail action
+    /// is a `tool_rail::Effect` whose arm here calls its headless owner, or the
+    /// capability when MCP reaches it too, as `flip_rail_magnet` does. A star
     /// clicked this frame is on disk this frame: rebuilding the pinned rail
     /// after a crash is not a thing anyone should have to do twice.
     fn settle_drawing_rail(&mut self, response: SurfaceResponse) {
