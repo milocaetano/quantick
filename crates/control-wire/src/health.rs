@@ -366,6 +366,7 @@ pub struct FlowDiagnosisSnapshot {
     pub held_book_read_ms: Option<CanonicalDecimal>,
     /// The book worker's busy time and depth traffic over its newest closed
     /// one-second window; absent before one closes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_duty: Option<WorkerDutySnapshot>,
 }
 
