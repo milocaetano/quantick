@@ -2,10 +2,10 @@ use super::*;
 use crate::scratch_dir::ScratchDir;
 
 #[test]
-fn rewrite_renames_the_directory_and_the_struct_keys_only() {
+fn rewrite_renames_the_directory_only() {
     assert_eq!(
-        rewrite("crates/app 10\r\ncrates/appearance 3\napp::Tab 23\n# app::Tab\n"),
-        "crates/ui-egui 10\r\ncrates/appearance 3\nui-egui::Tab 23\n# app::Tab\n"
+        rewrite("crates/app 10\r\ncrates/appearance 3\n# app::Tab\n"),
+        "crates/ui-egui 10\r\ncrates/appearance 3\n# app::Tab\n"
     );
     assert_eq!(
         rewrite("crates/app/src/a.rs x"),

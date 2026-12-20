@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The workspace crates a diff can affect, for the draft-PR fast CI job.
+"""The workspace crates a diff can affect; `prose_only.py` reads it.
 
     python tools/ci/affected_crates.py --base <rev> [--head <rev>] [--cargo-args]
 
@@ -21,7 +21,7 @@ and then every crate that depends on a selected one, through normal, dev or
 build dependencies, transitively. `quantick-guards` always runs: its tests are
 repository-wide ratchets that read files no crate graph reaches.
 
-This is a fast signal, not the verdict. Full CI still runs everything before a
+This is a selection, not the verdict. Full CI still runs everything before a
 PR can be made ready; see .claude/hooks/README.md.
 """
 

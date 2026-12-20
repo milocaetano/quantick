@@ -109,7 +109,7 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
     for key in keys {
         let old = old_counts.get(key).copied().unwrap_or(0);
         let new = new_counts.get(key).copied().unwrap_or(0);
-        // Small structs remain outside the existing width policy.
+        // Entries at or under the threshold stay outside the policy.
         if old <= policy.threshold && new <= policy.threshold {
             continue;
         }
