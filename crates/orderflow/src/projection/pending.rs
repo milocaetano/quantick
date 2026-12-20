@@ -164,7 +164,7 @@ impl PendingTape {
         };
         let native = facts
             .into_iter()
-            .flat_map(|facts| &facts.clusters)
+            .flat_map(|facts| facts.clusters.iter())
             .filter(|cluster| recent(cluster.first_timestamp_ms))
             .map(|cluster| cluster.price);
         let fallback = published
@@ -348,7 +348,7 @@ pub(super) fn project_suffix<'t>(
         // touched by this suffix are folded again.
         if native_cells(facts, dots, native) {
             let touched = touched_keys(&clusters, dots, native);
-            for cluster in &facts.clusters {
+            for cluster in facts.clusters.iter() {
                 let start = window_start(cluster.first_timestamp_ms, dots.tape_window_ms);
                 if start < from || evicted_through_ms.is_some_and(|horizon| start <= horizon) {
                     continue;
@@ -390,7 +390,7 @@ pub(super) fn project_suffix<'t>(
     let floor = config.bubbles.display_floor();
     let floored_quantity = floor.floored(folded.iter().map(|cluster| cluster.quantity));
     let tape_facts = Arc::new(TapeFacts {
-        clusters: folded,
+        clusters: folded.into(),
         evicted_through_ms,
         floored_quantity,
         opening_bursts,

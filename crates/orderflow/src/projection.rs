@@ -29,6 +29,7 @@ mod heat_cells;
 mod lane_heat;
 mod lane_shift;
 mod model;
+mod native_cells;
 mod past_book;
 mod past_fold;
 mod past_heat;
@@ -77,6 +78,7 @@ pub use model::{
     HeatmapCell, HeatmapProjection, LiquidityEventPrimitive, LiveMarks, PriceWindow,
     SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size, normalized_log_intensity,
 };
+pub use native_cells::{CellRun, NativeCells};
 pub(crate) use past_book::{BookRead, HeldBook, PastBook};
 pub(crate) use past_fold::{HeldFold, PastFold};
 pub use past_heat::{PastHeat, PlacedPastHeat, project_past_heat};
@@ -600,7 +602,11 @@ pub fn project_live_folded(
         floored_quantity +=
             tape_reuse::continue_tape(&mut marks, copied, display_floor, leaves_marks);
     }
-    let tape_facts = marks.tape_facts.take().map(|clusters| {
+    let tape_facts = marks.tape_facts.take().map(|fresh| {
+        let clusters = match copied {
+            Some(copied) => copied.continued(fresh),
+            None => fresh.into(),
+        };
         let floored_quantity =
             display_floor.floored(clusters.iter().map(|cluster| cluster.quantity));
         Arc::new(TapeFacts {

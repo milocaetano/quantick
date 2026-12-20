@@ -12,8 +12,8 @@ use super::past_fold::{self, FoldRead, HeldFold, PastFold};
 use super::past_heat::PastHeat;
 use super::tiers::{SizeScale, TapeExecutionGeometry, native_tape_primitives};
 use super::{
-    DotHorizon, HeatmapProjection, PriceWindow, SettledProjection, TapeFacts, TapeKey, TierCut,
-    TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
+    DotHorizon, HeatmapProjection, NativeCells, PriceWindow, SettledProjection, TapeFacts, TapeKey,
+    TierCut, TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
 };
 use crate::grouping::EffectiveGrouping;
 use crate::history::LiquidityHistory;
@@ -324,18 +324,17 @@ fn past_marks(
         (marks.tape_facts.unwrap_or_default(), marks.tape)
     };
     let (mut clusters, shown_before) = fold((from_ms, kept_from));
+    let none = NativeCells::default();
     let copied_cells = kept
         .as_ref()
         .and_then(|kept| kept.tape.projection.tape_facts.as_deref())
-        .map_or(&[][..], |facts| {
+        .map_or(none.range(0..0), |facts| {
             let cells = &facts.clusters;
-            &cells[copied(
-                cells,
-                |cell| cell.first_timestamp_ms,
-                (kept_from, kept_until),
-            )]
+            let first = |until_ms| cells.partition_point(|cell| cell.first_timestamp_ms < until_ms);
+            cells.range(first(kept_from)..first(kept_until))
         });
-    clusters.extend_from_slice(copied_cells);
+    clusters.reserve(copied_cells.len());
+    clusters.extend(copied_cells.iter().cloned());
     let (after, shown_after) = fold((kept_until, until_ms));
     clusters.extend(after);
 
@@ -375,7 +374,7 @@ fn past_marks(
     let floored_quantity = floor.floored(clusters.iter().map(|cell| cell.quantity));
     let tape_facts = Arc::new(TapeFacts {
         floored_quantity,
-        clusters,
+        clusters: clusters.into(),
         evicted_through_ms: history.evicted_through_ms(),
         opening_bursts: history.opening_bursts().to_vec(),
         floor,

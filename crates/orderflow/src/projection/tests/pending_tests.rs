@@ -108,7 +108,7 @@ impl Scene {
         expected.floored_quantity +=
             floored_quantity - facts.map_or(Decimal::ZERO, |facts| facts.floored_quantity);
         expected.tape_facts = Some(Arc::new(TapeFacts {
-            clusters: folded.clone(),
+            clusters: folded.clone().into(),
             evicted_through_ms: horizon,
             floored_quantity,
             opening_bursts: openings,
@@ -204,11 +204,14 @@ fn a_small_pending_suffix_preserves_the_complete_large_prefix_and_late_keys() {
     let mut pending = PendingTape::default();
     record(&mut pending, &scene, &prefix);
     let mut published = scene.reference(None, &prefix, None, pending.opening_bursts(None));
-    for cluster in &mut Arc::make_mut(published.tape_facts.as_mut().unwrap()).clusters {
+    let facts = Arc::make_mut(published.tape_facts.as_mut().unwrap());
+    let mut cells = facts.clusters.to_vec();
+    for cluster in &mut cells {
         cluster.generation = Some(7);
         cluster.matched_quantity = dec("0.125");
         cluster.liquidity_event_ids = vec![cluster.agg_id + 10_000];
     }
+    facts.clusters = cells.into();
     assert_eq!(published.tape_facts.as_ref().unwrap().clusters.len(), 6_500);
     // Non-live state and its floor contribution belong to the published frame.
     let mut slot = published.aggressions[0].clone();

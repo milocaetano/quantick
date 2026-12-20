@@ -106,12 +106,9 @@ impl OverlayFrame<'_> {
         if !self.reads(start) {
             return None;
         }
-        let cells = &self.facts.clusters;
-        let low = cells.partition_point(|cell| self.window(cell.first_timestamp_ms) < start);
-        cells[low..]
-            .iter()
-            .take_while(|cell| self.window(cell.first_timestamp_ms) == start)
-            .find(|cell| cell.price_bucket == bucket)
+        self.facts
+            .clusters
+            .find(|cell| self.window(cell.first_timestamp_ms), start, bucket)
     }
 
     /// `prints` of one key and its published cell, folded as the complete
