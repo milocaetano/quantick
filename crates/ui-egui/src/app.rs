@@ -21,6 +21,8 @@ use std::time::Instant;
 use eframe::egui;
 
 use crate::canvas_layout::PaneIdAllocator;
+use crate::{paper_state::INSTRUMENTS, store_home::TRADER_FILES as FILES};
+use quantick_shell_runtime::store_home::restore_money;
 
 pub(crate) mod alerts_runtime;
 mod arrangement_adapter;
@@ -331,7 +333,7 @@ impl QuantickApp {
         );
         // The ticket settings the trader left, unless a launch hook outranks them.
         tab.paper.restore_settings(&paper_state);
-        crate::paper_state::restore_money(tab.paper.account_mut(), &paper_state);
+        restore_money(tab.paper.account_mut(), &paper_state, INSTRUMENTS, FILES);
         let mut runtime = workspace_runtime::open(tab, trades_dir, reach_span_minutes, &config);
         let added_symbols = symbols_file::load(runtime.workspace.files.symbols_path());
         let presentation = workspace_runtime::WindowPresentation::first(&mut runtime);
