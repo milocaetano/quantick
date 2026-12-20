@@ -127,6 +127,8 @@ pub struct BarTimeline {
     slots: Vec<Slot>,
     lane: Option<Lane>,
     full_lane_coverage: bool,
+    /// The slots the cell cap is shared over ([`Self::with_cap_slots`]).
+    cap_slots: usize,
 }
 
 impl BarTimeline {
@@ -175,7 +177,24 @@ impl BarTimeline {
             slots,
             lane,
             full_lane_coverage: false,
+            cap_slots: 0,
         }
+    }
+
+    /// Share the cell cap over `slots`, the most a window of this view's
+    /// zoom spans, rather than over this window's own: a pan keeps it, so
+    /// each sealed bar keeps its share ([`Self::cap_slots`]).
+    #[must_use]
+    pub fn with_cap_slots(mut self, slots: usize) -> Self {
+        self.cap_slots = slots;
+        self
+    }
+
+    /// The slots the cell cap is shared over: those
+    /// [`Self::with_cap_slots`] named, never fewer than this window's.
+    #[must_use]
+    pub fn cap_slots(&self) -> usize {
+        self.cap_slots.max(self.slots.len())
     }
 
     /// Keep the complete rolling tape when its earliest prints precede the

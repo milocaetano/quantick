@@ -16,6 +16,7 @@ fn request(now_ms: Option<i64>) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: Vec::new(),
         partial: Some(Bar::opened_by(&print())),
         lane: true,

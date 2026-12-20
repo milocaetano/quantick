@@ -10,7 +10,7 @@ Ask questions in the user's language.
 # Plan only
 Allow targeted reads, essential questions and one plan MD.
 Do not change code/config/Git, create worktrees, run tests/agents/reviews, open PRs or execute `/goal`.
-Targets: `main`, `feat/*` or `feature/*`; for another, stop without a plan or `/goal` line.
+Target: `main`; for another, stop without a plan or `/goal` line.
 
 # Minimal context
 Aim for <=200 tokens a plan; never pad.

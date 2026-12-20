@@ -88,6 +88,7 @@ fn request(now_ms: i64) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: Vec::new(),
         partial: Some(bar),
         lane: true,
@@ -479,6 +480,7 @@ fn bench_the_live_book_on_the_worker_and_the_render_thread() {
         let request = ProjectionRequest {
             timeline_revision: 1,
             first_bar_index: 0,
+            zoom_slots: 0,
             closed: closed.clone(),
             partial: Some(bar(RECORDED_MS, now_ms)),
             lane: true,
@@ -502,7 +504,7 @@ fn bench_the_live_book_on_the_worker_and_the_render_thread() {
             .project(&mut engine, &request, cache_now, Instant::now)
             .expect("the lane projects");
         worker += began.elapsed();
-        live_ms += f64::from(engine.last_live_ms);
+        live_ms += f64::from(engine.stats.live_ms);
         let began = Instant::now();
         let shown = pane
             .complete_frame(&config, &request, Some(&published))

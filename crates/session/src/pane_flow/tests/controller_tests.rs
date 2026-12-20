@@ -1353,3 +1353,36 @@ fn a_settings_edit_keeps_the_heat_profile_the_tab_stated() {
     assert!(view.edit_config(|config| config.show_depth = !config.show_depth));
     assert_eq!(view.config.heat_profile, CALM_HEAT_PROFILE);
 }
+
+/// A new market keeps no heat of the last one: bars of the same timeframe
+/// share their opens, so a kept tile would land on the new market's bar.
+#[test]
+fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
+    use quantick_orderflow::projection::HeatTile;
+    use quantick_orderflow::{DisplayGrouping, EffectiveGrouping, HeatmapProjection};
+    use std::sync::Arc;
+
+    let mut view = pane_on("BTCUSDT");
+    let mut projection = HeatmapProjection::empty(
+        true,
+        EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, Decimal::from(100)),
+    );
+    projection.tiles = Arc::new(vec![HeatTile {
+        slot: (0.0, 0.5),
+        stretch: 1.0,
+        cells: Arc::default(),
+        bar_ms: (0, 1_000),
+    }]);
+    let frame = Arc::new(VisibleOrderflow {
+        on_newest_bar: false,
+        ..VisibleOrderflow::fixture(Arc::new(projection), 2)
+    });
+    view.heat_backdrop.note_bars(0, [0, 1_000]);
+    view.heat_backdrop.keep(&frame);
+    assert!(view.heat_backdrop().holds(0), "the bar's tile is kept");
+    view.reset_for_symbol("NEXT");
+    assert!(
+        !view.heat_backdrop().holds(0),
+        "nothing kept for the next market"
+    );
+}

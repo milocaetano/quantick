@@ -146,9 +146,9 @@ fn the_overscan_drops_no_cell() {
         "visible cells {} of {}, dropped {}",
         visible_cells(&frame, shown),
         frame.projection.cells.len(),
-        session.engine.last_dropped_cells
+        session.engine.stats.dropped_cells
     );
-    assert_eq!(session.engine.last_dropped_cells, 0, "nothing was capped");
+    assert_eq!(session.engine.stats.dropped_cells, 0, "nothing was capped");
 }
 
 /// A vertical drag over a tape held in the past reads its book once: the

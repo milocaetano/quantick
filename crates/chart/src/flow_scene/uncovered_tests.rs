@@ -3,6 +3,8 @@
 //! every visible stretch has cells, a carried book or a labelled band — for a
 //! fine-tick (BTC-like) and a coarse-tick (WIN-like) book alike.
 
+use std::sync::Arc;
+
 use quantick_appearance::scene::{ScenePrim, texts};
 use quantick_engine::Bar;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
@@ -11,11 +13,12 @@ use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, Visi
 use quantick_orderflow::projection::{BEFORE_CAPTURE, BOOK_NOT_CURRENT, gap_label};
 use rust_decimal::Decimal;
 
+use super::backdrop::HeatBackdrop;
 use super::bubble_support::rect;
 use super::heatmap::PENDING_DEPTH_LABEL;
-use super::pane::{DepthPass, depth_layers};
-use super::uncovered::{Uncovered, newest_book_cells, uncovered_bands, uncovered_depth};
-use crate::flow_geometry::{ProjectedLayout, overscan};
+use super::pane::{DepthPass, KeptFlow, depth_layers};
+use super::uncovered::{KeptHeat, Uncovered, newest_book_cells, uncovered_bands, uncovered_depth};
+use crate::flow_geometry::{ProjectedLayout, overscan, overscan_reach};
 use crate::viewport::Viewport;
 
 const SYMBOL: &str = "TEST";
@@ -132,11 +135,23 @@ impl Asset {
 }
 
 /// The frame the worker builds over global slots `start..end` of the bars.
-fn frame(engine: &mut BookEngine, asset: Asset, (start, end): (usize, usize)) -> VisibleOrderflow {
+fn frame(engine: &mut BookEngine, asset: Asset, window: (usize, usize)) -> VisibleOrderflow {
+    frame_aged(engine, asset, window, SettledAge::Due)
+}
+
+/// [`frame`] with the settled half last built `age` ago: under
+/// [`SettledAge::Pan`] a drag is answered with the last frame.
+fn frame_aged(
+    engine: &mut BookEngine,
+    asset: Asset,
+    (start, end): (usize, usize),
+    age: SettledAge,
+) -> VisibleOrderflow {
     let bars = asset.bars();
     let request = ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: start,
+        zoom_slots: overscan_reach(WIDTH, PX_PER_BAR),
         closed: bars[start..end].to_vec(),
         partial: None,
         lane: false,
@@ -148,7 +163,7 @@ fn frame(engine: &mut BookEngine, asset: Asset, (start, end): (usize, usize)) ->
         dot_zoom: None,
     };
     engine
-        .project(&request, SettledAge::Due)
+        .project(&request, age)
         .expect("a frame over a recorded book")
         .as_ref()
         .clone()
@@ -184,7 +199,7 @@ fn layout<'a>(
 /// holding cells or a gap nor in an uncovered band.
 fn unexplained(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<f32> {
     let history = layout.history_rect();
-    let bands = uncovered_bands(layout, frame);
+    let bands = uncovered_bands(layout, frame, None);
     let (first, slots) = (frame.first_bar_index, frame.slot_count);
     let projection = &frame.projection;
     let mut holes = Vec::new();
@@ -213,7 +228,7 @@ fn unexplained(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<f32
 }
 
 fn kinds(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<Uncovered> {
-    uncovered_bands(layout, frame)
+    uncovered_bands(layout, frame, None)
         .iter()
         .map(|band| band.kind)
         .collect()
@@ -277,7 +292,7 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
             let shown = layout(&viewport, BARS, &held);
             assert_eq!(kinds(shown, &held), [kind], "dx {dx}");
             let style = OrderflowRenderStyle::default();
-            let layer = uncovered_depth(shown, &held, &style).expect("a band");
+            let layer = uncovered_depth(shown, &held, &style, None).expect("a band");
             assert!(texts(&layer.prims).any(|text| text == "L2 loading for this stretch"));
         }
     }
@@ -294,10 +309,11 @@ fn the_forward_space_carries_the_current_book() {
         let shown = layout(&viewport, BARS, &frame);
         assert_eq!(kinds(shown, &frame), [Uncovered::CarriedBook]);
         assert!(unexplained(shown, &frame).is_empty());
-        let band = uncovered_bands(shown, &frame)[0].rect;
+        let band = uncovered_bands(shown, &frame, None)[0].rect;
         assert!(band.width() > 150.0, "the band spans the margin: {band:?}");
         let style = OrderflowRenderStyle::default();
-        let layer = uncovered_depth(shown, &frame, &style).expect("the forward space is drawn");
+        let layer =
+            uncovered_depth(shown, &frame, &style, None).expect("the forward space is drawn");
         let rows = match &layer.prims[0] {
             ScenePrim::Quads(quads) => quads.0.len(),
             other => panic!("the carried book is one mesh, got {other:?}"),
@@ -330,12 +346,12 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
                 frame: &built,
                 layout: shown,
                 style: &style,
-                held: None,
                 tape_live: true,
                 pointer: None,
                 bbo_lines: false,
                 price_range: asset.price_range(),
                 bubbles: None,
+                kept: KeptFlow::default(),
             },
             &mut (),
         );
@@ -361,7 +377,7 @@ fn a_book_no_longer_current_is_labelled_not_carried() {
         let shown = layout(&viewport, BARS, &frame);
         let not_current = Uncovered::NoBook(gap_label(BOOK_NOT_CURRENT));
         assert_eq!(kinds(shown, &frame), [not_current]);
-        let layer = uncovered_depth(shown, &frame, &OrderflowRenderStyle::default()).unwrap();
+        let layer = uncovered_depth(shown, &frame, &OrderflowRenderStyle::default(), None).unwrap();
         assert!(texts(&layer.prims).any(|text| text == gap_label(BOOK_NOT_CURRENT)));
     }
 }
@@ -418,4 +434,89 @@ fn a_wheel_zoom_inside_the_overscan_shows_no_pending_band() {
             assert_eq!(unexplained(shown, &held), Vec::<f32>::new(), "step {step}");
         }
     }
+}
+
+/// A fast drag outruns the worker, live at the newest bar and held in the
+/// past: each step is painted with the frame built for the step before, a
+/// jump past the overscan. Every bar a frame already drew shows its heat,
+/// moved onto its slot — never a loading band — and the drag builds no
+/// sealed bar's tile again.
+#[test]
+fn a_fast_drag_never_blanks_a_bar_already_drawn() {
+    let style = OrderflowRenderStyle::default();
+    for (asset, age) in [
+        (btc(), SettledAge::Due),
+        (win(), SettledAge::Due),
+        (btc(), SettledAge::Pan),
+        (win(), SettledAge::Pan),
+    ] {
+        let mut engine = asset.engine();
+        let mut backdrop = HeatBackdrop::default();
+        let mut viewport = viewport();
+        let bars = asset.bars();
+        // The view's request, and the frame on screen kept, as the pane does.
+        let request =
+            |viewport: &Viewport, backdrop: &mut HeatBackdrop, shown: &Arc<VisibleOrderflow>| {
+                let window = overscan_of(viewport);
+                backdrop.note_bars(
+                    window.0,
+                    bars[window.0..window.1].iter().map(|bar| bar.open_time),
+                );
+                backdrop.keep(shown);
+                window
+            };
+        // A slow drag across the whole history first: every bar is drawn.
+        let mut shown = Arc::new(frame(&mut engine, asset, overscan_of(&viewport)));
+        for dx in [100.0; 9].into_iter().chain([-100.0; 9]) {
+            viewport.pan_pixels(dx, BARS);
+            viewport.clamp_to_window(WIDTH, BARS);
+            let window = request(&viewport, &mut backdrop, &shown);
+            shown = Arc::new(frame(&mut engine, asset, window));
+        }
+        let before = engine.heat_block_stats();
+        let drags = [-350.0, -350.0, -300.0, 450.0, 380.0, -500.0, 260.0, 600.0];
+        for (step, dx) in drags.into_iter().enumerate() {
+            viewport.pan_pixels(dx, BARS);
+            viewport.clamp_to_window(WIDTH, BARS);
+            let window = request(&viewport, &mut backdrop, &shown);
+            let row = format!("{:?} {age:?} step {step}", asset.tick);
+            let painted = layout(&viewport, BARS, &shown);
+            let bands = uncovered_bands(painted, &shown, Some(&backdrop));
+            let kinds: Vec<_> = bands.iter().map(|band| band.kind).collect();
+            assert!(!kinds.contains(&Uncovered::Pending), "{row}: {bands:?}");
+            let kept = KeptHeat {
+                backdrop: &backdrop,
+                axis: asset.price_range(),
+            };
+            let kept_bands: Vec<_> = bands
+                .iter()
+                .filter(|band| band.kind == Uncovered::Remembered)
+                .map(|band| band.rect)
+                .collect();
+            if !kept_bands.is_empty() {
+                let layer = uncovered_depth(painted, &shown, &style, Some(kept)).expect("drawn");
+                let quads = match &layer.prims[0] {
+                    ScenePrim::Quads(quads) => &quads.0,
+                    other => panic!("{row}: the kept heat is one mesh, got {other:?}"),
+                };
+                assert!(!quads.is_empty(), "{row}: kept heat drawn");
+                let inside = |[x0, _, x1, _]: [f32; 4]| {
+                    (kept_bands.iter()).any(|band| x0 >= band.left - 0.5 && x1 <= band.right + 0.5)
+                };
+                assert!(
+                    quads.iter().all(|quad| inside(quad.rect)),
+                    "{row}: on its bars"
+                );
+            }
+            shown = Arc::new(frame_aged(&mut engine, asset, window, age));
+        }
+        let built = engine.heat_block_stats().since(before);
+        assert_eq!(built.tiles_built, 0, "{:?} {age:?}: {built:?}", asset.tick);
+    }
+}
+
+/// The slots the pane requests for `viewport`'s view ([`overscan`]).
+fn overscan_of(viewport: &Viewport) -> (usize, usize) {
+    let (start, end) = visible(viewport, BARS);
+    overscan(start, end, BARS)
 }

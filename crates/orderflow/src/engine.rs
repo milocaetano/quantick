@@ -33,6 +33,9 @@ mod published;
 mod readout;
 #[path = "engine_settings.rs"]
 mod settings;
+#[path = "engine_stats.rs"]
+mod stats;
+use stats::ProjectionStats;
 
 use frame::typical_bar_ms;
 pub use frame::{ProjectionLayout, ProjectionRequest, VisibleOrderflow};
@@ -77,19 +80,7 @@ pub struct BookEngine {
     depth_updates: u64,
     depth_updates_since_summary: u64,
     config_revision: u64,
-    last_projection_cells: usize,
-    last_projection_aggressions: usize,
-    last_projection_liquidity_events: usize,
-    last_dropped_cells: usize,
-    last_folded_aggressions: usize,
-    last_floored_quantity: Decimal,
-    last_dropped_liquidity_events: usize,
-    last_effective_grouping: Decimal,
-    last_effective_grouping_multiple: u32,
-    last_projection_ms: f32,
-    /// Cost of the half rebuilt on every request, which is the one that has to
-    /// stay inside a frame's budget.
-    last_live_ms: f32,
+    stats: ProjectionStats,
     projection_builds: u64,
     projection_cache_hits: u64,
     /// Advances when retained book/trade history can change the settled half.
@@ -127,17 +118,7 @@ impl BookEngine {
             depth_updates: 0,
             depth_updates_since_summary: 0,
             config_revision: 0,
-            last_projection_cells: 0,
-            last_projection_aggressions: 0,
-            last_projection_liquidity_events: 0,
-            last_dropped_cells: 0,
-            last_folded_aggressions: 0,
-            last_floored_quantity: Decimal::ZERO,
-            last_dropped_liquidity_events: 0,
-            last_effective_grouping: HeatmapConfig::default().price_grouping,
-            last_effective_grouping_multiple: 1,
-            last_projection_ms: 0.0,
-            last_live_ms: 0.0,
+            stats: ProjectionStats::default(),
             projection_builds: 0,
             projection_cache_hits: 0,
             settled_revision: 0,
@@ -189,17 +170,7 @@ impl BookEngine {
         self.latest_arrival_latency_ms = None;
         self.depth_updates = 0;
         self.depth_updates_since_summary = 0;
-        self.last_projection_cells = 0;
-        self.last_projection_aggressions = 0;
-        self.last_projection_liquidity_events = 0;
-        self.last_dropped_cells = 0;
-        self.last_folded_aggressions = 0;
-        self.last_floored_quantity = Decimal::ZERO;
-        self.last_dropped_liquidity_events = 0;
-        self.last_effective_grouping = self.config.price_grouping;
-        self.last_effective_grouping_multiple = 1;
-        self.last_projection_ms = 0.0;
-        self.last_live_ms = 0.0;
+        self.stats = ProjectionStats::new(self.config.price_grouping);
         self.projection_builds = 0;
         self.projection_cache_hits = 0;
         self.settled_revision = 0;

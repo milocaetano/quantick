@@ -72,6 +72,7 @@ fn request(trades: &[Trade]) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: Vec::new(),
         partial: Some(bar),
         lane: true,

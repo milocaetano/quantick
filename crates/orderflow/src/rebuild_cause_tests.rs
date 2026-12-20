@@ -46,6 +46,7 @@ fn a_request_change_names_its_first_changed_field() {
     let old = ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: Vec::new(),
         partial: None,
         lane: true,

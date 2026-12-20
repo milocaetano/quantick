@@ -7,6 +7,7 @@ fn request(first_bar_index: usize) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 1,
         first_bar_index,
+        zoom_slots: 0,
         closed: Vec::new(),
         partial: None,
         lane: false,

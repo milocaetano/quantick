@@ -201,6 +201,7 @@ impl Rig {
         self.book.send(BookCommand::Project(ProjectionRequest {
             timeline_revision: 1,
             first_bar_index: 0,
+            zoom_slots: 0,
             closed: Vec::new(),
             partial: None,
             lane: false,

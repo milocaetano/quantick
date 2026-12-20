@@ -322,7 +322,7 @@ fn first_hold_pass_cost() {
                 std::hint::black_box(frame);
                 passes_ms.push(millis(started.elapsed()));
                 if passes_ms.len() == 1 {
-                    first_live_ms = session.engine.last_live_ms;
+                    first_live_ms = session.engine.stats.live_ms;
                 }
                 if !session.engine.held_fold_pending() {
                     break;

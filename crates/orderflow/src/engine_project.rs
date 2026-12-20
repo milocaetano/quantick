@@ -8,7 +8,7 @@ use rust_decimal::prelude::FromPrimitive as _;
 use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::duty_cycle::{DutyCycle, DutyStage};
-use crate::projection::{HeatBlocks, project_settled_grouped};
+use crate::projection::{HeatBlockStats, HeatBlocks, project_settled_grouped};
 use crate::rebuild_cause::PanRefusal;
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
 
@@ -144,6 +144,7 @@ impl BookEngine {
             live_edge,
         )
         .with_lane_lead_ms(request.tape_lead_ms(live_edge))
+        .with_cap_slots(request.zoom_slots)
         .with_lane_lead_capped(request.tape_lead_capped());
         if self.config.native_tape() {
             timeline.with_full_lane_coverage()
@@ -251,7 +252,7 @@ impl BookEngine {
                     dots.as_ref(),
                     &mut self.settled_cache.blocks,
                 ));
-                self.last_projection_ms = clock
+                self.stats.projection_ms = clock
                     .charge(
                         &mut self.rebuilds.duty,
                         DutyStage::Settled,
@@ -260,10 +261,10 @@ impl BookEngine {
                     .as_secs_f32()
                     * 1000.0;
                 let tiled = settled.tiles.iter().map(|tile| tile.cells.len());
-                self.last_projection_cells = settled.cells.len() + tiled.sum::<usize>();
-                self.last_dropped_cells = settled.dropped_cells;
-                self.last_effective_grouping = settled.effective_grouping.bucket_width;
-                self.last_effective_grouping_multiple = settled.effective_grouping.multiple;
+                self.stats.cells = settled.cells.len() + tiled.sum::<usize>();
+                self.stats.dropped_cells = settled.dropped_cells;
+                self.stats.effective_grouping = settled.effective_grouping.bucket_width;
+                self.stats.effective_grouping_multiple = settled.effective_grouping.multiple;
                 self.projection_builds = self.projection_builds.saturating_add(1);
                 self.settled_cache.half = Some(ProjectionCache {
                     layout,
@@ -279,8 +280,8 @@ impl BookEngine {
                 causes::journal_settled(
                     &self.symbol,
                     cause,
-                    self.last_projection_ms,
-                    self.last_projection_cells,
+                    self.stats.projection_ms,
+                    self.stats.cells,
                     self.settled_cache.blocks.stats().since(blocks_before),
                 );
                 settled
@@ -341,15 +342,15 @@ impl BookEngine {
         let mut projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
         projection.lane_ms = timeline.lane_bounds_ms();
         projection.price_window = Some(prices);
-        self.last_live_ms = clock
+        self.stats.live_ms = clock
             .charge(&mut self.rebuilds.duty, DutyStage::Live, live_started)
             .as_secs_f32()
             * 1000.0;
-        self.last_projection_aggressions = projection.mark_count();
-        self.last_projection_liquidity_events = projection.liquidity_events.len();
-        self.last_folded_aggressions = projection.folded_aggressions;
-        self.last_floored_quantity = projection.floored_quantity;
-        self.last_dropped_liquidity_events = projection.dropped_liquidity_events;
+        self.stats.aggressions = projection.mark_count();
+        self.stats.liquidity_events = projection.liquidity_events.len();
+        self.stats.folded_aggressions = projection.folded_aggressions;
+        self.stats.floored_quantity = projection.floored_quantity;
+        self.stats.dropped_liquidity_events = projection.dropped_liquidity_events;
         let frame = Arc::new(VisibleOrderflow {
             projection: Arc::new(projection),
             first_bar_index: request.first_bar_index,
@@ -451,6 +452,13 @@ impl BookEngine {
         self.projection_builds
     }
 
+    /// The sealed bars' heat work since the engine started or changed
+    /// symbol ([`HeatBlockStats`]): what a pan cost in bands and tiles.
+    #[must_use]
+    pub fn heat_block_stats(&self) -> HeatBlockStats {
+        self.settled_cache.blocks.stats()
+    }
+
     /// The oldest print the history keeps past its count cap
     /// ([`LiquidityHistory::protected_from_ms`]).
     #[must_use]
@@ -471,6 +479,7 @@ fn same_but_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
     let ProjectionRequest {
         timeline_revision,
         first_bar_index,
+        zoom_slots,
         closed,
         partial,
         lane,
@@ -483,6 +492,7 @@ fn same_but_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
     } = a;
     *timeline_revision == b.timeline_revision
         && *first_bar_index == b.first_bar_index
+        && *zoom_slots == b.zoom_slots
         && *lane == b.lane
         && *on_newest_bar == b.on_newest_bar
         && *lane_reference_ms == b.lane_reference_ms

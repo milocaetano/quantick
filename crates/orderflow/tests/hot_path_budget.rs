@@ -437,6 +437,7 @@ impl Book {
         ProjectionRequest {
             timeline_revision: self.prints as u64,
             first_bar_index: first,
+            zoom_slots: 0,
             closed: self.closed[first..].to_vec(),
             partial: self.bars.partial().cloned(),
             lane: false,

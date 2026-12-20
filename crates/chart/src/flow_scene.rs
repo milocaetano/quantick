@@ -9,6 +9,7 @@ use quantick_appearance::color::rgba_unmultiplied;
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
 use quantick_orderflow::config::theme::finite_unit;
 
+pub mod backdrop;
 pub mod bbo_lines;
 pub mod bubble;
 pub mod bubbles;
