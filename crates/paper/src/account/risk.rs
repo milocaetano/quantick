@@ -25,8 +25,8 @@ pub enum RiskRefusal {
     /// both in the instrument's currency.
     OverBudget { risk: Money, budget: Money },
     /// The risk per trade is an amount in another currency than the
-    /// instrument's. Nothing here converts, so the order cannot be judged,
-    /// and an order the lock cannot judge does not go out.
+    /// instrument's. Nothing here converts, so an order whose stop the lock
+    /// measures is refused; one with no stop goes out, as in one currency.
     InAnotherCurrency { budget: Money, instrument: Currency },
 }
 

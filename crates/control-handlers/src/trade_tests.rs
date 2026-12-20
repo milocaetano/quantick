@@ -363,7 +363,11 @@ fn the_lock_refuses_a_named_order_against_an_amount_in_another_currency() {
         "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
          between currencies. Set a risk in USD, or turn the lock off."
     );
-    call(SET_RISK_CAPABILITY_ID, json!({ "basis": "amount", "lock": false })).expect("unlocked");
+    call(
+        SET_RISK_CAPABILITY_ID,
+        json!({ "basis": "amount", "lock": false }),
+    )
+    .expect("unlocked");
     call(PLACE_CAPABILITY_ID, order).expect("the lock off admits it");
 }
 
