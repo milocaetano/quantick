@@ -38,7 +38,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::type_size::fields;
-use crate::{GUARDS, graph, headless, size, ui_free};
+use crate::{graph, headless, size, ui_free};
 
 /// How many of the largest production files the report names.
 ///
@@ -239,7 +239,7 @@ fn wide_structs_section(out: &mut String, scanned: &Scan) {
 /// `--tighten` writes it off, and it is the number that moves first when a
 /// refactor lands.
 ///
-/// The registry is the only list. A ratchet added to [`GUARDS`] appears here
+/// The registry is the only list. A ratchet added to [`crate::GUARDS`] appears here
 /// without an edit, which is the property that stopped the cycle ratchet from
 /// being invisible to `--tighten` when it was added.
 ///
@@ -248,7 +248,7 @@ fn wide_structs_section(out: &mut String, scanned: &Scan) {
 /// extension-boundary scan, the one value that looks best (#365).
 fn ratchets_section(out: &mut String, root: &Path) -> Vec<String> {
     let mut failures = Vec::new();
-    for ratchet in GUARDS.iter().flat_map(|guard| guard.ratchets) {
+    for ratchet in crate::ratchets() {
         let name = ratchet.name;
         match ratchet.policy.baseline(root) {
             Ok(baseline) => {

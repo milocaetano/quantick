@@ -92,16 +92,7 @@ pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
 
 /// The total against the recorded ceiling and its budget.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let recorded = match POLICY.baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
-    match measured(root) {
-        Ok(total) => POLICY.against(&recorded, &[(ENTRY.to_owned(), total)], 0, &|path| {
-            path == ENTRY
-        }),
-        Err(unmeasured) => vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)],
-    }
+    POLICY.check_scalar(root, ENTRY, measured(root), UNMEASURED_REMEDY)
 }
 
 /// The edit-time question. The quantity is a sum over the whole crate, so a
@@ -116,9 +107,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 /// Lower the entry, and the budget with it, once the total has fallen more
 /// than [`SLACK`] below. Refused when the crate could not be measured whole.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    let total =
-        measured(root).map_err(|unmeasured| GuardError::unmeasured("app-lines", unmeasured))?;
-    POLICY.tighten(root, &[(ENTRY.to_owned(), total)], 0)
+    POLICY.tighten_scalar(root, ENTRY, measured(root))
 }
 
 #[cfg(test)]

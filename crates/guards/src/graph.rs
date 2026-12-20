@@ -910,7 +910,7 @@ fn unsigned_consumers(root: &Path) -> Vec<Finding> {
     let read = exemption::read(
         root,
         EXEMPTIONS_FILE,
-        Some(EXEMPTIONS_SECTION),
+        EXEMPTIONS_SECTION,
         None,
         REMEDY_EXEMPTION,
         &|_| None,

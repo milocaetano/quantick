@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use quantick_guards::{
-    GUARDS, delta, error::GuardError, fold, ratchet, remedies, report, workspace_root,
+    GUARDS, delta, error::GuardError, fold, ratchet, ratchets, remedies, report, workspace_root,
 };
 
 /// Turn whatever the caller typed into the workspace-relative spelling with
@@ -216,7 +216,7 @@ fn run_guards(root: &std::path::Path, only: Option<String>, base: Option<&Path>)
 /// exactly the shape of surprise this flag exists to remove.
 fn tighten(root: &std::path::Path) -> ExitCode {
     let mut failed = false;
-    for ratchet in GUARDS.iter().flat_map(|guard| guard.ratchets) {
+    for ratchet in ratchets() {
         failed |= tighten_one(
             root,
             ratchet.name,

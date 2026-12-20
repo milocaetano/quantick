@@ -1,5 +1,7 @@
 use super::*;
+use crate::app_lines;
 use crate::scratch_dir::ScratchDir;
+use crate::type_size::{fields, spread};
 
 fn tree(lines: usize) -> ScratchDir {
     tree_at(lines, 1000)
@@ -35,7 +37,7 @@ fn guard() -> &'static Guard {
 fn fragment(root: &Path, name: &str, content: &str) {
     let dir = root.join(app_lines::POLICY.raises_dir());
     fs::create_dir_all(&dir).unwrap();
-    let prefix = app_lines::POLICY.raise_prefix().unwrap_or_default();
+    let prefix = app_lines::POLICY.raise_prefix();
     fs::write(dir.join(format!("{prefix}{name}")), content).unwrap();
 }
 
@@ -291,4 +293,40 @@ fn a_directive_amendment_beside_a_raise_passes_but_a_number_edit_does_not() {
         found.contains("baseline changed outside a downward fold"),
         "{found}"
     );
+}
+
+/// The registry derives the lists once kept by hand beside it: the sections
+/// a raise filename may name, and the ratchets a merge-base run compares.
+#[test]
+fn the_registry_derives_the_raise_sections_and_the_delta_ratchets() {
+    let sections: BTreeSet<&str> = crate::ratchets().map(|r| r.policy.section).collect();
+    let expected = [
+        "app-lines",
+        "app-ui-free",
+        "context",
+        "direct-paint",
+        "extension-boundary",
+        "impl-spread",
+        "struct-width",
+        "ui-handler-mentions",
+        "ui-test-files",
+        "ui-test-lines",
+        "window-reach",
+    ];
+    assert_eq!(sections, BTreeSet::from(expected));
+    let delta: BTreeSet<&str> = crate::ratchets()
+        .filter(|r| r.delta.is_some())
+        .map(|r| r.name)
+        .collect();
+    let expected = [
+        "app-lines",
+        "app-ui-free",
+        "window-reach",
+        "extension-boundary",
+        "struct-width",
+        "impl-spread",
+        "ui-test-lines",
+        "ui-test-files",
+    ];
+    assert_eq!(delta, BTreeSet::from(expected));
 }
