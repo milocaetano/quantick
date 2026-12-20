@@ -1,29 +1,6 @@
 # Maintainer handover
 
-For someone taking over the repository. It links the owners of each topic and
-does not repeat them. Commands run from the repository root on a clean
-checkout, unless marked **Windows**, **MT5** or **Linux/macOS**.
-
-## Build, test, release
-
-| Task | Command |
-| --- | --- |
-| Install the compiler | [rustup](https://rustup.rs/); `rust-toolchain.toml` pins 1.98.0 with `clippy` and `rustfmt` |
-| Build the app | `cargo build --release -p quantick-ui-egui` (needs a graphical display to run) |
-| Run it | `cargo run --release -p quantick-ui-egui` |
-| Build the MCP server | `cargo build --release -p quantick-mcp` |
-| Test one crate | `cargo test -p quantick-engine` |
-| Pre-commit loop | the five commands in [CONTRIBUTING.md](../CONTRIBUTING.md#checks) |
-| Repository rules | `cargo run -q -p quantick-guards` |
-| Guards' own tests | `cargo test -p quantick-guards` |
-| Hook suite | `sh .claude/hooks/guardrails_test.sh` |
-| Python suites | `python3 tools/ci/test_ratchet_delta.py`, `python3 tools/ci/test_workflow_policy.py`, `python3 tools/mt5/test_export_session.py` |
-| Supply chain | `cargo deny check bans licenses advisories` (needs `cargo install cargo-deny`) |
-| Fuzz one target | `cargo install cargo-fuzz`, then `cargo +nightly fuzz run pine_parse` (**Linux/macOS**; targets in [fuzz/README.md](../fuzz/README.md)) |
-| Set up a parallel-build machine | **Windows**: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev_machine/setup.ps1 -Check` ([dev-machine.md](dev-machine.md)) |
-
-The MT5 bridge (`bridge/mt5`, `plugins/metatrader`) needs a MetaTrader 5
-terminal on **Windows**, and is the one part CI cannot exercise end to end.
+For someone taking over the repository: releasing, and what breaks the build. Build, run, test and where to change code are in [onboarding.md](onboarding.md). Extra suites: `cargo test -p quantick-guards`, `sh .claude/hooks/guardrails_test.sh`, `cargo deny check bans licenses advisories`, and the fuzz targets in [fuzz/README.md](../fuzz/README.md) (**Linux/macOS**). The MT5 bridge (`bridge/mt5`, `plugins/metatrader`) needs a MetaTrader 5 terminal on **Windows** and is the one part CI cannot exercise end to end.
 
 ## Releasing
 
@@ -84,22 +61,6 @@ run (`gh run list --branch <branch>`). Some UI tests are timing-sensitive
 (`every_divider_closes_by_dragging_in_*`, `a_dragged_menu_button_lifts_and_swaps_a_docked_chart`
 in `ui-egui`, and `a_reconnect_withdraws_the_last_sessions_settlement` in
 `feed`): rerun the failed job once before debugging; a repeat is a real failure.
-
-## Where a change docks
-
-| Change | Start at |
-| --- | --- |
-| Which crate owns it, one-page map | [architecture.md](architecture.md) |
-| Crate ranks and allowed edges | `RANK` in `crates/guards/src/graph.rs` |
-| A new feed, bar type, indicator, layer or panel | [new-extension skill](../.claude/skills/new-extension/SKILL.md) |
-| A new state change (command) | [CLAUDE.md](../CLAUDE.md#keeping-the-trunk-small) |
-| An indicator or Pine feature | [pine-dialect.md](pine-dialect.md), [indicators/](indicators/) |
-| An MCP or control-plane call | [control-plane/](control-plane/) |
-| A feed or the replay source | [market-replay.md](market-replay.md), `crates/feed*` |
-| Chart look and themes | [appearance.md](appearance.md) |
-| Crate size limits | `cargo run -q -p quantick-guards -- --report` |
-| A quality budget (latency, session length) | [quality/](quality/) |
-| Terms (ratchet, fragment, docking) | [glossary](glossary.md) |
 
 ## Who or what owns each gate
 
