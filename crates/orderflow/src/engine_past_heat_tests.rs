@@ -288,10 +288,15 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
     record(&mut engine, &mut clock, &tail[300..]);
     let (after, _) = panned(&mut engine, head, end_ms);
 
+    let rows = engine
+        .settled_cache
+        .half
+        .as_ref()
+        .map(|half| half.rows.window());
     assert_eq!(
-        Some(after.heat.prices),
-        PriceWindow::from_f64_range(request(head).price_range),
-        "the held book is read on the axis it is painted on, never the rows past it"
+        Some(Some(after.heat.prices)),
+        rows,
+        "the held book is read on the price rows, as the live half is"
     );
     assert!(
         Arc::ptr_eq(&before.heat, &after.heat),
@@ -359,41 +364,42 @@ fn a_drag_past_the_published_book_is_labelled_pending() {
         (end_ms, past.window_ms, slots),
         past.heat.effective_grouping,
     );
-    assert_eq!(pending(&unread), vec![(lane, 1.0)]);
-    assert!(unread.cells.is_empty());
+    assert_eq!(pending(&unread.projection), vec![(lane, 1.0)]);
+    assert!(unread.projection.cells.is_empty());
 }
 
-/// The painter and the cursor ask every UI frame; the same book on the same
-/// clock is placed once.
+/// The painter and the cursor ask every UI frame, and a drag asks on a new
+/// clock each time: the same book places its bands once, and a pan step
+/// only moves them ([`HeldHeat::shift`]).
 #[test]
-fn the_same_book_on_the_same_clock_is_placed_once() {
+fn a_drag_of_the_held_tape_places_no_band() {
     let trades = tape();
     let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
     let end_ms = latest(&trades) - 4 * WINDOW_MS;
     let (past, slots) = panned(&mut engine, &trades, end_ms);
+    assert!(!past.heat.cells.is_empty(), "the fixture reads a book");
     let grouping = past.heat.effective_grouping;
     let mut placed = PlacedPastHeat::default();
     let clock = (end_ms, past.window_ms, slots);
     let first = placed.place(Some(&past.heat), clock, grouping);
-    assert!(Arc::ptr_eq(
-        &first,
-        &placed.place(Some(&past.heat), clock, grouping)
-    ));
-    assert_eq!(*first, past.heat.placed(end_ms, past.window_ms, slots));
+    let bands = placed.placed_cells();
+    assert_eq!(bands, past.heat.cells.len() as u64);
+    let again = placed.place(Some(&past.heat), clock, grouping);
+    assert!(Arc::ptr_eq(&first.projection, &again.projection));
+    for step in 1..=10 {
+        let at = (end_ms - step * 1_000, past.window_ms, slots);
+        let moved = placed.place(Some(&past.heat), at, grouping);
+        assert!(
+            Arc::ptr_eq(&first.projection.cells, &moved.projection.cells),
+            "step {step} shares the bands"
+        );
+        assert_ne!(moved.shift, first.shift, "step {step} moves them");
+    }
+    assert_eq!(placed.placed_cells(), bands, "a drag places no band");
 
-    let moved = placed.place(
-        Some(&past.heat),
-        (end_ms + 1, past.window_ms, slots),
-        grouping,
-    );
-    assert!(!Arc::ptr_eq(&first, &moved), "a moved clock places again");
     let republished = Arc::new((*past.heat).clone());
-    let again = placed.place(
-        Some(&republished),
-        (end_ms + 1, past.window_ms, slots),
-        grouping,
-    );
-    assert!(!Arc::ptr_eq(&moved, &again), "a new book places again");
+    placed.place(Some(&republished), clock, grouping);
+    assert_eq!(placed.placed_cells(), 2 * bands, "a new book places again");
 }
 
 /// The tape held at the live edge draws the same bands the live lane does:
@@ -408,7 +414,7 @@ fn a_tape_held_at_the_edge_draws_the_live_lanes_bands() {
         .expect("the tape projects");
     let lane = lane_from(live.slot_count);
     // Each row as the prices it spans: the live frame is built on rows past
-    // the axis, the held book on the axis it is painted on.
+    // the axis, the held book on the same rows.
     let rows = |window: PriceWindow,
                 cells: &mut dyn Iterator<Item = &crate::projection::HeatmapCell>| {
         let (low, high) = (window.low.to_f64().unwrap(), window.high.to_f64().unwrap());
@@ -494,13 +500,14 @@ fn a_held_tape_without_volume_dots_still_draws_its_book() {
         (end_ms, past.window_ms, slots),
         past.heat.effective_grouping,
     );
+    let heat = &heat.projection;
     assert!(
         heat.gaps.iter().all(|gap| gap.reason != BOOK_PENDING),
         "the book was read, not left pending: {:?}",
         heat.gaps
     );
     for wall in [RestingSide::Bid, RestingSide::Ask] {
-        assert!(!side(&heat, wall).is_empty(), "the {wall:?} wall is drawn");
+        assert!(!side(heat, wall).is_empty(), "the {wall:?} wall is drawn");
     }
 }
 
@@ -527,7 +534,8 @@ fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
         ("a delta", None, None),
         ("a delta past the cell cap", Some(3), None),
         ("a resync", None, Some(TapeRefold::Coverage)),
-        ("another price axis", None, Some(TapeRefold::Moved)),
+        ("another price axis inside the rows", None, None),
+        ("price rows opened again", None, Some(TapeRefold::Moved)),
         ("a print ahead of the book", None, None),
         (
             "retention inside the window",
@@ -562,7 +570,8 @@ fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
                     },
                 ),
             }),
-            "another price axis" => ask.price_range = (92.0, 112.0),
+            "another price axis inside the rows" => ask.price_range = (92.0, 112.0),
+            "price rows opened again" => ask.price_range = (40.0, 160.0),
             "a print ahead of the book" => engine.record_trade(&Trade {
                 agg_id: 10_000,
                 timestamp_ms: book_ms + 2 * BOOK_STEP_MS,

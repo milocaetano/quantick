@@ -12,7 +12,7 @@ use quantick_orderflow::engine::VisibleOrderflow;
 pub use quantick_orderflow::projection::EventBand;
 use quantick_orderflow::projection::TapeHorizontalGeometry as TapeGeometry;
 use quantick_orderflow::projection::finite_unit_f64;
-use quantick_orderflow::projection::{LaneShift, PriceShift};
+use quantick_orderflow::projection::{HeldHeat, LaneShift, PriceShift};
 use quantick_orderflow::{HeatmapCell, PaneGeometry, lane_bars};
 
 use crate::viewport::Viewport;
@@ -327,6 +327,18 @@ impl<'a> ProjectedLayout<'a> {
         let lane = LaneShift::between(&frame.projection, frame.live_edge, frame.slot_count);
         let price = axis.and_then(|axis| PriceShift::between(&frame.projection, axis));
         self.with_lane_shift(lane).with_price_shift(price)
+    }
+
+    /// The same layout painting `held`, the book beside a tape held in the
+    /// past, on the tape alone: moved onto the held clock by its own shift
+    /// and onto `axis`, the `(low, high)` price axis painted now, from the
+    /// rows it was read on.
+    #[must_use]
+    pub fn on_held(self, held: &HeldHeat, axis: Option<(f64, f64)>) -> Self {
+        let price = axis.and_then(|axis| PriceShift::between(&held.projection, axis));
+        self.with_lane_only()
+            .with_lane_shift(held.shift)
+            .with_price_shift(price)
     }
 
     /// The same layout upside down when `inverted` — see the field's note.

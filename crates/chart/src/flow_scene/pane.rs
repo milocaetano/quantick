@@ -13,8 +13,8 @@ use quantick_appearance::scene::TextMeasure;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
-use quantick_orderflow::projection::{PastTape, PastTapeMemory, TapeDotMemory};
-use quantick_orderflow::{DotRungMemory, HeatmapProjection, LiveEdge};
+use quantick_orderflow::projection::{HeldHeat, PastTape, PastTapeMemory, TapeDotMemory};
+use quantick_orderflow::{DotRungMemory, LiveEdge};
 
 use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
@@ -35,7 +35,7 @@ pub struct DepthPass<'a> {
     pub layout: ProjectedLayout<'a>,
     pub style: &'a OrderflowRenderStyle,
     /// The book beside a tape held in the past, on the tape's clock.
-    pub held: Option<&'a HeatmapProjection>,
+    pub held: Option<&'a HeldHeat>,
     /// The tape's right edge is live, so the frame's book covers its lane too.
     pub tape_live: bool,
     /// Where the pointer hovers, for the current book's preview.
@@ -88,7 +88,8 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
             depth_layer: false,
             ..pass.style.clone()
         };
-        let held = RenderContext::new(heat, layout.with_lane_only(), &tape).heat_frame();
+        let layout = layout.on_held(heat, Some(pass.price_range));
+        let held = RenderContext::new(&heat.projection, layout, &tape).heat_frame();
         layers.mark(
             marks,
             FrameStage::HeatCells,

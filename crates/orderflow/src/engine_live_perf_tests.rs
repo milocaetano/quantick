@@ -342,6 +342,14 @@ fn full_depth_projection_cost() {
         let pan_total = millis(started.elapsed());
         let pan_builds = session.engine.projection_builds - builds;
         let pans = frames;
+        // The same drag with no hold: every slice is built.
+        let started = Instant::now();
+        for step in 0..120_usize {
+            let from = (step % 10).min(bars - 6);
+            let ask = request(&session, from, from + 5, 1);
+            black_box(session.engine.project(&ask, SettledAge::Due));
+        }
+        let unheld_pan = millis(started.elapsed()) / 120.0;
 
         // A vertical drag of the live chart at 60 frames a second, inside
         // the price rows its first frame holds: the axis alone moves.
@@ -382,10 +390,20 @@ fn full_depth_projection_cost() {
             .map(|back| tape_pan(&mut session, back, true))
             .collect();
         let tape_pan_new_data = with_data.iter().sum::<f64>() / with_data.len() as f64;
+        // A vertical drag over the held tape, inside the price rows.
+        let started = Instant::now();
+        let held_axis = live_request.price_range;
+        for step in 1..=30_u32 {
+            let mut ask = live_request.clone();
+            let shift = f64::from(step) * 2.0;
+            ask.price_range = (held_axis.0 - shift, held_axis.1 - shift);
+            black_box(session.engine.project(&ask, SettledAge::Due));
+        }
+        let held_price_pan = millis(started.elapsed()) / 30.0;
         session.engine.set_tape_end(None);
 
         println!(
-            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} price_pan_ms_per_frame={price_pan_ms:.2} price_pan_live_builds={price_pan_lives}/60 tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2}",
+            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} candle_pan_unheld_ms_per_frame={unheld_pan:.2} price_pan_ms_per_frame={price_pan_ms:.2} price_pan_live_builds={price_pan_lives}/60 tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2} held_price_pan_ms_per_frame={held_price_pan:.2}",
             if cfg!(debug_assertions) {
                 "debug"
             } else {

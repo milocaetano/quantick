@@ -499,3 +499,194 @@ fn a_stale_heat_row_paints_at_its_price_on_the_current_axis() {
         "{row:?}"
     );
 }
+
+/// One band of the held-book fixture: its span as fractions of the read,
+/// its rows' prices and, unique to it, its quantity.
+type HeldBand = ((f64, f64), (i64, i64), i64);
+
+const HELD_BANDS: [HeldBand; 6] = [
+    ((0.0, 0.12), (120, 130), 1),
+    ((0.05, 0.55), (140, 150), 2),
+    ((0.3, 0.9), (160, 170), 3),
+    ((0.6, 1.0), (100, 110), 4),
+    ((0.93, 1.0), (180, 190), 5),
+    ((0.0, 1.0), (150, 160), 6),
+];
+
+/// The fixture book over `[0, 60 s)` with `lead_ms` read each side, its
+/// rows on `prices`.
+fn held_book(
+    prices: quantick_orderflow::projection::PriceWindow,
+    lead_ms: i64,
+) -> quantick_orderflow::projection::PastHeat {
+    let grouping = quantick_orderflow::EffectiveGrouping::resolve(
+        quantick_orderflow::DisplayGrouping::Native,
+        Decimal::ONE,
+        Decimal::ONE,
+    );
+    let mut heat = quantick_orderflow::projection::PastHeat::empty(0, 60_000, prices, grouping);
+    heat.lead_ms = lead_ms;
+    heat.lead_capped = lead_ms > 0;
+    let y = |price: i64| {
+        prices
+            .y_unclamped(Decimal::from(price))
+            .expect("a finite row")
+    };
+    heat.cells = HELD_BANDS
+        .iter()
+        .map(|&((x0, x1), (low, high), quantity)| HeatmapCell {
+            generation: 1,
+            side: quantick_orderflow::RestingSide::Bid,
+            price_bucket: Decimal::from(low),
+            quantity: Decimal::from(quantity),
+            x0,
+            x1,
+            y0: y(high),
+            y1: y(low),
+            intensity: 0.5,
+            alpha: 1.0,
+            carried: false,
+            time_averaged: false,
+            current_book: false,
+            lead_span: None,
+        })
+        .collect();
+    heat
+}
+
+/// Each band's painted rect, by quantity: the pieces a band is cut into
+/// joined into the one rect they cover; none for a band off the axis.
+fn held_rects(
+    projection: &quantick_orderflow::HeatmapProjection,
+    layout: ProjectedLayout<'_>,
+    style: &OrderflowRenderStyle,
+) -> std::collections::BTreeMap<i64, FlowRect> {
+    let layout = crate::flow_scene::context::RenderContext::new(projection, layout, style).layout;
+    let mut rects = std::collections::BTreeMap::new();
+    for cell in projection.cells.iter() {
+        let piece = layout.heat_cell_rect(cell, 0.0, false);
+        // A band off the axis paints nothing: the outright placement clamps
+        // it to a sliver at the edge, the shifted one past it.
+        if piece.right <= piece.left || piece.bottom - piece.top < 1.0 {
+            continue;
+        }
+        let quantity = i64::try_from(cell.quantity.mantissa()).expect("a whole quantity");
+        rects
+            .entry(quantity)
+            .and_modify(|joined: &mut FlowRect| {
+                *joined = rect(
+                    joined.left.min(piece.left),
+                    joined.top.min(piece.top),
+                    joined.right.max(piece.right),
+                    joined.bottom.max(piece.bottom),
+                );
+            })
+            .or_insert(piece);
+    }
+    rects
+}
+
+/// The fill rects `projection`'s gaps paint, its bands left out.
+fn held_gap_fills(
+    projection: &quantick_orderflow::HeatmapProjection,
+    layout: ProjectedLayout<'_>,
+    style: &OrderflowRenderStyle,
+) -> Vec<[f32; 4]> {
+    let gaps_only = quantick_orderflow::HeatmapProjection {
+        cells: std::sync::Arc::new(Vec::new()),
+        ..projection.clone()
+    };
+    let context = crate::flow_scene::context::RenderContext::new(&gaps_only, layout, style);
+    crate::flow_scene::heatmap::heatmap_background(context.heat_frame(), None).map_or_else(
+        Vec::new,
+        |layer| {
+            layer
+                .prims
+                .iter()
+                .filter_map(|prim| match prim {
+                    quantick_appearance::scene::ScenePrim::Rect(corners, ..) => Some(*corners),
+                    _ => None,
+                })
+                .collect()
+        },
+    )
+}
+
+/// A held book placed once and moved at paint lands where one placed on
+/// each clock and read on each axis does: pan steps from before its read
+/// to past it, the axis moving down with them, every band and gap fill
+/// within 1e-3 px, on a tape with insets and on one without.
+#[test]
+fn a_held_book_moved_at_paint_lands_where_one_placed_on_the_clock_does() {
+    use quantick_orderflow::projection::{PastHeat, PlacedPastHeat, PriceWindow};
+    use std::sync::Arc;
+    let viewport = Viewport::new();
+    let chart = rect(0.0, 0.0, 1000.0, 400.0);
+    let layout = ProjectedLayout::new(chart, &viewport, 3, 0, 4, 300.0);
+    let window = |low: i64, high: i64| {
+        PriceWindow::new(Decimal::from(low), Decimal::from(high)).expect("a window")
+    };
+    for (averaging, lead_ms) in [(true, 10_000), (false, 0)] {
+        let mut config = HeatmapConfig::default();
+        config.volume_dots.enabled = true;
+        config.live_lane.enabled = true;
+        config.live_lane.tape_only = true;
+        config.live_lane.depth_time_averaging = averaging;
+        config.enabled = true;
+        config.live_lane.show_depth = true;
+        let style = OrderflowRenderStyle::from_config(&config, [0, 0, 0, 255]);
+        let read = Arc::new(held_book(window(50, 250), lead_ms));
+        let grouping = read.effective_grouping;
+        let mut placed = PlacedPastHeat::default();
+        let mut gaps_seen = 0;
+        for step in 0..12_i64 {
+            let (end_ms, window_ms) = (12_000 + step * 5_000, 20_000);
+            let axis = (100 - step * 5, 200 - step * 5);
+            let clock = (end_ms, window_ms, 4);
+            let held = placed.place(Some(&read), clock, grouping);
+            let painted = layout.on_held(&held, Some((axis.0 as f64, axis.1 as f64)));
+            let moved = held_rects(&held.projection, painted, &style);
+            let on_axis: PastHeat = held_book(window(axis.0, axis.1), lead_ms);
+            let outright = on_axis.placed(end_ms, window_ms, 4);
+            let expected = held_rects(&outright, layout.with_lane_only(), &style);
+            let row = format!("averaging {averaging}, step {step}");
+            let gaps = held_gap_fills(&held.projection, painted, &style);
+            let want = held_gap_fills(&outright, layout.with_lane_only(), &style);
+            assert_eq!(gaps.len(), want.len(), "{row}: the same gaps show");
+            for (got, want) in gaps.iter().zip(&want) {
+                assert!(
+                    got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3),
+                    "{row}: gap at {got:?}, placed outright at {want:?}"
+                );
+            }
+            gaps_seen += gaps.len();
+            assert_eq!(
+                moved.keys().collect::<Vec<_>>(),
+                expected.keys().collect::<Vec<_>>(),
+                "{row}: the same bands show"
+            );
+            for (quantity, want) in &expected {
+                let got = moved[quantity];
+                let off = [
+                    got.left - want.left,
+                    got.top - want.top,
+                    got.right - want.right,
+                    got.bottom - want.bottom,
+                ];
+                assert!(
+                    off.iter().all(|px| px.abs() < 1e-3),
+                    "{row}: band {quantity} at {got:?}, placed outright at {want:?}"
+                );
+            }
+        }
+        assert!(
+            gaps_seen > 0,
+            "averaging {averaging}: the pan outran the read"
+        );
+        assert_eq!(
+            placed.placed_cells(),
+            HELD_BANDS.len() as u64,
+            "averaging {averaging}: the drag placed no band"
+        );
+    }
+}

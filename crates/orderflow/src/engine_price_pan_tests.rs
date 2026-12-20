@@ -150,3 +150,37 @@ fn the_overscan_drops_no_cell() {
     );
     assert_eq!(session.engine.last_dropped_cells, 0, "nothing was capped");
 }
+
+/// A vertical drag over a tape held in the past reads its book once: the
+/// book is read on the price rows, and the painter moves it onto each axis.
+#[test]
+fn a_vertical_drag_over_a_held_tape_reads_no_book() {
+    let mut session = depth_session();
+    let bars = session.bars.len();
+    let mut ask = request(&session, 0, bars, 1);
+    ask.price_range = axis(MID as f64, SPAN);
+    session
+        .engine
+        .project(&ask, SettledAge::Due)
+        .expect("a frame");
+    session
+        .engine
+        .set_tape_end(Some(session.latest_ms - 30_000));
+    session
+        .engine
+        .project(&ask, SettledAge::Due)
+        .expect("a frame");
+    let held = session.engine.published().past_tape.expect("a held tape");
+    for step in 1..=30 {
+        ask.price_range = axis(MID as f64 - SPAN * f64::from(step) / 30.0, SPAN);
+        session
+            .engine
+            .project(&ask, SettledAge::Due)
+            .expect("a frame");
+        let past = session.engine.published().past_tape.expect("still held");
+        assert!(
+            Arc::ptr_eq(&past.heat, &held.heat),
+            "step {step} read the held book again"
+        );
+    }
+}

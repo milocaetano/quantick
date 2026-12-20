@@ -173,8 +173,8 @@ pub enum PanRefusal {
     RowsOrLane,
     /// The bar timeline changed.
     Timeline,
-    /// The tape is held in the past and the price axis moved: its book is
-    /// read on the axis.
+    /// The tape is held in the past and the price axis moved: its marks are
+    /// folded on the axis.
     TapeHeld,
     /// The caller's clock says the last build is older than the pan
     /// interval ([`crate::engine::SettledAge`]).

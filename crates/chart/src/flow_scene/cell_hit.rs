@@ -3,12 +3,12 @@
 //! reports a cell the painter put elsewhere. Lookup is O(visible cells), only for a cursor
 //! snapshot.
 
-use std::sync::Arc;
-
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::projection::{CellHitContext, current_book_preview, forward_book_preview};
-use quantick_orderflow::{FlowCellHit, HeatmapCell, HeatmapConfig, HeatmapProjection};
+use quantick_orderflow::projection::{
+    CellHitContext, HeldHeat, current_book_preview, forward_book_preview,
+};
+use quantick_orderflow::{FlowCellHit, HeatmapCell, HeatmapConfig};
 
 use super::context::RenderContext;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -31,7 +31,7 @@ pub fn flow_cell_at(
     probe: CellProbe<'_>,
     config: &HeatmapConfig,
     frame: &VisibleOrderflow,
-    held: impl FnOnce() -> Option<(Arc<HeatmapProjection>, Option<i64>)>,
+    held: impl FnOnce() -> Option<(HeldHeat, Option<i64>)>,
 ) -> Option<FlowCellHit> {
     let CellProbe {
         layout,
@@ -54,7 +54,7 @@ pub fn flow_cell_at(
     // Over a held tape the cursor reads the book painted there.
     let held = if in_lane { held() } else { None };
     let (projection, layout) = match &held {
-        Some((heat, _)) => (heat, layout.with_lane_only()),
+        Some((heat, _)) => (&heat.projection, layout.on_held(heat, axis)),
         None => (&frame.projection, layout.on_frame(frame, axis)),
     };
     let layout = RenderContext::new(projection, layout, &style).layout;
@@ -70,6 +70,13 @@ pub fn flow_cell_at(
             position,
         ) || preview(cell)
     })?;
+    // A held band is placed on its read's clock: it reads its slots where
+    // the painter's shift puts it ([`LaneShift::cell`]).
+    let moved = held
+        .as_ref()
+        .and(layout.lane_shift)
+        .and_then(|shift| shift.cell(cell));
+    let cell = moved.as_ref().unwrap_or(cell);
 
     FlowCellHit::from_cell(
         cell,
