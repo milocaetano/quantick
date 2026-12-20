@@ -85,7 +85,8 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   continued and `tape_refold_causes` the ones that did not, by cause:
   `unsealed` (nothing sealed yet), `fold_settings`, `window`, `bucket`,
   `level` (the tape is not at one tick), `coverage` (a snapshot, a gap, or
-  retention or a cap cutting inside what the tape shows; a cut before it
+  retention or a cap cutting inside what the tape shows, or with depth
+  evidence on the book's runs inside the live half; a cut before it
   continues), `lane_start` (the tape now begins earlier, as on a zoom out),
   `history_cut`, `late_print` and `evidence`. A healthy live tape shows one `unsealed` and every other pass
   continued; a count that climbs with every frame names what keeps the tape
