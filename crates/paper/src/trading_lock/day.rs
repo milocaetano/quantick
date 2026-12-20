@@ -127,7 +127,7 @@ struct PositionMark {
 }
 
 impl RouteDay {
-    /// Count one close under the day's `rules`, at `now_ms`.
+    /// Count one close; a partial exit is one too, so count positions by `PositionMark`.
     pub(super) fn record(&mut self, rules: &LockRules, trade: &ClosedTrade, now_ms: i64) {
         self.count_points(rules, trade.pnl_points);
         self.count_streak(trade);
