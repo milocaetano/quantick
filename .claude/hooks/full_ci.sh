@@ -19,7 +19,7 @@
 # `tools/ci/windows_test_coverage.py` fails when the three Windows test
 # selectors stop being exactly the workspace.
 #
-# Draft pushes run `gate` and `fast`, so the other jobs are *skipped* on them.
+# Draft pushes run only `gate`, so the other jobs are *skipped* on them.
 # A skipped run carries no verdict and is ignored rather than counted as
 # passing; a commit with nothing but skipped runs has no full CI at all. The
 # check runs are read per commit rather than through `gh pr checks`, because

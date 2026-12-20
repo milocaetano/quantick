@@ -12,7 +12,7 @@ Reusable fixtures, contracts and docs are exempt.
 ## Validation follows changed inputs
 
 Full required CI at the final PR head is mandatory in every path.
-Draft fast CI is a signal; ready needs `ci` and `windows` at the exact head (`.claude/hooks/README.md`).
+Draft CI runs only `gate`; ready needs full CI at the exact head (`.claude/hooks/README.md`).
 Local verification is:
 
 | Changes since the last verified tree | Required local work |
