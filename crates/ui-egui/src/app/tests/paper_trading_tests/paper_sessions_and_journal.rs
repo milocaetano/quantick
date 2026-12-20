@@ -370,7 +370,7 @@ fn an_open_report_shows_a_close_in_the_frame_that_journaled_it() {
     assert_eq!(painted(&app), Some(0), "the report painted, empty");
 
     {
-        let account = app.active_tab_mut().paper.account_mut();
+        let account = app.active_tab_mut().paper.core_mut();
         let events = account.dispatch(quantick_trading::Command::ClosePosition);
         assert!(events.is_empty(), "the close waits for the next print");
         quantick_paper::PaperAccount::on_trade(account, &print(2, 105));

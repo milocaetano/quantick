@@ -118,7 +118,7 @@ fn a_set_reaches_the_account_persists_once_and_is_journaled() {
     assert_eq!(desk.persisted, 1);
     assert_eq!(access.events.len(), 1);
     assert_eq!(
-        desk.desk.as_ref().map(|desk| desk.account.pnl_primary()),
+        desk.desk.as_ref().map(|desk| desk.account().pnl_primary()),
         Some(PnlPrimary::PointsTimesQty)
     );
 }
@@ -158,7 +158,7 @@ fn invalid_modes_are_refused_without_effects() {
         assert_eq!(desk.persisted, 0, "{primary}");
         assert!(access.events.is_empty(), "{primary}");
         assert_eq!(
-            desk.desk.as_ref().unwrap().account.pnl_settings().chosen,
+            desk.desk.as_ref().unwrap().account().pnl_settings().chosen,
             None,
             "{primary}"
         );
@@ -207,7 +207,7 @@ fn a_repeated_set_is_idempotent() {
             "{token}: repeat and read journal nothing"
         );
         assert_eq!(
-            desk.desk.as_ref().map(|desk| desk.account.pnl_primary()),
+            desk.desk.as_ref().map(|desk| desk.account().pnl_primary()),
             Some(primary),
             "{token}"
         );

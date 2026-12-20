@@ -101,7 +101,7 @@ pub(super) fn chips_of(
                 label: tab.core.chip_label().to_owned(),
                 workspace: book.tab_workspace(id).to_owned(),
                 venue_code: config.feed_code(&tab.core.feed_id).into_owned(),
-                tag_fill: tab.paper.account.route_tone().rgb(),
+                tag_fill: tab.paper.account().route_tone().rgb(),
                 icon,
                 quote,
                 look: (book.tab_colour(id))

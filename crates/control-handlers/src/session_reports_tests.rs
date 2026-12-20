@@ -481,7 +481,7 @@ fn symbols_and_merge_calls_set_the_selection_and_the_currency_and_refuse_the_unk
     );
     let desk = host.desk.as_ref().unwrap();
     assert_eq!(
-        desk.account
+        desk.account()
             .pnl_settings()
             .merge_currency
             .as_ref()
