@@ -551,13 +551,13 @@ fn lane_window_and_flow_opening_land_on_the_flow_door() {
 fn lock_mark_pick_reaches_the_tab_paper() {
     let mut pane = Pane::on("time:5m", None);
     let mut window = Window::new();
-    let before = window.paper.account.lock_mark().lock_dashed;
+    let before = window.paper.account().lock_mark().lock_dashed;
     apply(
         &mut pane,
         &mut window,
         [MenuIntent::LockMark(LockMarkPick::LockDashed(!before))],
     );
-    assert_eq!(window.paper.account.lock_mark().lock_dashed, !before);
+    assert_eq!(window.paper.account().lock_mark().lock_dashed, !before);
 }
 
 #[test]

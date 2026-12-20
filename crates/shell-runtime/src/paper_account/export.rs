@@ -44,7 +44,8 @@ impl PaperAccount {
     /// backup). One dialog at a time.
     pub fn start_import(&mut self) {
         if self.import_rx.is_open() {
-            self.set_toast("SIM: an import is already running.".to_owned());
+            self.core
+                .set_toast("SIM: an import is already running.".to_owned());
             return;
         }
         let start_dir = Some(self.trades_dir().to_path_buf());
@@ -68,7 +69,8 @@ impl PaperAccount {
             return;
         };
         let summary = quantick_paper::home::consolidate_into(self.trades_dir(), &[source]);
-        self.set_toast(quantick_paper::home::import_toast(&summary));
+        self.core
+            .set_toast(quantick_paper::home::import_toast(&summary));
         let (report, env) = self.report_parts();
         report.history_imported(&env);
     }
@@ -123,10 +125,12 @@ impl PaperAccount {
                     trades = count,
                     "exported the simulated trade history"
                 );
-                self.set_toast(format!("Exported {count} trades to {}", elide_path(&path)));
+                self.core
+                    .set_toast(format!("Exported {count} trades to {}", elide_path(&path)));
             }
             Err(ExportFailure::Nothing) => {
-                self.set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
+                self.core
+                    .set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
             }
             Err(error) => {
                 tracing::warn!(
@@ -137,7 +141,7 @@ impl PaperAccount {
                     action = "export_not_saved",
                     "could not write the trade export"
                 );
-                self.set_toast(
+                self.core.set_toast(
                     "SIM: could not write the export - see the log for the path.".to_owned(),
                 );
             }

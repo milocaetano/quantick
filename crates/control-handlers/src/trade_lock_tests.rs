@@ -623,7 +623,7 @@ fn lock_now_is_the_traders_and_locks_the_active_charts_asset_or_the_one_named() 
     assert_eq!(required, ["trade"], "the trader's grant");
 
     let mut window = desk_under(LockRules::default());
-    window.desk.paper.account.set_lock_asset("WIN");
+    window.desk.paper.account_mut().set_lock_asset("WIN");
     let (trader, mut access) = (FakeWindow::trader(), FakeAccess::with_budget(0));
     let paper = json!({ "route": "paper" });
     let refused = (lock_now.handler)(&mut window, &mut access, &trader, &paper).unwrap_err();

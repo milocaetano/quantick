@@ -153,7 +153,7 @@ impl PaperTrading {
     #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) fn push_report_scroll_probe(&mut self, input: &mut eframe::egui::RawInput) {
         self.report_window
-            .push_scroll_probe(&self.paper.account.report, input);
+            .push_scroll_probe(&self.paper.account().report, input);
     }
 
     /// The ticket's capture hooks, applied over the defaults: the staged
@@ -184,7 +184,7 @@ impl PaperTrading {
     /// Feed one live print through the simulator and act on what it did.
     pub fn on_trade(&mut self, trade: &Trade) {
         self.paper.on_trade(trade);
-        self.paper.account.follow_journal();
+        self.paper.account_mut().follow_journal();
     }
 }
 
@@ -206,7 +206,7 @@ impl quantick_session::tab_shell::TabDesk for PaperTrading {
         // page the new history cannot back, and resetting it retired the
         // `QUANTICK_LEDGER_PAGES` hook before its first row was painted.
         if self.paper.set_symbol(symbol) {
-            self.paper.account.report.symbol_changed();
+            self.paper.account_mut().report.symbol_changed();
         }
     }
 }

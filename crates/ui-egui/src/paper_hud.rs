@@ -72,7 +72,7 @@ pub fn draw(
                         .show(ui, |ui| {
                             ui.label(
                                 egui::RichText::new(
-                                    paper.account.position_chip().unwrap_or_default(),
+                                    paper.account().position_chip().unwrap_or_default(),
                                 )
                                 .color(crate::paper_chrome::trade_action_ink(&palette, side_color))
                                 .strong()

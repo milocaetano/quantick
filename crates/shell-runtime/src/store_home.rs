@@ -90,12 +90,13 @@ pub type TraderFiles = (Option<fn(&str) -> PathBuf>, fn(&str) -> PathBuf);
 /// with. A `scratch` run reads only the shipped catalog and fetches no rates:
 /// no trader's file may leak in.
 pub fn restore_money(
-    account: &mut quantick_paper::PaperAccount,
+    account: &mut crate::paper_account::PaperAccount,
     state: &quantick_paper::state::PaperState,
     instruments: &str,
     (scratch, resolve): TraderFiles,
 ) {
     use quantick_paper::{pnl::PnlSettings, risk_sizing, state::INSTRUMENTS_FILE};
+    let account: &mut quantick_paper::PaperAccount = std::borrow::BorrowMut::borrow_mut(account);
     account.set_instrument_money(risk_sizing::book_from_records(&state.instrument_money));
     let trader = scratch.is_none().then(|| resolve(INSTRUMENTS_FILE));
     let pnl = PnlSettings::restored(instruments, trader.as_deref(), state);
