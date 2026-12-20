@@ -200,7 +200,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         }
     }
 
-    /// The book publication this frame mirrors, for the painters.
+    /// The book publication this frame mirrors, for the painters. It does not synchronize with the
+    /// worker, so a control capture reads the frame the user saw and one scope cannot advance
+    /// another underneath it.
     #[must_use]
     pub fn published(&self) -> &BookPublished {
         &self.published
