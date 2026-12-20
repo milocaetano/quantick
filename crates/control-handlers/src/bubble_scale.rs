@@ -3,7 +3,6 @@
 //! `orderflow.bubbles.size.set` both ask it, so they cannot disagree.
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::{register_typed, run_addressed_pane};
-use crate::ids::Invariant as _;
 use quantick_control::{
     envelope::ActorContext, error::ControlError, id::PreconditionId, registry::RegistryError,
 };
@@ -12,6 +11,7 @@ use quantick_control_wire::bubble_scale::{
     BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
     DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
 };
+use quantick_control_wire::held::Invariant as _;
 use serde_json::Value;
 
 /// What the bubble size rule reads about a pane.

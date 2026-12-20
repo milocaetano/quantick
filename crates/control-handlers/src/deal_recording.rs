@@ -12,7 +12,6 @@
 //! Never per trade.
 
 use crate::call::parse;
-use crate::ids::Invariant as _;
 use quantick_control::{
     envelope::ActorContext,
     error::{ControlError, codes},
@@ -24,6 +23,7 @@ use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::deal_recording::{
     DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };
+use quantick_control_wire::held::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 

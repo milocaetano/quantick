@@ -28,7 +28,7 @@ macro_rules! schema_module {
 }
 
 mod capability_spec;
-pub(crate) mod held;
+pub mod held;
 pub mod local_invoke;
 // A plain `mod`: its exported macro is then reachable by path.
 mod manifest;

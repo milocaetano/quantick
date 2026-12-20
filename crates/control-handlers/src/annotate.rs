@@ -21,7 +21,6 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
@@ -64,6 +63,7 @@ use quantick_control_host::{
     journal::NewEvent,
     wire::{acting_author, actor_kind_name, chart_resolved_anchor},
 };
+use quantick_control_wire::held::Invariant as _;
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingBand, DrawingEffect, DrawingId, DrawingIntent, DrawingTool,
     Drawings, NewDrawing, PaneKey, Placement, PlacementFailure, PositionMeasured, position_plan,

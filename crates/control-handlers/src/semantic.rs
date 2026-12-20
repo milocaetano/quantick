@@ -96,8 +96,8 @@ impl SemanticJournal for EventJournal {
     ) {
         self.record(
             NewEvent {
-                module_id: crate::ids::static_id(ModuleId::new(module)),
-                kind: crate::ids::static_id(EventKind::new(kind)),
+                module_id: quantick_control_wire::held::static_id(ModuleId::new(module)),
+                kind: quantick_control_wire::held::static_id(EventKind::new(kind)),
                 actor: None,
                 payload,
             },

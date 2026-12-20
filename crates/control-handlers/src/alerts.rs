@@ -1,11 +1,11 @@
 //! Admitted alert operations over one persistent owner; no delivery on mutation.
 use crate::call::parse;
-use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
 use quantick_control::{envelope::ActorContext, error::ControlError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::alerts as schema;
+use quantick_control_wire::held::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 

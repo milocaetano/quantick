@@ -146,7 +146,8 @@ fn set_visibility<
     let (tab_id, pane_id) = (input.tab_id, input.pane_id);
     let before = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
     if let Some(blocked) = before.blocked {
-        let code = crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
+        let code =
+            quantick_control_wire::held::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
         let mut error = ControlError::new(code, blocked.explanation, false);
         error.context.details = Some(json!({ "reason": blocked.code }));
         return Err(error);
