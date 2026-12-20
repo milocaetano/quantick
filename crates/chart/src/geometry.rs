@@ -15,7 +15,7 @@ use crate::constants::{
     AXIS_LABEL_MIN_GAP_PX, AXIS_LABEL_SPACING_PX, AXIS_MAX_DECIMALS, AXIS_MAX_TICKS,
     AXIS_MIN_TICKS, AXIS_STEP_EPSILON, COMPACT_VALUE_DECIMALS, FALLBACK_BODY_HEIGHT,
     FALLBACK_HALF_WIDTH, MAX_TAPE_PADDING_SHARE, SAFE_PIXEL_LIMIT, TAPE_AXIS_REFIT_SPAN_RATIO,
-    TIME_LABEL_MIN_GAP_PX, TIME_LABEL_SPACING_PX, TIME_MIN_LABELS,
+    TIME_LABEL_MIN_GAP_PX, TIME_LABEL_SPACING_PX,
 };
 
 /// A `Decimal` price as an `f64` for pixel math (display only).
@@ -536,25 +536,6 @@ pub fn chip_centre(at: f32, width_px: f32, left: f32, right: f32) -> f32 {
         return left + half;
     }
     at.clamp(left + half, right - half)
-}
-
-/// The widest [`TimeLabelFormat`] that still writes `TIME_MIN_LABELS` labels
-/// across a strip this wide, given each format's measured width.
-/// `measured` answers a format's [`sample`](TimeLabelFormat::sample) width;
-/// falls back to the shortest form when even that does not fit.
-#[must_use]
-pub fn time_label_format(
-    strip_width_px: f32,
-    measured: impl Fn(TimeLabelFormat) -> f32,
-) -> TimeLabelFormat {
-    TimeLabelFormat::ALL
-        .into_iter()
-        .find(|format| {
-            let width = measured(*format);
-            let per_label = width + TIME_LABEL_MIN_GAP_PX;
-            per_label > 0.0 && strip_width_px >= per_label * TIME_MIN_LABELS as f32
-        })
-        .unwrap_or(TimeLabelFormat::Short)
 }
 
 /// One value for a compact readout (the indicator legend's last-value cell):

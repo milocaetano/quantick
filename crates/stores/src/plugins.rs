@@ -1,10 +1,8 @@
-//! Headless provider plugin registry and local catalog source.
+//! Headless provider plugin registry.
 //!
 //! Owns discovery, installation, enable/disable state, and uninstallation of
 //! out-of-process provider plugins under a caller-supplied plugins root
-//! directory, plus [`LocalCatalogSource`] implementing
-//! [`quantick_sources::plugin_catalog::PluginCatalogSource`] for offline
-//! discovery.
+//! directory.
 //!
 //! Strictly headless: no async, no network, no wall clock, deterministic
 //! ordering (`BTreeMap` / sorted `Vec`), and every state file write goes
@@ -16,9 +14,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
-use quantick_sources::plugin_catalog::{
-    PluginCatalogEntry, PluginCatalogSource, StaticPluginCatalog,
-};
 use serde::{Deserialize, Serialize};
 
 /// Filename of each plugin's static manifest inside its install directory.
@@ -274,83 +269,6 @@ impl PluginRegistry {
             .into_iter()
             .map(|p| (p.manifest.clone(), p.install_dir.clone()))
             .collect()
-    }
-}
-
-/// Offline [`PluginCatalogSource`] backed by one or more local directories
-/// containing `<dir>/<plugin>/plugin.toml` (or `<dir>/plugin.toml`) manifests.
-#[derive(Debug, Clone)]
-pub struct LocalCatalogSource {
-    catalog: StaticPluginCatalog,
-    source_dirs: BTreeMap<String, PathBuf>,
-}
-
-impl LocalCatalogSource {
-    /// Scan `roots` in order and build a deterministic offline catalog.
-    ///
-    /// When multiple roots contain a plugin with the same `id`, the first root
-    /// wins. Invalid or unreadable manifests are skipped without failing.
-    #[must_use]
-    pub fn from_dirs<I, P>(roots: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: AsRef<Path>,
-    {
-        let mut entries_by_id: BTreeMap<String, PluginCatalogEntry> = BTreeMap::new();
-        let mut source_dirs: BTreeMap<String, PathBuf> = BTreeMap::new();
-
-        for root in roots {
-            let root = root.as_ref();
-            if !root.is_dir() {
-                continue;
-            }
-            let mut candidates = Vec::new();
-            if root.join(PLUGIN_MANIFEST_FILE).is_file() {
-                candidates.push(root.to_path_buf());
-            }
-            if let Ok(mut subdirs) = list_subdirectories(root) {
-                subdirs.sort();
-                candidates.extend(subdirs);
-            }
-            for dir in candidates {
-                let manifest_path = dir.join(PLUGIN_MANIFEST_FILE);
-                if !manifest_path.is_file() {
-                    continue;
-                }
-                let Ok(manifest) = load_and_validate_manifest(&manifest_path) else {
-                    continue;
-                };
-                if entries_by_id.contains_key(&manifest.id) {
-                    continue;
-                }
-                let entry = PluginCatalogEntry::from(&manifest);
-                source_dirs.insert(manifest.id.clone(), dir);
-                entries_by_id.insert(manifest.id, entry);
-            }
-        }
-
-        let entries: Vec<PluginCatalogEntry> = entries_by_id.into_values().collect();
-        Self {
-            catalog: StaticPluginCatalog::new(entries),
-            source_dirs,
-        }
-    }
-
-    /// The local source directory that provided `id`, for passing to
-    /// [`PluginRegistry::install_from_dir`].
-    #[must_use]
-    pub fn source_dir(&self, id: &str) -> Option<&Path> {
-        self.source_dirs.get(id).map(PathBuf::as_path)
-    }
-}
-
-impl PluginCatalogSource for LocalCatalogSource {
-    fn search(&self, query: &str) -> Vec<PluginCatalogEntry> {
-        self.catalog.search(query)
-    }
-
-    fn describe(&self, id: &str) -> Option<PluginCatalogEntry> {
-        self.catalog.describe(id)
     }
 }
 
