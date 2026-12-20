@@ -86,7 +86,7 @@ fn entry(asked: Value, answer: &Value) -> Value {
 }
 
 /// Close one position, over [`ClosePositionInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ClosePosition;
 
 impl<H: PaperHost + ?Sized> Call<H> for ClosePosition {
@@ -125,7 +125,7 @@ impl<H: PaperHost + ?Sized> Call<H> for ClosePosition {
 }
 
 /// Protect one position, over [`ProtectInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ProtectPosition;
 
 impl<H: PaperHost + ?Sized> Call<H> for ProtectPosition {
@@ -164,7 +164,7 @@ impl<H: PaperHost + ?Sized> Call<H> for ProtectPosition {
 }
 
 /// Cancel every working order, over [`CancelAllInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct CancelAllOrders;
 
 impl<H: PaperHost + ?Sized> Call<H> for CancelAllOrders {

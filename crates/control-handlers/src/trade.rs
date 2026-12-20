@@ -528,7 +528,7 @@ where
 }
 
 /// Place a simulated order, over [`PlaceInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct PlaceOrder;
 
 impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
@@ -566,7 +566,7 @@ impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
 }
 
 /// Attach a bracket to a working order, over [`BracketInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct AttachBracket;
 
 impl<H: PaperHost + ?Sized> Call<H> for AttachBracket {
@@ -604,7 +604,7 @@ impl<H: PaperHost + ?Sized> Call<H> for AttachBracket {
 }
 
 /// Cancel a working order, over [`CancelInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct CancelOrder;
 
 impl<H: PaperHost + ?Sized> Call<H> for CancelOrder {
@@ -642,7 +642,7 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelOrder {
 }
 
 /// Flatten the position, over [`FlattenInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct FlattenPosition;
 
 impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
@@ -680,7 +680,7 @@ impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
 }
 
 /// Reverse the position, over [`ReverseInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ReversePosition;
 
 impl<H: PaperHost + ?Sized> Call<H> for ReversePosition {
