@@ -177,11 +177,6 @@ pub struct Forbidden {
 }
 
 /// The `because` every [`FORBIDDEN`] entry naming the UI toolkit carries.
-///
-/// Public so [`crate::ui_free`] asks this list which identifiers are the UI
-/// library instead of keeping a second one: a UI crate added here is then UI
-/// code to both guards, and the ratchet can never tell an author to move a
-/// file into a headless crate that this guard would reject.
 pub const UI_TOOLKIT: &str = "the UI toolkit";
 
 /// Everything the scan looks for.
@@ -596,9 +591,6 @@ pub(crate) fn numbered_production_lines(source: &str) -> Vec<(usize, &str)> {
 
 /// Every [`FORBIDDEN`] entry one line of code reaches, in list order: its
 /// comment stripped with quotes respected, then matched as whole identifiers.
-///
-/// The one matcher. [`crate::ui_free`] asks it whether a line names the UI
-/// toolkit, so the two guards cannot disagree about what a reference is.
 pub fn forbidden_on(line: &str) -> Vec<&'static Forbidden> {
     let tokens = code_identifiers(line);
     FORBIDDEN

@@ -52,6 +52,9 @@ pub(crate) struct PastBook {
     /// bands dated before it again.
     truncated_ms: Option<i64>,
     sweep: SweepCut,
+    /// Where a read bounded to pieces stopped, as if the recorded book ended
+    /// there; `None` when it read the whole blocks.
+    through_ms: Option<i64>,
     /// The coloured bands of every run that ended before the cut: inside
     /// the blocks, and in their insets in the order a read cuts them.
     blocks: Inside,
@@ -127,8 +130,9 @@ impl<'a> BookRead<'a> {
     }
 
     /// The book over `[from_ms, until_ms)` and `lead` ([`project_past_heat`](super::project_past_heat)),
-    /// continued from the last read where it can be; with `through_ms`, as
-    /// if the recorded book ended there ([`read_book`]).
+    /// continued from the last read where it can be; with `budget_ms`, read
+    /// at most that much further ([`read_book`]). Also where this read began
+    /// and stopped ([`BookSpan`]).
     pub(crate) fn read(
         &mut self,
         history: &LiquidityHistory,
@@ -136,12 +140,12 @@ impl<'a> BookRead<'a> {
         lead: (i64, bool),
         prices: PriceWindow,
         grouping: EffectiveGrouping,
-        through_ms: Option<i64>,
-    ) -> Arc<PastHeat> {
+        budget_ms: Option<i64>,
+    ) -> (Arc<PastHeat>, BookSpan) {
         let started = (self.clock)();
-        let (heat, book, outcome) = read_book(
+        let (heat, book, outcome, span) = read_book(
             history,
-            (blocks, through_ms),
+            (blocks, budget_ms),
             lead,
             prices,
             grouping,
@@ -157,7 +161,7 @@ impl<'a> BookRead<'a> {
             u64::try_from(micros).unwrap_or(u64::MAX)
         });
         self.read = outcome.map(|outcome| HeldBook { outcome, cost_us });
-        heat
+        (heat, span)
     }
 
     /// What the newest read was read from, or the last one when none was
@@ -167,22 +171,29 @@ impl<'a> BookRead<'a> {
     }
 }
 
+/// Where a read of the held book began reading what no earlier read it went
+/// on from had read, and where it stopped: `None` at the blocks' end.
+pub(crate) type BookSpan = (i64, Option<i64>);
+
 /// Read the book over `[blocks_from_ms, blocks_until_ms)` and its lead, as
 /// [`project_past_heat`](super::project_past_heat) documents, going on from
 /// `previous` where nothing it read can have changed. Returns what this read
-/// was read from and, when there was a book to read, whether it continued.
+/// was read from, when there was a book to read whether it continued, and
+/// its [`BookSpan`].
 ///
-/// With `through_ms` the sweep stops there, as a read made when the newest
-/// book stood there stops: the next read goes on from its cut, so a book
-/// read piece by piece is the one read at once.
+/// With `budget_ms` the sweep reads at most that much market time past
+/// where the read it goes on from stopped, or past the blocks' start when it
+/// goes on from none, and stops there as a read made when the newest book
+/// stood there stops: the next read goes on from its cut, so a book read
+/// piece by piece is the one read at once.
 pub(super) fn read_book(
     history: &LiquidityHistory,
-    ((blocks_from_ms, blocks_until_ms), through_ms): ((i64, i64), Option<i64>),
+    ((blocks_from_ms, blocks_until_ms), budget_ms): ((i64, i64), Option<i64>),
     (lead_ms, lead_capped): (i64, bool),
     prices: PriceWindow,
     grouping: EffectiveGrouping,
     previous: Option<(Arc<PastHeat>, PastBook)>,
-) -> (PastHeat, Option<PastBook>, Option<TapeFold>) {
+) -> (PastHeat, Option<PastBook>, Option<TapeFold>, BookSpan) {
     let lead_ms = lead_ms.max(0);
     let (from_ms, until_ms) = (
         blocks_from_ms.saturating_sub(lead_ms),
@@ -190,16 +201,48 @@ pub(super) fn read_book(
     );
     let mut heat = PastHeat::empty(from_ms, until_ms, prices, grouping);
     (heat.lead_ms, heat.lead_capped) = (lead_ms, lead_capped);
+    let config = history.config();
+    let span_ms = until_ms - from_ms;
+    if !config.lane_depth_drawn() || span_ms <= 0 {
+        heat.bbo_lines = super::past_bbo_lines(history, from_ms, until_ms);
+        return (heat, None, None, (blocks_until_ms, None));
+    }
+    let retained_ms = history.retention_start_ms();
+    let start_ms = retained_ms.map_or(from_ms, |retained| retained.max(from_ms));
+    // A read of the same book that cannot go on from its own last piece
+    // reads again as far as that piece, and on from there: a refusal that
+    // holds on every pass never keeps it from being whole.
+    let reached_ms = previous
+        .as_ref()
+        .filter(|(held, _)| read_of(held) == read_of(&heat))
+        .and_then(|(_, book)| book.through_ms);
+    // The painter moves a book onto the axis but never onto other rows: a
+    // read over the same blocks whose rows or grouping moved (a vertical
+    // zoom regroups them) is read at once, so the last whole tape, read on
+    // the old rows, never stands in for it.
+    let axis_moved = previous.as_ref().is_some_and(|(held, _)| {
+        let (blocks, prices, grouping) = read_of(held);
+        blocks == read_of(&heat).0 && (prices, grouping) != (heat.prices, heat.effective_grouping)
+    });
+    let budget_ms = budget_ms.filter(|_| !axis_moved);
+    let kept = kept(previous, &heat, history, start_ms);
+    // Pieces go on from where the read this one continues stopped; a read
+    // that goes on from none starts over at the blocks.
+    let started_ms = match &kept {
+        Ok(book) => book.through_ms.unwrap_or(blocks_until_ms),
+        Err(_) => reached_ms.unwrap_or(blocks_from_ms),
+    };
+    // Past the newest book nothing was recorded to read: a read reaching it
+    // reads what a whole read does.
+    let recorded_until = history.latest_book_ms().unwrap_or(blocks_from_ms);
+    let through_ms = budget_ms
+        .map(|budget| started_ms.saturating_add(budget.max(1)))
+        .filter(|through| *through < blocks_until_ms.min(recorded_until));
     // A read that stops short is the next read's to go on from, never drawn:
     // its lines and gaps wait for the whole read.
     let drawn = through_ms.is_none();
     if drawn {
         heat.bbo_lines = super::past_bbo_lines(history, from_ms, until_ms);
-    }
-    let config = history.config();
-    let span_ms = until_ms - from_ms;
-    if !config.lane_depth_drawn() || span_ms <= 0 {
-        return (heat, None, None);
     }
     // A held tape near NOW re-reads its trail as the book arrives
     // ([`PastHeat::fits`]).
@@ -208,8 +251,6 @@ pub(super) fn read_book(
         .map_or(from_ms, |latest| latest.clamp(from_ms, until_ms));
     let fraction =
         |time_ms: i64| (time_ms.clamp(from_ms, until_ms) - from_ms) as f64 / span_ms as f64;
-    let retained_ms = history.retention_start_ms();
-    let start_ms = retained_ms.map_or(from_ms, |retained| retained.max(from_ms));
     let newest_ms = history.latest_book_ms().unwrap_or(until_ms);
     let window = GroupingWindow {
         start_ms,
@@ -218,7 +259,6 @@ pub(super) fn read_book(
         price_low: prices.low,
         price_high: prices.high,
     };
-    let kept = kept(previous, &heat, history, window);
     let truncated_ms = history.truncated_through_ms();
     // No run that starts after the sweep's end is swept.
     let runs_until_ms = window.open_run_end_ms.saturating_add(1).min(until_ms);
@@ -316,8 +356,10 @@ pub(super) fn read_book(
             recolour(&mut band.cell, band.at_ms, band.peak, key, config);
         }
     }
-    let (mut cells, settled_blocks) = inside(settled_blocks, blocks, key, config);
-    let (mut beside, settled_beside) = merged(settled_beside, beside, key, config);
+    // A read that stops short keeps its bands for the next one and draws
+    // none: only the whole read lays them out as cells.
+    let (mut cells, settled_blocks) = inside(settled_blocks, blocks, (key, drawn), config);
+    let (mut beside, settled_beside) = merged(settled_beside, beside, (key, drawn), config);
     // The insets take a budget of their own, nearest the window first; past
     // the budget is a labelled gap, never a dark strip.
     let distance = |cell: &HeatmapCell| (blocks_x0 - cell.x1).max(cell.x0 - blocks_x1);
@@ -361,30 +403,24 @@ pub(super) fn read_book(
         scaled: history.heat_scale_at(sweep.cut_ms).is_some(),
         truncated_ms,
         sweep,
+        through_ms,
         blocks: settled_blocks,
         beside: settled_beside,
     });
-    (heat, book, outcome)
+    (heat, book, outcome, (started_ms, through_ms))
 }
 
-/// What a read of `heat`'s blocks over `window` may go on from, out of
-/// `previous`; otherwise why the whole book is read again.
+/// What a read of `heat`'s blocks, its sweep starting at `start_ms`, may go
+/// on from, out of `previous`; otherwise why the whole book is read again.
 fn kept(
     previous: Option<(Arc<PastHeat>, PastBook)>,
     heat: &PastHeat,
     history: &LiquidityHistory,
-    window: GroupingWindow,
+    start_ms: i64,
 ) -> Result<PastBook, TapeRefold> {
     let (held, book) = previous.ok_or(TapeRefold::Unsealed)?;
     refold_if(book.of.as_ptr() != Arc::as_ptr(&held), TapeRefold::Unsealed)?;
-    let read = |heat: &PastHeat| {
-        (
-            (heat.from_ms, heat.until_ms, heat.lead_ms, heat.lead_capped),
-            heat.prices,
-            heat.effective_grouping,
-        )
-    };
-    refold_if(read(&held) != read(heat), TapeRefold::Moved)?;
+    refold_if(read_of(&held) != read_of(heat), TapeRefold::Moved)?;
     refold_if(history.config() != &book.config, TapeRefold::FoldSettings)?;
     let counters = history.counters();
     refold_if(
@@ -392,17 +428,17 @@ fn kept(
         TapeRefold::Coverage,
     )?;
     let cut_ms = book.sweep.cut_ms;
-    refold_if(cut_ms <= window.start_ms, TapeRefold::Unsealed)?;
+    refold_if(cut_ms <= start_ms, TapeRefold::Unsealed)?;
     // A reset clears the book, and retention moves where the window's sweep
     // begins. A truncation drops the runs that ended by its cutoff and starts
     // the standing ones there: up to the window's start that only dates them
     // ([`sweep_resumable`]), after it a run starts inside the window.
     refold_if(
-        book.start_ms != window.start_ms
+        book.start_ms != start_ms
             || history
                 .latest_book_ms()
                 .is_none_or(|latest| latest < cut_ms)
-            || (history.truncated_through_ms()).is_some_and(|cutoff| cutoff > window.start_ms),
+            || (history.truncated_through_ms()).is_some_and(|cutoff| cutoff > start_ms),
         TapeRefold::HistoryCut,
     )?;
     refold_if(
@@ -412,45 +448,63 @@ fn kept(
     Ok(book)
 }
 
-/// `settled` and `fresh`, both in read order, as one read's bands, and the
-/// bands that settle: `settled` and the fresh ones that do.
+/// What a book is read over: its blocks and lead, axis and grouping.
+fn read_of(heat: &PastHeat) -> ((i64, i64, i64, bool), PriceWindow, EffectiveGrouping) {
+    (
+        (heat.from_ms, heat.until_ms, heat.lead_ms, heat.lead_capped),
+        heat.prices,
+        heat.effective_grouping,
+    )
+}
+
+/// `settled` and `fresh`, both in read order, as one read's bands when
+/// `drawn`, and the bands that settle: `settled` and the fresh ones that do.
 fn merged(
     settled: Vec<Settled>,
     fresh: Vec<(Order, DraftCell, bool)>,
-    key: HeatKey<'_>,
+    (key, drawn): (HeatKey<'_>, bool),
     config: &HeatmapConfig,
 ) -> (Vec<HeatmapCell>, Vec<Settled>) {
-    let mut cells = Vec::with_capacity(settled.len() + fresh.len());
+    let mut cells = Vec::with_capacity(if drawn {
+        settled.len() + fresh.len()
+    } else {
+        0
+    });
     let mut kept = Vec::with_capacity(settled.len() + fresh.len());
     let mut settled = settled.into_iter().peekable();
+    let mut draw = |cell: &HeatmapCell| {
+        if drawn {
+            cells.push(cell.clone());
+        }
+    };
     for (order, draft, settles) in fresh {
         while let Some(band) = settled.next_if(|band| band.order < order) {
-            cells.push(band.cell.clone());
+            draw(&band.cell);
             kept.push(band);
         }
         if settles {
             let band = Settled::coloured(order, draft, key, config);
-            cells.push(band.cell.clone());
+            draw(&band.cell);
             kept.push(band);
-        } else {
-            cells.push(coloured(draft, key, config));
+        } else if drawn {
+            draw(&coloured(draft, key, config));
         }
     }
     for band in settled {
-        cells.push(band.cell.clone());
+        draw(&band.cell);
         kept.push(band);
     }
     (cells, kept)
 }
 
 /// The bands inside the blocks as [`finish_coloured`] keeps them, out of
-/// `bands` and `fresh`, both in read order, and the bands that settle. Past
-/// the cell cap, the settled bands are kept in the cap's order, so a read
-/// ranks only its fresh bands and takes the strongest of both.
+/// `bands` and `fresh`, both in read order, when `drawn`, and the bands that
+/// settle. Past the cell cap, the settled bands are kept in the cap's order,
+/// so a read ranks only its fresh bands and takes the strongest of both.
 fn inside(
     mut bands: Inside,
     fresh: Vec<(Order, DraftCell, bool)>,
-    key: HeatKey<'_>,
+    (key, drawn): (HeatKey<'_>, bool),
     config: &HeatmapConfig,
 ) -> (Vec<HeatmapCell>, Inside) {
     let (mut settles, mut open): (Vec<Settled>, Vec<Settled>) = (Vec::new(), Vec::new());
@@ -483,7 +537,7 @@ fn inside(
         rank(&mut open);
     }
     merge(&mut bands, settles, order);
-    let cells = if config.show_liquidity {
+    let cells = if drawn && config.show_liquidity {
         let mut cells = Vec::with_capacity(limit.min(bands.settled.len() + open.len()));
         let mut from = 0;
         for (band, at) in places(&bands.settled, open, order) {

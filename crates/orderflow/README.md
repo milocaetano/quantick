@@ -5,6 +5,9 @@ nothing of the chart in it:
 
 - `history` — the authoritative `LiquidityHistory`: honest coverage of the L2
   book over time, resting-liquidity runs, aggressions, tape age.
+  Apart from a level appearing, vanishing or leaving the view, a run is cut only when a bucket total moves more than 10%; it keeps its opening
+  quantity, so a reduction's `before`/`removed` are exact to that 10% band and
+  smaller reductions never become events.
 - `grouping` — price grouping of displayed liquidity into visual runs.
 - `timeline` — bars and the live edge laid out as a `BarTimeline`.
 - `projection` — the settled half of the chart projected once and cached, and
@@ -146,15 +149,22 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   exposed (`projection/past_fold.rs`); `held_tape_continued` counts those.
   `held_tape_refold_causes` counts the folds of every block: `unsealed`
   (the first since the hold), `moved` (a jump to blocks the last fold shares
-  none of), and the live tape's codes. A fold of new blocks goes a few
-  pieces of market time a worker pass (`FoldStep`, `projection/past_tape.rs`;
-  `HELD_FOLD_PIECES_PER_PASS` in `projection/constants.rs`), marks and book
-  alike, each pass going on from the last, so a first hold never freezes
-  the app; the tape is published once whole, and until then the held
-  stretch reads as book still loading. `held_fold_pending_pieces` counts
-  the pieces left, and `HEATMAP_TAPE_FOLD_CHANGED` with `outcome`
-  `folding` and `folded` marks where such a fold starts and ends; the
-  passes between write no line.
+  none of), and the live tape's codes. A fold goes a few pieces of market
+  time a worker pass (`FoldStep`, `projection/past_tape.rs`;
+  `HELD_FOLD_PIECES_PER_PASS` and `HELD_BOOK_PIECES_PER_FOLD_PIECE` in
+  `projection/constants.rs`), each pass going on from the last, so neither a
+  first hold, a pan to other blocks nor a tape setting freezes the app.
+  Pieces start where what a fold copies ends: a pan that leaves the blocks
+  copies the block the last whole tape shares and folds only the new one,
+  and market time past the newest book or print costs no piece. A move of
+  the rows the book is read on, over the same blocks, reads it at once: the
+  painter moves a book onto the axis, never onto other rows. The tape is
+  published once whole; until then the last whole tape stays drawn, and a
+  stretch it does not reach, all of it on a first hold, reads as book still
+  loading. `held_fold_pending_pieces` counts the pieces left, and
+  `HEATMAP_TAPE_FOLD_CHANGED` with `outcome` `folding` marks where such a
+  fold starts, `folded` where it ends and `dropped` where the hold let it
+  go; the passes between write no line.
 - **Whether the held book was read again.** A held tape near now reads its
   book again as the book arrives. A read goes on from where the last one
   stopped, sweeping only the runs that changed since and copying the bands

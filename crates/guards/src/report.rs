@@ -37,7 +37,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::{graph, headless, size, ui_free};
+use crate::{graph, headless, size};
 
 /// How many of the largest production files the report names.
 ///
@@ -115,18 +115,6 @@ pub fn render(root: &Path) -> Rendered {
     largest_files_section(&mut out, &sizes.counts);
     let failures = ratchets_section(&mut out, root);
     sites_section(&mut out, &scanned);
-    // The number the `app-ui-free` ratchet rations, under the label it had
-    // before it was rationed. It used to count *lines* not spelling the
-    // library, which scored 97% of `ui-egui` as portable; the guard's measurement
-    // (whole files, or items in files under its UI density cut) is the one
-    // definition now. A failure prints `failed` and is counted once, by the
-    // ratchet's own row above.
-    let portable = ui_free::measured(root).map_or_else(|_| "failed".to_owned(), |n| n.to_string());
-    row(
-        &mut out,
-        format!("{TRUNK_CRATE}.lines.without_egui"),
-        portable,
-    );
     // The two architecture invariants, as numbers a merge can be diffed on:
     // how wide and deep the graph is, and whether the headless rule holds. All
     // are measurements here and enforcement elsewhere -- `--report` describes

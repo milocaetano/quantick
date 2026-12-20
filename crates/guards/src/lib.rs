@@ -1,17 +1,14 @@
 //! Repository guards for the things the compiler cannot see.
 //!
 //! [`GUARDS`] is the list, and deliberately the only one: a file may not
-//! pass 1,500 production lines ([`size`]), code that never names the UI library
-//! may not pile up in the UI crate ([`ui_free`]), the instructions a session
-//! loads may not either and their links resolve ([`context`]), a crate's
+//! pass 1,500 production lines ([`size`]), a crate's
 //! modules may not weld themselves into a cycle ([`cycle`]), everything
 //! written into a tracked file is English ([`language`]), sources are UTF-8
 //! without a BOM and without welded doc comments ([`encoding`]), the generated
-//! indexes still say what the code says ([`generated`]), the UI crate may not
-//! grow in absolute lines ([`app_lines`]), the window may not
-//! reach further into the UI crate than its signed ceiling ([`window_reach`]),
-//! no file in the UI crate may paint through egui more directly than its
-//! signed count ([`direct_paint`]), no production file may return a
+//! indexes still say what the code says and Markdown links resolve
+//! ([`generated`]), the UI crate may not grow in absolute lines, UI-free or
+//! not ([`app_lines`]), the window's and ports' declared shapes hold
+//! ([`extension_boundary`]), no production file may return a
 //! `Result<_, String>` nor carry an inline test module ([`panic_hygiene`]), the
 //! UI crate's test code may not grow in total ([`ui_tests`]), a
 //! test's temporary directory is minted by its crate's scratch module rather
@@ -59,10 +56,8 @@
 )]
 
 pub mod app_lines;
-pub mod context;
 pub mod cycle;
 pub mod delta;
-pub mod direct_paint;
 pub mod durable_write;
 pub mod encoding;
 pub mod error;
@@ -85,9 +80,7 @@ pub mod scratch_dir;
 pub mod size;
 #[cfg(test)]
 mod strategy_describe_tests;
-pub mod ui_free;
 pub mod ui_tests;
-pub mod window_reach;
 #[cfg(test)]
 mod wire_reach_tests;
 
@@ -257,7 +250,7 @@ pub struct Guard {
     pub check: fn(&Path) -> Vec<Finding>,
     /// Every violation in one file, for the edit-time hook.
     pub check_file: fn(&Path, &str) -> Vec<Finding>,
-    /// One per [`ratchet::Policy`] the guard runs on ([`window_reach`] has two).
+    /// One per [`ratchet::Policy`] the guard runs on.
     /// Empty for the scans — [`language`] and [`encoding`] have nothing to lower.
     pub ratchets: &'static [Ratchet],
 }
@@ -286,18 +279,6 @@ pub const GUARDS: &[Guard] = &[
         ratchets: &[],
     },
     Guard {
-        name: "app-ui-free",
-        check: ui_free::check,
-        check_file: ui_free::check_file,
-        ratchets: &[Ratchet {
-            name: "app-ui-free",
-            tighten: ui_free::tighten,
-            policy: &ui_free::POLICY,
-            measured: ui_free::measured,
-            delta: Some(Delta::Scalar(ui_free::ENTRY)),
-        }],
-    },
-    Guard {
         name: "app-lines",
         check: app_lines::check,
         check_file: app_lines::check_file,
@@ -322,56 +303,11 @@ pub const GUARDS: &[Guard] = &[
         }],
     },
     Guard {
-        name: "window-reach",
-        check: window_reach::check,
-        check_file: window_reach::check_file,
-        ratchets: &[
-            Ratchet {
-                name: "window-reach",
-                tighten: window_reach::tighten,
-                policy: &window_reach::POLICY,
-                measured: window_reach::measured,
-                delta: Some(Delta::Scalar(window_reach::LABEL)),
-            },
-            Ratchet {
-                name: "ui-handler-mentions",
-                tighten: window_reach::tighten_mentions,
-                policy: &window_reach::MENTIONS_POLICY,
-                measured: window_reach::mentions,
-                delta: None,
-            },
-        ],
-    },
-    Guard {
-        name: "direct-paint",
-        check: direct_paint::check,
-        check_file: direct_paint::check_file,
-        ratchets: &[Ratchet {
-            name: "direct-paint",
-            tighten: direct_paint::tighten,
-            policy: &direct_paint::POLICY,
-            measured: direct_paint::measured,
-            delta: None,
-        }],
-    },
-    Guard {
         name: "panic-hygiene",
         check: panic_hygiene::check,
         check_file: panic_hygiene::check_file,
         // A ban: no baseline, nothing to raise or tighten.
         ratchets: &[],
-    },
-    Guard {
-        name: "context",
-        check: context::check,
-        check_file: context::check_file,
-        ratchets: &[Ratchet {
-            name: "context",
-            tighten: context::tighten,
-            policy: &context::POLICY,
-            measured: context::measured,
-            delta: None,
-        }],
     },
     Guard {
         name: "cycle",

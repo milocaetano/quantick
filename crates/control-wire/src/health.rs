@@ -365,11 +365,13 @@ pub struct FlowDiagnosisSnapshot {
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub held_book_read_ms: Option<CanonicalDecimal>,
     /// Pieces of market time left before a held tape is whole and drawn. A
-    /// hold folds a few pieces a worker pass, so the app never freezes on
-    /// it; until whole, the held stretch reads as book still loading. Zero
-    /// once whole; a fold in pieces also writes `HEATMAP_TAPE_FOLD_CHANGED`
-    /// with `tape` `held` and `outcome` `folding` where it starts and
-    /// `folded` where it ends.
+    /// hold, a pan to other blocks or a tape setting folds
+    /// a few pieces a worker pass, so the app never freezes on it; until
+    /// whole, the last whole tape stays drawn and a stretch it does not
+    /// reach reads as book still loading. Zero once whole; a fold in pieces
+    /// also writes `HEATMAP_TAPE_FOLD_CHANGED` with `tape` `held` and
+    /// `outcome` `folding` where it starts, and `folded` where it ends or
+    /// `dropped` where the hold let it go.
     pub held_fold_pending_pieces: WireU64,
     /// The book worker's busy time and depth traffic over its newest closed
     /// one-second window; absent before one closes.
