@@ -337,6 +337,40 @@ fn an_agents_lower_point_value_is_denied_and_the_traders_goes() {
     );
 }
 
+/// With the lock on, a named order on an instrument trading in another
+/// currency than the fixed amount's is refused with the lock's sentence;
+/// the lock off, it goes.
+#[test]
+fn the_lock_refuses_a_named_order_against_an_amount_in_another_currency() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    register(&mut registry).unwrap();
+    let action = |id| registry.lookup(id, CAPABILITY_VERSION).unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    let mut window = desk_window();
+    let trader = FakeWindow::trader();
+    let mut call = |id, input: serde_json::Value| {
+        (action(id).handler)(&mut window, &mut access, &trader, &input)
+    };
+    let usd = json!({ "point_value": "50", "size_step": "1", "currency": "USD" });
+    call(SET_INSTRUMENT_MONEY_CAPABILITY_ID, usd).expect("declared");
+    let brl = json!({ "basis": "amount", "amount": "100", "capital": "1", "currency": "BRL" });
+    call(SET_RISK_CAPABILITY_ID, brl).expect("stamped BRL");
+    let order = json!({ "side": "buy", "kind": "market", "quantity": "1", "stop_loss": "99" });
+    let refused = call(PLACE_CAPABILITY_ID, order.clone()).expect_err("refused");
+    assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST);
+    assert_eq!(
+        refused.message,
+        "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
+         between currencies. Set a risk in USD, or turn the lock off."
+    );
+    call(
+        SET_RISK_CAPABILITY_ID,
+        json!({ "basis": "amount", "lock": false }),
+    )
+    .expect("unlocked");
+    call(PLACE_CAPABILITY_ID, order).expect("the lock off admits it");
+}
+
 /// Whose order opened a position rides into the round trip it closes, and
 /// the paper snapshot reads it back: an agent's entry closed by the trader
 /// is the agent's, the trader's entry closed by an agent the trader's (no

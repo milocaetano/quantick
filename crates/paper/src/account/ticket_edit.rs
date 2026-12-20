@@ -111,10 +111,10 @@ impl RiskEdit {
     /// instrument priced in `instrument`: it takes the lock down, moves the
     /// basis off the one in force, raises the amount or percent in force,
     /// stamps the amount in force with another currency, or with one where
-    /// none was (an amount in another currency sizes nothing, so the lock
-    /// lets every entry by),
-    /// or raises or clears a capital a percent risk is sized on. `None`
-    /// while it only tightens or leaves things be.
+    /// none was (it moves which instruments the amount sizes, and with the
+    /// lock off an amount in another currency sizes nothing), or raises or
+    /// clears a capital a percent risk is sized on. `None` while it only
+    /// tightens or leaves things be.
     #[must_use]
     pub fn loosening(
         &self,
@@ -323,8 +323,9 @@ impl MoneyEdit {
     /// Why an agent may not make this declaration over `book`: on some
     /// feed the money the symbol is then read in (the declared, else that
     /// feed's catalog entry) sizes an entry's risk smaller than today's -
-    /// none at all, another currency (a budget in another sizes nothing, so
-    /// the risk lock lets every entry by), or a lower point value - or
+    /// none at all, another currency (a percent budget finds no capital
+    /// there, and with the lock off no budget in another currency sizes
+    /// anything), or a lower point value - or
     /// relaxes its size limits: a lower minimum, a higher or no maximum.
     /// A refusal earned on another feed than `book`'s names it. `None`
     /// while it raises or keeps what an entry measures on every feed; a

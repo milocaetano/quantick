@@ -6,7 +6,9 @@
 //! reaches a venue or draws; placement is [`super::orders`].
 
 use quantick_engine::Side;
-use quantick_trading::{Bracket, InstrumentMoney, OcoId, OrderIntent, OrderRole, Position};
+use quantick_trading::{
+    Bracket, Currency, InstrumentMoney, Money, OcoId, OrderIntent, OrderRole, Position,
+};
 use rust_decimal::Decimal;
 
 use super::{AccountEnv, PaperAccount};
@@ -15,28 +17,37 @@ use crate::pnl::{PnlBook, PnlSettings};
 use crate::risk_sizing::{self, Capital, InstrumentBook, RiskSettings};
 use crate::route::Route;
 
-/// The risk lock refused an order: what it would have risked and the risk per
-/// trade it went over, in the instrument's currency. Typed so a non-human caller
-/// can branch without reading English; [`Self::sentence`] is the one wording.
+/// The risk lock refused an order. Typed so a non-human caller can branch
+/// without reading English; [`Self::sentence`] is the one wording.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RiskRefusal {
-    /// What the order would lose at its stop.
-    pub risk: quantick_trading::Money,
-    /// The risk per trade it went over.
-    pub budget: quantick_trading::Money,
+pub enum RiskRefusal {
+    /// What the order would lose at its stop went over the risk per trade,
+    /// both in the instrument's currency.
+    OverBudget { risk: Money, budget: Money },
+    /// The risk per trade is an amount in another currency than the
+    /// instrument's. Nothing here converts, so an order whose stop the lock
+    /// measures is refused; one with no stop goes out, as in one currency.
+    InAnotherCurrency { budget: Money, instrument: Currency },
 }
 
 impl RiskRefusal {
     /// The refusal as the trader reads it.
     #[must_use]
     pub fn sentence(&self) -> String {
-        format!(
-            "this order risks {} {} - over your {} {} risk per trade. Raise the risk, or turn the lock off.",
-            crate::format::fmt_decimal(self.risk.amount),
-            self.risk.currency.code(),
-            crate::format::fmt_decimal(self.budget.amount),
-            self.budget.currency.code(),
-        )
+        match self {
+            Self::OverBudget { risk, budget } => format!(
+                "this order risks {} {} - over your {} {} risk per trade. Raise the risk, or turn the lock off.",
+                crate::format::fmt_decimal(risk.amount),
+                risk.currency.code(),
+                crate::format::fmt_decimal(budget.amount),
+                budget.currency.code(),
+            ),
+            Self::InAnotherCurrency { budget, instrument } => format!(
+                "{} - nothing here converts between currencies. Set a risk in {}, or turn the lock off.",
+                risk_sizing::currency_mismatch(budget, instrument),
+                instrument.code()
+            ),
+        }
     }
 }
 
@@ -164,7 +175,8 @@ impl PaperAccount {
     }
 
     /// Why the lock refuses this intent, when it does. Measures the intent's
-    /// *own* protection and quantity, not the ticket's.
+    /// *own* protection and quantity, not the ticket's; an intent with a
+    /// stop it can measure is refused against a budget in another currency.
     pub fn risk_refusal(&self, intent: &OrderIntent) -> Option<RiskRefusal> {
         if !self.risk.lock || self.risk.basis == risk_sizing::RiskBasis::Off {
             return None;
@@ -182,8 +194,14 @@ impl PaperAccount {
             money,
         )
         .ok()?;
-        let budget = risk_sizing::budget_for(&self.risk, &self.capital, &money.currency).ok()?;
-        (risk.amount > budget.amount).then_some(RiskRefusal { risk, budget })
+        let budget = match risk_sizing::budget_for(&self.risk, &self.capital, &money.currency) {
+            Ok(budget) => budget,
+            Err(risk_sizing::BudgetRefusal::AmountInAnotherCurrency { budget, instrument }) => {
+                return Some(RiskRefusal::InAnotherCurrency { budget, instrument });
+            }
+            Err(_) => return None,
+        };
+        (risk.amount > budget.amount).then_some(RiskRefusal::OverBudget { risk, budget })
     }
 
     /// The refusal as the sentence the trader reads, for a refused `trade.order.place`.
