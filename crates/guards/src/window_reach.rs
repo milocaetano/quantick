@@ -16,11 +16,10 @@
 //! - every struct or enum with a field holding either by reference.
 //!
 //! Production code is what [`production`] leaves: comments and literal
-//! contents blanked by the type-size lexer's mask, test files skipped, and
-//! only an *item* under a bare `#[cfg(test)]` blanked. That lexer's own test
-//! spans also swallow a `#[cfg(test)]` field or argument and whatever follows
-//! it, and treat `cfg(any(feature = "...", test))` as test-only; either would
-//! hide production reach, so this view does neither.
+//! contents blanked by [`lex::mask`], test files skipped, and only an *item*
+//! under a bare `#[cfg(test)]` blanked. A `#[cfg(test)]` field or argument and
+//! a `cfg(any(feature = "...", test))` item stay, since blanking either could
+//! hide production reach.
 //!
 //! The total must stay at the one signed ceiling, [`LABEL`] in
 //! [`BASELINE_FILE`], on the shared [`Policy`]. The slack is zero: a reach
@@ -32,9 +31,9 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::error::GuardError;
+use crate::lex;
 use crate::ratchet::{Policy, Unmeasured};
 use crate::size;
-use crate::type_size::lex;
 
 /// The one signed ceiling and its budget.
 pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;

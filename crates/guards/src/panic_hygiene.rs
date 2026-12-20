@@ -23,9 +23,9 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::lex;
 use crate::ratchet::Unmeasured;
 use crate::size;
-use crate::type_size::lex;
 use crate::window_reach::{self, skip_space, words};
 
 /// The tree the sites are counted in.

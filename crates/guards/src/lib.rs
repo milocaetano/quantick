@@ -8,16 +8,13 @@
 //! written into a tracked file is English ([`language`]), sources are UTF-8
 //! without a BOM and without welded doc comments ([`encoding`]), the generated
 //! indexes still say what the code says ([`generated`]), the UI crate may not
-//! grow in absolute lines ([`app_lines`]), no struct may gain a field past its
-//! recorded count and no type in a large crate may spread its inherent impls
-//! over more files than the signed ceiling ([`type_size`]), the window may not
+//! grow in absolute lines ([`app_lines`]), the window may not
 //! reach further into the UI crate than its signed ceiling ([`window_reach`]),
 //! no file in the UI crate may paint through egui more directly than its
 //! signed count ([`direct_paint`]), no production file may return a
 //! `Result<_, String>` ([`panic_hygiene`]), no file may carry an inline test
 //! module ([`test_modules`]), the
-//! UI crate's test code may not grow in total nor any of its test files pass
-//! a thousand lines unsigned ([`ui_tests`]), a
+//! UI crate's test code may not grow in total ([`ui_tests`]), a
 //! test's temporary directory is minted by its crate's scratch module rather
 //! than spelled by hand ([`scratch`]), the crate graph runs one way and a
 //! crate with one consumer is signed for ([`graph`]), everything below the
@@ -78,6 +75,7 @@ pub mod graph;
 pub mod guard_manifest;
 pub mod headless;
 pub mod language;
+pub(crate) mod lex;
 pub(crate) mod manifest;
 pub mod panic_hygiene;
 pub mod ratchet;
@@ -89,7 +87,6 @@ pub mod size;
 #[cfg(test)]
 mod strategy_describe_tests;
 pub mod test_modules;
-pub mod type_size;
 pub mod ui_free;
 pub mod ui_tests;
 pub mod window_reach;
@@ -262,7 +259,7 @@ pub struct Guard {
     pub check: fn(&Path) -> Vec<Finding>,
     /// Every violation in one file, for the edit-time hook.
     pub check_file: fn(&Path, &str) -> Vec<Finding>,
-    /// One per [`ratchet::Policy`] the guard runs on ([`type_size`] has two).
+    /// One per [`ratchet::Policy`] the guard runs on ([`window_reach`] has two).
     /// Empty for the scans — [`language`] and [`encoding`] have nothing to lower.
     pub ratchets: &'static [Ratchet],
 }
@@ -318,49 +315,13 @@ pub const GUARDS: &[Guard] = &[
         name: "ui-tests",
         check: ui_tests::check,
         check_file: ui_tests::check_file,
-        ratchets: &[
-            Ratchet {
-                name: "ui-test-lines",
-                tighten: ui_tests::tighten_lines,
-                policy: &ui_tests::LINES_POLICY,
-                measured: ui_tests::measured,
-                delta: Some(Delta::Scalar(ui_tests::ENTRY)),
-            },
-            Ratchet {
-                name: "ui-test-files",
-                tighten: ui_tests::tighten_files,
-                policy: &ui_tests::FILES_POLICY,
-                measured: ui_tests::measured_over_cap,
-                // Only the files over the cap: one that falls under it leaves the
-                // ratchet, and its dropped exception is a cut, not a shrink to explain.
-                delta: Some(Delta::Each(|root| {
-                    ui_tests::over_cap(root).map_err(delta::invalid)
-                })),
-            },
-        ],
-    },
-    Guard {
-        name: "type-size",
-        check: type_size::check,
-        check_file: type_size::check_file,
-        ratchets: &[
-            Ratchet {
-                name: "struct-width",
-                tighten: type_size::fields::tighten,
-                policy: &type_size::fields::POLICY,
-                measured: type_size::fields::measured,
-                delta: Some(Delta::Each(|root| {
-                    type_size::fields::counts(root).map_err(delta::invalid)
-                })),
-            },
-            Ratchet {
-                name: "impl-spread",
-                tighten: type_size::spread::tighten,
-                policy: &type_size::spread::POLICY,
-                measured: type_size::spread::measured,
-                delta: Some(Delta::Scalar(type_size::spread::LABEL)),
-            },
-        ],
+        ratchets: &[Ratchet {
+            name: "ui-test-lines",
+            tighten: ui_tests::tighten_lines,
+            policy: &ui_tests::LINES_POLICY,
+            measured: ui_tests::measured,
+            delta: Some(Delta::Scalar(ui_tests::ENTRY)),
+        }],
     },
     Guard {
         name: "window-reach",

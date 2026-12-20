@@ -18,9 +18,9 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::lex;
 use crate::ratchet::Unmeasured;
 use crate::size;
-use crate::type_size::lex;
 use crate::window_reach::{self, is_ident, skip_space, words};
 
 /// The tree the modules are counted in.

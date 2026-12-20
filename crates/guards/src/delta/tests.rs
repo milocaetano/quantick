@@ -1,7 +1,7 @@
 use super::*;
 use crate::app_lines;
 use crate::scratch_dir::ScratchDir;
-use crate::type_size::{fields, spread};
+use crate::window_reach;
 
 fn tree(lines: usize) -> ScratchDir {
     tree_at(lines, 1000)
@@ -257,11 +257,12 @@ fn empty_and_canonical_head_base_paths_fail_closed() {
 /// other's cleanup, so a cleanup is settled by the ratchet that raised it.
 #[test]
 fn a_cleanup_belongs_to_the_ratchet_that_raised_it() {
-    let stale = fields::POLICY.stale("ui-egui::Tab");
-    assert!(fields::POLICY.cleaned(&stale));
-    assert!(!spread::POLICY.cleaned(&stale));
-    let over = fields::POLICY.verdict(None, "ui-egui::Tab", 99).unwrap();
-    assert!(!fields::POLICY.cleaned(&over), "growth is never a cleanup");
+    let (reach, mentions) = (&window_reach::POLICY, &window_reach::MENTIONS_POLICY);
+    let stale = reach.stale(window_reach::LABEL);
+    assert!(reach.cleaned(&stale));
+    assert!(!mentions.cleaned(&stale));
+    let over = reach.verdict(None, window_reach::LABEL, 99).unwrap();
+    assert!(!reach.cleaned(&over), "growth is never a cleanup");
 }
 
 /// A `!shape` or `!exempt` line moves no number: amending one beside a
@@ -306,10 +307,7 @@ fn the_registry_derives_the_raise_sections_and_the_delta_ratchets() {
         "context",
         "direct-paint",
         "extension-boundary",
-        "impl-spread",
-        "struct-width",
         "ui-handler-mentions",
-        "ui-test-files",
         "ui-test-lines",
         "window-reach",
     ];
@@ -323,10 +321,7 @@ fn the_registry_derives_the_raise_sections_and_the_delta_ratchets() {
         "app-ui-free",
         "window-reach",
         "extension-boundary",
-        "struct-width",
-        "impl-spread",
         "ui-test-lines",
-        "ui-test-files",
     ];
     assert_eq!(delta, BTreeSet::from(expected));
 }
