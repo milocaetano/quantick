@@ -10,15 +10,24 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::{HeatAsk, HeatBlock, HeatBlockStats, HeatTile, Piece, PriceRows, run_draft};
-use crate::VisualLiquidityRun;
+use crate::config::IntensityMode;
+use crate::history::HeatScale;
 use crate::projection::heat_cells::finish_capped;
 use crate::projection::model::HeatmapCell;
 use crate::timeline::SlotSpan;
+use crate::{HeatProfile, VisualLiquidityRun};
 
-/// Everything a tile's bands depend on besides its block, compared by value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Everything a tile's bands depend on besides its block, compared by value:
+/// the cap, and every setting and scale step colour reads. A scale step added
+/// at the newest end colours no sealed band; the oldest step, which colours
+/// every band dated before it, is kept here, as is the pinned scale.
+#[derive(Debug, Clone, PartialEq)]
 struct TileKey {
     cap: usize,
+    oldest_scale: Option<HeatScale>,
+    intensity_mode: IntensityMode,
+    gamma_bits: u32,
+    heat_profile: HeatProfile,
     /// The cutoff a retention or a cap restarted every standing run at:
     /// what dates a band that stood since before it.
     restarted: i64,
@@ -67,6 +76,10 @@ impl Tiles {
         let config = ask.history.config();
         let key = TileKey {
             cap: ask.tile_cap,
+            oldest_scale: ask.history.heat_scale_at(i64::MIN),
+            intensity_mode: config.intensity_mode.clone(),
+            gamma_bits: config.gamma.to_bits(),
+            heat_profile: config.heat_profile,
             restarted,
             row_levels: ask.key.row_levels,
             opacity_bits: config.opacity.to_bits(),

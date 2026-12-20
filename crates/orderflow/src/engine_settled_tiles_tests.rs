@@ -130,6 +130,25 @@ fn tiles_draw_the_bands_one_sweep_draws() {
     }
 }
 
+/// A colour setting recolours every tile: after a drag, a new gamma and a
+/// pinned maximum draw what one sweep of the window draws under them.
+#[test]
+fn a_colour_setting_recolours_every_tile() {
+    let mut session = dragged_session(4_000_000);
+    for from in drag(&session) {
+        settled(&mut session, from);
+    }
+    let mut config = session.engine.config.clone();
+    config.gamma *= 0.5;
+    config.intensity_mode = crate::config::IntensityMode::Fixed(Decimal::from(50));
+    session.engine.apply_visual_config(config);
+    for from in drag(&session) {
+        let tiled = settled(&mut session, from);
+        let swept = swept(&session, &request(&session, from, from + SLICE, 1));
+        assert_eq!(rounded(&tiled), rounded(&swept), "from {from}");
+    }
+}
+
 /// The settled half `ask` draws from one sweep of its window.
 fn swept(session: &Session, ask: &ProjectionRequest) -> SettledProjection {
     let engine = &session.engine;

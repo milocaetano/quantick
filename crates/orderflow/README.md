@@ -45,7 +45,10 @@ is per tile: each bar keeps at most its share of the window's cap
 (`max_visible_cells` over the bars shown), strongest first, so a drag keeps
 the same bands in every bar and the window never draws more than its cap. A
 bar busier than its share loses its weakest bands even when quieter bars
-left room; the cap ranked the window as a whole before.
+left room; the cap ranked the window as a whole before. A closed slice's last
+bar, drawn to its last print, keeps the bands its tile kept over the whole
+bar, cut at the slot's end. A hover over one bar's piece of a long band
+reports that bar's slots.
 
 The engine's caches, and what each one is keyed on:
 

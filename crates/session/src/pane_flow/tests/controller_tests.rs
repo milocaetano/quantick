@@ -792,7 +792,11 @@ fn bubbles_project_while_book_capture_stays_off() {
         1,
         "and its bar counts it into the summary"
     );
-    assert!(frame.projection.cells.is_empty(), "no map without capture");
+    assert_eq!(
+        frame.projection.heat_cell_count(),
+        0,
+        "no map without capture"
+    );
 
     // Turning the bubbles off over the candles does *not* close the
     // pipeline: the tape draws them too, and it was never asked to stop.
