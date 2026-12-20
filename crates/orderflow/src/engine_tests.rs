@@ -881,10 +881,7 @@ fn projection_is_cached_at_depth_cadence_and_gap_invalidates_it() {
         .unwrap();
     assert_eq!(engine.projection_builds, 1);
     assert_eq!(engine.projection_cache_hits, 1);
-    assert_eq!(
-        first.projection.liquidity_reference,
-        second.projection.liquidity_reference
-    );
+    assert_eq!(first.projection.cells, second.projection.cells);
 
     // A price window past the rows held around the axis must rebuild:
     // cached cells were built over the old rows only.

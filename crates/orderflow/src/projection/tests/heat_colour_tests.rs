@@ -546,3 +546,97 @@ fn a_real_deep_book_reads_calm_at_every_zoom() {
     }
     assert!(multiples.len() >= 3, "the zooms regroup: {multiples:?}");
 }
+
+/// A book that keeps changing for two minutes: every half second one of
+/// sixty bid levels and one ask level take a new size, so the scale steps
+/// and bands begin and end all over the chart.
+fn breathing(config: HeatmapConfig) -> LiquidityHistory {
+    let mut history = LiquidityHistory::new(config);
+    history
+        .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
+        .unwrap();
+    for step in 1..240_u64 {
+        let index = (step * 7 % 60) as i64;
+        let size = Decimal::from(WIN_BIDS[index as usize] * (1 + (step % 5) as u32 * 3));
+        let bid = BookLevel::new(Decimal::from(WIN_TOUCH - 5 * index), size).unwrap();
+        let ask = BookLevel::new(
+            Decimal::from(WIN_TOUCH + 5 + 5 * index),
+            Decimal::from(WIN_ASKS[index as usize] * (1 + (step % 3) as u32 * 5)),
+        )
+        .unwrap();
+        history
+            .apply_delta(
+                step as i64 * 500,
+                &BookDelta::new(step + 1, step + 1, vec![bid], vec![ask]),
+            )
+            .unwrap();
+    }
+    history
+}
+
+/// Each band's colour keyed by what no pan moves: side, bucket,
+/// generation and size. A key two bands share is left out.
+fn colour_by_band(cells: &[HeatmapCell]) -> BTreeMap<(bool, Decimal, u64, Decimal), (u32, u32)> {
+    let mut seen: BTreeMap<_, Option<(u32, u32)>> = BTreeMap::new();
+    for cell in cells {
+        let key = (
+            cell.side == BookSide::Bid,
+            cell.price_bucket,
+            cell.generation,
+            cell.quantity,
+        );
+        let colour = (cell.intensity.to_bits(), cell.alpha.to_bits());
+        seen.entry(key)
+            .and_modify(|held| {
+                if *held != Some(colour) {
+                    *held = None;
+                }
+            })
+            .or_insert(Some(colour));
+    }
+    seen.into_iter()
+        .filter_map(|(key, colour)| colour.map(|colour| (key, colour)))
+        .collect()
+}
+
+#[test]
+fn colour_of_a_sealed_cell_is_unchanged_across_a_ten_step_pan() {
+    let mut config = heat_config(DisplayGrouping::Native);
+    config.intensity_mode = IntensityMode::VisibleP99;
+    let history = breathing(config);
+    let closed: Vec<Bar> = (0..120).map(|i| bar(i * 1_000, i * 1_000 + 999)).collect();
+    let mut blocks = HeatBlocks::default();
+    let mut seen: BTreeMap<_, (u32, u32)> = BTreeMap::new();
+    let mut compared = 0;
+    let mut check = |cells: &[HeatmapCell], what: &str| {
+        for (band, colour) in colour_by_band(cells) {
+            let first = *seen.entry(band).or_insert(colour);
+            if first != colour {
+                panic!("{band:?} recoloured by the {what}: {first:?} to {colour:?}");
+            }
+            compared += 1;
+        }
+    };
+    for step in 0..10_usize {
+        let from = step * 6;
+        let timeline = BarTimeline::from_bars(from, &closed[from..from + 40], None, None);
+        let prices = window(99_600, 100_400);
+        let settled = project_settled_grouped(
+            &history,
+            &timeline,
+            prices,
+            prices.high - prices.low,
+            None,
+            &mut blocks,
+        );
+        check(&settled.cells, "time pan");
+    }
+    let timeline = BarTimeline::from_bars(40, &closed[40..80], None, None);
+    for step in 0..10_i64 {
+        let prices = window(99_600 + 30 * step, 100_000 + 30 * step);
+        let settled =
+            project_settled_grouped(&history, &timeline, prices, dec("400"), None, &mut blocks);
+        check(&settled.cells, "price pan");
+    }
+    assert!(compared > 1_000, "{compared}");
+}

@@ -52,7 +52,7 @@ The chart exposes these settings:
 | Theme | Bookmap | Bookmap, High contrast or Color blind |
 | Brightness | `0.9` | `0.05`–`1.0` |
 | Quiet liquidity curve | `1.8` | `0.25`–`2.0`; above one sinks quiet liquidity into the dark canvas so only real walls glow |
-| Intensity scale | Visible P99 | Automatic visible-window P99 or a fixed full-intensity quantity |
+| Intensity scale | Automatic | Automatic (each level ranked in the book's own sizes as they stood when its band began, so drawn heat never changes colour) or a fixed full-intensity quantity |
 | Aggression bubbles | Off | Own toolbar switch and own panel; records and projects without L2 depth capture |
 | Bubble clustering | 200 ms | Raw, 50, 100, 200 or 500 ms |
 | Bubble opacity | `0.78` | `0.05`–`1.0` |

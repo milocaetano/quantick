@@ -200,8 +200,9 @@ pub enum HeatmapTheme {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IntensityMode {
     /// Rank each level in the book's own distribution of resting sizes
-    /// ([`HeatScale`](super::projection::HeatScale)); without a measured
-    /// book, the 99th percentile of the drawn quantities reads full.
+    /// ([`HeatScale`](super::projection::HeatScale)) as it stood when the
+    /// band began; before any book was measured a band reads the presence
+    /// band, never a reference taken from what is drawn.
     VisibleP99,
     /// Use an explicit quantity as full intensity.
     Fixed(Decimal),

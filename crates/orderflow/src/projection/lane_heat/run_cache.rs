@@ -41,13 +41,11 @@ pub(super) struct Placed {
 }
 
 /// Everything a band's rows and colour are read from but its run: the price
-/// window and grouping, the reference and scale it colours on, the settings.
+/// window and grouping, the scale it colours on, the settings.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PlaceKey {
     pub(super) prices: PriceWindow,
     pub(super) grouping: EffectiveGrouping,
-    pub(super) reference: Decimal,
-    pub(super) scaled: bool,
     pub(super) scale_revision: u64,
     pub(super) config: HeatmapConfig,
 }

@@ -120,8 +120,7 @@ fn the_live_tape_covers_both_edges_at_every_size() {
             let (lead_ms, capped) = lead_at(&config, width);
             let timeline = timeline(lead_ms).with_lane_lead_capped(capped);
             let regions = timeline.region_count();
-            let (cells, _, source) =
-                project_lane_heat(&history, &timeline, prices(), grouping(), 130.into());
+            let (cells, _, source) = project_lane_heat(&history, &timeline, prices(), grouping());
             let gaps = lead_gaps(&history, &timeline);
             let mut live = book(painted(geometry, &cells, regions, true));
             live.extend(gap_px(geometry, &gaps, regions));
@@ -351,7 +350,7 @@ fn a_level_first_seen_inside_the_window_never_stops_the_averaged_lead() {
         id += 1;
     }
     let timeline = timeline(1_000);
-    let (cells, _, _) = project_lane_heat(&history, &timeline, prices(), grouping(), 130.into());
+    let (cells, _, _) = project_lane_heat(&history, &timeline, prices(), grouping());
     assert!(
         cells.iter().any(|cell| cell.time_averaged),
         "the cap averages"

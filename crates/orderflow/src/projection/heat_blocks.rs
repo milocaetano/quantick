@@ -51,10 +51,6 @@ pub(crate) struct HeatBlock {
     summary: Vec<DraftCell>,
     /// The runs inside the bar, cut at its edges; without a tape only.
     pieces: Vec<Piece>,
-    /// The quantities of the runs that begin inside the bar, and of those
-    /// carried into it from before its open.
-    starts: Vec<Decimal>,
-    carried_in: Vec<Decimal>,
     /// The reductions observed inside the bar, before correlation.
     events: Vec<LiquidityEvent>,
 }
@@ -87,8 +83,6 @@ pub(super) struct HeatAsk<'a> {
 #[derive(Debug, Default)]
 pub(super) struct SettledHeat {
     pub(super) drafts: Vec<DraftCell>,
-    /// One entry per drawn run, for the visible reference.
-    pub(super) run_quantities: Vec<Decimal>,
     /// Reductions in time order, before correlation.
     pub(super) events: Vec<LiquidityEvent>,
 }
@@ -267,7 +261,7 @@ impl HeatBlocks {
         let mut heat = SettledHeat::default();
         // Lane form: fresh summary bands, by slot, before the blocks' join.
         let fresh_summary = if lane_form {
-            fresh_lane_heat(ask, &fresh, &mut rows, &mut heat.run_quantities)
+            fresh_lane_heat(ask, &fresh, &mut rows)
         } else {
             Vec::new()
         };
@@ -305,13 +299,6 @@ impl HeatBlocks {
             }
             heat.drafts
                 .extend(after.iter().map(|(_, draft)| draft.clone()));
-            for (offset, (_, block)) in served.iter().enumerate() {
-                heat.run_quantities.extend_from_slice(&block.starts);
-                // A run the window's own start cuts counts once, here.
-                if offset == 0 && served_from == ask.start_ms {
-                    heat.run_quantities.extend_from_slice(&block.carried_in);
-                }
-            }
         } else {
             let runs = stitch(ask, &fresh, &served, restarted);
             heat.drafts.reserve(runs.len());
@@ -324,7 +311,6 @@ impl HeatBlocks {
                     ask.timeline.locate_clamped(run.end_ms),
                 ) && x1.normalized > x0.normalized
                 {
-                    heat.run_quantities.push(run.quantity);
                     heat.drafts
                         .push(run_draft(&run, x0.normalized, x1.normalized, y0, y1));
                 }
@@ -440,29 +426,24 @@ impl SlotHeat {
 }
 
 /// The swept stretches' summary bands, one per slot, side and level, with
-/// their slot index, in slot order; pushes each drawn run's quantity once.
+/// their slot index, in slot order.
 ///
 /// A slot is timeless, so drawing sub-bar runs inside it would invent a
 /// clock: with a tape on screen the tape keeps the runs, and each slot one
 /// band per level, at the largest size that stood there for a second. The
-/// run's bands on the tape are the live half's (`lane_heat`); it still counts
-/// toward the scale both panes are coloured on.
+/// run's bands on the tape are the live half's (`lane_heat`).
 fn fresh_lane_heat(
     ask: &HeatAsk<'_>,
     fresh: &[Fresh],
     rows: &mut PriceRows,
-    run_quantities: &mut Vec<Decimal>,
 ) -> Vec<(usize, DraftCell)> {
     let timeline = ask.timeline;
     let mut summary: BTreeMap<(usize, Decimal, RestingSide), SlotHeat> = BTreeMap::new();
     for part in fresh {
-        // Only the window's first stretch owns the runs carried into it.
-        let owns_carried = part.from_ms == ask.start_ms;
-        for Piece { run, continues } in &part.pieces {
+        for Piece { run, .. } in &part.pieces {
             let Some((y0, y1)) = rows.get(run.price_bucket) else {
                 continue;
             };
-            let mut drawn = false;
             for span in timeline.slots_between(run.start_ms, run.end_ms) {
                 let overlap = run
                     .end_ms
@@ -496,17 +477,6 @@ fn fresh_lane_heat(
                 entry.stands.push((run.quantity, run.peak, overlap));
                 entry.generation = entry.generation.max(run.generation);
                 entry.since_ms = entry.since_ms.max(run.since_ms);
-                drawn = true;
-            }
-            if let (Some(x0), Some(x1)) = (
-                timeline.locate_in_lane_clamped(run.start_ms),
-                timeline.locate_in_lane_clamped(run.end_ms),
-            ) && x1.normalized > x0.normalized
-            {
-                drawn = true;
-            }
-            if drawn && (!continues || owns_carried) {
-                run_quantities.push(run.quantity);
             }
         }
     }
@@ -570,8 +540,6 @@ fn build_blocks(
             // One order whichever sweep cut the bar, so a block is the same
             // built at its seal or late.
             pieces.sort_unstable_by(|a, b| sweep_order(&a.run, &b.run));
-            let (carried, started): (Vec<&Piece>, Vec<&Piece>) =
-                pieces.iter().partition(|piece| piece.continues);
             let from = fresh_summary.partition_point(|(index, _)| *index < slot.index);
             let to = fresh_summary.partition_point(|(index, _)| *index <= slot.index);
             let events_from = part
@@ -591,8 +559,6 @@ fn build_blocks(
                         ..draft.clone()
                     })
                     .collect(),
-                starts: started.iter().map(|piece| piece.run.quantity).collect(),
-                carried_in: carried.iter().map(|piece| piece.run.quantity).collect(),
                 pieces: if lane_form { Vec::new() } else { pieces },
                 events: part.events[events_from..events_to].to_vec(),
             }

@@ -69,7 +69,6 @@ fn lane_at(
         &timeline,
         PriceWindow::new(94.into(), 102.into()).unwrap(),
         grouping,
-        130.into(),
     )
 }
 
@@ -288,7 +287,6 @@ fn first_seen_rows_exclude_unknown_initial_time_for_real_snapshot_coverage_and_g
                 &timeline,
                 PriceWindow::new(94.into(), 102.into()).unwrap(),
                 grouping,
-                20.into(),
             );
             assert!(cells.len() <= 8);
             let first = cells
@@ -424,7 +422,6 @@ fn the_current_row_sums_its_whole_top_bucket() {
         &timeline,
         PriceWindow::new(94.into(), 101.into()).unwrap(),
         grouping,
-        10.into(),
     );
     let top = current_rows(&cells)
         .into_iter()
@@ -551,7 +548,6 @@ fn a_static_book_averages_identically_as_the_clock_advances() {
             &timeline,
             PriceWindow::new(94.into(), 103.into()).unwrap(),
             grouping,
-            40.into(),
         );
         let mut averaged: Vec<_> = cells
             .iter()
@@ -611,8 +607,7 @@ fn an_unchanged_book_is_read_once() {
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, 8.into());
     let wide = PriceWindow::new(94.into(), 102.into()).unwrap();
     let lane = |history: &LiquidityHistory, fold: &mut LaneFold, prices| {
-        let (cells, _, _) =
-            project_lane_heat_folded(history, &timeline, prices, grouping, 130.into(), fold);
+        let (cells, _, _) = project_lane_heat_scaled(history, &timeline, prices, grouping, fold);
         cells
             .into_iter()
             .filter(|cell| cell.current_book)
@@ -729,7 +724,6 @@ fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
                     &timeline,
                     PriceWindow::new(99_600.into(), 100_400.into()).unwrap(),
                     grouping,
-                    (1_000.into(), true),
                     fold,
                 )
                 .0
@@ -762,8 +756,8 @@ fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
 }
 
 /// Past the cap, a held run keeps its rows and colour from the last pass
-/// only while what they are read from stands: a pass over another window,
-/// reference or scale places them again, as a fresh lane does.
+/// only while what they are read from stands: a pass over another window
+/// places them again, as a fresh lane does.
 #[test]
 fn a_capped_lane_places_its_runs_again_when_their_rows_or_colour_move() {
     let history = fixture();
@@ -778,18 +772,12 @@ fn a_capped_lane_places_its_runs_again_when_their_rows_or_colour_move() {
     )
     .with_full_lane_coverage();
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, 8.into());
-    let lane = |fold: &mut LaneFold, (low, reference, scaled): (i64, i64, bool)| {
+    let lane = |fold: &mut LaneFold, low: i64| {
         let prices = PriceWindow::new(low.into(), 102.into()).unwrap();
-        let key = (reference.into(), scaled);
-        project_lane_heat_scaled(&history, &timeline, prices, grouping, key, fold)
+        project_lane_heat_scaled(&history, &timeline, prices, grouping, fold)
     };
-    let first = (94, 130, false);
-    for (case, next) in [
-        ("the same pass", first),
-        ("another price window", (98, 130, false)),
-        ("another reference", (94, 1_000, false)),
-        ("the measured scale", (94, 130, true)),
-    ] {
+    let first = 94;
+    for (case, next) in [("the same pass", first), ("another price window", 98)] {
         let mut kept = LaneFold::default();
         let before = lane(&mut kept, first);
         let (cells, dropped, _) = lane(&mut kept, next);
