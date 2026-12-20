@@ -390,11 +390,12 @@ pub(super) fn project_lane_heat_scaled(
     // A run's bands, each with the instant it begins and its part: the
     // observed stretch, then the carried one. Only an open level reaches
     // past the last confirmation, and only when the book is carried.
+    // At most two, so held inline: a pass over every run allocates none.
     let bands = |depth: &DepthRun, in_lead: bool, rows: &mut PriceRows| {
         let run = &depth.run;
-        let mut bands = Vec::new();
+        let mut bands: [Option<(i64, usize, DraftCell)>; 2] = [None, None];
         let Some((y0, y1)) = rows.get(run.price_bucket) else {
-            return bands;
+            return bands.into_iter().flatten();
         };
         let observed_end_ms = carry.map_or(run.end_ms, |carry| run.end_ms.min(carry.from_ms));
         for (part, (from_ms, to_ms, carried)) in [
@@ -427,10 +428,10 @@ pub(super) fn project_lane_heat_scaled(
                     current_book: false,
                     lead_span,
                 };
-                bands.push((from_ms, part, draft));
+                bands[part] = Some((from_ms, part, draft));
             }
         }
-        bands
+        bands.into_iter().flatten()
     };
     // Current rows read the authoritative synchronized book, not the churn-tolerant
     // RLE history. With averaging they fill the lane from the confirmation to the
@@ -472,6 +473,11 @@ pub(super) fn project_lane_heat_scaled(
             }
         }
     }
+    let heat_key = HeatKey {
+        reference,
+        scales: scaled.then_some(history),
+        row_levels: super::heat_cells::row_levels(config, grouping),
+    };
     // Past the cap, the held runs are placed only where the cap keeps them.
     let mut capped = None;
     if held {
@@ -501,18 +507,30 @@ pub(super) fn project_lane_heat_scaled(
             cap: config.max_visible_cells,
         };
         if config.show_liquidity && !fold.places_every_run() {
-            capped = lane_cap::select(&fold.runs, &cut, &mut rows, fresh);
+            let colour = lane_cap::Colour {
+                key: heat_key,
+                config,
+                place: run_cache::PlaceKey {
+                    prices,
+                    grouping,
+                    reference,
+                    scaled,
+                    scale_revision: history.heat_scale_revision(),
+                    config: config.clone(),
+                },
+            };
+            capped = lane_cap::select(&mut fold.runs, &cut, &mut rows, fresh, colour);
         }
         if capped.is_none() {
             runs = depth_runs(fold.runs.runs(window, width, false));
         }
     }
-    let (drafts, capped_out, mut lead_drafts) = match capped {
+    let (mut cells, mut dropped, mut lead_drafts) = match capped {
         Some((kept, dropped)) => (kept, dropped, Vec::new()),
         None => {
             let mut drafts = Vec::with_capacity(runs.len() + current.len());
             for run in &runs {
-                drafts.extend(bands(run, false, &mut rows).into_iter().map(|band| band.2));
+                drafts.extend(bands(run, false, &mut rows).map(|band| band.2));
             }
             let lead_drafts: Vec<DraftCell> = lead
                 .iter()
@@ -520,16 +538,10 @@ pub(super) fn project_lane_heat_scaled(
                 .map(|band| band.2)
                 .collect();
             drafts.extend(current);
-            (drafts, 0, lead_drafts)
+            let (cells, dropped) = finish_with_priority(drafts, heat_key, config, averaging);
+            (cells, dropped, lead_drafts)
         }
     };
-    let key = HeatKey {
-        reference,
-        scales: scaled.then_some(history),
-        row_levels: super::heat_cells::row_levels(config, grouping),
-    };
-    let (mut cells, mut dropped) = finish_with_priority(drafts, key, config, averaging);
-    dropped += capped_out;
     // The lead only takes what the lane left of the cap, newest first: it
     // never displaces a band of the lane's own window.
     let lead_end = |draft: &DraftCell| draft.lead_span.map_or(f64::NEG_INFINITY, |span| span.1);
@@ -537,7 +549,7 @@ pub(super) fn project_lane_heat_scaled(
     let room = config.max_visible_cells.saturating_sub(cells.len());
     dropped += lead_drafts.len().saturating_sub(room);
     lead_drafts.truncate(room);
-    cells.extend(finish_with_priority(lead_drafts, key, config, false).0);
+    cells.extend(finish_with_priority(lead_drafts, heat_key, config, false).0);
     (cells, dropped, source.map(|(_, source)| source))
 }
 

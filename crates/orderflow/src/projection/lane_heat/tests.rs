@@ -760,3 +760,52 @@ fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
         }
     }
 }
+
+/// Past the cap, a held run keeps its rows and colour from the last pass
+/// only while what they are read from stands: a pass over another window,
+/// reference or scale places them again, as a fresh lane does.
+#[test]
+fn a_capped_lane_places_its_runs_again_when_their_rows_or_colour_move() {
+    let history = fixture();
+    let timeline = BarTimeline::from_bars(
+        0,
+        &[bar()],
+        None,
+        Some(LiveEdge {
+            reference_ms: 50,
+            ..LiveEdge::new(2_000, 1_000)
+        }),
+    )
+    .with_full_lane_coverage();
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, 8.into());
+    let lane = |fold: &mut LaneFold, (low, reference, scaled): (i64, i64, bool)| {
+        let prices = PriceWindow::new(low.into(), 102.into()).unwrap();
+        let key = (reference.into(), scaled);
+        project_lane_heat_scaled(&history, &timeline, prices, grouping, key, fold)
+    };
+    let first = (94, 130, false);
+    for (case, next) in [
+        ("the same pass", first),
+        ("another price window", (98, 130, false)),
+        ("another reference", (94, 1_000, false)),
+        ("the measured scale", (94, 130, true)),
+    ] {
+        let mut kept = LaneFold::default();
+        let before = lane(&mut kept, first);
+        let (cells, dropped, _) = lane(&mut kept, next);
+        assert!(dropped > 0, "{case}: the lane is past its cap");
+        assert_eq!(
+            (&cells, dropped),
+            (
+                &lane(&mut LaneFold::default(), next).0,
+                lane(&mut LaneFold::default(), next).1
+            ),
+            "{case}: the kept fold places what a fresh one does"
+        );
+        assert_eq!(
+            cells == before.0,
+            next == first,
+            "{case}: whether the bands moved"
+        );
+    }
+}

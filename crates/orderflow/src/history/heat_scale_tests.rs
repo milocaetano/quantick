@@ -632,3 +632,42 @@ fn a_wide_row_is_ranked_among_rows_of_as_many_levels() {
     let wall = 2f64.powf(f64::from(scale.wall) / 16.0) * 1.01;
     assert_eq!(scale.row_band(wall, 50), 16);
 }
+
+/// The log's revision moves exactly when a step comes or goes, so a band
+/// coloured on it may be kept while the revision stands.
+#[test]
+fn the_revision_moves_only_when_a_step_comes_or_goes() {
+    fn scale(maximum: i64) -> HeatScale {
+        HeatScale::pinned(maximum.into(), 1.0, DEFAULT_HEAT_PROFILE.band_ranks).unwrap()
+    }
+    let changes: [(&str, fn(&mut HeatScaleLog), bool); 6] = [
+        ("the first step", |log| log.record(0, scale(100)), true),
+        (
+            "a scale inside the hysteresis",
+            |log| log.record(SCALE_STEP_MS, scale(100)),
+            false,
+        ),
+        (
+            "a scale past it",
+            |log| log.record(2 * SCALE_STEP_MS, scale(100_000)),
+            true,
+        ),
+        (
+            "a prune keeping every step",
+            |log| log.prune(SCALE_STEP_MS),
+            false,
+        ),
+        (
+            "a prune dropping one",
+            |log| log.prune(3 * SCALE_STEP_MS),
+            true,
+        ),
+        ("a clear", HeatScaleLog::clear, true),
+    ];
+    let mut log = HeatScaleLog::default();
+    for (case, change, moves) in changes {
+        let before = log.revision();
+        change(&mut log);
+        assert_eq!(log.revision() != before, moves, "{case}");
+    }
+}
