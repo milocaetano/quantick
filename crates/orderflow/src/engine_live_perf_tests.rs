@@ -253,9 +253,9 @@ fn worker_loop(session: &mut Session) -> (f64, f64, u64) {
         let cache_now = session.clock(0);
         let before = session.engine.projection_builds;
         black_box(cadence.project(&mut session.engine, &request, cache_now, Instant::now));
-        live += f64::from(session.engine.last_live_ms);
+        live += f64::from(session.engine.stats.live_ms);
         if session.engine.projection_builds > before {
-            settled += f64::from(session.engine.last_projection_ms);
+            settled += f64::from(session.engine.stats.projection_ms);
         }
         frames += 1;
     }

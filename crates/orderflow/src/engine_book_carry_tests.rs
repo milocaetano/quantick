@@ -502,7 +502,7 @@ fn bench_the_live_book_on_the_worker_and_the_render_thread() {
             .project(&mut engine, &request, cache_now, Instant::now)
             .expect("the lane projects");
         worker += began.elapsed();
-        live_ms += f64::from(engine.last_live_ms);
+        live_ms += f64::from(engine.stats.live_ms);
         let began = Instant::now();
         let shown = pane
             .complete_frame(&config, &request, Some(&published))

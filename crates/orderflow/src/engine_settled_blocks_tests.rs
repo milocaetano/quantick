@@ -248,7 +248,7 @@ fn settled_step_per_depth_event_stays_within_budget() {
             SettledAge::Due,
             Instant::now,
         );
-        total += f64::from(session.engine.last_projection_ms);
+        total += f64::from(session.engine.stats.projection_ms);
     }
     let mean = total / 60.0;
     println!("settled_step_ms={mean:.2} over 60 depth events, {bars} bars");
