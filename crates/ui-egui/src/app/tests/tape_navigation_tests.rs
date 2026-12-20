@@ -439,8 +439,6 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
 
 /// Open the order-flow panel on Bubbles as the window menu's row does.
 fn open_bubbles(app: &mut QuantickApp) {
-    let open = crate::app::menu_bar::MenuCall::OpenOrderFlowPanel(
-        quantick_stores::ui_state::PanelSection::Bubbles,
-    );
-    _ = open.run(app as &mut crate::app::ControlWindow);
+    let open = UiCommand::OpenOrderFlowPanel(quantick_stores::ui_state::PanelSection::Bubbles);
+    _ = commands(app.as_window()).send(open);
 }

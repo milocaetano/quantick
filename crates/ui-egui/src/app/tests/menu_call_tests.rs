@@ -2,10 +2,11 @@
 //! both reach the owner through the port the call's handler takes.
 use super::*;
 
-use super::super::menu_bar::{MenuCall, MenuCommand, apply_menu_command_on};
+use super::super::menu_bar::{MenuCommand, MenuCommand::Ui, apply_menu_command_on};
 use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_session::paper::TradeCommand;
+use quantick_ui_model::command::UiCommand;
 use serde_json::{Value, json};
 
 /// What a case reads back once the click or the call has run.
@@ -49,7 +50,7 @@ fn layer(app: &mut QuantickApp) -> String {
 }
 
 /// One case: the menu command, its call, the call's input, the reading.
-type Case = (fn() -> MenuCall, &'static str, Value, Reading);
+type Case = (MenuCommand, &'static str, Value, Reading);
 
 /// Each mapped command next to its call: the click on one window, the call
 /// on a twin, the same reading on both, and a reading that moved. A `null`
@@ -60,57 +61,57 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
     let preset = &crate::canvas_layout::LAYOUT_PRESETS[2];
     let section = quantick_stores::ui_state::PanelSection::L2;
     let cases: [Case; 8] = [
-        (|| MenuCall::OpenAlerts, "alerts.open", json!({}), alerts),
+        (Ui(UiCommand::OpenAlerts), "alerts.open", json!({}), alerts),
         (
-            || MenuCall::ApplyLayoutPreset(&crate::canvas_layout::LAYOUT_PRESETS[2]),
+            Ui(UiCommand::ApplyLayoutPreset(preset.id)),
             "layout.preset.apply",
             json!({ "preset_id": preset.id }),
             layout,
         ),
         (
-            || MenuCall::Strip(crate::layout_strip::StripAction::Create),
+            MenuCommand::Strip(crate::layout_strip::StripAction::Create),
             "layout.tab.create",
             json!({}),
             strip,
         ),
         (
-            || MenuCall::MoveContextChart { from: 1, to: 0 },
+            Ui(UiCommand::MoveContextChart { from: 1, to: 0 }),
             "layout.pane.move",
             json!({ "from": "1", "to": "0" }),
             context_order,
         ),
         // The desk door; its pickers would raise a native dialog.
         (
-            || MenuCall::Desk(DeskAct::OpenSettings(SettingsSection::Display)),
+            Ui(UiCommand::Desk(DeskAct::OpenSettings(
+                SettingsSection::Display,
+            ))),
             "settings.open",
             json!({ "section": SettingsSection::Display }),
             settings,
         ),
         (
-            || MenuCall::OpenOrderFlowPanel(quantick_stores::ui_state::PanelSection::L2),
+            Ui(UiCommand::OpenOrderFlowPanel(section)),
             "orderflow.settings.open",
             json!({ "tab_id": null, "section": section }),
             flow_panel,
         ),
         (
-            || {
-                MenuCall::Trade(TradeCommand::Market {
-                    side: quantick_engine::Side::Buy,
-                })
-            },
+            Ui(UiCommand::Trade(TradeCommand::Market {
+                side: quantick_engine::Side::Buy,
+            })),
             "trade.order.place",
             json!({ "side": "buy", "kind": "market", "quantity": "1" }),
             position,
         ),
         (
-            || MenuCall::ToggleLayer(ChartLayer::Footprint),
+            MenuCommand::ToggleLayer(ChartLayer::Footprint),
             "layers.visibility.set",
             json!({ "tab_id": null, "pane_id": null, "layer_id": ChartLayer::Footprint.id(), "visible": false }),
             layer,
         ),
     ];
     let ctx = egui::Context::default();
-    for (call, capability, mut input, read) in cases {
+    for (ask, capability, mut input, read) in cases {
         let (mut clicked, _, _, _) = test_app();
         let (mut called, _, _, _) = test_app();
         for app in [&mut clicked, &mut called] {
@@ -132,7 +133,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
             run_frame(app, &ctx);
         }
         let before = read(&mut clicked);
-        apply_menu_command_on(&mut clicked, &ctx, MenuCommand::Call(call()));
+        apply_menu_command_on(&mut clicked, &ctx, ask);
         if input.get("tab_id").is_some() {
             input["tab_id"] = json!(called.runtime.tabs.active_id().to_string());
         }

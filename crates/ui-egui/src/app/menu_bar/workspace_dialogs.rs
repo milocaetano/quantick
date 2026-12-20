@@ -4,7 +4,7 @@ use eframe::egui::{self, Key, Modifiers as Mods, Order};
 use quantick_session::colour_popover::Key as PopKey;
 use quantick_session::manage_workspaces::{ManageKey, ManageKeys};
 use quantick_session::workspace_menu::{WorkspaceCommand as Command, WorkspaceMenuState as Menu};
-use quantick_ui_model::manage_workspaces as marks;
+use quantick_ui_model::{command::UiCommand, manage_workspaces as marks};
 
 use super::MenuCommand;
 use super::workspace_rows::{Drawn, Pen, sheet};
@@ -35,7 +35,8 @@ pub(super) fn dialogs(
     let named = name(app, ctx, (&mut menu, tab), (&ink, &mut drawn, dark));
     let managed = manage(app, ctx, (&mut menu, tab), (&ink, &mut drawn, dark));
     app.chrome.window_menu.tab_workspace = menu;
-    out.extend(named.or(managed).map(MenuCommand::Workspace));
+    let asked = named.or(managed);
+    out.extend(asked.map(|row| MenuCommand::Ui(UiCommand::Workspace(row))));
     drawn
 }
 

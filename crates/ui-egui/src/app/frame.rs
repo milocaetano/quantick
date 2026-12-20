@@ -333,8 +333,8 @@ impl QuantickApp {
         let model = super::window_health::status_model(&self.health, runtime, &self.config);
         scratch.status = statusbar::draw(ui, &model, self.runtime.tz, &lead);
         if scratch.status.open_display_settings {
-            let display = SettingsSection::Display;
-            super::menu_bar::apply_menu_command_on(self, ctx, MenuCommand::OpenSettings(display));
+            let display = MenuCommand::settings(SettingsSection::Display);
+            super::menu_bar::apply_menu_command_on(self, ctx, display);
             ctx.request_repaint();
         }
         if scratch.status.open_trading_tab {

@@ -179,9 +179,10 @@ fn close_replay_is_refused_while_home_hides_the_chart() {
 
 #[test]
 fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
-    use super::super::menu_bar::{MenuCall, MenuCommand, apply_menu_command_on};
+    use super::super::menu_bar::{MenuCommand, apply_menu_command_on};
     use quantick_session::window_act::WindowAct;
     use quantick_stores::ui_state::PanelSection;
+    use quantick_ui_model::command::UiCommand;
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();
     let _second = two_tabs(&mut app, &ctx);
@@ -195,7 +196,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     apply_menu_command_on(
         &mut app,
         &ctx,
-        MenuCommand::Call(MenuCall::ApplyLayoutPreset(preset)),
+        MenuCommand::Ui(UiCommand::ApplyLayoutPreset(preset.id)),
     );
     apply_menu_command_on(&mut app, &ctx, MenuCommand::window(WindowAct::ToggleLegend));
     apply_menu_command_on(
@@ -206,11 +207,11 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     let buy = quantick_session::paper::TradeCommand::Market {
         side: quantick_engine::Side::Buy,
     };
-    apply_menu_command_on(&mut app, &ctx, MenuCommand::Call(MenuCall::Trade(buy)));
+    apply_menu_command_on(&mut app, &ctx, MenuCommand::Ui(UiCommand::Trade(buy)));
     apply_menu_command_on(
         &mut app,
         &ctx,
-        MenuCommand::Call(MenuCall::OpenOrderFlowPanel(PanelSection::L2)),
+        MenuCommand::Ui(UiCommand::OpenOrderFlowPanel(PanelSection::L2)),
     );
     frame(&mut app, &ctx);
     assert!(on_home(&app));
@@ -239,7 +240,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     apply_menu_command_on(
         &mut app,
         &ctx,
-        MenuCommand::Call(MenuCall::ApplyLayoutPreset(preset)),
+        MenuCommand::Ui(UiCommand::ApplyLayoutPreset(preset.id)),
     );
     assert_eq!(app.active_tab().canvas.layout, preset_layout(2));
 }
