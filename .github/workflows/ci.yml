@@ -7,13 +7,16 @@ name: CI
 #               reused (full CI already green at this head). Runs no Rust.
 #   gate        Every event. The fast checks: format, ratchet deltas, guards,
 #               generated-file drift, workflow policy, hooks, Python tests.
+#               It waits on classify only to skip the drift tests when
+#               linux-tests runs them anyway.
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
-#   fast        Draft PRs only. Clippy and tests for the affected crates.
-#   ci          Full Linux check: lint, build, wasm32 core, goldens, fuzz smoke.
-#   linux-tests Every workspace test on Linux.
+#   ci          Full Linux check: lint, build, wasm32 core and goldens, and a
+#               type-check of the fuzz targets (supply-chain.yml runs them daily).
+#   linux-tests Every workspace test on Linux, the CLI goldens among them.
 #   harness     The UI harness feature sets.
-#   windows, windows-heavy-tests, windows-tests, windows-app-tests
-#               The Windows build and the split of its tests.
+#   windows     The local transport tests on Windows, with their output shown.
+#   windows-heavy-tests, windows-tests, windows-app-tests
+#               The split of the Windows workspace tests.
 #   ci-ok       The one required check. Always runs, waits on every job above
 #               and passes only if none failed and full CI is proven at this head.
 #
@@ -79,6 +82,7 @@ jobs:
 
   # Fast checks on every event: format, ratchet deltas, guards, generated-file drift, workflow policy, hooks and Python tests.
   gate:
+    needs: classify
     if: >-
       github.event_name != 'pull_request' ||
       github.event.action != 'labeled' || github.event.label.name == 'full-ci'
@@ -95,12 +99,16 @@ jobs:
           cache-key: gate
           save-cache: "true"
       # -- Formatting ------------------------------------------------------
+      # Two checks, and both always run: the second runs rustfmt on every file
+      # in the control family folders, which catches files the module walk of
+      # `cargo fmt` misses.
       - name: Format
-        run: cargo fmt --all -- --check
-      - &format-control-families
-        name: Format control families
         shell: bash
-        run: find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} +
+        run: |
+          status=0
+          cargo fmt --all -- --check || status=1
+          find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} + || status=1
+          exit "$status"
       # -- Ratchets: nothing may grow past its limit --------------------------
       - name: Drop ratchet checkouts a cache restored
         shell: bash
@@ -119,7 +127,16 @@ jobs:
       # -- Guards and generated files -------------------------------------
       - name: Guard tests
         run: cargo test -p quantick-guards
+      # linux-tests' `cargo test --workspace` runs these same tests, so this
+      # step runs only when linux-tests does not: a prose or reused head, or a
+      # draft without the full-ci label. It is the negation of the full-job
+      # predicate for the events this job runs on.
       - name: Generated-file drift
+        if: >-
+          needs.classify.outputs.mode != 'build' ||
+          (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
+           github.event.pull_request.draft &&
+           !contains(github.event.pull_request.labels.*.name, 'full-ci'))
         run: |
           cargo test -p quantick-control -p quantick-operability
           cargo test -p quantick-control-wire --lib
@@ -160,39 +177,7 @@ jobs:
             *) echo "Unknown mode: $MODE"; exit 1 ;;
           esac
 
-  # Draft PRs: clippy and tests for the affected crates only.
-  fast:
-    needs: classify
-    if: >-
-      needs.classify.outputs.mode == 'build' &&
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.draft &&
-      (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: fast-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/rust-setup
-      - name: Aggregate ratchet delta
-        uses: ./.github/actions/ratchet-delta
-      - name: Affected crates
-        id: affected
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          python3 tools/ci/affected_crates.py --base "$BASE_SHA" --head "$HEAD_SHA" > affected.txt
-          echo "packages=$(sed 's/^/-p /' affected.txt | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
-      - name: Lint
-        run: cargo clippy ${{ steps.affected.outputs.packages }} --all-targets
-      - name: Test
-        run: cargo test ${{ steps.affected.outputs.packages }}
-
-  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, CLI goldens and a fuzz smoke run.
+  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime and a fuzz target type-check.
   ci:
     needs: classify
     if: &full-ci >-
@@ -265,31 +250,12 @@ jobs:
             | tar -xJ -C "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP/wasmtime-${WASMTIME_VERSION}-x86_64-linux:$PATH"
           cargo test --target wasm32-wasip1 -p quantick-engine --test '*'
-      - name: Headless CLI golden
-        run: |
-          cargo run -q -p quantick-cli -- crates/cli/tests/fixtures/trades.csv tick:3 \
-            | diff - crates/cli/tests/fixtures/tick3_golden.csv
-      - name: Headless CLI replay and control goldens
-        run: |
-          cargo run -q -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3 \
-            | diff - crates/cli/tests/fixtures/replay_tick3_golden.csv
-          cargo run -q -p quantick-cli -- control chart.summary crates/cli/tests/fixtures/session.csv tick:3 \
-            | diff - crates/cli/tests/fixtures/control_chart_summary_golden.json
-      - name: Install nightly Rust and cargo-fuzz
-        run: rustup toolchain install nightly --profile minimal
-      - name: Cache cargo-fuzz
-        id: cargo-fuzz
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cargo/bin/cargo-fuzz
-          key: cargo-fuzz-${{ runner.os }}-v1
-      - if: steps.cargo-fuzz.outputs.cache-hit != 'true'
-        run: cargo install cargo-fuzz --locked
-      - name: Fuzz smoke run
-        run: |
-          for t in pine_parse feed_binance_decode feed_hyperliquid_decode feed_mt5_decode control_request_decode; do
-            cargo +nightly fuzz run "$t" --fuzz-dir fuzz -- -max_total_time=20
-          done
+      # The fuzz targets live outside the workspace, so nothing else builds
+      # them on a pull request. A type-check on the pinned toolchain keeps a
+      # decoder change from breaking them; supply-chain.yml runs every target
+      # daily under nightly.
+      - name: Fuzz targets type-check
+        run: cargo check --manifest-path fuzz/Cargo.toml
 
   # Every workspace test on Linux.
   linux-tests:
@@ -339,7 +305,9 @@ jobs:
             echo "::endgroup::"
           done
 
-  # Windows format, clippy, build and the local transport tests.
+  # The local transport tests on Windows, with their output shown. Format,
+  # clippy and the build run on Linux in gate and ci; this job builds only the
+  # tree these tests need.
   windows:
     needs: classify
     if: *full-ci
@@ -352,15 +320,6 @@ jobs:
         with:
           desktop-deps: "false"
           cache-key: windows
-          save-cache: "true"
-          verbose-toolchain: "true"
-      - name: Format
-        run: cargo fmt --all -- --check
-      - *format-control-families
-      - name: Lint
-        run: cargo clippy --workspace --all-targets
-      - name: Build
-        run: cargo build --workspace
       - name: Test Windows descriptor authority and local transport
         run: cargo test -p quantick-control-local -- --nocapture
 
@@ -399,10 +358,12 @@ jobs:
         with:
           desktop-deps: "false"
           cache-key: windows
+          verbose-toolchain: "true"
       - name: Test
         run: cargo test --workspace --exclude quantick-ui-egui --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5
 
-  # Windows tests for the app crate.
+  # Windows tests for the app crate. Its dependency tree holds nearly every
+  # other crate's plus the GUI stack, so it writes the Windows cache.
   windows-app-tests:
     needs: classify
     if: *full-ci
@@ -415,6 +376,7 @@ jobs:
         with:
           desktop-deps: "false"
           cache-key: windows
+          save-cache: "true"
       - name: Test
         run: cargo test -p quantick-ui-egui
 
@@ -434,8 +396,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           NEEDS: ${{ toJSON(needs) }}
+          UNLABELLED_DRAFT: ${{ github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # Red here is by design, not a fault: a draft runs only gate. This
+          # job still runs and fails rather than skipping, because a branch
+          # rule reads a skipped required check as passing.
+          if [ "$UNLABELLED_DRAFT" = true ]; then
+            echo "::notice::Draft without the full-ci label: the full jobs did not run, so ci-ok stays red. Mark the PR ready, or add the full-ci label, for the full verdict."
+          fi
           if echo "$NEEDS" | jq -e 'any(.[]; .result == "failure")' >/dev/null; then
             echo "A job this run needs failed." >&2
             exit 1

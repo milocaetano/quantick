@@ -111,9 +111,9 @@ Some limits are **ratchets**: they only go down. All baselines, allowlists and e
 
 - **Classify.** Decides what a change needs: a full build, or only prose checks for a docs-only change.
 - **Gate.** Fast checks on every change: formatting, the guards and ratchet deltas, generated files, workflow rules, and the Python tests.
-- **Rust build.** Lint with clippy (warnings are errors), build, and test the crates a change affects.
-- **Extras.** The headless core builds for `wasm32`, the command-line goldens run, and parsers get a short fuzz run.
-- **Windows.** The Windows build and its tests.
+- **Rust build.** Lint with clippy (warnings are errors), build, and test the whole workspace, the command-line goldens among the tests. A draft runs only the gate until it is ready or labelled `full-ci`.
+- **Extras.** The headless core builds for `wasm32` and the fuzz targets type-check; the fuzz targets run daily.
+- **Windows.** The workspace tests on Windows.
 - **Supply chain.** `cargo deny` checks licenses, bans and advisories.
 - **`ci-ok`.** The one check branch protection requires; it is green only when the rest are.
 

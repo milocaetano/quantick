@@ -16,6 +16,8 @@ WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 FULL = (ROOT / ".claude/hooks/full_ci.sh").read_text(encoding="utf-8")
 JOBS = WORKFLOW.split("\njobs:\n", 1)[1]
 RATCHET_ACTION = (ROOT / ".github/actions/ratchet-delta/action.yml").read_text(encoding="utf-8")
+SUPPLY_CHAIN = (ROOT / ".github/workflows/supply-chain.yml").read_text(encoding="utf-8")
+FUZZ_MANIFEST = (ROOT / "fuzz/Cargo.toml").read_text(encoding="utf-8")
 
 
 def expression(source, event):
@@ -57,7 +59,7 @@ def folded_if(body):
 
 JOB_BODIES = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", JOBS, re.MULTILINE | re.DOTALL))
 REQUIRED = re.search(r"^FULL_CI_CHECKS='([^']+)'", FULL, re.MULTILINE)[1].split()
-RUST_JOBS = ["fast"] + [job for job in REQUIRED if job != "gate"]
+RUST_JOBS = [job for job in REQUIRED if job != "gate"]
 FULL_PREDICATE = re.search(r"^    if: &full-ci >-\n(.*?)^    [\w-]+:", JOB_BODIES["ci"],
                            re.MULTILINE | re.DOTALL)[1]
 
@@ -86,7 +88,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_required_jobs_are_every_gated_job(self):
         self.assertEqual("gate", REQUIRED[0])
-        self.assertEqual(set(REQUIRED) | {"classify", "fast", "rust-skip", "ci-ok"},
+        self.assertEqual(set(REQUIRED) | {"classify", "rust-skip", "ci-ok"},
                          set(JOB_BODIES))
         self.assertIn("RUST_SKIP_CHECK='rust-skip'", FULL)
 
@@ -134,9 +136,12 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_the_gate_carries_the_fast_checks(self):
         gate = JOB_BODIES["gate"]
-        self.assertNotRegex(gate, r"(?m)^    (?:needs|continue-on-error):")
+        # It waits on classify for the mode alone, and on nothing else.
+        self.assertEqual("classify", scalar(gate, "needs"))
+        self.assertNotIn("continue-on-error:", gate)
         self.assertIn("fetch-depth: 0", gate)
-        for step in ("cargo fmt --all -- --check",
+        for step in ("cargo fmt --all -- --check || status=1",
+                     "-exec rustfmt --edition 2024 --check {} + || status=1",
                      'git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"',
                      "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}",
                      "uses: ./.github/actions/ratchet-delta",
@@ -192,10 +197,10 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertNotIn("pipx", JOB_BODIES["gate"])
         self.assertIn("pipx run ruff check --select F tools/ bridge/mt5/", JOB_BODIES["ci"])
 
-    def test_the_four_ratchet_jobs_use_the_shared_action(self):
+    def test_the_three_ratchet_jobs_use_the_shared_action(self):
         users = sorted(name for name, body in JOB_BODIES.items()
                        if "uses: ./.github/actions/ratchet-delta" in body)
-        self.assertEqual(["fast", "gate", "linux-tests", "windows-heavy-tests"], users)
+        self.assertEqual(["gate", "linux-tests", "windows-heavy-tests"], users)
         self.assertNotIn("--export-env", re.sub(r"(?m)^ *#.*$", "", WORKFLOW))
 
     def test_fmt_runs_once_on_linux(self):
@@ -226,12 +231,42 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertFalse(expression(folded_if(JOB_BODIES["rust-skip"]), event()))
         self.assertEqual("classify", scalar(JOB_BODIES["rust-skip"], "needs"))
 
-    def test_draft_fast_signal(self):
-        fast = folded_if(JOB_BODIES["fast"])
-        self.assertTrue(expression(fast, event(draft=True)))
-        self.assertTrue(expression(fast, event(draft=True, labels=("full-ci",))))
-        self.assertFalse(expression(fast, event()))
-        self.assertFalse(expression(fast, event(name="push")))
+    def test_drift_runs_exactly_when_linux_tests_does_not(self):
+        # linux-tests' `cargo test --workspace` runs the drift tests too, so
+        # the gate skips them only where that job runs, and on every other
+        # event the gate runs is the one place they run.
+        gate = JOB_BODIES["gate"]
+        drift = re.search(r"- name: Generated-file drift\n        if: >-\n(.*?)^        run:",
+                          gate, re.MULTILINE | re.DOTALL)[1]
+        for mode in ("build", "prose", "reused"):
+            for fixture in (event(name="push", mode=mode), event(mode=mode),
+                            event(draft=True, mode=mode),
+                            event(draft=True, labels=("full-ci",), mode=mode),
+                            event(action="ready_for_review", mode=mode),
+                            event(action="labeled", label="full-ci", labels=("full-ci",), mode=mode),
+                            event(draft=True, action="labeled", label="full-ci",
+                                  labels=("full-ci",), mode=mode)):
+                with self.subTest(event=fixture):
+                    self.assertTrue(expression(folded_if(gate), fixture))
+                    self.assertEqual(not expression(FULL_PREDICATE, fixture),
+                                     expression(drift, fixture))
+        self.assertEqual(scalar(JOB_BODIES["linux-tests"], "run"), "cargo test --workspace")
+
+    def test_no_job_runs_on_drafts_alone(self):
+        # The draft-only job is gone: a draft runs gate, and the full jobs
+        # once it is ready or labelled `full-ci`.
+        for name in set(JOB_BODIES) - {"classify", "gate", "rust-skip", "ci-ok"}:
+            with self.subTest(job=name):
+                self.assertFalse(expression(folded_if(JOB_BODIES[name]), event(draft=True)))
+
+    def test_the_nightly_fuzz_runs_every_target(self):
+        targets = re.findall(r'^\[\[bin\]\]\nname = "([\w-]+)"', FUZZ_MANIFEST, re.MULTILINE)
+        self.assertIn("control_request_decode", targets)
+        matrix = re.search(r"^        target:\n((?:          - [\w-]+\n)+)", SUPPLY_CHAIN, re.MULTILINE)[1]
+        self.assertEqual(sorted(targets), sorted(re.findall(r"- ([\w-]+)", matrix)))
+        # A pull request type-checks them and runs none.
+        self.assertIn("cargo check --manifest-path fuzz/Cargo.toml", JOB_BODIES["ci"])
+        self.assertNotIn("fuzz run", WORKFLOW)
 
     def test_ready_after_a_full_ci_label_reuses_only_a_finished_green_run(self):
         decide = JOB_BODIES["classify"].split("name: Decide what this head needs", 1)[1]
