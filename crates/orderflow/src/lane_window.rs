@@ -3,7 +3,6 @@
 //!
 //! Time only: no pixel, colour or style type lives here.
 
-use crate::config::finite_clamp;
 use crate::history::TapeAge;
 
 /// Default zoom of the lane's time window: one typical bar's worth of market time.
@@ -75,12 +74,11 @@ impl LaneWindow {
     pub fn sanitize(&mut self) {
         match self {
             Self::Auto { zoom } => {
-                *zoom = finite_clamp(
-                    *zoom,
-                    MIN_LIVE_LANE_ZOOM,
-                    MAX_LIVE_LANE_ZOOM,
-                    DEFAULT_LIVE_LANE_ZOOM,
-                );
+                *zoom = if zoom.is_finite() {
+                    zoom.clamp(MIN_LIVE_LANE_ZOOM, MAX_LIVE_LANE_ZOOM)
+                } else {
+                    DEFAULT_LIVE_LANE_ZOOM
+                };
             }
             Self::Fixed { ms } => {
                 *ms = (*ms).clamp(MIN_LIVE_LANE_WINDOW_MS, MAX_LIVE_LANE_WINDOW_MS);

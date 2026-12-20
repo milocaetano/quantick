@@ -220,7 +220,7 @@ impl IntensityMode {
     }
 }
 
-pub(crate) fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
+fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
     if value.is_finite() {
         value.clamp(low, high)
     } else {
