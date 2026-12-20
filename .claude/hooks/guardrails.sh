@@ -920,10 +920,10 @@ GATE_DEADLINE_SECONDS=7
 pr_gate() {
     gate_raw=$(json_string_field command)
     # Every Bash call passes here, and each spawn costs tens of milliseconds on
-    # Windows. Only a command naming `gh` before `pr` or `api`, or the review
-    # marker, reaches the deep check.
+    # Windows. Only a command naming `gh` (or `gh.exe`, or `gh` and a JSON
+    # `\t`) before `pr` or `api`, or the review marker, reaches the deep check.
     case "$gate_raw" in
-        *[gG][hH][[:space:]]*[pP][rR]* | *[gG][hH][[:space:]]*[aA][pP][iI]* | \
+        *[gG][hH][[:space:].\\]*[pP][rR]* | *[gG][hH][[:space:].\\]*[aA][pP][iI]* | \
             *[cC][oO][dD][eE]-[rR][eE][vV][iI][eE][wW]-[oO][kK]*) ;;
         *) exit 0 ;;
     esac

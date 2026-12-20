@@ -569,6 +569,8 @@ for spelling in \
     "env GH_TOKEN=x gh pr create --fill" \
     "GH_PROMPT_DISABLED=1 gh pr create --fill" \
     "eval 'gh pr create --fill'" \
+    "/c/tools/GH.exe pr create --fill" \
+    "gh\\tpr create --fill" \
     "{ gh pr create --fill; }" \
     "x=\$(gh pr create --fill)" \
     "echo \`gh pr create --fill\`" \
