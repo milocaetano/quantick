@@ -203,7 +203,7 @@ pub enum IntensityMode {
     /// ([`HeatScale`](super::projection::HeatScale)) as it stood when the
     /// band began; before any book was measured a band reads the presence
     /// band, never a reference taken from what is drawn.
-    VisibleP99,
+    BookScale,
     /// Use an explicit quantity as full intensity.
     Fixed(Decimal),
 }
@@ -212,7 +212,7 @@ impl IntensityMode {
     fn sanitized(self) -> Self {
         match self {
             Self::Fixed(maximum) if maximum > Decimal::ZERO => Self::Fixed(maximum),
-            Self::Fixed(_) | Self::VisibleP99 => Self::VisibleP99,
+            Self::Fixed(_) | Self::BookScale => Self::BookScale,
         }
     }
 }
@@ -389,7 +389,7 @@ impl Default for HeatmapConfig {
             max_aggressions: 1_000_000,
             max_visible_cells: 12_000,
             max_aggression_primitives: 700,
-            intensity_mode: IntensityMode::VisibleP99,
+            intensity_mode: IntensityMode::BookScale,
             heat_profile: HeatProfile::default(),
         }
     }

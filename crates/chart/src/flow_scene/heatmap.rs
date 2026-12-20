@@ -206,10 +206,7 @@ fn gaps(
     let layout = frame.layout;
     let palette = palette_of(style);
     let gaps = drawn_gaps(frame.projection, frame.current_book_live);
-    let shifted = gaps.filter_map(|gap| match layout.lane_shift {
-        Some(shift) => shift.gap(gap),
-        None => Some(gap),
-    });
+    let shifted = gaps.filter_map(|gap| layout.transform.gap(gap));
     for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane

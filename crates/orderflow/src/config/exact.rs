@@ -159,8 +159,8 @@ impl Exact for IntensityMode {
     fn exact(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Fixed(maximum), Self::Fixed(other)) => maximum.exact(other),
-            (Self::VisibleP99, Self::VisibleP99) => true,
-            (Self::VisibleP99 | Self::Fixed(_), _) => false,
+            (Self::BookScale, Self::BookScale) => true,
+            (Self::BookScale | Self::Fixed(_), _) => false,
         }
     }
 }

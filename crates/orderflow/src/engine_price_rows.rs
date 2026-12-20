@@ -2,7 +2,7 @@
 //! on each side, held while a vertical pan or a price zoom stays inside it.
 //!
 //! The painter maps a frame built on one price window onto the axis painted
-//! now ([`PriceShift`](crate::projection::PriceShift)), so heat built past the
+//! now ([`MarketTransform`](crate::projection::MarketTransform)), so heat built past the
 //! axis is already there when a drag exposes it, on the same frame as the
 //! bubbles. Holding the rows also holds what they key: the settled half is
 //! not rebuilt, and the adaptive grouping, measured on the span the rows were

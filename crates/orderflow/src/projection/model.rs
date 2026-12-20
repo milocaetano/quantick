@@ -374,11 +374,11 @@ pub struct HeatmapProjection {
     pub live_now_x: Option<f64>,
     /// The lane's `(start, end)` market time its cells, gaps and reductions
     /// were placed on, which a painter maps onto the tape's clock
-    /// ([`LaneShift`](super::LaneShift)); `None` keeps them where they are.
+    /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
     pub lane_ms: Option<(i64, i64)>,
     /// The price window its rows, gaps, reductions and best bid and ask were
     /// placed on, which a painter maps onto the axis it paints now
-    /// ([`PriceShift`](super::PriceShift)); `None` keeps them where they are.
+    /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
     pub price_window: Option<PriceWindow>,
     /// Exact visual grouping resolved for this frame.
     pub effective_grouping: EffectiveGrouping,

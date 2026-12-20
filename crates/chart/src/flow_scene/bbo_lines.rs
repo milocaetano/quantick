@@ -65,16 +65,17 @@ pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
     Some(layer(layout.lane_rect(), prims))
 }
 
-/// Screen x of a line vertex on the tape's clock ([`LaneShift::line_x`]):
+/// Screen x of a line vertex on the tape's clock ([`MarketTransform::line_x`]):
 /// one the shift moved before the opening runs on left of it, clipped there,
 /// rather than piling onto the divider.
 ///
-/// [`LaneShift::line_x`]: quantick_orderflow::projection::LaneShift::line_x
+/// [`MarketTransform::line_x`]: quantick_orderflow::projection::MarketTransform::line_x
 fn lane_x(layout: ProjectedLayout<'_>, x: f64) -> f32 {
     let tape = layout.with_lane_only();
-    let Some(shift) = layout.lane_shift else {
+    let shift = layout.transform;
+    if !shift.moves_time() {
         return tape.x(x);
-    };
+    }
     let regions = layout.slot_count.max(1) as f64;
     let opening = (regions - 1.0) / regions;
     let x = shift.line_x(x);

@@ -12,7 +12,7 @@ use quantick_orderflow::engine::VisibleOrderflow;
 pub use quantick_orderflow::projection::EventBand;
 use quantick_orderflow::projection::TapeHorizontalGeometry as TapeGeometry;
 use quantick_orderflow::projection::finite_unit_f64;
-use quantick_orderflow::projection::{HeldHeat, LaneShift, PriceShift};
+use quantick_orderflow::projection::{HeldHeat, MarketTransform};
 use quantick_orderflow::{HeatmapCell, PaneGeometry, lane_bars};
 
 use crate::viewport::Viewport;
@@ -265,12 +265,10 @@ pub struct ProjectedLayout<'a> {
     /// Native tape time inset the lane's depth, reductions and picking share
     /// with the dots; `None` keeps them linear (see `from_style`).
     pub tape_geometry: Option<TapeGeometry>,
-    /// The lane's book moved onto the tape's clock its dots are placed on;
-    /// `None` paints it where it was projected.
-    pub lane_shift: Option<LaneShift>,
-    /// The frame's rows moved onto the price axis painted now; `None` paints
-    /// them where they were projected.
-    pub price_shift: Option<PriceShift>,
+    /// The frame's book moved onto the tape's clock its dots are placed on
+    /// and the price axis painted now; the identity paints it where it was
+    /// projected.
+    pub transform: MarketTransform,
 }
 
 impl<'a> ProjectedLayout<'a> {
@@ -299,34 +297,29 @@ impl<'a> ProjectedLayout<'a> {
             inverted: false,
             lane_only: false,
             tape_geometry: None,
-            lane_shift: None,
-            price_shift: None,
+            transform: MarketTransform::IDENTITY,
         }
     }
 
-    /// The same layout painting the lane's book `shift`ed onto the tape's clock.
+    /// The same layout painting the frame's book through `transform`.
     #[must_use]
-    pub fn with_lane_shift(mut self, shift: Option<LaneShift>) -> Self {
-        self.lane_shift = shift;
-        self
-    }
-
-    /// The same layout painting the frame's rows `shift`ed onto the axis.
-    #[must_use]
-    pub fn with_price_shift(mut self, shift: Option<PriceShift>) -> Self {
-        self.price_shift = shift;
+    pub fn with_transform(mut self, transform: MarketTransform) -> Self {
+        self.transform = transform;
         self
     }
 
     /// The same layout painting `frame`'s book where the bubbles are placed
-    /// this frame: on the tape's clock ([`LaneShift`]) and on `axis`, the
-    /// `(low, high)` price axis painted now ([`PriceShift`]). The depth pass
-    /// and the pointer both go through here, so they read the same rows.
+    /// this frame: on the tape's clock and on `axis`, the `(low, high)` price
+    /// axis painted now ([`MarketTransform::between`]). The depth pass and
+    /// the pointer both go through here, so they read the same rows.
     #[must_use]
     pub fn on_frame(self, frame: &VisibleOrderflow, axis: Option<(f64, f64)>) -> Self {
-        let lane = LaneShift::between(&frame.projection, frame.live_edge, frame.slot_count);
-        let price = axis.and_then(|axis| PriceShift::between(&frame.projection, axis));
-        self.with_lane_shift(lane).with_price_shift(price)
+        self.with_transform(MarketTransform::between(
+            &frame.projection,
+            frame.live_edge,
+            frame.slot_count,
+            axis,
+        ))
     }
 
     /// The same layout painting `held`, the book beside a tape held in the
@@ -335,10 +328,11 @@ impl<'a> ProjectedLayout<'a> {
     /// rows it was read on.
     #[must_use]
     pub fn on_held(self, held: &HeldHeat, axis: Option<(f64, f64)>) -> Self {
-        let price = axis.and_then(|axis| PriceShift::between(&held.projection, axis));
-        self.with_lane_only()
-            .with_lane_shift(held.shift)
-            .with_price_shift(price)
+        let transform = match axis {
+            Some(axis) => held.shift.onto_axis(&held.projection, axis),
+            None => held.shift,
+        };
+        self.with_lane_only().with_transform(transform)
     }
 
     /// The same layout upside down when `inverted` — see the field's note.
@@ -525,9 +519,7 @@ impl<'a> ProjectedLayout<'a> {
     /// hidden by its pane's clip rather than piled on the edge.
     #[must_use]
     pub fn y_unclamped(self, normalized: f64) -> f32 {
-        let normalized = self
-            .price_shift
-            .map_or(normalized, |shift| shift.y(normalized));
+        let normalized = self.transform.y(normalized);
         let unit = if normalized.is_finite() {
             normalized as f32
         } else {
@@ -561,15 +553,10 @@ impl<'a> ProjectedLayout<'a> {
     /// The native tape's book spans its whole lane (`book_span_px`).
     #[must_use]
     pub fn heat_cell_rect(self, cell: &HeatmapCell, min: f32, live: bool) -> FlowRect {
-        let shifted;
-        let cell = match self.lane_shift.map(|shift| shift.cell(cell)) {
-            Some(Some(moved)) => {
-                shifted = moved;
-                &shifted
-            }
-            Some(None) => return FlowRect::NOTHING,
-            None => cell,
+        let Some(cell) = self.transform.cell(cell) else {
+            return FlowRect::NOTHING;
         };
+        let cell = cell.as_ref();
         let (top, bottom) = (self.y(cell.y0), self.y(cell.y1));
         match self.tape_x(|tape| tape.book_span_px(cell, self.slot_count, live)) {
             // A lead cut away at the pane edge paints and hits nothing.

@@ -256,7 +256,7 @@ impl LiquidityHistory {
                 self.config.gamma,
                 self.config.heat_profile.band_ranks,
             ),
-            IntensityMode::VisibleP99 => self.heat_scales.at(time_ms),
+            IntensityMode::BookScale => self.heat_scales.at(time_ms),
         }
     }
 

@@ -708,3 +708,63 @@ fn a_truncation_before_the_held_window_colours_again_what_began_before_it() {
     );
     assert_eq!(**heat, fresh, "the book a read from scratch gives");
 }
+
+/// Every band seen on more than one step keeps the colour it was first
+/// drawn with: past heat never changes colour once drawn.
+fn assert_colours_kept<'a>(
+    steps: impl Iterator<Item = (i64, &'a [crate::projection::HeatmapCell])>,
+) {
+    use crate::projection::tests::heat_colour_tests::colour_by_band;
+    let mut seen = std::collections::BTreeMap::new();
+    let mut compared = 0;
+    for (step, cells) in steps {
+        for (band, colour) in colour_by_band(cells) {
+            let first = *seen.entry(band).or_insert(colour);
+            assert_eq!(first, colour, "{band:?} recoloured at step {step}");
+            compared += 1;
+        }
+    }
+    assert!(compared > 10, "the fixture compares bands: {compared}");
+}
+
+/// A held tape dragged ten steps into the past re-reads its book, never its
+/// colours.
+#[test]
+fn a_held_band_keeps_its_colour_across_a_ten_step_pan() {
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let end_ms = latest(&trades) - 2 * WINDOW_MS;
+    let pasts: Vec<_> = (0..10)
+        .map(|step| panned(&mut engine, &trades, end_ms - step * 3_000).0)
+        .collect();
+    assert_colours_kept(
+        pasts
+            .iter()
+            .enumerate()
+            .map(|(step, past)| (step as i64, past.heat.cells.as_slice())),
+    );
+}
+
+/// The live lane sliding ten steps on its clock keeps every band's colour.
+#[test]
+fn a_lane_band_keeps_its_colour_across_a_ten_step_slide() {
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    engine.set_tape_end(None);
+    let now = latest(&trades);
+    let frames: Vec<_> = (0..10)
+        .map(|step| {
+            let mut ask = request(&trades);
+            ask.lane_now_ms = Some(now - 9_000 + step * 1_000);
+            engine
+                .project(&ask, SettledAge::Due)
+                .expect("the tape projects")
+        })
+        .collect();
+    assert_colours_kept(
+        frames
+            .iter()
+            .enumerate()
+            .map(|(step, frame)| (step as i64, frame.projection.cells.as_slice())),
+    );
+}

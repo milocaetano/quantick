@@ -227,7 +227,7 @@ fn grouped_cells_colour_by_their_largest_level() {
 fn resting_size_is_always_painted() {
     // A one-lot level beside a 100,000-lot wall, and an empty level between.
     let mut config = heat_config(DisplayGrouping::Native);
-    config.intensity_mode = IntensityMode::VisibleP99;
+    config.intensity_mode = IntensityMode::BookScale;
     let mut history = LiquidityHistory::new(config);
     history
         .install_snapshot(
@@ -576,7 +576,9 @@ fn breathing(config: HeatmapConfig) -> LiquidityHistory {
 
 /// Each band's colour keyed by what no pan moves: side, bucket,
 /// generation and size. A key two bands share is left out.
-fn colour_by_band(cells: &[HeatmapCell]) -> BTreeMap<(bool, Decimal, u64, Decimal), (u32, u32)> {
+pub(crate) fn colour_by_band(
+    cells: &[HeatmapCell],
+) -> BTreeMap<(bool, Decimal, u64, Decimal), (u32, u32)> {
     let mut seen: BTreeMap<_, Option<(u32, u32)>> = BTreeMap::new();
     for cell in cells {
         let key = (
@@ -602,7 +604,7 @@ fn colour_by_band(cells: &[HeatmapCell]) -> BTreeMap<(bool, Decimal, u64, Decima
 #[test]
 fn colour_of_a_sealed_cell_is_unchanged_across_a_ten_step_pan() {
     let mut config = heat_config(DisplayGrouping::Native);
-    config.intensity_mode = IntensityMode::VisibleP99;
+    config.intensity_mode = IntensityMode::BookScale;
     let history = breathing(config);
     let closed: Vec<Bar> = (0..120).map(|i| bar(i * 1_000, i * 1_000 + 999)).collect();
     let mut blocks = HeatBlocks::default();

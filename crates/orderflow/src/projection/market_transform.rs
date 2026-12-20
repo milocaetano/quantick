@@ -1,0 +1,293 @@
+//! A frame's book moved, at paint, from the market coordinates it was placed
+//! on to the clock and the price axis painted now.
+//!
+//! Lane cells, gaps and reductions hold normalized x on the lane window they
+//! were projected for ([`HeatmapProjection::lane_ms`]); cells, gaps,
+//! reductions and the best bid and ask hold normalized y on the price window
+//! they were projected for ([`HeatmapProjection::price_window`]). The dots and
+//! bubbles are placed on the tape's clock and the current axis every frame.
+//! The painter and the pointer map the first onto the second through this one
+//! transform, so every layer lands on the same time and price in the same
+//! frame. Lane fractions are linear in market time and normalized y in price,
+//! so both maps are affine; bars are not touched.
+use std::borrow::Cow;
+
+use super::{GapPrimitive, HeatmapCell, HeatmapProjection};
+use crate::LiveEdge;
+
+/// The affine maps from where a frame's book was placed to where it is
+/// painted now: lane fractions on the projected window onto the current one,
+/// over a frame of `regions` slots whose last is the lane, and normalized y on
+/// the projected price window onto the current axis. Each half is the
+/// identity when nothing moved on its axis ([`Self::IDENTITY`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MarketTransform {
+    time: Option<TimeMap>,
+    price: Option<PriceMap>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TimeMap {
+    scale: f64,
+    offset: f64,
+    regions: f64,
+    /// Lane fractions of the current window every cell's lead span is cut
+    /// to: a held tape's book, read beyond the lead it shows
+    /// ([`MarketTransform::held`]).
+    clip: Option<(f64, f64)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PriceMap {
+    scale: f64,
+    offset: f64,
+}
+
+impl MarketTransform {
+    /// Paints everything where it was placed.
+    pub const IDENTITY: Self = Self {
+        time: None,
+        price: None,
+    };
+
+    /// From where `projection`'s lane was placed onto the lane ending at
+    /// `edge`, and from its price window onto `axis`, a `(low, high)` range.
+    /// Each half stays the identity when either side of it is unknown,
+    /// degenerate or the same.
+    #[must_use]
+    pub fn between(
+        projection: &HeatmapProjection,
+        edge: Option<LiveEdge>,
+        regions: usize,
+        axis: Option<(f64, f64)>,
+    ) -> Self {
+        let time = Self::on_clock(projection, edge, regions);
+        match axis {
+            Some(axis) => time.onto_axis(projection, axis),
+            None => time,
+        }
+    }
+
+    /// The time half alone: from where `projection`'s lane was placed onto
+    /// the lane ending at `edge`.
+    #[must_use]
+    pub fn on_clock(
+        projection: &HeatmapProjection,
+        edge: Option<LiveEdge>,
+        regions: usize,
+    ) -> Self {
+        let time = projection
+            .lane_ms
+            .zip(edge)
+            .and_then(|((start, end), edge)| {
+                let now_start = edge.now_ms.saturating_sub(edge.window_ms.max(1));
+                let window = (edge.now_ms - now_start) as f64;
+                ((start, end) != (now_start, edge.now_ms) && regions > 0 && end > start).then(
+                    || TimeMap {
+                        scale: (end - start) as f64 / window,
+                        offset: (start - now_start) as f64 / window,
+                        regions: regions as f64,
+                        clip: None,
+                    },
+                )
+            });
+        Self { time, price: None }
+    }
+
+    /// From cells placed on the lane window `reference`, `(start, end)`,
+    /// onto the window of `window_ms` ending at `end_ms`, each cell's span
+    /// cut to `clip`, lane fractions of that window: a held tape's book,
+    /// placed once and moved by every pan. A time half even onto `reference`
+    /// itself, so the cut always holds; the identity for no regions or an
+    /// empty reference.
+    #[must_use]
+    pub fn held(
+        reference: (i64, i64),
+        (end_ms, window_ms): (i64, i64),
+        regions: usize,
+        clip: (f64, f64),
+    ) -> Self {
+        let (start, end) = reference;
+        let window = window_ms.max(1) as f64;
+        let now_start = end_ms.saturating_sub(window_ms.max(1));
+        let time = (regions > 0 && end > start).then(|| TimeMap {
+            scale: (end - start) as f64 / window,
+            offset: (start - now_start) as f64 / window,
+            regions: regions as f64,
+            clip: Some(clip),
+        });
+        Self { time, price: None }
+    }
+
+    /// The same time half, with the price half from `projection`'s price
+    /// window onto `axis`, a `(low, high)` range; the identity there when
+    /// either is unknown, degenerate or they are the same.
+    #[must_use]
+    pub fn onto_axis(self, projection: &HeatmapProjection, axis: (f64, f64)) -> Self {
+        let price = projection.price_window.and_then(|built| {
+            let (low, high) = (decimal_f64(built.low)?, decimal_f64(built.high)?);
+            let span = axis.1 - axis.0;
+            let map = PriceMap {
+                scale: (high - low) / span,
+                offset: (axis.1 - high) / span,
+            };
+            let identity = map.scale == 1.0 && map.offset == 0.0;
+            (span.is_finite() && span > 0.0 && map.offset.is_finite() && !identity).then_some(map)
+        });
+        Self { price, ..self }
+    }
+
+    /// The same time half, painting every row where it was placed.
+    #[must_use]
+    pub fn time_only(self) -> Self {
+        Self {
+            price: None,
+            ..self
+        }
+    }
+
+    /// Whether the time half moves anything.
+    #[must_use]
+    pub fn moves_time(self) -> bool {
+        self.time.is_some()
+    }
+
+    /// Normalized `y` on the projected window, on the current axis. Not
+    /// clamped: a row the pan moved off the axis is clipped by the painter.
+    #[must_use]
+    pub fn y(self, y: f64) -> f64 {
+        self.price.map_or(y, |map| y * map.scale + map.offset)
+    }
+
+    /// A lane fraction (zero the opening, one NOW) on the current window.
+    #[must_use]
+    pub fn fraction(self, fraction: f64) -> f64 {
+        self.time.map_or(fraction, |time| time.fraction(fraction))
+    }
+
+    /// A reduction's `x`: `None` once it left the lane's window.
+    #[must_use]
+    pub fn point(self, x: f64) -> Option<f64> {
+        let Some(time) = self.time else {
+            return Some(x);
+        };
+        match time.lane_fraction(x) {
+            None => Some(x),
+            Some(fraction) => (0.0..=1.0).contains(&fraction).then(|| time.x(fraction)),
+        }
+    }
+
+    /// A line vertex's `x` on the current window, not cut to the lane: a
+    /// stepped line keeps its run into the opening, which the painter clips.
+    #[must_use]
+    pub fn line_x(self, x: f64) -> f64 {
+        self.time.map_or(x, |time| {
+            time.lane_fraction(x)
+                .map_or(x, |fraction| (time.regions - 1.0 + fraction) / time.regions)
+        })
+    }
+
+    /// `cell` on the current window, borrowed when the time half moves
+    /// nothing; `None` once it left the lane's, or the cut ([`Self::held`])
+    /// left it no span. The current book keeps its row: it is carried to NOW
+    /// wherever it starts. Its `y` stays where it was placed: [`Self::y`]
+    /// maps it.
+    #[must_use]
+    pub fn cell(self, cell: &HeatmapCell) -> Option<Cow<'_, HeatmapCell>> {
+        let Some(time) = self.time else {
+            return Some(Cow::Borrowed(cell));
+        };
+        let (x0, x1, lead_span) =
+            time.interval((cell.x0, cell.x1), cell.lead_span, cell.current_book)?;
+        let lead_span = match (time.clip, lead_span) {
+            (Some((low, high)), Some((from, to))) => {
+                let cut = (from.max(low), to.min(high));
+                if cut.1 <= cut.0 {
+                    return None;
+                }
+                Some(cut)
+            }
+            (_, lead_span) => lead_span,
+        };
+        Some(Cow::Owned(HeatmapCell {
+            x0,
+            x1,
+            lead_span: time.held_lead(lead_span),
+            ..cell.clone()
+        }))
+    }
+
+    /// `gap` on the current window, copied only when it moved; `None` once it
+    /// left the lane's.
+    #[must_use]
+    pub fn gap(self, gap: Cow<'_, GapPrimitive>) -> Option<Cow<'_, GapPrimitive>> {
+        let Some(time) = self.time else {
+            return Some(gap);
+        };
+        let (x0, x1, lead_span) = time.interval((gap.x0, gap.x1), gap.lead_span, false)?;
+        let moved @ (x0, x1, lead_span) = (x0, x1, time.held_lead(lead_span));
+        if moved == (gap.x0, gap.x1, gap.lead_span) {
+            return Some(gap);
+        }
+        Some(Cow::Owned(GapPrimitive {
+            x0,
+            x1,
+            lead_span,
+            ..gap.into_owned()
+        }))
+    }
+}
+
+impl TimeMap {
+    fn fraction(self, fraction: f64) -> f64 {
+        fraction * self.scale + self.offset
+    }
+
+    /// Normalized `x` as a lane fraction on the current window; `None` for a
+    /// bar's, left of the lane. A held book ([`MarketTransform::held`]) has
+    /// no bars: left of the opening is its lane before the reference window.
+    fn lane_fraction(self, x: f64) -> Option<f64> {
+        let opening = self.regions - 1.0;
+        (self.clip.is_some() || x * self.regions >= opening)
+            .then(|| self.fraction(x * self.regions - opening))
+    }
+
+    /// A lane fraction back to normalized x, cut to the lane.
+    fn x(self, fraction: f64) -> f64 {
+        (self.regions - 1.0 + fraction.clamp(0.0, 1.0)) / self.regions
+    }
+
+    /// `(x0, x1)` and the lead span of an interval on the current window: a
+    /// bar's, one starting left of the lane, as it is; `None` once a lane run
+    /// with a width has none left, unless `keep`.
+    fn interval(self, (x0, x1): (f64, f64), lead: Option<(f64, f64)>, keep: bool) -> Option<Span> {
+        let Some(from) = self.lane_fraction(x0) else {
+            return Some((x0, x1, lead));
+        };
+        let lead = lead.map(|(from, to)| (self.fraction(from), self.fraction(to)));
+        let to = self.fraction(x1 * self.regions - (self.regions - 1.0));
+        let (left, right) = (self.x(from), self.x(to));
+        (keep || lead.is_some() || right > left || x1 <= x0).then_some((left, right, lead))
+    }
+
+    /// A held book's span ([`MarketTransform::held`]) on the current window:
+    /// kept only where it reaches an inset; inside the window `x0..x1` places
+    /// it, as the window's own pieces are, with or without insets.
+    fn held_lead(self, lead_span: Option<(f64, f64)>) -> Option<(f64, f64)> {
+        match self.clip {
+            Some(_) => lead_span.filter(|&(from, to)| from < 0.0 || to > 1.0),
+            None => lead_span,
+        }
+    }
+}
+
+/// Normalized `x0`, `x1` and a lead span.
+type Span = (f64, f64, Option<(f64, f64)>);
+
+fn decimal_f64(value: rust_decimal::Decimal) -> Option<f64> {
+    rust_decimal::prelude::ToPrimitive::to_f64(&value)
+}
+
+#[cfg(test)]
+#[path = "market_transform_tests.rs"]
+mod tests;
