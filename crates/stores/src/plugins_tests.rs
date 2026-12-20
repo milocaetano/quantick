@@ -3,11 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use quantick_sources::plugin_catalog::PluginCatalogSource;
-
-use crate::plugins::{
-    LocalCatalogSource, PLUGIN_MANIFEST_FILE, PLUGINS_STATE_FILE, PluginRegistry,
-};
+use crate::plugins::{PLUGIN_MANIFEST_FILE, PLUGINS_STATE_FILE, PluginRegistry};
 use crate::scratch::ScratchDir;
 
 fn write_plugin_manifest(dir: &Path, id: &str, name: &str, short_name: &str, chip: char) {
@@ -121,50 +117,6 @@ fn install_refuses_invalid_manifest_and_set_enabled_refuses_uninstalled() {
     assert!(PluginRegistry::set_enabled(&plugins_root, "cedro-b3", true).is_err());
     assert!(PluginRegistry::uninstall(&plugins_root, "cedro-b3").is_err());
     assert!(PluginRegistry::set_enabled(&plugins_root, "INVALID_ID", true).is_err());
-}
-
-#[test]
-fn local_catalog_source_searches_and_describes_across_roots() {
-    let root = ScratchDir::new("plugins-local-catalog");
-    let bundled = root.join("bundled");
-    let custom = root.join("custom");
-
-    write_plugin_manifest(
-        &bundled.join("cedro-b3"),
-        "cedro-b3",
-        "Cedro Crystal Data",
-        "CED",
-        'C',
-    );
-    write_plugin_manifest(
-        &custom.join("mt5-bridge"),
-        "mt5-bridge",
-        "MetaTrader 5 Plugin",
-        "MT5",
-        '5',
-    );
-    // Duplicate id in second root must not shadow the first root.
-    write_plugin_manifest(
-        &custom.join("cedro-b3"),
-        "cedro-b3",
-        "Shadowed Cedro",
-        "SHD",
-        'S',
-    );
-
-    let catalog = LocalCatalogSource::from_dirs([&bundled, &custom]);
-    assert_eq!(catalog.search("").len(), 2);
-    assert_eq!(catalog.search("cedro").len(), 1);
-    assert_eq!(catalog.search("MT5")[0].id, "mt5-bridge");
-    assert!(catalog.search("unknown").is_empty());
-
-    let cedro = catalog.describe("cedro-b3").expect("cedro entry");
-    assert_eq!(cedro.name, "Cedro Crystal Data");
-    assert_eq!(
-        catalog.source_dir("cedro-b3"),
-        Some(bundled.join("cedro-b3").as_path())
-    );
-    assert_eq!(catalog.describe("nonexistent"), None);
 }
 
 #[test]

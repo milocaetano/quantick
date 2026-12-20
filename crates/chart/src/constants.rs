@@ -54,10 +54,6 @@ pub(crate) const TIME_LABEL_MIN_GAP_PX: f32 = 12.0;
 /// A floor on the spacing, never a cap.
 pub(crate) const TIME_LABEL_SPACING_PX: f32 = 110.0;
 
-/// Fewest time labels a strip is worth writing at a given format. Below two
-/// there is no scale to read, and the strip is written in a shorter format instead.
-pub(crate) const TIME_MIN_LABELS: usize = 2;
-
 /// Time label font size, in pixels.
 pub const TIME_LABEL_FONT_PX: f32 = 10.0;
 
