@@ -3,8 +3,8 @@
 //! Three rules live here, and all guard against drift nobody notices.
 //!
 //! The dependency direction `CLAUDE.md` states. That line is the contract a
-//! reviewer cites to call a reverse edge a blocker, so it fails when it stops
-//! matching the workspace.
+//! reviewer cites to call a reverse edge a blocker, so the guard fails when
+//! the line stops matching the workspace.
 //!
 //! And where a third-party version may be written down — in
 //! `[workspace.dependencies]` in the root manifest, inherited from there, so
@@ -27,8 +27,8 @@
 //! tree first, so "did I just add a reverse edge?" would be asked only by a
 //! session building that crate. Here it costs what every other guard costs,
 //! which is the whole argument of [`crate`]'s own doc comment: a check nobody
-//! can afford to ask is a check
-//! that runs late, and late is exactly when its finding costs the most.
+//! can afford to ask is a check that runs late, and late is exactly when its
+//! finding costs the most.
 //!
 //! # Where each finding's rule is written
 //!
