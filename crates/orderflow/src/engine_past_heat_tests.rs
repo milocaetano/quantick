@@ -278,11 +278,6 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
     let (mut engine, mut clock) = session(head, crate::config::DEFAULT_RETENTION_MS);
     let end_ms = latest(head) - 3 * WINDOW_MS;
     let (before, slots) = panned(&mut engine, head, end_ms);
-    assert_eq!(
-        before.heat.liquidity_reference,
-        Decimal::from(50),
-        "the strongest wall the held window saw"
-    );
 
     record(&mut engine, &mut clock, &tail[..300]);
     update(

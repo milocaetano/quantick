@@ -115,7 +115,6 @@ pub(super) fn project(history: &LiquidityHistory, timeline: &BarTimeline) -> Vec
         timeline,
         PriceWindow::new(94.into(), 102.into()).unwrap(),
         grouping,
-        130.into(),
     )
     .0
 }

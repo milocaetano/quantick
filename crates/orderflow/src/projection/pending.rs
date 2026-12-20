@@ -464,7 +464,6 @@ fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
         lane_ms: frame.lane_ms,
         price_window: frame.price_window,
         effective_grouping: frame.effective_grouping,
-        liquidity_reference: frame.liquidity_reference,
         aggression_reference: frame.aggression_reference,
         summary_reference: frame.summary_reference,
         dropped_cells: frame.dropped_cells,

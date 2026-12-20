@@ -10,8 +10,8 @@
 //! blocks, and the heat scale in force when it began, which no later scale
 //! replaces but a truncation of the history can: every instant up to
 //! [`LiquidityHistory::truncated_through_ms`] then reads the scale in force
-//! there, so a copied band dated before it is coloured again. The p99
-//! reference and the cell cap rank every band again on each read, and gaps
+//! there, so a copied band dated before it is coloured again. The cell
+//! cap ranks every band again on each read, and gaps
 //! and best-price lines are read again in full. Anything that could change a
 //! copied band's place or size — other blocks, axis, grouping or lead,
 //! settings, a snapshot or gap, a reset, retention moving the window's start
@@ -25,8 +25,8 @@ use std::time::Instant;
 use rust_decimal::Decimal;
 
 use super::heat_cells::{
-    DraftCell, HeatKey, PriceRows, book_gaps, coloured, finish_coloured, held_cap_key,
-    liquidity_reference, rank_held, recolour,
+    DraftCell, HeatKey, PriceRows, book_gaps, coloured, finish_coloured, held_cap_key, rank_held,
+    recolour,
 };
 use super::model::{BOOK_BEYOND_LEAD, HISTORY_EVICTED, HeatmapCell, PriceWindow};
 use super::past_heat::{PastHeat, reason_gap};
@@ -290,14 +290,8 @@ pub(super) fn read_book(
             }
         }
     }
-    heat.liquidity_reference = liquidity_reference(
-        config,
-        (settled_blocks.settled.iter().map(|band| band.cell.quantity))
-            .chain(blocks.iter().map(|(_, draft, _)| draft.quantity)),
-    );
     let key = HeatKey {
-        reference: heat.liquidity_reference,
-        scales: Some(history),
+        scales: history,
         row_levels: super::heat_cells::row_levels(config, grouping),
     };
     if let Some(truncated_ms) = recolour_before {

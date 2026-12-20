@@ -410,31 +410,6 @@ fn rejects_degenerate_price_windows() {
 }
 
 #[test]
-fn percentile_is_robust_to_one_large_outlier() {
-    let values = (1..=100)
-        .map(Decimal::from)
-        .chain(std::iter::once(Decimal::from(1_000_000)));
-    assert_eq!(percentile_99(values), Decimal::from(100));
-}
-
-#[test]
-fn log_intensity_is_monotonic_bounded_and_gamma_adjusted() {
-    let reference = Decimal::from(100);
-    let quiet = normalized_log_intensity(Decimal::ONE, reference, 1.0);
-    let medium = normalized_log_intensity(Decimal::from(50), reference, 1.0);
-    let full = normalized_log_intensity(reference, reference, 1.0);
-    let above = normalized_log_intensity(Decimal::from(1_000), reference, 1.0);
-    assert!(quiet > 0.0 && quiet < medium);
-    assert!(medium < full);
-    assert_eq!(full, 1.0);
-    assert_eq!(above, 1.0);
-    assert!(
-        normalized_log_intensity(Decimal::from(10), reference, 0.5)
-            > normalized_log_intensity(Decimal::from(10), reference, 1.0)
-    );
-}
-
-#[test]
 fn aggression_size_uses_area_not_radius_proportionality() {
     let quarter = normalized_area_size(Decimal::from(25), Decimal::from(100));
     let full = normalized_area_size(Decimal::from(100), Decimal::from(100));
@@ -1196,7 +1171,7 @@ fn resync_gap_is_a_primitive_and_runs_do_not_bridge_it() {
 }
 
 #[test]
-fn aggression_uses_trade_side_without_affecting_liquidity_reference() {
+fn aggression_uses_trade_side() {
     let mut history = LiquidityHistory::new(config());
     history.install_snapshot(100, 1, snapshot(10)).unwrap();
     history.record_aggression(&Trade {
@@ -1221,7 +1196,6 @@ fn aggression_uses_trade_side_without_affecting_liquidity_reference() {
     assert_eq!(aggression.consumed_side, BookSide::Ask);
     assert!((aggression.x - 0.5).abs() < 1e-9);
     assert_eq!(aggression.size, 1.0);
-    assert_eq!(projection.liquidity_reference, dec("5"));
 }
 
 #[test]
@@ -2352,10 +2326,6 @@ fn hidden_liquidity_clears_cells_but_keeps_reference_and_markers() {
         projection.liquidity_events.len(),
         2,
         "markers outlive the heat behind them"
-    );
-    assert!(
-        projection.liquidity_reference > Decimal::ZERO,
-        "the depletion floors must not move when the heat is hidden"
     );
 }
 

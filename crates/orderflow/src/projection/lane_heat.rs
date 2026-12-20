@@ -191,20 +191,18 @@ fn current_quantities(
     quantities
 }
 
-/// The book's bands on the lane of `timeline`, coloured against `reference`
-/// (the settled half's, so a wall reads the same on both panes). Returns the
-/// bands, how many the cell cap dropped, and the one book the current rows
-/// were read from.
+/// The book's bands on the lane of `timeline`, coloured on the scale each
+/// began under, as the settled half's are. Returns the bands, how many the
+/// cell cap dropped, and the one book the current rows were read from.
 #[cfg(test)]
 pub(super) fn project_lane_heat(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
     prices: PriceWindow,
     grouping: EffectiveGrouping,
-    reference: Decimal,
 ) -> (Vec<HeatmapCell>, usize, Option<BookSource>) {
     let mut fold = LaneFold::default();
-    project_lane_heat_folded(history, timeline, prices, grouping, reference, &mut fold)
+    project_lane_heat_scaled(history, timeline, prices, grouping, &mut fold)
 }
 
 /// The coverage gaps inside the averaged native tape's lead, placed as its
@@ -301,30 +299,13 @@ fn depth_runs(runs: Vec<crate::grouping::VisualLiquidityRun>) -> Vec<DepthRun> {
         .collect()
 }
 
-/// [`project_lane_heat_scaled`] with no measured book scale.
-#[cfg(test)]
-pub(super) fn project_lane_heat_folded(
-    history: &LiquidityHistory,
-    timeline: &BarTimeline,
-    prices: PriceWindow,
-    grouping: EffectiveGrouping,
-    reference: Decimal,
-    fold: &mut LaneFold,
-) -> (Vec<HeatmapCell>, usize, Option<BookSource>) {
-    let key = (reference, false);
-    project_lane_heat_scaled(history, timeline, prices, grouping, key, fold)
-}
-
 /// [`project_lane_heat`] on a lane `fold` kept between requests: an averaged
-/// lane folds only the runs closed since the last one. With `scaled` (the
-/// settled half measured a book) each band colours on the scale in force
-/// when it began; otherwise on `reference`.
+/// lane folds only the runs closed since the last one.
 pub(super) fn project_lane_heat_scaled(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
     prices: PriceWindow,
     grouping: EffectiveGrouping,
-    (reference, scaled): (Decimal, bool),
     fold: &mut LaneFold,
 ) -> (Vec<HeatmapCell>, usize, Option<BookSource>) {
     let config = history.config();
@@ -474,8 +455,7 @@ pub(super) fn project_lane_heat_scaled(
         }
     }
     let heat_key = HeatKey {
-        reference,
-        scales: scaled.then_some(history),
+        scales: history,
         row_levels: super::heat_cells::row_levels(config, grouping),
     };
     // Past the cap, the held runs are placed only where the cap keeps them.
@@ -513,8 +493,6 @@ pub(super) fn project_lane_heat_scaled(
                 place: run_cache::PlaceKey {
                     prices,
                     grouping,
-                    reference,
-                    scaled,
                     scale_revision: history.heat_scale_revision(),
                     config: config.clone(),
                 },

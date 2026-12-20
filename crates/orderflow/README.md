@@ -28,6 +28,13 @@ it, and whether a drag may still be answered with the last frame. The two
 settled and live halves took; their numbers reach the diagnostic counters and
 never an output.
 
+Drawn heat never changes colour. A band is coloured on the book's heat
+scale (`history/heat_scale.rs`) in force when it began: a step function of
+book time measured from the book up to then and extended only at its newest
+end, so the colour is fixed when the band seals. Nothing drawn beside it
+enters: no pan, zoom or cell cap recolours it. Before any book was measured a
+band reads the presence band; there is no visible-window reference.
+
 The engine's caches, and what each one is keyed on:
 
 | Cache | Holds | Keyed on |
@@ -78,7 +85,7 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `live_projection_ms` grows with the tape's window, not with the delta:
   every delta places the x of the lane's book bands again (up to
   `max_visible_cells`; a held band keeps its rows and colour until the
-  price window, reference, scale or settings move), shares the tape's
+  price window, scale or settings move), shares the tape's
   sealed native cells with the last publication instead of copying them
   (`projection/native_cells.rs`: each cell is cloned once, when it is
   sealed), matches and places the window's reductions again,

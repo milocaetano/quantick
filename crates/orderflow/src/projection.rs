@@ -76,7 +76,7 @@ pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
     BookSource, CellHitContext, FlowCellHit, FrameEvents, GapPrimitive, HISTORY_EVICTED,
     HeatmapCell, HeatmapProjection, LiquidityEventPrimitive, LiveMarks, PriceWindow,
-    SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size, normalized_log_intensity,
+    SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size,
 };
 pub use native_cells::{CellRun, NativeCells};
 pub(crate) use past_book::{BookRead, HeldBook, PastBook};
@@ -118,8 +118,6 @@ use tiers::{
 
 pub use crate::history::HeatScale;
 use heat_blocks::{HeatAsk, MarkAsk, SettledHeat, SettledMarks};
-#[cfg(test)]
-use heat_cells::percentile_99;
 use heat_cells::{HeatKey, PriceRows, book_gaps, finish_cells};
 
 /// Project retained order flow into `[0,1] × [0,1]` chart primitives.
@@ -243,20 +241,15 @@ pub fn project_settled_grouped(
         SettledHeat::default()
     };
 
-    let liquidity_reference =
-        heat_cells::liquidity_reference(config, heat.run_quantities.into_iter());
-
-    // Hidden heat is gated after the reference, so the depletion floors keyed to the
-    // P99 never move with the map switch, and before the drop accounting, so the health
-    // counters never blame the cap for hidden cells. The cap keeps the strongest walls.
+    // Hidden heat is gated before the drop accounting, so the health counters
+    // never blame the cap for hidden cells. The cap keeps the strongest walls.
     // Colour reads the scale the book had when a band began, never the drawn
     // slice nor a later book: zoom, pan and time cannot recolour a level.
     let heat_scale = depth_enabled
         .then(|| history.heat_scale_at(open_run_end_ms))
         .flatten();
     let key = HeatKey {
-        reference: liquidity_reference,
-        scales: heat_scale.map(|_| history),
+        scales: history,
         row_levels: heat_cells::row_levels(config, effective_grouping),
     };
     let (cells, dropped_cells) = finish_cells(heat.drafts, key, config);
@@ -382,7 +375,6 @@ pub fn project_settled_grouped(
         liquidity_events: Arc::new(liquidity_events),
         gaps: Arc::new(gaps),
         effective_grouping,
-        liquidity_reference,
         heat_scale,
         aggression_reference,
         summary_reference,
@@ -470,7 +462,6 @@ pub fn project_live_folded(
         timeline,
         prices,
         settled.effective_grouping,
-        (settled.liquidity_reference, settled.heat_scale.is_some()),
         fold,
     );
     let gaps = lane_heat::lead_gaps(history, timeline);

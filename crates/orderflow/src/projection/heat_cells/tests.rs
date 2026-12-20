@@ -1,5 +1,6 @@
 use super::*;
 use crate::config::DisplayGrouping;
+use crate::config::theme::PRESENCE_INTENSITY;
 
 #[test]
 fn cached_rows_match_exact_clipping_on_each_price_grid() {
@@ -23,13 +24,25 @@ fn cached_rows_match_exact_clipping_on_each_price_grid() {
     }
 }
 
-/// The pre-existing reference path: a reference of one, no measured book.
-fn one() -> HeatKey<'static> {
+/// A key on a history that has measured no book.
+fn unmeasured(history: &LiquidityHistory) -> HeatKey<'_> {
     HeatKey {
-        reference: Decimal::ONE,
-        scales: None,
+        scales: history,
         row_levels: 1,
     }
+}
+
+/// Before any book was measured a band reads the presence band, whatever
+/// its size: never a reference taken from what else is drawn, which a pan
+/// would move.
+#[test]
+fn an_unmeasured_band_reads_presence_whatever_is_drawn_beside_it() {
+    let history = LiquidityHistory::new(HeatmapConfig::default());
+    let key = unmeasured(&history);
+    for size in [Decimal::new(5, 1), Decimal::from(4), Decimal::from(300_000)] {
+        assert_eq!(key.intensity(0, size, size), PRESENCE_INTENSITY, "{size}");
+    }
+    assert_eq!(key.intensity(0, Decimal::ZERO, Decimal::ZERO), 0.0);
 }
 
 /// A wall of 300 among dust in a band of 432 base levels reads full on a
@@ -39,31 +52,26 @@ fn one() -> HeatKey<'static> {
 #[test]
 fn a_band_reads_its_largest_level_on_the_scale() {
     let pinned = LiquidityHistory::new(HeatmapConfig {
-        intensity_mode: IntensityMode::Fixed(Decimal::from(181)),
+        intensity_mode: crate::config::IntensityMode::Fixed(Decimal::from(181)),
         ..HeatmapConfig::default()
     });
     let key = HeatKey {
-        reference: Decimal::ONE,
-        scales: Some(&pinned),
+        scales: &pinned,
         row_levels: 1,
     };
     let wall = Decimal::from(300);
     let band = wall + Decimal::new(3, 1) * Decimal::from(431);
-    assert_eq!(
-        key.intensity(0, band, wall, 1.8),
-        1.0,
-        "the wall reads full"
-    );
+    assert_eq!(key.intensity(0, band, wall), 1.0, "the wall reads full");
     let scale = pinned.heat_scale_at(0).unwrap();
     for size in [Decimal::new(5, 1), Decimal::from(4), Decimal::from(300)] {
         let level = size.to_f64().unwrap();
         assert_eq!(
-            key.intensity(0, size, size, 1.8),
+            key.intensity(0, size, size),
             scale.intensity(level),
             "a single level of {size}"
         );
     }
-    assert!(key.intensity(0, Decimal::from(4), Decimal::from(4), 1.8) < 0.5);
+    assert!(key.intensity(0, Decimal::from(4), Decimal::from(4)) < 0.5);
 }
 
 fn drafts(count: usize) -> Vec<DraftCell> {
@@ -98,6 +106,7 @@ fn drafts(count: usize) -> Vec<DraftCell> {
 
 #[test]
 fn selection_keeps_the_stable_full_sort_prefix_and_drop_count() {
+    let history = LiquidityHistory::new(HeatmapConfig::default());
     for count in [0, 1, 4, 97, 1_024] {
         for cap in [0, 1, 3, 31, count, count + 1] {
             let mut config = HeatmapConfig {
@@ -115,9 +124,9 @@ fn selection_keeps_the_stable_full_sort_prefix_and_drop_count() {
                 });
                 expected.truncate(cap);
             }
-            let actual = finish_cells(drafts(count), one(), &config);
+            let actual = finish_cells(drafts(count), unmeasured(&history), &config);
             config.max_visible_cells = usize::MAX;
-            let (expected, _) = finish_cells(expected, one(), &config);
+            let (expected, _) = finish_cells(expected, unmeasured(&history), &config);
             assert_eq!(actual, (expected, count.saturating_sub(cap)));
         }
     }
@@ -125,32 +134,16 @@ fn selection_keeps_the_stable_full_sort_prefix_and_drop_count() {
 
 #[test]
 fn hidden_heat_does_not_report_a_cap_drop() {
+    let history = LiquidityHistory::new(HeatmapConfig::default());
     let config = HeatmapConfig {
         max_visible_cells: 1,
         show_liquidity: false,
         ..HeatmapConfig::default()
     };
-    assert_eq!(finish_cells(drafts(97), one(), &config), (Vec::new(), 0));
-}
-
-#[test]
-fn selected_percentile_matches_the_sorted_positive_rank() {
-    for count in [0, 1, 2, 99, 100, 101, 10_000] {
-        let values: Vec<_> = (0..count)
-            .map(|index| Decimal::new(((index * 37) % 127) as i64 - 8, 3))
-            .collect();
-        let mut positive: Vec<_> = values
-            .iter()
-            .copied()
-            .filter(|quantity| *quantity > Decimal::ZERO)
-            .collect();
-        positive.sort_unstable();
-        let rank = (99 * positive.len()).div_ceil(100);
-        let expected = rank
-            .checked_sub(1)
-            .map_or(Decimal::ZERO, |index| positive[index]);
-        assert_eq!(percentile_99(values.into_iter()), expected);
-    }
+    assert_eq!(
+        finish_cells(drafts(97), unmeasured(&history), &config),
+        (Vec::new(), 0)
+    );
 }
 
 /// A book recorded from 0 and kept only from 9,000 under a one-second

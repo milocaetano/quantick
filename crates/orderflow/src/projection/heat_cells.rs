@@ -13,8 +13,8 @@ use super::model::{
     BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow, exact_keys,
     keep_ranked,
 };
+use crate::config::HeatmapConfig;
 use crate::config::theme::PRESENCE_INTENSITY;
-use crate::config::{HeatmapConfig, IntensityMode};
 use crate::grouping::EffectiveGrouping;
 use crate::history::{LiquidityHistory, RestingSide};
 
@@ -83,37 +83,14 @@ impl PriceRows {
     }
 }
 
-/// The quantity a band reads full against: the drawn runs' 99th percentile,
-/// or the trader's pinned maximum.
-pub(super) fn liquidity_reference(
-    config: &HeatmapConfig,
-    quantities: impl Iterator<Item = Decimal>,
-) -> Decimal {
-    match config.intensity_mode {
-        IntensityMode::VisibleP99 => percentile_99(quantities),
-        IntensityMode::Fixed(maximum) => maximum,
-    }
-}
-
-pub(super) fn percentile_99(values: impl Iterator<Item = Decimal>) -> Decimal {
-    let mut positive: Vec<Decimal> = values
-        .filter(|quantity| *quantity > Decimal::ZERO)
-        .collect();
-    if positive.is_empty() {
-        return Decimal::ZERO;
-    }
-    let rank = (99 * positive.len()).div_ceil(100);
-    *positive.select_nth_unstable(rank.saturating_sub(1)).1
-}
-
 /// What a projection colours its bands against: the scale `scales`' book
-/// had in force when a band began, read on the band's largest base level,
-/// or the pre-existing `reference` without a history or before its book
-/// was measured.
+/// had in force when a band began, read on the band's largest base level.
+/// That scale was measured from the book up to then, so a band's colour is
+/// fixed when it seals: nothing drawn beside it, no pan or zoom, and no
+/// later book recolours it.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HeatKey<'a> {
-    pub(super) reference: Decimal,
-    pub(super) scales: Option<&'a LiquidityHistory>,
+    pub(super) scales: &'a LiquidityHistory,
     /// How many capture levels a row is ranked among
     /// ([`HeatScale::row_band`](super::HeatScale::row_band)):
     /// [`row_levels`].
@@ -138,23 +115,18 @@ impl HeatKey<'_> {
     /// on the scale in force then as that level alone ranks
     /// ([`HeatScale::band`](super::HeatScale::band)), since a wall averaged
     /// over a wide band of dust would never read full; never below the
-    /// presence band while anything rests there. `gamma` bends only the
-    /// pre-existing reference path: the measured scale places sizes by rank.
-    pub(super) fn intensity(
-        &self,
-        at_ms: i64,
-        quantity: Decimal,
-        peak: Decimal,
-        gamma: f32,
-    ) -> f32 {
+    /// presence band while anything rests there. Before any book was
+    /// measured a band reads the presence band: never a reference taken
+    /// from what else is drawn, which a pan would move.
+    pub(super) fn intensity(&self, at_ms: i64, quantity: Decimal, peak: Decimal) -> f32 {
         if quantity <= Decimal::ZERO {
             return 0.0;
         }
-        match self.scales.and_then(|history| history.heat_scale_at(at_ms)) {
-            Some(scale) => scale.row_intensity(peak.to_f64().unwrap_or(0.0), self.row_levels),
-            None => super::normalized_log_intensity(quantity, self.reference, gamma)
-                .max(PRESENCE_INTENSITY),
-        }
+        self.scales
+            .heat_scale_at(at_ms)
+            .map_or(PRESENCE_INTENSITY, |scale| {
+                scale.row_intensity(peak.to_f64().unwrap_or(0.0), self.row_levels)
+            })
     }
 }
 
@@ -224,7 +196,7 @@ pub(super) fn recolour(
     key: HeatKey<'_>,
     config: &HeatmapConfig,
 ) {
-    cell.intensity = key.intensity(at_ms, cell.quantity, peak, config.gamma);
+    cell.intensity = key.intensity(at_ms, cell.quantity, peak);
     cell.alpha = cell.intensity
         * config.opacity
         * if cell.carried {

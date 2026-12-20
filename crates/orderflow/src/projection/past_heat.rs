@@ -7,8 +7,6 @@
 
 use std::sync::Arc;
 
-use rust_decimal::Decimal;
-
 use super::bbo_lines::{BboLine, StepPoint};
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
@@ -38,9 +36,6 @@ pub struct PastHeat {
     pub recorded_until_ms: i64,
     /// The price window the bands' `y` were normalized on.
     pub prices: PriceWindow,
-    /// The quantity a band reads full against, from this book alone, so the
-    /// live book never recolours a held past.
-    pub liquidity_reference: Decimal,
     pub effective_grouping: EffectiveGrouping,
     /// Resting runs; `x` in `[0, 1]` over `[from_ms, until_ms]`.
     pub cells: Vec<HeatmapCell>,
@@ -67,7 +62,6 @@ impl PastHeat {
             lead_capped: false,
             recorded_until_ms: until_ms,
             prices,
-            liquidity_reference: Decimal::ZERO,
             effective_grouping,
             cells: Vec::new(),
             gaps: Vec::new(),
@@ -112,7 +106,6 @@ impl PastHeat {
     #[must_use]
     pub fn placed(&self, end_ms: i64, window_ms: i64, slot_count: usize) -> HeatmapProjection {
         let mut projection = HeatmapProjection::empty(true, self.effective_grouping);
-        projection.liquidity_reference = self.liquidity_reference;
         let Some(place) = Placement::new(
             (self.from_ms, self.until_ms),
             (end_ms, window_ms),

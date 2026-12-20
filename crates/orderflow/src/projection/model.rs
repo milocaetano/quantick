@@ -382,8 +382,6 @@ pub struct HeatmapProjection {
     pub price_window: Option<PriceWindow>,
     /// Exact visual grouping resolved for this frame.
     pub effective_grouping: EffectiveGrouping,
-    /// Quantity that maps to full cell intensity.
-    pub liquidity_reference: Decimal,
     /// Quantity that maps to full aggression size for a single-print bubble.
     pub aggression_reference: Decimal,
     /// Quantity that maps to full size for a closed-bar summary. Equal to
@@ -472,7 +470,6 @@ impl HeatmapProjection {
             lane_ms: None,
             price_window: None,
             effective_grouping,
-            liquidity_reference: Decimal::ZERO,
             aggression_reference: Decimal::ZERO,
             summary_reference: Decimal::ZERO,
             dropped_cells: 0,
@@ -504,7 +501,6 @@ pub struct SettledProjection {
     pub liquidity_events: Arc<Vec<LiquidityEventPrimitive>>,
     pub gaps: Arc<Vec<GapPrimitive>>,
     pub effective_grouping: EffectiveGrouping,
-    pub liquidity_reference: Decimal,
     /// The scale in force at the newest book
     /// ([`LiquidityHistory::heat_scale_at`](crate::history::LiquidityHistory::heat_scale_at));
     /// each band colours on the one in force when it began, on both halves.
@@ -576,7 +572,6 @@ impl SettledProjection {
             liquidity_events: Arc::new(Vec::new()),
             gaps: Arc::new(Vec::new()),
             effective_grouping,
-            liquidity_reference: Decimal::ZERO,
             heat_scale: None,
             aggression_reference: Decimal::ZERO,
             summary_reference: Decimal::ZERO,
@@ -667,7 +662,6 @@ impl SettledProjection {
             lane_ms: None,
             price_window: None,
             effective_grouping: self.effective_grouping,
-            liquidity_reference: self.liquidity_reference,
             aggression_reference: self.aggression_reference,
             summary_reference: self.summary_reference,
             dropped_cells: self.dropped_cells + live.dropped_cells,
@@ -925,18 +919,6 @@ fn cap_events(events: &mut Vec<LiquidityEventPrimitive>, limit: usize) {
             event.event_id,
         )
     });
-}
-
-/// Shared with the live strip in the chart, which normalizes its
-/// depth rows against the same reference the heatmap cells used, so one wall
-/// reads with one colour on both sides of the chart edge.
-pub fn normalized_log_intensity(quantity: Decimal, reference: Decimal, gamma: f32) -> f32 {
-    if quantity <= Decimal::ZERO || reference <= Decimal::ZERO {
-        return 0.0;
-    }
-    let ratio = (quantity / reference).to_f64().unwrap_or(0.0).max(0.0);
-    let logarithmic = ((1.0 + 9.0 * ratio).ln() / 10.0_f64.ln()).clamp(0.0, 1.0);
-    logarithmic.powf(f64::from(gamma)) as f32
 }
 
 /// Shared with the live strip's aggression histogram, which sizes its bars by
