@@ -34,7 +34,6 @@ Name the second concrete implementation; if you cannot, keep the feature local a
 
 ## 2. Obey the frame
 
-`CLAUDE.md`'s dependency direction and *one engine* hold; a reverse edge means the wrong crate.
 Gate on capabilities (`FeedCapabilities`), never identities — a consumer `match` arm on a source/type enum means the port is broken.
 
 ## 3. Additive by default
@@ -59,10 +58,4 @@ Feed arithmetic saturates, never panics.
 ## 5. Born testable, born drivable
 
 - A fake second implementation exercises the registration path.
-- Engine-adjacent work: test-first, golden-tested.
-- A visible surface registers its `QUANTICK_*` hook per `ui-harness` in the same commit and passes its QA pass and `trader-ux-review` before the PR.
-- Whatever a trader can *do* meets *Operable without a hand*: a named call, a readable result, a registry entry.
-
-## 6. Done
-
-Port named · registration the only edit to existing behaviour · defaults preserve today · capabilities not identities · rate class declared and budget proven · fake second implementation tested · golden test if determinism is touchable · hook if visible · drivable without a mouse · `CONTRIBUTING.md` checks green · code-review clean.
+- A visible surface gets its hook (`ui-harness`) and passes its QA and `trader-ux-review` before the PR.

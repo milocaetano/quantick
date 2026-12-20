@@ -1,7 +1,6 @@
 # Delivery evidence and validation
 
-This contract owns where execution evidence lives and which local checks a change needs.
-It changes no review role, merge authority or outcome.
+Owns where execution evidence lives and which local checks a change needs.
 
 ## Keep execution evidence out of Git
 
@@ -13,7 +12,6 @@ Reusable fixtures, contracts and docs are exempt.
 ## Validation follows changed inputs
 
 Full required CI at the final PR head is mandatory in every path.
-A missing, pending, failed or skipped check never counts as green.
 Draft fast CI is a signal; ready needs `ci` and `windows` at the exact head (`.claude/hooks/README.md`).
 Local verification is:
 
