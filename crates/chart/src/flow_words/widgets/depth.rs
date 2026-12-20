@@ -11,11 +11,11 @@ use quantick_engine::Side;
 use quantick_orderbook::{BookLevel, BookSide};
 use rust_decimal::Decimal;
 
-use crate::config::DisplayGrouping;
-use crate::engine::BookLadder;
-use crate::grouping::{EffectiveGrouping, bucket_for_price};
-use crate::history::Aggression;
-use crate::interaction::consumed_side;
+use quantick_orderflow::config::DisplayGrouping;
+use quantick_orderflow::engine::BookLadder;
+use quantick_orderflow::grouping::{EffectiveGrouping, bucket_for_price};
+use quantick_orderflow::history::Aggression;
+use quantick_orderflow::interaction::consumed_side;
 
 /// What a resting size that dropped without enough trades to explain it is
 /// called. Never "cancel": L2 cannot tell a cancel from a hidden fill.

@@ -3,8 +3,8 @@ use quantick_orderbook::BookLevel;
 use rust_decimal::Decimal;
 
 use super::depth::{DepthInput, DepthRow, UNATTRIBUTED_L2_REDUCTION, build_depth};
-use crate::engine::BookLadder;
-use crate::history::Aggression;
+use quantick_orderflow::engine::BookLadder;
+use quantick_orderflow::history::Aggression;
 
 fn d(text: &str) -> Decimal {
     text.parse().expect("fixture decimal")

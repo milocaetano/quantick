@@ -923,7 +923,7 @@ fn reduction_id(transition: &LiquidityTransition) -> u64 {
         })
 }
 
-pub(crate) fn consumed_side(side: AggressorSide) -> RestingSide {
+pub fn consumed_side(side: AggressorSide) -> RestingSide {
     match side {
         Side::Buy => BookSide::Ask,
         Side::Sell => BookSide::Bid,

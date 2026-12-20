@@ -1,7 +1,7 @@
+use crate::flow_words::widgets::big_trades::{BigTrade, BigTrades, MIN_NOTIONAL_PRESETS};
 use quantick_appearance::Token;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
-use quantick_orderflow::widgets::big_trades::{BigTrade, BigTrades, MIN_NOTIONAL_PRESETS};
 use rust_decimal::Decimal;
 
 use super::WidgetCell;

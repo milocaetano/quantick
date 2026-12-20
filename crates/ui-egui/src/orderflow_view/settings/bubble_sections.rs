@@ -4,13 +4,13 @@
 //! `show`; the tab composes them in order and commits whatever changed once.
 
 use eframe::egui;
-use quantick_chart::pane_header::{MARKET_FOLD_SETTING, MARKET_FOLD_SETTING_HOVER};
-use quantick_orderflow::config::labels::{
+use quantick_chart::flow_words::health_words::{BubbleHealthWords, FLOORED_HOVER, FOLDED_HOVER};
+use quantick_chart::flow_words::labels::{
     cluster_label, consumption_mark_label, dust_label, lane_cluster_label, region_label,
     region_window_label, render_mode_label, size_reference_label,
 };
+use quantick_chart::pane_header::{MARKET_FOLD_SETTING, MARKET_FOLD_SETTING_HOVER};
 use quantick_orderflow::engine::OrderflowHealth;
-use quantick_orderflow::health_words::{BubbleHealthWords, FLOORED_HOVER, FOLDED_HOVER};
 use quantick_orderflow::{
     BubbleRenderMode, BubbleSizeReference, BubbleStyle, ConsumptionMark, HeatmapConfig, LaneView,
     LaneWindow, LiveLaneStyle, MAX_BUBBLE_MAX_RADIUS, MAX_LIVE_LANE_RADIUS_SCALE,

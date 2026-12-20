@@ -1,10 +1,10 @@
 //! The Depth pane's view-model: the DOM ladder as text cells, colour roles
 //! and bar widths, plus the footer's spread and near-touch sums.
 
-use quantick_appearance::Token;
-use quantick_orderflow::widgets::depth::{
+use crate::flow_words::widgets::depth::{
     DepthModel, DepthRow, NEAR_TOUCH_FRACTION, UNATTRIBUTED_L2_REDUCTION,
 };
+use quantick_appearance::Token;
 use rust_decimal::Decimal;
 
 use super::scene::{BAND_OPACITY, ROW_PX, WidgetScene, row_y, rows_between};
