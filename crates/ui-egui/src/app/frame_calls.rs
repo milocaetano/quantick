@@ -8,7 +8,7 @@ use super::paper_panel_effects::paper_panel_steps;
 use super::paper_panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
+use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
 use quantick_shell_runtime::metrics::instant_now;
@@ -18,6 +18,7 @@ use quantick_shell_runtime::ui_commands::{
 use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::tab_layout::Tabs;
+use quantick_ui_model::tool_rail::Effect;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
 use quantick_workspace::market_list::PaletteIntent;
 use quantick_workspace::workspace_commit::DeskWrite;
@@ -186,11 +187,28 @@ pub(super) trait FrameCalls: GatewayPort {
             self.commit_desk(DeskWrite::ReplayDayBefore(enabled));
         }
     }
-    /// What the drawing rail asked for. A star clicked this frame is on disk
-    /// this frame: the pinned rail is what the trader reaches for without
-    /// looking, and rebuilding it after a crash is not a thing anyone should
-    /// have to do twice.
-    fn settle_drawing_rail(&mut self) {
+    /// Everything the drawing rail asked for, in one place: a new rail
+    /// button's action is a `tool_rail::Effect` with its arm here, and one MCP
+    /// also reaches calls that capability, as `flip_rail_magnet` does. A star
+    /// clicked this frame is on disk this frame: rebuilding the pinned rail
+    /// after a crash is not a thing anyone should have to do twice.
+    fn settle_drawing_rail(&mut self, response: SurfaceResponse) {
+        let calls = self.workspace_calls();
+        let tab = calls.runtime.active_tab_mut();
+        let drawings = &mut tab.pane_mut(tab.focused_side()).drawings;
+        let chrome = &mut calls.surfaces.drawing_chrome;
+        for effect in response.model_effects {
+            if let HostEffect::ToolRail(effects) = effect {
+                for effect in effects {
+                    match effect {
+                        Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
+                        Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
+                        Effect::SetManagerOpen(open) => chrome.set_manager_open(open),
+                        Effect::UnknownFavorites(_) => {}
+                    }
+                }
+            }
+        }
         let toolrail = &mut self.workspace_calls().surfaces.toolrail;
         if toolrail.take_favorites_change() {
             self.commit_desk(DeskWrite::Favorites);

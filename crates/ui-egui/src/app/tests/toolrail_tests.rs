@@ -128,12 +128,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         !app.surfaces.toolrail.magnet(),
         "a queued magnet request is unconfirmed"
     );
-    let requested = app
-        .surfaces
-        .toolrail
-        .take_magnet_request()
-        .expect("one magnet request");
-    crate::app::drawing_magnet::flip_rail_magnet(&mut app, requested);
+    app.settle_drawing_rail(response);
     assert_eq!(
         app.surfaces.toolrail.take_magnet_request(),
         None,
@@ -144,7 +139,6 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         .tabs
         .runtime_mut(app.runtime.tabs.active_index());
     let drawings = &mut tab.flow_pane.drawings;
-    super::super::frame::settle_rail_effects(response, drawings, &mut app.surfaces.drawing_chrome);
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |_| {
             assert!(

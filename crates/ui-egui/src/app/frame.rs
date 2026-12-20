@@ -47,8 +47,6 @@ quantick_chart_interaction::frame_stages!(
 );
 
 mod canvas;
-#[cfg(test)]
-pub(super) use panels::settle_rail_effects;
 pub(super) mod panels;
 mod surfaces;
 
@@ -278,8 +276,8 @@ impl QuantickApp {
     }
 
     fn draw_drawing_rail_stage(&mut self, ui: &mut egui::Ui) {
-        panels::draw_drawing_rail(ui, &mut self.surfaces, &mut self.runtime.tabs);
-        self.settle_drawing_rail();
+        let response = panels::draw_drawing_rail(ui, &mut self.surfaces, &mut self.runtime.tabs);
+        self.settle_drawing_rail(response);
     }
 
     fn draw_pinned_inspector_stage(&mut self, ui: &mut egui::Ui, now: Instant) {
