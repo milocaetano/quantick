@@ -1,6 +1,6 @@
 ﻿# Pine market indicator library
 
-The library ships 22 distinct market indicators plus eight other existing scripts.
+The library ships the distinct market indicators below plus eight other existing scripts.
 The original nine assets retain their names and source, including `ema.pine`.
 Catalog titles and descriptions live in the stores crate; file names remain stable
 identities. All new sources were independently authored from the formulas below.
@@ -92,7 +92,7 @@ must match the run without previews. Existing corpus and offline oracle tests
 remain separate and retain their existing scope; this library does not claim
 TradingView certification.
 
-The ignored `popular_pine_replay_budget` diagnostic compares the exact 22 market
+The ignored `popular_pine_replay_budget` diagnostic compares the market
 scripts against the nine original scripts on the same deterministic 2,000-bar
 fixture, with compilation outside the timer and five replay/reset runs each.
 Run it with `cargo test -p quantick-pine --test popular_pine --release -- --ignored --nocapture`.

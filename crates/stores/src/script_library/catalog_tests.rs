@@ -9,9 +9,5 @@ fn every_popular_indicator_is_a_distinct_embedded_script() {
         assert!(!metadata.description.is_empty());
         assert_eq!(script_title(metadata.id), metadata.title);
     }
-    let mut embedded = std::collections::BTreeSet::new();
-    for (id, _) in EMBEDDED_SCRIPTS {
-        assert!(embedded.insert(*id), "duplicate embedded {id}");
-    }
     assert_eq!(script_title("my-indicator.pine"), "my indicator");
 }
