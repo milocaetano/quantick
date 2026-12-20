@@ -406,10 +406,16 @@ fn a_resumed_sweep_returns_what_a_whole_sweep_returns() {
 /// across it, dated from the cutoff, pairs a run's end with its start again:
 /// the range's peak falls when its largest level leaves, and the runs equal
 /// a whole sweep's but for dates before the cutoff, which read one scale.
+/// So it does for a cutoff before the window's start and one exactly at it.
 #[test]
 fn a_sweep_resumed_across_a_truncation_returns_what_a_whole_sweep_returns() {
+    for cutoff_ms in [-10, window().start_ms] {
+        resumes_across_a_truncation(cutoff_ms);
+    }
+}
+
+fn resumes_across_a_truncation(cutoff_ms: i64) {
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("5"));
-    let cutoff_ms = -10;
     let at = |open_run_end_ms| GroupingWindow {
         open_run_end_ms,
         ..window()
@@ -444,10 +450,10 @@ fn a_sweep_resumed_across_a_truncation_returns_what_a_whole_sweep_returns() {
         runs
     };
     let runs = dated(runs);
-    assert_eq!(runs, dated(whole));
+    assert_eq!(runs, dated(whole), "cut at {cutoff_ms}");
     assert_eq!(
         runs.last().map(|run| (run.start_ms, run.peak)),
         Some((300, dec("3"))),
-        "the wall's end takes its size off the range"
+        "cut at {cutoff_ms}: the wall's end takes its size off the range"
     );
 }

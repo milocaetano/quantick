@@ -31,8 +31,9 @@ const NEW_DATA_STEP_BYTES: u64 = 44 * 1_024 * 1_024;
 /// What one pan step after a delta may allocate with the tape's book drawn,
 /// when the settled half stands: the live half and held marks over the book,
 /// and the held book going on from its last read. Reading the whole held book
-/// again makes it about 83 MB. Calibrated at 49.3 MB a step, declared at
-/// about one and a quarter times that, under the whole read.
+/// again makes it about 83 MB, and refolding both tapes past retention about
+/// 220 MB. Calibrated at 49.3 MB a step within retention and 51.1 MB past
+/// it, declared at about one and a quarter times that, under either.
 const NEW_DATA_BOOK_STEP_BYTES: u64 = 60 * 1_024 * 1_024;
 
 #[test]
@@ -255,33 +256,32 @@ fn a_pan_step_after_new_prints_over_the_book_continues_the_held_fold() {
 /// (`projection/past_book.rs`) at a fraction of what reading it costs. So it
 /// does in a session past retention, every delta truncating the history
 /// behind the held window, a bid in the window resting since before the
-/// cutoff. There the tapes' own folds refold on the truncated coverage
-/// (#2029), so only the step within retention is held to the budget.
+/// cutoff: the tapes' folds go on across the cut too, as it lies before what
+/// they show (#2029).
 #[test]
 fn a_pan_step_after_new_book_goes_on_reading_the_held_book() {
     let mut past_retention = config(false, WINDOW_MS);
     // Twenty-two minutes recorded: the held book begins at the ten-minute
     // block edge, and thirteen minutes of retention cut before it.
     past_retention.retention_ms = 13 * 60_000;
-    for (case, mut session, budgeted) in [
-        ("within retention", session(11, false, WINDOW_MS), true),
+    for (case, mut session, truncated) in [
+        ("within retention", session(11, false, WINDOW_MS), false),
         (
             "past retention",
             session_churning(22, past_retention, 0, Some(MID - 20 * TICK)),
-            false,
+            true,
         ),
     ] {
-        goes_on_reading_the_held_book(case, &mut session, budgeted);
+        goes_on_reading_the_held_book(case, &mut session, truncated);
     }
 }
 
-fn goes_on_reading_the_held_book(case: &str, session: &mut Session, budgeted: bool) {
-    let truncated = (session.engine.history.truncated_through_ms())
-        .is_some_and(|cutoff_ms| cutoff_ms > START_MS);
+fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: bool) {
     assert_eq!(
+        (session.engine.history.truncated_through_ms())
+            .is_some_and(|cutoff_ms| cutoff_ms > START_MS),
         truncated,
-        case == "past retention",
-        "{case}: retention truncated the recorded history"
+        "{case}: whether retention truncated the recorded history"
     );
     let step = |session: &mut Session| {
         let ask = request(session, 0, session.bars.len(), 2);
@@ -298,6 +298,7 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, budgeted: bo
     let hold_bytes = step(session);
     let only_the_hold_read = BTreeMap::from([(TapeRefold::Unsealed, 1)]);
     let mut settled = session.engine.published().rebuilds.settled.clone();
+    let mut budgeted = 0;
     for pan in 2..=PANS + 1 {
         session.delta();
         session
@@ -315,14 +316,27 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, budgeted: bo
             "{case}: pan step {pan} goes on from the book's last read"
         );
         // A bar closing rebuilds the settled half, whatever the tape does.
-        let stood = budgeted && rebuilds.settled == settled;
+        let stood = rebuilds.settled == settled;
         settled.clone_from(&rebuilds.settled);
+        budgeted += usize::from(stood);
         assert!(
             !stood || bytes <= NEW_DATA_BOOK_STEP_BYTES,
             "{case}: pan step {pan} allocated {bytes} bytes, over {NEW_DATA_BOOK_STEP_BYTES}: \
-             the book was read again"
+             the book or a tape was folded again"
+        );
+        assert_eq!(
+            (
+                rebuilds.held_tape_refolded.clone(),
+                rebuilds.tape_refolded.get(&TapeRefold::Coverage)
+            ),
+            (only_the_hold_read.clone(), None),
+            "{case}: pan step {pan} goes on from the tapes' last folds"
         );
     }
+    assert!(
+        budgeted > 0,
+        "{case}: some pan step left the settled half standing"
+    );
     assert!(
         hold_bytes > 3 * NEW_DATA_BOOK_STEP_BYTES,
         "{case}: the hold reads the whole book: {hold_bytes} bytes"
