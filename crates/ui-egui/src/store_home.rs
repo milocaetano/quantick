@@ -39,6 +39,9 @@ pub(crate) fn path(file: &str) -> PathBuf {
     runtime::path(file, SCRATCH, captured)
 }
 
+/// Where the trader's own files live this run: the scratch, else the home.
+pub(crate) const TRADER_FILES: runtime::TraderFiles = (SCRATCH, resolve);
+
 #[cfg(not(test))]
 pub(crate) const SCRATCH: Option<fn(&str) -> PathBuf> = None;
 #[cfg(test)]
