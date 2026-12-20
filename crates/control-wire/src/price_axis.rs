@@ -71,7 +71,6 @@ pub enum PriceAxisMode {
 }
 
 impl PriceAxisMode {
-
     pub fn range(&self) -> Result<Option<(f64, f64)>, ControlError> {
         let Self::Manual { low, high } = self else {
             return Ok(None);
