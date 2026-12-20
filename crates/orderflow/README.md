@@ -132,11 +132,12 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   time a worker pass (`FoldStep`, `projection/past_tape.rs`;
   `HELD_FOLD_PIECES_PER_PASS` and `HELD_BOOK_PIECES_PER_FOLD_PIECE` in
   `projection/constants.rs`), each pass going on from the last, so neither
-  a first hold, a pan to other blocks, a price-axis move nor a tape setting
-  freezes the app. Pieces start where what a fold copies ends: a pan that
+  a first hold, a pan to other blocks nor a tape setting freezes the app. Pieces start where what a fold copies ends: a pan that
   leaves the blocks copies the block the last whole tape shares and folds
-  only the new one, and market time past the newest print costs no piece.
-  The tape is published once whole; until then the last whole tape stays
+  only the new one, and market time past the newest book or print costs no piece.
+  A price-axis move alone reads the book at once: the last whole tape is
+  drawn on the axis it was read on, so it may not stand in while the
+  book is read again. The tape is published once whole; until then the last whole tape stays
   drawn, and a stretch it does not reach, all of it on a first hold, reads
   as book still loading. `held_fold_pending_pieces` counts the pieces left,
   and `HEATMAP_TAPE_FOLD_CHANGED` with `outcome` `folding` marks where such

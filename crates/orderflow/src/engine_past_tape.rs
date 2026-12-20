@@ -62,6 +62,15 @@ pub(super) struct HeldTape {
     shown: Option<(Arc<PastTape>, Option<PastFold>)>,
 }
 
+/// The held tape so far, what its marks were folded from, where its fold
+/// stopped, and the last whole tape with its fold.
+type HeldSoFar<'a> = (
+    Option<Arc<PastTape>>,
+    Option<&'a PastFold>,
+    FoldPass,
+    Option<(&'a PastTape, &'a PastFold)>,
+);
+
 impl HeldTape {
     /// The tape the pane draws.
     pub(super) fn shown(&self) -> Option<&Arc<PastTape>> {
@@ -214,12 +223,7 @@ impl BookEngine {
             Option<&VolumeDots>,
             PriceWindow,
         ),
-        (held, fold, pass, whole): (
-            Option<Arc<PastTape>>,
-            Option<&PastFold>,
-            FoldPass,
-            Option<(&PastTape, &PastFold)>,
-        ),
+        (held, fold, pass, whole): HeldSoFar<'_>,
         refolds_the_same: bool,
         reads: &mut BookRead<'_>,
     ) -> Option<(Arc<PastTape>, Option<HeldFold>, FoldPass)> {

@@ -226,6 +226,9 @@ fn fold_around(
     )
 }
 
+/// A held tape a fold may copy from, and what its marks were folded from.
+pub(crate) type FoldSource<'a> = (&'a PastTape, &'a PastFold);
+
 /// Where the visible candles are, for the timeline the facts are placed on.
 pub struct PastBars<'a> {
     pub first_bar_index: usize,
@@ -369,10 +372,7 @@ fn past_marks(
     prices: PriceWindow,
     settled: &SettledProjection,
     dots: &VolumeDots,
-    (previous, whole): (
-        Option<(&PastTape, &PastFold)>,
-        Option<(&PastTape, &PastFold)>,
-    ),
+    (previous, whole): (Option<FoldSource<'_>>, Option<FoldSource<'_>>),
     budget_ms: Option<i64>,
 ) -> (HeatmapProjection, FoldRead, TapeFold, FoldPass) {
     let edge = LiveEdge {
@@ -548,7 +548,7 @@ fn past_marks(
         folded: (before_range.0, after_range.1),
     };
     let piece_ms = FoldStep::piece_ms((dots.tape_window_ms, 0));
-    // Pieces count recorded market time: past the newest print is free.
+    // Pieces count recorded market time: past the newest book or print is free.
     let span = |(from, until): (i64, i64)| pieces(until.min(free_from_ms) - from, piece_ms);
     let pass = FoldPass {
         folded: span(before_range) + span(after_range),

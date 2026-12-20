@@ -123,6 +123,7 @@ fn until_whole(
     };
     let mut pending = None;
     loop {
+        assert!(passes.count < 100, "row {row}: the fold never became whole");
         session.engine.project(&ask(session), SettledAge::Due);
         passes.count += 1;
         let published = session.engine.published();
@@ -212,10 +213,12 @@ fn a_pan_across_a_block_boundary_folds_only_the_new_block() {
     }
 }
 
-/// A price-axis move, a lead the divider moved and a tape window a wheel
-/// notch moved, each while the tape is held whole: the held tape is folded
-/// and read again in bounded passes, never in one, while the whole tape
-/// before stays drawn, and ends on the tape a fold at once draws.
+/// A lead the divider moved and a tape window a wheel notch moved, each
+/// while the tape is held whole: the held tape is folded and read again in
+/// bounded passes, never in one, while the whole tape before stays drawn,
+/// and ends on the tape a fold at once draws. A price-axis move alone is
+/// read in one pass: the tape before stands on the old axis, so it may not
+/// stand in.
 #[test]
 fn a_held_change_folds_again_in_pieces() {
     let shifted = |session: &Session| {
@@ -237,7 +240,8 @@ fn a_held_change_folds_again_in_pieces() {
             .apply_visual_config(config(false, SHORT_WINDOW_MS + 60_000));
     };
     type Ask = fn(&Session) -> ProjectionRequest;
-    let rows: [(&str, Ask, Option<fn(&mut Session)>); 3] = [
+    type Change = Option<fn(&mut Session)>;
+    let rows: [(&str, Ask, Change); 3] = [
         ("axis", shifted, None),
         ("lead", led, None),
         ("window", plain, Some(notch)),
@@ -252,9 +256,11 @@ fn a_held_change_folds_again_in_pieces() {
             change(&mut session);
         }
         let again = until_whole(&mut session, ask, row);
-        assert!(
+        assert_eq!(
             again.count > 1,
-            "row {row}: the change folded the held tape in one pass"
+            row != "axis",
+            "row {row}: folded again in {} passes",
+            again.count
         );
         assert!(again.shown, "row {row}: the whole tape stays drawn");
         let at_once = folded_at_once(

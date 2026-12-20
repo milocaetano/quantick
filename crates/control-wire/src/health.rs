@@ -365,7 +365,7 @@ pub struct FlowDiagnosisSnapshot {
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub held_book_read_ms: Option<CanonicalDecimal>,
     /// Pieces of market time left before a held tape is whole and drawn. A
-    /// hold, a pan to other blocks, a price-axis move or a tape setting folds
+    /// hold, a pan to other blocks or a tape setting folds
     /// a few pieces a worker pass, so the app never freezes on it; until
     /// whole, the last whole tape stays drawn and a stretch it does not
     /// reach reads as book still loading. Zero once whole; a fold in pieces
