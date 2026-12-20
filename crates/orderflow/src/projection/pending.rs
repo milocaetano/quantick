@@ -387,12 +387,8 @@ pub(super) fn project_suffix<'t>(
         folded.extend(unchanged);
         sort_clusters(&mut folded);
     }
-    let floor = config.bubbles.min_quantity_decimal().unwrap_or_default();
-    let floored_quantity: Decimal = folded
-        .iter()
-        .filter(|cluster| cluster.quantity < floor)
-        .map(|cluster| cluster.quantity)
-        .sum();
+    let floor = config.bubbles.display_floor();
+    let floored_quantity = floor.floored(folded.iter().map(|cluster| cluster.quantity));
     let tape_facts = Arc::new(TapeFacts {
         clusters: folded,
         evicted_through_ms,
@@ -411,7 +407,7 @@ pub(super) fn project_suffix<'t>(
     let visible = tape_facts
         .clusters
         .iter()
-        .filter(|cluster| cluster.quantity >= floor)
+        .filter(|cluster| floor.shows(cluster.quantity))
         .cloned();
     let primitives = if dots.native_tape {
         native_tape_primitives(visible, timeline, prices, SizeScale::Fixed(reference), dots)

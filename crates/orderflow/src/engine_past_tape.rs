@@ -21,15 +21,9 @@ pub(super) struct ViewAsk {
     pub(super) price_window: Option<(Decimal, Decimal)>,
     /// Where the native tape's right edge is held; `None` follows live.
     pub(super) tape_end_ms: Option<i64>,
-    /// The native tape at `tape_end_ms`, folded again only when its blocks
-    /// or what they were folded from change ([`PastTape::reused_at`]).
-    pub(super) past_tape: Option<Arc<PastTape>>,
-    /// What [`Self::past_tape`]'s marks were folded from, so the next fold
-    /// continues it (`projection/past_fold.rs`).
-    pub(super) past_fold: Option<PastFold>,
-    /// What [`Self::past_tape`]'s book was read from, so the next read goes
-    /// on from there (`projection/past_book.rs`).
-    pub(super) past_book: Option<PastBook>,
+    /// The native tape at `tape_end_ms`, with what it was folded and read
+    /// from: dropped as one.
+    pub(super) held: Option<HeldTape>,
     /// The averaged lane of the view's requests, folded once per closed run.
     pub(super) lane_fold: crate::projection::LaneFold,
     /// The last request was a pan answered with the last frame
@@ -40,6 +34,19 @@ pub(super) struct ViewAsk {
     /// otherwise, so their complete-path oracle can read them.
     #[cfg(test)]
     pub(super) leaves_tape_marks: bool,
+}
+
+/// The held tape and what the next fold and read go on from. Its fold and
+/// book describe its tape only: a tape no longer held takes them with it.
+#[derive(Debug)]
+pub(super) struct HeldTape {
+    /// Folded again only when its blocks or what they were folded from
+    /// change ([`PastTape::reused_at`]).
+    pub(super) tape: Arc<PastTape>,
+    /// What its marks were folded from (`projection/past_fold.rs`).
+    fold: Option<PastFold>,
+    /// What its book was read from (`projection/past_book.rs`).
+    book: Option<PastBook>,
 }
 
 impl ViewAsk {
@@ -59,9 +66,7 @@ impl BookEngine {
     pub fn set_tape_end(&mut self, end_ms: Option<i64>) {
         self.view.tape_end_ms = end_ms;
         if end_ms.is_none() {
-            self.view.past_tape = None;
-            self.view.past_fold = None;
-            self.view.past_book = None;
+            self.view.held = None;
         }
     }
 
@@ -74,22 +79,22 @@ impl BookEngine {
         request: &ProjectionRequest,
         settled: &SettledProjection,
         dots: Option<&VolumeDots>,
-        (held, refolds_the_same): (Option<Arc<PastTape>>, bool),
+        (held, refolds_the_same): (Option<HeldTape>, bool),
         clock: &mut Stopwatch<'_>,
     ) {
         let started = clock.start();
-        let book = held
-            .as_ref()
-            .map(|held| Arc::clone(&held.heat))
-            .zip(self.view.past_book.take());
+        let (tape, fold, book) = held.map_or((None, None, None), |held| {
+            (Some(held.tape), held.fold, held.book)
+        });
+        let book = tape.as_ref().map(|tape| Arc::clone(&tape.heat)).zip(book);
         let mut tick = || clock.start();
         let mut reads = BookRead::new(book, &mut tick);
         let drawn = PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
             let ask = (request, settled, dots, visible);
-            self.project_past(ask, held, refolds_the_same, &mut reads)
+            let previous = (tape, fold.as_ref());
+            self.project_past(ask, previous, refolds_the_same, &mut reads)
         });
         let (book, read) = reads.finish();
-        self.view.past_book = book;
         let book_us = read.as_ref().map_or(0, |read| read.cost_us);
         if let Some(HeldBook { outcome, cost_us }) = read
             && self.rebuilds.note_held_book(outcome, cost_us)
@@ -98,26 +103,30 @@ impl BookEngine {
         }
         let spent = clock.since(started);
         let cost_us = u64::try_from(spent.as_micros()).unwrap_or(u64::MAX);
-        let (tape, fold) = drawn.unzip();
-        if let Some(HeldFold { fold, outcome }) = fold.flatten() {
-            if let Some(ended) = clock.start() {
-                let duty = &mut self.rebuilds.duty;
-                let book = Duration::from_micros(book_us);
-                duty.busy(DutyStage::HeldBook, ended, book);
-                duty.busy(DutyStage::HeldTape, ended, spent.saturating_sub(book));
+        let (tape, folded) = drawn.unzip();
+        let fold = match folded.flatten() {
+            Some(HeldFold { fold, outcome }) => {
+                if let Some(ended) = clock.start() {
+                    let duty = &mut self.rebuilds.duty;
+                    let book = Duration::from_micros(book_us);
+                    duty.busy(DutyStage::HeldBook, ended, book);
+                    duty.busy(DutyStage::HeldTape, ended, spent.saturating_sub(book));
+                }
+                if self.rebuilds.note_held_tape(outcome, cost_us) {
+                    super::live_tape::journal_tape_fold(&self.symbol, "held", outcome);
+                }
+                Some(fold)
             }
-            self.view.past_fold = Some(fold);
-            if self.rebuilds.note_held_tape(outcome, cost_us) {
-                super::live_tape::journal_tape_fold(&self.symbol, "held", outcome);
-            }
-        }
-        self.view.past_tape = tape;
+            None => fold,
+        };
+        self.view.held = tape.map(|tape| HeldTape { tape, fold, book });
     }
 
     /// The past tape for this request, beside — never inside — its frame,
-    /// and what its fold did when it folded. `refolds_the_same` when `held`
-    /// was folded from this request, settings and history, so only the held
-    /// end can differ.
+    /// and what its fold did when it folded. `held` is the tape held so far
+    /// and what its marks were folded from; `refolds_the_same` when it was
+    /// folded from this request, settings and history, so only the held end
+    /// can differ.
     fn project_past(
         &self,
         (request, settled, dots, prices): (
@@ -126,7 +135,7 @@ impl BookEngine {
             Option<&VolumeDots>,
             PriceWindow,
         ),
-        held: Option<Arc<PastTape>>,
+        (held, fold): (Option<Arc<PastTape>>, Option<&PastFold>),
         refolds_the_same: bool,
         reads: &mut BookRead<'_>,
     ) -> Option<(Arc<PastTape>, Option<HeldFold>)> {
@@ -159,7 +168,7 @@ impl BookEngine {
         }) {
             return Some((Arc::new(reused), None));
         }
-        let previous = held.as_deref().zip(self.view.past_fold.as_ref());
+        let previous = held.as_deref().zip(fold);
         continue_past_tape(
             &self.history,
             PastBars {

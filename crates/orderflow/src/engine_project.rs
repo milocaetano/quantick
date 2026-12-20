@@ -199,7 +199,7 @@ impl BookEngine {
             }
             Err(refusal) => self.rebuilds.note_pan_refused(refusal),
         }
-        let held = self.view.past_tape.take();
+        let held = self.view.held.take();
         if !self.config.any_layer_enabled() {
             return None;
         }
@@ -296,7 +296,7 @@ impl BookEngine {
         {
             let frame = Arc::clone(frame);
             if *drawn == live_key {
-                self.view.past_tape = held;
+                self.view.held = held;
                 return Some(frame);
             }
             // Only the held end moved: the frame stands, and the held tape is
@@ -398,10 +398,7 @@ impl BookEngine {
                 cache.timeline_revision != request.timeline_revision,
                 PanRefusal::Timeline,
             ),
-            (
-                self.view.past_tape.is_some() && axis_moved,
-                PanRefusal::TapeHeld,
-            ),
+            (self.view.held.is_some() && axis_moved, PanRefusal::TapeHeld),
             (age != SettledAge::Pan, PanRefusal::Interval),
         ]
         .into_iter()

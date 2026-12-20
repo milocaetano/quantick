@@ -196,7 +196,7 @@ pub struct TapeOverlay {
     /// The eviction horizon across the published frame and the suffix.
     pub evicted_through_ms: Option<i64>,
     /// The display floor a cell must reach to be drawn.
-    pub floor: Decimal,
+    pub floor: crate::config::DisplayFloor,
     /// Recorded opening windows across the published frame and the suffix.
     pub opening_bursts: Vec<i64>,
     pub(crate) complete: PendingInputs,
@@ -230,11 +230,7 @@ impl TapeOverlay {
             cells,
             from_ms,
             evicted_through_ms,
-            floor: complete
-                .config
-                .bubbles
-                .min_quantity_decimal()
-                .unwrap_or_default(),
+            floor: complete.config.bubbles.display_floor(),
             opening_bursts,
             complete,
             projection: OnceLock::new(),
