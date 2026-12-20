@@ -365,7 +365,7 @@ fn tab_on_book<H: WorkspaceOwner + ?Sized>(
 
 fn not_ready(tab: u64) -> ControlError {
     let mut error = ControlError::new(
-        crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)),
+        quantick_control_wire::held::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)),
         WorkspaceRefusal::TabOpening(tab).to_string(),
         true,
     );

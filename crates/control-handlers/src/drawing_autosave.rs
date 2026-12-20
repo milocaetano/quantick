@@ -1,10 +1,10 @@
 //! Save drawing uses the same addressed owner as the chart's native checkbox.
 use crate::call::{register_typed_outside_replay, run_typed};
-use crate::ids::Invariant as _;
 use crate::{JournalAccess, chart_settings::ChartStyleHost};
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::{
     chart::MODULE_ID,
     drawing_autosave::{self as wire, Input, Output},

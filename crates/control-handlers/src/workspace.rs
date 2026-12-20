@@ -8,7 +8,6 @@
 //! market windows, which workspace and colour a tab row joins, and how the
 //! history reach reads in both its frozen v1 vocabulary and its target.
 
-use crate::ids::Invariant as _;
 use crate::tabs::OpenTabs;
 use quantick_control::{
     annotation::PaneSideDto,
@@ -20,6 +19,7 @@ use quantick_control_host::{
     projection::{CaptureContext, ProjectionRegistry, ProjectionRegistryError},
     wire::CanvasLayoutDto,
 };
+use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::workspace::{
     CanvasView, LayoutTabSnapshot, MODULE_ID, SCHEMA_VERSION, SCOPE_ID,
     SPLIT_FRACTION_DECIMAL_PLACES, WorkspacePane, WorkspaceSnapshot, WorkspaceTab,

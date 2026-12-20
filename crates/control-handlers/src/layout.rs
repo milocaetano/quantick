@@ -17,7 +17,6 @@
 //! whose every act is the one the window's own gesture makes.
 
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::ids::Invariant as _;
 use crate::lend::lent_host;
 use crate::owner_fault::OwnerFault;
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
@@ -30,6 +29,7 @@ use quantick_control::{
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};
 use quantick_control_wire::canvas::REARRANGE_STALE;
+use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::readback::{
     EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
 };

@@ -10,5 +10,3 @@ pub(crate) fn registry_id<T>(
 ) -> Result<T, ProjectionRegistryError> {
     id.map_err(|error| ProjectionRegistryError::InvalidDescriptor(error.to_string()))
 }
-
-pub(crate) use quantick_control_wire::held::{Invariant, static_id};

@@ -11,7 +11,6 @@
 //! The impls live in this crate, beside the family's other handlers, so an
 //! owner gains no dependency on the control plane.
 
-use crate::ids::Invariant as _;
 use quantick_control::{
     envelope::ActorContext,
     error::{ControlError, codes},
@@ -21,6 +20,7 @@ use quantick_control::{
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::held::Invariant as _;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
