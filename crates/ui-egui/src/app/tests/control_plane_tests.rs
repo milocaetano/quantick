@@ -61,8 +61,7 @@ fn evidence_gateway(
 /// 1455 allocations, 97432 bytes on Windows once each chart pane carried its
 /// `late_prints`; the byte ceiling keeps the same few hundred bytes of room.
 /// 1458 allocations, 97720 bytes on Windows once the heat took per-asset
-/// profiles and a band its date; 98062 bytes once health counted held book reads;
-/// 98398 once a pane's flow diagnosis may carry the worker's duty cycle.
+/// profiles and a band its date; 98062 bytes once health counted held book reads; 98398 with the worker's duty cycle.
 const CORE_CAPTURE_MAX_ALLOCS: u64 = 1480;
 const CORE_CAPTURE_MAX_ALLOC_BYTES: u64 = 98450;
 
