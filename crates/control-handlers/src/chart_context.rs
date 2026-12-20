@@ -7,7 +7,6 @@
 use crate::call::{answer, parse};
 pub mod wire;
 use quantick_control::annotation::ANNOTATION_PRICE_DECIMALS;
-use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
@@ -17,7 +16,6 @@ use quantick_control_wire::native_indicator::Target;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::Side;
 use quantick_session::strategy_reading::ArmedReading;
-use serde_json::Value;
 use wire::{Document, Drawing, Input, MAX_DRAWINGS, MAX_STRATEGIES, Strategy};
 
 use crate::addressed_pane::AddressedPanePort;
@@ -35,42 +33,29 @@ pub trait ArmedTab {
     fn armed_on(&self, pane_id: u64) -> Vec<ArmedReading<DrawingId>>;
 }
 
-pub trait ChartContextHost:
-    IndicatorControlHost + OpenTabs<Tab: ArmedTab + ChartTab> + AddressedPanePort<Pane: PaneMarks>
-{
-}
-
-impl<T> ChartContextHost for T where
-    T: IndicatorControlHost
-        + OpenTabs<Tab: ArmedTab + ChartTab>
-        + AddressedPanePort<Pane: PaneMarks>
-        + ?Sized
-{
-}
-
 /// # Errors
 /// The capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: ChartContextHost + ?Sized,
+    H: IndicatorControlHost
+        + OpenTabs<Tab: ArmedTab + ChartTab>
+        + AddressedPanePort<Pane: PaneMarks>
+        + ?Sized,
 {
-    registry.register(spec_descriptor::<Input, Document>(&wire::CONTEXT), request)
-}
-
-fn request<H: ChartContextHost + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: wire::Input = parse(input)?;
-    let document = read(host, &input)?;
-    answer(&document)
+    registry.register(
+        spec_descriptor::<Input, Document>(&wire::CONTEXT),
+        |host, _, _, input| answer(&read(host, &parse(input)?)?),
+    )
 }
 
 /// # Errors
 /// An unknown tab or pane, or an indicator owner that refuses the read.
-pub fn read<H: ChartContextHost + ?Sized>(
+pub fn read<
+    H: IndicatorControlHost
+        + OpenTabs<Tab: ArmedTab + ChartTab>
+        + AddressedPanePort<Pane: PaneMarks>
+        + ?Sized,
+>(
     host: &mut H,
     input: &wire::Input,
 ) -> Result<Document, ControlError> {

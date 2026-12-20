@@ -53,14 +53,28 @@ exact_by_eq!(
     crate::heat_profile::HeatProfile,
 );
 
+/// The first field, in declaration order, two values differ in exactly.
+pub(crate) trait FirstDifference {
+    fn first_difference(&self, other: &Self) -> Option<&'static str>;
+}
+
 /// Every field by name: the destructuring has no `..`, so a field added to
 /// one of these structs does not compile until it is compared here too.
 macro_rules! exact_fields {
     ($($ty:ident { $($field:ident),+ $(,)? })+) => {$(
+        impl FirstDifference for $ty {
+            fn first_difference(&self, other: &Self) -> Option<&'static str> {
+                let $ty { $($field),+ } = self;
+                $(if !$field.exact(&other.$field) {
+                    return Some(stringify!($field));
+                })+
+                None
+            }
+        }
+
         impl Exact for $ty {
             fn exact(&self, other: &Self) -> bool {
-                let $ty { $($field),+ } = self;
-                $($field.exact(&other.$field))&&+
+                self.first_difference(other).is_none()
             }
         }
     )+};

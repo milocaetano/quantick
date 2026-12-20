@@ -106,7 +106,6 @@ fn fixture() -> ScratchDir {
         )
         .unwrap();
     };
-    write_sec("cycle", "!budget 0\n");
     write_sec("context", "!budget 20000\n");
     write_sec("durable-write", "");
     write_sec("headless", "");

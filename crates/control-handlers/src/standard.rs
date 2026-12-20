@@ -34,7 +34,7 @@ use crate::{
     bubble_scale::BubbleScalePort,
     canvas::CanvasHost,
     chart::{ChartPort, ChartTab},
-    chart_context::{ArmedTab, ChartContextHost},
+    chart_context::ArmedTab,
     chart_settings::ChartStyleHost,
     desk::DeskHost,
     drawing_magnet::RailMagnetHost,
@@ -102,7 +102,6 @@ standard_host! {
     + AppearanceHost
     + AttentionHost
     + CanvasHost
-    + ChartContextHost
     + ChartStyleHost
     + DeskHost
     + DrawingDefaultsHost

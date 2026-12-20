@@ -14,7 +14,7 @@ pub use bubble_display_scale::{
 };
 pub mod crown;
 pub mod dressing;
-mod exact;
+pub(crate) mod exact;
 pub mod labels;
 mod lane;
 mod lane_fold;

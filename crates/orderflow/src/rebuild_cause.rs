@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 
 use crate::HeatmapConfig;
+use crate::config::exact::FirstDifference;
 use crate::engine::ProjectionRequest;
 
 /// Settled rebuilds the record keeps in order, newest last.
@@ -23,95 +24,10 @@ pub struct ConfigField(&'static str);
 
 impl ConfigField {
     /// The first field, in declaration order, `new` differs from `old` in;
-    /// `None` for equal configurations.
+    /// `None` for [identical](HeatmapConfig::identical) configurations.
     #[must_use]
     pub fn changed(old: &HeatmapConfig, new: &HeatmapConfig) -> Option<Self> {
-        // Destructured, so a field added to the config fails to compile here
-        // until it is named.
-        let HeatmapConfig {
-            enabled,
-            retention_ms,
-            price_grouping,
-            display_grouping,
-            opacity,
-            gamma,
-            show_aggressions,
-            projection_demand,
-            bubble_cluster_ms,
-            bubble_dust_merge_ms,
-            bubble_region_rows,
-            bubble_region_ms,
-            bubble_candle_summary,
-            volume_dots,
-            bubbles,
-            live_lane,
-            show_depth,
-            show_liquidity,
-            show_buy_aggressions,
-            show_sell_aggressions,
-            show_aligned_depletion,
-            show_unattributed_reductions,
-            show_gaps,
-            min_unattributed_reduction,
-            min_unattributed_pull_share,
-            liquidity_correlation_ms,
-            show_legend,
-            show_status_badge,
-            palette,
-            max_history_runs,
-            max_history_bytes,
-            max_aggressions,
-            max_visible_cells,
-            max_aggression_primitives,
-            intensity_mode,
-            heat_profile,
-        } = old;
-        macro_rules! first_changed {
-            ($($field:ident),* $(,)?) => {
-                $(if *$field != new.$field {
-                    return Some(Self(stringify!($field)));
-                })*
-            };
-        }
-        first_changed!(
-            enabled,
-            retention_ms,
-            price_grouping,
-            display_grouping,
-            opacity,
-            gamma,
-            show_aggressions,
-            projection_demand,
-            bubble_cluster_ms,
-            bubble_dust_merge_ms,
-            bubble_region_rows,
-            bubble_region_ms,
-            bubble_candle_summary,
-            volume_dots,
-            bubbles,
-            live_lane,
-            show_depth,
-            show_liquidity,
-            show_buy_aggressions,
-            show_sell_aggressions,
-            show_aligned_depletion,
-            show_unattributed_reductions,
-            show_gaps,
-            min_unattributed_reduction,
-            min_unattributed_pull_share,
-            liquidity_correlation_ms,
-            show_legend,
-            show_status_badge,
-            palette,
-            max_history_runs,
-            max_history_bytes,
-            max_aggressions,
-            max_visible_cells,
-            max_aggression_primitives,
-            intensity_mode,
-            heat_profile,
-        );
-        None
+        old.first_difference(new).map(Self)
     }
 
     #[must_use]
