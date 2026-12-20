@@ -118,22 +118,6 @@ impl<'a> DrawingAccess<'a> {
         let active = self.tabs.active_index();
         self.tabs.runtime_mut(active)
     }
-    /// The saved-defaults context of `side` on `tab`, to be put `on` the
-    /// bank: a tab that is gone answers the default canvas's.
-    pub(super) fn presets_of(
-        &self,
-        tab: u64,
-        side: PaneSide,
-    ) -> quantick_drawings::PresetContext<()> {
-        let pane = self.tabs.by_id(tab).map(|tab| &tab.pane(side).drawings);
-        quantick_drawings::PresetContext::of_pane(pane, ())
-    }
-    pub(super) fn target(&self) -> (u64, PaneSide) {
-        (
-            self.tabs.active_id(),
-            self.tabs[self.tabs.active_index()].drawing_side(),
-        )
-    }
     /// Esc on a loading History button: cancel the active tab's run.
     pub(super) fn cancel_history(&mut self) -> bool {
         let active = self.tabs.active_index();
@@ -170,59 +154,6 @@ impl<'a> DrawingAccess<'a> {
         }
         let _ = tab.pane_mut(focused).drawings.paste(drawing, offset);
     }
-    pub(crate) fn remove_authored(&mut self) -> (usize, quantick_ui_model::toast::Panes) {
-        let (mut removed, mut panes) = (0, Vec::new());
-        for (id, tab) in self.tabs.iter_with_ids_mut() {
-            let sides: Vec<PaneSide> = tab.sides().collect();
-            for side in sides {
-                let taken = tab.pane_mut(side).drawings.remove_authored();
-                if taken > 0 {
-                    tab.sweep_strategy_orphans(side);
-                    removed += taken;
-                    panes.push((id, side));
-                }
-            }
-        }
-        (removed, panes)
-    }
-}
-
-impl DrawingAccess<'_> {
-    pub(super) fn drawings(&self) -> &drawings::Drawings {
-        &self.pane().drawings
-    }
-    pub(super) fn drawings_mut(&mut self) -> &mut drawings::Drawings {
-        let pane = self.pane_mut();
-        pane.core
-            .drawings
-            .set_text_spacing(pane.core.model.viewport.px_per_bar());
-        &mut pane.core.drawings
-    }
-    pub(super) fn remove_strategy(&mut self, id: quantick_drawings::DrawingId) {
-        let tab = self.tab_mut();
-        let pane = tab.drawing_pane().id;
-        tab.core
-            .market
-            .strategies
-            .pane_mut(pane)
-            .remove_for_drawing(id);
-    }
-    // Each destructive operation keeps its original owner even if it clears
-    // the selection. The next independent command resolves its owner afresh.
-    /// See [`crate::shell::Tab::apply_drawing_intent_on`].
-    pub(super) fn update(
-        &mut self,
-        intent: quantick_drawings::DrawingIntent,
-    ) -> Vec<quantick_drawings::DrawingEffect> {
-        crate::shell::Tab::apply_drawing_intent_on(self.tabs, intent)
-    }
-    pub(super) fn delete_all_drawings(&mut self) -> usize {
-        let tab = self.tab_mut();
-        let side = tab.drawing_side();
-        let deleted = tab.pane_mut(side).drawings.delete_all();
-        tab.sweep_strategy_orphans(side);
-        deleted
-    }
     pub(super) fn selected_value_per_px(&self) -> Option<f64> {
         let pane = self.pane();
         crate::bands::selected_value_per_px(&pane.drawings, pane.frame.cached_bands())
@@ -256,29 +187,47 @@ impl DrawingAccess<'_> {
     }
 }
 
-/// The executor's port; methods the window calls too stay inherent and are
-/// lent here unchanged.
+/// The executor's port. Only the window's own calls stay inherent above.
 impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'_> {
     fn drawings(&self) -> &drawings::Drawings {
-        DrawingAccess::drawings(self)
+        &self.pane().drawings
     }
     fn drawings_mut(&mut self) -> &mut drawings::Drawings {
-        DrawingAccess::drawings_mut(self)
+        let pane = self.pane_mut();
+        pane.core
+            .drawings
+            .set_text_spacing(pane.core.model.viewport.px_per_bar());
+        &mut pane.core.drawings
     }
     fn target(&self) -> (u64, PaneSide) {
-        DrawingAccess::target(self)
+        (
+            self.tabs.active_id(),
+            self.tabs[self.tabs.active_index()].drawing_side(),
+        )
     }
+    // Each destructive operation keeps its original owner even if it clears
+    // the selection. The next independent command resolves its owner afresh.
+    /// See [`crate::shell::Tab::apply_drawing_intent_on`].
     fn update(
         &mut self,
         intent: quantick_drawings::DrawingIntent,
     ) -> Vec<quantick_drawings::DrawingEffect> {
-        DrawingAccess::update(self, intent)
+        crate::shell::Tab::apply_drawing_intent_on(self.tabs, intent)
     }
     fn remove_strategy(&mut self, id: quantick_drawings::DrawingId) {
-        DrawingAccess::remove_strategy(self, id);
+        let tab = self.tab_mut();
+        let pane = tab.drawing_pane().id;
+        tab.core
+            .market
+            .strategies
+            .pane_mut(pane)
+            .remove_for_drawing(id);
     }
+    /// The saved-defaults context of `side` on `tab`, to be put `on` the
+    /// bank: a tab that is gone answers the default canvas's.
     fn presets_of(&self, tab: u64, side: PaneSide) -> quantick_drawings::PresetContext<()> {
-        DrawingAccess::presets_of(self, tab, side)
+        let pane = self.tabs.by_id(tab).map(|tab| &tab.pane(side).drawings);
+        quantick_drawings::PresetContext::of_pane(pane, ())
     }
     fn drawing_at(&self, tab: u64, side: PaneSide, index: usize) -> Option<&drawings::Drawing> {
         self.tabs.by_id(tab)?.pane(side).drawings.items().get(index)
@@ -289,10 +238,26 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
         }
     }
     fn remove_authored(&mut self) -> (usize, quantick_ui_model::toast::Panes) {
-        DrawingAccess::remove_authored(self)
+        let (mut removed, mut panes) = (0, Vec::new());
+        for (id, tab) in self.tabs.iter_with_ids_mut() {
+            let sides: Vec<PaneSide> = tab.sides().collect();
+            for side in sides {
+                let taken = tab.pane_mut(side).drawings.remove_authored();
+                if taken > 0 {
+                    tab.sweep_strategy_orphans(side);
+                    removed += taken;
+                    panes.push((id, side));
+                }
+            }
+        }
+        (removed, panes)
     }
     fn delete_all_drawings(&mut self) -> usize {
-        DrawingAccess::delete_all_drawings(self)
+        let tab = self.tab_mut();
+        let side = tab.drawing_side();
+        let deleted = tab.pane_mut(side).drawings.delete_all();
+        tab.sweep_strategy_orphans(side);
+        deleted
     }
     fn center_on_drawing(&mut self, index: usize) {
         let pane = self.pane_mut();

@@ -65,7 +65,10 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `invalidated.config.live_lane`, `layout.price_rows`, `new_data`),
   `recent_settled_rebuild_causes`, `live_rebuild_causes` (for example
   `request.price_range`, `tape_window`) and `pan_refusals` (for example
-  `tape_held`). Every settled rebuild writes a `HEATMAP_SETTLED_REBUILT`
+  `tape_held`). Moving a held tape's end rebuilds no live half: `tape_end`
+  counts only a hold or a release, and the held tape is folded again only
+  when its blocks, the request or the settings change, or new history
+  arrives while it is near the live edge. Every settled rebuild writes a `HEATMAP_SETTLED_REBUILT`
   journal line with its `cause`, and every `HEATMAP_CONFIG_CHANGED` line
   names its `changed_field`.
 - **Whether the tape was folded again.** A live pass copies the native

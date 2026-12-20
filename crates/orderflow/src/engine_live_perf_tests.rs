@@ -20,6 +20,8 @@ mod settled_blocks_tests;
 
 #[path = "pane_frame_budget_tests.rs"]
 mod pane_frame_budget_tests;
+#[path = "tape_pan_budget_tests.rs"]
+mod tape_pan_budget_tests;
 
 const GENERATION: u64 = 1;
 const TICK: i64 = 5;
@@ -318,23 +320,34 @@ fn full_depth_projection_cost() {
         let pan_builds = session.engine.projection_builds - builds;
         let pans = frames;
 
-        // A drag of the tape into the past.
+        // A drag of the tape into the past: the hold, then pan steps with
+        // nothing new recorded, then pan steps with a delta before each.
         let live_request = request(&session, 0, bars, 2);
-        let mut tape_total = 0.0;
-        let mut tape_pans = 0_u32;
-        for back in 1..=20 {
+        let tape_pan = |session: &mut Session, back: i64, delta: bool| {
+            if delta {
+                session.delta();
+            }
             session
                 .engine
                 .set_tape_end(Some(session.latest_ms - back * 15_000));
             let started = Instant::now();
             black_box(session.engine.project(&live_request, SettledAge::Due));
-            tape_total += millis(started.elapsed());
-            tape_pans += 1;
-        }
+            millis(started.elapsed())
+        };
+        let tape_hold = tape_pan(&mut session, 1, false);
+        let steps: Vec<f64> = (2..=20)
+            .map(|back| tape_pan(&mut session, back, false))
+            .collect();
+        let tape_pan_worst = steps.iter().copied().fold(0.0, f64::max);
+        let tape_pan_mean = steps.iter().sum::<f64>() / steps.len() as f64;
+        let with_data: Vec<f64> = (2..=6)
+            .map(|back| tape_pan(&mut session, back, true))
+            .collect();
+        let tape_pan_new_data = with_data.iter().sum::<f64>() / with_data.len() as f64;
         session.engine.set_tape_end(None);
 
         println!(
-            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} tape_pan_ms={:.2}",
+            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2}",
             if cfg!(debug_assertions) {
                 "debug"
             } else {
@@ -344,7 +357,6 @@ fn full_depth_projection_cost() {
             health.active_levels,
             health.aggression_count,
             pan_total / f64::from(pans),
-            tape_total / f64::from(tape_pans.max(1)),
         );
     }
 }
