@@ -98,13 +98,12 @@ impl OrderflowView {
             frame,
             layout,
             style: &style,
-            held: held.as_ref(),
+            kept: self.kept_flow(held.as_ref()),
             tape_live: self.tape_end().is_live(),
             pointer: painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]),
             bbo_lines: quantick_chart::orderflow_layers::bbo_lines_drawn(self.cached_config()),
             price_range: bubbles.0,
             bubbles: placed.as_deref(),
-            backdrop: Some(self.heat_backdrop()),
         };
         let layers = pane::depth_layers(pass, &mut clock);
         paint_layers(painter, &layers);
