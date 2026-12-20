@@ -69,11 +69,6 @@ pub fn foreign(line: &str) -> bool {
         .any(|name| directive(line, name).is_some())
 }
 
-/// What a standalone baseline's raises directory is called, in place of the
-/// baseline's `.txt`. A manifest section keeps its raises in
-/// `crates/guards/raises/<section>--<branch>.txt` instead.
-pub const RAISES_SUFFIX: &str = ".d";
-
 /// What a guard's own walk measured, summed.
 ///
 /// One owner for the arithmetic; each guard's `measured` reaches it through
@@ -196,7 +191,7 @@ pub struct Policy {
     /// The recorded ceilings, as a workspace-relative path.
     pub baseline_file: &'static str,
     /// The `[section]` inside [`Policy::baseline_file`], and the `<section>--`
-    /// filename prefix inside `raises/`. Empty for standalone test files.
+    /// filename prefix inside `raises/`.
     pub section: &'static str,
     /// The measurement above which a file must carry a baseline entry. Files
     /// below it are not the problem the guard exists for, and tracking them
@@ -343,42 +338,27 @@ impl Policy {
     /// The directory of raise files beside [`Policy::baseline_file`],
     /// workspace-relative.
     pub fn raises_dir(&self) -> String {
-        if !self.section.is_empty() {
-            return match self.baseline_file.rsplit_once('/') {
-                Some((dir, _)) => format!("{dir}/raises"),
-                None => "raises".to_owned(),
-            };
+        match self.baseline_file.rsplit_once('/') {
+            Some((dir, _)) => format!("{dir}/raises"),
+            None => "raises".to_owned(),
         }
-        let stem = self
-            .baseline_file
-            .strip_suffix(".txt")
-            .unwrap_or(self.baseline_file);
-        format!("{stem}{RAISES_SUFFIX}")
     }
 
     /// The filename prefix a raise file in [`Policy::raises_dir`] carries for
-    /// this policy (`<section>--`), or `None` for a standalone baseline.
-    pub fn raise_prefix(&self) -> Option<String> {
-        (!self.section.is_empty()).then(|| format!("{}--", self.section))
+    /// this policy: `<section>--`.
+    pub fn raise_prefix(&self) -> String {
+        format!("{}--", self.section)
     }
 
     /// Whether a workspace-relative path is this ratchet's data — the
     /// baseline or one of its raise files — so an edit to either asks the
     /// edit-time hook the whole question.
     pub fn owns(&self, relative: &str) -> bool {
-        if relative == self.baseline_file {
-            return true;
-        }
-        let Some(rest) = relative
-            .strip_prefix(&self.raises_dir())
-            .and_then(|rest| rest.strip_prefix('/'))
-        else {
-            return false;
-        };
-        match self.raise_prefix() {
-            Some(prefix) => rest.starts_with(&prefix),
-            None => true,
-        }
+        relative == self.baseline_file
+            || relative
+                .strip_prefix(&self.raises_dir())
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(|rest| rest.starts_with(&self.raise_prefix()))
     }
 
     /// Add every raise file's deltas to the entries and the budget, in file
@@ -411,34 +391,27 @@ impl Policy {
             let item = item.map_err(|e| GuardError::unreadable(&dir, e))?;
             let name = item.file_name().to_string_lossy().into_owned();
             if !item.path().is_file() || !name.ends_with(".txt") {
-                let expected = if prefix.is_some() {
-                    "a raise file is a flat `<policy>--<branch>.txt`, with any `/` in the branch spelled `-`"
-                } else {
-                    "a raise file is a flat `<branch>.txt`, with any `/` in the branch spelled `-`"
-                };
-                return Err(GuardError::located(format!("{dir}/{name}"), expected));
+                return Err(GuardError::located(
+                    format!("{dir}/{name}"),
+                    "a raise file is a flat `<policy>--<branch>.txt`, with any `/` in the branch spelled `-`",
+                ));
             }
-            if let Some(prefix) = &prefix {
-                let stem = name.strip_suffix(".txt").unwrap_or(&name);
-                let Some((policy_name, branch)) = stem.split_once("--") else {
-                    return Err(GuardError::located(
-                        format!("{dir}/{name}"),
-                        "a raise file must be named `<policy>--<branch>.txt`",
-                    ));
-                };
-                if branch.is_empty()
-                    || !crate::guard_manifest::RATCHET_SECTIONS.contains(&policy_name)
-                {
-                    return Err(GuardError::located(
-                        format!("{dir}/{name}"),
-                        format!("unknown ratchet policy `{policy_name}` in raise filename"),
-                    ));
-                }
-                if !name.starts_with(prefix) {
-                    continue;
-                }
+            let stem = name.strip_suffix(".txt").unwrap_or(&name);
+            let Some((policy_name, branch)) = stem.split_once("--") else {
+                return Err(GuardError::located(
+                    format!("{dir}/{name}"),
+                    "a raise file must be named `<policy>--<branch>.txt`",
+                ));
+            };
+            if branch.is_empty() || !crate::ratchets().any(|r| r.policy.section == policy_name) {
+                return Err(GuardError::located(
+                    format!("{dir}/{name}"),
+                    format!("unknown ratchet policy `{policy_name}` in raise filename"),
+                ));
             }
-            names.push(name);
+            if name.starts_with(&prefix) {
+                names.push(name);
+            }
         }
         names.sort();
         let mut applied = Vec::new();
@@ -672,6 +645,46 @@ impl Policy {
         findings
     }
 
+    /// [`Policy::against`] for a ratchet of one entry, `label`.
+    pub fn against_one(&self, recorded: &Baseline, label: &str, actual: usize) -> Vec<Finding> {
+        self.against(recorded, &[(label.to_owned(), actual)], 0, &|path| {
+            path == label
+        })
+    }
+
+    /// The whole check of a ratchet of one entry: a baseline that would not
+    /// parse, a total that could not be taken, or [`Policy::against_one`].
+    pub fn check_scalar(
+        &self,
+        root: &Path,
+        label: &str,
+        measured: Result<usize, Unmeasured>,
+        unmeasured_remedy: &'static str,
+    ) -> Vec<Finding> {
+        let recorded = match self.baseline(root) {
+            Ok(recorded) => recorded,
+            Err(problem) => return vec![self.unparsed(&problem)],
+        };
+        match measured {
+            Ok(actual) => self.against_one(&recorded, label, actual),
+            Err(unmeasured) => vec![Finding::new(format!("  {unmeasured}"), unmeasured_remedy)],
+        }
+    }
+
+    /// [`Policy::tighten`] for a ratchet of one entry, refused when the total
+    /// could not be taken: a partial walk would write a ceiling the real tree
+    /// is already over.
+    pub fn tighten_scalar(
+        &self,
+        root: &Path,
+        label: &str,
+        measured: Result<usize, Unmeasured>,
+    ) -> Result<Vec<String>, GuardError> {
+        let actual =
+            measured.map_err(|unmeasured| GuardError::unmeasured(self.section, unmeasured))?;
+        self.tighten(root, &[(label.to_owned(), actual)], 0)
+    }
+
     /// Apply the one direction that never needs an argument: a file that
     /// shrank more than [`Policy::slack`] below its ceiling has its entry
     /// cut to the size it actually is. Growth is untouched — that is the
@@ -771,11 +784,7 @@ impl Policy {
         }
         let dir = root.join(self.raises_dir());
         fs::create_dir_all(&dir).map_err(|e| GuardError::unwritable(dir.display(), e))?;
-        let filename = match self.raise_prefix() {
-            Some(prefix) => format!("{prefix}{}.txt", branch_slug(root)),
-            None => format!("{}.txt", branch_slug(root)),
-        };
-        let file = dir.join(filename);
+        let file = dir.join(format!("{}{}.txt", self.raise_prefix(), branch_slug(root)));
         let mut text = fs::read_to_string(&file).unwrap_or_default();
         text.push_str("# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.\n");
         for cut in cuts {

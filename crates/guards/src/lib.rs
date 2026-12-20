@@ -232,6 +232,25 @@ pub struct Ratchet {
     /// An error when the walk could not measure every path it tracks, never a
     /// smaller number: see [`ratchet::complete_total`].
     pub measured: fn(&Path) -> Result<usize, ratchet::Unmeasured>,
+    /// How a merge-base run counts this ratchet's entries; `None` for a
+    /// ratchet with no delta check.
+    pub delta: Option<Delta>,
+}
+
+/// How [`delta`] counts a ratchet's entries on each side of a merge base.
+pub enum Delta {
+    /// One entry under this label, counted by [`Ratchet::measured`].
+    Scalar(&'static str),
+    /// Every entry with its count.
+    Each(fn(&Path) -> Result<Counts, error::GuardError>),
+}
+
+/// Each entry a ratchet tracks, with what it measures.
+pub type Counts = Vec<(String, usize)>;
+
+/// Every ratchet in [`GUARDS`], in registry order.
+pub fn ratchets() -> impl Iterator<Item = &'static Ratchet> {
+    GUARDS.iter().flat_map(|guard| guard.ratchets)
 }
 
 /// One guard, so the binary and the tests name the same things in the same
@@ -259,6 +278,9 @@ pub const GUARDS: &[Guard] = &[
             tighten: extension_boundary::tighten,
             policy: &extension_boundary::POLICY,
             measured: extension_boundary::measured,
+            delta: Some(Delta::Each(|root| {
+                Ok(extension_boundary::inventory(root)?.counts)
+            })),
         }],
     },
     Guard {
@@ -277,6 +299,7 @@ pub const GUARDS: &[Guard] = &[
             tighten: ui_free::tighten,
             policy: &ui_free::POLICY,
             measured: ui_free::measured,
+            delta: Some(Delta::Scalar(ui_free::ENTRY)),
         }],
     },
     Guard {
@@ -288,6 +311,7 @@ pub const GUARDS: &[Guard] = &[
             tighten: app_lines::tighten,
             policy: &app_lines::POLICY,
             measured: app_lines::measured,
+            delta: Some(Delta::Scalar(app_lines::ENTRY)),
         }],
     },
     Guard {
@@ -300,12 +324,18 @@ pub const GUARDS: &[Guard] = &[
                 tighten: ui_tests::tighten_lines,
                 policy: &ui_tests::LINES_POLICY,
                 measured: ui_tests::measured,
+                delta: Some(Delta::Scalar(ui_tests::ENTRY)),
             },
             Ratchet {
                 name: "ui-test-files",
                 tighten: ui_tests::tighten_files,
                 policy: &ui_tests::FILES_POLICY,
                 measured: ui_tests::measured_over_cap,
+                // Only the files over the cap: one that falls under it leaves the
+                // ratchet, and its dropped exception is a cut, not a shrink to explain.
+                delta: Some(Delta::Each(|root| {
+                    ui_tests::over_cap(root).map_err(delta::invalid)
+                })),
             },
         ],
     },
@@ -319,12 +349,16 @@ pub const GUARDS: &[Guard] = &[
                 tighten: type_size::fields::tighten,
                 policy: &type_size::fields::POLICY,
                 measured: type_size::fields::measured,
+                delta: Some(Delta::Each(|root| {
+                    type_size::fields::counts(root).map_err(delta::invalid)
+                })),
             },
             Ratchet {
                 name: "impl-spread",
                 tighten: type_size::spread::tighten,
                 policy: &type_size::spread::POLICY,
                 measured: type_size::spread::measured,
+                delta: Some(Delta::Scalar(type_size::spread::LABEL)),
             },
         ],
     },
@@ -338,12 +372,14 @@ pub const GUARDS: &[Guard] = &[
                 tighten: window_reach::tighten,
                 policy: &window_reach::POLICY,
                 measured: window_reach::measured,
+                delta: Some(Delta::Scalar(window_reach::LABEL)),
             },
             Ratchet {
                 name: "ui-handler-mentions",
                 tighten: window_reach::tighten_mentions,
                 policy: &window_reach::MENTIONS_POLICY,
                 measured: window_reach::mentions,
+                delta: None,
             },
         ],
     },
@@ -356,6 +392,7 @@ pub const GUARDS: &[Guard] = &[
             tighten: direct_paint::tighten,
             policy: &direct_paint::POLICY,
             measured: direct_paint::measured,
+            delta: None,
         }],
     },
     Guard {
@@ -381,6 +418,7 @@ pub const GUARDS: &[Guard] = &[
             tighten: context::tighten,
             policy: &context::POLICY,
             measured: context::measured,
+            delta: None,
         }],
     },
     Guard {

@@ -7,7 +7,7 @@ const CAP_WITH_SHAPE: &str = "!shape Fixture\tpub|struct |bars : usize\n";
 fn tree() -> ScratchDir {
     let root = ScratchDir::new("fold");
     fs::create_dir_all(root.join("crates/guards")).unwrap();
-    for policy in GUARDS.iter().flat_map(|g| g.ratchets).map(|r| r.policy) {
+    for policy in crate::ratchets().map(|r| r.policy) {
         crate::guard_manifest::write_section(
             root.path(),
             policy.baseline_file,
@@ -16,7 +16,7 @@ fn tree() -> ScratchDir {
         )
         .unwrap();
         fs::create_dir_all(root.join(policy.raises_dir())).unwrap();
-        let prefix = policy.raise_prefix().unwrap_or_default();
+        let prefix = policy.raise_prefix();
         fs::write(
             root.join(policy.raises_dir())
                 .join(format!("{prefix}a-positive.txt")),
@@ -37,7 +37,7 @@ fn tree() -> ScratchDir {
 fn fold_preserves_effective_ceilings_and_retries_are_inert() {
     let root = tree();
     run(root.path()).unwrap();
-    for policy in GUARDS.iter().flat_map(|g| g.ratchets).map(|r| r.policy) {
+    for policy in crate::ratchets().map(|r| r.policy) {
         let baseline = policy.baseline(root.path()).unwrap();
         assert_eq!(baseline.entry("fixture").unwrap().ceiling, 90);
         assert_eq!(baseline.entry("new").unwrap().ceiling, 2);

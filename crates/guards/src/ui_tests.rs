@@ -60,7 +60,7 @@
 //! run, as every cleanup does, so the entry cannot linger and finance a later
 //! file's growth. This guard's [`tighten`] drops such an entry outright: it
 //! writes `<path> -<ceiling>` and the matching `!budget` cut into the branch's
-//! own fragment in [`FILES_BASELINE`]'s `.d/` directory, a new file no other
+//! own fragment in `crates/guards/raises/`, a new file no other
 //! branch touches. The splitting change runs `--tighten`,
 //! commits that fragment, and is green.
 //!
@@ -359,9 +359,7 @@ fn lines_findings(recorded: &Baseline, total: usize) -> Vec<Finding> {
             BASELINE_REMEDY,
         )];
     }
-    LINES_POLICY.against(recorded, &[(ENTRY.to_owned(), total)], 0, &|path| {
-        path == ENTRY
-    })
+    LINES_POLICY.against_one(recorded, ENTRY, total)
 }
 
 /// Each file against the cap or its exception, every exception whose file is
@@ -425,9 +423,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 /// Lower the total's entry, and its budget, once the total has fallen more
 /// than [`SLACK`] below. Refused when the crate could not be measured whole.
 pub fn tighten_lines(root: &Path) -> Result<Vec<String>, GuardError> {
-    let total =
-        measured(root).map_err(|unmeasured| GuardError::unmeasured("ui-test-lines", unmeasured))?;
-    LINES_POLICY.tighten(root, &[(ENTRY.to_owned(), total)], 0)
+    LINES_POLICY.tighten_scalar(root, ENTRY, measured(root))
 }
 
 /// Lower each exception whose file shrank more than [`SLACK`], drop each whose
