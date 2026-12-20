@@ -169,6 +169,8 @@ impl Batch {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Playhead {
     position_ms: i64,
+    /// Market time owed but under a whole millisecond, carried to the next advance.
+    carry_ms: f64,
     start_ms: i64,
     end_ms: i64,
     cursor: usize,
@@ -213,6 +215,7 @@ impl Playhead {
             .map_or(0, |t| t.timestamp_ms);
         Self {
             position_ms: start_ms,
+            carry_ms: 0.0,
             start_ms,
             end_ms: trades.last().map_or(0, |t| t.timestamp_ms),
             cursor: first,
@@ -239,12 +242,12 @@ impl Playhead {
         if !self.playing || self.is_finished() {
             return Batch::empty(self.cursor);
         }
-        let delta = if wall_delta_ms.is_finite() && wall_delta_ms > 0.0 {
-            (wall_delta_ms * f64::from(self.config.speed)).round() as i64
-        } else {
-            0
-        };
-        let mut target = self.position_ms.saturating_add(delta);
+        if wall_delta_ms.is_finite() && wall_delta_ms > 0.0 {
+            self.carry_ms += wall_delta_ms * f64::from(self.config.speed);
+        }
+        let delta = self.carry_ms.floor();
+        self.carry_ms -= delta;
+        let mut target = self.position_ms.saturating_add(delta as i64);
 
         let mut skipped_gap = false;
         if let Some(limit) = self.config.skip_idle_over_ms
@@ -253,6 +256,7 @@ impl Playhead {
         {
             target = next.timestamp_ms;
             skipped_gap = true;
+            self.carry_ms = 0.0;
         }
 
         let due = self.cursor + trades[self.cursor..].partition_point(|t| t.timestamp_ms <= target);
@@ -262,6 +266,7 @@ impl Playhead {
             // Capped: stay with the undelivered prints instead of stepping
             // over them. The clock falls behind, honestly.
             self.position_ms = trades[end.saturating_sub(1)].timestamp_ms;
+            self.carry_ms = 0.0;
         } else {
             self.position_ms = target.min(self.end_ms);
         }
@@ -294,6 +299,7 @@ impl Playhead {
             Batch::empty(index)
         };
         self.position_ms = target;
+        self.carry_ms = 0.0;
         self.cursor = index;
         batch
     }
@@ -311,6 +317,7 @@ impl Playhead {
     /// speed and play state.
     pub fn restart(&mut self) {
         self.position_ms = self.start_ms;
+        self.carry_ms = 0.0;
         self.cursor = self.first;
     }
 
