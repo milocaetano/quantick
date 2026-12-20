@@ -19,7 +19,7 @@ fn a_direct_read_of_the_capture_bucket_leaves_the_mirror_agreeing() {
     // The worker is flushed but the view is deliberately NOT synced: a sync
     // would write the mirror by itself and the test would pass either way.
     let mut view = pane_on("WINV26");
-    let before = view.base_capture_grouping();
+    let before = view.published().base_price_grouping;
     view.observe_tape_price_grid(Decimal::from(5), Some(Decimal::from(140_000)));
     view.worker.flush();
 
@@ -27,7 +27,7 @@ fn a_direct_read_of_the_capture_bucket_leaves_the_mirror_agreeing() {
     assert_ne!(direct, before, "the engine never took the tape's grid");
     assert_eq!(direct, Decimal::from(5));
     assert_eq!(
-        view.base_capture_grouping(),
+        view.published().base_price_grouping,
         direct,
         "the mirror the other pane reads disagrees with the mailbox this one read",
     );
@@ -39,19 +39,25 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     view.config.show_depth = true;
     view.config.show_aggressions = true;
     // The tape opens with both layers, whatever the candles are doing.
-    assert!(view.lane_enabled(), "and with a band to draw them on");
-    assert!(view.config.lane_depth_visible() && view.lane_bubbles_enabled());
+    assert!(
+        view.cached_config().lane_enabled(),
+        "and with a band to draw them on"
+    );
+    assert!(view.config.lane_depth_visible() && view.cached_config().lane_aggressions_visible());
 
     // Movement 1 and 2: both layers off on the candles.
     view.switch_layer(OrderflowSwitch::Depth, false);
     view.switch_layer(OrderflowSwitch::Bubbles, false);
-    assert!(!view.depth_visible() && !view.bubbles_enabled());
+    assert!(!view.depth_visible() && !view.cached_config().show_aggressions);
     assert!(view.enabled(), "hiding the book never stops its recorder");
     assert!(
         view.config.lane_depth_visible(),
         "the tape still has the book — the whole point"
     );
-    assert!(view.lane_bubbles_enabled(), "and the prints");
+    assert!(
+        view.cached_config().lane_aggressions_visible(),
+        "and the prints"
+    );
     assert!(
         view.config.depth_visible_anywhere(),
         "a frame the tape is still reading may not be dropped under it"
@@ -64,9 +70,9 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     view.switch_layer(OrderflowSwitch::TapeBubbles, false);
     view.switch_layer(OrderflowSwitch::Depth, true);
     view.switch_layer(OrderflowSwitch::Bubbles, true);
-    assert!(view.depth_visible() && view.bubbles_enabled());
+    assert!(view.depth_visible() && view.cached_config().show_aggressions);
     assert!(
-        !view.config.lane_depth_visible() && !view.lane_bubbles_enabled(),
+        !view.config.lane_depth_visible() && !view.cached_config().lane_aggressions_visible(),
         "the candles come back alone: the toolbar is not the tape's switch"
     );
 
@@ -74,12 +80,18 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     // toolbar's to move — the case a fresh launch is in.
     let mut fresh = pane_on("BTCUSDT");
     fresh.config.enabled = true;
-    assert!(!fresh.bubbles_enabled(), "the candles open without them");
-    assert!(fresh.lane_bubbles_enabled(), "the tape opens with them");
+    assert!(
+        !fresh.cached_config().show_aggressions,
+        "the candles open without them"
+    );
+    assert!(
+        fresh.cached_config().lane_aggressions_visible(),
+        "the tape opens with them"
+    );
     fresh.switch_layer(OrderflowSwitch::Bubbles, true);
     fresh.switch_layer(OrderflowSwitch::Bubbles, false);
     assert!(
-        fresh.lane_bubbles_enabled(),
+        fresh.cached_config().lane_aggressions_visible(),
         "there and back again, and the tape never moved"
     );
 }
@@ -91,10 +103,10 @@ fn the_tape_switch_takes_the_band_away_and_gives_it_back_unchanged() {
     let mut view = pane_on("BTCUSDT");
     view.config.enabled = true;
     view.switch_layer(OrderflowSwitch::TapeDepth, false);
-    assert!(view.lane_enabled() && view.lane_bubbles_enabled());
+    assert!(view.cached_config().lane_enabled() && view.cached_config().lane_aggressions_visible());
 
     view.switch_layer(OrderflowSwitch::Tape, false);
-    assert!(!view.lane_enabled());
+    assert!(!view.cached_config().lane_enabled());
     assert_eq!(
         view.config.live_lane.resolved_width_px(1_000.0),
         0.0,
@@ -105,14 +117,14 @@ fn the_tape_switch_takes_the_band_away_and_gives_it_back_unchanged() {
         "and nothing is projected for a tape that is not there"
     );
     assert!(
-        view.lane_bubbles_enabled() && !view.config.lane_depth_visible(),
+        view.cached_config().lane_aggressions_visible() && !view.config.lane_depth_visible(),
         "the tape's own layer switches are not touched"
     );
 
     view.switch_layer(OrderflowSwitch::Tape, true);
-    assert!(view.lane_enabled());
+    assert!(view.cached_config().lane_enabled());
     assert!(
-        view.lane_bubbles_enabled() && !view.config.lane_depth_visible(),
+        view.cached_config().lane_aggressions_visible() && !view.config.lane_depth_visible(),
         "the tape that comes back is the tape that went away"
     );
 }
@@ -787,7 +799,10 @@ fn bubbles_project_while_book_capture_stays_off() {
     // This is the split's whole point — the projection now answers to both
     // panes, so it stands down only when neither is reading it.
     view.switch_layer(OrderflowSwitch::Bubbles, false);
-    assert!(view.lane_bubbles_enabled(), "the tape kept them");
+    assert!(
+        view.cached_config().lane_aggressions_visible(),
+        "the tape kept them"
+    );
     assert!(
         view.project_visible(
             visible_timeline(&bars),
@@ -834,7 +849,10 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
     view.switch_layer(OrderflowSwitch::Tape, false);
     view.set_projection_demand(true);
     assert!(!view.enabled(), "a strip must not start book capture");
-    assert!(!view.bubbles_enabled(), "and it draws no bubbles");
+    assert!(
+        !view.cached_config().show_aggressions,
+        "and it draws no bubbles"
+    );
 
     view.record_trade(&Trade {
         agg_id: 1,
@@ -1125,7 +1143,7 @@ fn disabling_capture_drops_the_published_frame() {
     view.set_enabled(false, 11);
     view.flush_for_test();
     assert!(
-        view.lane_bubbles_enabled(),
+        view.cached_config().lane_aggressions_visible(),
         "the tape was never asked to stop"
     );
     assert!(
@@ -1280,7 +1298,7 @@ fn the_depth_switch_reads_on_while_capture_is_off() {
         !view.depth_visible(),
         "the renderer is right to draw nothing; this test is about the lamp"
     );
-    assert!(view.depth_switched_on(), "the switch itself is on");
+    assert!(view.cached_config().show_depth, "the switch itself is on");
     assert!(
         quantick_chart::orderflow_layers::switch_on(&view.config, lamp),
         "the lamp reads the switch, so it stays lit while capture catches up"
@@ -1302,12 +1320,12 @@ fn the_bubble_and_book_switches_leave_capture_and_each_other_alone() {
     view.switch_layer(OrderflowSwitch::Bubbles, true);
     for on in [false, true] {
         view.switch_layer(OrderflowSwitch::Bubbles, on);
-        assert_eq!(view.bubbles_enabled(), on);
+        assert_eq!(view.cached_config().show_aggressions, on);
         assert!(view.enabled(), "bubbles {on}: capture keeps running");
     }
     view.switch_layer(OrderflowSwitch::Depth, false);
     assert!(
-        view.bubbles_enabled(),
+        view.cached_config().show_aggressions,
         "hiding the book must not stop the bubbles"
     );
     assert!(view.enabled(), "and hiding it never stops its recorder");

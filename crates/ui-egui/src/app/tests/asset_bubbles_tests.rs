@@ -13,7 +13,7 @@ pub(super) fn shipped_config() -> AppConfig {
 
 pub(super) fn look(app: &QuantickApp) -> BubblePreset {
     let tape = app.active_tab().tape();
-    BubblePreset::capture(tape.active_preset_for_test(), tape.cached_config())
+    BubblePreset::capture(tape.look().look_name(), tape.cached_config())
 }
 
 fn candle_aggression(app: &QuantickApp) -> bool {
@@ -193,7 +193,7 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
         ..AppLaunch::default()
     };
     let (mut app, _evt, _cmd, _book) = test_app_with_launch(launch);
-    assert!(app.active_tab().tape().bubbles_enabled());
+    assert!(app.active_tab().tape().cached_config().show_aggressions);
     app.config = shipped_config();
     // The trader switched the mini index's bubbles off in an earlier run.
     let store = app.runtime.workspace.files.bubble_assets().clone();
@@ -217,7 +217,7 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
     select_market(&mut app, "binance", "WINV26");
     let tape = app.active_tab().tape();
     assert_eq!(tape.asset().expect("bound").key(), "WIN*");
-    assert!(tape.bubbles_enabled(), "held on through the switch");
+    assert!(tape.cached_config().show_aggressions);
     maintain(&mut app);
     assert_eq!(stored(), Some(off.clone()), "and filed nowhere");
     let tape = app.active_tab_mut().tape_mut();
@@ -238,7 +238,7 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
     assert_eq!(stored().map(|win| win.bubbles), Some(false));
     select_market(&mut app, "binance", "BTCUSDT");
     select_market(&mut app, "binance", "WINV26");
-    assert!(!app.active_tab().tape().bubbles_enabled(), "released");
+    assert!(!app.active_tab().tape().cached_config().show_aggressions);
 }
 
 /// Review round 2, finding 3: an export carries an edit no frame filed

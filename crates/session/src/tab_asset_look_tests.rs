@@ -12,9 +12,9 @@ fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     config.feeds[0].bubble_preset = Some("live lane pie".to_string());
     config.feeds[0].symbols.push("OTHERUSDT".to_string());
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
-    assert_eq!(tab.tape().active_preset_for_test(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "live lane pie");
     assert!(
-        tab.tape().config_for_test().bubble_candle_summary,
+        tab.tape().cached_config().bubble_candle_summary,
         "the pie preset folds closed bars into per-price summaries"
     );
 
@@ -24,12 +24,12 @@ fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     // asset: it opens on the look the feed declares for it.
     tab.core.symbol = "OTHERUSDT".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().active_preset_for_test(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "live lane pie");
 
     // Coming back brings the hand-picked look back with it.
     tab.core.symbol = "TESTUSDT".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().active_preset_for_test(), "dense tape");
+    assert_eq!(tab.tape().look().look_name(), "dense tape");
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn switching_to_a_feed_with_a_declared_preset_applies_it_then() {
         ..FeedConfig::new("mt", "MetaTrader 5", ProviderKind::MetaTrader, &["WINQ26"])
     });
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
-    let opened_with = tab.tape().active_preset_for_test().to_string();
+    let opened_with = tab.tape().look().look_name().to_string();
     assert_ne!(
         opened_with, "live lane pie",
         "nothing declared, nothing applied"
@@ -53,7 +53,7 @@ fn switching_to_a_feed_with_a_declared_preset_applies_it_then() {
     tab.core.feed_id = "mt".to_string();
     tab.core.symbol = "WINQ26".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().active_preset_for_test(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "live lane pie");
 }
 
 #[test]
@@ -68,15 +68,15 @@ fn a_symbol_hop_onto_a_symbol_declared_preset_applies_it() {
         .symbol_bubble_presets
         .insert("ETHUSDT".to_string(), "dense tape".to_string());
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
-    assert_eq!(tab.tape().active_preset_for_test(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "live lane pie");
 
     tab.core.symbol = "ETHUSDT".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().active_preset_for_test(), "dense tape");
+    assert_eq!(tab.tape().look().look_name(), "dense tape");
 
     tab.core.symbol = "TESTUSDT".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().active_preset_for_test(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "live lane pie");
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn an_undeclared_custom_feed_still_keeps_the_users_manual_tape_look() {
     assert!(tab.tape_mut().apply_preset("mini index regions", false));
     let appearance = |tab: &super::test_support::TestTab| {
         let tape = tab.tape();
-        BubblePreset::capture(tape.active_preset_for_test(), tape.cached_config())
+        BubblePreset::capture(tape.look().look_name(), tape.cached_config())
     };
     let before = appearance(&tab);
     tab.apply_asset_bubbles_after_switch(&config);
@@ -104,12 +104,12 @@ fn a_feed_declaring_an_unknown_bubble_preset_changes_nothing() {
     let with_unknown = tab_on(&config, "binance", "TESTUSDT");
     let untouched = tab_on(&test_config(), "binance", "TESTUSDT");
     assert_eq!(
-        with_unknown.tape().active_preset_for_test(),
-        untouched.tape().active_preset_for_test(),
+        with_unknown.tape().look().look_name(),
+        untouched.tape().look().look_name(),
         "a typo in the config must not restyle the chart"
     );
     assert_eq!(
-        with_unknown.tape().config_for_test(),
-        untouched.tape().config_for_test()
+        with_unknown.tape().cached_config(),
+        untouched.tape().cached_config()
     );
 }

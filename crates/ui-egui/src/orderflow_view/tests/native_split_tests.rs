@@ -304,7 +304,7 @@ fn with_the_tape_off_the_native_switch_leaves_the_tick_chart_as_it_was() {
         view.commit_config_changes(before);
         view.switch_layer(OrderflowSwitch::Bubbles, true);
         view.switch_layer(OrderflowSwitch::Tape, false);
-        assert!(!view.config.native_tape() && !view.lane_enabled());
+        assert!(!view.config.native_tape() && !view.cached_config().lane_enabled());
         view
     };
     let mut switched = tape_off(true);

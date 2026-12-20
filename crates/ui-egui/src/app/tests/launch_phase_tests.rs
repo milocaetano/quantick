@@ -94,7 +94,7 @@ fn journaled(app: &QuantickApp, kind: &str) -> Vec<String> {
 #[test]
 fn the_tape_hook_switches_the_lane_through_the_layer_call() {
     let app = launched_with(&[("QUANTICK_TAPE", "off")]);
-    assert!(!app.active_tab().tape().lane_enabled());
+    assert!(!app.active_tab().tape().cached_config().lane_enabled());
     let kind = quantick_control_wire::layers::EVENT_KIND;
     assert_eq!(journaled(&app, kind), ["launch hook (agent)"]);
 }

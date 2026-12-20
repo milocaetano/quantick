@@ -217,7 +217,7 @@ impl<S: TabShell> HealthTab for Tab<S> {
                 pane_id: pane.id,
                 side: pane_side_dto(side),
                 indicators: &pane.indicators,
-                orderflow: flow.map(OrderflowPane::cached_health),
+                orderflow: flow.map(|pane| &pane.published().health),
                 frame_stages: flow.map_or_else(Vec::new, OrderflowPane::frame_stages),
                 rebuilds: flow.map(|flow| &*flow.published().rebuilds),
             }

@@ -10,7 +10,7 @@ fn shipped_config() -> AppConfig {
 
 fn appearance(app: &QuantickApp) -> BubblePreset {
     let tape = app.active_tab().tape();
-    BubblePreset::capture(tape.active_preset_for_test(), tape.cached_config())
+    BubblePreset::capture(tape.look().look_name(), tape.cached_config())
 }
 
 fn customize_crypto(app: &mut QuantickApp) -> BubblePreset {
