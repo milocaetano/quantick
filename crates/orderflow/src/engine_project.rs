@@ -8,7 +8,7 @@ use rust_decimal::prelude::FromPrimitive as _;
 use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::duty_cycle::{DutyCycle, DutyStage};
-use crate::projection::{HeatBlocks, project_settled_grouped};
+use crate::projection::{HeatBlockStats, HeatBlocks, project_settled_grouped};
 use crate::rebuild_cause::PanRefusal;
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
 
@@ -144,6 +144,7 @@ impl BookEngine {
             live_edge,
         )
         .with_lane_lead_ms(request.tape_lead_ms(live_edge))
+        .with_cap_slots(request.zoom_slots)
         .with_lane_lead_capped(request.tape_lead_capped());
         if self.config.native_tape() {
             timeline.with_full_lane_coverage()
@@ -451,6 +452,13 @@ impl BookEngine {
         self.projection_builds
     }
 
+    /// The sealed bars' heat work since the engine started or changed
+    /// symbol ([`HeatBlockStats`]): what a pan cost in bands and tiles.
+    #[must_use]
+    pub fn heat_block_stats(&self) -> HeatBlockStats {
+        self.settled_cache.blocks.stats()
+    }
+
     /// The oldest print the history keeps past its count cap
     /// ([`LiquidityHistory::protected_from_ms`]).
     #[must_use]
@@ -471,6 +479,7 @@ fn same_but_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
     let ProjectionRequest {
         timeline_revision,
         first_bar_index,
+        zoom_slots,
         closed,
         partial,
         lane,
@@ -483,6 +492,7 @@ fn same_but_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
     } = a;
     *timeline_revision == b.timeline_revision
         && *first_bar_index == b.first_bar_index
+        && *zoom_slots == b.zoom_slots
         && *lane == b.lane
         && *on_newest_bar == b.on_newest_bar
         && *lane_reference_ms == b.lane_reference_ms

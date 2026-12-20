@@ -93,6 +93,7 @@ impl VisibleOrderflow {
 pub struct ProjectionLayout {
     first_bar_index: usize,
     slot_count: usize,
+    zoom_slots: usize,
     lane: bool,
     on_newest_bar: bool,
     /// The held rows' bits ([`PriceRows::bits`]): a pan or zoom inside them
@@ -111,6 +112,7 @@ impl ProjectionLayout {
         let Self {
             first_bar_index,
             slot_count,
+            zoom_slots,
             lane,
             on_newest_bar,
             rows,
@@ -121,6 +123,7 @@ impl ProjectionLayout {
                 LayoutPart::FirstBar,
             ),
             (slot_count != other.slot_count, LayoutPart::SlotCount),
+            (zoom_slots != other.zoom_slots, LayoutPart::ZoomSlots),
             (lane != other.lane, LayoutPart::Lane),
             (on_newest_bar != other.on_newest_bar, LayoutPart::NewestBar),
             (rows != other.rows, LayoutPart::PriceRows),
@@ -137,6 +140,11 @@ pub struct ProjectionRequest {
     /// O(1) identity of the chart's current temporal bar partition.
     pub timeline_revision: u64,
     pub first_bar_index: usize,
+    /// The most slots a window of the view's zoom spans: the cell cap is
+    /// shared over them, so a pan, which keeps them, rebuilds no sealed
+    /// bar's tile ([`crate::BarTimeline::with_cap_slots`]). Zero shares it
+    /// over this request's own slots.
+    pub zoom_slots: usize,
     pub closed: Vec<Bar>,
     pub partial: Option<Bar>,
     /// Whether the chart is drawing its live lane this frame.
@@ -169,6 +177,7 @@ impl ProjectionRequest {
         ProjectionLayout {
             first_bar_index: self.first_bar_index,
             slot_count: self.closed.len() + usize::from(self.partial.is_some()),
+            zoom_slots: self.zoom_slots,
             lane: self.lane,
             on_newest_bar: self.on_newest_bar,
             rows: rows.bits(),

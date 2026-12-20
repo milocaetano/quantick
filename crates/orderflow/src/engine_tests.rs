@@ -198,6 +198,7 @@ pub(super) fn request(bars: &[Bar], price_range: (f64, f64)) -> ProjectionReques
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: bars.to_vec(),
         partial: None,
         lane: true,

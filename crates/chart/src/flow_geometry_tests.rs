@@ -690,3 +690,35 @@ fn a_held_book_moved_at_paint_lands_where_one_placed_on_the_clock_does() {
         );
     }
 }
+
+/// On a long history the slots in a rect cut on slot edges are its own,
+/// however far the frame stands from the series' first bar.
+#[test]
+fn slots_within_a_rect_are_its_own_on_a_long_history() {
+    for (total, px_per_bar) in [
+        (120, 10.0),
+        (20_000, 13.37),
+        (100_000, 7.3),
+        (100_000, 23.1),
+    ] {
+        let mut viewport = Viewport::new();
+        viewport.set_px_per_bar(px_per_bar);
+        // The frame stands off screen, as a fast drag leaves it.
+        let first: usize = (total - 10_000.min(total / 2)).min(total - 60);
+        let layout = ProjectedLayout::new(
+            rect(0.0, 0.0, 400.0, 200.0),
+            &viewport,
+            total,
+            first,
+            60,
+            0.0,
+        );
+        let (from, to) = (total - 20, total - 12);
+        let band = rect(layout.slot_edge_x(from), 0.0, layout.slot_edge_x(to), 200.0);
+        assert_eq!(
+            layout.slots_within(0..total, band),
+            from..to,
+            "{total} bars at {px_per_bar} px"
+        );
+    }
+}

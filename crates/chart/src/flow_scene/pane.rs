@@ -16,6 +16,7 @@ use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
 use quantick_orderflow::projection::{HeldHeat, PastTape, PastTapeMemory, TapeDotMemory};
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
+use super::backdrop::HeatBackdrop;
 use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
@@ -23,7 +24,7 @@ use super::heatmap::{heatmap_background, pending_depth};
 use super::lane::{live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::liquidity_events;
-use super::uncovered::uncovered_depth;
+use super::uncovered::{KeptHeat, uncovered_depth};
 use crate::flow_execution::FlowRegionVisual;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -34,8 +35,8 @@ pub struct DepthPass<'a> {
     pub frame: &'a VisibleOrderflow,
     pub layout: ProjectedLayout<'a>,
     pub style: &'a OrderflowRenderStyle,
-    /// The book beside a tape held in the past, on the tape's clock.
-    pub held: Option<&'a HeldHeat>,
+    /// What the pane keeps beside the frame.
+    pub kept: KeptFlow<'a>,
     /// The tape's right edge is live, so the frame's book covers its lane too.
     pub tape_live: bool,
     /// Where the pointer hovers, for the current book's preview.
@@ -48,6 +49,16 @@ pub struct DepthPass<'a> {
     /// The frame's bubbles as the bubble pass paints them: the liquidity
     /// they ate is carved around them.
     pub bubbles: Option<&'a PaintedBubbles>,
+}
+
+/// What the pane keeps beside the frame it paints.
+#[derive(Clone, Copy, Default)]
+pub struct KeptFlow<'a> {
+    /// The book beside a tape held in the past, on the tape's clock.
+    pub held: Option<&'a HeldHeat>,
+    /// Sealed bars' heat earlier frames drew, painted on the bars this
+    /// frame was not built over.
+    pub backdrop: Option<&'a HeatBackdrop>,
 }
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
@@ -74,7 +85,11 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
         heatmap_background(book, pass.pointer),
         depth,
     );
-    let uncovered = uncovered_depth(layout, pass.frame, pass.style);
+    let kept = pass.kept.backdrop.map(|backdrop| KeptHeat {
+        backdrop,
+        axis: pass.price_range,
+    });
+    let uncovered = uncovered_depth(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FrameStage::Coverage, uncovered, depth);
     let bar_slots = pass
         .frame
@@ -83,7 +98,7 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
     let catching_up = pass.frame.on_newest_bar;
     let pending = pending_depth(layout, bar_slots, pass.style).filter(|_| catching_up);
     layers.mark(marks, FrameStage::Coverage, pending, depth);
-    if let Some(heat) = pass.held {
+    if let Some(heat) = pass.kept.held {
         let tape = OrderflowRenderStyle {
             depth_layer: false,
             ..pass.style.clone()

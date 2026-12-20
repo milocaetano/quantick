@@ -81,6 +81,7 @@ pub(crate) fn native_tape_request(
     crate::engine::ProjectionRequest {
         timeline_revision: revision,
         first_bar_index,
+        zoom_slots: 0,
         closed,
         partial,
         lane: newest,

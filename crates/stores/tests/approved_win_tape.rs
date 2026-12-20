@@ -537,6 +537,7 @@ impl View {
         let request = ProjectionRequest {
             timeline_revision,
             first_bar_index,
+            zoom_slots: 0,
             closed: closed.to_vec(),
             partial: partial.cloned(),
             lane,
