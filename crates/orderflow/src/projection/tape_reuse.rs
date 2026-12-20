@@ -49,6 +49,8 @@ struct CarriedEvidence {
     /// The visual grid and price window the reductions were swept on.
     bucket_width: Decimal,
     prices: PriceWindow,
+    /// The latest cutoff retention or a cap had cut the book at.
+    truncated_through_ms: Option<i64>,
     /// The live half's reductions, matched, in time order.
     events: Vec<LiquidityEvent>,
     /// By id, what each reduction near the seal gave prints before it.
@@ -200,6 +202,15 @@ pub(crate) fn reusable_through<'a>(
                 || evicted.is_none_or(|evicted| evicted < live_from_ms))
     });
     refold_if(!matched, TapeRefold::Evidence)?;
+    // A run or byte cap cutting the book inside the live half removes runs
+    // its reductions were swept from, whatever the coverage still says.
+    refold_if(
+        evidence.is_some_and(|evidence| {
+            let cut = history.truncated_through_ms();
+            cut != evidence.truncated_through_ms && cut.is_some_and(|cut| cut >= live_from_ms)
+        }),
+        TapeRefold::Coverage,
+    )?;
     Ok(Continuation {
         through_ms: seal.through_ms,
         evidence,
@@ -376,6 +387,7 @@ fn carried_evidence(
             .min(lane_end_ms.saturating_sub(1)),
         bucket_width: inputs.settled.effective_grouping.bucket_width,
         prices: inputs.prices,
+        truncated_through_ms: inputs.history.truncated_through_ms(),
         events: events.to_vec(),
         sealed_share,
     })
