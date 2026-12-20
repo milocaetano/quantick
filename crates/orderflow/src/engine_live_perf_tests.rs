@@ -9,6 +9,8 @@ use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
 use std::hint::black_box;
 
+#[path = "engine_held_fold_tests.rs"]
+mod held_fold_tests;
 #[path = "live_half_budget_tests.rs"]
 mod live_half_budget_tests;
 #[path = "engine_live_reuse_tests.rs"]

@@ -84,7 +84,11 @@ impl BookEngine {
             },
             base_price_grouping: self.config.price_grouping,
             frame: self.last_frame.clone(),
-            past_tape: self.view.held.as_ref().map(|held| Arc::clone(&held.tape)),
+            past_tape: self
+                .view
+                .held
+                .as_ref()
+                .and_then(|held| held.shown().cloned()),
             tape_retained_from_ms: self.history.tape_retained_from_ms(),
             ladder: self.ladder(),
             rebuilds: Arc::new(self.rebuilds.clone()),

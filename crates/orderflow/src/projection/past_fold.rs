@@ -10,6 +10,11 @@
 //! window; its mark is copied
 //! only on the same placement, else every cell is placed again. The book
 //! beside the tape goes on from its own last read (`past_book.rs`).
+//!
+//! A fold bounded to pieces ([`super::FoldStep`]) covers only the windows
+//! before where it stopped, [`FoldRead::folded_until_ms`]; the next one
+//! copies those and folds on, so a tape folded piece by piece equals one
+//! folded at once.
 
 use std::sync::{Arc, Weak};
 
@@ -50,6 +55,9 @@ pub(super) struct FoldRead {
     pub(super) coverage: Vec<CoverageSegment>,
     /// The geometry its marks were placed on.
     pub(super) placement: Option<TapeExecutionGeometry>,
+    /// Where its cells end: the blocks' end, or where a fold bounded to
+    /// pieces stopped ([`super::FoldStep`]).
+    pub(super) folded_until_ms: i64,
 }
 
 impl FoldRead {
@@ -92,7 +100,7 @@ pub(super) fn kept<'a>(
     }
     refold_if(tape.rungs.1 != dots.tape_level_ticks, TapeRefold::Level)?;
     let lo = from_ms.max(tape.from_ms);
-    let overlap_until = until_ms.min(tape.until_ms);
+    let overlap_until = until_ms.min(tape.until_ms).min(fold.folded_until_ms);
     refold_if(overlap_until <= lo, TapeRefold::Moved)?;
     let recorded = history.counters().aggressions_recorded;
     let retained = history.aggression_count();

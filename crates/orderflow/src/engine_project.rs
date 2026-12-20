@@ -297,14 +297,18 @@ impl BookEngine {
             && let Some(drawn) = cache.live_key.as_mut()
             && drawn.draws_the_live_half_of(&live_key)
         {
-            if *drawn == live_key {
+            let folding = held
+                .as_ref()
+                .is_some_and(super::past_tape::HeldTape::folding);
+            if *drawn == live_key && !folding {
                 self.view.held = held;
                 return Some(Arc::clone(frame));
             }
-            // Only the held end or the axis moved: the live half stands. The
-            // dots are sized on the axis, and the held tape is all a pan
-            // redraws, from what it was folded from unless the axis moved,
-            // as its book is read on the axis.
+            // Only the held end or the axis moved, or the held tape is still
+            // folding: the live half stands. The dots are sized on the axis,
+            // and the held tape is all a pass redraws, from what it was
+            // folded from unless the axis moved, as its book is read on the
+            // axis.
             let same_axis = same_axis(drawn.request.price_range, request.price_range);
             let frame = if same_axis {
                 Arc::clone(frame)
