@@ -30,7 +30,7 @@ pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
         [c.r(), c.g(), c.b()]
     });
     let place = |[x, y]: [f64; 2]| [lane_x(layout, x), layout.y_unclamped(y)];
-    let paths = &frame.projection.bbo_lines;
+    let paths = &*layout.transform.carried_paths(&frame.projection.bbo_lines);
     if let Some(further) = bbo_zoom_needed(paths, place) {
         let lane = layout.lane_rect();
         // Bottom right, off the depth caption's top-left rows, so both read.

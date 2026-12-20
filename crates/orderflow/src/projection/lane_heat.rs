@@ -110,6 +110,17 @@ fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64,
     })
 }
 
+/// What the lane's live edge at `live_edge_ms` decides of the live book:
+/// where its carry starts, and whether its rows are current. Two edges with
+/// the same answer draw the same book, the later one carried further
+/// ([`super::MarketTransform::carrying_to_now`]).
+pub(crate) fn carry_state(history: &LiquidityHistory, live_edge_ms: i64) -> (Option<i64>, bool) {
+    (
+        book_carry(history, live_edge_ms).map(|carry| carry.from_ms),
+        current_source(history, live_edge_ms).is_some(),
+    )
+}
+
 /// One book's rows over one price window, as [`current_quantities`] reads them.
 type BookRows = Vec<((RestingSide, Decimal), (Decimal, Decimal))>;
 

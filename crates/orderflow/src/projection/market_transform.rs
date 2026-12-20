@@ -12,7 +12,7 @@
 //! so both maps are affine; bars are not touched.
 use std::borrow::Cow;
 
-use super::{GapPrimitive, HeatmapCell, HeatmapProjection, PriceWindow};
+use super::{BboPath, GapPrimitive, HeatmapCell, HeatmapProjection, PriceWindow};
 use crate::LiveEdge;
 
 /// The affine maps from where a frame's book was placed to where it is
@@ -35,6 +35,9 @@ struct TimeMap {
     /// to: a held tape's book, read beyond the lead it shows
     /// ([`MarketTransform::held`]).
     clip: Option<(f64, f64)>,
+    /// Normalized x of the live edge the frame was placed at, while its book
+    /// is still carried there ([`MarketTransform::carrying_to_now`]).
+    now_x: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -88,6 +91,7 @@ impl MarketTransform {
                         offset: (start - now_start) as f64 / window,
                         regions: regions as f64,
                         clip: None,
+                        now_x: None,
                     },
                 )
             });
@@ -115,6 +119,7 @@ impl MarketTransform {
             offset: (start - now_start) as f64 / window,
             regions: regions as f64,
             clip: Some(clip),
+            now_x: None,
         });
         Self { time, price: None }
     }
@@ -142,6 +147,53 @@ impl MarketTransform {
             (span.is_finite() && span > 0.0 && map.offset.is_finite() && !identity).then_some(map)
         });
         Self { price, ..self }
+    }
+
+    /// The same time half, carrying what reached `projection`'s live edge to
+    /// the edge painted now while its book is `live`: the carried book and
+    /// the current rows run to NOW, wherever the frame was built
+    /// ([`HeatmapProjection::live_now_x`]). A frame the clock alone moved is
+    /// then the frame a build at NOW places; the engine answers such a
+    /// request with it instead of building again.
+    #[must_use]
+    pub fn carrying_to_now(self, projection: &HeatmapProjection, live: bool) -> Self {
+        let time = self.time.map(|time| TimeMap {
+            now_x: projection.live_now_x.filter(|_| live && time.clip.is_none()),
+            ..time
+        });
+        Self { time, ..self }
+    }
+
+    /// `paths` with each carried line's end at the frame's live edge moved
+    /// to where it lands on NOW ([`Self::carrying_to_now`]); borrowed when
+    /// none is.
+    #[must_use]
+    pub fn carried_paths(self, paths: &[BboPath]) -> Cow<'_, [BboPath]> {
+        let Some((time, now_x)) = self.time.and_then(|time| Some((time, time.now_x?))) else {
+            return Cow::Borrowed(paths);
+        };
+        let at_now = |path: &BboPath| path.carried && path.points.iter().any(|p| p[0] == now_x);
+        if !paths.iter().any(at_now) {
+            return Cow::Borrowed(paths);
+        }
+        // The x placed on the frame's own window that this map puts on NOW.
+        let now = (time.regions - 1.0 + (1.0 - time.offset) / time.scale) / time.regions;
+        Cow::Owned(
+            paths
+                .iter()
+                .map(|path| {
+                    let mut path = path.clone();
+                    if path.carried {
+                        for point in &mut path.points {
+                            if point[0] == now_x {
+                                point[0] = now;
+                            }
+                        }
+                    }
+                    path
+                })
+                .collect(),
+        )
     }
 
     /// The same time half, painting every row where it was placed.
@@ -204,8 +256,10 @@ impl MarketTransform {
         let Some(time) = self.time else {
             return Some(Cow::Borrowed(cell));
         };
+        let to_now = |x: f64| (cell.carried || cell.current_book) && time.now_x == Some(x);
+        let pinned = (to_now(cell.x0), to_now(cell.x1));
         let (x0, x1, lead_span) =
-            time.interval((cell.x0, cell.x1), cell.lead_span, cell.current_book)?;
+            time.interval((cell.x0, cell.x1), cell.lead_span, cell.current_book, pinned)?;
         let lead_span = match (time.clip, lead_span) {
             (Some((low, high)), Some((from, to))) => {
                 let cut = (from.max(low), to.min(high));
@@ -231,7 +285,8 @@ impl MarketTransform {
         let Some(time) = self.time else {
             return Some(gap);
         };
-        let (x0, x1, lead_span) = time.interval((gap.x0, gap.x1), gap.lead_span, false)?;
+        let (x0, x1, lead_span) =
+            time.interval((gap.x0, gap.x1), gap.lead_span, false, (false, false))?;
         let moved @ (x0, x1, lead_span) = (x0, x1, time.held_lead(lead_span));
         if moved == (gap.x0, gap.x1, gap.lead_span) {
             return Some(gap);
@@ -267,12 +322,24 @@ impl TimeMap {
     /// `(x0, x1)` and the lead span of an interval on the current window: a
     /// bar's, one starting left of the lane, as it is; `None` once a lane run
     /// with a width has none left, unless `keep`.
-    fn interval(self, (x0, x1): (f64, f64), lead: Option<(f64, f64)>, keep: bool) -> Option<Span> {
+    /// An end `pinned` lands on NOW ([`MarketTransform::carrying_to_now`]).
+    fn interval(
+        self,
+        (x0, x1): (f64, f64),
+        lead: Option<(f64, f64)>,
+        keep: bool,
+        pinned: (bool, bool),
+    ) -> Option<Span> {
         let Some(from) = self.lane_fraction(x0) else {
             return Some((x0, x1, lead));
         };
+        let from = if pinned.0 { 1.0 } else { from };
         let lead = lead.map(|(from, to)| (self.fraction(from), self.fraction(to)));
-        let to = self.fraction(x1 * self.regions - (self.regions - 1.0));
+        let to = if pinned.1 {
+            1.0
+        } else {
+            self.fraction(x1 * self.regions - (self.regions - 1.0))
+        };
         let (left, right) = (self.x(from), self.x(to));
         (keep || lead.is_some() || right > left || x1 <= x0).then_some((left, right, lead))
     }
