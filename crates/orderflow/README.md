@@ -96,8 +96,10 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   (`rebuild_cause.rs`): `settled_rebuild_causes` (for example
   `invalidated.config.live_lane`, `layout.price_rows`, `new_data`),
   `recent_settled_rebuild_causes`, `live_rebuild_causes` (for example
-  `request.price_range`, `tape_window`) and `pan_refusals` (for example
-  `tape_held`). Moving a held tape's end rebuilds no live half: `tape_end`
+  `request.dot_zoom`, `tape_window`) and `pan_refusals` (for example
+  `tape_held`). Moving the price axis inside the held price rows rebuilds no
+  live half: the painter's price shift moves it, and only its dots' sizing
+  follows the axis. Moving a held tape's end rebuilds no live half: `tape_end`
   counts only a hold or a release, and the held tape is folded again only
   when its blocks, the request or the settings change, or new history
   arrives while it is near the live edge. Every settled rebuild writes a
