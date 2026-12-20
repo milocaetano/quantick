@@ -371,39 +371,62 @@ fn carried_evidence(
     })
 }
 
-/// Put the cells copied from `previous` in front of the freshly folded ones,
-/// under the fold's rules (lane start, eviction horizon, display floor).
+/// The cells of `previous` a continued pass keeps: those of the windows
+/// from the lane start (`from_ms`) up to `through_ms`, the seal, that the
+/// eviction horizon has not passed.
+pub(super) fn copied_cells(
+    previous: &TapeFacts,
+    from_ms: Option<i64>,
+    through_ms: i64,
+    evicted_through_ms: Option<i64>,
+    window_ms: i64,
+) -> impl Iterator<Item = &AggressionCluster> {
+    window_run(previous, from_ms.unwrap_or(i64::MIN), through_ms, window_ms)
+        .iter()
+        .filter(move |cell| {
+            evicted_through_ms
+                .is_none_or(|horizon| window_start(cell.first_timestamp_ms, window_ms) > horizon)
+        })
+}
+
+/// Put the cells copied from `previous` ([`copied_cells`]) in front of the
+/// freshly folded facts and, unless `facts_only`, of the freshly folded marks,
+/// under the fold's rules (display floor). A worker that leaves the sealed
+/// tape's marks unbuilt passes `facts_only`: it reads the copied marks
+/// from `previous` again ([`copied_cells`]) and never clones them.
 /// Returns the quantity the floor keeps off the canvas among the copied cells.
 pub(super) fn continue_tape(
     marks: &mut TierClusters,
     previous: &TapeFacts,
-    through_ms: i64,
-    lane_from_ms: Option<i64>,
+    (through_ms, lane_from_ms): (i64, Option<i64>),
     evicted_through_ms: Option<i64>,
     window_ms: i64,
-    config: &HeatmapConfig,
+    (config, facts_only): (&HeatmapConfig, bool),
 ) -> Decimal {
-    let window = |cell: &AggressionCluster| window_start(cell.first_timestamp_ms, window_ms);
-    let from_ms = lane_from_ms.unwrap_or(i64::MIN);
-    let kept: Vec<AggressionCluster> = window_run(previous, from_ms, through_ms, window_ms)
-        .iter()
-        .filter(|cell| evicted_through_ms.is_none_or(|horizon| window(cell) > horizon))
-        .cloned()
-        .collect();
+    let copied = || {
+        copied_cells(
+            previous,
+            lane_from_ms,
+            through_ms,
+            evicted_through_ms,
+            window_ms,
+        )
+    };
     let floor = config.bubbles.min_quantity_decimal();
     let floored = floor.map_or(Decimal::ZERO, |floor| {
-        kept.iter()
+        copied()
             .filter(|cell| cell.quantity < floor)
             .map(|cell| cell.quantity)
             .sum()
     });
-    let shown = kept
-        .iter()
-        .filter(|cell| floor.is_none_or(|floor| cell.quantity >= floor))
-        .cloned();
-    marks.tape.splice(0..0, shown);
+    if !facts_only {
+        let shown = copied()
+            .filter(|cell| floor.is_none_or(|floor| cell.quantity >= floor))
+            .cloned();
+        marks.tape.splice(0..0, shown);
+    }
     if let Some(facts) = marks.tape_facts.as_mut() {
-        facts.splice(0..0, kept);
+        facts.splice(0..0, copied().cloned());
     }
     floored
 }

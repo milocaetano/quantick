@@ -35,7 +35,7 @@ use crate::projection::model::{
 use crate::projection::tiers::{
     SizeScale, TierClusters, aggression_primitive, level_centre, refine_tier,
 };
-use crate::projection::{correlate_tier, event_primitive, shows_reduction};
+use crate::projection::{ReductionFloor, correlate_tier, event_primitive};
 use crate::timeline::{BarTimeline, SlotSpan};
 
 /// Everything a bar's marks depend on besides the history around it,
@@ -430,7 +430,8 @@ fn settle(
     };
     let mut events = context_events(heat, ask, (from_ms, to_ms), floor, window_events);
     correlate_tier(&mut events, &mut tier, config, ask.summarizing);
-    events.retain(|event| shows_reduction(event, history));
+    let mut floor = ReductionFloor::new(history);
+    events.retain(|event| floor.shows(event));
     let (prints_scale, slots_scale) = SizeScale::of(history, ask.dots.is_some());
     let (tier, floored) = refine_tier(
         tier,

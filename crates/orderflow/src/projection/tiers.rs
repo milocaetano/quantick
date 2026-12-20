@@ -364,8 +364,8 @@ pub(super) fn tier_primitives(
 
 /// What [`native_tape_primitives`] would place of `clusters`, without
 /// building a mark: how many, and where they traded.
-pub(super) fn native_tape_summary(
-    clusters: &[AggressionCluster],
+pub(super) fn native_tape_summary<'a>(
+    clusters: impl IntoIterator<Item = &'a AggressionCluster>,
     timeline: &BarTimeline,
     prices: PriceWindow,
     dots: &VolumeDots,
@@ -374,7 +374,7 @@ pub(super) fn native_tape_summary(
     let price_range = TapeExecutionGeometry::resolve(timeline, dots, prices).and_then(|geometry| {
         price_span(
             clusters
-                .iter()
+                .into_iter()
                 .filter(|cluster| {
                     geometry.x(cluster).is_some() && geometry.y(cluster.price).is_some()
                 })
