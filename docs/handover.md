@@ -35,7 +35,7 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    rule and the fix. If you made something smaller, run it with `--tighten`
    and commit what it writes. If you must raise a limit, add a fragment in the
    baseline's `.d/` folder; never edit the baseline file
-   ([CONTRIBUTING.md](../CONTRIBUTING.md#repository-checks)).
+   ([CONTRIBUTING.md](../CONTRIBUTING.md#a-guard-failed-what-now)).
 3. **"baseline changed outside a downward fold".** The aggregate ratchet
    (`tools/ci/ratchet_delta.py --base <sha>`, CI step "Aggregate ratchet
    delta") compares the raw bytes of a baseline that has `.d` fragments, so
@@ -74,7 +74,7 @@ them. What the repository itself defines:
 | Gate | Owner in the repo | What it decides |
 | --- | --- | --- |
 | Architecture, size, language, instruction budgets | `crates/guards` (`cargo run -q -p quantick-guards`) | dependency direction, file caps, ratchets |
-| Aggregate ratchets | `tools/ci/ratchet_delta.py` | baselines only go down |
+| Aggregate ratchets | `tools/ci/ratchet_delta.py` (tested by `tools/ci/test_ratchet_delta.py`) | baselines only go down |
 | Which CI jobs run | `classify` job and `tools/ci/` in [ci.yml](../.github/workflows/ci.yml); policy test `tools/ci/test_workflow_policy.py` | prose-only PRs skip the Rust jobs |
 | Merge readiness | `ci-ok` job, the one aggregate check | all full jobs green |
 | Agent PR gate | `.claude/hooks/guardrails.sh`, [hooks/README.md](../.claude/hooks/README.md) | worktree use, review marker, head-pinned auto-merge |
