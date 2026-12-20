@@ -137,8 +137,7 @@ impl BookEngine {
         let lead = (lead_ms, request.tape_lead_capped());
         if let Some(reused) = held.as_ref().and_then(|held| {
             held.reused_at(
-                latest_end,
-                window_ms,
+                (latest_end, window_ms),
                 dots,
                 retained,
                 (&self.history, prices, settled.effective_grouping, lead),

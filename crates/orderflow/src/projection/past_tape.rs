@@ -90,8 +90,7 @@ impl PastTape {
     #[must_use]
     pub(crate) fn reused_at(
         &self,
-        end_ms: i64,
-        window_ms: i64,
+        (end_ms, window_ms): (i64, i64),
         dots: Option<&VolumeDots>,
         retained_from_ms: Option<i64>,
         book: (
