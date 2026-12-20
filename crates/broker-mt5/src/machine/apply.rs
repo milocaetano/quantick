@@ -629,7 +629,7 @@ impl BrokerCore {
                     side,
                     volume: quantity,
                     price,
-                    reason: deal.reason.clone(),
+                    reason: deal.reason.replace(char::is_control, " "),
                     pnl_points: plain_close
                         .then(|| signed_points(side.opposite(), open, price, quantity)),
                 };
