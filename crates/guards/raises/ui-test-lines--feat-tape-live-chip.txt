@@ -1,2 +1,0 @@
-# The tape live chip's wiring test: egui input over the real strip, nothing an owner can test.
-crates/ui-egui +31

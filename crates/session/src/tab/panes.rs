@@ -307,13 +307,6 @@ impl<S: TabShell> Tab<S> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl<S: TabShell> Tab<S> {
-    /// Put the tab back in the state it opens in: never drawn, so no canvas
-    /// width is known — how a background tab looks after a workspace restore.
-    pub fn forget_canvas_width_for_test(&mut self) {
-        self.canvas.last_canvas.w = 0.0;
-        self.canvas.last_canvas.h = 0.0;
-    }
-
     /// The instances riding the pane on `side`, once it has held one.
     pub fn anchors_on(
         &self,

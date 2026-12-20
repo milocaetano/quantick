@@ -1,0 +1,177 @@
+//! The local book against the broker's own snapshot: each disagreement is
+//! labelled as a [`Mismatch`] with both sides' numbers verbatim, never
+//! patched. [`Persisting`] keeps those that survive two snapshots, so an
+//! order in flight is not reported. Volumes are [`Decimal`], compared exactly.
+
+use std::collections::BTreeSet;
+
+use quantick_engine::Side;
+use rust_decimal::Decimal;
+
+/// A net position on the watched symbol: positive long, negative short.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PositionLine {
+    /// The broker's ticket for the position, where one is known.
+    pub ticket: Option<u64>,
+    pub net: Decimal,
+}
+
+/// One own working order on the watched symbol.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderLine {
+    pub ticket: u64,
+    pub side: Side,
+    pub volume: Decimal,
+    pub price: Decimal,
+}
+
+/// The broker's own exposure on a symbol other than the watched one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SymbolSummary {
+    pub symbol: String,
+    pub net: Decimal,
+    pub positions: u32,
+    pub orders: u32,
+}
+
+/// The local view of the watched symbol: the position booked from deals and
+/// own working orders. It holds nothing on any other symbol.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Expected {
+    pub positions: Vec<PositionLine>,
+    pub orders: Vec<OrderLine>,
+}
+
+/// The broker's own-magic state from one snapshot: full lines for the
+/// watched symbol, a summary per other symbol.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Observed {
+    pub watched: String,
+    pub positions: Vec<PositionLine>,
+    pub orders: Vec<OrderLine>,
+    pub elsewhere: Vec<SymbolSummary>,
+}
+
+/// One disagreement between the local view and the broker: where it is,
+/// and what each side says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mismatch {
+    pub symbol: String,
+    /// The position's or order's ticket, where one is known.
+    pub ticket: Option<u64>,
+    pub kind: MismatchKind,
+}
+
+/// What disagrees, with the broker's and the local numbers verbatim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MismatchKind {
+    /// The broker holds a position the local book does not.
+    PositionUnbooked { broker: Decimal },
+    /// Both hold a position on the symbol, with different net volumes.
+    QtyDiffers { broker: Decimal, local: Decimal },
+    /// The local book holds a position the broker does not.
+    PositionMissing { local: Decimal },
+    /// A local working order the broker does not hold (a ghost).
+    OrderMissing(OrderLine),
+    /// An own order at the broker the local view does not know.
+    OrderUnknown(OrderLine),
+    /// Own exposure on another symbol, which the local view never holds.
+    ExposureElsewhere(SymbolSummary),
+}
+
+impl Mismatch {
+    #[must_use]
+    pub fn key(&self) -> MismatchKey {
+        let rank = match self.kind {
+            MismatchKind::PositionUnbooked { .. } => 0,
+            MismatchKind::QtyDiffers { .. } => 1,
+            MismatchKind::PositionMissing { .. } => 2,
+            MismatchKind::OrderMissing(_) => 3,
+            MismatchKind::OrderUnknown(_) => 4,
+            MismatchKind::ExposureElsewhere(_) => 5,
+        };
+        MismatchKey(self.symbol.clone(), rank, self.ticket)
+    }
+}
+
+/// What identifies a [`Mismatch`] across snapshots, whatever its numbers, and
+/// its sort order: symbol, then kind in declaration order, then ticket.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MismatchKey(String, u8, Option<u64>);
+
+/// The net volume and the lowest known ticket of `lines`.
+fn net(lines: &[PositionLine]) -> (Decimal, Option<u64>) {
+    let tickets = lines.iter().filter_map(|line| line.ticket);
+    (lines.iter().map(|line| line.net).sum(), tickets.min())
+}
+
+/// Every disagreement, sorted by [`Mismatch::key`]; empty when the views
+/// agree, and when `observed.watched` is empty: call it only once the broker
+/// acknowledged the watch. Orders match by ticket only, on purpose: a partial
+/// fill shows in the position check, and volume or price would flag every
+/// modify in flight. Never call it while a request, an entry or a close is
+/// in flight: the views legitimately differ then.
+#[must_use]
+pub fn reconcile(expected: &Expected, observed: &Observed) -> Vec<Mismatch> {
+    let watched = observed.watched.as_str();
+    if watched.is_empty() {
+        return Vec::new();
+    }
+    let at = |ticket, kind| Mismatch {
+        symbol: watched.to_owned(),
+        ticket,
+        kind,
+    };
+    let ((local, mine), (broker, theirs)) = (net(&expected.positions), net(&observed.positions));
+    let mut out = Vec::new();
+    if local != broker {
+        out.push(if local.is_zero() {
+            at(theirs, MismatchKind::PositionUnbooked { broker })
+        } else if broker.is_zero() {
+            at(mine, MismatchKind::PositionMissing { local })
+        } else {
+            at(theirs.or(mine), MismatchKind::QtyDiffers { broker, local })
+        });
+    }
+    let held = |orders: &[OrderLine], ticket| orders.iter().any(|o| o.ticket == ticket);
+    for o in (expected.orders.iter()).filter(|o| !held(&observed.orders, o.ticket)) {
+        out.push(at(Some(o.ticket), MismatchKind::OrderMissing(o.clone())));
+    }
+    for o in (observed.orders.iter()).filter(|o| !held(&expected.orders, o.ticket)) {
+        out.push(at(Some(o.ticket), MismatchKind::OrderUnknown(o.clone())));
+    }
+    let open = |s: &&SymbolSummary| !s.net.is_zero() || s.positions > 0 || s.orders > 0;
+    for summary in (observed.elsewhere.iter())
+        .filter(|s| s.symbol != watched)
+        .filter(open)
+    {
+        out.push(Mismatch {
+            symbol: summary.symbol.clone(),
+            ticket: None,
+            kind: MismatchKind::ExposureElsewhere(summary.clone()),
+        });
+    }
+    out.sort_by_key(Mismatch::key);
+    out
+}
+
+/// Keeps the mismatches present in two consecutive snapshots.
+#[derive(Debug, Clone, Default)]
+pub struct Persisting {
+    previous: BTreeSet<MismatchKey>,
+}
+
+impl Persisting {
+    /// The mismatches in `current` whose [`Mismatch::key`] the previous call
+    /// also saw, with this snapshot's numbers: a changing quantity persists.
+    pub fn observe(&mut self, mut current: Vec<Mismatch>) -> Vec<Mismatch> {
+        let keys = current.iter().map(Mismatch::key).collect();
+        let previous = std::mem::replace(&mut self.previous, keys);
+        current.retain(|m| previous.contains(&m.key()));
+        current
+    }
+}
+
+#[cfg(test)]
+#[path = "reconcile_tests.rs"]
+mod tests;

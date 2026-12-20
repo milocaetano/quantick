@@ -99,7 +99,7 @@ fn delete_and_save_ask_the_host_and_wait() {
         id: AlertId(7),
         expected_revision: 3,
     };
-    assert_eq!(effects.call, Some(HandCall::Alert(Box::new(delete))));
+    assert_eq!(effects.command, Some(Box::new(delete)));
     assert!(
         effects.request.is_none(),
         "a command asks the host nothing else"
@@ -107,9 +107,9 @@ fn delete_and_save_ask_the_host_and_wait() {
     assert!(state.draft().unwrap().waiting);
     Model::update(&mut state, Intent::SettleCommand(Err("busy".into())));
     assert!(!state.draft().unwrap().waiting);
-    let call = Model::update(&mut state, Intent::Submit).call;
-    let Some(HandCall::Alert(edit)) = call else {
-        panic!("a submit on a saved draft edits it: {call:?}");
+    let command = Model::update(&mut state, Intent::Submit).command;
+    let Some(edit) = command else {
+        panic!("a submit on a saved draft edits it: {command:?}");
     };
     let AlertCommand::Edit {
         spec,
@@ -123,8 +123,8 @@ fn delete_and_save_ask_the_host_and_wait() {
         id: AlertId(7),
         expected_revision: 3,
     };
-    let call = Model::update(&mut state, Intent::Command(Box::new(pause.clone()))).call;
-    assert_eq!(call, Some(HandCall::Alert(Box::new(pause))));
+    let command = Model::update(&mut state, Intent::Command(Box::new(pause.clone()))).command;
+    assert_eq!(command, Some(Box::new(pause)));
 }
 
 #[test]

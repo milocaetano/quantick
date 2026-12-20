@@ -46,11 +46,6 @@ impl FakeVenue {
         Self::default()
     }
 
-    /// Answer the next write with this refusal instead of acting on it.
-    pub fn refuse_next(&mut self, reason: RejectReason) {
-        self.refusal = Some(reason);
-    }
-
     /// Fill a working order at `price`, whatever the market has done — the
     /// fake has no tape and no opinion about when an order should fill.
     pub fn fill(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {

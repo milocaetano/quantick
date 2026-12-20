@@ -500,10 +500,10 @@ fn alerts_right_rail_entry() {
     }
 }
 
-/// The editor's hand call goes through the capability an agent's call takes
-/// and leaves the same `alerts.changed` record, signed by the trader's hand.
+/// The editor's alert command leaves the same `alerts.changed` record an
+/// agent's call does, signed by the trader's hand.
 #[test]
-fn a_hand_call_is_journaled_like_the_agents() {
+fn an_alert_command_by_hand_is_journaled_like_the_agents() {
     let (mut app, _commands) = app_with_history(20);
     let input = json!({"spec":draft(&app)});
     let agent = app.run_agent_action(schema::CREATE, input).unwrap();
@@ -512,9 +512,8 @@ fn a_hand_call_is_journaled_like_the_agents() {
         .clone();
     spec.id = quantick_alerts::AlertId(0);
     let create = quantick_alerts::AlertCommand::Create(spec);
-    let calls = vec![quantick_ui_model::HandCall::Alert(Box::new(create))];
     app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        calls,
+        alert_commands: vec![create],
         ..Default::default()
     });
     let journal = app.control.control_access.as_ref().unwrap().journal();
@@ -535,9 +534,8 @@ fn a_hand_call_is_journaled_like_the_agents() {
         id: quantick_alerts::AlertId(999),
         expected_revision: 0,
     };
-    let calls = vec![quantick_ui_model::HandCall::Alert(Box::new(delete))];
     app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        calls,
+        alert_commands: vec![delete],
         ..Default::default()
     });
     let refused = app.surfaces.alerts.model_state.error();

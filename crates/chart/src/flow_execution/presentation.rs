@@ -33,24 +33,6 @@ pub struct FlowRegionVisual {
 }
 
 impl FlowRegionVisual {
-    /// Regional FLOW's buy and sell fill for this region, premultiplied: the
-    /// opening's faint pair, context over the canvas `background`, a peak at
-    /// its emphasis over the footprint's `backing` (the canvas without one).
-    #[must_use]
-    pub fn regional_fill(
-        &self,
-        frame: &FlowTapeFrame,
-        background: [u8; 4],
-        backing: Option<[u8; 4]>,
-    ) -> [[u8; 4]; 2] {
-        self.regional_fill_with(
-            frame,
-            background,
-            backing,
-            quantick_appearance::ResolvedTheme::bundled_dark(),
-        )
-    }
-
     /// Theme-owned FLOW fill; explicit native-tape bubble colors use their own palette.
     pub fn regional_fill_with(
         &self,

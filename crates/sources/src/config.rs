@@ -417,17 +417,6 @@ impl FeedCapabilities {
             order_routing: false,
         }
     }
-
-    /// The generation of the answer to a candle request at
-    /// `base_interval_ms`: days for a day or longer, minutes otherwise.
-    #[must_use]
-    pub fn ohlcv_generation_for(&self, base_interval_ms: i64) -> u64 {
-        if base_interval_ms >= quantick_engine::time_bucket::DAY_MS {
-            self.ohlcv_daily_generation
-        } else {
-            self.ohlcv_generation
-        }
-    }
 }
 
 /// Aggressor-side policy for MetaTrader feeds. MT5 tick flags are broker-

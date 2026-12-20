@@ -225,12 +225,6 @@ impl PaperAccount {
         self.instrument_money = book;
     }
 
-    /// The catalog's money for this symbol, whether or not a declared one outranks it.
-    #[must_use]
-    pub fn seeded_money(&self) -> Option<&InstrumentMoney> {
-        self.pnl_book().spec(&self.symbol).map(|spec| &spec.money)
-    }
-
     /// Follow the tab's feed. Only a trader's catalog entry that names
     /// its `feeds` asks it; every shipped entry prices any tab alike.
     pub fn set_feed(&mut self, feed: &str) {

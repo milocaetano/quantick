@@ -136,12 +136,12 @@ mod confirmation {
         assert!(!draft(&surface).confirming_delete);
         assert!(click(&mut surface, &ctx, "Delete").late().alerts.is_none());
         let response = click(&mut surface, &ctx, "Confirm delete");
-        let calls = response.late().calls;
+        let commands = response.late().alert_commands;
         let delete = AlertCommand::Delete {
             id: AlertId(7),
             expected_revision: 3,
         };
-        assert_eq!(calls, [quantick_ui_model::HandCall::Alert(Box::new(delete))]);
+        assert_eq!(commands, [delete]);
     }
 }
 fn context() -> Context {

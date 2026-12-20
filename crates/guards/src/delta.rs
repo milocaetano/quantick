@@ -31,13 +31,6 @@ pub fn selected(name: &str) -> bool {
     )
 }
 
-/// Ratchets the current branch introduces, whose merge base cannot hold their
-/// baseline yet. For introductions only: empty this list once these ratchets
-/// exist on main. It does not retire itself — a well-formed base then always
-/// has the baseline and the rule never fires, but against an empty or broken
-/// base it would still let a listed ratchet pass where it must fail closed.
-const INTRODUCED: &[&str] = &["ui-test-lines", "ui-test-files"];
-
 /// Whether any of a guard's ratchets takes a delta check.
 pub fn applies(guard: &Guard) -> bool {
     guard.ratchets.iter().any(|ratchet| selected(ratchet.name))
@@ -124,17 +117,6 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
         ));
     }
     let policy = ratchet.policy;
-    // A ratchet this branch introduces has no baseline in its merge base, and
-    // recording its first ceiling is not a raise: the absolute check holds
-    // that ceiling to the tree. Every other ratchet fails closed on a base
-    // without its baseline.
-    let introduced = INTRODUCED.contains(&ratchet.name)
-        && !base.join(policy.baseline_file).exists()
-        && !base.join(policy.raises_dir()).exists()
-        && !root.join(policy.raises_dir()).exists();
-    if introduced {
-        return Ok(());
-    }
     let before = policy.baseline(base)?;
     let after = policy.baseline(root)?;
     let old_counts = counts(base, ratchet.name)?;

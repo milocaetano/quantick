@@ -1,4 +1,0 @@
-# Order-flow frame stage timing: the shell's StageClock starts and marks around the
-# projection, depth, bubble and footprint passes it already runs; the clock, the laps
-# and every count live below ui-egui (shell-runtime, orderflow, chart).
-crates/ui-egui +26

@@ -385,11 +385,6 @@ impl BarTimeline {
         })
     }
 
-    /// Open times of the bar slots, ascending.
-    pub fn bar_opens(&self) -> impl Iterator<Item = i64> + '_ {
-        self.slots.iter().map(|slot| slot.start_ms)
-    }
-
     fn slot_position(&self, timestamp_ms: i64) -> TimelinePosition {
         let partition = self
             .slots

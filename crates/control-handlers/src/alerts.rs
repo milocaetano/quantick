@@ -107,56 +107,31 @@ fn domain(error: AlertError) -> ControlError {
     });
     result
 }
-/// One alert call through the runtime's flush path, journaled as
+/// One alert command through the runtime's flush path, journaled as
 /// `alerts.changed` under the actor `journal` names, with the operation its
 /// capability names; with no journal it runs and records nothing. Every
 /// admitted mutation, the trader's hand included, goes through here, so each
 /// leaves the same record.
-pub fn hand_call<A: crate::JournalAccess>(
+pub fn apply<A: crate::JournalAccess>(
     runtime: &mut quantick_stores::alerts::AlertRuntime,
     journal: crate::workspace_book::Journal<'_, A>,
     now_ms: i64,
-    capability: &str,
-    input: &Value,
+    command: AlertCommand,
 ) -> Result<Value, ControlError> {
-    let command = command_of(capability, input)?;
+    let operation = match &command {
+        AlertCommand::Create(_) => schema::CREATE,
+        AlertCommand::Edit { .. } => schema::EDIT,
+        AlertCommand::Pause { .. } => schema::PAUSE,
+        AlertCommand::Resume { .. } => schema::RESUME,
+        AlertCommand::Rearm { .. } => schema::REARM,
+        AlertCommand::Delete { .. } => schema::DELETE,
+        AlertCommand::ClearHistory => schema::CLEAR_HISTORY,
+    };
     let value = result(runtime.command(command, now_ms).map_err(domain)?);
     if let Some((access, actor)) = journal {
-        record(access, actor, capability, value.clone());
+        record(access, actor, operation, value.clone());
     }
     Ok(value)
-}
-/// The capability and wire input that give `command`: what the editor's
-/// hand sends, so it takes the door an agent's call takes.
-pub fn call(command: &AlertCommand) -> (&'static str, Value) {
-    let revision = |id: &quantick_alerts::AlertId, expected_revision| json!({"id":id.0,"expected_revision":expected_revision});
-    match command {
-        AlertCommand::Create(spec) => (schema::CREATE, json!({"spec":wire_spec(spec)})),
-        AlertCommand::Edit {
-            spec,
-            expected_revision,
-        } => (
-            schema::EDIT,
-            json!({"spec":wire_spec(spec),"expected_revision":expected_revision}),
-        ),
-        AlertCommand::Pause {
-            id,
-            expected_revision,
-        } => (schema::PAUSE, revision(id, expected_revision)),
-        AlertCommand::Resume {
-            id,
-            expected_revision,
-        } => (schema::RESUME, revision(id, expected_revision)),
-        AlertCommand::Rearm {
-            id,
-            expected_revision,
-        } => (schema::REARM, revision(id, expected_revision)),
-        AlertCommand::Delete {
-            id,
-            expected_revision,
-        } => (schema::DELETE, revision(id, expected_revision)),
-        AlertCommand::ClearHistory => (schema::CLEAR_HISTORY, json!({})),
-    }
 }
 /// The command a mutating alert call's input names; any other capability is refused.
 fn command_of(capability: &str, input: &Value) -> Result<AlertCommand, ControlError> {
@@ -221,8 +196,9 @@ macro_rules! mutation {
         ) -> Result<Value, ControlError> {
             let now_ms = access.now_unix_ms();
             let mut owner = host.alerts();
+            let command = command_of(schema::$id, input)?;
             let journal = Some((access, actor));
-            hand_call(owner.alert_runtime(), journal, now_ms, schema::$id, input)
+            apply(owner.alert_runtime(), journal, now_ms, command)
         }
     };
 }

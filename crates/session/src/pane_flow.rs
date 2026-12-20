@@ -1054,12 +1054,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.config.lane_aggressions_visible()
     }
 
-    /// Whether the canvas's compact visual key is drawn.
-    #[must_use]
-    pub fn legend_visible(&self) -> bool {
-        self.config.show_legend
-    }
-
     /// The last capture bucket adopted into the UI mirror.
     #[must_use]
     pub fn base_capture_grouping(&self) -> Decimal {
