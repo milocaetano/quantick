@@ -71,19 +71,6 @@ pub enum PriceAxisMode {
 }
 
 impl PriceAxisMode {
-    /// Parse the same finite ordered bounds from a `low:high` launch value.
-    #[must_use]
-    pub fn parse_range(value: &str) -> Option<(f64, f64)> {
-        let (low, high) = value.split_once(':')?;
-        Self::Manual {
-            low: CanonicalDecimal::new(low.trim()).ok()?,
-            high: CanonicalDecimal::new(high.trim()).ok()?,
-        }
-        .range()
-        .ok()
-        .flatten()
-    }
-
     pub fn range(&self) -> Result<Option<(f64, f64)>, ControlError> {
         let Self::Manual { low, high } = self else {
             return Ok(None);

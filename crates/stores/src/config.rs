@@ -400,22 +400,6 @@ impl AppConfig {
         Ok(())
     }
 
-    /// `(id, label)` for every feed, for a picker; an unimplemented provider says "(soon)".
-    #[must_use]
-    pub fn feed_choices(&self) -> Vec<(String, String)> {
-        self.feeds
-            .iter()
-            .map(|feed| {
-                let label = if feed.provider.is_implemented() {
-                    feed.name.clone()
-                } else {
-                    format!("{} (soon)", feed.name)
-                };
-                (feed.id.clone(), label)
-            })
-            .collect()
-    }
-
     /// The display name of feed `id`, or its id when unknown.
     #[must_use]
     pub fn feed_name<'a>(&'a self, id: &'a str) -> &'a str {

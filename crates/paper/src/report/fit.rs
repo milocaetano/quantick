@@ -50,16 +50,6 @@ pub fn first_fact(text: &str) -> &str {
     text.split(FACT_SEPARATOR).next().unwrap_or(text)
 }
 
-/// A day's or a session's right-hand readout, `count · net`, in its two
-/// forms: whole, then with the net cut to its [`first_fact`]. The count and
-/// the headline figure are never dropped.
-pub fn count_and_net(count: usize, net: &str) -> [String; 2] {
-    [
-        format!("{count}{FACT_SEPARATOR}{net}"),
-        format!("{count}{FACT_SEPARATOR}{}", first_fact(net)),
-    ]
-}
-
 /// A line's left and right text, fitted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FittedLine {
