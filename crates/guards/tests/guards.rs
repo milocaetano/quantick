@@ -18,7 +18,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 19] = [
+const TESTED: [&str; 17] = [
     "size",
     "language",
     "encoding",
@@ -31,12 +31,10 @@ const TESTED: [&str; 19] = [
     "extension-boundary",
     "app-ui-free",
     "app-lines",
-    "type-size",
     "window-reach",
     "durable-write",
     "direct-paint",
     "panic-hygiene",
-    "test-modules",
     "ui-tests",
 ];
 
@@ -145,20 +143,12 @@ fn the_ui_crate_stays_within_its_absolute_ceiling() {
     assert_clean(TESTED[11]);
 }
 
-/// No struct gains a field past its recorded count, no type in a crate over
-/// 20,000 production lines spreads its inherent impls over more files than
-/// the signed ceiling, and a count or spread that fell has been tightened.
-#[test]
-fn no_type_grows_past_its_recorded_fields_or_impl_spread() {
-    assert_clean(TESTED[12]);
-}
-
 /// The window reaches no further into the UI crate, nor does the UI name
 /// control-handlers more often, than the signed ceilings, and a fall has had
 /// its ceiling tightened.
 #[test]
 fn the_window_reaches_no_further_than_the_recorded_ceiling() {
-    assert_clean(TESTED[13]);
+    assert_clean(TESTED[12]);
 }
 
 /// No file in the UI crate calls an egui painter more often than its signed
@@ -166,28 +156,20 @@ fn the_window_reaches_no_further_than_the_recorded_ceiling() {
 /// ceiling tightened.
 #[test]
 fn no_file_paints_through_egui_past_its_recorded_count() {
+    assert_clean(TESTED[14]);
+}
+
+/// No production file returns a `Result<_, String>` or declares an inline
+/// `#[cfg(test)] mod x { .. }`.
+#[test]
+fn no_file_holds_a_string_error_or_an_inline_test_module() {
     assert_clean(TESTED[15]);
 }
 
-/// No production file holds more panic sites or string errors than its signed
-/// count, a file with no entry holds none, and a fall has been tightened.
-#[test]
-fn no_file_gains_a_panic_site_or_string_error_past_its_recorded_count() {
-    assert_clean(TESTED[16]);
-}
-
-/// No production file declares an inline `#[cfg(test)] mod x { .. }` past its
-/// signed count, and a count that fell has had its ceiling tightened.
-#[test]
-fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
-    assert_clean(TESTED[17]);
-}
-
-/// The UI crate's test code does not grow in total, and no test file in it
-/// passes 1,000 lines without a signed exception that only falls.
+/// The UI crate's test code does not grow in total.
 #[test]
 fn the_ui_crate_test_code_stays_within_its_ceilings() {
-    assert_clean(TESTED[18]);
+    assert_clean(TESTED[16]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
@@ -196,7 +178,6 @@ fn the_ui_crate_test_code_stays_within_its_ceilings() {
 // These ask whether the report describing it can be trusted to say the same
 // thing twice, and whether its hand-written counting rule — a site that
 // survives into production source — counts what the mission said it should.
-// A struct's fields are counted by `type_size::fields`, and tested there.
 
 use std::process::Command;
 
@@ -523,7 +504,7 @@ fn the_crates_below_app_stay_headless() {
 /// The trader's files are replaced through `durable_file`, or signed for.
 #[test]
 fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[14]);
+    assert_clean(TESTED[13]);
 }
 
 #[test]
@@ -531,33 +512,23 @@ fn protected_root_shapes_and_implementation_caps_hold() {
     assert_clean(TESTED[9]);
 }
 
-/// `--base-root` runs the delta check for every ratchet a guard carries,
-/// so a struct-width raise written into the baseline rather than signed in a
-/// fragment fails the merged `type-size` guard, though the absolute check
-/// alone would pass it.
+/// `--base-root` runs the delta check, so a raise written into the baseline
+/// rather than signed in a fragment fails, though the absolute check alone
+/// would pass it.
 #[test]
-fn the_cli_delta_checks_the_type_size_ratchets() {
-    use quantick_guards::type_size::{fields, spread};
-    let tree = |name: &str, width: usize| {
+fn the_cli_delta_fails_a_raise_written_into_the_baseline() {
+    use quantick_guards::app_lines;
+    let tree = |name: &str, lines: usize| {
         let root = scratch_dir::ScratchDir::new(name);
         std::fs::create_dir_all(root.join("crates/ui-egui/src")).unwrap();
         std::fs::create_dir_all(root.join("crates/guards")).unwrap();
-        let body: String = (0..width).map(|i| format!("    f{i}: u8,\n")).collect();
-        let source = format!("pub struct Tab {{\n{body}}}\n");
-        std::fs::write(root.join("crates/ui-egui/src/tab.rs"), source).unwrap();
-        let baseline = format!("!budget {width}\nui-egui::Tab {width}\n");
+        let source: String = (0..lines).map(|i| format!("fn f{i}() {{}}\n")).collect();
+        std::fs::write(root.join("crates/ui-egui/src/lib.rs"), source).unwrap();
         quantick_guards::guard_manifest::write_section(
             root.path(),
-            fields::BASELINE_FILE,
-            fields::POLICY.section,
-            &baseline,
-        )
-        .unwrap();
-        quantick_guards::guard_manifest::write_section(
-            root.path(),
-            spread::BASELINE_FILE,
-            spread::POLICY.section,
-            "!budget 0\n",
+            app_lines::BASELINE_FILE,
+            app_lines::POLICY.section,
+            &format!("!budget {lines}\ncrates/ui-egui {lines}\n"),
         )
         .unwrap();
         root

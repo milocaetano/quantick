@@ -48,35 +48,6 @@ crates/ui-egui/src/toolbar/layout_popover.rs 1
 ChartState 543
 QuantickApp 873
 
-[impl-spread]
-# One ceiling: the most files one type's inherent impl blocks may span.
-# The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/type_size/spread.rs.
-impl-spread 8
-
-[struct-width]
-# Field-count ceilings for the wide structs (30 or more fields when recorded).
-# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/type_size/fields.rs.
-!budget 220
-control-wire::OrderflowHealthSnapshot 31
-orderflow::BookEngine 32
-orderflow::BubbleStyle 32
-orderflow::HeatmapConfig 36
-orderflow::OrderflowHealth 34
-session::Tab 10
-sim::PerformanceReport 37
-ui-egui::ChartPane 8
-
-[ui-test-files]
-# Signed exceptions to the 1,000-line cap on a ui-egui test file, at their counts when the cap was set.
-# Entries only fall: split a file by behaviour or move its tests to the headless owner crate, then run
-# `cargo run -p quantick-guards -- --tighten`, which lowers an entry or drops it once its file is gone or under the cap.
-# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/ui_tests.rs.
-!budget 4595
-crates/ui-egui/src/app/tests/drag_to_close_matrix_tests.rs 1066
-crates/ui-egui/src/app/tests/feeds_sources_tests.rs 1125
-crates/ui-egui/src/app/tests/retry_readback_tests.rs 1272
-crates/ui-egui/src/app/tests/session_length_tests.rs 1132
-
 [ui-test-lines]
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.

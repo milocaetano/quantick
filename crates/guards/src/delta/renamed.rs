@@ -1,10 +1,10 @@
 //! A merge base from before `crates/app` became `crates/ui-egui`.
 //!
 //! The delta ratchets read the head and its merge base with one set of names:
-//! the directory they measure and the keys their baselines record both spell
-//! the shell crate. A base older than the rename spells it `crates/app`, so
-//! every one of them would call the base unmeasurable and its signed
-//! fragments edited, though a rename moves no line and signs no growth.
+//! the directory they measure spells the shell crate. A base older than the
+//! rename spells it `crates/app`, so every one of them would call the base
+//! unmeasurable and its signed fragments edited, though a rename moves no line
+//! and signs no growth.
 //!
 //! Such a base is read through a copy that spells today's names: its `crates/`
 //! tree with the shell's directory renamed, and the guards' own `.txt` files
@@ -24,10 +24,6 @@ use crate::error::GuardError;
 /// The shell crate's directory before the rename, and after it.
 const FORMER: &str = "crates/app";
 const CURRENT: &str = "crates/ui-egui";
-
-/// The struct-width key prefix before the rename, and after it.
-const FORMER_KEY: &str = "app::";
-const CURRENT_KEY: &str = "ui-egui::";
 
 /// The file that marks a directory as a view this module built, so a rebuild
 /// only ever removes what it made.
@@ -105,7 +101,7 @@ fn copy(from: &Path, to: &Path, relative: &str) -> Result<(), GuardError> {
 }
 
 /// A guards text file as the rename left it: `crates/app` where it is the
-/// whole directory name, and `app::` where it opens a line.
+/// whole directory name.
 fn rewrite(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -120,12 +116,7 @@ fn rewrite(text: &str) -> String {
         rest = after;
     }
     out.push_str(rest);
-    out.split_inclusive('\n')
-        .map(|line| match line.strip_prefix(FORMER_KEY) {
-            Some(tail) => format!("{CURRENT_KEY}{tail}"),
-            None => line.to_owned(),
-        })
-        .collect()
+    out
 }
 
 #[cfg(test)]
