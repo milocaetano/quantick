@@ -32,6 +32,7 @@ pub struct Script {
     pub poll_print: Option<Trade>,
     /// Every flatten the account sent.
     pub flattens: u32,
+    pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
 struct FakeBroker {
@@ -158,6 +159,13 @@ impl BrokerVenue for FakeBroker {
     }
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.script.borrow().tickets.contains_key(&id)
+    }
+    fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
+        self.script.borrow().reconcile.clone()
+    }
+    fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
+        self.script.borrow_mut().reconcile.acked = self.reconcile().mismatches;
+        Ok(())
     }
 }
 

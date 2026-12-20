@@ -459,6 +459,60 @@ fn a_trip_latches_every_simulator_and_the_broker_armed_on_another_chart_and_only
 }
 
 #[test]
+fn the_route_block_counts_the_mismatches_and_its_press_acks_the_revision_shown() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind, OrderLine, SymbolSummary};
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    let print = quantick_engine::Trade {
+        agg_id: 1,
+        timestamp_ms: 1_000,
+        price: Decimal::from(100),
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    host.tabs.active().on_trade(&print);
+    let order = OrderLine {
+        ticket: 777,
+        side: quantick_engine::Side::Sell,
+        volume: Decimal::ONE,
+        price: Decimal::from(110),
+    };
+    let unknown = Mismatch {
+        symbol: "WINZ26".to_owned(),
+        ticket: Some(777),
+        kind: MismatchKind::OrderUnknown(order),
+    };
+    let elsewhere = Mismatch {
+        symbol: "WDOZ26".to_owned(),
+        ticket: None,
+        kind: MismatchKind::ExposureElsewhere(SymbolSummary::default()),
+    };
+    let script = wiring.borrow().script.clone().expect("built");
+    script.borrow_mut().reconcile.mismatches = vec![unknown, elsewhere];
+    script.borrow_mut().reconcile.revision = 3;
+    session.frame(&mut host);
+    let (line, ack) = session
+        .sheet()
+        .and_then(|s| s.reconcile.clone())
+        .expect("shown");
+    assert!(line.starts_with("broker and book disagree (2): "), "{line}");
+    assert_eq!(ack, Some(3));
+    session.press(&mut host, RoutePress::AckReconcile(2));
+    assert!(
+        script.borrow().reconcile.acked.is_empty(),
+        "a stale press acks nothing"
+    );
+    session.press(&mut host, RoutePress::AckReconcile(3));
+    assert_eq!(
+        script.borrow().reconcile.acked.len(),
+        2,
+        "acked through the venue"
+    );
+}
+
+#[test]
 fn a_session_tripped_at_start_latches_every_simulator_on_its_first_frame() {
     let (session, _wiring) = session(None, None);
     let mut session = session.tripped(true);

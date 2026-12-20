@@ -251,4 +251,12 @@ impl BrokerVenue for Mt5Venue {
     fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {
         self.core.kill_bridge()
     }
+
+    fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
+        self.core.reconcile_report()
+    }
+
+    fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
+        self.core.ack_reconcile(revision)
+    }
 }

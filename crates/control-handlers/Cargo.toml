@@ -71,6 +71,8 @@ quantick-workspace = { path = "../workspace", features = ["test-support"] }
 toml = { workspace = true }
 # The order-flow pane fixture its control doors' smoke tests drive.
 quantick-session = { path = "../session", features = ["test-support"] }
+# The broker double a trader's acknowledgement is answered by.
+quantick-paper = { path = "../paper", features = ["test-support"] }
 
 [lints]
 workspace = true

@@ -121,6 +121,9 @@ pub struct AccountRouteResult {
     /// The kill switch (`trade.kill.trip`).
     #[serde(default)]
     pub kill: quantick_paper::route::KillReport,
+    /// The book against the broker (`trade.reconcile.ack`).
+    #[serde(default)]
+    pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
 /// The route's judge of a caller: the trader's own hand, or anything else.
@@ -149,6 +152,7 @@ pub fn refusal_error(refusal: Refusal) -> ControlError {
     let code = match refusal {
         Refusal::AgentCannotArm
         | Refusal::AgentCannotClearKill
+        | Refusal::AgentCannotAckReconcile
         | Refusal::RealNeedsHold
         | Refusal::AgentOrdersOff
         | Refusal::ParkedAtBroker => codes::PERMISSION_DENIED,
@@ -170,6 +174,7 @@ pub fn route_result(read: &RouteRead) -> AccountRouteResult {
         title: sheet.title.clone(),
         broker_enabled: read.broker_enabled,
         kill: read.kill.clone(),
+        reconcile: read.reconcile.clone(),
         locked: sheet.locked,
         accounts: sheet
             .rows
@@ -259,7 +264,7 @@ impl<H: PaperHost + ?Sized> Call<H> for AccountReadInput {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read where orders go",
-            description: "Reads the account route - the simulator, or the broker account the MetaTrader terminal is logged into, demo or real - with the account list the Trading panel shows, each row's facts and why a row is off, and the kill switch: whether a trip stands, whether every simulator is latched, and the broker's latch, whether its bridge confirmed its own, whether it wrote its halt file (durable) and whether it could not see own exposure elsewhere. Changes nothing.",
+            description: "Reads the account route - the simulator, or the broker account the MetaTrader terminal is logged into, demo or real - with the account list the Trading panel shows, each row's facts and why a row is off, and the kill switch: whether a trip stands, whether every simulator is latched, and the broker's latch, whether its bridge confirmed its own, whether it wrote its halt file (durable) and whether it could not see own exposure elsewhere; and reconcile: each mismatch between the broker and the book with both sides' numbers and whether the trader acknowledged it, whether the account is unread and whether the comparison is paused. Changes nothing.",
             permissions: &["observe", "observe.paper"],
             stale_input_safety: None,
             posture: READ,
