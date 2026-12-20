@@ -640,7 +640,8 @@ fn the_revision_moves_only_when_a_step_comes_or_goes() {
     fn scale(maximum: i64) -> HeatScale {
         HeatScale::pinned(maximum.into(), 1.0, DEFAULT_HEAT_PROFILE.band_ranks).unwrap()
     }
-    let changes: [(&str, fn(&mut HeatScaleLog), bool); 6] = [
+    type Change = fn(&mut HeatScaleLog);
+    let changes: [(&str, Change, bool); 6] = [
         ("the first step", |log| log.record(0, scale(100)), true),
         (
             "a scale inside the hysteresis",

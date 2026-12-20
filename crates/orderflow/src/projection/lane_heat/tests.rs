@@ -794,12 +794,10 @@ fn a_capped_lane_places_its_runs_again_when_their_rows_or_colour_move() {
         let before = lane(&mut kept, first);
         let (cells, dropped, _) = lane(&mut kept, next);
         assert!(dropped > 0, "{case}: the lane is past its cap");
+        let (fresh, fresh_dropped, _) = lane(&mut LaneFold::default(), next);
         assert_eq!(
             (&cells, dropped),
-            (
-                &lane(&mut LaneFold::default(), next).0,
-                lane(&mut LaneFold::default(), next).1
-            ),
+            (&fresh, fresh_dropped),
             "{case}: the kept fold places what a fresh one does"
         );
         assert_eq!(
