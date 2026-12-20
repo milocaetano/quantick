@@ -59,7 +59,9 @@ impl ProjectionCache {
                     LiveCause::Config
                 }
             }
-            Some(old) if old.tape_end_ms != key.tape_end_ms => LiveCause::TapeEnd,
+            Some(old) if old.tape_end_ms.is_some() != key.tape_end_ms.is_some() => {
+                LiveCause::TapeEnd
+            }
             Some(old) => RequestPart::changed(&old.request, &key.request)
                 .map_or(LiveCause::First, LiveCause::Request),
         }

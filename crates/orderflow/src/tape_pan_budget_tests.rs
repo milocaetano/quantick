@@ -79,6 +79,24 @@ fn a_tape_pan_step_redraws_only_the_held_tape() {
             "pan step {step} keeps the frame: the live half reads no held end"
         );
     }
+
+    // The tape the drag ends on is the one a fresh engine folds there.
+    let past = session.engine.published().past_tape.expect("still held");
+    let mut fresh = self::session(11, false, WINDOW_MS);
+    fresh
+        .engine
+        .project(&ask, SettledAge::Due)
+        .expect("a frame");
+    fresh.engine.set_tape_end(Some(past.end_ms));
+    fresh
+        .engine
+        .project(&ask, SettledAge::Due)
+        .expect("a frame");
+    assert_eq!(
+        fresh.engine.published().past_tape.as_deref(),
+        Some(&*past),
+        "a pan draws the tape a fresh fold at its end draws"
+    );
 }
 
 /// A print recorded during the drag is read: the next pan step folds the
