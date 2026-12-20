@@ -199,7 +199,7 @@ fn bubble_defaults_separate_the_two_sides_and_stay_bounded() {
     assert_eq!(bubbles.consumption_mark, ConsumptionMark::Crown);
     assert_eq!(bubbles.size_reference, BubbleSizeReference::VisibleP99);
     assert_eq!(bubbles.min_quantity, 0.0, "nothing is hidden by default");
-    assert_eq!(bubbles.min_quantity_decimal(), None);
+    assert!(bubbles.display_floor().shows(Decimal::ZERO));
     assert_eq!(bubbles.render_mode, BubbleRenderMode::Sphere);
     assert!((0.0..=1.0).contains(&bubbles.sphere_shading));
     assert!((0.0..=1.0).contains(&bubbles.sphere_highlight));

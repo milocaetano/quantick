@@ -19,7 +19,7 @@ use super::{
     TapeOverlay, draws_bubble, normalized_area_size,
 };
 use crate::config::theme::OrderflowRenderStyle;
-use crate::config::{BubbleStyle, LiveLaneStyle};
+use crate::config::{BubbleStyle, DisplayFloor, LiveLaneStyle};
 use crate::interaction::AggressionCluster;
 
 #[cfg(test)]
@@ -92,7 +92,7 @@ struct Ingested {
     /// The oldest window start read; a window grown past it reads older cells once.
     from_ms: i64,
     below_ms: i64,
-    floor: Decimal,
+    floor: DisplayFloor,
     switches: (bool, bool, bool),
     horizon: Option<i64>,
     /// The overlay's keys: one that leaves the overlay rereads its published cell.
@@ -110,7 +110,7 @@ pub struct TapeSource<'a> {
 impl TapeSource<'_> {
     /// The floor and bubble switches the cells are drawn under; a reconciled
     /// prefix is trusted only under the same ones.
-    fn reading(self) -> (Decimal, (bool, bool, bool)) {
+    fn reading(self) -> (DisplayFloor, (bool, bool, bool)) {
         let floor = self
             .overlay
             .map_or(self.facts.floor, |overlay| overlay.floor);
@@ -239,7 +239,7 @@ impl TapeDotMemory {
         let drawn = |cell: &AggressionCluster| {
             let start = window(cell);
             cell.quantity > Decimal::ZERO
-                && cell.quantity >= floor
+                && floor.shows(cell.quantity)
                 && from.is_none_or(|from| start >= from)
                 && !view
                     .evicted_through_ms

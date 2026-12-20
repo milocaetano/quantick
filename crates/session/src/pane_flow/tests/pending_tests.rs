@@ -96,7 +96,7 @@ fn tape(frame: &VisibleOrderflow) -> Vec<AggressionCluster> {
             .filter(|cell| {
                 let window = cell.first_timestamp_ms.div_euclid(dot_ms) * dot_ms;
                 cell.quantity > Decimal::ZERO
-                    && cell.quantity >= facts.floor
+                    && facts.floor.shows(cell.quantity)
                     && facts
                         .evicted_through_ms
                         .is_none_or(|horizon| window > horizon)

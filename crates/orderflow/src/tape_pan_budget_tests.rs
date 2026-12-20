@@ -341,4 +341,30 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         hold_bytes > 3 * NEW_DATA_BOOK_STEP_BYTES,
         "{case}: the hold reads the whole book: {hold_bytes} bytes"
     );
+
+    // The tape the drag ends on is the one folded and read from scratch at
+    // its end, over the same history: releasing the hold drops every fold.
+    let continued = session.engine.published().past_tape.expect("still held");
+    let refolds = |session: &Session| {
+        let rebuilds = session.engine.published().rebuilds;
+        rebuilds
+            .held_tape_refolded
+            .get(&TapeRefold::Unsealed)
+            .copied()
+    };
+    let before = refolds(session).unwrap_or(0);
+    session.engine.set_tape_end(None);
+    step(session);
+    session.engine.set_tape_end(Some(continued.end_ms));
+    step(session);
+    assert_eq!(
+        refolds(session),
+        Some(before + 1),
+        "{case}: the tape was folded from scratch"
+    );
+    assert_eq!(
+        session.engine.published().past_tape.as_deref(),
+        Some(&*continued),
+        "{case}: a continued held tape and book are what a fresh fold draws"
+    );
 }
