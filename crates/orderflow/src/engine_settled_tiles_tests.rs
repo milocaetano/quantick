@@ -90,8 +90,9 @@ fn a_candle_drag_places_no_band() {
 
 #[test]
 fn each_bar_keeps_the_same_capped_bands_whatever_the_drag() {
-    // Three screens of rows share 3 × 40 cells: 40 a bar of a three-bar slice.
-    let cap = 40;
+    // Three screens of rows share 3 × 40 cells: 30 a bar of a three-bar
+    // slice, which shares them as four.
+    let (cap, share) = (40, 30);
     let mut session = dragged_session(cap);
     let mut fresh = dragged_session(cap);
     let mut bands: BTreeMap<usize, Vec<HeatmapCell>> = BTreeMap::new();
@@ -101,7 +102,7 @@ fn each_bar_keeps_the_same_capped_bands_whatever_the_drag() {
         assert_eq!(half, again, "from {from}: deterministic");
         assert!(half.dropped_cells > 0, "from {from}: the cap binds");
         for (offset, tile) in half.tiles.iter().enumerate() {
-            assert!(tile.cells.len() <= cap, "from {from}: within its share");
+            assert!(tile.cells.len() <= share, "from {from}: within its share");
             let kept = bands
                 .entry(from + offset)
                 .or_insert_with(|| tile.cells.to_vec());

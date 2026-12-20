@@ -18,19 +18,18 @@ use crate::timeline::SlotSpan;
 use crate::{HeatProfile, VisualLiquidityRun};
 
 /// Everything a tile's bands depend on besides its block, compared by value:
-/// the cap, and every setting and scale step colour reads. A scale step added
-/// at the newest end colours no sealed band; the oldest step, which colours
-/// every band dated before it, is kept here, as is the pinned scale.
+/// the cap, and every setting colour reads. A scale step is recorded at a
+/// book stamp, and a block is sealed short of the newest book, so a step
+/// added later dates after every band a tile holds; a prune keeps the step
+/// in force at its cutoff, which dates any band from before it.
+/// Only the first measurement colours what read the presence band before.
 #[derive(Debug, Clone, PartialEq)]
 struct TileKey {
     cap: usize,
-    oldest_scale: Option<HeatScale>,
+    measured: bool,
     intensity_mode: IntensityMode,
     gamma_bits: u32,
     heat_profile: HeatProfile,
-    /// The cutoff a retention or a cap restarted every standing run at:
-    /// what dates a band that stood since before it.
-    restarted: i64,
     row_levels: u32,
     opacity_bits: u32,
     show_liquidity: bool,
@@ -39,6 +38,13 @@ struct TileKey {
 #[derive(Debug)]
 struct Tile {
     key: TileKey,
+    /// When the bar's oldest band last changed size.
+    oldest_since_ms: i64,
+    /// The scale in force at the cutoff a retention or a cap restarted every
+    /// standing run at, when it dates one of the bar's bands (one that stood
+    /// since before it): the cutoff moves with every eviction, its scale
+    /// only at a scale step, and most bars hold no band that old.
+    restarted: Option<Option<HeatScale>>,
     cells: Arc<Vec<HeatmapCell>>,
     dropped: usize,
 }
@@ -76,39 +82,48 @@ impl Tiles {
         let config = ask.history.config();
         let key = TileKey {
             cap: ask.tile_cap,
-            oldest_scale: ask.history.heat_scale_at(i64::MIN),
+            measured: ask.history.heat_scale_at(i64::MIN).is_some(),
             intensity_mode: config.intensity_mode.clone(),
             gamma_bits: config.gamma.to_bits(),
             heat_profile: config.heat_profile,
-            restarted,
             row_levels: ask.key.row_levels,
             opacity_bits: config.opacity.to_bits(),
             show_liquidity: config.show_liquidity,
         };
         let open_ms = slot.start_ms;
+        let restart = |oldest_since_ms: i64| {
+            (restarted > oldest_since_ms).then(|| ask.history.heat_scale_at(restarted))
+        };
         let tile = match self.0.get(&open_ms) {
-            Some(tile) if tile.key == key => tile,
+            Some(tile) if tile.key == key && tile.restarted == restart(tile.oldest_since_ms) => {
+                tile
+            }
             _ => {
-                let span = (block.end_ms - open_ms).max(1) as f64;
-                let local = |time_ms: i64| (time_ms - open_ms) as f64 / span;
-                let drafts = block
+                let oldest_since_ms = block
                     .pieces
                     .iter()
-                    .filter_map(|Piece { run, .. }| {
-                        let (y0, y1) = rows.get(run.price_bucket)?;
-                        let (x0, x1) = (local(run.start_ms), local(run.end_ms));
-                        let run = VisualLiquidityRun {
-                            since_ms: run.since_ms.max(restarted),
-                            ..run.clone()
-                        };
-                        (x1 > x0).then(|| run_draft(&run, x0, x1, y0, y1))
-                    })
-                    .collect();
+                    .map(|piece| piece.run.since_ms)
+                    .min()
+                    .unwrap_or(i64::MAX);
+                let span = (block.end_ms - open_ms).max(1) as f64;
+                let local = |time_ms: i64| (time_ms - open_ms) as f64 / span;
+                let mut drafts = Vec::with_capacity(block.pieces.len());
+                drafts.extend(block.pieces.iter().filter_map(|Piece { run, .. }| {
+                    let (y0, y1) = rows.get(run.price_bucket)?;
+                    let (x0, x1) = (local(run.start_ms), local(run.end_ms));
+                    let run = VisualLiquidityRun {
+                        since_ms: run.since_ms.max(restarted),
+                        ..run.clone()
+                    };
+                    (x1 > x0).then(|| run_draft(&run, x0, x1, y0, y1))
+                }));
                 let (cells, dropped) = finish_capped(drafts, ask.key, config, key.cap);
                 stats.tiles_built = stats.tiles_built.saturating_add(1);
                 stats.cells_placed = stats.cells_placed.saturating_add(cells.len() as u64);
                 self.0.entry(open_ms).insert_entry(Tile {
                     key,
+                    oldest_since_ms,
+                    restarted: restart(oldest_since_ms),
                     cells: Arc::new(cells),
                     dropped,
                 });

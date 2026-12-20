@@ -231,10 +231,11 @@ pub fn project_settled_grouped(
         scales: history,
         row_levels: heat_cells::row_levels(config, effective_grouping),
     };
-    // Each sealed bar keeps its share of the window's cap: the window never
-    // draws more, and a drag, which keeps the bars' count, keeps each bar's
-    // bands ([`HeatTile`]).
-    let tile_cap = config.max_visible_cells / timeline.len().max(1);
+    // Each sealed bar keeps its share of the window's cap, over the bars
+    // shown rounded up to a power of two: the window never draws more, and a
+    // drag, or a bar closing at the edge, keeps each bar's bands
+    // ([`HeatTile`]); only a zoom across a power of two recaps them.
+    let tile_cap = config.max_visible_cells / timeline.len().max(1).next_power_of_two();
     let heat_ask = HeatAsk {
         history,
         timeline,
