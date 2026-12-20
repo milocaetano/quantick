@@ -73,7 +73,7 @@ impl BookEngine {
         if let Some(fold) = tape_fold
             && self.rebuilds.note_tape(fold)
         {
-            journal_tape_fold(&self.symbol, fold);
+            journal_tape_fold(&self.symbol, "live", fold);
         }
         // The count cap leaves the live half's prints, so the next pass can
         // continue this one (`reusable_through`); never more than a window
@@ -107,9 +107,10 @@ impl BookEngine {
     }
 }
 
-/// Journal a live pass that did something else with the native tape than
-/// the pass before: continued its seal, or folded it again and why.
-fn journal_tape_fold(symbol: &str, fold: TapeFold) {
+/// Journal a fold that did something else with the native tape than the
+/// fold before: continued its seal or last fold, or folded it again and why.
+/// `tape` is `live`, or `held` for a tape held in the past.
+pub(super) fn journal_tape_fold(symbol: &str, tape: &str, fold: TapeFold) {
     let (outcome, cause) = match fold {
         TapeFold::Continued => ("continued", None),
         TapeFold::Refolded(cause) => ("refolded", Some(cause)),
@@ -119,6 +120,7 @@ fn journal_tape_fold(symbol: &str, fold: TapeFold) {
         schema_version = 1_u8,
         event_code = "HEATMAP_TAPE_FOLD_CHANGED",
         symbol,
+        tape,
         outcome,
         cause = cause.map(tracing::field::display),
         action = "observe",

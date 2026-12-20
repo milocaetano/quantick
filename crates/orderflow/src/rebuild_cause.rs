@@ -182,10 +182,13 @@ pub enum PanRefusal {
 }
 
 /// Why the live pass folded the native tape again from its start instead of
-/// continuing the last publication's seal (`projection/tape_reuse.rs`).
+/// continuing the last publication's seal (`projection/tape_reuse.rs`), or a
+/// held tape every block instead of continuing its last fold
+/// (`projection/past_fold.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TapeRefold {
-    /// No earlier publication sealed a native tape.
+    /// No earlier publication sealed a native tape; for a held tape, none
+    /// was folded since it was held.
     Unsealed,
     /// A setting the fold reads changed ([`crate::HeatmapConfig::tape_fold`]).
     FoldSettings,
@@ -207,6 +210,8 @@ pub enum TapeRefold {
     /// The depth evidence the last pass allocated no longer matches: switched
     /// on or off, another grid or price window, or its prints gone.
     Evidence,
+    /// A held tape moved to blocks its last fold shares none of.
+    Moved,
 }
 
 /// What one live pass did with the native tape.
@@ -228,6 +233,14 @@ pub struct RebuildRecord {
     pub tape_continued: u64,
     /// Live passes that folded the native tape again, by cause.
     pub tape_refolded: BTreeMap<TapeRefold, u64>,
+    /// Folds of a held tape that continued its last fold, folding only the
+    /// new prints and the blocks a pan exposed.
+    pub held_tape_continued: u64,
+    /// Folds of a held tape that folded every block again, by cause.
+    pub held_tape_refolded: BTreeMap<TapeRefold, u64>,
+    /// What the newest fold of a held tape cost, by the caller's clock, in
+    /// microseconds; zero before one or without a clock.
+    pub held_tape_fold_us: u64,
     /// The newest settled rebuilds' causes, oldest first.
     pub recent_settled: VecDeque<SettledCause>,
     /// What last dropped the cache, until a rebuild names it.
@@ -236,6 +249,8 @@ pub struct RebuildRecord {
     settled_fresh: bool,
     /// The last live pass's native tape fold.
     last_tape: Option<TapeFold>,
+    /// The last fold of a held tape.
+    last_held_tape: Option<TapeFold>,
 }
 
 impl RebuildRecord {
@@ -281,6 +296,19 @@ impl RebuildRecord {
             TapeFold::Refolded(cause) => bump(&mut self.tape_refolded, cause),
         }
         self.last_tape.replace(fold) != Some(fold)
+    }
+
+    /// Count what a fold of a held tape did and what it cost; `true` when it
+    /// did something else than the fold before, as [`Self::note_tape`].
+    pub(crate) fn note_held_tape(&mut self, fold: TapeFold, cost_us: u64) -> bool {
+        match fold {
+            TapeFold::Continued => {
+                self.held_tape_continued = self.held_tape_continued.saturating_add(1);
+            }
+            TapeFold::Refolded(cause) => bump(&mut self.held_tape_refolded, cause),
+        }
+        self.held_tape_fold_us = cost_us;
+        self.last_held_tape.replace(fold) != Some(fold)
     }
 }
 
@@ -387,6 +415,7 @@ impl fmt::Display for TapeRefold {
             Self::HistoryCut => "history_cut",
             Self::LatePrint => "late_print",
             Self::Evidence => "evidence",
+            Self::Moved => "moved",
         })
     }
 }

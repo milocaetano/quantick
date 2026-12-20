@@ -34,10 +34,11 @@ The engine's caches, and what each one is keyed on:
 | --- | --- | --- |
 | `SettledCache.half` (`engine_project.rs`) | the settled half last built | layout, dot rungs, seam, bar timeline and history versions; new history waits for `SettledAge::Due` |
 | `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value (the marks' also hold the settings they read) |
-| `LiveKey` + last frame (`engine_project.rs`) | the last frame | the request, the history version, the settings but painter-only ones, the held tape end |
+| `LiveKey` + last frame (`engine_project.rs`) | the last frame | the request, the history version, the settings but painter-only ones, whether a tape is held |
 | pan hold (`BookEngine::pan_frame`) | the last frame, for a drag along the bars | `SettledAge::Pan`; a drag frame built instead costs about 18 ms on the full-depth book, mostly assembling the slice's runs again, not sweeping its last bar |
 | `TapeSeal` (`projection/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
 | `ViewAsk.past_tape` (`engine_past_tape.rs`) | the tape held at a past instant | its own end, window and price rows (`PastTape::reused_at`) |
+| `ViewAsk.past_fold` (`projection/past_fold.rs`) | what the held tape's cells were folded from, so the next fold copies the windows no print since reached | its `TapeKey`, prints recorded, coverage and mark placement |
 | `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
 
 The desktop chart is the first consumer: `book_worker` owns one `BookEngine`
@@ -68,9 +69,9 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `tape_held`). Moving a held tape's end rebuilds no live half: `tape_end`
   counts only a hold or a release, and the held tape is folded again only
   when its blocks, the request or the settings change, or new history
-  arrives while it is near the live edge. Every settled rebuild writes a `HEATMAP_SETTLED_REBUILT`
-  journal line with its `cause`, and every `HEATMAP_CONFIG_CHANGED` line
-  names its `changed_field`.
+  arrives while it is near the live edge. Every settled rebuild writes a
+  `HEATMAP_SETTLED_REBUILT` journal line with its `cause`, and every
+  `HEATMAP_CONFIG_CHANGED` line names its `changed_field`.
 - **Whether the tape was folded again.** A live pass copies the native
   tape's sealed cells and folds only the prints after the seal
   (`projection/tape_reuse.rs`); otherwise it folds the whole tape again,
@@ -82,8 +83,18 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `evidence`. A healthy live tape shows one `unsealed` and every other pass
   continued; a count that climbs with every frame names what keeps the tape
   from continuing. A `HEATMAP_TAPE_FOLD_CHANGED` journal line is written
-  only when the outcome or the cause changes, with `outcome` (`continued`
-  or `refolded`) and `cause`.
+  only when the outcome or the cause changes, with `tape` (`live` or
+  `held`), `outcome` (`continued` or `refolded`) and `cause`.
+- **Whether the held tape was folded again.** A tape held in the past is
+  folded beside the live half, so its cost is never in
+  `live_projection_ms`: `held_tape_fold_ms` is the newest fold's, its book
+  included. A fold copies the cells of the windows its last fold covered and
+  no print since reached, and folds only new prints and a block a pan
+  exposed (`projection/past_fold.rs`); `held_tape_continued` counts those.
+  `held_tape_refold_causes` counts the folds of every block: `unsealed`
+  (the first since the hold), `moved` (a jump to blocks the last fold shares
+  none of), and the live tape's codes. The held book is read again on every
+  fold: on the full-depth book it is most of a fold near the live edge.
 - **Whether closed bars were swept again.** A settled rebuild sweeps only
   what no heat block holds (`projection/heat_blocks.rs`): the open bar, a
   bar the window clips, a bar not yet sealed. Its `HEATMAP_SETTLED_REBUILT`

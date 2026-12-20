@@ -417,7 +417,9 @@ pub(super) fn native_tape_primitives(
 }
 
 /// One frame's lane geometry, resolved once rather than per tape cell.
-struct TapeExecutionGeometry {
+/// Equal geometries place a native cell on the same mark.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct TapeExecutionGeometry {
     from: Decimal,
     duration: Decimal,
     screen_duration: Option<f64>,
@@ -430,7 +432,11 @@ struct TapeExecutionGeometry {
 }
 
 impl TapeExecutionGeometry {
-    fn resolve(timeline: &BarTimeline, dots: &VolumeDots, prices: PriceWindow) -> Option<Self> {
+    pub(super) fn resolve(
+        timeline: &BarTimeline,
+        dots: &VolumeDots,
+        prices: PriceWindow,
+    ) -> Option<Self> {
         let (from, now) = timeline.lane_bounds_ms()?;
         let duration = Decimal::from(now.saturating_sub(from).max(1));
         Some(Self {

@@ -5,16 +5,20 @@
 use std::sync::Arc;
 
 use quantick_engine::Bar;
+use rust_decimal::Decimal;
 
 use super::model::price_span;
+use super::past_fold::{self, FoldRead, HeldFold, PastFold};
 use super::past_heat::{PastHeat, project_past_heat};
-use super::tiers::SizeScale;
+use super::tiers::{SizeScale, TapeExecutionGeometry, native_tape_primitives};
 use super::{
-    DotHorizon, HeatmapProjection, PriceWindow, SettledProjection, TapeFacts, TierCut,
-    TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier, tier_primitives,
+    DotHorizon, HeatmapProjection, PriceWindow, SettledProjection, TapeFacts, TapeKey, TierCut,
+    TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
 };
 use crate::grouping::EffectiveGrouping;
 use crate::history::LiquidityHistory;
+use crate::interaction::AggressionCluster;
+use crate::rebuild_cause::TapeFold;
 use crate::timeline::{BarTimeline, LiveEdge};
 
 /// The rungs of a held tape drawn without volume dots.
@@ -168,43 +172,87 @@ pub fn project_past_tape(
     dots: Option<&VolumeDots>,
     lead: (i64, bool),
 ) -> Option<PastTape> {
+    continue_past_tape(
+        history,
+        bars,
+        (end_ms, window_ms, reference_ms),
+        prices,
+        settled,
+        dots,
+        lead,
+        None,
+    )
+    .map(|(tape, _)| tape)
+}
+
+/// [`project_past_tape`], copying from `previous`, the held tape and what
+/// its marks were folded from, every cell and mark a fold would give the
+/// same (`past_fold.rs`). With volume dots, also what this fold read and did.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn continue_past_tape(
+    history: &LiquidityHistory,
+    bars: PastBars<'_>,
+    (end_ms, window_ms, reference_ms): (i64, i64, i64),
+    prices: PriceWindow,
+    settled: &SettledProjection,
+    dots: Option<&VolumeDots>,
+    lead: (i64, bool),
+    previous: Option<(&PastTape, &PastFold)>,
+) -> Option<(PastTape, Option<HeldFold>)> {
     let latest = history.latest_ms()?;
     let end_ms = end_ms.min(latest);
     let window_ms = window_ms.max(1);
     let rungs = rungs_of(dots);
     let (block_ms, from_ms, until_ms) = past_span(end_ms, window_ms, rungs.0);
-    let projection = match dots {
-        Some(dots) => past_marks(
-            history,
-            &bars,
-            (from_ms, until_ms, window_ms, reference_ms),
-            prices,
-            settled,
-            dots,
+    let (projection, held) = match dots {
+        Some(dots) => {
+            let (projection, read, outcome) = past_marks(
+                history,
+                &bars,
+                (from_ms, until_ms, window_ms, reference_ms),
+                prices,
+                settled,
+                dots,
+                previous,
+            );
+            let projection = Arc::new(projection);
+            let fold = read.of(&projection);
+            (projection, Some(HeldFold { fold, outcome }))
+        }
+        None => (
+            Arc::new(HeatmapProjection::empty(true, settled.effective_grouping)),
+            None,
         ),
-        None => HeatmapProjection::empty(true, settled.effective_grouping),
     };
-    Some(PastTape {
-        end_ms,
-        window_ms,
-        block_ms,
-        from_ms,
-        until_ms,
-        settled_through_ms: latest.saturating_sub(window_ms),
-        retained_from_ms: history.tape_retained_from_ms(),
-        rungs,
-        projection: Arc::new(projection),
-        heat: Arc::new(project_past_heat(
-            history,
-            (from_ms, until_ms),
-            lead,
-            prices,
-            settled.effective_grouping,
-        )),
-    })
+    // The book is read again on every fold: its trail, lines and gaps move
+    // with the book wherever the blocks reach it ([`PastTape::reused_at`]
+    // keeps it while they cannot).
+    let heat = Arc::new(project_past_heat(
+        history,
+        (from_ms, until_ms),
+        lead,
+        prices,
+        settled.effective_grouping,
+    ));
+    Some((
+        PastTape {
+            end_ms,
+            window_ms,
+            block_ms,
+            from_ms,
+            until_ms,
+            settled_through_ms: latest.saturating_sub(window_ms),
+            retained_from_ms: history.tape_retained_from_ms(),
+            rungs,
+            projection,
+            heat,
+        },
+        held,
+    ))
 }
 
-/// The native marks of the blocks `from_ms..until_ms`, folded on `dots`.
+/// The native marks of the blocks `from_ms..until_ms`, folded on `dots`;
+/// what [`past_fold::kept`] lets them copy from `previous` is copied.
 fn past_marks(
     history: &LiquidityHistory,
     bars: &PastBars<'_>,
@@ -212,7 +260,8 @@ fn past_marks(
     prices: PriceWindow,
     settled: &SettledProjection,
     dots: &VolumeDots,
-) -> HeatmapProjection {
+    previous: Option<(&PastTape, &PastFold)>,
+) -> (HeatmapProjection, FoldRead, TapeFold) {
     let edge = LiveEdge {
         now_ms: until_ms,
         window_ms: until_ms - from_ms,
@@ -228,64 +277,134 @@ fn past_marks(
     } else {
         Vec::new()
     };
-    let tier = cluster_tier(
-        history,
-        &timeline,
-        prices,
-        &coverage,
-        TierGrouping {
-            slots: settled.effective_grouping,
-            lane: lane_grouping(config),
-        },
-        TierCut {
-            range: (Some(from_ms), Some(until_ms)),
-            tape_from_ms: Some(from_ms),
-            reach_ms: Some(until_ms.saturating_add(window_ms)),
-            dots: Some(dots),
-            match_before_tape: false,
-        },
-        false,
-    );
-    let (mut marks, floored) = refine_tier(
-        tier,
-        config,
-        SizeScale::of(history, true).0,
-        &timeline,
-        settled.effective_grouping,
-        false,
-        Some((dots, DotHorizon::of(history))),
-    );
-    let tape_facts = marks.tape_facts.take().map(|clusters| {
-        let floor = config.bubbles.min_quantity_decimal().unwrap_or_default();
-        Arc::new(TapeFacts {
-            floored_quantity: clusters
+    let kept = past_fold::kept(previous, history, dots, &coverage, (from_ms, until_ms));
+    let outcome = past_fold::outcome(&kept);
+    let kept = kept.ok();
+    let (kept_from, kept_until) = kept
+        .as_ref()
+        .map_or((until_ms, until_ms), |kept| (kept.from_ms, kept.until_ms));
+    // Every range is walked as far as the whole fold would walk, so a print
+    // delivered late is found by a part exactly when by the whole. Each part
+    // gives its cells and, past the display floor, the ones drawn.
+    let fold = |(range_from, range_until): (i64, i64)| {
+        if range_from >= range_until {
+            return (Vec::new(), Vec::new());
+        }
+        let tier = cluster_tier(
+            history,
+            &timeline,
+            prices,
+            &coverage,
+            TierGrouping {
+                slots: settled.effective_grouping,
+                lane: lane_grouping(config),
+            },
+            TierCut {
+                range: (Some(range_from), Some(range_until)),
+                tape_from_ms: Some(from_ms),
+                reach_ms: Some(until_ms.saturating_add(window_ms)),
+                dots: Some(dots),
+                match_before_tape: false,
+            },
+            false,
+        );
+        let (marks, _) = refine_tier(
+            tier,
+            config,
+            SizeScale::of(history, true).0,
+            &timeline,
+            settled.effective_grouping,
+            false,
+            Some((dots, DotHorizon::of(history))),
+        );
+        (marks.tape_facts.unwrap_or_default(), marks.tape)
+    };
+    let (mut clusters, shown_before) = fold((from_ms, kept_from));
+    let copied_cells = kept
+        .as_ref()
+        .and_then(|kept| kept.tape.projection.tape_facts.as_deref())
+        .map_or(&[][..], |facts| {
+            let cells = &facts.clusters;
+            &cells[copied(
+                cells,
+                |cell| cell.first_timestamp_ms,
+                (kept_from, kept_until),
+            )]
+        });
+    clusters.extend_from_slice(copied_cells);
+    let (after, shown_after) = fold((kept_until, until_ms));
+    clusters.extend(after);
+
+    let floor = config.bubbles.min_quantity_decimal();
+    let scale = SizeScale::of(history, true).0;
+    let place = |cells: Vec<AggressionCluster>| {
+        native_tape_primitives(cells, &timeline, prices, scale, dots)
+    };
+    let placement = TapeExecutionGeometry::resolve(&timeline, dots, prices);
+    let aggressions = match kept.filter(|kept| kept.placement == placement.as_ref()) {
+        Some(kept) => {
+            let marks = &kept.tape.projection.aggressions;
+            let range = copied(
+                marks,
+                |mark| mark.first_timestamp_ms,
+                (kept_from, kept_until),
+            );
+            let mut aggressions = place(shown_before);
+            aggressions.extend_from_slice(&marks[range]);
+            aggressions.extend(place(shown_after));
+            aggressions
+        }
+        None => {
+            let shown = copied_cells
                 .iter()
-                .filter(|cluster| cluster.quantity < floor)
-                .map(|cluster| cluster.quantity)
-                .sum(),
-            clusters,
-            evicted_through_ms: history.evicted_through_ms(),
-            opening_bursts: history.opening_bursts().to_vec(),
-            floor,
-            seal: None,
-            carry: None,
-        })
+                .filter(|cell| floor.is_none_or(|floor| cell.quantity >= floor))
+                .cloned();
+            native_tape_primitives(
+                shown_before.into_iter().chain(shown).chain(shown_after),
+                &timeline,
+                prices,
+                scale,
+                dots,
+            )
+        }
+    };
+    let floored_quantity: Decimal = clusters
+        .iter()
+        .filter(|cell| floor.is_some_and(|floor| cell.quantity < floor))
+        .map(|cell| cell.quantity)
+        .sum();
+    let tape_facts = Arc::new(TapeFacts {
+        floored_quantity,
+        clusters,
+        evicted_through_ms: history.evicted_through_ms(),
+        opening_bursts: history.opening_bursts().to_vec(),
+        floor: floor.unwrap_or_default(),
+        seal: None,
+        carry: None,
     });
     let mut projection = HeatmapProjection::empty(true, settled.effective_grouping);
-    projection.aggressions = tier_primitives(
-        marks,
-        &timeline,
-        prices,
-        SizeScale::of(history, true),
-        Some(dots),
-    )
-    .into_iter()
-    .filter(|mark| mark.live)
-    .collect();
-    projection.tape_facts = tape_facts;
+    projection.aggressions = aggressions;
+    projection.tape_facts = Some(tape_facts);
     projection.volume_dots = true;
-    projection.floored_quantity = floored.iter().map(|(_, quantity)| quantity).sum();
+    projection.floored_quantity = floored_quantity;
     projection.aggression_reference = settled.aggression_reference;
     projection.summary_reference = settled.summary_reference;
-    projection
+    let read = FoldRead {
+        key: TapeKey::of(config, dots.tape_window_ms),
+        recorded: history.counters().aggressions_recorded,
+        coverage,
+        placement,
+    };
+    (projection, read, outcome)
+}
+
+/// The items of `items`, in time order and never splitting a window, whose
+/// window lies in `[from_ms, until_ms)`, both window starts.
+fn copied<T>(
+    items: &[T],
+    first_ms: impl Fn(&T) -> i64,
+    (from_ms, until_ms): (i64, i64),
+) -> std::ops::Range<usize> {
+    items.partition_point(|item| first_ms(item) < from_ms)
+        ..items.partition_point(|item| first_ms(item) < until_ms)
 }

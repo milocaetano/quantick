@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use quantick_orderflow::engine::OrderflowHealth;
 use quantick_orderflow::frame_stages::StageReading;
 use quantick_orderflow::rebuild_cause::RebuildRecord;
+use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 use std::fmt::Display;
 
@@ -334,6 +335,19 @@ pub struct FlowDiagnosisSnapshot {
     /// `lane_start`, `history_cut`, `late_print`, `evidence`. A change of
     /// outcome or cause also writes `HEATMAP_TAPE_FOLD_CHANGED`.
     pub tape_refold_causes: BTreeMap<String, WireU64>,
+    /// Folds of a tape held in the past that continued its last fold, folding
+    /// only new prints and the blocks a pan exposed. A held tape is folded
+    /// beside the live half, so its cost is not in `live_projection_ms`.
+    pub held_tape_continued: WireU64,
+    /// Folds of a held tape of every block again, by cause: `unsealed` (the
+    /// first fold since the hold), `moved` (a jump to blocks the last fold
+    /// shares none of) and the live tape's codes. A change of outcome or
+    /// cause also writes `HEATMAP_TAPE_FOLD_CHANGED` with `tape` `held`.
+    pub held_tape_refold_causes: BTreeMap<String, WireU64>,
+    /// What the newest fold of a held tape cost, its book included; absent
+    /// before one.
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub held_tape_fold_ms: Option<CanonicalDecimal>,
 }
 
 impl FlowDiagnosisSnapshot {
@@ -349,6 +363,12 @@ impl FlowDiagnosisSnapshot {
             pan_refusals: counted(&rebuilds.pan_refused),
             tape_continued: WireU64::new(rebuilds.tape_continued),
             tape_refold_causes: counted(&rebuilds.tape_refolded),
+            held_tape_continued: WireU64::new(rebuilds.held_tape_continued),
+            held_tape_refold_causes: counted(&rebuilds.held_tape_refolded),
+            held_tape_fold_ms: (rebuilds.held_tape_fold_us > 0).then(|| {
+                let micros = i64::try_from(rebuilds.held_tape_fold_us).unwrap_or(i64::MAX);
+                canonical_decimal(Decimal::new(micros, 3))
+            }),
         }
     }
 }
