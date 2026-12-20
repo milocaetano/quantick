@@ -51,7 +51,7 @@ impl VisibleOrderflow {
 impl VisibleOrderflow {
     /// This frame on the tape's clock `edge`, where its dots are placed, so
     /// the painter moves the lane's book there too
-    /// ([`LaneShift`](crate::projection::LaneShift)); itself when the frame
+    /// ([`MarketTransform`](crate::projection::MarketTransform)); itself when the frame
     /// has no lane, `edge` is `None` or nothing moved.
     #[must_use]
     pub fn on_clock(self: Arc<Self>, edge: Option<LiveEdge>) -> Arc<Self> {
@@ -75,8 +75,7 @@ impl VisibleOrderflow {
         }
         let min_x0 = self
             .projection
-            .cells
-            .iter()
+            .heat_cells()
             .map(|cell| cell.x0)
             .fold(f64::INFINITY, f64::min);
         if !min_x0.is_finite() {

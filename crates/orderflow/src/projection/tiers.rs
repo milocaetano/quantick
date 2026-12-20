@@ -16,9 +16,10 @@ use super::dots::{DotHorizon, VolumeDots, fold_dots, native_grouping, window_sta
 use super::model::{
     AggressionPrimitive, PriceWindow, UnbuiltMarks, normalized_area_size, price_span,
 };
+use crate::LiquidityHistory;
 use crate::config::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
-use crate::history::{CoverageSegment, LiquidityHistory};
+use crate::history::CoverageSegment;
 use crate::interaction::{
     AggressionCluster, cluster_aggressions, merge_dust_clusters, regionalize_clusters,
     summarize_clusters,

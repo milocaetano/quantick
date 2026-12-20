@@ -2,8 +2,8 @@
 //! comes back within a frame though nothing else arrives, and a flush is
 //! answered only once the held tape is whole.
 
+use super::test_support::{native_tape_config, native_tape_request};
 use super::*;
-use crate::projection::DotZoom;
 use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
 use quantick_engine::{Bar, Side};
 use std::time::Duration;
@@ -42,46 +42,7 @@ fn request(trades: &[Trade]) -> ProjectionRequest {
     }
     let partial = bars.pop();
     let latest_ms = trades.last().map_or(0, |trade| trade.timestamp_ms);
-    let lane_open = partial.as_ref().map_or(latest_ms, |bar| bar.open_time);
-    ProjectionRequest {
-        timeline_revision: 1,
-        first_bar_index: 0,
-        closed: bars,
-        partial,
-        lane: true,
-        on_newest_bar: true,
-        lane_reference_ms: Some(BAR_MS),
-        lane_now_ms: Some(latest_ms),
-        lane_end_cap_ms: None,
-        price_range: (95.0, 105.0),
-        dot_zoom: Some(DotZoom {
-            native_tape: true,
-            tape_window_ms: 100,
-            tape_level_ticks: 1,
-            candle_level_ticks: 1,
-            lane_bars: vec![(lane_open, latest_ms)],
-            tape_lead_share: 0.0,
-        }),
-    }
-}
-
-fn config() -> HeatmapConfig {
-    HeatmapConfig {
-        enabled: true,
-        show_aggressions: true,
-        live_lane: crate::LiveLaneStyle {
-            enabled: true,
-            show_aggressions: true,
-            native_tape: true,
-            window: crate::LaneWindow::Fixed { ms: WINDOW_MS },
-            ..Default::default()
-        },
-        volume_dots: crate::config::VolumeDotStyle {
-            enabled: true,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
+    native_tape_request((0, 1), (bars, partial), (latest_ms, BAR_MS), (95.0, 105.0))
 }
 
 #[test]
@@ -93,7 +54,9 @@ fn the_worker_finishes_a_held_fold_alone_and_a_flush_waits_for_it() {
         enabled: true,
         generation_floor: 1,
     });
-    worker.send(BookCommand::ApplyVisualConfig(Box::new(config())));
+    worker.send(BookCommand::ApplyVisualConfig(Box::new(
+        native_tape_config(false, WINDOW_MS),
+    )));
     worker.send(BookCommand::HistoryTrades(trades.clone()));
     worker.send(BookCommand::Project(request(&trades)));
     worker.flush();

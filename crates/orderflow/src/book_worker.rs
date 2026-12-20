@@ -196,7 +196,7 @@ impl BookWorker {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-mod test_support;
+pub(crate) mod test_support;
 
 /// The superseding rule for commands parked behind a full queue: only a layout
 /// request folds, into one parked right before it (only the newest is built).

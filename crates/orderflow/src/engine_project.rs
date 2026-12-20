@@ -9,7 +9,7 @@ use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::duty_cycle::{DutyCycle, DutyStage};
 use crate::projection::{HeatBlocks, project_settled_grouped};
-use crate::rebuild_cause::{PanRefusal, RequestPart};
+use crate::rebuild_cause::PanRefusal;
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
 
 #[path = "engine_project_causes.rs"]
@@ -86,7 +86,7 @@ impl LiveKey {
     /// for: of the held end, the live half reads only whether there is one.
     /// Of the axis it reads nothing: it is built on the price rows, which
     /// the settled half it joins keys on, and the painter's price shift
-    /// moves it onto the axis ([`crate::projection::PriceShift`]).
+    /// moves it onto the axis ([`crate::projection::MarketTransform`]).
     fn draws_the_live_half_of(&self, other: &Self) -> bool {
         same_but_axis(&self.request, &other.request)
             && self.settled_revision == other.settled_revision
@@ -259,7 +259,8 @@ impl BookEngine {
                     )
                     .as_secs_f32()
                     * 1000.0;
-                self.last_projection_cells = settled.cells.len();
+                let tiled = settled.tiles.iter().map(|tile| tile.cells.len());
+                self.last_projection_cells = settled.cells.len() + tiled.sum::<usize>();
                 self.last_dropped_cells = settled.dropped_cells;
                 self.last_effective_grouping = settled.effective_grouping.bucket_width;
                 self.last_effective_grouping_multiple = settled.effective_grouping.multiple;
@@ -279,7 +280,7 @@ impl BookEngine {
                     &self.symbol,
                     cause,
                     self.last_projection_ms,
-                    settled.cells.len(),
+                    self.last_projection_cells,
                     self.settled_cache.blocks.stats().since(blocks_before),
                 );
                 settled
@@ -379,12 +380,10 @@ impl BookEngine {
     /// along the time axis less than [`super::PAN_INTERVAL`] after the last build,
     /// by the caller's clock ([`SettledAge::Pan`]); else why not, `None` when
     /// the request moved nothing to pan. Every slice is a new layout, so its
-    /// settled half is assembled again: on the full-depth book a five-bar
-    /// slice stitches, places and colours about 25,000 runs read from blocks
-    /// (about 10 ms) and sweeps its last bar, whose slot ends at the bar's
-    /// close so no block fits it (about 3.5 ms): about 18 ms a drag frame
-    /// built, 2.6 ms held (`full_depth_projection_cost`). Reading that last
-    /// bar from a block too would leave a built frame near 14 ms.
+    /// settled half is assembled again, each sealed bar's heat shared from
+    /// its tile ([`crate::projection::HeatTile`]): on the full-depth book
+    /// about 2.4 ms a five-bar drag frame built, 1.2 ms held
+    /// (`full_depth_projection_cost`), the rest the live half and the marks.
     ///
     /// A drag asks for a new slice every frame, and each one rebuilt the whole
     /// settled half; the pane paints a frame at the bars it was built for, so
@@ -465,15 +464,33 @@ fn same_axis(a: (f64, f64), b: (f64, f64)) -> bool {
     a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits()
 }
 
-/// Whether two requests ask for the same thing but the price axis.
-/// [`RequestPart::changed`] names the first field that differs, and only the
-/// dot zoom comes after the axis.
+/// Whether two requests ask for the same thing but the price axis. Every
+/// field is named, so one added to the request is a compile error here until
+/// it is placed on one side or the other.
 fn same_but_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
-    match RequestPart::changed(a, b) {
-        None => true,
-        Some(RequestPart::PriceRange) => a.dot_zoom == b.dot_zoom,
-        Some(_) => false,
-    }
+    let ProjectionRequest {
+        timeline_revision,
+        first_bar_index,
+        closed,
+        partial,
+        lane,
+        on_newest_bar,
+        lane_reference_ms,
+        lane_now_ms,
+        lane_end_cap_ms,
+        price_range: _,
+        dot_zoom,
+    } = a;
+    *timeline_revision == b.timeline_revision
+        && *first_bar_index == b.first_bar_index
+        && *lane == b.lane
+        && *on_newest_bar == b.on_newest_bar
+        && *lane_reference_ms == b.lane_reference_ms
+        && *lane_now_ms == b.lane_now_ms
+        && *lane_end_cap_ms == b.lane_end_cap_ms
+        && *dot_zoom == b.dot_zoom
+        && *partial == b.partial
+        && *closed == b.closed
 }
 
 /// The caller's clock for the diagnostic timings, if it passed one.
@@ -509,3 +526,7 @@ impl Stopwatch<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "engine_project_tests.rs"]
+mod tests;

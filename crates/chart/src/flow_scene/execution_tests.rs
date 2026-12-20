@@ -71,7 +71,7 @@ fn a_placed_label_is_centred_on_its_sphere_in_the_configured_font() {
 
 #[test]
 fn a_fifteen_pixel_peak_sphere_carries_its_compact_quantity() {
-    let compact = quantick_orderflow::config::labels::format_quantity_compact(86_307.into());
+    let compact = crate::flow_words::labels::format_quantity_compact(86_307.into());
     let placed = place_labels(
         vec![label(&compact, [200.0, 150.0], 15.1)],
         AREA,

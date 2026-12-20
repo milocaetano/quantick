@@ -5,6 +5,7 @@
 //! inside [`PAN_INTERVAL`] reuses the last frame and builds the same frame
 //! a fresh engine would once it is past.
 use super::*;
+use crate::book_worker::test_support::{native_tape_config as config, native_tape_request};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
 use std::hint::black_box;
@@ -21,6 +22,8 @@ mod mark_blocks_tests;
 mod price_pan_tests;
 #[path = "engine_settled_blocks_tests.rs"]
 mod settled_blocks_tests;
+#[path = "engine_settled_tiles_tests.rs"]
+mod settled_tiles_tests;
 
 #[path = "pane_frame_budget_tests.rs"]
 mod pane_frame_budget_tests;
@@ -60,30 +63,6 @@ impl Lcg {
 
 fn level(price: i64, quantity: i64) -> BookLevel {
     BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
-}
-
-fn config(averaging: bool, window_ms: i64) -> HeatmapConfig {
-    HeatmapConfig {
-        enabled: true,
-        show_depth: false,
-        show_aggressions: true,
-        price_grouping: Decimal::from(2),
-        live_lane: crate::LiveLaneStyle {
-            enabled: true,
-            show_depth: true,
-            show_aggressions: true,
-            native_tape: true,
-            depth_time_averaging: averaging,
-            forward_book_preview: averaging,
-            window: crate::LaneWindow::Fixed { ms: window_ms },
-            ..Default::default()
-        },
-        volume_dots: crate::config::VolumeDotStyle {
-            enabled: true,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
 }
 
 /// The recorded session and the bars its prints built.
@@ -242,32 +221,18 @@ impl Session {
 /// The request for bars `from..to` of `bars`; the newest bar is the partial
 /// one, and only a slice that holds it draws the lane.
 fn request(session: &Session, from: usize, to: usize, revision: u64) -> ProjectionRequest {
-    let newest = to == session.bars.len();
     let mut closed = session.bars[from..to].to_vec();
-    let partial = if newest { closed.pop() } else { None };
-    let lane_open = partial
-        .as_ref()
-        .map_or(session.latest_ms, |bar| bar.open_time);
-    ProjectionRequest {
-        timeline_revision: revision,
-        first_bar_index: from,
-        closed,
-        partial,
-        lane: newest,
-        on_newest_bar: newest,
-        lane_reference_ms: Some(BAR_MS),
-        lane_now_ms: Some(session.latest_ms),
-        lane_end_cap_ms: None,
-        price_range: ((MID - 150) as f64, (MID + 150) as f64),
-        dot_zoom: Some(DotZoom {
-            native_tape: true,
-            tape_window_ms: 100,
-            tape_level_ticks: 1,
-            candle_level_ticks: 1,
-            lane_bars: vec![(lane_open, session.latest_ms)],
-            tape_lead_share: 0.0,
-        }),
-    }
+    let partial = if to == session.bars.len() {
+        closed.pop()
+    } else {
+        None
+    };
+    native_tape_request(
+        (from, revision),
+        (closed, partial),
+        (session.latest_ms, BAR_MS),
+        ((MID - 150) as f64, (MID + 150) as f64),
+    )
 }
 
 fn millis(elapsed: std::time::Duration) -> f64 {
@@ -345,6 +310,7 @@ fn full_depth_projection_cost() {
         let pan_builds = session.engine.projection_builds - builds;
         let pans = frames;
         // The same drag with no hold: every slice is built.
+        let placed_before = session.engine.settled_cache.blocks.stats();
         let started = Instant::now();
         for step in 0..120_usize {
             let from = (step % 10).min(bars - 6);
@@ -352,6 +318,14 @@ fn full_depth_projection_cost() {
             black_box(session.engine.project(&ask, SettledAge::Due));
         }
         let unheld_pan = millis(started.elapsed()) / 120.0;
+        let placed_per_pan = session
+            .engine
+            .settled_cache
+            .blocks
+            .stats()
+            .since(placed_before)
+            .cells_placed
+            / 120;
 
         // A vertical drag of the live chart at 60 frames a second, inside
         // the price rows its first frame holds: the axis alone moves.
@@ -405,7 +379,7 @@ fn full_depth_projection_cost() {
         session.engine.set_tape_end(None);
 
         println!(
-            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} candle_pan_unheld_ms_per_frame={unheld_pan:.2} price_pan_ms_per_frame={price_pan_ms:.2} price_pan_live_builds={price_pan_lives}/60 tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2} held_price_pan_ms_per_frame={held_price_pan:.2}",
+            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} candle_pan_unheld_ms_per_frame={unheld_pan:.2} candle_pan_cells_placed_per_frame={placed_per_pan} price_pan_ms_per_frame={price_pan_ms:.2} price_pan_live_builds={price_pan_lives}/60 tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2} held_price_pan_ms_per_frame={held_price_pan:.2}",
             if cfg!(debug_assertions) {
                 "debug"
             } else {

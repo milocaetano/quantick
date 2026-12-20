@@ -4,9 +4,9 @@
 //! `show`; the tab composes them in order and commits whatever changed once.
 
 use eframe::egui;
+use quantick_chart::flow_words::health_words::{BOOK_NOW_HOVER, BookHealthWords};
 use quantick_orderflow::config::theme::PaletteChoice;
 use quantick_orderflow::engine::BookPublished;
-use quantick_orderflow::health_words::{BOOK_NOW_HOVER, BookHealthWords};
 use quantick_orderflow::{DisplayGrouping, HeatmapConfig, IntensityMode};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
@@ -194,14 +194,14 @@ impl ScaleHistorySection<'_> {
                 .text("retention min"),
         );
         config.retention_ms = (retention_minutes * 60_000.0) as i64;
-        let mut automatic = matches!(config.intensity_mode, IntensityMode::VisibleP99);
-        ui.checkbox(&mut automatic, "auto intensity (visible P99)");
+        let mut automatic = matches!(config.intensity_mode, IntensityMode::BookScale);
+        ui.checkbox(&mut automatic, "auto intensity (book scale)");
         if automatic {
-            config.intensity_mode = IntensityMode::VisibleP99;
+            config.intensity_mode = IntensityMode::BookScale;
         } else {
             let mut maximum = match config.intensity_mode {
                 IntensityMode::Fixed(value) => value.to_f64().unwrap_or(1.0),
-                IntensityMode::VisibleP99 => 1.0,
+                IntensityMode::BookScale => 1.0,
             };
             ui.add(
                 egui::DragValue::new(&mut maximum)

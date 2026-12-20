@@ -14,7 +14,7 @@
 //! [`DEV_ONLY_GATE`] (see [`dev_only`]), it counts one unit for each
 //! `Result<T, String>`: a `Result` whose second type argument is `String`.
 //!
-//! Production code is [`window_reach::production`]: comments and literal
+//! Production code is [`lex::production`]: comments and literal
 //! contents blanked, test files skipped, items under a bare `#[cfg(test)]`
 //! blanked. The scan is lexical, so the count is a floor: an alias
 //! (`type Fallible<T> = Result<T, String>`) counts once where it is written,
@@ -28,16 +28,16 @@
 //! nearest precedent an agent copies; none is left, so none may come back.
 //! `mod x;` and `#[cfg(test)]` on a function, `use` or `impl` do not count; a
 //! file with two bodies counts one. That scan is over [`lex::mask`], since
-//! [`window_reach::production`] blanks the very modules it looks for.
+//! [`lex::production`] blanks the very modules it looks for.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
 use crate::lex;
+use crate::lex::{is_ident, skip_space, words};
 use crate::ratchet::Unmeasured;
 use crate::size;
-use crate::window_reach::{self, is_ident, skip_space, words};
 
 /// The tree the sites are counted in.
 const SOURCE: &str = "crates";
@@ -160,7 +160,7 @@ fn declares_gated(source: &str) -> bool {
 
 /// The `Result<_, String>` types in one file's production view.
 pub fn sites_of(source: &str) -> usize {
-    let text = window_reach::production(source);
+    let text = lex::production(source);
     let text = text.as_slice();
     words(text, "Result")
         .filter(|at| string_error(text, *at))
@@ -259,7 +259,7 @@ fn module_body_follows(text: &[u8], from: usize) -> bool {
     if words(&text[at..], "pub").next() == Some(0) {
         at = skip_space(text, at + 3);
         if text.get(at) == Some(&b'(') {
-            let Some(close) = window_reach::closing(text, at) else {
+            let Some(close) = lex::closing(text, at) else {
                 return false;
             };
             at = skip_space(text, close + 1);
@@ -277,7 +277,7 @@ fn module_body_follows(text: &[u8], from: usize) -> bool {
 pub fn check(root: &Path) -> Vec<Finding> {
     let (mut found, mut missed) = (Vec::new(), Vec::new());
     // A missing source tree is a scan that failed, never a count of zero.
-    window_reach::files(root, SOURCE, &mut found, &mut missed);
+    lex::files(root, SOURCE, &mut found, &mut missed);
     let mut findings = Vec::new();
     for path in found.into_iter().filter(|path| scanned(path)) {
         match fs::read(root.join(&path)).map(String::from_utf8) {

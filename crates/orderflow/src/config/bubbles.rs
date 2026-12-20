@@ -11,6 +11,7 @@ use rust_decimal::prelude::FromPrimitive as _;
 use serde::{Deserialize, Serialize};
 
 use super::finite_clamp;
+pub use crate::capture::BubbleSizeReference;
 use crate::history::AggressorSide;
 
 /// The golden ratio, φ: the aggression layer's proportions are steps on this
@@ -65,24 +66,6 @@ pub const DEFAULT_SPHERE_SHADING: f32 = 0.34;
 /// Default highlight strength of a sphere-rendered bubble; harder washes the
 /// sell core out to pink.
 pub const DEFAULT_SPHERE_HIGHLIGHT: f32 = 0.18;
-
-/// How the quantity that maps to a full-size bubble is chosen.
-///
-/// The automatic modes measure the whole recorded tape, never the visible
-/// window, so zoom never rescales a print. `VisibleP99` keeps one outlier from
-/// shrinking every print to a dot; `VisibleMax` keeps strict ordering; `Fixed`
-/// means the same size across sessions. The `Visible*` names are wire format.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BubbleSizeReference {
-    /// 99th percentile of the recorded clustered prints.
-    #[default]
-    VisibleP99,
-    /// The largest recorded clustered print.
-    VisibleMax,
-    /// An explicit quantity, [`BubbleStyle::size_reference_quantity`].
-    Fixed,
-}
 
 /// How a print that ate resting liquidity says so.
 ///

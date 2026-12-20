@@ -1,6 +1,6 @@
 //! Deterministic renderer-only grouping of captured liquidity runs.
 //!
-//! Capture always remains in `HeatmapConfig::price_grouping` base buckets.
+//! Capture always remains in `CaptureConfig::price_grouping` base buckets.
 //! This module performs a projection-time sweep into wider visual ranges, so
 //! changing zoom or display grouping never resets honest retained history.
 
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::config::{DisplayGrouping, MAX_DISPLAY_GROUP_MULTIPLE};
+use super::capture::{DisplayGrouping, MAX_DISPLAY_GROUP_MULTIPLE};
 use super::history::{CoverageSegment, LiquidityRun, RestingSide};
 
 /// Resolved visual grouping for one projection frame.
@@ -133,7 +133,8 @@ pub struct LiquidityTransition {
     pub price_bucket: Decimal,
     /// Exchange timestamp at which the new total became observable.
     pub timestamp_ms: i64,
-    /// Summed displayed quantity immediately before the observation.
+    /// Opening quantity of the run held before the observation, not the live total:
+    /// runs are otherwise cut only when a bucket moves more than 10% (a level appearing, vanishing or leaving the view also cuts), so this can lag by that band.
     pub before: Decimal,
     /// Summed displayed quantity immediately after the observation.
     pub after: Decimal,

@@ -119,9 +119,9 @@ impl<'a> EventPass<'a> {
         let style = &self.style;
         let right_edge = layout.chart_rect.right;
 
-        let shift = layout.lane_shift;
+        let shift = layout.transform;
         for event in &self.frame.projection.liquidity_events {
-            let Some(x) = shift.map_or(Some(event.x), |shift| shift.point(event.x)) else {
+            let Some(x) = shift.point(event.x) else {
                 continue;
             };
             // Two questions, both answered here because nowhere else asks.

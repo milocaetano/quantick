@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl LiquidityHistory {
+impl<C: CaptureSettings> LiquidityHistory<C> {
     pub(super) fn ensure_timestamp(&self, timestamp_ms: i64) -> Result<(), HistoryError> {
         if let Some(last_ms) = self.latest_book_ms
             && timestamp_ms < last_ms
@@ -73,7 +73,7 @@ impl LiquidityHistory {
     pub(super) fn start_from_current_book(&mut self, timestamp_ms: i64, generation: u64) {
         debug_assert!(self.active.is_empty());
         self.side_levels = (self.book.bids().len(), self.book.asks().len());
-        for (key, quantity) in aggregate_book(&self.book, self.config.price_grouping) {
+        for (key, quantity) in aggregate_book(&self.book, self.capture.price_grouping) {
             self.active.insert(
                 key,
                 LiquidityRun {
@@ -105,7 +105,7 @@ impl LiquidityHistory {
         generation: u64,
         delta: &BookDelta,
     ) {
-        let grouping = self.config.price_grouping;
+        let grouping = self.capture.price_grouping;
         let touched: BTreeSet<LevelKey> = delta
             .bids()
             .iter()
@@ -154,16 +154,16 @@ impl LiquidityHistory {
     }
 
     pub(super) fn prune(&mut self, now_ms: i64) {
-        let cutoff = now_ms.saturating_sub(self.config.retention_ms);
+        let cutoff = now_ms.saturating_sub(self.capture.retention_ms);
         self.truncate_before(cutoff);
 
-        while self.archived.len() > self.config.max_history_runs {
+        while self.archived.len() > self.capture.max_history_runs {
             let Some(end_ms) = self.archived.front().and_then(|run| run.end_ms) else {
                 break;
             };
             self.truncate_before(end_ms);
         }
-        while self.aggressions.len() > self.config.max_aggressions
+        while self.aggressions.len() > self.capture.max_aggressions
             && self.aggressions.front().is_some_and(|trade| {
                 self.protected_from_ms
                     .is_none_or(|protected| trade.timestamp_ms < protected)
@@ -172,7 +172,7 @@ impl LiquidityHistory {
             self.pop_aggression_front();
         }
 
-        while self.approximate_history_bytes() > self.config.max_history_bytes {
+        while self.approximate_history_bytes() > self.capture.max_history_bytes {
             let run_time = self.archived.front().and_then(|run| run.end_ms);
             let aggression_time = self.aggressions.front().map(|trade| trade.timestamp_ms);
             match (run_time, aggression_time) {

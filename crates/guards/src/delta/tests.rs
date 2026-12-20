@@ -1,7 +1,6 @@
 use super::*;
 use crate::app_lines;
 use crate::scratch_dir::ScratchDir;
-use crate::window_reach;
 
 fn tree(lines: usize) -> ScratchDir {
     tree_at(lines, 1000)
@@ -253,19 +252,19 @@ fn empty_and_canonical_head_base_paths_fail_closed() {
     }
 }
 
-/// One guard may run two ratchets; a loose base in one must not excuse the
-/// other's cleanup, so a cleanup is settled by the ratchet that raised it.
+/// A loose base in one ratchet must not excuse another's cleanup, so a
+/// cleanup is settled by the ratchet that raised it.
 #[test]
 fn a_cleanup_belongs_to_the_ratchet_that_raised_it() {
-    let (reach, mentions) = (&window_reach::POLICY, &window_reach::MENTIONS_POLICY);
-    let stale = reach.stale(window_reach::LABEL);
-    assert!(reach.cleaned(&stale));
-    assert!(!mentions.cleaned(&stale));
-    let over = reach.verdict(None, window_reach::LABEL, 99).unwrap();
-    assert!(!reach.cleaned(&over), "growth is never a cleanup");
+    let (lines, tests) = (&app_lines::POLICY, &crate::ui_tests::LINES_POLICY);
+    let stale = lines.stale(app_lines::ENTRY);
+    assert!(lines.cleaned(&stale));
+    assert!(!tests.cleaned(&stale));
+    let over = lines.verdict(None, app_lines::ENTRY, 99).unwrap();
+    assert!(!lines.cleaned(&over), "growth is never a cleanup");
 }
 
-/// A `!shape` or `!exempt` line moves no number: amending one beside a
+/// A `!shape` line moves no number: amending one beside a
 /// signed raise is not a baseline edit. Any number edit beside a raise is.
 #[test]
 fn a_directive_amendment_beside_a_raise_passes_but_a_number_edit_does_not() {
@@ -301,27 +300,12 @@ fn a_directive_amendment_beside_a_raise_passes_but_a_number_edit_does_not() {
 #[test]
 fn the_registry_derives_the_raise_sections_and_the_delta_ratchets() {
     let sections: BTreeSet<&str> = crate::ratchets().map(|r| r.policy.section).collect();
-    let expected = [
-        "app-lines",
-        "app-ui-free",
-        "context",
-        "direct-paint",
-        "extension-boundary",
-        "ui-handler-mentions",
-        "ui-test-lines",
-        "window-reach",
-    ];
+    let expected = ["app-lines", "extension-boundary", "ui-test-lines"];
     assert_eq!(sections, BTreeSet::from(expected));
     let delta: BTreeSet<&str> = crate::ratchets()
         .filter(|r| r.delta.is_some())
         .map(|r| r.name)
         .collect();
-    let expected = [
-        "app-lines",
-        "app-ui-free",
-        "window-reach",
-        "extension-boundary",
-        "ui-test-lines",
-    ];
+    let expected = ["app-lines", "extension-boundary", "ui-test-lines"];
     assert_eq!(delta, BTreeSet::from(expected));
 }

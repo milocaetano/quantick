@@ -10,6 +10,8 @@
 //! no book exists — venue bars before capture, a gap open at the edge, a book
 //! no longer current — the band says why.
 
+use std::borrow::Cow;
+
 use quantick_appearance::scene::{Align, Quads, ScenePrim};
 use quantick_orderflow::HeatmapCell;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, heat_fill_parts};
@@ -137,15 +139,15 @@ fn newest_book(frame: &VisibleOrderflow) -> Uncovered {
 
 /// The frame's newest book image: its exact current rows when it read them,
 /// otherwise every row standing at the newest instant any cell reaches.
-pub fn newest_book_cells(frame: &VisibleOrderflow) -> impl Iterator<Item = &HeatmapCell> {
-    let cells = &frame.projection.cells;
-    let current = cells.iter().any(|cell| cell.current_book);
+pub fn newest_book_cells(frame: &VisibleOrderflow) -> impl Iterator<Item = Cow<'_, HeatmapCell>> {
+    let cells = &frame.projection;
+    let current = cells.cells.iter().any(|cell| cell.current_book);
     let latest = cells
-        .iter()
+        .heat_cells()
         .filter(|cell| cell.lead_span.is_none())
         .map(|cell| cell.x1)
         .fold(f64::NEG_INFINITY, f64::max);
-    cells.iter().filter(move |cell| {
+    cells.heat_cells().filter(move |cell| {
         if current {
             cell.current_book
         } else {
@@ -188,7 +190,7 @@ pub fn uncovered_depth(
                     else {
                         continue;
                     };
-                    let row = layout.carried_rect(rect, cell, style.min_cell_height);
+                    let row = layout.carried_rect(rect, &cell, style.min_cell_height);
                     if row.is_positive() {
                         let fill = rgba(rgb, alpha);
                         mesh.gradient_rect(corners(row), fill, fill);

@@ -183,7 +183,7 @@ fn sanitizes_invalid_values_without_enabling_the_feature() {
     assert_eq!(config.max_aggressions, 1);
     assert_eq!(config.max_visible_cells, 1);
     assert_eq!(config.max_aggression_primitives, 1);
-    assert_eq!(config.intensity_mode, IntensityMode::VisibleP99);
+    assert_eq!(config.intensity_mode, IntensityMode::BookScale);
 }
 
 /// The two panes are switched apart, and neither switch may starve the

@@ -9,10 +9,11 @@ use std::collections::{BTreeMap, VecDeque};
 
 use rust_decimal::Decimal;
 
+use crate::LiquidityHistory;
 use crate::grouping::{
     EffectiveGrouping, GroupingWindow, Sizes, VisualLiquidityRun, bucket_for_price,
 };
-use crate::history::{LiquidityHistory, LiquidityRun, RestingSide};
+use crate::history::{LiquidityRun, RestingSide};
 
 #[cfg(test)]
 #[path = "lane_fold_tests.rs"]

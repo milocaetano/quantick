@@ -104,15 +104,6 @@ read the number there, because it moves with every merge.
   `crate.lines.total` the workspace's and `crate.lines.ui-egui_percent` the
   window crate's share. `graph.edges` and `graph.max_depth` measure the
   dependency graph between workspace crates.
-- **egui-free code in `ui-egui`.** `ratchet.app-ui-free.measured` is the
-  production lines there that name neither `egui` nor `eframe`: whole files,
-  plus the items of files that name them rarely, with test modules left out;
-  a comment does not count as naming them. The guard is
-  `crates/guards/src/ui_free.rs`.
-  Most of `crates/ui-egui/src` is tests: at 3fa607dca it held 560 `.rs`
-  files, and 258 were production
-  (`git ls-files 'crates/ui-egui/src/*.rs' | grep -vcE '/tests/|/tests\.rs$|_tests\.rs$|_tests/'`).
-  The egui-free files are mostly window adapters and module wiring.
 - **Panics.** `[workspace.lints.clippy]` in `Cargo.toml` denies
   `unwrap_used`, `expect_used`, `panic` and `unreachable`; `clippy.toml` lets
   tests use the first three. Outside tests and test-support modules, only the

@@ -243,7 +243,9 @@ pub struct LiquidityEventPrimitive {
     pub price_bucket: Decimal,
     /// Exchange timestamp of the before/after observation.
     pub timestamp_ms: i64,
-    /// Displayed quantity immediately before the reduction.
+    /// Opening quantity of the run held before the reduction, not the live depth: the
+    /// run's total may have drifted up to 10% (churn band) since it opened, so `before`
+    /// and `removed` carry that tolerance and reductions under 10% are not events.
     pub before: Decimal,
     /// Displayed quantity immediately after the reduction.
     pub after: Decimal,
@@ -347,7 +349,12 @@ pub struct HeatmapProjection {
     /// Visible heatmap rectangles.
     ///
     /// Shared: rebuilt on the projection cadence, the frame around it per frame.
+    /// The sealed bars' bands are in [`tiles`](Self::tiles): read both, placed,
+    /// through [`Self::heat_cells`].
     pub cells: Arc<Vec<HeatmapCell>>,
+    /// The sealed bars' bands, one tile a bar, placed by the painter
+    /// ([`super::HeatTile`]).
+    pub tiles: Arc<Vec<super::HeatTile>>,
     pub aggressions: Vec<AggressionPrimitive>,
     /// Native tape facts before the user floor, for exact pending handoff.
     pub tape_facts: Option<Arc<TapeFacts>>,
@@ -374,11 +381,11 @@ pub struct HeatmapProjection {
     pub live_now_x: Option<f64>,
     /// The lane's `(start, end)` market time its cells, gaps and reductions
     /// were placed on, which a painter maps onto the tape's clock
-    /// ([`LaneShift`](super::LaneShift)); `None` keeps them where they are.
+    /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
     pub lane_ms: Option<(i64, i64)>,
     /// The price window its rows, gaps, reductions and best bid and ask were
     /// placed on, which a painter maps onto the axis it paints now
-    /// ([`PriceShift`](super::PriceShift)); `None` keeps them where they are.
+    /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
     pub price_window: Option<PriceWindow>,
     /// Exact visual grouping resolved for this frame.
     pub effective_grouping: EffectiveGrouping,
@@ -459,6 +466,7 @@ impl HeatmapProjection {
             summarized: false,
             floored_quantity: Decimal::ZERO,
             cells: Arc::new(Vec::new()),
+            tiles: Arc::new(Vec::new()),
             aggressions: Vec::new(),
             tape_facts: None,
             volume_dots: false,
@@ -495,6 +503,8 @@ pub struct SettledProjection {
     pub volume_dots: bool,
     pub enabled: bool,
     pub cells: Arc<Vec<HeatmapCell>>,
+    /// The sealed bars' bands ([`HeatmapProjection::tiles`]).
+    pub tiles: Arc<Vec<super::HeatTile>>,
     /// Bubbles of the bars that are done.
     pub aggressions: Vec<AggressionPrimitive>,
     /// Shared with every frame built on this half ([`FrameEvents`]).
@@ -568,6 +578,7 @@ impl SettledProjection {
             volume_dots: false,
             floored_quantity: Decimal::ZERO,
             cells: Arc::new(Vec::new()),
+            tiles: Arc::new(Vec::new()),
             aggressions: Vec::new(),
             liquidity_events: Arc::new(Vec::new()),
             gaps: Arc::new(Vec::new()),
@@ -647,6 +658,7 @@ impl SettledProjection {
             } else {
                 Arc::new(self.cells.iter().cloned().chain(live.cells).collect())
             },
+            tiles: Arc::clone(&self.tiles),
             aggressions,
             tape_facts: live.tape_facts,
             volume_dots: self.volume_dots,

@@ -90,12 +90,22 @@ pub(crate) const MAX_VERTICAL_RADIUS_SHARE: f32 = 0.4;
 /// window's two blocks fold in one pass.
 pub(crate) const HELD_FOLD_PIECE_MS: i64 = 30_000;
 
-/// Pieces of a held tape a worker pass folds at most, marks and book alike:
-/// a count of market time, never a clock, so the same history folds the same
-/// pieces on every machine. The tape is published once whole. On the
-/// full-depth book a 600 s hold folds in 20 passes of 5 to 21 ms beside the
-/// live half, against 185 ms at once (release, `first_hold_pass_cost`).
+/// Pieces of a held tape's marks a worker pass folds at most: a count of
+/// market time, never a clock, so the same history folds the same pieces on
+/// every machine. The tape is published once whole. On the full-depth book,
+/// 5 s behind the newest print at 600 s, a hold folds in 11 passes and a
+/// pan to the blocks before in 10 and back in 6, none over 36 ms with the
+/// live half; at once, a hold or a pan cost about 190 ms (release,
+/// `held_pan_pass_cost`). A price-axis move alone reads the book at once
+/// (`past_book.rs`).
 pub(crate) const HELD_FOLD_PIECES_PER_PASS: usize = 2;
+
+/// Pieces of a held tape's book a pass reads for each piece of marks it may
+/// fold. A piece of book costs about a third of a piece of marks on the
+/// full-depth book, and a pan that leaves the blocks reads the whole span's
+/// book again (its bands are placed on the span) but folds only the new
+/// block's marks: at two, the book takes no more passes than the marks.
+pub(crate) const HELD_BOOK_PIECES_PER_FOLD_PIECE: usize = 2;
 
 // Past tape memory (`tape_past_memory.rs`).
 

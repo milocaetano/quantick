@@ -1,9 +1,8 @@
 //! The ratchet mechanism, once, for every guard that rations a measurable
 //! quantity per file.
 //!
-//! [`context`](crate::context) rations the bytes a file adds to every Claude
-//! session; [`ui_free`](crate::ui_free) rations the UI-free lines of the UI
-//! crate. They measure different things over different trees, but
+//! [`app_lines`](crate::app_lines) rations the UI crate's lines;
+//! [`extension_boundary`](crate::extension_boundary) the root types'. They measure different things over different trees, but
 //! everything between the measurement and the finding is identical: a data
 //! file of recorded ceilings, a threshold below which a file needs no entry, a
 //! slack that asks for a ceiling to be tightened when a file shrinks, a
@@ -11,7 +10,7 @@
 //! pay-as-you-go, and a `--tighten` that only ever moves numbers down.
 //!
 //! That shared half used to be one copy inside `size.rs`, back when size was
-//! a ratchet rather than a ban. Writing it a second time for the context guard would have been the duplicated-constant defect
+//! a ratchet rather than a ban. Writing it a second time for another guard would have been the duplicated-constant defect
 //! this repository files against its own code — two baseline parsers drifting
 //! apart, two wordings of the same finding, and a `--tighten` that fixed one
 //! file format correctly and the other by accident. So the shared half is a
@@ -49,11 +48,9 @@ use crate::error::GuardError;
 pub const BUDGET_DIRECTIVE: &str = "!budget";
 
 /// Lines another reader of the same baseline owns, which the ratchet parser
-/// leaves to it: [`crate::extension_boundary`]'s `!shape` declarations and
-/// [`crate::ui_free`]'s `!exempt` signatures. Only these two, so a typo still
-/// fails as a malformed entry rather than vanishing.
+/// leaves to it: [`crate::extension_boundary`]'s `!shape` declarations. Only
+/// these, so a typo still fails as a malformed entry rather than vanishing.
 pub const SHAPE_DIRECTIVE: &str = "!shape";
-pub const EXEMPT_DIRECTIVE: &str = "!exempt";
 
 /// What follows `name` on a baseline line opening with it and whitespace.
 pub fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
@@ -62,11 +59,9 @@ pub fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
         .then(|| rest.trim_start())
 }
 
-/// Whether a baseline line opens with [`SHAPE_DIRECTIVE`] or [`EXEMPT_DIRECTIVE`].
+/// Whether a baseline line opens with [`SHAPE_DIRECTIVE`].
 pub fn foreign(line: &str) -> bool {
-    [SHAPE_DIRECTIVE, EXEMPT_DIRECTIVE]
-        .iter()
-        .any(|name| directive(line, name).is_some())
+    directive(line, SHAPE_DIRECTIVE).is_some()
 }
 
 /// What a guard's own walk measured, summed.
@@ -186,7 +181,7 @@ impl Baseline {
 }
 
 /// One ratchet's numbers and wordings: everything that differs between the
-/// size guard and the context guard, and nothing that does not.
+/// guards that ration, and nothing that does not.
 pub struct Policy {
     /// The recorded ceilings, as a workspace-relative path.
     pub baseline_file: &'static str,
@@ -564,7 +559,7 @@ impl Policy {
     /// caught by [`Policy::verdict`] instead. But it also means a tracked
     /// file can be split into pieces that each sit under the threshold, and
     /// the recorded total *falls* while the real weight does not move. The
-    /// context ratchet was built on a branch that did exactly that by
+    /// instruction-byte ratchet was built on a branch that did exactly that by
     /// accident: 37,490 of the 49,281 bytes it removed from three files
     /// landed in sub-threshold siblings, and the budget applauded. Counting
     /// the unrecorded remainder closes that, at the cost of a total that

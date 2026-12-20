@@ -7,14 +7,14 @@
 
 use std::sync::Arc;
 
-use super::LaneShift;
+use super::MarketTransform;
 use super::bbo_lines::{BboLine, StepPoint};
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
     HISTORY_EVICTED, HeatmapCell, HeatmapProjection, PriceWindow,
 };
+use crate::LiquidityHistory;
 use crate::grouping::EffectiveGrouping;
-use crate::history::LiquidityHistory;
 
 /// The recorded book over a past tape's blocks. Horizontal positions are
 /// fractions of `[from_ms, until_ms]`, not chart positions: see
@@ -145,7 +145,7 @@ impl PastHeat {
     /// window of `window_ms` on a frame of `slot_count` regions, whole: its
     /// span as lane fractions ([`HeatmapCell::lead_span`]) and `x` unclamped
     /// on that span. No pan moves them; the painter's shift
-    /// ([`LaneShift::held`]) does, cutting each to the lead read.
+    /// ([`MarketTransform::held`]) does, cutting each to the lead read.
     fn reference_cells(&self, window_ms: i64, slot_count: usize) -> Vec<HeatmapCell> {
         let regions = slot_count.max(1) as f64;
         let (lane_x0, lane_width) = ((regions - 1.0) / regions, 1.0 / regions);
@@ -271,9 +271,9 @@ pub struct HeldHeat {
     /// Bands, gaps and lines on [`HeatmapProjection::lane_ms`], `y` on its
     /// [`HeatmapProjection::price_window`]: the rows the book was read on.
     pub projection: Arc<HeatmapProjection>,
-    /// Onto the held tape's clock now ([`LaneShift::held`]); `None` paints
-    /// the projection where it is, as with no book read yet.
-    pub shift: Option<LaneShift>,
+    /// Onto the held tape's clock now ([`MarketTransform::held`]); the
+    /// identity paints the projection where it is, as with no book read yet.
+    pub shift: MarketTransform,
 }
 
 /// [`PastHeat`]'s bands placed once per book and window, its gaps and lines
@@ -326,7 +326,7 @@ impl PlacedPastHeat {
                 }
                 HeldHeat {
                     projection: Arc::new(unread),
-                    shift: None,
+                    shift: MarketTransform::IDENTITY,
                 }
             }
         };
@@ -372,7 +372,7 @@ impl PlacedPastHeat {
         let lead = place.as_ref().map_or(0.0, |place| place.lead);
         HeldHeat {
             projection: Arc::new(projection),
-            shift: LaneShift::held(
+            shift: MarketTransform::held(
                 reference,
                 (end_ms, window_ms),
                 slot_count,

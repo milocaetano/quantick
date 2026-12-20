@@ -22,8 +22,7 @@ use quantick_appearance::{FontRole, Token};
 use quantick_orderflow::config::painting::label_font_px;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, finite_unit};
 use quantick_orderflow::projection::{
-    PriceShift, TapeBubbleDisplay, TapeDotFrame, TapeDotGeometry, TapeFrameInputs,
-    TapeHorizontalGeometry,
+    TapeBubbleDisplay, TapeDotFrame, TapeDotGeometry, TapeFrameInputs, TapeHorizontalGeometry,
 };
 use quantick_orderflow::{AggressionPrimitive, BubbleStyle, DotSizing};
 use rust_decimal::Decimal;
@@ -205,15 +204,16 @@ impl<'a> Placement<'a> {
             tape_geometry: Some(resolved.tape_geometry),
             ..context.layout
         };
-        let axis = context.tape_prices.and_then(|axis| {
-            let (low, high) = (axis.low.to_f64()?, axis.high.to_f64()?);
-            PriceShift::between(context.projection, (low, high))
-        });
+        let time = context.layout.transform.time_only();
+        let mark_transform = context
+            .tape_prices
+            .and_then(|axis| Some((axis.low.to_f64()?, axis.high.to_f64()?)))
+            .map_or(time, |axis| time.onto_axis(context.projection, axis));
         let mut placement = Self {
             context,
             dots,
             dot_layout,
-            mark_layout: context.layout.with_price_shift(axis),
+            mark_layout: context.layout.with_transform(mark_transform),
             sizes: None,
             // The live lane has room the compressed history does not, which is
             // the whole reason it gets a radius range of its own (volume dots
@@ -533,7 +533,7 @@ fn label(
     if radius.is_nan() || radius < bubbles.label_min_radius {
         return;
     }
-    let Some(text) = quantick_orderflow::config::labels::bubble_label(
+    let Some(text) = crate::flow_words::labels::bubble_label(
         trade.quantity,
         trade.trade_count,
         trade.folded_marks,

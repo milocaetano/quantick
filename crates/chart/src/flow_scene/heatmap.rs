@@ -142,10 +142,11 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         &style.live_lane,
         frame.current_book_live,
     );
-    let cells = &frame.projection.cells;
     let mut mesh = Quads::default();
-    mesh.0.reserve(cells.len().saturating_mul(2));
-    for cell in cells.iter() {
+    mesh.0
+        .reserve(frame.projection.heat_cell_count().saturating_mul(2));
+    for cell in frame.projection.heat_cells() {
+        let cell = cell.as_ref();
         let rect = layout.heat_cell_rect(cell, style.min_cell_height, frame.current_book_live);
         let in_lane = rect.is_positive();
         if !in_lane && !cell.current_book {
@@ -206,10 +207,7 @@ fn gaps(
     let layout = frame.layout;
     let palette = palette_of(style);
     let gaps = drawn_gaps(frame.projection, frame.current_book_live);
-    let shifted = gaps.filter_map(|gap| match layout.lane_shift {
-        Some(shift) => shift.gap(gap),
-        None => Some(gap),
-    });
+    let shifted = gaps.filter_map(|gap| layout.transform.gap(gap));
     for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane

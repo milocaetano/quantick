@@ -12,9 +12,10 @@
 //! beside the tape goes on from its own last read (`past_book.rs`).
 //!
 //! A fold bounded to pieces ([`super::FoldStep`]) covers only the windows
-//! before where it stopped, [`FoldRead::folded_until_ms`]; the next one
-//! copies those and folds on, so a tape folded piece by piece equals one
-//! folded at once.
+//! it reached, [`FoldRead::folded`]; the next one copies those and folds on,
+//! so a tape folded piece by piece equals one folded at once. The last whole
+//! tape is a second source: a pan that leaves its blocks copies what they
+//! share and folds only the stretch they never held.
 
 use std::sync::{Arc, Weak};
 
@@ -22,7 +23,8 @@ use super::dots::window_start;
 use super::tape_reuse::clipped;
 use super::tiers::TapeExecutionGeometry;
 use super::{HeatmapProjection, PastTape, TapeKey, VolumeDots};
-use crate::history::{CoverageSegment, LiquidityHistory};
+use crate::LiquidityHistory;
+use crate::history::CoverageSegment;
 use crate::rebuild_cause::{TapeFold, TapeRefold};
 
 /// What a held tape's marks were folded from, kept beside it so the next fold
@@ -55,9 +57,16 @@ pub(super) struct FoldRead {
     pub(super) coverage: Vec<CoverageSegment>,
     /// The geometry its marks were placed on.
     pub(super) placement: Option<TapeExecutionGeometry>,
-    /// Where its cells end: the blocks' end, or where a fold bounded to
-    /// pieces stopped ([`super::FoldStep`]).
-    pub(super) folded_until_ms: i64,
+    /// The windows its cells cover, `[from, until)`: the blocks, or what a
+    /// fold bounded to pieces reached so far ([`super::FoldStep`]).
+    pub(super) folded: (i64, i64),
+}
+
+impl PastFold {
+    /// The windows its tape's cells cover ([`FoldRead::folded`]).
+    pub(super) fn folded(&self) -> (i64, i64) {
+        self.read.folded
+    }
 }
 
 impl FoldRead {
@@ -99,8 +108,8 @@ pub(super) fn kept<'a>(
         return Err(cause);
     }
     refold_if(tape.rungs.1 != dots.tape_level_ticks, TapeRefold::Level)?;
-    let lo = from_ms.max(tape.from_ms);
-    let overlap_until = until_ms.min(tape.until_ms).min(fold.folded_until_ms);
+    let lo = from_ms.max(tape.from_ms).max(fold.folded.0);
+    let overlap_until = until_ms.min(tape.until_ms).min(fold.folded.1);
     refold_if(overlap_until <= lo, TapeRefold::Moved)?;
     let recorded = history.counters().aggressions_recorded;
     let retained = history.aggression_count();
@@ -141,6 +150,23 @@ pub(super) fn kept<'a>(
         tape,
         placement: fold.placement.as_ref(),
     })
+}
+
+/// The better of two copies: the one that copies more windows, else the
+/// first one's refusal.
+pub(super) fn wider<'a>(
+    first: Result<Kept<'a>, TapeRefold>,
+    second: Result<Kept<'a>, TapeRefold>,
+) -> Result<Kept<'a>, TapeRefold> {
+    match (first, second) {
+        (Ok(first), Ok(second))
+            if second.until_ms - second.from_ms > first.until_ms - first.from_ms =>
+        {
+            Ok(second)
+        }
+        (Err(_), Ok(second)) => Ok(second),
+        (first, _) => first,
+    }
 }
 
 /// What a fold that copied `kept`, or could not, did with the held tape.

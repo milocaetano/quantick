@@ -31,12 +31,15 @@ fn deletion_and_rename_break_incoming_contract_links() {
     let findings = check(&root);
     assert_eq!(findings.len(), 1);
     assert!(findings[0].line.contains("CLAUDE.md:1"));
-    let guard = crate::GUARDS.iter().find(|g| g.name == "context").unwrap();
+    let guard = crate::GUARDS
+        .iter()
+        .find(|g| g.name == "generated")
+        .unwrap();
     assert!(
         (guard.check_file)(&root, "docs/workflow/delivery.md")
             .iter()
             .any(|f| f.line.contains("CLAUDE.md:1: missing relative link target")),
-        "the registered context guard reports it at edit time"
+        "the registered generated guard reports it at edit time"
     );
     fs::write(root.join("CLAUDE.md"), "[contract](docs/workflow/moved.md)").unwrap();
     assert!(check(&root).is_empty());

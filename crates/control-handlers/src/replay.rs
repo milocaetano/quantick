@@ -137,7 +137,7 @@ where
 }
 
 /// Set the replay transport, over [`TransportSetInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct SetTransport;
 
 impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for SetTransport {
@@ -173,7 +173,7 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for SetTransport {
 }
 
 /// List the replay library, over [`LibraryListInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ListLibrary;
 
 impl<H: ReplayHost + ?Sized> Call<H> for ListLibrary {

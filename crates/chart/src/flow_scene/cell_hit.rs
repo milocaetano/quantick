@@ -64,19 +64,16 @@ pub fn flow_cell_at(
             forward_book_preview(&config.live_lane, frame.current_book_live),
         ) && contains(layout.current_book_preview_rect(cell.y0, cell.y1), position)
     };
-    let cell = projection.cells.iter().rev().find(|cell| {
+    let cell = projection.heat_cells().rev().find(|cell| {
         contains(
             layout.heat_cell_rect(cell, style.min_cell_height, frame.current_book_live),
             position,
         ) || preview(cell)
     })?;
     // A held band is placed on its read's clock: it reads its slots where
-    // the painter's shift puts it ([`LaneShift::cell`]).
-    let moved = held
-        .as_ref()
-        .and(layout.lane_shift)
-        .and_then(|shift| shift.cell(cell));
-    let cell = moved.as_ref().unwrap_or(cell);
+    // the painter's transform puts it ([`MarketTransform::cell`]).
+    let moved = held.as_ref().and_then(|_| layout.transform.cell(&cell));
+    let cell = moved.as_deref().unwrap_or(&cell);
 
     FlowCellHit::from_cell(
         cell,

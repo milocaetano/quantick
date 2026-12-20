@@ -1,7 +1,7 @@
 //! The canvas key's content: which layers can draw right now, one glyph and
 //! one label each. The window flows it into its corner and paints the glyphs.
 
-use super::theme::OrderflowRenderStyle;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
 
 /// What a legend entry's swatch depicts; the window draws each one.
 #[derive(Debug, Clone, Copy)]
