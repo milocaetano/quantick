@@ -18,6 +18,10 @@
 //! The measurement is the one `--report` prints as `crate.lines.ui-egui`, and a
 //! test in `tests/guards.rs` holds the two rows equal, so the report and the
 //! ratchet cannot drift into two definitions of "the size of `ui-egui`".
+//!
+//! A line that never names `egui` counts like any other, so UI-free code
+//! piling up in `ui-egui` fails here; the separate UI-free ratchet fired
+//! with this one and was folded into it.
 
 use std::path::Path;
 
@@ -37,8 +41,9 @@ pub const ENTRY: &str = "crates/ui-egui";
 const SOURCE: &str = "crates/ui-egui/";
 
 /// How far below its ceiling the total may sit before the entry must be
-/// tightened: the UI-free ratchet's number, for its reason.
-pub const SLACK: usize = crate::ui_free::SLACK;
+/// tightened: a ceiling that must move on every deleted line turns every
+/// unrelated change into a baseline conflict.
+pub const SLACK: usize = 200;
 
 /// What the guard asks for when the total is over, or far under, its ceiling.
 pub const REMEDY: &str = "Over the ceiling, the UI crate grew. New code that is not drawing \

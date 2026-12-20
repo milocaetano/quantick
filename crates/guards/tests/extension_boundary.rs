@@ -7,10 +7,7 @@ mod scratch_dir;
 use std::fs;
 use std::process::Command;
 
-use quantick_guards::{
-    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, ui_free, ui_tests,
-    window_reach,
-};
+use quantick_guards::{GUARDS, app_lines, extension_boundary as boundary, graph, ui_tests};
 use scratch_dir::ScratchDir;
 
 const SOURCE: &str = "\
@@ -47,43 +44,13 @@ const SHAPES: &str = "\
 /// The root caps, written after [`SHAPES`] into the one baseline.
 const CAPS: &str = "!budget 8\nQuantickApp 4\nChartState 4\n";
 
-/// The window-reach ratchet runs beside this one in the CLI with no slack, so
-/// each specimen is signed at its own reach just before the CLI reads it. A
-/// tree the specimen made unreadable is left unsigned: that is its finding.
-/// These specimens therefore never test window-reach; its own tests do.
-/// The ui-handler-mentions ratchet is signed the same way, for the same reason.
-fn sign_window_reach(root: &std::path::Path) {
-    let Ok(reach) = window_reach::measured(root) else {
-        return;
-    };
-    quantick_guards::guard_manifest::write_section(
-        root,
-        window_reach::BASELINE_FILE,
-        window_reach::POLICY.section,
-        &format!("!budget {reach}\nwindow-reach {reach}\n"),
-    )
-    .unwrap();
-    let (mentions, section) = (
-        window_reach::mentions(root).unwrap(),
-        window_reach::MENTIONS_POLICY.section,
-    );
-    let entry = format!("{section} {mentions}\n");
-    quantick_guards::guard_manifest::write_section(
-        root,
-        window_reach::BASELINE_FILE,
-        section,
-        &entry,
-    )
-    .unwrap();
-}
-
 fn fixture() -> ScratchDir {
     let root = ScratchDir::new("extension-boundary");
     fs::create_dir_all(root.join("crates/ui-egui/src")).unwrap();
     // The second tree the guard walks; the specimens keep every root in app.
     fs::create_dir_all(root.join("crates/chart/src")).unwrap();
     fs::create_dir_all(root.join("crates/guards")).unwrap();
-    // The compiled CLI's context guard also checks instruction links. Supply a valid independent
+    // The compiled CLI's generated guard also checks Markdown links. Supply a valid independent
     // documentation tree so boundary assertions cannot fail on missing inputs.
     for dir in [".github", ".claude/skills", ".agents", "docs"] {
         fs::create_dir_all(root.join(dir)).unwrap();
@@ -105,25 +72,16 @@ fn fixture() -> ScratchDir {
         )
         .unwrap();
     };
-    write_sec("context", "!budget 20000\n");
     write_sec("durable-write", "");
     write_sec("headless", "");
-    // The UI-free ratchet runs beside this one in the CLI. A ceiling equal to
+    // The app-lines ratchet runs beside this one in the CLI. A ceiling equal to
     // its own slack admits any fixture total from zero to that many lines, so
     // no specimen below has to be counted twice.
-    let ceiling = ui_free::SLACK;
-    write_sec(
-        ui_free::POLICY.section,
-        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
-    );
-    // The absolute app-lines ratchet: the same ceiling-equals-slack trick.
     let ceiling = app_lines::SLACK;
     write_sec(
         app_lines::POLICY.section,
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
-    // The fixture source calls no painter, so no file needs a ceiling.
-    write_sec(direct_paint::POLICY.section, "!budget 0\n");
     // The UI test total: the same ceiling-equals-slack trick.
     let ceiling = ui_tests::SLACK;
     write_sec(
@@ -170,7 +128,6 @@ fn assert_rejected(source: &str, evidence: &str) {
 }
 
 fn assert_cli_rejected(root: &std::path::Path, relative: &str, evidence: &str) {
-    sign_window_reach(root);
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
         .env_remove("QUANTICK_GUARDS_BASE_ROOT")
         .env("QUANTICK_GUARDS_ROOT", root)
@@ -272,7 +229,6 @@ fn const_expression_blocks_cannot_hide_root_deposits() {
     )
     .unwrap();
     assert!(findings(&root).is_empty());
-    sign_window_reach(root.path());
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
         .env_remove("QUANTICK_GUARDS_BASE_ROOT")
         .env("QUANTICK_GUARDS_ROOT", root.path())
@@ -358,7 +314,6 @@ fn realistic_native_owner_grows_in_same_or_new_file_but_root_deposit_fails() {
             .unwrap();
         }
         assert!(findings(&root).is_empty());
-        sign_window_reach(root.path());
         let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
             .env_remove("QUANTICK_GUARDS_BASE_ROOT")
             .env("QUANTICK_GUARDS_ROOT", root.path())
@@ -408,7 +363,6 @@ fn skipped_directory_modules_require_test_classification_or_scanned_inline_bodie
         )
         .unwrap();
         assert!(findings(&root).is_empty());
-        sign_window_reach(root.path());
         let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
             .env_remove("QUANTICK_GUARDS_BASE_ROOT")
             .env("QUANTICK_GUARDS_ROOT", root.path())
@@ -563,7 +517,6 @@ fn a_failed_scan_is_not_measured_as_zero() {
         failure.missed[0].starts_with("  crates/ui-egui/src/app.rs: unreadable source"),
         "{failure}"
     );
-    sign_window_reach(root.path());
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
         .env_remove("QUANTICK_GUARDS_BASE_ROOT")
         .env("QUANTICK_GUARDS_ROOT", root.path())

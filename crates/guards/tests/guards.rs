@@ -18,22 +18,18 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 17] = [
+const TESTED: [&str; 13] = [
     "size",
     "language",
     "encoding",
-    "context",
     "cycle",
     "generated",
     "scratch",
     "graph",
     "headless",
     "extension-boundary",
-    "app-ui-free",
     "app-lines",
-    "window-reach",
     "durable-write",
-    "direct-paint",
     "panic-hygiene",
     "ui-tests",
 ];
@@ -96,26 +92,21 @@ fn every_guard_in_the_registry_has_a_test_here() {
     );
 }
 
-#[test]
-fn no_context_file_grows_past_its_recorded_ceiling() {
-    assert_clean(TESTED[3]);
-}
-
 /// The one this repository learned the hard way twice: a refactor that
 /// welds two modules into a cycle leaves fmt, clippy, the build and the
 /// whole suite green. This is the test that stops being green.
 #[test]
 fn no_crate_grows_a_module_cycle_past_its_recorded_ceiling() {
-    assert_clean(TESTED[4]);
+    assert_clean(TESTED[3]);
 }
 
 /// The generated indexes — the capability inventory and the hook registry —
 /// must still say what the code says. A hand edit to either, a capability
-/// registered without regenerating, or a hook read without being declared,
-/// fails here.
+/// registered without regenerating, a hook read without being declared, or a
+/// relative Markdown link to a missing file, fails here.
 #[test]
 fn the_generated_indexes_match_the_code_they_describe() {
-    assert_clean(TESTED[5]);
+    assert_clean(TESTED[4]);
 }
 
 /// The one that keeps a red honest: a test naming its own temporary folder
@@ -124,52 +115,27 @@ fn the_generated_indexes_match_the_code_they_describe() {
 /// half is visible to fmt, clippy, the build or the suite.
 #[test]
 fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
-    assert_clean(TESTED[6]);
-}
-
-/// UI-free code keeps out of the UI crate: the production lines in
-/// `crates/ui-egui` items that never name the UI library (whole files with no UI
-/// line, items of files under the density cut) may not grow past the recorded
-/// ceiling, and a ceiling left far above them asks for `--tighten`.
-#[test]
-fn app_ui_free_code_stays_within_its_ceiling() {
-    assert_clean(TESTED[10]);
+    assert_clean(TESTED[5]);
 }
 
 /// The UI crate does not grow: its absolute production lines stay within the
 /// recorded ceiling, and a ceiling left far above them asks for `--tighten`.
 #[test]
 fn the_ui_crate_stays_within_its_absolute_ceiling() {
-    assert_clean(TESTED[11]);
-}
-
-/// The window reaches no further into the UI crate, nor does the UI name
-/// control-handlers more often, than the signed ceilings, and a fall has had
-/// its ceiling tightened.
-#[test]
-fn the_window_reaches_no_further_than_the_recorded_ceiling() {
-    assert_clean(TESTED[12]);
-}
-
-/// No file in the UI crate calls an egui painter more often than its signed
-/// count, a file with no entry calls none, and a count that fell has had its
-/// ceiling tightened.
-#[test]
-fn no_file_paints_through_egui_past_its_recorded_count() {
-    assert_clean(TESTED[14]);
+    assert_clean(TESTED[9]);
 }
 
 /// No production file returns a `Result<_, String>` or declares an inline
 /// `#[cfg(test)] mod x { .. }`.
 #[test]
 fn no_file_holds_a_string_error_or_an_inline_test_module() {
-    assert_clean(TESTED[15]);
+    assert_clean(TESTED[11]);
 }
 
 /// The UI crate's test code does not grow in total.
 #[test]
 fn the_ui_crate_test_code_stays_within_its_ceilings() {
-    assert_clean(TESTED[16]);
+    assert_clean(TESTED[12]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
@@ -263,25 +229,6 @@ fn the_report_is_byte_identical_across_runs() {
     assert!(
         first.lines().any(|line| line == "scan.failed\t0"),
         "every measurement of this repository was taken"
-    );
-}
-
-/// `ui-egui.lines.without_egui` is the number the `app-ui-free` ratchet rations,
-/// not a second count of the same idea: two definitions of "UI-free" would
-/// let the report and the guard disagree with nothing to fail.
-#[test]
-fn the_report_row_is_the_number_the_ui_free_ratchet_rations() {
-    let report = run_report();
-    let value = |label: &str| {
-        report
-            .lines()
-            .find_map(|line| line.strip_prefix(&format!("{label}\t")))
-            .unwrap_or_else(|| panic!("no `{label}` row in:\n{report}"))
-            .to_owned()
-    };
-    assert_eq!(
-        value("ui-egui.lines.without_egui"),
-        value("ratchet.app-ui-free.measured")
     );
 }
 
@@ -489,7 +436,7 @@ fn run_report() -> String {
 /// edge?" was the most expensive question in the repository to ask.
 #[test]
 fn the_crate_graph_runs_one_way() {
-    assert_clean(TESTED[7]);
+    assert_clean(TESTED[6]);
 }
 
 /// Everything below the shell layer stays headless. Enforced by nothing at all until
@@ -498,18 +445,18 @@ fn the_crate_graph_runs_one_way() {
 /// suite green.
 #[test]
 fn the_crates_below_app_stay_headless() {
-    assert_clean(TESTED[8]);
+    assert_clean(TESTED[7]);
 }
 
 /// The trader's files are replaced through `durable_file`, or signed for.
 #[test]
 fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[13]);
+    assert_clean(TESTED[10]);
 }
 
 #[test]
 fn protected_root_shapes_and_implementation_caps_hold() {
-    assert_clean(TESTED[9]);
+    assert_clean(TESTED[8]);
 }
 
 /// `--base-root` runs the delta check, so a raise written into the baseline

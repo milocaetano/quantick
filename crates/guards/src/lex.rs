@@ -1,7 +1,8 @@
 //! The masked view the lexical guards take of a Rust file: comments and
 //! literal contents blanked to spaces, newlines kept, so a banned word in a
 //! comment or a string is never a finding. [`is_test_file`] says which files
-//! those guards skip whole.
+//! those guards skip whole; [`production`] also blanks `#[cfg(test)]` items
+//! and [`files`] lists a tree's production files.
 
 /// `is_test_file`: a file only tests compile — under a `tests` directory, a
 /// `tests.rs` or `*_tests.rs` sidecar, or inside a `*_tests` directory.
@@ -130,6 +131,191 @@ pub(crate) fn mask(source: &[char]) -> Vec<char> {
         }
     }
     out
+}
+
+/// Every production `.rs` file under `dir`, sorted; directories that could
+/// not be listed go to `missed`, never read as empty.
+pub(crate) fn files(
+    root: &std::path::Path,
+    dir: &str,
+    found: &mut Vec<String>,
+    missed: &mut Vec<String>,
+) {
+    let listed = std::fs::read_dir(root.join(dir)).and_then(|entries| {
+        entries
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect::<std::io::Result<Vec<_>>>()
+    });
+    let mut names = match listed {
+        Ok(names) => names,
+        Err(e) => {
+            missed.push(format!("  {dir}/: directory could not be listed: {e}"));
+            return;
+        }
+    };
+    names.sort();
+    for name in names {
+        let path = format!("{dir}/{name}");
+        if root.join(&path).is_dir() {
+            if !matches!(name.as_str(), "tests" | "target") {
+                files(root, &path, found, missed);
+            }
+        } else if name.ends_with(".rs") && !is_test_file(&path) {
+            found.push(path);
+        }
+    }
+}
+
+/// The items a bare `#[cfg(test)]` may stand on: blanking one of these
+/// removes test code, while a field, argument or statement under the same
+/// attribute stays counted rather than risk hiding what follows it.
+const ITEMS: [&str; 12] = [
+    "mod",
+    "fn",
+    "impl",
+    "struct",
+    "enum",
+    "use",
+    "const",
+    "static",
+    "type",
+    "trait",
+    "unsafe",
+    "macro_rules",
+];
+
+/// One file's production view as bytes: comments and literal contents
+/// blanked, then every item under a bare `#[cfg(test)]`, newlines kept.
+pub(crate) fn production(source: &str) -> Vec<u8> {
+    let source: Vec<char> = source.replace("\r\n", "\n").chars().collect();
+    let masked: String = mask(&source).into_iter().collect();
+    let mut text = masked.into_bytes();
+    let mut from = 0;
+    while let Some(at) = find_bytes(&text, b"#[", from) {
+        from = at + 2;
+        let Some(end) = closing_bracket(&text, at + 1) else {
+            continue;
+        };
+        let inner: String = String::from_utf8_lossy(&text[at + 2..end])
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if inner != "cfg(test)" {
+            continue;
+        }
+        if let Some(item_end) = item_end(&text, end + 1) {
+            for byte in &mut text[at..=item_end] {
+                if *byte != b'\n' {
+                    *byte = b' ';
+                }
+            }
+            from = item_end + 1;
+        }
+    }
+    text
+}
+
+fn find_bytes(text: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    text.get(from..)?
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .map(|offset| from + offset)
+}
+
+/// The `]` closing the attribute bracket opened at `open`.
+fn closing_bracket(text: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, byte) in text[open..].iter().enumerate() {
+        match byte {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The last byte of the item starting after an attribute at `from`, if it
+/// is one of [`ITEMS`]: further attributes and a visibility are skipped, and
+/// the item ends at its body's closing brace or its `;`.
+fn item_end(text: &[u8], from: usize) -> Option<usize> {
+    let mut at = skip_space(text, from);
+    while text[at..].starts_with(b"#[") {
+        at = skip_space(text, closing_bracket(text, at + 1)? + 1);
+    }
+    if text[at..].starts_with(b"pub") && text.get(at + 3).is_some_and(|b| !is_ident(*b)) {
+        at = skip_space(text, at + 3);
+        if text.get(at) == Some(&b'(') {
+            at = skip_space(text, closing(text, at)? + 1);
+        }
+    }
+    let word_end = at + text[at..].iter().take_while(|b| is_ident(**b)).count();
+    let word = std::str::from_utf8(&text[at..word_end]).ok()?;
+    if !ITEMS.contains(&word) {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (offset, byte) in text[word_end..].iter().enumerate() {
+        match byte {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth = depth.saturating_sub(1),
+            b';' if depth == 0 => return Some(word_end + offset),
+            b'{' if depth == 0 => return closing(text, word_end + offset),
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(crate) fn is_ident(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// Every offset where `word` stands as a whole word.
+pub(crate) fn words<'a>(text: &'a [u8], word: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let needle = word.as_bytes();
+    (0..text.len().saturating_sub(needle.len() - 1)).filter(move |&at| {
+        text[at..].starts_with(needle)
+            && (at == 0 || !is_ident(text[at - 1]))
+            && text.get(at + needle.len()).is_none_or(|b| !is_ident(*b))
+    })
+}
+
+/// The offset of the bracket closing the one opened at `open`.
+pub(crate) fn closing(text: &[u8], open: usize) -> Option<usize> {
+    let (opener, closer) = (
+        text[open],
+        match text[open] {
+            b'{' => b'}',
+            b'(' => b')',
+            b'<' => b'>',
+            _ => return None,
+        },
+    );
+    let mut depth = 0usize;
+    for (offset, byte) in text[open..].iter().enumerate() {
+        if *byte == opener {
+            depth += 1;
+        } else if *byte == closer && !(closer == b'>' && text[open + offset - 1] == b'-') {
+            depth -= 1;
+            if depth == 0 {
+                return Some(open + offset);
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn skip_space(text: &[u8], mut at: usize) -> usize {
+    while text.get(at).is_some_and(u8::is_ascii_whitespace) {
+        at += 1;
+    }
+    at
 }
 
 #[cfg(test)]

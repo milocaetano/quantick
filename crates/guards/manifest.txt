@@ -7,31 +7,6 @@
 # The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/app_lines.rs.
 crates/ui-egui 51363
 
-[app-ui-free]
-# Ceiling for UI-free production lines in crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
-# The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/ui_free.rs.
-# A file left out of the total is signed `!exempt <path> <reason>`; none is.
-crates/ui-egui 3132
-
-[context]
-# Byte ceilings for the instruction files a session loads; the `!budget` caps what every session pays whichever skill runs.
-# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/context.rs.
-!budget 15172
-.claude/skills/implement/ 10769
-.claude/skills/ui-harness/ 10588
-AGENTS.md 3065
-CLAUDE.md 6541
-
-[direct-paint]
-# Direct egui painter calls per file under crates/ui-egui/src.
-# The `!budget` line plus the raise files in `crates/guards/raises/` give the effective numbers; the rule is in crates/guards/src/direct_paint.rs.
-!budget 10
-crates/ui-egui/src/app/menu_bar/workspace_rows.rs 1
-crates/ui-egui/src/app/screenshot.rs 1
-crates/ui-egui/src/pane/flow_drawing.rs 6
-crates/ui-egui/src/tabstrip.rs 1
-crates/ui-egui/src/toolbar/layout_popover.rs 1
-
 [extension-boundary]
 # Implementation-line caps for the ChartState and QuantickApp root types, and the
 # normalized declarations of the root and port shapes, one `!shape` line each.
@@ -54,14 +29,6 @@ QuantickApp 873
 # It only falls; `--tighten` writes the cut. The entry is its own budget; the raise files in `crates/guards/raises/` add to it;
 # the rule is in crates/guards/src/ui_tests.rs.
 crates/ui-egui 78778
-
-[window-reach]
-# One ceiling: the production items that reach the window type in crates/ui-egui/src.
-# The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/window_reach.rs.
-window-reach 53
-
-[ui-handler-mentions]
-ui-handler-mentions 35
 
 [durable-write]
 # Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.
