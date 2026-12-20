@@ -621,7 +621,7 @@ impl TradingLock {
         self.changed = true;
     }
 
-    /// Count one close journaled on `at`, at the time last told.
+    /// Count one close journaled on `at` (a partial exit is one), at the time last told.
     pub fn record_close<'a>(&mut self, at: impl Into<RouteAsset<'a>>, trade: &ClosedTrade) {
         let now_ms = self.now_ms;
         self.count_on(at.into(), |day, rules| day.record(rules, trade, now_ms));

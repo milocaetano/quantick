@@ -138,7 +138,7 @@ pub struct ScriptMetadata {
     pub description: &'static str,
 }
 
-/// The exact 22 distinct market indicators; no presets or aliases.
+/// The distinct market indicators; no presets or aliases.
 pub const POPULAR_INDICATORS: &[ScriptMetadata] = &[
     ScriptMetadata {
         id: "sma.pine",

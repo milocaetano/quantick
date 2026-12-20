@@ -78,8 +78,10 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `live_projection_ms` grows with the tape's window, not with the delta:
   every delta places the x of the lane's book bands again (up to
   `max_visible_cells`; a held band keeps its rows and colour until the
-  price window, reference, scale or settings move), copies the tape's
-  sealed native cells, matches and places the window's reductions again,
+  price window, reference, scale or settings move), shares the tape's
+  sealed native cells with the last publication instead of copying them
+  (`projection/native_cells.rs`: each cell is cloned once, when it is
+  sealed), matches and places the window's reductions again,
   and joins the settled half's bands into a new list;
   `full_depth_projection_cost` measures it per window, past retention
   too.

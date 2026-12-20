@@ -267,20 +267,14 @@ impl TapeDotMemory {
                         .iter()
                         .filter(|key| key.0 < below.unwrap_or(i64::MIN))
                         .filter(|key| overlay_keys.binary_search(key).is_err())
-                        .filter_map(|key| {
-                            let low = cells.partition_point(|cell| window(cell) < key.0);
-                            cells[low..]
-                                .iter()
-                                .take_while(|cell| window(cell) == key.0)
-                                .find(|cell| cell.price_bucket == key.1)
-                        })
+                        .filter_map(|key| cells.find(window, key.0, key.1))
                         .collect()
                 });
         // Later entries win: an overlay cell supersedes the published one
         // before either is filtered.
         let current: BTreeMap<NativeKey, &AggressionCluster> = returning
             .into_iter()
-            .chain(&cells[first..])
+            .chain(cells.range(first..usize::MAX).iter())
             .chain(overlay)
             .map(|cell| (key(cell), cell))
             .collect();

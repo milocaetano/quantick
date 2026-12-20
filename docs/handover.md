@@ -1,29 +1,6 @@
 # Maintainer handover
 
-For someone taking over the repository. It links the owners of each topic and
-does not repeat them. Commands run from the repository root on a clean
-checkout, unless marked **Windows**, **MT5** or **Linux/macOS**.
-
-## Build, test, release
-
-| Task | Command |
-| --- | --- |
-| Install the compiler | [rustup](https://rustup.rs/); `rust-toolchain.toml` pins 1.98.0 with `clippy` and `rustfmt` |
-| Build the app | `cargo build --release -p quantick-ui-egui` (needs a graphical display to run) |
-| Run it | `cargo run --release -p quantick-ui-egui` |
-| Build the MCP server | `cargo build --release -p quantick-mcp` |
-| Test one crate | `cargo test -p quantick-engine` |
-| Pre-commit loop | the five commands in [CONTRIBUTING.md](../CONTRIBUTING.md#checks) |
-| Repository rules | `cargo run -q -p quantick-guards` |
-| Guards' own tests | `cargo test -p quantick-guards` |
-| Hook suite | `sh .claude/hooks/guardrails_test.sh` |
-| Python suites | `python3 tools/ci/test_ratchet_delta.py`, `python3 tools/ci/test_workflow_policy.py`, `python3 tools/mt5/test_export_session.py` |
-| Supply chain | `cargo deny check bans licenses advisories` (needs `cargo install cargo-deny`) |
-| Fuzz one target | `cargo install cargo-fuzz`, then `cargo +nightly fuzz run pine_parse` (**Linux/macOS**; targets in [fuzz/README.md](../fuzz/README.md)) |
-| Set up a parallel-build machine | **Windows**: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev_machine/setup.ps1 -Check` ([dev-machine.md](dev-machine.md)) |
-
-The MT5 bridge (`bridge/mt5`, `plugins/metatrader`) needs a MetaTrader 5
-terminal on **Windows**, and is the one part CI cannot exercise end to end.
+For someone taking over the repository: releasing, and what breaks the build. Build, run, test and where to change code are in [onboarding.md](onboarding.md). Extra suites: `cargo test -p quantick-guards`, `sh .claude/hooks/guardrails_test.sh`, `cargo deny check bans licenses advisories`, and the fuzz targets in [fuzz/README.md](../fuzz/README.md) (**Linux/macOS**). The MT5 bridge (`bridge/mt5`, `plugins/metatrader`) needs a MetaTrader 5 terminal on **Windows** and is the one part CI cannot exercise end to end.
 
 ## Releasing
 
@@ -58,7 +35,7 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    rule and the fix. If you made something smaller, run it with `--tighten`
    and commit what it writes. If you must raise a limit, add a fragment in the
    baseline's `.d/` folder; never edit the baseline file
-   ([CONTRIBUTING.md](../CONTRIBUTING.md#repository-checks)).
+   ([CONTRIBUTING.md](../CONTRIBUTING.md#a-guard-failed-what-now)).
 3. **"baseline changed outside a downward fold".** The aggregate ratchet
    (`tools/ci/ratchet_delta.py --base <sha>`, CI step "Aggregate ratchet
    delta") compares the raw bytes of a baseline that has `.d` fragments, so
@@ -85,22 +62,6 @@ run (`gh run list --branch <branch>`). Some UI tests are timing-sensitive
 in `ui-egui`, and `a_reconnect_withdraws_the_last_sessions_settlement` in
 `feed`): rerun the failed job once before debugging; a repeat is a real failure.
 
-## Where a change docks
-
-| Change | Start at |
-| --- | --- |
-| Which crate owns it, one-page map | [architecture.md](architecture.md) |
-| Crate ranks and allowed edges | `RANK` in `crates/guards/src/graph.rs` |
-| A new feed, bar type, indicator, layer or panel | [new-extension skill](../.claude/skills/new-extension/SKILL.md) |
-| A new state change (command) | [CLAUDE.md](../CLAUDE.md#keeping-the-trunk-small) |
-| An indicator or Pine feature | [pine-dialect.md](pine-dialect.md), [indicators/](indicators/) |
-| An MCP or control-plane call | [control-plane/](control-plane/) |
-| A feed or the replay source | [market-replay.md](market-replay.md), `crates/feed*` |
-| Chart look and themes | [appearance.md](appearance.md) |
-| Crate size limits | `cargo run -q -p quantick-guards -- --report` |
-| A quality budget (latency, session length) | [quality/](quality/) |
-| Terms (ratchet, fragment, docking) | [glossary](glossary.md) |
-
 ## Who or what owns each gate
 
 No `CODEOWNERS` file is tracked (`git ls-files | grep -i codeowners` is empty), although
@@ -113,7 +74,7 @@ them. What the repository itself defines:
 | Gate | Owner in the repo | What it decides |
 | --- | --- | --- |
 | Architecture, size, language, instruction budgets | `crates/guards` (`cargo run -q -p quantick-guards`) | dependency direction, file caps, ratchets |
-| Aggregate ratchets | `tools/ci/ratchet_delta.py` | baselines only go down |
+| Aggregate ratchets | `tools/ci/ratchet_delta.py` (tested by `tools/ci/test_ratchet_delta.py`) | baselines only go down |
 | Which CI jobs run | `classify` job and `tools/ci/` in [ci.yml](../.github/workflows/ci.yml); policy test `tools/ci/test_workflow_policy.py` | prose-only PRs skip the Rust jobs |
 | Merge readiness | `ci-ok` job, the one aggregate check | all full jobs green |
 | Agent PR gate | `.claude/hooks/guardrails.sh`, [hooks/README.md](../.claude/hooks/README.md) | worktree use, review marker, head-pinned auto-merge |

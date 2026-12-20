@@ -1,7 +1,8 @@
 //! The worker's native tape, folded again only after its seal.
 //!
 //! Cells before the previous publication's seal are final, so the live pass
-//! copies them and folds only later prints. Anything that could make an old
+//! keeps them, shared rather than copied ([`NativeCells`]), and folds only
+//! later prints. Anything that could make an old
 //! cell differ (another [`TapeKey`](super::TapeKey), coverage over what the
 //! tape shows, a tape reaching further back, a horizon moving back, a print
 //! behind the seal) refolds all.
@@ -20,7 +21,7 @@ use rust_decimal::Decimal;
 use super::dots::window_start;
 use super::tape_seal::window_run;
 use super::tiers::TierClusters;
-use super::{PriceWindow, SettledProjection, TapeFacts, VolumeDots};
+use super::{NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots};
 use crate::HeatmapConfig;
 use crate::config::DisplayFloor;
 use crate::grouping::{GroupingWindow, sweep_grouped_runs};
@@ -409,32 +410,46 @@ pub(super) struct CopiedCells<'a> {
 }
 
 impl<'a> CopiedCells<'a> {
+    /// Where, in the previous publication's cells, the windows from the lane
+    /// start up to the seal that the eviction horizon has not passed lie.
+    /// Cells are in window order, so the horizon cuts a prefix of the run.
+    fn kept(self) -> std::ops::Range<usize> {
+        let (horizon, window_ms) = (self.evicted_through_ms, self.window_ms);
+        let from_ms = self.from_ms.unwrap_or(i64::MIN);
+        let cells = &self.previous.clusters;
+        let window = |cell: &AggressionCluster| window_start(cell.first_timestamp_ms, window_ms);
+        let run = window_run(self.previous, from_ms, self.through_ms, window_ms);
+        let unevicted = horizon.map_or(0, |horizon| {
+            cells.partition_point(|cell| window(cell) <= horizon)
+        });
+        unevicted.clamp(run.start, run.end)..run.end
+    }
+
     /// The cells of the windows from the lane start up to the seal that the
     /// eviction horizon has not passed.
     pub(super) fn cells(self) -> impl Iterator<Item = &'a AggressionCluster> {
-        let (horizon, window_ms) = (self.evicted_through_ms, self.window_ms);
-        let from_ms = self.from_ms.unwrap_or(i64::MIN);
-        window_run(self.previous, from_ms, self.through_ms, window_ms)
-            .iter()
-            .filter(move |cell| {
-                horizon.is_none_or(|horizon| {
-                    window_start(cell.first_timestamp_ms, window_ms) > horizon
-                })
-            })
+        self.previous.clusters.range(self.kept()).iter()
     }
 
     /// The copied cells the display floor shows.
     pub(super) fn shown(self, floor: DisplayFloor) -> impl Iterator<Item = &'a AggressionCluster> {
         self.cells().filter(move |cell| floor.shows(cell.quantity))
     }
+
+    /// The copied cells, shared with the previous publication, followed by
+    /// the `fresh` ones this pass folded after the seal.
+    pub(super) fn continued(self, fresh: Vec<AggressionCluster>) -> NativeCells {
+        NativeCells::continued(&self.previous.clusters, self.kept(), fresh)
+    }
 }
 
-/// Put the `copied` cells in front of the freshly folded facts and, unless
-/// `facts_only`, of the freshly folded marks, under the display floor. A
-/// worker that leaves the sealed tape's marks unbuilt passes `facts_only`:
-/// it reads the copied marks from the previous publication again
-/// ([`CopiedCells::shown`]) and never clones them. Returns the quantity the
-/// floor keeps off the canvas among the copied cells.
+/// Put the `copied` cells in front of the freshly folded marks, unless
+/// `facts_only`, under the display floor; the facts take them shared
+/// ([`CopiedCells::continued`]). A worker that leaves the sealed tape's
+/// marks unbuilt passes `facts_only`: it reads the copied marks from the
+/// previous publication again ([`CopiedCells::shown`]) and never clones
+/// them. Returns the quantity the floor keeps off the canvas among the
+/// copied cells.
 pub(super) fn continue_tape(
     marks: &mut TierClusters,
     copied: CopiedCells<'_>,
@@ -444,9 +459,6 @@ pub(super) fn continue_tape(
     let floored = floor.floored(copied.cells().map(|cell| cell.quantity));
     if !facts_only {
         marks.tape.splice(0..0, copied.shown(floor).cloned());
-    }
-    if let Some(facts) = marks.tape_facts.as_mut() {
-        facts.splice(0..0, copied.cells().cloned());
     }
     floored
 }
