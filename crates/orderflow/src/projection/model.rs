@@ -414,7 +414,7 @@ pub struct TapeFacts {
     /// First recorded native window per recent UTC date, not the visible front.
     pub opening_bursts: Vec<i64>,
     /// The display floor the frame's marks were cut at.
-    pub floor: Decimal,
+    pub floor: crate::config::DisplayFloor,
     /// The cells a painter may keep from an earlier frame; `None` rereads all.
     pub seal: Option<super::TapeSeal>,
     /// What the next live pass needs to continue this tape exactly, depth

@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use quantick_engine::Bar;
-use rust_decimal::Decimal;
 
 use super::model::price_span;
 use super::past_book::BookRead;
@@ -340,7 +339,7 @@ fn past_marks(
     let (after, shown_after) = fold((kept_until, until_ms));
     clusters.extend(after);
 
-    let floor = config.bubbles.min_quantity_decimal();
+    let floor = config.bubbles.display_floor();
     let scale = SizeScale::of(history, true).0;
     let place = |cells: Vec<AggressionCluster>| {
         native_tape_primitives(cells, &timeline, prices, scale, dots)
@@ -362,7 +361,7 @@ fn past_marks(
         None => {
             let shown = copied_cells
                 .iter()
-                .filter(|cell| floor.is_none_or(|floor| cell.quantity >= floor))
+                .filter(|cell| floor.shows(cell.quantity))
                 .cloned();
             native_tape_primitives(
                 shown_before.into_iter().chain(shown).chain(shown_after),
@@ -373,17 +372,13 @@ fn past_marks(
             )
         }
     };
-    let floored_quantity: Decimal = clusters
-        .iter()
-        .filter(|cell| floor.is_some_and(|floor| cell.quantity < floor))
-        .map(|cell| cell.quantity)
-        .sum();
+    let floored_quantity = floor.floored(clusters.iter().map(|cell| cell.quantity));
     let tape_facts = Arc::new(TapeFacts {
         floored_quantity,
         clusters,
         evicted_through_ms: history.evicted_through_ms(),
         opening_bursts: history.opening_bursts().to_vec(),
-        floor: floor.unwrap_or_default(),
+        floor,
         seal: None,
         carry: None,
     });

@@ -585,29 +585,30 @@ pub fn project_live_folded(
     let mut floored_quantity: Decimal = floored.iter().map(|(_, quantity)| quantity).sum();
     // Only the native tape's marks are left unbuilt, and only it continues.
     let leaves_marks = native.is_some() && leave_tape_marks;
-    if let (Some(previous), Some(through_ms), Some(dots)) = (previous, through_ms, dots) {
-        floored_quantity += tape_reuse::continue_tape(
-            &mut marks,
+    let display_floor = config.bubbles.display_floor();
+    let copied = previous
+        .zip(through_ms)
+        .zip(dots)
+        .map(|((previous, through_ms), dots)| tape_reuse::CopiedCells {
             previous,
-            (through_ms, lane_from_ms),
-            history.evicted_through_ms(),
-            dots.tape_window_ms,
-            (config, leaves_marks),
-        );
+            from_ms: lane_from_ms,
+            through_ms,
+            evicted_through_ms: history.evicted_through_ms(),
+            window_ms: dots.tape_window_ms,
+        });
+    if let Some(copied) = copied {
+        floored_quantity +=
+            tape_reuse::continue_tape(&mut marks, copied, display_floor, leaves_marks);
     }
     let tape_facts = marks.tape_facts.take().map(|clusters| {
-        let floor = config.bubbles.min_quantity_decimal().unwrap_or_default();
-        let floored_quantity = clusters
-            .iter()
-            .filter(|cluster| cluster.quantity < floor)
-            .map(|cluster| cluster.quantity)
-            .sum();
+        let floored_quantity =
+            display_floor.floored(clusters.iter().map(|cluster| cluster.quantity));
         Arc::new(TapeFacts {
             clusters,
             evicted_through_ms: history.evicted_through_ms(),
             floored_quantity,
             opening_bursts: history.opening_bursts().to_vec(),
-            floor,
+            floor: display_floor,
             seal: None,
             carry: carry.map(Arc::new),
         })
@@ -619,20 +620,9 @@ pub fn project_live_folded(
     // each pane on screen.
     let unbuilt = native.as_ref().filter(|_| leaves_marks).map(|native| {
         // The copied marks were left in `previous` (`continue_tape`).
-        let floor = config.bubbles.min_quantity_decimal();
-        let copied = previous
-            .zip(through_ms)
+        let copied = copied
             .into_iter()
-            .flat_map(|(previous, through_ms)| {
-                tape_reuse::copied_cells(
-                    previous,
-                    lane_from_ms,
-                    through_ms,
-                    history.evicted_through_ms(),
-                    native.dots.tape_window_ms,
-                )
-                .filter(move |cell| floor.is_none_or(|floor| cell.quantity >= floor))
-            });
+            .flat_map(|copied| copied.shown(display_floor));
         tiers::native_tape_summary(
             copied.chain(std::mem::take(&mut marks.tape).iter()),
             timeline,

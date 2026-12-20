@@ -495,7 +495,7 @@ fn tape_navigation_rebuilds_no_settled_half() {
     let ask = request(&held, 0, bars, 1);
     held.engine.set_tape_end(Some(held.latest_ms - 20_000));
     held.engine.project(&ask, SettledAge::Due).expect("a frame");
-    assert!(held.engine.view.past_tape.is_some(), "the tape is held");
+    assert!(held.engine.view.held.is_some(), "the tape is held");
     let (builds, revision) = (held.engine.projection_builds, held.engine.config_revision);
     let mut config = held.engine.config.clone();
     for notch in 1..=10 {
@@ -503,7 +503,7 @@ fn tape_navigation_rebuilds_no_settled_half() {
         config.live_lane.width_share = 0.2 + 0.01 * notch as f32;
         held.engine.apply_visual_config(config.clone());
         assert!(
-            held.engine.view.past_tape.is_some(),
+            held.engine.view.held.is_some(),
             "notch {notch} keeps the held tape"
         );
         let frame = held.engine.project(&ask, SettledAge::Due).expect("a frame");

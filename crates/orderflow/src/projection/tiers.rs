@@ -193,23 +193,19 @@ pub(super) fn refine_tier(
     // evidence behind an aligned reduction. With the regional fold on, the
     // slot's floor waits until after the fold, so it never thins the summed
     // volume a region reports.
-    if let Some(floor) = config.bubbles.min_quantity_decimal() {
-        tier.tape.retain(|cluster| {
-            let kept = cluster.quantity >= floor;
+    let floor = config.bubbles.display_floor();
+    let mut drop_floored = |clusters: &mut Vec<AggressionCluster>| {
+        clusters.retain(|cluster| {
+            let kept = floor.shows(cluster.quantity);
             if !kept {
                 floored.push((cluster.timestamp_ms, cluster.quantity));
             }
             kept
         });
-        if !regionalizing {
-            tier.slot.retain(|cluster| {
-                let kept = cluster.quantity >= floor;
-                if !kept {
-                    floored.push((cluster.timestamp_ms, cluster.quantity));
-                }
-                kept
-            });
-        }
+    };
+    drop_floored(&mut tier.tape);
+    if !regionalizing {
+        drop_floored(&mut tier.slot);
     }
 
     // The reference is deliberately *not* recomputed: merging must not
@@ -239,15 +235,7 @@ pub(super) fn refine_tier(
     if regionalizing {
         let region_width = grouping.bucket_width * Decimal::from(config.bubble_region_rows);
         tier.slot = regionalize_clusters(tier.slot, region_width, config.bubble_region_ms, bar_of);
-        if let Some(floor) = config.bubbles.min_quantity_decimal() {
-            tier.slot.retain(|cluster| {
-                let kept = cluster.quantity >= floor;
-                if !kept {
-                    floored.push((cluster.timestamp_ms, cluster.quantity));
-                }
-                kept
-            });
-        }
+        drop_floored(&mut tier.slot);
     }
 
     // The forming bar is summarized too: its pie is a running total.

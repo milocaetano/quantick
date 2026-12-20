@@ -100,16 +100,8 @@ impl Scene {
                 evicted_through_ms: horizon,
             },
         );
-        let floor = self
-            .config
-            .bubbles
-            .min_quantity_decimal()
-            .unwrap_or_default();
-        let floored_quantity: Decimal = folded
-            .iter()
-            .filter(|cluster| cluster.quantity < floor)
-            .map(|cluster| cluster.quantity)
-            .sum();
+        let floor = self.config.bubbles.display_floor();
+        let floored_quantity = floor.floored(folded.iter().map(|cluster| cluster.quantity));
         let mut expected = published
             .cloned()
             .unwrap_or_else(|| HeatmapProjection::empty(true, native));
@@ -128,7 +120,7 @@ impl Scene {
         expected.aggressions.extend(tape_tier(
             folded
                 .into_iter()
-                .filter(|cluster| cluster.quantity >= floor)
+                .filter(|cluster| floor.shows(cluster.quantity))
                 .collect(),
             &self.timeline,
             self.prices,

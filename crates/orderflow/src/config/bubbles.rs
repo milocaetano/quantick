@@ -429,12 +429,14 @@ impl BubbleStyle {
         Decimal::from_f32(size_sq.clamp(0.0, 1.0)).map(|share| reference * share)
     }
 
-    /// Exact quantity below which a print is not drawn, if any.
+    /// The display floor: the exact quantity below which a print is not drawn.
     #[must_use]
-    pub fn min_quantity_decimal(&self) -> Option<Decimal> {
-        (self.min_quantity > 0.0)
-            .then(|| Decimal::from_f64_retain(self.min_quantity))
-            .flatten()
+    pub fn display_floor(&self) -> DisplayFloor {
+        DisplayFloor(
+            (self.min_quantity > 0.0)
+                .then(|| Decimal::from_f64_retain(self.min_quantity))
+                .flatten(),
+        )
     }
 
     /// Explicit full-size quantity, when the reference is fixed.
@@ -448,3 +450,26 @@ impl BubbleStyle {
 #[cfg(test)]
 #[path = "bubbles_tests.rs"]
 mod bubbles_tests;
+
+/// The display floor ([`BubbleStyle::display_floor`]), the one owner of the
+/// rule every fold applies: a print below it is not drawn, and its quantity
+/// is counted as floored, never dropped silently.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DisplayFloor(Option<Decimal>);
+
+impl DisplayFloor {
+    /// Whether a print of `quantity` is drawn.
+    #[must_use]
+    pub fn shows(self, quantity: Decimal) -> bool {
+        self.0.is_none_or(|floor| quantity >= floor)
+    }
+
+    /// The part of `quantities` the floor keeps off the canvas.
+    #[must_use]
+    pub fn floored(self, quantities: impl IntoIterator<Item = Decimal>) -> Decimal {
+        quantities
+            .into_iter()
+            .filter(|&quantity| !self.shows(quantity))
+            .sum()
+    }
+}
