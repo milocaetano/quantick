@@ -2,7 +2,7 @@
 //! best bid or best ask, a book-less step at every gap, nothing else.
 
 use super::*;
-use crate::history::LiquidityHistory;
+use crate::LiquidityHistory;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 
 fn level(price: i64, quantity: i64) -> BookLevel {

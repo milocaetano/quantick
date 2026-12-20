@@ -3,6 +3,7 @@
 use crate::HeatmapConfig;
 use crate::config::{BubbleScaleTarget, BubbleStyle, bubble_halo_padding};
 use crate::projection::HeatmapCell;
+pub use crate::timeline::MAX_LEAD_SHARE;
 
 use super::constants::{MAX_DECORATED_INSET_SHARE, MAX_VERTICAL_RADIUS_SHARE};
 
@@ -178,11 +179,6 @@ impl TapeHorizontalGeometry {
         })
     }
 }
-
-/// The most depth the native tape reads beyond each side of its window, in
-/// lane windows: enough for a lane about 2.3 insets wide; the rest is a
-/// labelled gap ([`BOOK_BEYOND_LEAD`](crate::projection::BOOK_BEYOND_LEAD)).
-pub const MAX_LEAD_SHARE: f64 = 8.0;
 
 /// How much longer than its inset the lead reads, so a resize between the
 /// view's frame and the painter's leaves no sliver at the edge.

@@ -12,8 +12,9 @@ use rust_decimal::Decimal;
 
 use super::lane_cap::Tie;
 use crate::HeatmapConfig;
+use crate::LiquidityHistory;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
-use crate::history::{CoverageSegment, LiquidityHistory};
+use crate::history::CoverageSegment;
 use crate::projection::PriceWindow;
 use crate::projection::heat_cells::CapKey;
 use quantick_orderbook::BookSide;

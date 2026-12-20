@@ -17,8 +17,8 @@ use super::{
     DotHorizon, HeatmapProjection, NativeCells, PriceWindow, SettledProjection, TapeFacts, TapeKey,
     TierCut, TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
 };
+use crate::LiquidityHistory;
 use crate::grouping::EffectiveGrouping;
-use crate::history::LiquidityHistory;
 use crate::interaction::AggressionCluster;
 use crate::rebuild_cause::TapeFold;
 use crate::timeline::{BarTimeline, LiveEdge};

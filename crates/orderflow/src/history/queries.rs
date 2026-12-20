@@ -2,10 +2,16 @@
 
 use super::*;
 
-impl LiquidityHistory {
+impl<C: CaptureSettings> LiquidityHistory<C> {
     #[must_use]
-    pub fn config(&self) -> &HeatmapConfig {
+    pub fn config(&self) -> &C {
         &self.config
+    }
+
+    /// The capture half of [`Self::config`]: what this history reads.
+    #[must_use]
+    pub fn capture(&self) -> &CaptureConfig {
+        &self.capture
     }
 
     #[must_use]
@@ -152,7 +158,7 @@ impl LiquidityHistory {
     #[must_use]
     pub fn retention_start_ms(&self) -> Option<i64> {
         self.latest_book_ms
-            .map(|latest| latest.saturating_sub(self.config.retention_ms))
+            .map(|latest| latest.saturating_sub(self.capture.retention_ms))
     }
 
     /// Number of finalized runs.
@@ -250,11 +256,11 @@ impl LiquidityHistory {
     /// before any book held a size.
     #[must_use]
     pub fn heat_scale_at(&self, time_ms: i64) -> Option<HeatScale> {
-        match self.config.intensity_mode {
+        match self.capture.intensity_mode {
             IntensityMode::Fixed(maximum) => HeatScale::pinned(
                 maximum,
-                self.config.gamma,
-                self.config.heat_profile.band_ranks,
+                self.capture.gamma,
+                self.capture.heat_profile.band_ranks,
             ),
             IntensityMode::BookScale => self.heat_scales.at(time_ms),
         }
@@ -305,14 +311,10 @@ impl LiquidityHistory {
     /// bubble already drawn. `Fixed` reads the quantity the user pinned.
     #[must_use]
     pub fn bubble_size_reference_at(&self, time_ms: i64) -> Decimal {
-        match self.config.bubbles.size_reference {
+        match self.capture.size_reference {
             BubbleSizeReference::VisibleP99 => self.scale.p99_at(time_ms),
             BubbleSizeReference::VisibleMax => self.scale.max_at(time_ms),
-            BubbleSizeReference::Fixed => self
-                .config
-                .bubbles
-                .fixed_reference_decimal()
-                .unwrap_or_default(),
+            BubbleSizeReference::Fixed => self.capture.fixed_size_reference,
         }
     }
 
@@ -328,14 +330,10 @@ impl LiquidityHistory {
     /// stood then; `Fixed` reads the pinned quantity.
     #[must_use]
     pub fn bubble_summary_reference_at(&self, time_ms: i64) -> Decimal {
-        match self.config.bubbles.size_reference {
+        match self.capture.size_reference {
             BubbleSizeReference::VisibleP99 => self.summary_scale.p99_at(time_ms),
             BubbleSizeReference::VisibleMax => self.summary_scale.max_at(time_ms),
-            BubbleSizeReference::Fixed => self
-                .config
-                .bubbles
-                .fixed_reference_decimal()
-                .unwrap_or_default(),
+            BubbleSizeReference::Fixed => self.capture.fixed_size_reference,
         }
     }
 

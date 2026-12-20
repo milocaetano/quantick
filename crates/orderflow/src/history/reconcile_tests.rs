@@ -8,6 +8,7 @@
 
 use super::runs::{ViewEdge, aggregate_book, quantity_diverged};
 use super::*;
+use crate::{HeatmapConfig, LiquidityHistory};
 use quantick_orderbook::BookLevel;
 
 /// The full-book reconcile the incremental path replaced, kept verbatim as

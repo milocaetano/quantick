@@ -22,8 +22,9 @@ use super::constants;
 use super::heat_cells::{DraftCell, PriceRows};
 use super::model::PriceWindow;
 use super::tape_reuse::seal_from_ms;
+use crate::LiquidityHistory;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
-use crate::history::{CoverageSegment, LiquidityHistory, RestingSide};
+use crate::history::{CoverageSegment, RestingSide};
 use crate::interaction::{LiquidityEvent, liquidity_events};
 use crate::timeline::{BarTimeline, SlotSpan};
 
