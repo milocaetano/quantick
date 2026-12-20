@@ -35,7 +35,7 @@ The engine's caches, and what each one is keyed on:
 | `SettledCache.half` (`engine_project.rs`) | the settled half last built | layout, dot rungs, seam, bar timeline and history versions; new history waits for `SettledAge::Due` |
 | `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value (the marks' also hold the settings they read) |
 | `LiveKey` + last frame (`engine_project.rs`) | the last frame | the request, the history version, the settings but painter-only ones, the held tape end |
-| pan hold (`BookEngine::pan_frame`) | the last frame, for a drag along the bars | `SettledAge::Pan`; goes once a window without the newest bar builds its last bar from blocks |
+| pan hold (`BookEngine::pan_frame`) | the last frame, for a drag along the bars | `SettledAge::Pan`; a drag frame built instead costs about 18 ms on the full-depth book, mostly assembling the slice's runs again, not sweeping its last bar |
 | `TapeSeal` (`projection/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
 | `ViewAsk.past_tape` (`engine_past_tape.rs`) | the tape held at a past instant | its own end, window and price rows (`PastTape::reused_at`) |
 | `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
