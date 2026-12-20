@@ -199,7 +199,7 @@ fn play_zooming(
                 "publication at frame {frame_index}"
             );
             assert_eq!(
-                leaving.last_projection_aggressions, worker.last_projection_aggressions,
+                leaving.stats.aggressions, worker.stats.aggressions,
                 "the health report counts the marks left unbuilt"
             );
             unbuilt += left.as_ref().map_or(0, |frame| {
