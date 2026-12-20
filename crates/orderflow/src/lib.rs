@@ -27,6 +27,7 @@ pub use heat_profile::{BandRanks, BandRanksError, HeatProfile};
 pub mod history;
 mod in_force;
 pub mod interaction;
+pub mod lane_window;
 pub mod pane_tape;
 pub mod projection;
 pub mod rebuild_cause;
@@ -94,6 +95,9 @@ pub use quantick_engine::feed_lag_ms;
 #[global_allocator]
 static TEST_ALLOCATOR: quantick_engine::work_meter::Counting =
     quantick_engine::work_meter::Counting;
+
+#[cfg(test)]
+mod lane_window_tests;
 
 #[cfg(test)]
 mod pane_tape_tests;

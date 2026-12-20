@@ -27,6 +27,12 @@ mod viewport_bubbles;
 pub use tick_bubbles::{TickBubbleStyle, TickLook, TickReferenceMode, TickTuning};
 pub use viewport_bubbles::ViewportBubbleScale;
 
+pub use crate::lane_window::{
+    DEFAULT_LIVE_LANE_ZOOM, LANE_WINDOW_PRESETS_MS, LaneWindow, MAX_LIVE_LANE_WINDOW_MS,
+    MAX_LIVE_LANE_ZOOM, MIN_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_ZOOM, format_window_ms,
+    lane_lag_label, lane_time_ticks, lane_window_label, lane_window_options, lane_window_pick,
+    same_lane_window,
+};
 pub use bubbles::{
     BubbleRenderMode, BubbleSizeReference, BubbleStyle, ConsumptionMark, DEFAULT_BUBBLE_MAX_RADIUS,
     DEFAULT_BUBBLE_MIN_RADIUS, DEFAULT_BUBBLE_OPACITY, DEFAULT_DETAIL_MIN_RADIUS,
@@ -38,11 +44,8 @@ pub use bubbles::{
 };
 pub use lane::{
     CANDLE_DOT_RADIUS_SHARE, DEFAULT_LIVE_LANE_RADIUS_SCALE, DEFAULT_LIVE_LANE_SHARE,
-    DEFAULT_LIVE_LANE_ZOOM, DOT_TAPE_WINDOW_MS, LANE_WINDOW_PRESETS_MS, LaneWindow, LiveLaneStyle,
-    MAX_LIVE_LANE_RADIUS_SCALE, MAX_LIVE_LANE_SHARE, MAX_LIVE_LANE_WINDOW_MS, MAX_LIVE_LANE_ZOOM,
+    DOT_TAPE_WINDOW_MS, LiveLaneStyle, MAX_LIVE_LANE_RADIUS_SCALE, MAX_LIVE_LANE_SHARE,
     MIN_LIVE_LANE_RADIUS_SCALE, MIN_LIVE_LANE_SHARE, MIN_LIVE_LANE_WIDTH_PX,
-    MIN_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_ZOOM, format_window_ms, lane_lag_label, lane_time_ticks,
-    lane_window_label, lane_window_options, lane_window_pick, same_lane_window,
 };
 pub use lane_fold::{
     FoldRail, LANE_FOLD_AT_PX, LANE_FOLD_HIT_PX, LANE_FOLD_RAIL_PX, LaneDividerDrag, LaneFold,
@@ -217,7 +220,7 @@ impl IntensityMode {
     }
 }
 
-fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
+pub(crate) fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
     if value.is_finite() {
         value.clamp(low, high)
     } else {
