@@ -44,25 +44,20 @@ use quantick_ui_model::{
     error::ModelError,
 };
 
-/// Any host capable of executing UI commands through `control-handlers`.
-pub trait UiCommandHost:
-    WindowHost
-    + SwitchHost
-    + CanvasHost
-    + StrategyDeskHost
-    + AttentionHost
-    + AlertsHost
-    + LayoutHost
-    + DeskHost
-    + PaperHost
-    + OrderflowSettingsHost
-    + StrategyDescribeHost
-    + WorkspaceHand
-{
+/// The trait and its blanket from one bound list, so the two cannot drift.
+macro_rules! ui_command_host {
+    ($(#[$meta:meta])* trait $($bounds:tt)+) => {
+        $(#[$meta])*
+        pub trait UiCommandHost: $($bounds)+ {}
+
+        impl<T: ?Sized> UiCommandHost for T where Self: $($bounds)+ {}
+    };
 }
 
-impl<
-    T: WindowHost
+ui_command_host! {
+    /// Any host capable of executing UI commands through `control-handlers`.
+    /// Most bounds are lent family hosts; see `quantick_control_handlers::lend`.
+    trait WindowHost
         + SwitchHost
         + CanvasHost
         + StrategyDeskHost
@@ -74,9 +69,6 @@ impl<
         + OrderflowSettingsHost
         + StrategyDescribeHost
         + WorkspaceHand
-        + ?Sized,
-> UiCommandHost for T
-{
 }
 
 /// Execute one [`UiCommand`] against `control-handlers` over `host`.

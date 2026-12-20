@@ -258,6 +258,8 @@ pub struct RebuildRecord {
     pub held_fold_pass_pieces: u64,
     /// Pieces left before the held tape is whole and drawn; zero once it is.
     pub held_fold_pending_pieces: u64,
+    /// The worker's busy time and depth traffic over the newest second.
+    pub duty: crate::duty_cycle::DutyCycle,
     /// The newest settled rebuilds' causes, oldest first.
     pub recent_settled: VecDeque<SettledCause>,
     /// What last dropped the cache, until a rebuild names it.

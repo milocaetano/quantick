@@ -13,6 +13,9 @@ const SPAN: f64 = 2_560.0;
 struct Gesture {
     /// Settled halves built during the gesture.
     builds: u64,
+    /// Live halves built during the gesture: each one beyond a settled
+    /// rebuild redrew the same rows only because the axis moved.
+    live_builds: u64,
     /// Frames whose drawn heat did not reach every price of the new axis: a
     /// stretch painted without its book until the worker caught up.
     uncovered: usize,
@@ -64,9 +67,12 @@ fn gesture(session: &mut Session, axes: &[(f64, f64)]) -> Gesture {
         .project(&ask, SettledAge::Due)
         .expect("a frame");
     let builds = session.engine.projection_builds;
+    let live_builds = |engine: &BookEngine| engine.rebuilds.live.values().sum::<u64>();
+    let lives = live_builds(&session.engine);
     let mut cadence = crate::book_worker::SettledCadence::default();
     let mut drag = Gesture {
         builds: 0,
+        live_builds: 0,
         uncovered: 0,
         regroupings: 0,
     };
@@ -82,6 +88,7 @@ fn gesture(session: &mut Session, axes: &[(f64, f64)]) -> Gesture {
         shown = next;
     }
     drag.builds = session.engine.projection_builds - builds;
+    drag.live_builds = live_builds(&session.engine) - lives;
     drag
 }
 
@@ -96,6 +103,10 @@ fn a_vertical_drag_within_one_screen_reuses_the_settled_half() {
     let drag = gesture(&mut session, &axes);
     println!("vertical drag: {drag:?}");
     assert!(drag.builds <= 1, "{drag:?}");
+    assert!(
+        drag.live_builds <= drag.builds,
+        "the live half follows the rows, not the axis: {drag:?}"
+    );
     assert_eq!(drag.uncovered, 0, "{drag:?}");
     assert_eq!(drag.regroupings, 0, "{drag:?}");
 }
@@ -113,6 +124,7 @@ fn a_price_zoom_holds_the_grouping_and_the_rows() {
     let zoom = gesture(&mut session, &axes);
     println!("price zoom: {zoom:?}");
     assert!(zoom.builds <= 1, "{zoom:?}");
+    assert!(zoom.live_builds <= zoom.builds, "{zoom:?}");
     assert_eq!(zoom.uncovered, 0, "{zoom:?}");
     assert_eq!(zoom.regroupings, 0, "{zoom:?}");
 }

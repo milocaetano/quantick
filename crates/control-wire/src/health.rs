@@ -9,6 +9,7 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 
+use quantick_orderflow::duty_cycle::DutyReading;
 use quantick_orderflow::engine::OrderflowHealth;
 use quantick_orderflow::frame_stages::StageReading;
 use quantick_orderflow::rebuild_cause::RebuildRecord;
@@ -370,6 +371,60 @@ pub struct FlowDiagnosisSnapshot {
     /// with `tape` `held` and `outcome` `folding` where it starts and
     /// `folded` where it ends.
     pub held_fold_pending_pieces: WireU64,
+    /// The book worker's busy time and depth traffic over its newest closed
+    /// one-second window; absent before one closes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_duty: Option<WorkerDutySnapshot>,
+}
+
+/// What the book worker did over one window, per second. Measurement only:
+/// the worker never changes what it does because of these figures.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerDutySnapshot {
+    /// How long the window ran.
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub window_ms: CanonicalDecimal,
+    /// Settled-half rebuild time per second of window.
+    #[schemars(extend("x-unit" = "milliseconds_per_second"))]
+    pub settled_busy_ms_per_s: CanonicalDecimal,
+    /// Live-half rebuild time per second; one second is a worker that never rests.
+    #[schemars(extend("x-unit" = "milliseconds_per_second"))]
+    pub live_busy_ms_per_s: CanonicalDecimal,
+    /// Held-tape fold time per second, its book read apart.
+    #[schemars(extend("x-unit" = "milliseconds_per_second"))]
+    pub held_tape_busy_ms_per_s: CanonicalDecimal,
+    /// Held-tape book read time per second.
+    #[schemars(extend("x-unit" = "milliseconds_per_second"))]
+    pub held_book_busy_ms_per_s: CanonicalDecimal,
+    /// Depth updates the worker received per second.
+    #[schemars(extend("x-unit" = "per_second"))]
+    pub depth_updates_received_per_s: CanonicalDecimal,
+    /// Depth updates per second that a published frame covered; below
+    /// `depth_updates_received_per_s` while the worker folds several into one frame.
+    #[schemars(extend("x-unit" = "per_second"))]
+    pub depth_updates_projected_per_s: CanonicalDecimal,
+}
+
+impl WorkerDutySnapshot {
+    fn new(reading: &DutyReading) -> Option<Self> {
+        let window = u128::from(reading.window_us);
+        let per_second = |amount: u64, unit: u64| {
+            let scaled = u128::from(amount) * u128::from(unit) * 1_000 / window.max(1);
+            canonical_decimal(Decimal::new(i64::try_from(scaled).unwrap_or(i64::MAX), 3))
+        };
+        (window > 0).then(|| Self {
+            window_ms: canonical_decimal(Decimal::new(
+                i64::try_from(reading.window_us).unwrap_or(i64::MAX),
+                3,
+            )),
+            settled_busy_ms_per_s: per_second(reading.settled_us, 1_000),
+            live_busy_ms_per_s: per_second(reading.live_us, 1_000),
+            held_tape_busy_ms_per_s: per_second(reading.held_tape_us, 1_000),
+            held_book_busy_ms_per_s: per_second(reading.held_book_us, 1_000),
+            depth_updates_received_per_s: per_second(reading.received, 1_000_000),
+            depth_updates_projected_per_s: per_second(reading.projected, 1_000_000),
+        })
+    }
 }
 
 impl FlowDiagnosisSnapshot {
@@ -392,6 +447,11 @@ impl FlowDiagnosisSnapshot {
             held_book_reread_causes: counted(&rebuilds.held_book_reread),
             held_book_read_ms: milliseconds(rebuilds.held_book_read_us),
             held_fold_pending_pieces: WireU64::new(rebuilds.held_fold_pending_pieces),
+            worker_duty: rebuilds
+                .duty
+                .last
+                .as_ref()
+                .and_then(WorkerDutySnapshot::new),
         }
     }
 }
@@ -595,3 +655,7 @@ pub fn orderflow_health(health: &OrderflowHealth) -> OrderflowHealthSnapshot {
         gaps: WireU64::new(health.gaps),
     }
 }
+
+#[cfg(test)]
+#[path = "health_duty_tests.rs"]
+mod duty_tests;

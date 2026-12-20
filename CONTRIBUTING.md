@@ -127,6 +127,6 @@ Lint levels live in `[workspace.lints]` in the root `Cargo.toml`. Fix a lint tha
 
 ## Why there are guards
 
-The repository has many automatic checks for a reason: one engine feeds the chart, the backtest and live trading, so a bug in it lands everywhere at once, and the maintainer trades with it. [docs/why-this-much-process.md](docs/why-this-much-process.md) explains each gate and the risk it covers.
+The repository has many automatic checks for a reason: one engine feeds the chart, the backtest and live trading, so a bug in it lands everywhere at once, and the maintainer trades with it. [docs/agentic-development.md](docs/agentic-development.md#why-this-much-process) explains each gate and the risk it covers.
 
 Contributors who work with AI agents follow a longer process, described in [AGENTS.md](AGENTS.md). You do not need it to send a PR.

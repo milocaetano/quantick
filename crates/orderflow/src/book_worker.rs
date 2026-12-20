@@ -323,7 +323,12 @@ fn run(
                 BookCommand::Depth {
                     event,
                     received_at_ms,
-                } => engine.handle_depth_event_at(event, received_at_ms),
+                } => {
+                    if matches!(event, DepthEvent::Update { .. }) {
+                        engine.note_depth_received(now());
+                    }
+                    engine.handle_depth_event_at(event, received_at_ms);
+                }
                 BookCommand::Trade(trade) => engine.record_trade(&trade),
                 BookCommand::HistoryTrades(trades) => {
                     for trade in &trades {
@@ -399,14 +404,17 @@ fn run(
             owed = false;
             projected_at = Some(now());
         }
-        if project
-            && let Some(request) = &last_request
-            && engine.any_layer_enabled()
-            && cadence.project(&mut engine, request, now(), now).is_some()
-            // A held pan republishes the frame the last receipt described:
-            // the prints since stay on the pane's pending overlay.
-            && !engine.pan_held()
-        {
+        let projected = project
+            && last_request.as_ref().is_some_and(|request| {
+                engine.any_layer_enabled()
+                    && cadence.project(&mut engine, request, now(), now).is_some()
+            });
+        if projected {
+            engine.note_depth_projected(now());
+        }
+        // A held pan republishes the frame the last receipt described:
+        // the prints since stay on the pane's pending overlay.
+        if projected && !engine.pan_held() {
             tape_receipt = Some(TapeFrameReceipt {
                 epoch: tape_epoch,
                 through_ordinal,

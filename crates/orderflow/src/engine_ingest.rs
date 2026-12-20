@@ -1,4 +1,6 @@
 //! Feeding the engine: trades for the aggression overlay and validated depth events into history.
+use std::time::Instant;
+
 use quantick_engine::Trade;
 use quantick_orderbook::{DepthEvent, DepthResyncReason, DepthStatus};
 use rust_decimal::Decimal;
@@ -31,6 +33,16 @@ impl BookEngine {
             DepthEvent::Status { .. } => 0,
         };
         self.handle_depth_event_at(event, received_at_ms);
+    }
+
+    /// Count a depth update the worker received at `at`, for its duty cycle.
+    pub fn note_depth_received(&mut self, at: Instant) {
+        self.rebuilds.duty.received(at);
+    }
+
+    /// Note that a frame published at `at` covers every update received.
+    pub fn note_depth_projected(&mut self, at: Instant) {
+        self.rebuilds.duty.projected(at);
     }
 
     /// Apply one synchronized feed event observed by the UI at `received_at_ms`.
