@@ -1,8 +1,5 @@
 # Reading the running app through the control plane
 
-Detail for `ui-harness` *Ask the app, then look*.
-Read it when you drive `quantick-mcp` by hand.
-
 ## The fixture
 
 Launch with local access and the scopes the read needs.

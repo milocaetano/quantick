@@ -54,7 +54,7 @@ An outcome with no trader-visible behaviour (refactor, tests, CI, guards, toolin
 8. Dispatch the next unblocked child; at most two run at once.
    A dependency clears once it is `merged`.
 9. Before launch, write the claim: `running`, branch `<prefix>/<issue>-<slug>`, worktree `../quantick-worktrees/<prefix>-<issue>-<slug>`.
-   Spawn with `model: opus` (Codex: its strongest configured model) and pass only the issue URL, repository, `feature/<slug>`, the parent and grant URLs, the `Design:` block and the absolute path of [worker.md](references/worker.md).
+   Spawn with `model: opus` and pass only the issue URL, repository, `feature/<slug>`, the parent and grant URLs, the `Design:` block and the absolute path of [worker.md](references/worker.md).
    No conversation.
 10. Accept `READY` mechanically, with no review in this context.
     Run `gh pr view <PR> --json state,headRefOid,statusCheckRollup` and `gh pr diff <PR> --name-only`, and check that:

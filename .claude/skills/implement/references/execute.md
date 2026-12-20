@@ -41,7 +41,7 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    If pr-gate still denies, stop at once with `BLOCKED` and the denial.
 6. **PR and delivery:** before the first PR or handoff, read sibling `pr-context.md` once.
    Merge the target before the first push (`main`: `sh tools/merge_main.sh`); later only on a conflict or a red check the target fixed. Push and open one non-draft PR with `--base <target>`, or update it.
-   Never merge by hand or force-push; into `main`, enable head-pinned auto-merge after handoff, once its title and body match `git diff --stat`.
+   Into `main`, the auto-merge enabled after handoff is head-pinned, once its title and body match `git diff --stat`.
    Wait in one blocking timed call (CI: `gh pr checks <N> --watch --fail-fast`), never a poll (sleep, `until`, Monitor, `gh run view`); pending after two, hand off `CI pending <url>`.
    Only a passed check on the current remote HEAD and provider merge revision is green.
    Report the full PR URL, SHA, review level/reason and test/CI/performance evidence; else a concrete `BLOCKED` cause.

@@ -10,7 +10,7 @@ Load only relevant `.agents/skills/` adapters.
 
 ## The map
 
-`crates/` workspace. Ranks: `RANK` in `guards/src/graph.rs`; edges point lower.
+`crates/` workspace. Ranks: `RANK` in `guards/src/graph.rs`.
 
 | Crate | What it owns |
 | --- | --- |
@@ -37,11 +37,11 @@ Load only relevant `.agents/skills/` adapters.
 | `sim` | `TradingVenue` impl; fills only on tape, never quotes. |
 | `trading` | Orders, `TradingVenue` port, rates. |
 | `broker-mt5` | MT5 broker `TradingVenue`; owns one socket. |
-| `feed` | `FeedEvent`/`FeedCommand`, adapters; owns runtimes, threads, clock |
+| `feed` | `FeedEvent`/`FeedCommand`, adapters. |
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `sources` | Feed config vocabulary and history reach. |
 | `orderflow` | Liquidity history, grouping, timeline, heatmaps; told the time. |
-| `engine` | Trades in, bars out; civil dates. Deterministic, no clock. |
+| `engine` | Trades in, bars out; civil dates. |
 | `orderbook` | L2 book core. |
 | `control` | Control-plane contracts and `fake` ports. |
 | `workspace` | Layout documents and pane membership. |
@@ -50,4 +50,4 @@ Load only relevant `.agents/skills/` adapters.
 | `backpressure` | Owner-to-worker admission (never drop); told the time. |
 | `operability` | Behaviour matrix and drift. |
 | `platform` | Shell-layer OS windows, dialogs, sound. |
-| `test-support` | Self-removing test scratch; dev-only. |
+| `test-support` | Self-removing test scratch. |
