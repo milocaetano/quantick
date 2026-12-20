@@ -4,9 +4,10 @@
 //! folded — the prints at the live edge, the block a pan exposes.
 //!
 //! Contract: a continued held tape equals a fold from scratch, cell for cell
-//! and mark for mark. A native cell reads only the prints of its own window,
-//! their coverage, the eviction horizon and the fold's settings, so copying
-//! it is exact while none of those moved for its window; its mark is copied
+//! and mark for mark. A native cell reads only the prints of its own window
+//! that the fold's walk reaches, their coverage, the eviction horizon and the
+//! fold's settings, so copying it is exact while none of those moved for its
+//! window; its mark is copied
 //! only on the same placement, else every cell is placed again. The book
 //! beside the tape is not continued: every fold reads it again.
 
@@ -26,13 +27,7 @@ pub(crate) struct PastFold {
     /// The fold this describes; weak, so a dropped tape keeps nothing alive
     /// and no later fold can take its address.
     of: Weak<HeatmapProjection>,
-    key: TapeKey,
-    /// Prints recorded when it was folded.
-    recorded: u64,
-    /// The coverage its prints were keyed on.
-    coverage: Vec<CoverageSegment>,
-    /// The geometry its marks were placed on.
-    placement: Option<TapeExecutionGeometry>,
+    read: FoldRead,
 }
 
 /// A held tape folded again, and what the fold did.
@@ -42,22 +37,27 @@ pub(crate) struct HeldFold {
     pub(crate) outcome: TapeFold,
 }
 
-/// What one fold of a held tape read, to describe it once it is shared.
+/// What one fold of a held tape read.
+#[derive(Debug, Clone)]
 pub(super) struct FoldRead {
     pub(super) key: TapeKey,
+    /// Prints recorded when it was folded.
     pub(super) recorded: u64,
+    /// Where its walk of the tape stopped
+    /// ([`LiquidityHistory::aggressions_between`]).
+    pub(super) reach_ms: i64,
+    /// The coverage its prints were keyed on.
     pub(super) coverage: Vec<CoverageSegment>,
+    /// The geometry its marks were placed on.
     pub(super) placement: Option<TapeExecutionGeometry>,
 }
 
 impl FoldRead {
+    /// This read, as the description of `projection`, the fold it made.
     pub(super) fn of(self, projection: &Arc<HeatmapProjection>) -> PastFold {
         PastFold {
             of: Arc::downgrade(projection),
-            key: self.key,
-            recorded: self.recorded,
-            coverage: self.coverage,
-            placement: self.placement,
+            read: self,
         }
     }
 }
@@ -71,19 +71,19 @@ pub(super) struct Kept<'a> {
     pub(super) placement: Option<&'a TapeExecutionGeometry>,
 }
 
-/// What a fold of the blocks `[from_ms, until_ms)` may copy from `previous`,
-/// the held tape and what it was folded from; otherwise why every block is
-/// folded again.
+/// What a fold of the blocks `[from_ms, until_ms)`, walking the tape as far
+/// as `reach_ms`, may copy from `previous`, the held tape and what it was
+/// folded from; otherwise why every block is folded again.
 pub(super) fn kept<'a>(
     previous: Option<(&'a PastTape, &'a PastFold)>,
     history: &LiquidityHistory,
     dots: &VolumeDots,
     coverage: &[CoverageSegment],
-    (from_ms, until_ms): (i64, i64),
+    (from_ms, until_ms, reach_ms): (i64, i64, i64),
 ) -> Result<Kept<'a>, TapeRefold> {
-    let (tape, fold) = previous.ok_or(TapeRefold::Unsealed)?;
+    let (tape, PastFold { of, read: fold }) = previous.ok_or(TapeRefold::Unsealed)?;
     let facts = tape.projection.tape_facts.as_deref();
-    let Some(facts) = facts.filter(|_| fold.of.as_ptr() == Arc::as_ptr(&tape.projection)) else {
+    let Some(facts) = facts.filter(|_| of.as_ptr() == Arc::as_ptr(&tape.projection)) else {
         return Err(TapeRefold::Unsealed);
     };
     let config = history.config();
@@ -100,11 +100,18 @@ pub(super) fn kept<'a>(
         .and_then(|fresh| usize::try_from(fresh).ok())
         .filter(|fresh| *fresh <= retained)
         .ok_or(TapeRefold::HistoryCut)?;
-    // A print recorded since lands in its own window: copy only the windows
-    // before the first one a new print reached.
+    // A print recorded since lands in its own window, and so does one only
+    // this walk or only the last one reached: copy only the windows before
+    // the first one such a print is in.
+    let walks = (fold.reach_ms.min(reach_ms), fold.reach_ms.max(reach_ms));
+    let reached_by_one = (walks.0 < walks.1)
+        .then(|| history.aggressions_between(walks.0, Some(walks.1)))
+        .into_iter()
+        .flatten();
     let hi = history
         .aggressions()
         .skip(retained - fresh)
+        .chain(reached_by_one)
         .map(|print| print.timestamp_ms)
         .filter(|timestamp_ms| *timestamp_ms >= lo)
         .map(|timestamp_ms| window_start(timestamp_ms, dots.tape_window_ms))

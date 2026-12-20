@@ -277,7 +277,14 @@ fn past_marks(
     } else {
         Vec::new()
     };
-    let kept = past_fold::kept(previous, history, dots, &coverage, (from_ms, until_ms));
+    let reach_ms = until_ms.saturating_add(window_ms);
+    let kept = past_fold::kept(
+        previous,
+        history,
+        dots,
+        &coverage,
+        (from_ms, until_ms, reach_ms),
+    );
     let outcome = past_fold::outcome(&kept);
     let kept = kept.ok();
     let (kept_from, kept_until) = kept
@@ -302,7 +309,7 @@ fn past_marks(
             TierCut {
                 range: (Some(range_from), Some(range_until)),
                 tape_from_ms: Some(from_ms),
-                reach_ms: Some(until_ms.saturating_add(window_ms)),
+                reach_ms: Some(reach_ms),
                 dots: Some(dots),
                 match_before_tape: false,
             },
@@ -392,6 +399,7 @@ fn past_marks(
     let read = FoldRead {
         key: TapeKey::of(config, dots.tape_window_ms),
         recorded: history.counters().aggressions_recorded,
+        reach_ms,
         coverage,
         placement,
     };

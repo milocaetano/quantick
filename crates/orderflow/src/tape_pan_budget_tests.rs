@@ -206,3 +206,40 @@ fn a_pan_step_after_new_prints_continues_the_held_fold() {
         "a continued held tape is the tape a fresh fold at its end draws"
     );
 }
+
+/// With the tape's book drawn, prints are keyed on its coverage: a pan step
+/// after a delta still continues the held fold, and draws what a fresh fold
+/// draws.
+#[test]
+fn a_pan_step_after_new_prints_over_the_book_continues_the_held_fold() {
+    let mut session = session(11, false, WINDOW_MS);
+    let project = |session: &mut Session| {
+        let ask = request(session, 0, session.bars.len(), 2);
+        session
+            .engine
+            .project(&ask, SettledAge::Recent)
+            .expect("a frame");
+    };
+    session
+        .engine
+        .set_tape_end(Some(session.latest_ms - PAN_MS));
+    project(&mut session);
+    session.delta();
+    session
+        .engine
+        .set_tape_end(Some(session.latest_ms - 2 * PAN_MS));
+    project(&mut session);
+    let published = session.engine.published();
+    assert_eq!(published.rebuilds.held_tape_continued, 1);
+    let past = published.past_tape.expect("still held");
+
+    let mut fresh = self::session(11, false, WINDOW_MS);
+    fresh.delta();
+    fresh.engine.set_tape_end(Some(past.end_ms));
+    project(&mut fresh);
+    assert_eq!(
+        fresh.engine.published().past_tape.as_deref(),
+        Some(&*past),
+        "a continued held tape over the book is the tape a fresh fold draws"
+    );
+}
