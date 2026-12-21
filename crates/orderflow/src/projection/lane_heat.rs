@@ -14,7 +14,7 @@ use quantick_orderbook::OrderBook;
 
 use super::heat_blocks::{ColourKey, settled_settings};
 use super::heat_cells::{
-    DraftCell, HeatKey, PriceRows, book_gaps, finish_capped, finish_with_priority,
+    DraftCell, HeatKey, PriceRows, book_gaps, finish_capped, finish_coloured, finish_with_priority,
 };
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BookSource, GapPrimitive, HeatmapCell, PriceWindow,
@@ -520,7 +520,13 @@ pub(super) fn project_lane_heat_scaled(
         let (fresh, dropped) = finish_capped(drafts, heat_key, config, room);
         let mut cells = sealed.cells;
         cells.extend(fresh);
-        (cells, dropped + sealed.dropped)
+        // Only a cap below one band a chunk leaves more: cut it across the
+        // window.
+        let over = cells.len().saturating_sub(config.max_visible_cells);
+        if over > 0 {
+            finish_coloured(&mut cells, config);
+        }
+        (cells, dropped + sealed.dropped + over)
     };
     // The lead only takes what the lane left of the cap, newest first: it
     // never displaces a band of the lane's own window.

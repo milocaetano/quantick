@@ -97,7 +97,8 @@ impl ChunkCut<'_> {
     /// The most bands one chunk places: the window's cap over the chunks a
     /// lane of this span can show and one share for the current book,
     /// rounded up to a power of two, so the chunks never take the whole cap
-    /// and a pan keeps the share.
+    /// and a pan keeps the share. At least one: a cap below one band a
+    /// chunk is then cut across the window (`lane_heat`).
     pub(super) fn tile_cap(&self) -> usize {
         let Some((lane_start_ms, lane_end_ms)) = self.timeline.lane_bounds_ms() else {
             return self.config.max_visible_cells;
@@ -109,7 +110,8 @@ impl ChunkCut<'_> {
 }
 
 /// The sealed chunks a frame placed, and the stretches it left to a fresh
-/// sweep, in time order.
+/// sweep, in time order, each inside one chunk: a run is cut and counted
+/// fresh as a tile cuts and counts it.
 #[derive(Debug, Default)]
 pub(super) struct Sealed {
     pub(super) cells: Vec<HeatmapCell>,
@@ -148,7 +150,7 @@ impl ChunkTiles {
     pub(super) fn place(&mut self, cut: &ChunkCut<'_>, rows: &mut PriceRows) -> Sealed {
         let history = cut.history;
         let whole = Sealed {
-            fresh: vec![(cut.start_ms, cut.end_ms)],
+            fresh: split(cut.start_ms, cut.end_ms),
             ..Sealed::default()
         };
         // A stretch at or before the floor is evicted, or soon will be, and
@@ -183,7 +185,7 @@ impl ChunkTiles {
         let mut sealed = Sealed {
             fresh: [(cut.start_ms, first), (last.max(cut.start_ms), cut.end_ms)]
                 .into_iter()
-                .filter(|(from, to)| to > from)
+                .flat_map(|(from, to)| split(from, to))
                 .collect(),
             ..Sealed::default()
         };
@@ -242,6 +244,18 @@ impl ChunkTiles {
         self.tiles
             .retain(|&chunk_ms, _| chunk_ms >= from && chunk_ms <= to);
     }
+}
+
+/// `[from_ms, to_ms)` cut at the chunks' edges; empty when it is.
+fn split(from_ms: i64, to_ms: i64) -> Vec<(i64, i64)> {
+    let mut stretches = Vec::new();
+    let mut at_ms = from_ms;
+    while at_ms < to_ms {
+        let edge_ms = ((at_ms.div_euclid(CHUNK_MS) + 1) * CHUNK_MS).min(to_ms);
+        stretches.push((at_ms, edge_ms));
+        at_ms = edge_ms;
+    }
+    stretches
 }
 
 /// The tile of the chunk opening at `chunk_ms`, swept over `band`.
