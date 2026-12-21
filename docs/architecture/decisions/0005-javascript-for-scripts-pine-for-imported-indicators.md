@@ -42,4 +42,4 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 
 **The port moved.** `chart` cannot link `strategy` (same rank), so the `ScriptRuntime` port and its contract moved to `indicators`; `strategy` re-exports it. The port is `Sync`, so the shell lends one engine to the indicator thread.
 
-**Warmup.** One hook call runs `onBar` over up to 64 bars inside the engine. A batch that faults is run again one bar per call on a fresh load, so a heavy script never misses the deadline only for being batched. Release build, Windows, a JavaScript EMA, through `script_runtime()`: see the PR for the measured warmup.
+**Warmup.** One hook call runs `onBar` over up to 64 bars inside the engine. A batch that faults is run again one bar per call on a fresh load, so a heavy script never misses the deadline only for being batched. The state crosses through JSON after every bar either way, so both give the same rows. Release build, Windows, a JavaScript EMA, through `script_runtime()`: 10,000 bars warm up in 145 ms (14.5 µs a bar) on the indicator thread, against 367 ms at one call a bar; a batch of 64 takes about 1 ms of its 20 ms deadline.

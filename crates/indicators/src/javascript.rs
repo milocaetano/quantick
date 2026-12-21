@@ -73,7 +73,9 @@ function __quantickIndicatorRun(input) {
     if (result === null || result === undefined) return null;
     if (typeof result !== 'object' || Array.isArray(result)) return { not: typeof result };
     const { state: next, plots, ...rest } = result;
-    if ('state' in result) state = next;
+    // Through JSON on every bar, as a live bar's state crosses, so a batch
+    // and one bar per call give the same rows.
+    if ('state' in result) state = JSON.parse(JSON.stringify(next === undefined ? null : next));
     return { plots: __quantickIndicatorPlots(plots), rest: Object.keys(rest) };
   });
   return { state: JSON.stringify(state === undefined ? null : state), results };
@@ -160,7 +162,7 @@ impl JsIndicator {
         self
     }
 
-    /// The params as the trader set them.
+    /// The params as `onBar` reads them, by name.
     fn params(&self) -> Value {
         let params = (self.descriptor.inputs.iter().zip(&self.values))
             .map(|(spec, value)| {

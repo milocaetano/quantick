@@ -4,8 +4,8 @@
 
 use std::time::{Duration, Instant};
 
-use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
-use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
+use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
 use quantick_engine::golden::replay;
 use quantick_indicators::javascript::JsIndicator;
 use quantick_indicators::{IndicatorHost, PlotId};
@@ -39,11 +39,12 @@ fn bars() -> Vec<quantick_engine::Bar> {
 }
 
 /// The views after `scripts` are added beside `native.ema` and the bars
-/// backfilled through one worker.
-fn run(scripts: &[(&str, &str)]) -> IndicatorViews {
+/// backfilled through one worker, in the order they were added.
+fn run(scripts: &[(&str, &str)]) -> (IndicatorViews, Vec<SlotId>) {
     let worker = spawn();
     let mut views = IndicatorViews::new();
     let native = views.allocate_slot("native.ema");
+    let mut slots = vec![native];
     worker.send(IndicatorCommand::Add {
         slot: native,
         source: IndicatorSource::Native {
@@ -53,6 +54,7 @@ fn run(scripts: &[(&str, &str)]) -> IndicatorViews {
     });
     for (name, text) in scripts {
         let slot = views.allocate_slot(name);
+        slots.push(slot);
         worker.send(IndicatorCommand::Add {
             slot,
             source: IndicatorSource::Script {
@@ -69,7 +71,12 @@ fn run(scripts: &[(&str, &str)]) -> IndicatorViews {
     for event in worker.drain_events() {
         views.apply(event);
     }
-    views
+    (views, slots)
+}
+
+fn ordered<'a>((views, slots): &'a (IndicatorViews, Vec<SlotId>)) -> Vec<&'a IndicatorView> {
+    let view = |slot: &SlotId| views.all().iter().find(|view| view.slot == *slot);
+    slots.iter().filter_map(view).collect()
 }
 
 fn bits(column: &[f64]) -> Vec<u64> {
@@ -79,7 +86,8 @@ fn bits(column: &[f64]) -> Vec<u64> {
 #[test]
 fn a_javascript_ema_draws_the_built_in_ema_bit_for_bit_on_every_run() {
     let views = run(&[("ema.js", EMA)]);
-    let [native, js] = views.all() else {
+    let views = ordered(&views);
+    let [native, js] = views.as_slice() else {
         panic!("two slots");
     };
     assert!(js.error.is_none(), "{:?}", js.error);
@@ -89,7 +97,7 @@ fn a_javascript_ema_draws_the_built_in_ema_bit_for_bit_on_every_run() {
     assert!(js.columns[0][8].is_finite(), "the ninth bar seeds it");
     assert_eq!(bits(&js.columns[0]), bits(&native.columns[0]));
     let again = run(&[("ema.js", EMA)]);
-    assert_eq!(bits(&again.all()[1].columns[0]), bits(&js.columns[0]));
+    assert_eq!(bits(&ordered(&again)[1].columns[0]), bits(&js.columns[0]));
 }
 
 #[test]
@@ -123,10 +131,11 @@ fn a_faulting_script_shows_its_reason_on_its_pane_and_the_chart_keeps_plotting()
         "the worker waited {:?}",
         started.elapsed()
     );
-    let [native, faulted @ ..] = views.all() else {
+    let views = ordered(&views);
+    let [native, faulted @ ..] = views.as_slice() else {
         panic!("slots");
     };
-    assert!(native.error.is_none());
+    assert!(native.error.is_none(), "{:?}", native.error);
     assert_eq!(native.rows, bars().len(), "the built-in still plots");
     for ((name, _, says), view) in rows.iter().zip(faulted) {
         let error = view
@@ -137,6 +146,32 @@ fn a_faulting_script_shows_its_reason_on_its_pane_and_the_chart_keeps_plotting()
     }
     let thrown = faulted[2].error.as_ref().expect("thrown");
     assert_eq!(thrown.bar_index, 100, "the fault names its bar");
+}
+
+/// A state JSON cannot hold (`NaN` becomes `null`) reads the same whether the
+/// bars were replayed in batches or closed one by one.
+#[test]
+fn history_replayed_in_batches_plots_what_bars_closed_one_by_one_plot() {
+    let nan_state = "const meta = { kind: 'indicator', plots: ['x'] };\n\
+                     function onBar({ state }) { const s = state ?? { n: NaN, count: 0 }; s.count += 1;\n\
+                     return { state: s, plots: { x: Number.isNaN(s.n) ? s.count : -s.count } }; }";
+    let bars = bars();
+    let column =
+        |host: &IndicatorHost, id| bits(host.plots(id).expect("plots").column(PlotId::new(0)));
+    let mut live = IndicatorHost::new();
+    let one_by_one = live.add(Box::new(
+        JsIndicator::load(script_runtime(), "x.js", nan_state).expect("loads"),
+    ));
+    for bar in &bars {
+        live.push_closed_bar(bar);
+    }
+    let mut replayed = IndicatorHost::new();
+    let batched = replayed.add(Box::new(
+        JsIndicator::load(script_runtime(), "x.js", nan_state).expect("loads"),
+    ));
+    replayed.rebuild(&bars, None);
+    assert!(live.error(one_by_one).is_none() && replayed.error(batched).is_none());
+    assert_eq!(column(&replayed, batched), column(&live, one_by_one));
 }
 
 /// The warmup's cost on the real engine, for the PR's record. Timing, not
