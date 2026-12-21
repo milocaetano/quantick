@@ -5,11 +5,14 @@ use std::sync::mpsc::Receiver;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::indicator_host::AttachedScript;
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::native_indicator::{self as native, SlotOp};
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::script_library::{ScriptDocument, ScriptLibraryPort};
+use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::indicator_layout::IndicatorEdit;
 use quantick_ui_model::indicator_manager::LegendOutcome;
@@ -37,6 +40,32 @@ pub fn add_library_script_at<S: TabShell>(
     let (_, added) = runtime.indicators.add_library(&mut **pane, target, index)?;
     runtime.indicators.watch_attachment(added.watch);
     added.attachment.map(IndicatorEdit::Attached)
+}
+
+/// The call a toolbar indicator act runs as the trader's hand, the one an
+/// agent reaches, on the active tab's focused pane; `None` for any other
+/// act. A hide flips what the pane shows now.
+#[must_use]
+pub fn toolbar_invoke<S: TabShell>(
+    runtime: &WorkspaceRuntime<S>,
+    action: &ToolbarAction,
+) -> Option<Invoke> {
+    let pane = runtime.active_tab().focused_pane();
+    let (tab, pane_id) = (runtime.tabs.active_id(), pane.id);
+    Some(match *action {
+        ToolbarAction::AddNative(id) => native::add(tab, pane_id, id),
+        ToolbarAction::ToggleIndicatorHidden(slot) => {
+            let views = pane.indicators.all().iter();
+            let hidden = views
+                .filter(|view| view.slot.0 == slot)
+                .any(|view| view.hidden);
+            native::set_slot(tab, pane_id, slot, SlotOp::SetHidden { hidden: !hidden })
+        }
+        ToolbarAction::RemoveIndicator(slot) => {
+            native::set_slot(tab, pane_id, slot, SlotOp::Remove {})
+        }
+        _ => return None,
+    })
 }
 
 /// Validate `change`'s target, forward any worker command, and return any

@@ -12,9 +12,10 @@ use quantick_session::paper::TradeCommand;
 use quantick_shell_runtime::ui_commands::execute;
 use quantick_ui_model::command::UiCommand;
 
+use crate::surfaces::toast::note;
 use crate::toolbar::{self, ToolbarAction};
-use quantick_chart::indicator_session::SlotId;
-use quantick_ui_model::indicator_layout::IndicatorEdit;
+use quantick_control_wire::local_invoke::ActionOrigin::Human;
+use quantick_shell_runtime::{indicator_ops::toolbar_invoke, metrics::instant_now};
 
 use crate::app::{GatewayPort, QuantickApp};
 
@@ -175,47 +176,34 @@ impl QuantickApp {
             }
             // Every indicator command lands on the focused pane (§11), which
             // is the flow pane whenever the canvas is not split.
-            // Adding an indicator by hand is the plainest possible request to
-            // see one, so it opens a folded legend rather than letting the new
-            // row land inside the puck — the trader would get one more dot and
-            // no way to tell the add from a no-op. Not the auto-collapse the
-            // design ruled out: that rule protects against hiding what nobody
-            // asked to hide, and unfolding hides nothing. It lives on this
-            // path, the trader's own, and not in `ChartPane::add_indicator`,
-            // which the workspace restore and the harness hooks also travel —
-            // there it would erase the fold on every launch.
-            ToolbarAction::AddNative(id) => {
-                self.focused_pane_mut().legend_collapsed = false;
-                let target = (
-                    self.runtime.tabs.active_id(),
-                    self.active_tab().focused_side(),
-                );
-                let tabs = &mut self.runtime.tabs;
-                let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(target.1);
-                let registry = &mut self.runtime.indicators.registry;
-                let attached = registry.attach_native(&mut pane.core, target, id);
-                self.indicator_wiring()
-                    .apply_indicator_edit(IndicatorEdit::Attached(attached));
-            }
-            ToolbarAction::ToggleIndicatorHidden(slot) => {
-                let mut wiring = self.indicator_wiring();
-                let target = wiring.runtime.target_slot(SlotId(slot));
-                wiring.apply_indicator_legend_action(
-                    target.tab,
-                    target.side,
-                    crate::indicator_legend::LegendAction::ToggleHidden(target.slot),
-                );
-            }
-            ToolbarAction::RemoveIndicator(slot) => {
-                let mut wiring = self.indicator_wiring();
-                let target = wiring.runtime.target_slot(SlotId(slot));
-                wiring.apply_indicator_edit(IndicatorEdit::Remove(target));
-            }
+            ToolbarAction::AddNative(_)
+            | ToolbarAction::ToggleIndicatorHidden(_)
+            | ToolbarAction::RemoveIndicator(_) => self.indicator_by_hand(&action),
             ToolbarAction::AddScriptIndicator(index) => {
                 self.indicator_wiring().add_library_script_at(index);
             }
             // Ran above, or a menu toggle the toolbar's draw carries out.
             _ => {}
+        }
+    }
+
+    /// One indicator act as the trader's hand: the call an agent reaches, a
+    /// refusal toasted. A hand add is the plainest request to see one, so it
+    /// then unfolds a folded legend rather than land the row inside the puck.
+    /// Not the auto-collapse the design ruled out: unfolding hides nothing.
+    /// It lives here, the trader's own path, and not in the call, which the
+    /// agent travels, nor in `ChartPane::add_indicator`, which the workspace
+    /// restore travels: there it would erase the fold on every launch.
+    fn indicator_by_hand(&mut self, action: &ToolbarAction) {
+        let Some(call) = toolbar_invoke(&self.runtime, action) else {
+            return;
+        };
+        match self.control_action(call.id, call.version, Human, call.input) {
+            Err(refused) => note(&mut self.surfaces.toast, refused.message, instant_now()),
+            Ok(_) if matches!(action, ToolbarAction::AddNative(_)) => {
+                self.focused_pane_mut().legend_collapsed = false;
+            }
+            Ok(_) => {}
         }
     }
 }
