@@ -21,7 +21,7 @@ pub(in crate::app) fn open(
 }
 
 /// Draw Settings, which is up, on the window that owns it; returns any row acts
-/// for the caller to send through [`quantick_ui_model::command::UiCommandPort`].
+/// for the caller to send through [`quantick_shell_runtime::ui_commands::execute`].
 pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Vec<SettingsAct> {
     let readings = desk.owners_mut().readings();
     let access = desk.control.control_access.as_ref();

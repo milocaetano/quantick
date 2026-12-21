@@ -6,8 +6,8 @@ pub(crate) mod window;
 
 use eframe::egui;
 use quantick_shell_runtime::strategy_desk as desk;
-use quantick_shell_runtime::ui_commands::{UiCommandHost, commands};
-use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
+use quantick_shell_runtime::ui_commands::{UiCommandHost, execute};
+use quantick_ui_model::command::UiCommand;
 
 pub(crate) use rail::Rail;
 
@@ -22,10 +22,10 @@ where
     H: UiCommandHost + ?Sized,
 {
     if let Some(sent) = rail::take(ctx) {
-        _ = commands(host).send(UiCommand::StrategyDesk(sent));
+        _ = execute(host, UiCommand::StrategyDesk(sent));
     }
     if let Some(sent) = window::show(host, ctx) {
-        _ = commands(host).send(UiCommand::StrategyDesk(sent));
+        _ = execute(host, UiCommand::StrategyDesk(sent));
     }
     (dock_tab == Some(crate::dock::DockTab::Strategies)).then(|| Rail(desk::rail(host)))
 }
