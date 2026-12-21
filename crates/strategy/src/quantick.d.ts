@@ -110,7 +110,9 @@ interface StrategyResult<S> {
   /**
    * Enter on `side`. The host places it as the instance is armed (quantity,
    * stop and gain), on the closed bar, through the trading lock and the
-   * simulator-only rule. Only a strategy returns it.
+   * simulator-only rule. Only a strategy returns it. An intent for the side
+   * the instance is not armed to hunt, on a bar outside its placement, or
+   * while the account is not flat places nothing.
    */
   order?: { side: Side; text?: string };
 }
