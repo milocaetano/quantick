@@ -1,5 +1,6 @@
 //! Native indicator operations over the same layout entries as the settings UI.
 mod decimal;
+use crate::command::{CommandId, Invoke};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::authority::{
     COCKPIT_INDICATORS_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE, INDICATORS_CHANGED_RISK_FLAG,
@@ -256,6 +257,35 @@ pub struct EditResult {
     pub target: Target,
     pub slot_id: WireU64,
     pub removed: bool,
+}
+/// The native edit, as the toolbar's add invokes it.
+pub const EDIT_COMMAND: CommandId<EditInput> = CommandId::new(EDIT_CAPABILITY_ID);
+/// The slot set, as the toolbar's hide, show and remove invoke it.
+pub const SLOT_SET_COMMAND: CommandId<SlotSetInput> = CommandId::new(SLOT_SET_CAPABILITY_ID);
+fn target(tab_id: u64, pane_id: u64) -> Target {
+    Target {
+        tab_id: WireU64::new(tab_id),
+        pane_id: WireU64::new(pane_id),
+    }
+}
+/// Add native `native_id` to the pane `pane_id` of tab `tab_id`.
+#[must_use]
+pub fn add(tab_id: u64, pane_id: u64, native_id: &str) -> Invoke {
+    let operation = Operation::Add {
+        native_id: native_id.to_owned(),
+    };
+    let target = target(tab_id, pane_id);
+    Invoke::new(EDIT_COMMAND, &EditInput { target, operation })
+}
+/// Run `op` on saved slot `slot` of the pane `pane_id` of tab `tab_id`.
+#[must_use]
+pub fn set_slot(tab_id: u64, pane_id: u64, slot: u64, op: SlotOp) -> Invoke {
+    let input = SlotSetInput {
+        target: target(tab_id, pane_id),
+        slot_id: WireU64::new(slot),
+        op,
+    };
+    Invoke::new(SLOT_SET_COMMAND, &input)
 }
 /// Validate a whole patch before sending any worker command or persistence edit.
 pub fn inputs(

@@ -46,14 +46,12 @@ fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
         app.runtime.indicators.registry.slot_kinds().len(),
         human_targets.len() + 1
     );
-    let slot = attached["slot_id"].as_str().unwrap();
-    let detached = app
-        .run_agent_action(
-            "indicator.script.detach",
-            serde_json::json!({"slot_id": slot}),
-        )
-        .unwrap();
-    assert_eq!(detached["detached"], true);
+    // The picker's eye stays on the window's path; its remove is the detach.
+    let slot = attached["slot_id"].as_str().unwrap().parse().unwrap();
+    app.apply_toolbar_action(ToolbarAction::ToggleIndicatorHidden(slot));
+    let views = app.active_tab().focused_pane().indicators.all();
+    assert!(views.iter().any(|view| view.slot.0 == slot && view.hidden));
+    app.apply_toolbar_action(ToolbarAction::RemoveIndicator(slot));
     settle_indicators(&mut app);
     assert_one_indicator_save(&mut app);
     assert_eq!(app.runtime.indicators.registry.slot_kinds(), human_targets);
