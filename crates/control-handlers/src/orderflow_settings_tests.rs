@@ -23,8 +23,8 @@ impl Tab {
     }
 }
 
-impl OrderflowSettingsHost for Tab {
-    fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_> {
+impl Lend<OrderflowSettings> for Tab {
+    fn lend(&mut self) -> Box<dyn OrderflowSettingsOwner + '_> {
         Box::new(self)
     }
 }

@@ -14,7 +14,7 @@
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::deal_recorder::DealRecordingPort;
-use crate::lend::lent_host;
+use crate::lend::{Family, Lend};
 use crate::settings::{
     SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsOpenInput, SettingsOpenResult,
     SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
@@ -52,19 +52,33 @@ pub trait DeskOwner: SettingsOwner + DealRecordingPort {
     fn act(&mut self, act: DeskAct) -> bool;
 }
 
-lent_host! {
-    /// The door to the window's [`DeskOwner`].
-    pub trait DeskHost {
-        /// The owner, borrowed for one call; `None` for a host without a desk.
-        fn desk(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
-            None
-        }
-    }
-    impl From;
+/// The desk family: every call borrows the window's [`DeskOwner`], when it
+/// has a desk.
+pub struct Desk;
+
+impl Family for Desk {
+    type Lent<'a> = Option<Box<dyn DeskOwner + 'a>>;
 }
 
-pub fn desk_act<H: DeskHost + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, ControlError> {
-    Ok(app.desk().ok_or_else(unavailable)?.act(act))
+/// The window's desk, lent for one call; `None` when it has none.
+pub fn desk_of<H: Lend<Desk> + ?Sized>(host: &mut H) -> Option<Box<dyn DeskOwner + '_>> {
+    host.lend()
+}
+
+/// One Settings window row, settled as its click does.
+///
+/// # Errors
+/// There is no desk, or the owner refuses the row.
+pub fn settle_row<H: Lend<Desk> + ?Sized>(
+    app: &mut H,
+    act: SettingsAct,
+) -> Result<bool, ControlError> {
+    app.lend().ok_or_else(unavailable)?.settle(act)?;
+    Ok(true)
+}
+
+pub fn desk_act<H: Lend<Desk> + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, ControlError> {
+    Ok(app.lend().ok_or_else(unavailable)?.act(act))
 }
 
 pub const DESK_EXPORT_CAPABILITY_ID: &str = "desk.export";
@@ -138,7 +152,7 @@ const DURABLE_BOUNDED: Posture = Posture {
 /// than the recorded ones.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: DeskHost + ?Sized,
+    H: Lend<Desk> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<SettingsOpenInput, _, _>(registry)?;
@@ -186,7 +200,7 @@ fn agent_access_refused() -> ControlError {
     refusal
 }
 
-impl<H: DeskHost + ?Sized> Call<H> for SettingsOpenInput {
+impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsOpenInput {
     type Input = Self;
     type Answer = SettingsOpenResult;
     const SPEC: CallSpec = CallSpec::untraced(Spec {
@@ -218,7 +232,7 @@ impl<H: DeskHost + ?Sized> Call<H> for SettingsOpenInput {
 
 /// Each named row settles as its click does; the timezone is checked first,
 /// so a refused call changes nothing.
-impl<H: DeskHost + ?Sized> Call<H> for SettingsSetInput {
+impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
     type Input = Self;
     type Answer = SettingsResult;
     const SPEC: CallSpec = CallSpec::untraced(Spec {
@@ -251,7 +265,7 @@ impl<H: DeskHost + ?Sized> Call<H> for SettingsSetInput {
                 .map(SettingsAct::ProgressiveHistory),
             asked.venue_lead_in.map(SettingsAct::VenueLeadIn),
         ];
-        let mut desk = app.desk().ok_or_else(unavailable)?;
+        let mut desk = app.lend().ok_or_else(unavailable)?;
         for act in acts.into_iter().flatten() {
             desk.settle(act)?;
         }
@@ -262,7 +276,7 @@ impl<H: DeskHost + ?Sized> Call<H> for SettingsSetInput {
 /// The two writes on [`DeskInput`]: save, or (`FORGET`) forget the save.
 pub struct Wrote<const FORGET: bool>;
 
-impl<H: DeskHost + ?Sized, const FORGET: bool> Call<H> for Wrote<FORGET> {
+impl<H: Lend<Desk> + ?Sized, const FORGET: bool> Call<H> for Wrote<FORGET> {
     type Input = DeskInput;
     type Answer = DeskWriteResult;
     const SPEC: CallSpec = CallSpec::untraced(if FORGET {
@@ -305,7 +319,7 @@ impl<H: DeskHost + ?Sized, const FORGET: bool> Call<H> for Wrote<FORGET> {
 /// The two dialogs on [`DeskInput`]: export, or (`IMPORT`) import.
 pub struct Picked<const IMPORT: bool>;
 
-impl<H: DeskHost + ?Sized, const IMPORT: bool> Call<H> for Picked<IMPORT> {
+impl<H: Lend<Desk> + ?Sized, const IMPORT: bool> Call<H> for Picked<IMPORT> {
     type Input = DeskInput;
     type Answer = DeskPickResult;
     const SPEC: CallSpec = CallSpec::untraced(if IMPORT {
@@ -346,7 +360,7 @@ impl<H: DeskHost + ?Sized, const IMPORT: bool> Call<H> for Picked<IMPORT> {
     }
 }
 
-impl<H: DeskHost + ?Sized> Call<H> for DeskReopenInput {
+impl<H: Lend<Desk> + ?Sized> Call<H> for DeskReopenInput {
     type Input = Self;
     type Answer = DeskReopenResult;
     const SPEC: CallSpec = CallSpec::untraced(desk(

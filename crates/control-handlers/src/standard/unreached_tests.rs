@@ -116,7 +116,6 @@ lends!(
     crate::appearance::AppearancePort,
     crate::canvas::owner::CanvasOwner,
     crate::chart_settings::ChartStyleOwner,
-    crate::desk::DeskOwner,
     quantick_control_wire::drawing_magnet::RailMagnetPort,
     crate::indicator_host::IndicatorOwner,
     crate::layout::LayoutOwner,
@@ -129,6 +128,12 @@ lends!(
 );
 
 impl<'a> From<Unreached> for Option<Box<dyn crate::workspace_book::WorkspaceOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::desk::DeskOwner + 'a>> {
     fn from(never: Unreached) -> Self {
         match never {}
     }

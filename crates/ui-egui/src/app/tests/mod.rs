@@ -45,10 +45,10 @@ use quantick_layers::ChartLayer;
 use quantick_orderbook::DepthEvent;
 use quantick_replay::clock::ReplayControl;
 use quantick_session::pane_stack::TabPane;
-use quantick_shell_runtime::{metrics, ui_commands::execute};
+use quantick_shell_runtime::metrics;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_stores::config::{AppConfig, FeedCapabilities, FeedConfig, ProviderKind};
-use quantick_ui_model::{command::*, drawing_chrome::scenario::DrawingsDemo};
+use quantick_ui_model::drawing_chrome::scenario::DrawingsDemo;
 
 fn demos(app: &QuantickApp) -> &quantick_ui_model::drawing_chrome::scenario::State {
     &app.surfaces.drawing_chrome.model_state.scenario
