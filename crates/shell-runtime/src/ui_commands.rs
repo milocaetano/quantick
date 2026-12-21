@@ -13,7 +13,6 @@ use quantick_control_handlers::{
     canvas::CanvasHost,
     contract_roll::{self, Settled},
     desk::{self, DeskHost},
-    layout::{LayoutHost, preset_by_id},
     lend::Lend,
     market_palette,
     market_switch::SwitchHost,
@@ -57,7 +56,6 @@ ui_command_host! {
         + CanvasHost
         + StrategyDeskHost
         + Lend<Notify>
-        + LayoutHost
         + DeskHost
         + PaperHost
         + OrderflowSettingsHost
@@ -82,19 +80,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
         UiCommand::StrategyDesk(sent) => {
             strategy_desk::send_by_hand(host, sent);
             Ok(true)
-        }
-        UiCommand::ApplyLayoutPreset(id) => {
-            let preset = preset_by_id(id)?;
-            let index = host.active_tab_index();
-            let changed = host
-                .layout()
-                .layout_tab(index)
-                .is_some_and(|tab| tab.pick_preset(preset));
-            Ok(changed)
-        }
-        UiCommand::MoveContextChart { from, to } => {
-            let tab = host.tab_id_at(host.active_tab_index());
-            Ok(host.layout().move_context_pane(tab, from, to))
         }
         UiCommand::Desk(act) => desk::desk_act(host, act),
         UiCommand::Trade(command) => {

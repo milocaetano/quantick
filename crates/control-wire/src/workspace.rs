@@ -9,6 +9,8 @@ use quantick_control_host::authority::{Posture, TRANSIENT};
 
 use schemars::JsonSchema;
 
+use crate::command::{CommandId, Invoke};
+
 use quantick_stores::workspaces::WorkspaceColour;
 use quantick_stores::workspaces::hex;
 use serde::{Deserialize, Serialize};
@@ -46,8 +48,108 @@ pub const TAB_SWITCH_CAPABILITY_ID: &str = "layout.tab.switch";
 pub const TAB_CREATE_CAPABILITY_ID: &str = "layout.tab.create";
 pub const COLLAPSE_CAPABILITY_ID: &str = "layout.pane.collapse";
 pub const FLOW_COLLAPSE_CAPABILITY_ID: &str = "layout.flow.collapse";
+pub const APPLY_PRESET_CAPABILITY_ID: &str = "layout.preset.apply";
+pub const MOVE_PANE_CAPABILITY_ID: &str = "layout.pane.move";
 /// The desk call a launch names.
 pub const DESK_SAVE_CAPABILITY_ID: &str = "desk.save";
+
+/// Which tab a call is about. Omitted means the one the trader is looking at —
+/// the same default the chrome's own commands take.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+pub struct TabTarget {
+    /// The tab's id, as `observe.workspace` reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<WireU64>,
+}
+
+/// Apply a named arrangement from the layout registry.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct ApplyPresetInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// A preset id from the registry — `describe` lists them.
+    pub preset_id: String,
+}
+
+/// Move one context chart within the stack.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct MovePaneInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// The pane's address now. `0` is the flow pane and cannot be moved.
+    pub from: WireU64,
+    /// Where it should sit.
+    pub to: WireU64,
+}
+
+/// Which layout tab a call is about: by id, by name, or — omitted — the
+/// active one. An id and a name that disagree are refused rather than
+/// resolved, because a caller that gave both meant both.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub struct LayoutTabTarget {
+    /// The layout's id, as `observe.workspace` reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_id: Option<WireU64>,
+    /// The layout's name, as the strip shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Put a layout on one pane.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub struct SwitchLayoutTabInput {
+    #[serde(flatten)]
+    pub layout: LayoutTabTarget,
+    /// Which tab's pane changes layout. Omitted: the active tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<WireU64>,
+    /// The pane's address (`0` the flow pane, `1..` the context stack).
+    /// Omitted: the focused pane — the pane the strip's own click switches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<WireU64>,
+}
+
+/// The layout calls a menu row, a shortcut or the toolbar runs as the
+/// trader's hand, by name with the input each decodes.
+pub const APPLY_PRESET_COMMAND: CommandId<ApplyPresetInput> =
+    CommandId::new(APPLY_PRESET_CAPABILITY_ID);
+pub const MOVE_PANE_COMMAND: CommandId<MovePaneInput> = CommandId::new(MOVE_PANE_CAPABILITY_ID);
+pub const TAB_SWITCH_COMMAND: CommandId<SwitchLayoutTabInput> =
+    CommandId::new(TAB_SWITCH_CAPABILITY_ID);
+
+/// `layout.preset.apply` of `preset_id` on the active tab.
+#[must_use]
+pub fn apply_preset(preset_id: &str) -> Invoke {
+    let input = ApplyPresetInput {
+        target: TabTarget::default(),
+        preset_id: preset_id.to_owned(),
+    };
+    Invoke::new(APPLY_PRESET_COMMAND, &input)
+}
+
+/// `layout.pane.move` of the active tab's context chart at `from` to `to`.
+#[must_use]
+pub fn move_chart(from: usize, to: usize) -> Invoke {
+    let input = MovePaneInput {
+        target: TabTarget::default(),
+        from: WireU64::new(from as u64),
+        to: WireU64::new(to as u64),
+    };
+    Invoke::new(MOVE_PANE_COMMAND, &input)
+}
+
+/// `layout.tab.switch` of the active tab's focused pane to `layout_id`.
+#[must_use]
+pub fn switch_layout(layout_id: u64) -> Invoke {
+    let input = SwitchLayoutTabInput {
+        layout: LayoutTabTarget {
+            layout_id: Some(WireU64::new(layout_id)),
+            name: None,
+        },
+        ..SwitchLayoutTabInput::default()
+    };
+    Invoke::new(TAB_SWITCH_COMMAND, &input)
+}
 
 /// One layout tab, as the strip lists it.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -8,6 +8,7 @@
 
 use eframe::egui;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::workspace;
 use quantick_session::window_act::WindowAct;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 use quantick_ui_model::command::UiCommand;
@@ -57,25 +58,28 @@ impl MenuCommand {
     /// Whether this changes or trades the chart on screen, so means nothing
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
     /// are not the chart's, nor the kill switch, which reaches every chart.
-    pub(in crate::app) const fn needs_chart(&self) -> bool {
-        use UiCommand::{ApplyLayoutPreset, MoveContextChart, OpenOrderFlowPanel, Trade, Window};
-        matches!(
-            self,
-            Self::ToggleLayer(_)
-                | Self::SwitchLayoutIndex(_)
-                | Self::Strip(_)
-                | Self::Ui(
-                    ApplyLayoutPreset(_)
-                        | MoveContextChart { .. }
-                        | OpenOrderFlowPanel(_)
-                        | Trade(_)
-                        | Window(
-                            WindowAct::CloseReplay
-                                | WindowAct::ToggleContextCharts
-                                | WindowAct::ToggleLegend
-                        )
-                )
-        ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
+    pub(in crate::app) fn needs_chart(&self) -> bool {
+        use UiCommand::{OpenOrderFlowPanel, Trade, Window};
+        let rearranges = [
+            workspace::APPLY_PRESET_COMMAND.id,
+            workspace::MOVE_PANE_COMMAND.id,
+        ];
+        matches!(self, Self::Invoke(call) if rearranges.contains(&call.id))
+            || matches!(
+                self,
+                Self::ToggleLayer(_)
+                    | Self::SwitchLayoutIndex(_)
+                    | Self::Strip(_)
+                    | Self::Ui(
+                        OpenOrderFlowPanel(_)
+                            | Trade(_)
+                            | Window(
+                                WindowAct::CloseReplay
+                                    | WindowAct::ToggleContextCharts
+                                    | WindowAct::ToggleLegend
+                            )
+                    )
+            ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
     }
 }
 
@@ -132,7 +136,7 @@ pub(super) fn read_shortcuts(
             break;
         };
         if chart_on_screen && pressed(&shortcut) {
-            commands.push(MenuCommand::Ui(UiCommand::ApplyLayoutPreset(preset.id)));
+            commands.push(MenuCommand::Invoke(workspace::apply_preset(preset.id)));
         }
     }
     // Layout tabs by number: `Alt+1..9`, beside `Ctrl+Shift+1..9` for the

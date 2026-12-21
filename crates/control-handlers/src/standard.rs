@@ -45,7 +45,7 @@ use crate::{
     home_tab::HomeTabHost,
     indicator_host::IndicatorControlHost,
     interaction::InteractionLens,
-    layout::LayoutHost,
+    layout::Layouts,
     lend::Lend,
     market_switch::SwitchHost,
     market_tab::MarketTabHost,
@@ -109,7 +109,7 @@ standard_host! {
     + HealthScopePort
     + HomeTabHost
     + IndicatorControlHost
-    + LayoutHost
+    + Lend<Layouts>
     + MarketTabHost
     + NativeWindowHost
     + OrderflowSettingsHost

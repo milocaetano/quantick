@@ -16,6 +16,7 @@ use quantick_control::error::ControlError;
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
+use quantick_control_wire::workspace;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
@@ -24,6 +25,7 @@ use quantick_shell_runtime::ui_commands::execute;
 use quantick_ui_model::command::UiCommand;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
+use quantick_workspace::layout_document::{ChartLayout, LayoutError};
 
 use super::{ControlWindow, QuantickApp};
 pub(super) use commands::MenuCommand;
@@ -421,10 +423,20 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             None
         }
         MenuCommand::SwitchLayoutIndex(index) => {
-            let switched = window.workspace_calls().layout().switch_layout_index(index);
-            switched
-                .err()
-                .map(|error| ControlError::invalid_request(error.to_string()))
+            let at = |layout: &ChartLayout| workspace::switch_layout(layout.id.0);
+            let call = window
+                .workspace_calls()
+                .layout()
+                .store
+                .book()
+                .at(index)
+                .map(at);
+            match call {
+                Some(c) => window.control_action(c.id, c.version, Human, c.input).err(),
+                None => Some(ControlError::invalid_request(
+                    LayoutError::Unknown.to_string(),
+                )),
+            }
         }
         MenuCommand::Strip(action) => {
             window.workspace_calls().layout().apply_strip_action(action);

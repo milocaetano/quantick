@@ -165,8 +165,8 @@ impl LayoutOwner for Lent<'_> {
     }
 }
 
-impl LayoutHost for FakeLayout {
-    fn layout(&mut self) -> Box<dyn LayoutOwner + '_> {
+impl Lend<Layouts> for FakeLayout {
+    fn lend(&mut self) -> Box<dyn LayoutOwner + '_> {
         Box::new(Lent(self))
     }
 }
@@ -315,4 +315,17 @@ fn the_snapshot_counts_what_the_owner_says_each_layout_shows() {
     let row = row.expect("the active layout's row");
     assert!(row.active);
     assert_eq!(row.indicator_count.get(), 3);
+}
+
+/// A preset the registry names is picked; one it does not is refused by name,
+/// whichever door asked: the toolbar, a menu row, a shortcut or an agent.
+#[test]
+fn a_known_preset_is_picked_and_an_unknown_one_refused_by_name() {
+    let mut layout = FakeLayout::drawn();
+    let known = json!({ "preset_id": "stack2+flow" });
+    let answer = call(&mut layout, APPLY_PRESET_CAPABILITY_ID, 1, known).unwrap();
+    assert_eq!(answer["changed"], true, "{answer}");
+    let unknown = json!({ "preset_id": "no_such_preset" });
+    let error = call(&mut layout, APPLY_PRESET_CAPABILITY_ID, 1, unknown).unwrap_err();
+    assert!(error.message.contains("no_such_preset"), "{error:?}");
 }

@@ -3,15 +3,12 @@
 use std::path::PathBuf;
 
 use crate::paper_account::PaperAccount as HostAccount;
-use quantick_chart::state::SpecSelector;
-use quantick_chart_interaction::pane::PaneSide;
-use quantick_control::{envelope::ActorKind, error::ControlError, wire::WireU64};
+use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_handlers::{
     OpenTabs, TabDirectory,
     canvas::{CanvasHost, owner::CanvasOwner},
     deal_recorder::{DealRecorder, DealRecordingPort},
     desk::{DeskHost, DeskOwner},
-    layout::{CanvasReading, LayoutHost, LayoutOwner, LayoutTab},
     lend::Lend,
     market_palette::{MarketPaletteHost, MarketPaletteOwner, MarketTabs, TabOpening},
     market_tab::{FeedSelection, LentTab, MarketTab, MarketTabHost, RecoveredFeed, SourceOutcome},
@@ -57,12 +54,8 @@ use quantick_stores::{
     ui_state::{AssetFolds, OrderFlowPanel, PanelSection},
 };
 use quantick_ui_model::command::UiCommand;
-use quantick_workspace::{
-    canvas::{
-        CanvasCommand, CanvasRect, CanvasRefusal, CanvasState, Drawn, LAYOUT_PRESETS, LayoutPreset,
-        preset,
-    },
-    layout_document::{LayoutBook, LayoutError, LayoutId},
+use quantick_workspace::canvas::{
+    CanvasCommand, CanvasRect, CanvasRefusal, CanvasState, Drawn, LayoutPreset, preset,
 };
 
 use super::execute;
@@ -77,10 +70,6 @@ struct FakeHost {
     palette_shown: Vec<(String, Option<SwitchTarget>)>,
     canvas_state: Option<CanvasState>,
     toasts: Vec<String>,
-    layout_book: LayoutBook,
-    preset_picked: Vec<&'static str>,
-    preset_changed: bool,
-    context_moves: Vec<(u64, usize, usize)>,
     desk_present: bool,
     desk_acts: Vec<DeskAct>,
     desk_result: bool,
@@ -108,10 +97,6 @@ impl Default for FakeHost {
             palette_shown: Vec::new(),
             canvas_state: None,
             toasts: Vec::new(),
-            layout_book: LayoutBook::default(),
-            preset_picked: Vec::new(),
-            preset_changed: true,
-            context_moves: Vec::new(),
             desk_present: true,
             desk_acts: Vec::new(),
             desk_result: true,
@@ -168,127 +153,6 @@ impl WindowHost for FakeHost {
 impl WindowOwner for &mut FakeHost {
     fn act(&mut self, act: WindowAct) -> bool {
         (**self).act(act)
-    }
-}
-
-struct FakeLayoutTab<'a> {
-    picked: &'a mut Vec<&'static str>,
-    changed: bool,
-}
-
-impl LayoutTab for FakeLayoutTab<'_> {
-    fn reading(&self) -> CanvasReading {
-        panic!("unused in ui_commands_tests")
-    }
-    fn has_pane(&self, _: usize) -> bool {
-        false
-    }
-    fn focused_side(&self) -> PaneSide {
-        PaneSide::Flow
-    }
-    fn last_canvas_width(&self) -> f32 {
-        0.0
-    }
-    fn pick_preset(&mut self, preset: &'static LayoutPreset) -> bool {
-        self.picked.push(preset.id);
-        self.changed
-    }
-    fn set_split_fraction(&mut self, _: f32) -> bool {
-        false
-    }
-    fn set_context_collapsed(&mut self, _: bool) -> bool {
-        false
-    }
-    fn flow_has_rail(&self) -> bool {
-        false
-    }
-    fn set_flow_collapsed(&mut self, _: bool) -> bool {
-        false
-    }
-    fn shows(&self, _: PaneSide) -> bool {
-        false
-    }
-    fn focus(&mut self, _: PaneSide) -> bool {
-        false
-    }
-    fn bars_mut(&mut self, _: usize) -> Option<&mut SpecSelector> {
-        None
-    }
-    fn set_pane_bar_spec(&mut self, _: usize, _: BarConfiguration) -> Result<bool, OwnerFault> {
-        Ok(false)
-    }
-    fn resize_context_pair(
-        &mut self,
-        _: u64,
-        _: (u64, u64),
-        _: f32,
-        _: ActorKind,
-    ) -> Option<Result<(f32, bool), OwnerFault>> {
-        None
-    }
-}
-
-struct FakeLayoutOwner<'a> {
-    layout_book: &'a LayoutBook,
-    context_moves: &'a mut Vec<(u64, usize, usize)>,
-    tab: FakeLayoutTab<'a>,
-}
-
-impl TabDirectory for FakeLayoutOwner<'_> {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, _: u64) -> Option<usize> {
-        None
-    }
-    fn tab_id_at(&self, _: usize) -> u64 {
-        1
-    }
-}
-
-impl LayoutOwner for FakeLayoutOwner<'_> {
-    fn layout_book(&self) -> &LayoutBook {
-        self.layout_book
-    }
-    fn focused_pane_layout(&self) -> LayoutId {
-        LayoutId(1)
-    }
-    fn shown_count(&self, _: LayoutId) -> usize {
-        0
-    }
-    fn switch_pane_layout(
-        &mut self,
-        _: u64,
-        _: PaneSide,
-        _: LayoutId,
-    ) -> Result<bool, LayoutError> {
-        Ok(false)
-    }
-    fn create_layout(&mut self, _: Option<&str>) -> Result<LayoutId, LayoutError> {
-        Ok(LayoutId(1))
-    }
-    fn rename_layout(&mut self, _: LayoutId, _: &str) -> Result<bool, LayoutError> {
-        Ok(false)
-    }
-    fn move_context_pane(&mut self, tab_id: u64, from: usize, to: usize) -> bool {
-        self.context_moves.push((tab_id, from, to));
-        true
-    }
-    fn layout_tab(&mut self, _: usize) -> Option<&mut dyn LayoutTab> {
-        Some(&mut self.tab)
-    }
-}
-
-impl LayoutHost for FakeHost {
-    fn layout(&mut self) -> Box<dyn LayoutOwner + '_> {
-        Box::new(FakeLayoutOwner {
-            layout_book: &self.layout_book,
-            context_moves: &mut self.context_moves,
-            tab: FakeLayoutTab {
-                picked: &mut self.preset_picked,
-                changed: self.preset_changed,
-            },
-        })
     }
 }
 
@@ -756,29 +620,6 @@ fn strategy_desk_command_runs_through_hand_dispatch() {
         }),
     );
     assert!(execute(&mut host, UiCommand::StrategyDesk(sent)).unwrap());
-}
-
-#[test]
-fn apply_layout_preset_picks_known_preset_and_refuses_unknown_id() {
-    let mut host = FakeHost::default();
-    let id = LAYOUT_PRESETS[0].id;
-    let changed =
-        execute(&mut host, UiCommand::ApplyLayoutPreset(id)).expect("known preset applies");
-    assert!(changed);
-    assert_eq!(host.preset_picked, vec![id]);
-
-    let error = execute(&mut host, UiCommand::ApplyLayoutPreset("no_such_preset"))
-        .expect_err("unknown preset refused");
-    assert!(error.message.contains("no_such_preset"));
-}
-
-#[test]
-fn move_context_chart_forwards_active_tab_and_indices() {
-    let mut host = FakeHost::default();
-    let changed = execute(&mut host, UiCommand::MoveContextChart { from: 1, to: 0 })
-        .expect("move context chart succeeds");
-    assert!(changed);
-    assert_eq!(host.context_moves, vec![(1, 1, 0)]);
 }
 
 #[test]

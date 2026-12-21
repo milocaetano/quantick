@@ -145,6 +145,7 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
 }
 fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
     use crate::layout_strip::StripAction;
+    use quantick_control_wire::workspace;
     let command = match action {
         Action::DescribeStrategy => MenuCommand::Ui(UiCommand::DescribeStrategy(Describe::Open)),
         Action::Row(id) => return settle_row(id, commands),
@@ -155,9 +156,9 @@ fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
         Action::CreateLayout => MenuCommand::Strip(StripAction::Create),
         Action::RenameLayout(id) => MenuCommand::Strip(StripAction::BeginRename(id)),
         Action::DeleteLayout(id) => MenuCommand::Strip(StripAction::Delete(id)),
-        Action::Preset(id) => MenuCommand::Ui(UiCommand::ApplyLayoutPreset(id)),
+        Action::Preset(id) => MenuCommand::Invoke(workspace::apply_preset(id)),
         Action::ContextCharts => MenuCommand::window(WindowAct::ToggleContextCharts),
-        Action::MoveChart { from, to } => MenuCommand::Ui(UiCommand::MoveContextChart { from, to }),
+        Action::MoveChart { from, to } => MenuCommand::Invoke(workspace::move_chart(from, to)),
         Action::Legend => MenuCommand::window(WindowAct::ToggleLegend),
         Action::Recent(path) => MenuCommand::window(WindowAct::OpenRecentDesk(path)),
     };

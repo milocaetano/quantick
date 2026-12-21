@@ -196,7 +196,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     apply_menu_command_on(
         &mut app,
         &ctx,
-        MenuCommand::Ui(UiCommand::ApplyLayoutPreset(preset.id)),
+        MenuCommand::Invoke(quantick_control_wire::workspace::apply_preset(preset.id)),
     );
     apply_menu_command_on(&mut app, &ctx, MenuCommand::window(WindowAct::ToggleLegend));
     apply_menu_command_on(
@@ -240,7 +240,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     apply_menu_command_on(
         &mut app,
         &ctx,
-        MenuCommand::Ui(UiCommand::ApplyLayoutPreset(preset.id)),
+        MenuCommand::Invoke(quantick_control_wire::workspace::apply_preset(preset.id)),
     );
     assert_eq!(app.active_tab().canvas.layout, preset_layout(2));
 }

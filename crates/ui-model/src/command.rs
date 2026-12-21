@@ -33,10 +33,6 @@ pub enum UiCommand {
     Canvas(CanvasCommand),
     /// One strategy-desk command sent by hand from the dock rail or window.
     StrategyDesk(DeskSent),
-    /// Apply a layout preset by id to the active tab (`layout.preset.apply`).
-    ApplyLayoutPreset(&'static str),
-    /// Move a context chart on the active tab (`layout.pane.move`).
-    MoveContextChart { from: usize, to: usize },
     /// Execute one desk act (`desk.*` / `settings.open`).
     Desk(DeskAct),
     /// Execute one paper trade command on the active tab's desk (`trade.*`).
