@@ -75,7 +75,8 @@ function __quantickIndicatorRun(input) {
     // Through JSON on every bar, as a live bar's state crosses, even one
     // `onBar` only mutated, so a batch and one bar per call give the same rows.
     const text = JSON.stringify(state === undefined ? null : state);
-    if (text !== undefined) state = JSON.parse(text);
+    if (text === undefined) throw new TypeError('the state is not JSON: return an object, array, number, string or boolean');
+    state = JSON.parse(text);
     if (result === null || result === undefined) return null;
     if (!isObject) return { not: typeof result };
     const { state: _, plots, ...rest } = result;

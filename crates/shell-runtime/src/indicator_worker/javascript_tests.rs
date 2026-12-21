@@ -123,6 +123,12 @@ fn a_faulting_script_shows_its_reason_on_its_pane_and_the_chart_keeps_plotting()
             "JS_THROWN: onBar: script threw: Error: boom",
         ),
         ("runaway.js", runaway, "JS_OUT_OF_TIME: onBar"),
+        (
+            "function-state.js",
+            "const meta = { kind: 'indicator', plots: ['x'] };\n\
+             function onBar() { return { state: () => 1, plots: { x: 1 } }; }",
+            "TypeError: the state is not JSON",
+        ),
     ];
     let started = Instant::now();
     let views = run(&rows.map(|(name, text, _)| (name, text)));
@@ -160,8 +166,8 @@ fn history_replayed_in_batches_plots_what_bars_closed_one_by_one_plot() {
         ),
         (
             "mutated",
-            "if (state === null) return { state: { n: NaN, count: 1 }, plots: { x: 0 } };\n\
-                     const s = state; s.count += 1; return {",
+            "if (state === null) return { state: { count: 1 }, plots: { x: 0 } };\n\
+             const s = state; if (!('n' in s)) s.n = NaN; s.count += 1; return {",
         ),
     ];
     let bars = bars();
