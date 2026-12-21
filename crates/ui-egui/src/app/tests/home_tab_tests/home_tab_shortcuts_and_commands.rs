@@ -211,7 +211,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     apply_menu_command_on(
         &mut app,
         &ctx,
-        MenuCommand::Ui(UiCommand::OpenOrderFlowPanel(PanelSection::L2)),
+        MenuCommand::OrderFlowPanel(PanelSection::L2),
     );
     frame(&mut app, &ctx);
     assert!(on_home(&app));

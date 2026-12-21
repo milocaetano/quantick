@@ -10,6 +10,7 @@ use eframe::egui;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_session::window_act::WindowAct;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
+use quantick_stores::ui_state::PanelSection;
 use quantick_ui_model::command::UiCommand;
 
 use crate::layout_strip::StripAction;
@@ -41,6 +42,10 @@ pub(in crate::app) enum MenuCommand {
     Strip(StripAction),
     /// `attention.mark.create`.
     TakeMark,
+    /// One `desk.*` or `settings.open` act, as the trader's hand.
+    Desk(DeskAct),
+    /// `orderflow.settings.open` on the active tab, on this section.
+    OrderFlowPanel(PanelSection),
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
 }
@@ -51,23 +56,23 @@ impl MenuCommand {
     }
 
     pub(in crate::app) const fn settings(section: SettingsSection) -> Self {
-        Self::Ui(UiCommand::Desk(DeskAct::OpenSettings(section)))
+        Self::Desk(DeskAct::OpenSettings(section))
     }
 
     /// Whether this changes or trades the chart on screen, so means nothing
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
     /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) const fn needs_chart(&self) -> bool {
-        use UiCommand::{ApplyLayoutPreset, MoveContextChart, OpenOrderFlowPanel, Trade, Window};
+        use UiCommand::{ApplyLayoutPreset, MoveContextChart, Trade, Window};
         matches!(
             self,
             Self::ToggleLayer(_)
                 | Self::SwitchLayoutIndex(_)
                 | Self::Strip(_)
+                | Self::OrderFlowPanel(_)
                 | Self::Ui(
                     ApplyLayoutPreset(_)
                         | MoveContextChart { .. }
-                        | OpenOrderFlowPanel(_)
                         | Trade(_)
                         | Window(
                             WindowAct::CloseReplay
@@ -155,7 +160,7 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::TakeMark);
     }
     if pressed(&SAVE_WORKSPACE_SHORTCUT) {
-        commands.push(MenuCommand::Ui(UiCommand::Desk(DeskAct::Save("shortcut"))));
+        commands.push(MenuCommand::Desk(DeskAct::Save("shortcut")));
     }
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
     if chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT) {

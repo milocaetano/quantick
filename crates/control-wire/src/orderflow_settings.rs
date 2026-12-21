@@ -8,6 +8,7 @@ use quantick_stores::ui_state::PanelSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::command::CommandId;
 use crate::launch_calls::LaunchCall;
 use crate::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 
@@ -33,6 +34,9 @@ pub fn launch_open(tab_id: u64, section: PanelSection) -> Option<LaunchCall> {
     };
     Some((OPEN_CAPABILITY_ID, serde_json::to_value(input).ok()?))
 }
+
+/// `orderflow.settings.open` by name, with the input it decodes.
+pub const OPEN_COMMAND: CommandId<SettingsOpenInput> = CommandId::new(OPEN_CAPABILITY_ID);
 
 impl From<PanelSection> for SettingsSection {
     fn from(section: PanelSection) -> Self {

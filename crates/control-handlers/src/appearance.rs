@@ -1,9 +1,9 @@
 //! Appearance decisions and errors over a headless store port.
-use crate::call::{register_typed_outside_replay, run_typed};
-use crate::lend::lent_host;
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::{Family, Lend};
 use crate::tabs::OpenTabs;
 use quantick_control::{
-    envelope::ActorContext,
     error::ControlError,
     id::{ModuleId, SnapshotScopeId},
     registry::{ModuleDescriptor, RegistryError},
@@ -16,7 +16,7 @@ use quantick_control_wire::appearance::{
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::appearance::{AppearanceError, AppearanceStore};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// The appearance owner, lent for one call.
 pub trait AppearancePort {
@@ -31,18 +31,26 @@ pub trait AppearanceRead {
     fn appearance_store(&self) -> &AppearanceStore;
 }
 
-lent_host! {
-    /// The door to the window's [`AppearancePort`].
-    pub trait AppearanceHost {
-        fn appearance(&mut self) -> Box<dyn AppearancePort + '_>;
-    }
-    impl From;
+/// The appearance family: every call borrows the window's [`AppearancePort`].
+pub struct Appearance;
+
+impl Family for Appearance {
+    type Lent<'a> = Box<dyn AppearancePort + 'a>;
 }
 
-pub fn register_actions<H: AppearanceHost + ?Sized, A>(
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: AppearancePort + 'a> From<T> for Box<dyn AppearancePort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}
+
+/// # Errors
+/// A capability is already docked.
+pub fn register_actions<H: Lend<Appearance> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    register_typed_outside_replay::<ApplyInput, ApplyResult, _, _>(registry, &APPEARANCE, apply)
+    dock_call::<ApplyInput, H, A>(registry)
 }
 pub fn register<H: OpenTabs<Workspace: AppearanceRead> + ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
@@ -87,14 +95,16 @@ fn state(store: &AppearanceStore) -> AppearanceSnapshot {
         load_failed: store.load_failed(),
     }
 }
-fn apply<H: AppearanceHost + ?Sized, A>(
-    host: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    run_typed(host, value, |host, input: ApplyInput| {
-        let mut owner = host.appearance();
+impl<H: Lend<Appearance> + ?Sized> Call<H> for ApplyInput {
+    type Input = Self;
+    type Answer = ApplyResult;
+    const SPEC: CallSpec = CallSpec::untraced(APPEARANCE);
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<ApplyResult, ControlError> {
+        let mut owner = host.lend();
         let before = owner.appearance_store().revision();
         apply_input(&mut *owner, input)?;
         owner.publish_appearance();
@@ -102,7 +112,7 @@ fn apply<H: AppearanceHost + ?Sized, A>(
             changed: owner.appearance_store().revision() != before,
             state: state(owner.appearance_store()),
         })
-    })
+    }
 }
 pub fn apply_input<P: AppearancePort + ?Sized>(
     host: &mut P,

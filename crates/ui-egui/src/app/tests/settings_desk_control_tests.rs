@@ -309,18 +309,27 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
 #[test]
 fn the_desk_door_settles_the_record_row_and_the_window_the_agent_rows() {
     use crate::app::chrome::settings::settle;
-    use quantick_control_handlers::desk::DeskHost as _;
+    use quantick_control_handlers::{desk::Desk, lend::Lend};
     use quantick_control_wire::settings_sections::SettingsAct;
     use quantick_ui_model::settings_window::Action;
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
-    let record = !app.as_window().desk().unwrap().readings().record_deals;
+    let record = !Lend::<Desk>::lend(app.as_window())
+        .unwrap()
+        .readings()
+        .record_deals;
     let act = SettingsAct::RecordDeals(record);
-    app.as_window().desk().unwrap().settle(act).unwrap();
+    Lend::<Desk>::lend(app.as_window())
+        .unwrap()
+        .settle(act)
+        .unwrap();
     assert_eq!(app.chrome.record_deals, Some(record));
     assert_eq!(
-        app.as_window().desk().unwrap().readings().record_deals,
+        Lend::<Desk>::lend(app.as_window())
+            .unwrap()
+            .readings()
+            .record_deals,
         record
     );
     app.control.control_access = None;
