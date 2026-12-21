@@ -34,6 +34,7 @@ thiserror = { workspace = true }
 # The socket-rule tests start a run in a private descriptor directory and
 # hold an answer after its write, through the test seams.
 quantick-gateway = { path = ".", features = ["test-support"] }
+quantick-test-support = { path = "../test-support" }
 
 [lints]
 workspace = true

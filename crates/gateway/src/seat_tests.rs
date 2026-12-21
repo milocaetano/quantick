@@ -539,10 +539,9 @@ impl quantick_control_host::clock::HostClock for FixedClock {
 
 #[test]
 fn a_grant_edit_while_on_restarts_access_under_the_new_grant() {
-    let directory =
-        std::env::temp_dir().join(format!("quantick-seat-reopen-{}", std::process::id()));
+    let directory = crate::scratch::ScratchDir::new("seat-reopen");
     let (mut seat, gateway) = enabled();
-    seat.last_opener = Some(opener(directory.clone()));
+    seat.last_opener = Some(opener(directory.join("instances")));
     let alice = connection(7);
     connect(&mut seat, &alice);
     assert_eq!(
@@ -568,13 +567,13 @@ fn a_grant_edit_while_on_restarts_access_under_the_new_grant() {
     );
     assert!(seat.reopen.is_none());
     assert_eq!(seat.shutdown_for_exit(), Door::Closed);
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[test]
 fn turning_access_off_cancels_a_pending_restart() {
     let (mut seat, _gateway) = enabled();
-    seat.last_opener = Some(opener(PathBuf::new()));
+    let directory = crate::scratch::ScratchDir::new("seat-reopen-cancel");
+    seat.last_opener = Some(opener(directory.join("instances")));
     assert_eq!(seat.request_permission(chart(), false, true), Door::Closed);
     assert_eq!(seat.request_disable(), Door::Closed);
     seat.lifecycle_tx
