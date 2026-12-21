@@ -1,14 +1,14 @@
 //! Bounded facts bridging ingestion to an asynchronous tape publication.
-use super::dots::{DotHorizon, fold_dots, native_grouping, window_start};
-use super::tiers::{SizeScale, TierClusters, native_tape_primitives, tier_primitives};
-use super::{
-    AggressionPrimitive, DOT_WINDOW_LADDER_MS, HeatmapProjection, PendingInputs, PriceWindow,
-    TapeFacts, TapeOverlay, VolumeDots, dot_full_quantity,
-};
 use crate::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
 use crate::history::{Aggression, RecordedOpenings};
 use crate::interaction::{AggressionCluster, cluster_aggressions, sort_clusters};
+use crate::projection::dots::{DotHorizon, fold_dots, native_grouping, window_start};
+use crate::projection::tiers::{SizeScale, TierClusters, native_tape_primitives, tier_primitives};
+use crate::projection::{
+    AggressionPrimitive, DOT_WINDOW_LADDER_MS, HeatmapProjection, PendingInputs, PriceWindow,
+    TapeFacts, TapeOverlay, VolumeDots, dot_full_quantity,
+};
 use crate::timeline::BarTimeline;
 use quantick_engine::Trade;
 use rust_decimal::Decimal;
@@ -17,8 +17,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use super::model::f64_span;
-use super::pending_overlay::{OverlayCells, OverlayFrame};
+use crate::projection::model::f64_span;
+use crate::projection::pending_overlay::{OverlayCells, OverlayFrame};
 
 /// A view owns this suffix; a frame-bound receipt retires its raw facts.
 /// Retained id/time metadata keeps capacity eviction identical after receipt.
@@ -325,7 +325,7 @@ fn touched_keys(
 /// [`PendingTape::project`] over any suffix: `evicted_through_ms` and
 /// `opening_bursts` already span the suffix and the published frame.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn project_suffix<'t>(
+pub(in crate::projection) fn project_suffix<'t>(
     trades: impl Iterator<Item = &'t Trade>,
     evicted_through_ms: Option<i64>,
     opening_bursts: Vec<i64>,

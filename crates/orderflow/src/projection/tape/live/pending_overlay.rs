@@ -13,11 +13,11 @@ use std::sync::Arc;
 use quantick_engine::Trade;
 use rust_decimal::Decimal;
 
-use super::dots::{DotHorizon, fold_dots, window_start};
-use super::{HeatmapProjection, TapeFacts, VolumeDots};
 use crate::grouping::EffectiveGrouping;
 use crate::history::Aggression;
 use crate::interaction::{AggressionCluster, cluster_aggressions, cluster_order, sort_clusters};
+use crate::projection::dots::{DotHorizon, fold_dots, window_start};
+use crate::projection::{HeatmapProjection, TapeFacts, VolumeDots};
 
 /// What the cells were folded against.
 #[derive(Clone)]
@@ -52,7 +52,7 @@ struct KeyCells {
 }
 
 /// The overlay's cells, kept from one frame to the next.
-pub(super) struct OverlayCells {
+pub(in crate::projection) struct OverlayCells {
     basis: Basis,
     from_ms: i64,
     evicted_through_ms: Option<i64>,
@@ -62,13 +62,13 @@ pub(super) struct OverlayCells {
     drawn: Option<Arc<[AggressionCluster]>>,
 }
 
-pub(super) struct OverlayFrame<'a> {
-    pub(super) published: &'a Arc<HeatmapProjection>,
-    pub(super) facts: &'a TapeFacts,
-    pub(super) native: EffectiveGrouping,
-    pub(super) dots: &'a VolumeDots,
-    pub(super) from_ms: i64,
-    pub(super) evicted_through_ms: Option<i64>,
+pub(in crate::projection) struct OverlayFrame<'a> {
+    pub(in crate::projection) published: &'a Arc<HeatmapProjection>,
+    pub(in crate::projection) facts: &'a TapeFacts,
+    pub(in crate::projection) native: EffectiveGrouping,
+    pub(in crate::projection) dots: &'a VolumeDots,
+    pub(in crate::projection) from_ms: i64,
+    pub(in crate::projection) evicted_through_ms: Option<i64>,
 }
 
 impl OverlayFrame<'_> {
@@ -133,7 +133,7 @@ impl OverlayFrame<'_> {
 impl OverlayCells {
     /// The overlay's cells for `frame` over the pending `trades`, carrying on
     /// from `kept` where nothing but new prints changed.
-    pub(super) fn fold(
+    pub(in crate::projection) fn fold(
         kept: Option<Self>,
         frame: &OverlayFrame<'_>,
         trades: &std::collections::VecDeque<(u64, Trade)>,

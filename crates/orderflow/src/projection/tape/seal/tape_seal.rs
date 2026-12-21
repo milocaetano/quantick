@@ -13,13 +13,13 @@ use std::sync::{Arc, OnceLock};
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
-use super::dots::{native_grouping, window_start};
-use super::{
-    AggressionPrimitive, CellRun, HeatmapProjection, PriceWindow, TapeFacts, VolumeDots, pending,
-};
 use crate::HeatmapConfig;
 use crate::config::theme::OrderflowRenderStyle;
 use crate::interaction::AggressionCluster;
+use crate::projection::dots::{native_grouping, window_start};
+use crate::projection::{
+    AggressionPrimitive, CellRun, HeatmapProjection, PriceWindow, TapeFacts, VolumeDots, pending,
+};
 use crate::rebuild_cause::TapeRefold;
 use crate::timeline::BarTimeline;
 
@@ -172,7 +172,7 @@ fn sealed_cells<'a>(
 
 /// Where the cells of `facts` whose window starts in `from_ms..through_ms`
 /// lie. Cells are ordered by their first execution, so the run is contiguous.
-pub(super) fn window_run(
+pub(in crate::projection) fn window_run(
     facts: &TapeFacts,
     from_ms: i64,
     through_ms: i64,

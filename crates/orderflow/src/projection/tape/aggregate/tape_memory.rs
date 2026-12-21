@@ -7,29 +7,27 @@ use std::sync::atomic::{self, AtomicBool};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::dots::window_start;
-use super::model::f64_span;
-use super::tape::{TapeReference, position_tape_with};
-use super::tape_group::{
-    Group, NativeKey, PreviewDot, SettledReference, merge_groups, preview_groups,
-};
-use super::tiers::aggression_primitive;
-use super::{
-    AggressionPrimitive, DotSizing, PriceWindow, TapeDotGeometry, TapeFacts, TapeLineage,
-    TapeOverlay, draws_bubble, normalized_area_size,
-};
 use crate::config::theme::OrderflowRenderStyle;
 use crate::config::{BubbleStyle, DisplayFloor, LiveLaneStyle};
 use crate::interaction::AggressionCluster;
+use crate::projection::dots::window_start;
+use crate::projection::model::f64_span;
+use crate::projection::tape::{TapeReference, position_tape_with};
+use crate::projection::tape_group::{
+    Group, NativeKey, PreviewDot, SettledReference, merge_groups, preview_groups,
+};
+use crate::projection::tiers::aggression_primitive;
+use crate::projection::{
+    AggressionPrimitive, DotSizing, PriceWindow, TapeDotGeometry, TapeFacts, TapeLineage,
+    TapeOverlay, draws_bubble, normalized_area_size,
+};
 
 #[cfg(test)]
-#[path = "tests/dots_tests/tape_tests/native_fact_tests.rs"]
+#[path = "native_fact_tests.rs"]
 mod native_fact_tests;
 
-#[path = "tape_past_memory.rs"]
 mod past;
 
-#[path = "tape_work.rs"]
 mod work;
 pub use work::TapeWork;
 

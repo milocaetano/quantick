@@ -10,11 +10,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::super::dots::window_start;
-use super::super::tape::{TapeReference, sort_unique_after};
 use super::{Group, NativeKey, SettledReference, merge_groups, preview_groups};
 use crate::config::{BubbleStyle, LiveLaneStyle};
 use crate::history::{AggressorSide, RestingSide};
+use crate::projection::dots::window_start;
+use crate::projection::tape::{TapeReference, sort_unique_after};
 use crate::projection::{
     AggressionPrimitive, DotSizing, PriceWindow, TapeDotGeometry, TapeDotView,
 };

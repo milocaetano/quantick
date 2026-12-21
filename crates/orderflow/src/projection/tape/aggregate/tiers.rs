@@ -8,14 +8,6 @@
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::constants::{
-    SCREEN_FRACTION_APPROXIMATE_MAX, SCREEN_FRACTION_APPROXIMATE_MIN,
-    SCREEN_FRACTION_BOUNDARY_TOLERANCE,
-};
-use super::dots::{DotHorizon, VolumeDots, fold_dots, native_grouping, window_start};
-use super::model::{
-    AggressionPrimitive, PriceWindow, UnbuiltMarks, normalized_area_size, price_span,
-};
 use crate::LiquidityHistory;
 use crate::config::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
@@ -24,46 +16,54 @@ use crate::interaction::{
     AggressionCluster, cluster_aggressions, merge_dust_clusters, regionalize_clusters,
     summarize_clusters,
 };
+use crate::projection::constants::{
+    SCREEN_FRACTION_APPROXIMATE_MAX, SCREEN_FRACTION_APPROXIMATE_MIN,
+    SCREEN_FRACTION_BOUNDARY_TOLERANCE,
+};
+use crate::projection::dots::{DotHorizon, VolumeDots, fold_dots, native_grouping, window_start};
+use crate::projection::model::{
+    AggressionPrimitive, PriceWindow, UnbuiltMarks, normalized_area_size, price_span,
+};
 use crate::timeline::BarTimeline;
 
 /// Where one tier is cut out of the retained tape: which prints it owns, and
 /// which of those belong on the tape rather than in a bar slot.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct TierCut<'a> {
+pub(in crate::projection) struct TierCut<'a> {
     /// Half-open `[from, until)` in exchange milliseconds.
-    pub(super) range: (Option<i64>, Option<i64>),
+    pub(in crate::projection) range: (Option<i64>, Option<i64>),
     // Where the tape begins, for the live half; `None` for the settled half.
     // Carried here rather than read off the timeline so the cached settled
     // half never depends on the lane's left edge, which moves with every print.
-    pub(super) tape_from_ms: Option<i64>,
+    pub(in crate::projection) tape_from_ms: Option<i64>,
     /// Where the walk may stop ([`LiquidityHistory::aggressions_between`]).
     /// `None` walks to the newest delivery.
-    pub(super) reach_ms: Option<i64>,
+    pub(in crate::projection) reach_ms: Option<i64>,
     /// The volume-dot windows, when the tier keys dots; the tape's window
     /// also decides which prints are the tape's.
-    pub(super) dots: Option<&'a VolumeDots>,
+    pub(in crate::projection) dots: Option<&'a VolumeDots>,
     /// Keep the native tier's prints before the tape's first window among
     /// the tape's, to be matched with reductions and dropped (`match_native`).
-    pub(super) match_before_tape: bool,
+    pub(in crate::projection) match_before_tape: bool,
 }
 
 /// The price resolutions the two views cluster on: the slots fuse prints into
 /// the candles' visual row, the tape never does.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct TierGrouping {
+pub(in crate::projection) struct TierGrouping {
     /// The adaptive display grouping.
-    pub(super) slots: EffectiveGrouping,
+    pub(in crate::projection) slots: EffectiveGrouping,
     /// Capture resolution, always.
-    pub(super) lane: EffectiveGrouping,
+    pub(in crate::projection) lane: EffectiveGrouping,
 }
 
 /// The clustered prints of one stretch of the chart, in both views.
-pub(super) struct TierClusters {
+pub(in crate::projection) struct TierClusters {
     /// Raw prints, placed by the live edge they are measured from.
-    pub(super) tape: Vec<AggressionCluster>,
+    pub(in crate::projection) tape: Vec<AggressionCluster>,
     /// Prints read against the bar they belong to.
-    pub(super) slot: Vec<AggressionCluster>,
-    pub(super) tape_facts: Option<Vec<AggressionCluster>>,
+    pub(in crate::projection) slot: Vec<AggressionCluster>,
+    pub(in crate::projection) tape_facts: Option<Vec<AggressionCluster>>,
 }
 
 /// Cluster the retained prints timestamped inside `range`, as `[from, until)`.
@@ -77,7 +77,7 @@ pub(super) struct TierClusters {
 /// folded into dots later (`refine_tier`). A print is the tape's while its tape
 /// window starts at or after the tape does, so a window never straddles the
 /// divider; a candle dot needs its bar on screen.
-pub(super) fn cluster_tier(
+pub(in crate::projection) fn cluster_tier(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
     prices: PriceWindow,
@@ -166,7 +166,7 @@ pub(super) fn cluster_tier(
 /// to reductions, and then take the fixed floor only: the dust merge's moving
 /// reference makes marks blink, and the regional fold and summary are what a
 /// dot replaces.
-pub(super) fn refine_tier(
+pub(in crate::projection) fn refine_tier(
     mut tier: TierClusters,
     config: &HeatmapConfig,
     prints: SizeScale<'_>,
@@ -251,7 +251,7 @@ pub(super) fn refine_tier(
 /// ([`LiquidityHistory::bubble_size_reference_at`]), so later prints never
 /// resize a bubble already drawn.
 #[derive(Clone, Copy)]
-pub(super) enum SizeScale<'a> {
+pub(in crate::projection) enum SizeScale<'a> {
     Fixed(Decimal),
     Prints(&'a LiquidityHistory),
     Summaries(&'a LiquidityHistory),
@@ -260,10 +260,13 @@ pub(super) enum SizeScale<'a> {
 impl SizeScale<'_> {
     /// The `(prints, slots)` scales of `history`'s marks: volume dots read
     /// their own full quantity; slots read the summary scale while summarizing.
-    pub(super) fn of(history: &LiquidityHistory, dots: bool) -> (SizeScale<'_>, SizeScale<'_>) {
+    pub(in crate::projection) fn of(
+        history: &LiquidityHistory,
+        dots: bool,
+    ) -> (SizeScale<'_>, SizeScale<'_>) {
         let config = history.config();
         let prints = if dots {
-            SizeScale::Fixed(super::dot_full_quantity(config))
+            SizeScale::Fixed(crate::projection::dot_full_quantity(config))
         } else {
             SizeScale::Prints(history)
         };
@@ -276,7 +279,7 @@ impl SizeScale<'_> {
     }
 
     /// The full-size quantity of a mark begun at `time_ms`.
-    pub(super) fn at(self, time_ms: i64) -> Decimal {
+    pub(in crate::projection) fn at(self, time_ms: i64) -> Decimal {
         match self {
             Self::Fixed(quantity) => quantity,
             Self::Prints(history) => history.bubble_size_reference_at(time_ms),
@@ -291,7 +294,7 @@ impl SizeScale<'_> {
 /// the open window at NOW; mixed panes use cell centres; candle dots sit at
 /// their bar's slot centre. A tape dot off the price window keeps a y outside
 /// `[0, 1]` (the painter clips), so the candle axis never blanks the tape.
-pub(super) fn tier_primitives(
+pub(in crate::projection) fn tier_primitives(
     marks: TierClusters,
     timeline: &BarTimeline,
     prices: PriceWindow,
@@ -353,7 +356,7 @@ pub(super) fn tier_primitives(
 
 /// What [`native_tape_primitives`] would place of `clusters`, without
 /// building a mark: how many, and where they traded.
-pub(super) fn native_tape_summary<'a>(
+pub(in crate::projection) fn native_tape_summary<'a>(
     clusters: impl IntoIterator<Item = &'a AggressionCluster>,
     timeline: &BarTimeline,
     prices: PriceWindow,
@@ -375,7 +378,7 @@ pub(super) fn native_tape_summary<'a>(
 }
 
 /// Place native facts directly, without another cluster buffer.
-pub(super) fn native_tape_primitives(
+pub(in crate::projection) fn native_tape_primitives(
     clusters: impl IntoIterator<Item = AggressionCluster>,
     timeline: &BarTimeline,
     prices: PriceWindow,
@@ -408,7 +411,7 @@ pub(super) fn native_tape_primitives(
 /// One frame's lane geometry, resolved once rather than per tape cell.
 /// Equal geometries place a native cell on the same mark.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct TapeExecutionGeometry {
+pub(in crate::projection) struct TapeExecutionGeometry {
     from: Decimal,
     duration: Decimal,
     screen_duration: Option<f64>,
@@ -421,7 +424,7 @@ pub(super) struct TapeExecutionGeometry {
 }
 
 impl TapeExecutionGeometry {
-    pub(super) fn resolve(
+    pub(in crate::projection) fn resolve(
         timeline: &BarTimeline,
         dots: &VolumeDots,
         prices: PriceWindow,
@@ -490,11 +493,11 @@ fn screen_fraction(
 }
 
 /// The centre of a dot's level: where it is drawn, on its cell's grid.
-pub(super) fn level_centre(cluster: &AggressionCluster) -> Decimal {
+pub(in crate::projection) fn level_centre(cluster: &AggressionCluster) -> Decimal {
     cluster.price_bucket + cluster.price_span / Decimal::TWO
 }
 
-pub(super) fn aggression_primitive(
+pub(in crate::projection) fn aggression_primitive(
     cluster: AggressionCluster,
     x: f64,
     y: f64,

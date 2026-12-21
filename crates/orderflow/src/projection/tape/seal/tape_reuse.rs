@@ -3,7 +3,7 @@
 //! Cells before the previous publication's seal are final, so the live pass
 //! keeps them, shared rather than copied ([`NativeCells`]), and folds only
 //! later prints. Anything that could make an old
-//! cell differ (another [`TapeKey`](super::TapeKey), coverage over what the
+//! cell differ (another [`TapeKey`](crate::projection::TapeKey), coverage over what the
 //! tape shows, a tape reaching further back, a horizon moving back, a print
 //! behind the seal) refolds all.
 //!
@@ -18,16 +18,16 @@ use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 
-use super::dots::window_start;
-use super::tape_seal::window_run;
-use super::tiers::TierClusters;
-use super::{NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots};
 use crate::HeatmapConfig;
 use crate::LiquidityHistory;
 use crate::config::DisplayFloor;
 use crate::grouping::{GroupingWindow, sweep_grouped_runs};
 use crate::history::CoverageSegment;
 use crate::interaction::{AggressionCluster, LiquidityEvent, correlate_carried, liquidity_events};
+use crate::projection::dots::window_start;
+use crate::projection::tape_seal::window_run;
+use crate::projection::tiers::TierClusters;
+use crate::projection::{NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots};
 use crate::rebuild_cause::TapeRefold;
 use crate::timeline::BarTimeline;
 
@@ -83,7 +83,10 @@ pub(crate) struct NativeInputs<'a> {
 }
 
 /// Whether a live pass correlates reductions with prints at all.
-pub(super) fn evidence_on(config: &HeatmapConfig, coverage: &[CoverageSegment]) -> bool {
+pub(in crate::projection) fn evidence_on(
+    config: &HeatmapConfig,
+    coverage: &[CoverageSegment],
+) -> bool {
     config.liquidity_events_enabled() && !coverage.is_empty()
 }
 
@@ -228,7 +231,7 @@ fn refold_if(refolds: bool, cause: TapeRefold) -> Result<(), TapeRefold> {
 /// on. Two coverages that clip alike key every instant there alike, so a
 /// truncation raising the first segment's start to a cutoff at or before
 /// `from_ms` changes nothing a fold of that range read.
-pub(super) fn clipped(
+pub(in crate::projection) fn clipped(
     coverage: &[CoverageSegment],
     (from_ms, until_ms): (i64, i64),
 ) -> impl Iterator<Item = (u64, i64, Option<i64>)> + '_ {
@@ -252,7 +255,7 @@ pub(super) fn clipped(
 /// A sweep yields the same reduction for every instant after its own start,
 /// so the two never disagree, and the live half never waits for the settled
 /// half's cadence to learn of a reduction.
-pub(super) fn live_reductions(
+pub(in crate::projection) fn live_reductions(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
     prices: PriceWindow,
@@ -295,7 +298,7 @@ pub(super) fn live_reductions(
 ///
 /// Returns every reduction of the live half, matched, and what the next pass
 /// continues from.
-pub(super) fn match_native(
+pub(in crate::projection) fn match_native(
     tier: &mut TierClusters,
     inputs: &NativeInputs<'_>,
     continuation: Option<Continuation<'_>>,
@@ -398,16 +401,16 @@ fn carried_evidence(
 
 /// The sealed cells of a previous publication a continued pass keeps.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct CopiedCells<'a> {
-    pub(super) previous: &'a TapeFacts,
+pub(in crate::projection) struct CopiedCells<'a> {
+    pub(in crate::projection) previous: &'a TapeFacts,
     /// The lane's start: no earlier window is copied.
-    pub(super) from_ms: Option<i64>,
+    pub(in crate::projection) from_ms: Option<i64>,
     /// The seal: the last window copied ends before it.
-    pub(super) through_ms: i64,
+    pub(in crate::projection) through_ms: i64,
     /// The eviction horizon: no window it has passed is copied.
-    pub(super) evicted_through_ms: Option<i64>,
+    pub(in crate::projection) evicted_through_ms: Option<i64>,
     /// The native tape's window width.
-    pub(super) window_ms: i64,
+    pub(in crate::projection) window_ms: i64,
 }
 
 impl<'a> CopiedCells<'a> {
@@ -428,18 +431,21 @@ impl<'a> CopiedCells<'a> {
 
     /// The cells of the windows from the lane start up to the seal that the
     /// eviction horizon has not passed.
-    pub(super) fn cells(self) -> impl Iterator<Item = &'a AggressionCluster> {
+    pub(in crate::projection) fn cells(self) -> impl Iterator<Item = &'a AggressionCluster> {
         self.previous.clusters.range(self.kept()).iter()
     }
 
     /// The copied cells the display floor shows.
-    pub(super) fn shown(self, floor: DisplayFloor) -> impl Iterator<Item = &'a AggressionCluster> {
+    pub(in crate::projection) fn shown(
+        self,
+        floor: DisplayFloor,
+    ) -> impl Iterator<Item = &'a AggressionCluster> {
         self.cells().filter(move |cell| floor.shows(cell.quantity))
     }
 
     /// The copied cells, shared with the previous publication, followed by
     /// the `fresh` ones this pass folded after the seal.
-    pub(super) fn continued(self, fresh: Vec<AggressionCluster>) -> NativeCells {
+    pub(in crate::projection) fn continued(self, fresh: Vec<AggressionCluster>) -> NativeCells {
         NativeCells::continued(&self.previous.clusters, self.kept(), fresh)
     }
 }
@@ -451,7 +457,7 @@ impl<'a> CopiedCells<'a> {
 /// previous publication again ([`CopiedCells::shown`]) and never clones
 /// them. Returns the quantity the floor keeps off the canvas among the
 /// copied cells.
-pub(super) fn continue_tape(
+pub(in crate::projection) fn continue_tape(
     marks: &mut TierClusters,
     copied: CopiedCells<'_>,
     floor: DisplayFloor,

@@ -13,7 +13,6 @@ use crate::config::{BubbleStyle, LiveLaneStyle};
 use crate::projection::constants::{MAX_PAST_BLOCKS, PAST_PRICE_SPAN_BAND};
 use crate::projection::{AggressionPrimitive, DotSizing, PastTape, PriceWindow, TapeDotGeometry};
 
-#[path = "tape_past_stable.rs"]
 mod stable;
 
 #[derive(Debug, Clone, Copy, PartialEq)]

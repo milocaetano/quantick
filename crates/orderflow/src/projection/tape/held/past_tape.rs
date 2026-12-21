@@ -6,20 +6,20 @@ use std::sync::Arc;
 
 use quantick_engine::Bar;
 
-use super::constants::{HELD_BOOK_PIECES_PER_FOLD_PIECE, HELD_FOLD_PIECE_MS};
-use super::dots::window_start;
-use super::model::price_span;
-use super::past_book::BookRead;
-use super::past_fold::{self, FoldRead, HeldFold, PastFold};
-use super::past_heat::PastHeat;
-use super::tiers::{SizeScale, TapeExecutionGeometry, native_tape_primitives};
-use super::{
-    DotHorizon, HeatmapProjection, NativeCells, PriceWindow, SettledProjection, TapeFacts, TapeKey,
-    TierCut, TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
-};
 use crate::LiquidityHistory;
 use crate::grouping::EffectiveGrouping;
 use crate::interaction::AggressionCluster;
+use crate::projection::constants::{HELD_BOOK_PIECES_PER_FOLD_PIECE, HELD_FOLD_PIECE_MS};
+use crate::projection::dots::window_start;
+use crate::projection::model::price_span;
+use crate::projection::past_book::BookRead;
+use crate::projection::past_fold::{self, FoldRead, HeldFold, PastFold};
+use crate::projection::past_heat::PastHeat;
+use crate::projection::tiers::{SizeScale, TapeExecutionGeometry, native_tape_primitives};
+use crate::projection::{
+    DotHorizon, HeatmapProjection, NativeCells, PriceWindow, SettledProjection, TapeFacts, TapeKey,
+    TierCut, TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
+};
 use crate::rebuild_cause::TapeFold;
 use crate::timeline::{BarTimeline, LiveEdge};
 
@@ -146,7 +146,7 @@ impl PastTape {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FoldStep<'a> {
     /// Pieces of marks this pass may fold
-    /// ([`HELD_FOLD_PIECES_PER_PASS`](super::constants::HELD_FOLD_PIECES_PER_PASS));
+    /// ([`HELD_FOLD_PIECES_PER_PASS`](crate::projection::constants::HELD_FOLD_PIECES_PER_PASS));
     /// the book reads [`HELD_BOOK_PIECES_PER_FOLD_PIECE`] times as many.
     pub(crate) pieces: usize,
     /// The last whole held tape and what its marks were folded from, while
