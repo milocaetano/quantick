@@ -269,6 +269,60 @@ fn one_pass_draws_the_minute_nearest_the_edge() {
     }
 }
 
+/// A held tape stays published through a request that returns before the
+/// held tape is drawn (no price axis) and one that drops its fold (no
+/// lane), and the hold goes on to the tape folded at once.
+#[test]
+fn a_request_that_draws_no_held_tape_keeps_the_one_published() {
+    let blank = |session: &Session| {
+        let mut ask = request(session, 0, session.bars.len(), 2);
+        ask.price_range = (f64::NAN, f64::NAN);
+        ask
+    };
+    let laneless = |session: &Session| {
+        let mut ask = request(session, 0, session.bars.len(), 2);
+        ask.lane = false;
+        ask
+    };
+    type Ask = fn(&Session) -> ProjectionRequest;
+    let rows: [(&str, Ask, u64); 2] = [("no axis", blank, 0), ("no lane", laneless, 1)];
+    let ask = |session: &Session| request(session, 0, session.bars.len(), 2);
+    for (row, odd, drops) in rows {
+        let mut session = session(11, false, SHORT_WINDOW_MS);
+        let end_ms = session.latest_ms - BACK_MS;
+        session.engine.project(&ask(&session), SettledAge::Due);
+        session.engine.set_tape_end(Some(end_ms));
+        session.engine.project(&ask(&session), SettledAge::Due);
+        let before = session.engine.published().past_tape;
+        assert!(
+            before.is_some(),
+            "row {row}: the first pass publishes a tape"
+        );
+        session.engine.project(&odd(&session), SettledAge::Due);
+        let published = session.engine.published();
+        assert_eq!(
+            published.past_tape, before,
+            "row {row}: the tape published changed"
+        );
+        assert!(
+            published.rebuilds.held_dropped >= drops,
+            "row {row}: drops counted"
+        );
+        assert_eq!(
+            published.rebuilds.held_shown_end_ms,
+            Some(end_ms),
+            "row {row}"
+        );
+        let passes = until_whole(&mut session, ask, row);
+        assert!(passes.shown, "row {row}: a pass published no tape");
+        assert_eq!(
+            session.engine.published().past_tape,
+            Some(folded_at_once(SHORT_WINDOW_MS, |_| (), ask, end_ms)),
+            "row {row}: the hold ends on the tape folded at once"
+        );
+    }
+}
+
 /// A pan that leaves the held blocks, back one block and then forward
 /// again, copies the block the whole tape shares and folds only the one it
 /// never held, while that whole tape stays drawn; the tape it ends on is

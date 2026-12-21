@@ -105,6 +105,27 @@ impl HeldTape {
     pub(super) fn folding(&self) -> bool {
         self.pass.pending > 0
     }
+
+    /// A hold whose fold and book were dropped, keeping the tapes it
+    /// published in `epoch`: the next pass folds again from the one drawn
+    /// and the pane never goes blank meanwhile. A partial tape kept stays
+    /// partial, so no pass reuses it as whole.
+    fn kept(
+        shown: Option<(Arc<PastTape>, Option<PastFold>)>,
+        partial: Option<Arc<PastTape>>,
+        epoch: u64,
+    ) -> Option<Self> {
+        let tape = partial.as_ref().or(shown.as_ref().map(|(tape, _)| tape))?;
+        Some(Self {
+            tape: Arc::clone(tape),
+            epoch,
+            fold: None,
+            book: None,
+            pass: FoldPass::default(),
+            shown: shown.map(|(tape, _)| (tape, None)),
+            partial,
+        })
+    }
 }
 
 impl ViewAsk {
@@ -133,13 +154,26 @@ impl BookEngine {
     pub fn set_tape_end(&mut self, end_ms: Option<i64>) {
         self.view.tape_end_ms = end_ms;
         if end_ms.is_none() {
-            self.drop_held();
+            self.release_held();
         }
     }
 
-    /// Let the held tape go, journalling a fold in pieces it abandons.
-    pub(super) fn drop_held(&mut self) {
+    /// Let the held tape go with its hold, live again or drawn on other
+    /// settings, journalling a fold in pieces it abandons.
+    pub(super) fn release_held(&mut self) {
         self.view.held = None;
+        self.rebuilds.held_shown_end_ms = None;
+        self.note_held_pass(FoldPass::default(), true);
+    }
+
+    /// Drop the held tape's fold, journalling a fold in pieces it abandons
+    /// and counting the drop apart from a whole fold; `kept`, the hold it
+    /// still publishes ([`HeldTape::kept`]), stays.
+    fn drop_held(&mut self, kept: Option<HeldTape>) {
+        self.view.held = kept;
+        let shown = self.view.held.as_ref().and_then(HeldTape::shown);
+        self.rebuilds
+            .note_held_dropped(shown.map(|tape| tape.end_ms));
         self.note_held_pass(FoldPass::default(), true);
     }
 
@@ -217,7 +251,9 @@ impl BookEngine {
         let spent = clock.since(started);
         let cost_us = u64::try_from(spent.as_micros()).unwrap_or(u64::MAX);
         let Some((tape, folded, next, partial)) = drawn else {
-            self.drop_held();
+            // Only a tape folded in this epoch stays published.
+            let kept = frozen.then(|| HeldTape::kept(shown, partial, epoch));
+            self.drop_held(kept.flatten());
             return;
         };
         let fold = match folded {
@@ -250,6 +286,8 @@ impl BookEngine {
             shown,
             partial,
         });
+        let shown = self.view.held.as_ref().and_then(HeldTape::shown);
+        self.rebuilds.held_shown_end_ms = shown.map(|tape| tape.end_ms);
     }
 
     /// The past tape for this request, beside — never inside — its frame,
@@ -286,8 +324,11 @@ impl BookEngine {
             .as_ref()
             .map_or(0, |zoom| zoom.tape_lead_ms(window_ms));
         let lead = (lead_ms, request.tape_lead_capped());
-        // A tape whose fold stopped short is gone on from, never reused.
-        let reusable = held.as_ref().filter(|_| reusable && pass.pending == 0);
+        // A tape whose fold stopped short is gone on from, never reused, and
+        // so is a partial tape a dropped fold left published.
+        let reusable = held
+            .as_ref()
+            .filter(|_| reusable && pass.pending == 0 && near.is_none());
         if let Some(reused) = reusable.and_then(|held| {
             held.reused_at(
                 (latest_end, window_ms),

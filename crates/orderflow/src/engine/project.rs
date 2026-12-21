@@ -204,7 +204,6 @@ impl BookEngine {
         let held_rows = held_rows.or(self.view.rows);
         let rows = PriceRows::next(held_rows.as_ref(), request.price_range);
         let layout = request.layout(&rows);
-        let held = self.view.held.take();
         if !self.config.any_layer_enabled() {
             return None;
         }
@@ -290,6 +289,9 @@ impl BookEngine {
             }
         };
 
+        // Taken past every early return, so a request that draws nothing
+        // never loses the held tape.
+        let held = self.view.held.take();
         let live_key = LiveKey {
             request: request.clone(),
             settled_revision: self.settled_revision,
