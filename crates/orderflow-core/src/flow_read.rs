@@ -371,8 +371,7 @@ enum Resume {
     Point,
 }
 
-#[doc(hidden)]
-pub enum Paged {
+enum Paged {
     Done,
     /// The cap was reached with `next_key` still to visit.
     Cut {
@@ -386,8 +385,7 @@ pub enum Paged {
 
 /// Visit `items`, in key order, after passing over `window.skip` of them,
 /// until the cap is reached; it pulls at most `window.needed()` of them.
-#[doc(hidden)]
-pub fn page<'h, T: 'h>(
+fn page<'h, T: 'h>(
     items: impl IntoIterator<Item = (i64, &'h T)>,
     window: FlowWindow,
     visit: &mut Visit<'_, T>,
@@ -422,8 +420,7 @@ pub fn page<'h, T: 'h>(
 /// The runs intersecting `[from_ms, until_ms)`, keyed by their end clamped
 /// to the window, lazily in key order: closed runs are kept in end order and
 /// open runs end at the book's latest instant, after every closed one.
-#[doc(hidden)]
-pub fn resting_items<C: CaptureSettings>(
+fn resting_items<C: CaptureSettings>(
     history: &LiquidityHistory<C>,
     from_ms: i64,
     until_ms: i64,
@@ -533,3 +530,7 @@ fn reductions_in<C: CaptureSettings>(
     }
     events
 }
+
+#[cfg(test)]
+#[path = "flow_read_tests.rs"]
+mod flow_read_tests;

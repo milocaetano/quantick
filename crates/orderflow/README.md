@@ -1,36 +1,30 @@
 # quantick-orderflow
 
 The order-flow engine behind the chart's heatmap, bubbles and live lane, with
-nothing of the chart in it:
+nothing of the chart in it. `capture`, `history`, `grouping`, `interaction`,
+`flow_read`, `scale`, `heat_profile`, `timeline`, `tape_clock` and
+`lane_window` live in [`quantick-orderflow-core`](../orderflow-core/README.md)
+and are re-exported here under the same paths. Here:
 
-- `history` — the authoritative `LiquidityHistory`: honest coverage of the L2
-  book over time, resting-liquidity runs, aggressions, tape age.
-  Apart from a level appearing, vanishing or leaving the view, a run is cut only when a bucket total moves more than 10%; it keeps its opening
-  quantity, so a reduction's `before`/`removed` are exact to that 10% band and
-  smaller reductions never become events.
-- `grouping` — price grouping of displayed liquidity into visual runs.
-- `timeline` — bars and the live edge laid out as a `BarTimeline`.
 - `projection` — the settled half of the chart projected once and cached, and
   the live half rebuilt on every print (`project_settled`, `project_live`).
-- `interaction` — liquidity events and aggression clusters correlated with the
-  book.
-- `scale` — the session price scale.
 - `config` — `HeatmapConfig` and the bubble, lane and theme knobs the chart
   persists.
 - `engine` — `BookEngine`: the thread-free state machine that owns the history,
   the synchronization status, the diagnostic counters and the projection caches,
   driven synchronously by whoever holds it.
 
-`capture`, `history`, `grouping`, `interaction`, `flow_read`, `scale`,
-`heat_profile`, `timeline`, `tape_clock` and `lane_window` live in
-`quantick-orderflow-core` and are re-exported here under the same paths.
+Its heat is the L2 book's resting liquidity, built per bar in
+`projection/heat_blocks/tiles.rs`; the footprint's volume heat is
+`quantick-chart`'s `footprint_projection/heat.rs`.
 
 It depends on `quantick-orderflow-core`, `quantick-engine` (bars, trades) and
 `quantick-orderbook` (depth events) and on nothing above them. No egui, no
-channels, no network, no wall clock: every projection cache is keyed by what it was built from, never by a
-time, and the caller tells the engine how old the settled half is
-(`SettledAge`, from the worker's `SettledCadence`): when new history may reach
-it, and whether a drag may still be answered with the last frame. The two
+channels, no network, no wall clock: every projection cache is keyed by
+what it was built from, never by a time, and the caller tells the engine how
+old the settled half is (`SettledAge`, from the worker's `SettledCadence`):
+when new history may reach it, and whether a drag may still be answered with
+the last frame. The two
 `Instant::now()` reads that remain are stopwatches measuring how long the
 settled and live halves took; their numbers reach the diagnostic counters and
 never an output.
@@ -90,7 +84,7 @@ Which file owns each half, and what it writes:
 | frame stages | `frame_stages.rs` | — | `frame_stages` |
 | settings | `engine_settings.rs` | `HEATMAP_CONFIG_CHANGED` | — |
 
-`FlowRead` (`flow_read.rs`) reads the history, never a projection, and
+`FlowRead` (the core's `flow_read.rs`) reads the history, never a projection, and
 writes neither. The display floor every fold applies is
 `DisplayFloor` (`config/bubbles.rs`).
 

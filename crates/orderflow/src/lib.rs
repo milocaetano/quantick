@@ -93,9 +93,6 @@ static TEST_ALLOCATOR: quantick_engine::work_meter::Counting =
     quantick_engine::work_meter::Counting;
 
 #[cfg(test)]
-mod flow_read_tests;
-
-#[cfg(test)]
 mod heat_profile_view_tests;
 
 #[cfg(test)]
