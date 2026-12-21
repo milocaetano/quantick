@@ -501,9 +501,6 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
         .ok_or_else(|| invalid(NO_SUCH))
 }
 
-/// These calls sit in the indicator-script tier, below the trade tier, so
-/// none of them lets a drawn strategy start placing paper orders again.
-
 const NO_SUCH: &str = "no armed strategy on this tab has that id; read strategy.desk.list again";
 
 const BY_INSTANCE: &str = "The instance is named by an id never reused in the tab's session, so a repeat reaches the same instance or none; read strategy.desk.list, or the strategy.desk.changed events after a cursor taken before the call, before retrying.";
