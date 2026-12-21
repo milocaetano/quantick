@@ -24,3 +24,5 @@ Alternatively set `key` to the credential in your private configuration. Configu
 ## Local agent access
 
 Discover `strategy.describe.open`, `.read`, `.submit`, `.cancel` and `.save` with the local MCP client. The read operation exposes the same conversation and preview as the window. Mutations require the window's relevant annotation and user-text grants. Supply an idempotency key on mutations, and pass the revision from the latest status on submit, cancel and save.
+
+These alarms are Pine until the JavaScript runtime replaces them; build nothing new on them ([ADR 0005](architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)).
