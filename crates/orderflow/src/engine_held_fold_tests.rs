@@ -310,6 +310,8 @@ fn a_request_that_draws_no_held_tape_keeps_the_one_published() {
             "row {row}: the first pass publishes a tape"
         );
         let drops = session.engine.rebuilds.held_dropped;
+        // Asked twice, as a repaint does: the fold is dropped once.
+        session.engine.project(&odd(&session), SettledAge::Due);
         session.engine.project(&odd(&session), SettledAge::Due);
         assert!(
             !session.engine.held_fold_pending(),

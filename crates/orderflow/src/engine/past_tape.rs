@@ -68,6 +68,9 @@ pub(super) struct HeldTape {
     /// neither reached yet the pane marks as book still loading, never as
     /// an empty book.
     partial: Option<Arc<PastTape>>,
+    /// Its fold was stopped by a request that drew no held tape
+    /// ([`HeldTape::kept`]): the next request that draws one folds again.
+    stopped: bool,
 }
 
 /// The held tape so far, what its marks were folded from, where its fold
@@ -106,11 +109,11 @@ impl HeldTape {
         self.pass.pending > 0
     }
 
-    /// Whether it is not whole yet: folding, or a partial tape kept from a
-    /// stopped fold, which the next request that draws a held tape folds
-    /// again though the worker does not come back for it alone.
+    /// Whether it is not whole yet: folding, or kept from a stopped fold,
+    /// which the next request that draws a held tape folds again though the
+    /// worker does not come back for it alone.
     pub(super) fn unfinished(&self) -> bool {
-        self.folding() || self.partial.is_some()
+        self.folding() || self.stopped
     }
 
     /// A hold whose fold and book were dropped, keeping the tapes it
@@ -131,6 +134,7 @@ impl HeldTape {
             pass: FoldPass::default(),
             shown: shown.map(|(tape, _)| (tape, None)),
             partial,
+            stopped: true,
         })
     }
 }
@@ -226,6 +230,7 @@ impl BookEngine {
         let started = clock.start();
         let epoch = self.history.epoch();
         let holding = held.is_some();
+        let stopped = held.as_ref().is_some_and(|held| held.stopped);
         // A tape from another epoch is gone on from, never reused whole.
         let frozen = held.as_ref().is_some_and(|held| held.epoch == epoch);
         let (tape, fold, book, pass, shown, partial) = held.map_or_else(Default::default, |held| {
@@ -272,7 +277,12 @@ impl BookEngine {
             // Only a tape folded in this epoch stays published.
             if holding {
                 let kept = frozen.then(|| HeldTape::kept(shown, partial, epoch));
-                self.drop_held(kept.flatten());
+                if stopped {
+                    // Stopped already: nothing more is dropped.
+                    self.view.held = kept.flatten();
+                } else {
+                    self.drop_held(kept.flatten());
+                }
             }
             return;
         };
@@ -305,6 +315,7 @@ impl BookEngine {
             pass: next,
             shown,
             partial,
+            stopped: false,
         });
         let shown = self.view.held.as_ref().and_then(HeldTape::shown);
         self.rebuilds.held_shown_end_ms = shown.map(|tape| tape.end_ms);
