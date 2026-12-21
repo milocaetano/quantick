@@ -258,9 +258,15 @@ fn every_canvas_action_is_registered_and_readable() {
                 assert_eq!(result, json!({"open": true}));
             }
             Some(act) => {
+                let picked = matches!(act, CanvasCommand::PickLayout { .. });
+                // The owner places a pop-out that named no rectangle.
+                if let [CanvasCommand::PopOut { rect, .. }] = host.acts.as_mut_slice() {
+                    *rect = None;
+                }
                 assert_eq!(host.acts, vec![act], "{id}");
                 let read: CanvasResult = serde_json::from_value(result).unwrap();
-                assert!(read.changed && read.unsaved, "{id}");
+                // Picking the layout it already has changes nothing.
+                assert!((read.changed || picked) && read.unsaved, "{id}");
                 assert_eq!(read.preset_id.as_deref(), Some("time+time+flow"));
                 assert_eq!(read.panes.len(), 3);
             }
@@ -630,7 +636,7 @@ impl CanvasOwner for LiveOwner<'_> {
         false
     }
     fn picker_read(&self) -> quantick_control_wire::workspace::LayoutPickerResult {
-        unreachable!("the live canvas is not asked for the picker")
+        panic!("the live canvas is not asked for the picker")
     }
 }
 
