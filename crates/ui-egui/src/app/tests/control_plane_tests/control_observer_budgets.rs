@@ -1,4 +1,5 @@
 use super::*;
+use quantick_control_handlers::{lend::Lend, notify::Notify};
 
 /// Where a capture's time actually goes, scope by scope.
 ///
@@ -375,9 +376,7 @@ fn the_window_attention_adapter_routes_lanes_and_leaves_the_alarm_state() {
     app.audio.alerts = Box::new(Refusing);
     for call in 0..2 {
         assert_eq!(
-            quantick_control_handlers::lend::Lend::<quantick_control_handlers::notify::Notify>::lend(
-                app.as_window()
-            )
+            Lend::<Notify>::lend(app.as_window())
                 .sound_alert()
                 .as_deref(),
             Some("no audio output device could be opened"),
