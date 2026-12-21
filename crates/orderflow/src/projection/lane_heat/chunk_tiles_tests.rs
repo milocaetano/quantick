@@ -14,6 +14,12 @@ const LANE_MS: i64 = 60_000;
 
 /// A WIN book changing a few levels every 250 ms for four minutes.
 fn book(max_visible_cells: usize) -> LiquidityHistory {
+    let mut history = snapshot(max_visible_cells);
+    feed(&mut history, 250, 240_000);
+    history
+}
+
+fn snapshot(max_visible_cells: usize) -> LiquidityHistory {
     let mut history = LiquidityHistory::new(HeatmapConfig {
         enabled: true,
         price_grouping: 5.into(),
@@ -23,7 +29,13 @@ fn book(max_visible_cells: usize) -> LiquidityHistory {
     history
         .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
         .unwrap();
-    for (id, at_ms) in (2_u64..).zip((250..=240_000).step_by(250)) {
+    history
+}
+
+/// The book's changes every 250 ms over `[from_ms, to_ms]`.
+fn feed(history: &mut LiquidityHistory, from_ms: i64, to_ms: i64) {
+    for at_ms in (from_ms..=to_ms).step_by(250) {
+        let id = u64::try_from(at_ms / 250 + 1).unwrap();
         let index = (id % 12) as i64;
         let size = |base: u32| i64::from(base) * (1 + (id % 5) as i64);
         let bids = vec![
@@ -44,7 +56,6 @@ fn book(max_visible_cells: usize) -> LiquidityHistory {
             .apply_delta(at_ms, &BookDelta::new(id, id, bids, asks))
             .unwrap();
     }
-    history
 }
 
 fn prices(shift: i64) -> PriceWindow {
@@ -61,6 +72,10 @@ fn grouping(multiple: u32) -> EffectiveGrouping {
 
 /// The lane `LANE_MS` wide ending at `now_ms`.
 fn timeline(now_ms: i64) -> BarTimeline {
+    timeline_over(now_ms, LANE_MS)
+}
+
+fn timeline_over(now_ms: i64, lane_ms: i64) -> BarTimeline {
     let bar = quantick_engine::Bar {
         open_time: 0,
         close_time: 300_000,
@@ -78,7 +93,7 @@ fn timeline(now_ms: i64) -> BarTimeline {
         None,
         Some(LiveEdge {
             reference_ms: 50,
-            ..LiveEdge::new(now_ms, LANE_MS)
+            ..LiveEdge::new(now_ms, lane_ms)
         }),
     )
     .with_full_lane_coverage()
@@ -219,4 +234,37 @@ fn a_pan_builds_only_the_chunks_it_brings_in() {
     let (tiles, bytes) = fold.tiles_held();
     assert!(tiles <= 4 * super::TILES_PER_CHUNK, "{tiles} tiles held");
     assert!(bytes > 0);
+}
+
+/// A lane past its cap whose book grows under it: a band drawn while its
+/// chunk was open is still drawn once the chunk seals, and the frame's
+/// chunks keep a share of the cap for the current book.
+#[test]
+fn sealing_a_chunk_changes_nothing_drawn() {
+    let mut history = snapshot(300);
+    let timeline = timeline_over(120_000, 120_000);
+    let mut fold = LaneFold::default();
+    let x = |time_ms: i64| timeline.locate_in_lane_clamped(time_ms).unwrap().normalized;
+    let mut before: Option<(i64, Vec<HeatmapCell>)> = None;
+    let mut seals = 0;
+    for now_ms in (250..=110_000).step_by(250) {
+        feed(&mut history, now_ms, now_ms);
+        let (cells, dropped, _) =
+            project_lane_heat_scaled(&history, &timeline, prices(0), grouping(1), &mut fold);
+        assert!(dropped > 0 || now_ms < 30_000, "{now_ms}: past the cap");
+        if let Some((then_ms, drawn)) = before.as_ref()
+            && then_ms.div_euclid(CHUNK_MS) != now_ms.div_euclid(CHUNK_MS)
+        {
+            seals += 1;
+            let sealed_ms = now_ms.div_euclid(CHUNK_MS) * CHUNK_MS;
+            // Bands that had ended by then, inside the chunk now sealed.
+            for cell in drawn.iter().filter(|cell| {
+                cell.x0 >= x(sealed_ms - CHUNK_MS) && cell.x1 < x(*then_ms) && !cell.current_book
+            }) {
+                assert!(cells.contains(cell), "{now_ms}: {cell:?} left at the seal");
+            }
+        }
+        before = Some((now_ms, cells));
+    }
+    assert_eq!(seals, 3);
 }

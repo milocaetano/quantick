@@ -385,7 +385,7 @@ pub(super) fn project_lane_heat_scaled(
             start_ms,
             end_ms: lane_end_ms,
         };
-        let sealed = fold.tiles.place(&cut, &mut rows);
+        let mut sealed = fold.tiles.place(&cut, &mut rows);
         let runs = (sealed.fresh.iter())
             .flat_map(|&(from_ms, to_ms)| {
                 chunk_tiles::sweep(
@@ -399,6 +399,13 @@ pub(super) fn project_lane_heat_scaled(
                 )
             })
             .collect();
+        let runs = if config.show_liquidity {
+            let (runs, dropped) = chunk_tiles::cap_fresh(&cut, runs, &mut rows);
+            sealed.dropped += dropped;
+            runs
+        } else {
+            runs
+        };
         (depth_runs(runs), Vec::new(), sealed)
     };
     let x = |time_ms: i64| {
@@ -507,8 +514,8 @@ pub(super) fn project_lane_heat_scaled(
     let (mut cells, mut dropped) = if averaging {
         finish_with_priority(drafts, heat_key, config, true)
     } else {
-        // The sealed chunks never take more than the cap: what they leave
-        // is the open chunk's.
+        // The chunks, each cut to its share, leave at least a share of the
+        // cap to the current book.
         let room = config.max_visible_cells.saturating_sub(sealed.cells.len());
         let (fresh, dropped) = finish_capped(drafts, heat_key, config, room);
         let mut cells = sealed.cells;

@@ -6,9 +6,12 @@
 //! each band coloured on the scale in force when it began, never on what
 //! the window shows, and kept under the chunk's span, the grouping, the
 //! band and what colour reads ([`ColourKey`]). A frame places the sealed
-//! chunks it shows from their tiles, at most [`ChunkCut::tile_cap`] bands
-//! of each, strongest first; only the open chunk, and a stretch the
-//! history's floor cuts, are swept fresh. So a pan along the lane builds
+//! chunks it shows from their tiles; only the open chunk, and a stretch the
+//! history's floor cuts, are swept fresh. Every chunk, sealed or fresh,
+//! draws at most [`ChunkCut::tile_cap`] of the bands the window shows of
+//! it, strongest first in one order ([`rank`]), so sealing a chunk changes
+//! nothing drawn: a band can leave only while its chunk is open, for a
+//! stronger one there. So a pan along the lane builds
 //! only the chunk it brings in, and a vertical pan inside the band builds
 //! none. Tiles are a cache: the history's runs stay the store, and only
 //! the chunks within a window of the lane's are kept. Owner: the live lane
@@ -92,14 +95,15 @@ pub(super) struct ChunkCut<'a> {
 
 impl ChunkCut<'_> {
     /// The most bands one chunk places: the window's cap over the chunks a
-    /// lane of this span can show, rounded up to a power of two, so the
-    /// sealed chunks never take more than the cap and a pan keeps the share.
+    /// lane of this span can show and one share for the current book,
+    /// rounded up to a power of two, so the chunks never take the whole cap
+    /// and a pan keeps the share.
     pub(super) fn tile_cap(&self) -> usize {
         let Some((lane_start_ms, lane_end_ms)) = self.timeline.lane_bounds_ms() else {
             return self.config.max_visible_cells;
         };
         let span = (lane_end_ms - lane_start_ms).max(0);
-        let shown = usize::try_from((span + CHUNK_MS - 1) / CHUNK_MS + 1).unwrap_or(usize::MAX);
+        let shown = usize::try_from((span + CHUNK_MS - 1) / CHUNK_MS + 2).unwrap_or(usize::MAX);
         (self.config.max_visible_cells / shown.next_power_of_two()).max(1)
     }
 }
@@ -188,11 +192,7 @@ impl ChunkTiles {
         }
         let band = self.band(cut);
         let tile_cap = cut.tile_cap();
-        let x = |time_ms: i64| {
-            cut.timeline
-                .locate_in_lane_clamped(time_ms)
-                .map_or(0.0, |position| position.normalized)
-        };
+        let x = lane_x(cut.timeline);
         for chunk_ms in (first..last).step_by(CHUNK_MS as usize) {
             let kept = self.tiles.entry(chunk_ms).or_default();
             let found = kept.iter().position(|tile| {
@@ -300,12 +300,12 @@ fn build(cut: &ChunkCut<'_>, chunk_ms: i64, band: (Decimal, Decimal), restarted:
     let mut ranked: Vec<u32> = (0..u32::try_from(bands.len()).unwrap_or(u32::MAX)).collect();
     ranked.sort_unstable_by_key(|&index| {
         let band = &bands[index as usize];
-        (
-            Reverse(band.quantity),
+        rank(
+            band.quantity,
             band.generation,
             band.price_bucket,
-            band.from,
-            index,
+            chunk_ms + i64::from(band.from),
+            band.side,
         )
     });
     Tile {
@@ -374,6 +374,77 @@ fn place(
             .filter_map(|index| placed(&tile.bands[index as usize], rows)),
     );
     shown - cap
+}
+
+/// The cell cap's order inside a chunk, a sealed one's and an open one's
+/// alike: biggest quantity first, then generation, bucket, start and side,
+/// which no two runs share.
+fn rank(
+    quantity: Decimal,
+    generation: u64,
+    price_bucket: Decimal,
+    start_ms: i64,
+    side: RestingSide,
+) -> impl Ord {
+    (
+        Reverse(quantity),
+        generation,
+        price_bucket,
+        start_ms,
+        side == RestingSide::Ask,
+    )
+}
+
+/// x on the lane of `timeline`, clamped to it.
+fn lane_x(timeline: &BarTimeline) -> impl Fn(i64) -> f64 + '_ {
+    |time_ms: i64| {
+        timeline
+            .locate_in_lane_clamped(time_ms)
+            .map_or(0.0, |position| position.normalized)
+    }
+}
+
+/// `runs`, swept fresh, cut as a sealed chunk is: of each chunk's runs the
+/// window shows, the [`ChunkCut::tile_cap`] strongest; returns them, in
+/// their order, and how many the cap left out.
+pub(super) fn cap_fresh(
+    cut: &ChunkCut<'_>,
+    mut runs: Vec<VisualLiquidityRun>,
+    rows: &mut PriceRows,
+) -> (Vec<VisualLiquidityRun>, usize) {
+    let cap = cut.tile_cap();
+    let x = lane_x(cut.timeline);
+    let mut shown: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+    for (position, run) in runs.iter().enumerate() {
+        if rows.get(run.price_bucket).is_some() && x(run.end_ms) > x(run.start_ms) {
+            let chunk_ms = run.start_ms.div_euclid(CHUNK_MS) * CHUNK_MS;
+            shown.entry(chunk_ms).or_default().push(position);
+        }
+    }
+    let mut kept = vec![false; runs.len()];
+    let mut dropped = 0;
+    for (_, mut positions) in shown {
+        if positions.len() > cap {
+            dropped += positions.len() - cap;
+            positions.sort_unstable_by_key(|&position| {
+                let run = &runs[position];
+                rank(
+                    run.quantity,
+                    run.generation,
+                    run.price_bucket,
+                    run.start_ms,
+                    run.side,
+                )
+            });
+            positions.truncate(cap);
+        }
+        for position in positions {
+            kept[position] = true;
+        }
+    }
+    let mut kept = kept.into_iter();
+    runs.retain(|_| kept.next().unwrap_or(false));
+    (runs, dropped)
 }
 
 /// The runs [`sweep_grouped_runs`] draws over `window`, read at once.
