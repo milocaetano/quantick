@@ -22,6 +22,8 @@ use crate::interaction::{LiquidityEvent, LiquidityEvidence};
 /// cached frames rather than borrowed from newer independently published health.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BookSource {
+    /// The capture generation the book belongs to.
+    pub generation: u64,
     pub update_id: Option<u64>,
     /// Source update time or snapshot effective coverage start, not arrival time.
     pub event_ms: i64,

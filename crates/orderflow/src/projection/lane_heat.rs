@@ -104,6 +104,7 @@ fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64,
         (
             generation,
             BookSource {
+                generation,
                 update_id: history.book().last_update_id(),
                 event_ms: last_event_ms,
             },
@@ -430,14 +431,25 @@ pub(super) fn project_lane_heat_scaled(
     // RLE history. With averaging they fill the lane from the confirmation to the
     // live edge; without it they claim no lane time and stand at the edge for the
     // forward preview alone. They are never carried.
-    let source = (averaging || config.live_lane.forward_book_preview)
+    let preview = averaging || config.live_lane.forward_book_preview;
+    // A book stamped at or past the edge has no carry (`book_carry`), yet
+    // its standing rows stand to NOW: each is carried from the edge, a band
+    // of no width there that the painter runs on to NOW
+    // ([`super::MarketTransform::carrying_to_now`]).
+    let at_edge = !averaging
+        && carry.is_none()
+        && history
+            .latest_book_ms()
+            .is_some_and(|book_ms| book_ms >= lane_end_ms);
+    let source = (preview || at_edge)
         .then(|| current_source(history, lane_end_ms))
         .flatten();
     let mut current = Vec::new();
     if let Some((generation, source)) = source
         && let Some(x1) = x(lane_end_ms)
         && let Some(x0) = if averaging {
-            x(source.event_ms)
+            // A book stamped at or past the edge still stands there.
+            x(source.event_ms.min(lane_end_ms - 1))
         } else {
             Some(x1)
         }
@@ -445,7 +457,7 @@ pub(super) fn project_lane_heat_scaled(
         let read = fold.current.read(history, source, prices, grouping);
         for &((side, price_bucket), (quantity, peak)) in read {
             if let Some((y0, y1)) = rows.get(price_bucket) {
-                current.push(DraftCell {
+                let row = DraftCell {
                     generation,
                     side,
                     price_bucket,
@@ -460,7 +472,17 @@ pub(super) fn project_lane_heat_scaled(
                     time_averaged: false,
                     current_book: true,
                     lead_span: None,
-                });
+                };
+                if at_edge {
+                    current.push(DraftCell {
+                        carried: true,
+                        current_book: false,
+                        ..row.clone()
+                    });
+                }
+                if preview {
+                    current.push(row);
+                }
             }
         }
     }

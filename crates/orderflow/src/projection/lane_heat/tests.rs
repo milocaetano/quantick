@@ -201,6 +201,7 @@ fn current_book_ignores_rle_churn_tolerance_and_survives_exact_confirmation() {
         assert_eq!(
             source,
             Some(crate::projection::BookSource {
+                generation: 1,
                 update_id: Some(14),
                 event_ms: 1_950
             })
@@ -794,4 +795,27 @@ fn a_capped_lane_places_its_runs_again_when_their_rows_or_colour_move() {
             "{case}: whether the bands moved"
         );
     }
+}
+
+/// A book stamped at the lane's edge has no carry of its own: its open
+/// levels carry a band of no width at the edge, which the painter runs on to
+/// NOW, while a level that update closed carries nothing.
+#[test]
+fn a_book_stamped_at_the_edge_carries_only_its_open_levels() {
+    let mut history = fixture();
+    history
+        .apply_delta(2_000, &BookDelta::new(14, 14, vec![level(99, 0)], vec![]))
+        .unwrap();
+    let (cells, _) = projection_at(&history, 2_000);
+    let carried: Vec<Decimal> = cells
+        .iter()
+        .filter(|cell| cell.carried)
+        .inspect(|cell| assert_eq!((cell.x0, cell.x1), (1.0, 1.0), "at the edge: {cell:?}"))
+        .map(|cell| cell.price_bucket)
+        .collect();
+    assert_eq!(
+        carried,
+        [Decimal::from(95), Decimal::from(101)],
+        "the open levels"
+    );
 }

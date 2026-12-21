@@ -773,7 +773,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Generation and symbol filtering happen engine-side; only an accepted
     /// timestamped event becomes a latency observation.
     pub fn handle_depth_event_at(&mut self, event: DepthEvent, received_at_ms: i64) {
-        self.pane_tape.hear_depth(&event);
+        if event.symbol() == self.symbol {
+            self.pane_tape.hear_depth(&event);
+        }
         self.worker.send(BookCommand::Depth {
             event,
             received_at_ms,

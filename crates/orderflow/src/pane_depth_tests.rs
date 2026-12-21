@@ -376,9 +376,10 @@ fn a_late_publication_stays_current_while_updates_arrive() {
     let (config, history, mut request) = fixture(true);
     let published = publish(&history, &request);
     let mut pane = PaneTape::default();
-    let update = |event_time_ms| DepthEvent::Update {
+    let generation = published.projection.current_book.unwrap().generation;
+    let update = |generation, event_time_ms| DepthEvent::Update {
         symbol: "X".to_owned(),
-        generation: 1,
+        generation,
         event_time_ms,
         delta: BookDelta::new(12, 12, vec![], vec![]),
     };
@@ -407,7 +408,7 @@ fn a_late_publication_stays_current_while_updates_arrive() {
     // Three seconds of 60 fps with an update every 100 ms, none published.
     for now_ms in (1_000..4_000).step_by(16) {
         if now_ms % 100 < 16 {
-            pane.hear_depth(&update(now_ms - 5));
+            pane.hear_depth(&update(generation, now_ms - 5));
         }
         request.lane_now_ms = Some(now_ms);
         let (rows, stale) = painted(&mut pane, &request);
@@ -416,6 +417,25 @@ fn a_late_publication_stays_current_while_updates_arrive() {
             "clock {now_ms}: the column before NOW holds {rows} rows, stale gap {stale}"
         );
     }
+    // Past the bound the worker is stalled: its book is not the venue's.
+    request.lane_now_ms = Some(900 + super::depth::LATE_PUBLICATION_MAX_MS + 1);
+    pane.hear_depth(&update(
+        generation,
+        900 + super::depth::LATE_PUBLICATION_MAX_MS,
+    ));
+    assert!(
+        painted(&mut pane, &request).1,
+        "a stalled worker's book expires"
+    );
+    // Another generation's updates say nothing of the book published.
+    request.lane_now_ms = Some(1_900);
+    pane.hear_depth(&update(generation + 1, 1_890));
+    assert!(
+        painted(&mut pane, &request).1,
+        "another generation is not heard"
+    );
+    pane.hear_depth(&update(generation, 1_890));
+    assert!(!painted(&mut pane, &request).1, "its own generation is");
     pane.hear_depth(&DepthEvent::Status {
         symbol: "X".to_owned(),
         generation: 1,

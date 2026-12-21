@@ -298,12 +298,13 @@ impl MarketTransform {
         let Some(time) = self.time else {
             return Some(Cow::Borrowed(cell));
         };
-        let to_now = |x: f64| (cell.carried || cell.current_book) && time.now_x == Some(x);
-        // A band reaching the live edge is the book standing there: a book
-        // stamped at or past the edge carries nothing, yet its open levels
-        // stand to NOW all the same.
-        let reaches = cell.lead_span.is_none() && time.now_x == Some(cell.x1);
-        let pinned = (to_now(cell.x0), to_now(cell.x1) || reaches);
+        let at_now = |x: f64| time.now_x == Some(x);
+        // A carried band starts at the last confirmation: one at the edge
+        // itself (a book stamped there) runs from the frame's edge to NOW.
+        let pinned = (
+            cell.current_book && at_now(cell.x0),
+            (cell.carried || cell.current_book) && at_now(cell.x1),
+        );
         let (x0, x1, lead_span) = time.interval(
             (cell.x0, cell.x1),
             cell.lead_span,

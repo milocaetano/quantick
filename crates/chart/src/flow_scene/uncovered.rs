@@ -19,7 +19,7 @@ use quantick_orderflow::HeatmapCell;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::projection::{
-    BEFORE_CAPTURE, BOOK_NOT_CURRENT, forward_book_preview, gap_label,
+    BEFORE_CAPTURE, BOOK_NOT_CURRENT, CARRIED_BOOK_ALPHA, forward_book_preview, gap_label,
 };
 
 use super::backdrop::HeatBackdrop;
@@ -253,6 +253,24 @@ pub fn uncovered_depth(
         && frame.projection.cells.iter().any(|cell| cell.current_book);
     let mut prims = vec![];
     let mut mesh = Quads::default();
+    // Each row of `cells` across `rect`, at `share` of its heat's alpha.
+    let carry = |mesh: &mut Quads,
+                 cells: &mut dyn Iterator<Item = Cow<'_, HeatmapCell>>,
+                 rect: FlowRect,
+                 share: f32| {
+        for cell in cells {
+            let Some((rgb, alpha)) =
+                heat_fill_parts(&style, cell.side, cell.intensity, cell.alpha * share)
+            else {
+                continue;
+            };
+            let row = layout.carried_rect(rect, &cell, style.min_cell_height);
+            if row.is_positive() {
+                let fill = rgba(rgb, alpha);
+                mesh.gradient_rect(corners(row), fill, fill);
+            }
+        }
+    };
     for band in &bands {
         let rect = band.rect;
         match band.kind {
@@ -264,34 +282,14 @@ pub fn uncovered_depth(
             }
             Uncovered::CarriedBook if previewed => {}
             Uncovered::CarriedBook => {
-                for cell in newest_book_cells(frame) {
-                    let Some((rgb, alpha)) =
-                        heat_fill_parts(&style, cell.side, cell.intensity, cell.alpha)
-                    else {
-                        continue;
-                    };
-                    let row = layout.carried_rect(rect, &cell, style.min_cell_height);
-                    if row.is_positive() {
-                        let fill = rgba(rgb, alpha);
-                        mesh.gradient_rect(corners(row), fill, fill);
-                    }
-                }
+                carry(&mut mesh, &mut newest_book_cells(frame), rect, 1.0);
             }
             kind => {
                 if kind == Uncovered::Pending {
-                    // Under the veil, the book beside the stretch, carried.
-                    for cell in edge_book_cells(layout, frame, rect) {
-                        let Some((rgb, alpha)) =
-                            heat_fill_parts(&style, cell.side, cell.intensity, cell.alpha)
-                        else {
-                            continue;
-                        };
-                        let row = layout.carried_rect(rect, &cell, style.min_cell_height);
-                        if row.is_positive() {
-                            let fill = rgba(rgb, alpha);
-                            mesh.gradient_rect(corners(row), fill, fill);
-                        }
-                    }
+                    // Under the veil, the book beside the stretch, carried
+                    // as faintly as a carried band.
+                    let mut cells = edge_book_cells(layout, frame, rect);
+                    carry(&mut mesh, &mut cells, rect, CARRIED_BOOK_ALPHA);
                 }
                 // Not computed yet is a light veil; no book at all, the gap's fill.
                 let fill = match kind {

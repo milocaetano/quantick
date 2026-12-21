@@ -44,9 +44,10 @@ pub struct PaneTape {
     pending: PendingTape,
     frame: Option<Arc<VisibleOrderflow>>,
     depth: depth::CachedDepthPreview,
-    /// The newest book update stamp the pane handed its worker since the
-    /// last snapshot or status change ([`Self::hear_depth`]).
-    heard_book_ms: Option<i64>,
+    /// The generation and newest stamp of the book updates the pane handed
+    /// its worker since the last snapshot or status change
+    /// ([`Self::hear_depth`]).
+    heard_book: Option<(u64, i64)>,
 }
 
 impl PaneTape {
@@ -116,6 +117,8 @@ impl PaneTape {
     ) {
         self.depth_clock
             .replay_at(position_ms, applied_ms, next_unapplied_ms);
+        // A seek back leaves updates heard past the playhead behind.
+        self.heard_book = self.heard_book.filter(|&(_, ms)| ms <= position_ms);
         if native_tape {
             self.clock
                 .replay_at(position_ms, applied_ms, next_unapplied_ms);
@@ -129,21 +132,26 @@ impl PaneTape {
         self.clock.reset();
         self.depth_clock.reset();
         self.hold = None;
-        self.heard_book_ms = None;
+        self.heard_book = None;
     }
 
-    /// Note a book event on its way to the worker. An update says the venue
-    /// still confirms the book, so a publication the worker is late with
-    /// stays current ([`book_is_current`](crate::projection::book_is_current))
-    /// and its book is carried to NOW; a snapshot or a status change says
-    /// nothing of the book published, and forgets what was heard.
+    /// Note a book event of this pane's symbol on its way to the worker. An
+    /// update says the venue still confirms its generation's book, so a
+    /// publication of that generation the worker is late with stays current
+    /// ([`book_is_current`](crate::projection::book_is_current)) and its book
+    /// is carried to NOW; a snapshot or a status change says nothing of the
+    /// book published, and forgets what was heard.
     pub fn hear_depth(&mut self, event: &quantick_orderbook::DepthEvent) {
         use quantick_orderbook::DepthEvent;
-        self.heard_book_ms = match event {
-            DepthEvent::Update { event_time_ms, .. } => Some(
-                self.heard_book_ms
-                    .map_or(*event_time_ms, |heard| heard.max(*event_time_ms)),
-            ),
+        self.heard_book = match *event {
+            DepthEvent::Update {
+                generation,
+                event_time_ms,
+                ..
+            } => Some(match self.heard_book {
+                Some((heard, ms)) if heard == generation => (generation, ms.max(event_time_ms)),
+                _ => (generation, event_time_ms),
+            }),
             DepthEvent::Snapshot { .. } | DepthEvent::Status { .. } => None,
         };
     }
@@ -276,7 +284,7 @@ impl PaneTape {
             .lane_now_ms
             .filter(|_| self.hold.is_none())
             .or_else(|| self.depth_clock.now_ms());
-        let published = self.depth.consume(published, book_now, self.heard_book_ms);
+        let published = self.depth.consume(published, book_now, self.heard_book);
         if !config.immediate_tape() || self.pending.is_empty() {
             self.frame = None;
             return published;

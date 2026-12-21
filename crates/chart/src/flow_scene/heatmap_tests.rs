@@ -154,6 +154,7 @@ fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, boo
     let mut projection = projection();
     projection.cells = Arc::new(vec![cell([1.0, 1.0], [0.2, 0.3], true)]);
     projection.current_book = Some(quantick_orderflow::projection::BookSource {
+        generation: 1,
         update_id: Some(1),
         event_ms: 1_000,
     });
