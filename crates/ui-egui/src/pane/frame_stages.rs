@@ -174,6 +174,8 @@ impl<'a> FlowFrame<'a> {
             orderflow.set_slice_marks(window.trail_strip_px, self.prefix_len);
             orderflow.set_projection_demand(demand);
             let window_ms = orderflow.live_lane_window_ms(frame.closed);
+            let ctx = self.painter.ctx();
+            orderflow.note_tape_gesture(tape_gesture(ctx));
             // The tape's automatic window comes from the newest bars of the
             // series, never from the slice on screen: panning the candles is
             // not a statement about how much market time the tape shows.
@@ -187,6 +189,10 @@ impl<'a> FlowFrame<'a> {
                 &mut clock,
             );
             orderflow.record_stages(clock.laps());
+            if orderflow.tape_moving() {
+                // The frame after a move is the one that finds the tape still.
+                ctx.request_repaint_after(TAPE_STILL_REPAINT);
+            }
             projected
         });
     }
@@ -610,4 +616,24 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             }
         }
     }
+}
+
+/// How soon a held tape that moved is painted again, to find it still.
+const TAPE_STILL_REPAINT: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How long after a wheel turn the tape still counts as moving.
+const TAPE_WHEEL_GESTURE_S: f64 = 0.12;
+
+/// A pointer is down, or a wheel turned within [`TAPE_WHEEL_GESTURE_S`].
+fn tape_gesture(ctx: &egui::Context) -> bool {
+    let id = egui::Id::unique("orderflow_tape_wheel_at");
+    let (now, wheel, down) = ctx.input(|input| {
+        let wheel = crate::widgets::raw_scroll_delta(input) != egui::Vec2::ZERO;
+        (input.time, wheel, input.pointer.any_down())
+    });
+    if wheel {
+        ctx.data_mut(|data| data.insert_temp(id, now));
+    }
+    let last = ctx.data(|data| data.get_temp::<f64>(id));
+    down || last.is_some_and(|at| now - at < TAPE_WHEEL_GESTURE_S)
 }

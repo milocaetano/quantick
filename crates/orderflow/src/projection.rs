@@ -34,7 +34,7 @@ mod model;
 mod reduction_band;
 mod tape;
 use tape::aggregate::{native_cells, tape_group, tape_memory, tiers};
-use tape::held::{past_book, past_fold, past_heat, past_tape};
+use tape::held::{carried, past_book, past_fold, past_heat, past_tape};
 use tape::live::{pending, pending_overlay, tape_display, tape_frame, tape_geometry};
 use tape::seal::{tape_rebuild, tape_rebuild_thread, tape_reuse, tape_seal};
 
@@ -46,6 +46,7 @@ pub use candle_dots::{
     CandleDot, CandleDotFrame, CandleDotGrid, CandleDotView, CandleFootprint,
     CandleFootprintSource, CandleGroupMemory, project_candle_dots,
 };
+pub use carried::{CarriedTape, HeldAsk, MovingTape, TapeMotionKey};
 pub(crate) use constants::HELD_FOLD_PIECES_PER_PASS;
 pub use constants::{
     CANDLE_GROUP_HOLD_BAND, CANDLE_GROUP_MIN_WIDTH_PX, CANDLE_MARK_MAX_RADIUS_PX,

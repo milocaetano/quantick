@@ -70,6 +70,40 @@ impl PastHeat {
         }
     }
 
+    /// The live lane's bands and gaps as a past book over the market time
+    /// its lane was placed on ([`HeatmapProjection::lane_ms`]), for the tape
+    /// held out of live to carry until the worker reads its own: the cells
+    /// keep the colour they were drawn with. Inset cells and the best-price
+    /// lines are left out, so the held book shows only what the lane showed.
+    /// `None` for a frame with no lane clock or price window.
+    #[must_use]
+    pub fn from_live_lane(projection: &HeatmapProjection, slot_count: usize) -> Option<Self> {
+        let (from_ms, until_ms) = projection.lane_ms.filter(|(from, until)| until > from)?;
+        let prices = projection.price_window?;
+        let regions = slot_count.max(1) as f64;
+        let (lane_x0, lane_width) = ((regions - 1.0) / regions, 1.0 / regions);
+        let unit = |x: f64| ((x - lane_x0) / lane_width).clamp(0.0, 1.0);
+        let in_lane = |x0: f64, x1: f64| x1 > lane_x0 && x1 > x0;
+        let mut heat = Self::empty(from_ms, until_ms, prices, projection.effective_grouping);
+        heat.cells = (projection.cells.iter())
+            .filter(|cell| cell.lead_span.is_none() && in_lane(cell.x0, cell.x1))
+            .map(|cell| HeatmapCell {
+                x0: unit(cell.x0),
+                x1: unit(cell.x1),
+                ..cell.clone()
+            })
+            .collect();
+        heat.gaps = (projection.gaps.iter())
+            .filter(|gap| gap.lead_span.is_none() && in_lane(gap.x0, gap.x1))
+            .map(|gap| GapPrimitive {
+                x0: unit(gap.x0),
+                x1: unit(gap.x1),
+                ..gap.clone()
+            })
+            .collect();
+        Some(heat)
+    }
+
     /// Whether these bands still answer for `prices`, `grouping` and a lead
     /// of `(lead_ms, capped)` over `history`, including no book recorded since
     /// a read that ended short. A longer lead than asked still answers, so a
@@ -342,6 +376,14 @@ impl PlacedPastHeat {
         };
         self.held = Some(((heat.cloned(), clock, grouping), placed.clone()));
         placed
+    }
+
+    /// Carry `heat`, the live lane's book ([`PastHeat::from_live_lane`]),
+    /// onto every clock no book was read for yet: the tape held out of live
+    /// keeps the bands it showed instead of a blank lane.
+    pub fn seed(&mut self, heat: PastHeat) {
+        self.last = Some(Arc::new(heat));
+        self.held = None;
     }
 
     /// Bands placed since the pane opened ([`Self::place`]).

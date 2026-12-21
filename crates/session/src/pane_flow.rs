@@ -146,6 +146,8 @@ macro_rules! orderflow_pane {
             pub(crate) tape_end: quantick_orderflow::tape_view::TapeEnd,
             $vis past_dots: RefCell<quantick_orderflow::projection::PastTapeMemory>,
             pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
+            /// The tape's last dots, carried while a held tape moves.
+            pub(crate) tape_motion: RefCell<quantick_orderflow::projection::MovingTape>,
             /// This frame's bubbles as the depth pass placed them, kept for its
             /// bubble pass, under the address of the frame they were placed for.
             pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
@@ -205,6 +207,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_end: Default::default(),
             past_dots: Default::default(),
             past_heat: Default::default(),
+            tape_motion: Default::default(),
             placed: Default::default(),
             painted_axis: Default::default(),
             heat_backdrop: Default::default(),
@@ -620,6 +623,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     pub fn reset_for_symbol(&mut self, symbol: impl Into<String>) {
         self.reset_flow_executions();
         self.heat_backdrop.clear();
+        self.tape_motion.get_mut().clear();
         self.symbol = symbol.into();
         self.pane_tape.reset_clock();
         self.config.enabled = false;
@@ -872,6 +876,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         };
         self.heat_backdrop.clear();
         if commit.regroups_tape {
+            // Carried dots stay on their rows through a window change only.
+            self.tape_motion.get_mut().clear();
             self.tape_rebuilds
                 .get_mut()
                 .start_over(self.tape_dots.get_mut());
@@ -961,6 +967,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.tape_rebuilds.get_mut().discard();
         self.past_dots.get_mut().clear();
         *self.past_heat.get_mut() = Default::default();
+        self.tape_motion.get_mut().clear();
         self.set_tape_end(quantick_orderflow::tape_view::TapeEnd::Live);
         let epoch = self.pane_tape.reset();
         self.published.frame = None;
