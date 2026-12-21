@@ -22,10 +22,11 @@
 //! - **Bounded time, for runaways only.** Fuel bounds work in engine steps,
 //!   and a builtin can run long inside one step, so a host may also give a
 //!   load or a call a deadline. A miss ends it with
-//!   [`ScriptFault::OutOfTime`] and leaves the script unusable. The deadline
-//!   sits far above what a well-behaved script takes, so those give the same
-//!   results as without it; only a runaway's fault, out of fuel or out of
-//!   time, may depend on the machine.
+//!   [`ScriptFault::OutOfTime`] and leaves the script unusable. A script that
+//!   finishes well inside its fuel gives the same results as without a
+//!   deadline. One that spends most of its fuel, or a call a loaded machine
+//!   stalls, may end out of time instead, and which fault ends a runaway may
+//!   depend on the machine.
 //! - **The host owns state.** A hook gets what it needs to remember in its
 //!   input and returns the next state in its result. Anything a script keeps
 //!   in its own globals is not part of the contract and is lost when the host
