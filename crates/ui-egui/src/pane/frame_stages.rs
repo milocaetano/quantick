@@ -166,7 +166,9 @@ impl<'a> FlowFrame<'a> {
                 window.clip,
             );
             clock.ended(FrameStage::FlowExecutions, None);
-            if orderflow.flow_execution_progress().pending {
+            let held_input = |i: &egui::InputState| i.pointer.any_down();
+            orderflow.note_tape_gesture(self.painter.ctx().input(held_input));
+            if orderflow.flow_execution_progress().pending || orderflow.tape_moving() {
                 self.painter
                     .ctx()
                     .request_repaint_after(FLOW_PENDING_REPAINT);

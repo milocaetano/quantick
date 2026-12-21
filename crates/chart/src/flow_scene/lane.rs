@@ -10,7 +10,7 @@ use quantick_orderflow::config::painting::{
     RETAINED_EDGE_LABEL_GAP_PX, RETAINED_EDGE_LABEL_TOP_PX,
 };
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::projection::{PastTape, TapeHorizontalGeometry};
+use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::tape_view::{PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, retained_edge_fraction};
 
 use super::context::RenderContext;
@@ -170,14 +170,15 @@ pub fn feed_gap_marks(context: &RenderContext<'_>) -> Option<SceneLayer> {
 
 /// A held tape says so on its top edge; where the retained tape begins inside
 /// its window, a line marks it and the stretch before it is shaded, labelled.
-/// `None` for a live tape, or one with no clock yet.
+/// `held` is `Some` for a held tape, with where its retained tape begins
+/// once its past tape says. `None` for a live tape, or one with no clock yet.
 #[must_use]
 pub fn past_tape_edge(
     frame: FlowFrame<'_>,
     tape_edge: Option<LiveEdge>,
-    past: Option<&PastTape>,
+    held: Option<Option<i64>>,
 ) -> Option<SceneLayer> {
-    let (past, edge) = (past?, tape_edge?);
+    let (retained_from_ms, edge) = (held?, tape_edge?);
     let lane = frame.layout.lane_rect();
     let color = Ink::Token(Token::TapeLabel, 1.0);
     let label = |at, text: &str, align| {
@@ -195,7 +196,7 @@ pub fn past_tape_edge(
         lane.top + PAST_TAPE_LABEL_INSET[1],
     ];
     let mut prims = vec![label(top_left, PAST_TAPE_LABEL, Align::TopLeft)];
-    let edge_at = retained_edge_fraction(edge.now_ms, edge.window_ms, past.retained_from_ms);
+    let edge_at = retained_edge_fraction(edge.now_ms, edge.window_ms, retained_from_ms);
     if let Some(fraction) = edge_at {
         let geometry =
             TapeHorizontalGeometry::resolve(lane.width(), lane.height(), &frame.style.bubbles);
