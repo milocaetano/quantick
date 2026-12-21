@@ -23,10 +23,11 @@ use crate::output::{PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame, Rgba8
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
 /// What one load or one hook call may spend: the alarm and strategy hooks'
-/// budget, which ADR 0005 measured. A batch of [`BATCH_BARS`] shares one
-/// call's budget.
+/// budget, which ADR 0005 measured, once for each bar of a [`BATCH_BARS`]
+/// batch, so a batch never runs out of fuel where its bars one by one would
+/// not. Every call keeps the host's deadline.
 pub const INDICATOR_LIMITS: ScriptLimits = ScriptLimits {
-    fuel: 8,
+    fuel: 8 * BATCH_BARS as u64,
     memory_bytes: 4 * 1024 * 1024,
 };
 

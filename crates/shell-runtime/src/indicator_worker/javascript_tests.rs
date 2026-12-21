@@ -241,3 +241,61 @@ fn measure_the_javascript_indicator_warmup() {
         );
     }
 }
+
+/// A 1000-bar average spends many times one hook's fuel per batch, so the
+/// batch is given one hook's fuel for each of its bars: the warmup stays
+/// batched on the load it began with (a fallback would reload and reset
+/// `calls`). On the engine without the deadline, so only fuel decides.
+#[test]
+fn a_long_average_warms_up_batched_on_one_load() {
+    let sma = "const meta = { kind: 'indicator', plots: ['sma', 'calls'] };\n\
+               let calls = 0;\n\
+               function onBar({ bar, state }) {\n\
+                 calls += 1; const ring = state ?? []; ring.push(Number(bar.close));\n\
+                 if (ring.length > 1000) ring.shift();\n\
+                 let sum = 0; for (const x of ring) sum += Number(x);\n\
+                 return { state: ring, plots: { sma: sum / ring.length, calls } }; }";
+    let trades: Vec<_> = (1..=2_400).map(trade).collect();
+    let bars = replay(&mut quantick_engine::TickBarBuilder::new(2), &trades);
+    let mut host = IndicatorHost::new();
+    let id = host.add(Box::new(
+        JsIndicator::load(&quantick_script_js::QuickJs, "sma.js", sma).expect("loads"),
+    ));
+    host.rebuild(&bars, None);
+    assert!(host.error(id).is_none(), "{:?}", host.error(id));
+    let calls = host.plots(id).expect("plots").column(PlotId::new(1));
+    let expected: Vec<f64> = (1..=bars.len()).map(|n| n as f64).collect();
+    assert_eq!(
+        calls,
+        expected.as_slice(),
+        "one load from the first bar to the last"
+    );
+}
+
+/// The editor validates a `.js` document on the engine the shell lends, so
+/// its params become editable and a load fault reaches the editor.
+#[test]
+fn the_editor_reads_a_javascript_indicators_params_or_its_load_fault() {
+    let rows = [
+        ("ema.js", EMA, None),
+        ("syntax.js", "const meta = {", Some("JS_SYNTAX")),
+    ];
+    for (id, source, fault) in rows {
+        let document = quantick_stores::script_library::ScriptDocument {
+            id: id.into(),
+            title: id.into(),
+            source: source.into(),
+            read_only: false,
+        };
+        let (_, receiver) =
+            crate::indicator_ops::spawn_script_validator(1, document).expect("spawns");
+        let (_, _, error, inputs) = receiver.recv().expect("validates");
+        match fault {
+            None => assert_eq!((error, inputs.len()), (None, 1), "{id}"),
+            Some(code) => assert!(
+                error.as_deref().is_some_and(|error| error.contains(code)) && inputs.is_empty(),
+                "{id}: {error:?}"
+            ),
+        }
+    }
+}
