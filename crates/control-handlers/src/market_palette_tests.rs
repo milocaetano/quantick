@@ -1143,7 +1143,8 @@ fn each_palette_command_invokes_its_call_and_a_hand_journals_the_agents_row() {
     let (feed, symbol) = market("PEPEUSDT");
     let remove = CatalogRemoveInput { feed, symbol };
     let query = String::from("btc");
-    let rows: [(Invoke, &str, fn(&Host) -> bool); 5] = [
+    type Row = (Invoke, &'static str, fn(&Host) -> bool);
+    let rows: [Row; 5] = [
         (Invoke::new(OPEN_COMMAND, &open), "market.open", |host| {
             host.focused == [0]
         }),
@@ -1177,7 +1178,7 @@ fn each_palette_command_invokes_its_call_and_a_hand_journals_the_agents_row() {
             (answer.unwrap(), access.events)
         });
         let row = |event: &NewEvent| {
-            let kind = event.actor.as_ref().map(|actor| actor.kind.clone());
+            let kind = event.actor.as_ref().map(|actor| actor.kind);
             let named = (event.module_id.clone(), event.kind.clone());
             ((named, event.payload.clone()), kind)
         };
@@ -1194,7 +1195,7 @@ fn each_palette_command_invokes_its_call_and_a_hand_journals_the_agents_row() {
         for (agent, hand) in agent_rows.iter().zip(&hand_rows) {
             assert_eq!(agent.0, hand.0, "{names}: the agent's row");
             assert_eq!(
-                (agent.1.clone(), hand.1.clone()),
+                (agent.1, hand.1),
                 (Some(ActorKind::Agent), Some(ActorKind::HumanUi))
             );
         }
