@@ -163,11 +163,11 @@ fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
     };
     commands.push(command);
 }
+use quantick_control_wire::orderflow_settings::open_by_hand;
 fn settle_row(id: RowId, tab: u64, commands: &mut Vec<MenuCommand>) {
     use quantick_control_wire::settings_sections::SettingsSection;
     if let Some(section) = menu::panel_section_of(id) {
-        let open = quantick_control_wire::orderflow_settings::open_by_hand(tab, section);
-        commands.push(MenuCommand::Invoke(open));
+        commands.push(MenuCommand::Invoke(open_by_hand(tab, section)));
         return;
     }
     if let Some(act) = window_act_of_row(id) {

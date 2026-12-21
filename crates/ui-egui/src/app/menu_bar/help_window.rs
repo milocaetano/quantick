@@ -1,6 +1,7 @@
 //! The Help pages the `⋮` menu opens, and which window Settings and Help are on.
 
 use eframe::egui;
+use quantick_control_handlers::desk::settle_row;
 use quantick_control_wire::window_menu as menu;
 use quantick_control_wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
 
@@ -36,9 +37,7 @@ pub(super) fn show(app: &mut QuantickApp, ctx: &egui::Context) {
         if app.surfaces.settings_window.model_state.shown().is_some() {
             for act in super::super::chrome::settings::draw(&mut app.workspace_calls().bound(), ctx)
             {
-                if let Err(error) =
-                    quantick_control_handlers::desk::settle_row(app.as_window(), act)
-                {
+                if let Err(error) = settle_row(app.as_window(), act) {
                     (app.surfaces.settings_window).update(
                         quantick_ui_model::settings_window::Intent::ThemeFailed(error.message),
                     );
