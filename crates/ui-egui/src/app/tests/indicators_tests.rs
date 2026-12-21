@@ -1,5 +1,4 @@
 use super::*;
-use quantick_chart::indicator_registry::TabSlot;
 use quantick_stores::indicator_state::SavedPlotStyleExt;
 
 fn selected_cvd_line() -> (AppHarness, usize, egui::Pos2) {

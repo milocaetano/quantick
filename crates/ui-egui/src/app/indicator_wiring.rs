@@ -59,9 +59,7 @@ impl IndicatorWiring<'_> {
         self.runtime.indicators.hand_calls.extend(call);
         match outcome {
             LegendOutcome::None => {}
-            LegendOutcome::Settings(intent) => {
-                self.surfaces.indicator_settings.update(intent);
-            }
+            LegendOutcome::Settings(intent) => _ = self.surfaces.indicator_settings.update(intent),
             LegendOutcome::Edit(edit) => self.apply_indicator_edit(edit),
         }
     }
