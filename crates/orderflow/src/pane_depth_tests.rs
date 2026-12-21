@@ -364,6 +364,70 @@ fn a_book_stamped_ahead_of_the_clock_is_current() {
     }
 }
 
+/// The worker busy with a long build publishes late while the venue keeps
+/// confirming: every idle frame carries the book to NOW, with no
+/// "not current" gap past it. A status change forgets what was heard, and
+/// the old publication expires as before.
+#[test]
+fn a_late_publication_stays_current_while_updates_arrive() {
+    use crate::projection::{BOOK_NOT_CURRENT, MarketTransform, drawn_gaps};
+    use crate::tape_view::TapeEnd;
+    use quantick_orderbook::{DepthEvent, DepthStatus};
+    let (config, history, mut request) = fixture(true);
+    let published = publish(&history, &request);
+    let mut pane = PaneTape::default();
+    let update = |event_time_ms| DepthEvent::Update {
+        symbol: "X".to_owned(),
+        generation: 1,
+        event_time_ms,
+        delta: BookDelta::new(12, 12, vec![], vec![]),
+    };
+    let painted = |pane: &mut PaneTape, request: &ProjectionRequest| {
+        let frame = pane
+            .complete_frame(&config, request, Some(&published))
+            .unwrap();
+        let own = frame.live_edge.unwrap();
+        let edge = TapeEnd::Live.edge(own, request.lane_now_ms, own.window_ms);
+        let frame = frame.on_clock(Some(edge));
+        let projection = &frame.projection;
+        let map = MarketTransform::on_clock(projection, frame.live_edge, frame.slot_count)
+            .carrying_to_now(projection, frame.current_book_live);
+        let opening = (frame.slot_count - 1) as f64 / frame.slot_count as f64;
+        let x = opening + 0.999 * (1.0 - opening);
+        let rows = projection
+            .cells
+            .iter()
+            .filter_map(|cell| map.cell(cell))
+            .filter(|cell| cell.x0 <= x && cell.x1 > x)
+            .count();
+        let stale = drawn_gaps(projection, frame.current_book_live)
+            .any(|gap| gap.reason == BOOK_NOT_CURRENT);
+        (rows, stale)
+    };
+    // Three seconds of 60 fps with an update every 100 ms, none published.
+    for now_ms in (1_000..4_000).step_by(16) {
+        if now_ms % 100 < 16 {
+            pane.hear_depth(&update(now_ms - 5));
+        }
+        request.lane_now_ms = Some(now_ms);
+        let (rows, stale) = painted(&mut pane, &request);
+        assert!(
+            rows > 0 && !stale,
+            "clock {now_ms}: the column before NOW holds {rows} rows, stale gap {stale}"
+        );
+    }
+    pane.hear_depth(&DepthEvent::Status {
+        symbol: "X".to_owned(),
+        generation: 1,
+        status: DepthStatus::Connecting,
+    });
+    request.lane_now_ms = Some(4_000);
+    assert!(
+        painted(&mut pane, &request).1,
+        "after a status change only the publication's own book counts"
+    );
+}
+
 /// Expiring the preview is a verdict on the frame, never a copy of it: the
 /// pane's frame shares the publication's projection, cells and all.
 #[test]

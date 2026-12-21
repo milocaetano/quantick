@@ -56,8 +56,11 @@ impl TapeEnd {
         }
     }
 
-    /// The tape's clock: `edge` ending at this end — the live edge being
-    /// `live_ms` when known — and showing `window_ms` of market time.
+    /// The tape's clock: `edge`, a frame's own, ending at this end — the
+    /// live edge being `live_ms` when known, never before `edge` ends — and
+    /// showing `window_ms` of market time. A frame built past the clock (a
+    /// book stamped ahead of the prints) painted on the clock would leave its
+    /// lane's first columns bare.
     #[must_use]
     pub fn edge(
         self,
@@ -65,7 +68,8 @@ impl TapeEnd {
         live_ms: Option<i64>,
         window_ms: i64,
     ) -> crate::LiveEdge {
-        edge.now_ms = self.end_ms(live_ms.unwrap_or(edge.now_ms));
+        let live_ms = live_ms.map_or(edge.now_ms, |live| live.max(edge.now_ms));
+        edge.now_ms = self.end_ms(live_ms);
         edge.window_ms = window_ms;
         edge
     }

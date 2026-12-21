@@ -204,6 +204,31 @@ pub fn newest_book_cells(frame: &VisibleOrderflow) -> impl Iterator<Item = Cow<'
     })
 }
 
+/// The frame's book at its edge beside `band`, a stretch it was not built
+/// over: the rows standing at its first slot's left edge for a band left of
+/// it, else at its last bar's right edge. What a stretch not projected yet
+/// shows under its veil, so a pan never bares the canvas while the worker
+/// catches up.
+pub fn edge_book_cells<'a>(
+    layout: ProjectedLayout<'_>,
+    frame: &'a VisibleOrderflow,
+    band: FlowRect,
+) -> impl Iterator<Item = Cow<'a, HeatmapCell>> {
+    let bar_slots = frame
+        .slot_count
+        .saturating_sub(usize::from(frame.live_edge.is_some()));
+    let left = band.right <= layout.slot_edge_x(frame.first_bar_index);
+    let edge = bar_slots as f64 / frame.slot_count.max(1) as f64;
+    frame.projection.heat_cells().filter(move |cell| {
+        let reaches = if left {
+            cell.x0 <= NEWEST_EPSILON
+        } else {
+            cell.x1 >= edge - NEWEST_EPSILON && cell.x0 < edge - NEWEST_EPSILON
+        };
+        reaches && cell.lead_span.is_none() && cell.x1 > cell.x0
+    })
+}
+
 /// The uncovered stretches as a layer of the depth pass: the carried book's
 /// rows, and a filled, captioned band for every stretch with none. `None`
 /// when the candles draw no depth or the frame covers the pane.
@@ -253,6 +278,21 @@ pub fn uncovered_depth(
                 }
             }
             kind => {
+                if kind == Uncovered::Pending {
+                    // Under the veil, the book beside the stretch, carried.
+                    for cell in edge_book_cells(layout, frame, rect) {
+                        let Some((rgb, alpha)) =
+                            heat_fill_parts(&style, cell.side, cell.intensity, cell.alpha)
+                        else {
+                            continue;
+                        };
+                        let row = layout.carried_rect(rect, &cell, style.min_cell_height);
+                        if row.is_positive() {
+                            let fill = rgba(rgb, alpha);
+                            mesh.gradient_rect(corners(row), fill, fill);
+                        }
+                    }
+                }
                 // Not computed yet is a light veil; no book at all, the gap's fill.
                 let fill = match kind {
                     Uncovered::Pending => with_opacity(palette.muted_text, PENDING_VEIL_OPACITY),

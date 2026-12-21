@@ -44,6 +44,9 @@ pub struct PaneTape {
     pending: PendingTape,
     frame: Option<Arc<VisibleOrderflow>>,
     depth: depth::CachedDepthPreview,
+    /// The newest book update stamp the pane handed its worker since the
+    /// last snapshot or status change ([`Self::hear_depth`]).
+    heard_book_ms: Option<i64>,
 }
 
 impl PaneTape {
@@ -126,6 +129,23 @@ impl PaneTape {
         self.clock.reset();
         self.depth_clock.reset();
         self.hold = None;
+        self.heard_book_ms = None;
+    }
+
+    /// Note a book event on its way to the worker. An update says the venue
+    /// still confirms the book, so a publication the worker is late with
+    /// stays current ([`book_is_current`](crate::projection::book_is_current))
+    /// and its book is carried to NOW; a snapshot or a status change says
+    /// nothing of the book published, and forgets what was heard.
+    pub fn hear_depth(&mut self, event: &quantick_orderbook::DepthEvent) {
+        use quantick_orderbook::DepthEvent;
+        self.heard_book_ms = match event {
+            DepthEvent::Update { event_time_ms, .. } => Some(
+                self.heard_book_ms
+                    .map_or(*event_time_ms, |heard| heard.max(*event_time_ms)),
+            ),
+            DepthEvent::Snapshot { .. } | DepthEvent::Status { .. } => None,
+        };
     }
 
     /// The prints the worker has not published yet.
@@ -256,7 +276,7 @@ impl PaneTape {
             .lane_now_ms
             .filter(|_| self.hold.is_none())
             .or_else(|| self.depth_clock.now_ms());
-        let published = self.depth.consume(published, book_now);
+        let published = self.depth.consume(published, book_now, self.heard_book_ms);
         if !config.immediate_tape() || self.pending.is_empty() {
             self.frame = None;
             return published;

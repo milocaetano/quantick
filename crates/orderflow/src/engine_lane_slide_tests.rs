@@ -7,6 +7,7 @@ use std::borrow::Cow;
 
 use crate::LiveEdge;
 use crate::projection::MarketTransform;
+use crate::tape_view::TapeEnd;
 
 /// The tape's window.
 const WINDOW_MS: i64 = 15_000;
@@ -20,6 +21,10 @@ const UPDATE_MS: i64 = 100;
 /// How far behind the clock an update's own stamp lands.
 const UPDATE_LAG_MS: i64 = 5;
 
+/// How far past the tape's clock a venue stamps its book: Binance stamps
+/// depth on its own clock, ahead of the prints the tape's clock follows.
+const AHEAD_MS: i64 = 40;
+
 /// How the book moves while the clock runs.
 #[derive(Clone, Copy, Debug)]
 enum Book {
@@ -27,6 +32,8 @@ enum Book {
     Busy,
     /// One update, then none: its carry expires and the slide's reach ends.
     Quiet,
+    /// An update every [`UPDATE_MS`], stamped [`AHEAD_MS`] past the clock.
+    Ahead,
 }
 
 /// A recorded session ready for the clock to run, mid-bar.
@@ -51,13 +58,18 @@ fn run_clock(
         now_ms += FRAME_MS;
         let due = match book {
             Book::Busy => session.latest_ms + UPDATE_LAG_MS + UPDATE_MS <= now_ms,
+            Book::Ahead => session.latest_ms - AHEAD_MS + UPDATE_MS <= now_ms,
             Book::Quiet => index == 0,
         };
         if due {
             // `delta` steps the book by its own interval; land it just behind
             // the clock, as an update reaches the worker. One at the clock's
             // very instant carries nothing yet, so the frame after it builds.
-            session.latest_ms = now_ms - UPDATE_LAG_MS - DELTA_MS;
+            let stamp_ms = match book {
+                Book::Ahead => now_ms + AHEAD_MS,
+                Book::Busy | Book::Quiet => now_ms - UPDATE_LAG_MS,
+            };
+            session.latest_ms = stamp_ms - DELTA_MS;
             session.delta();
             updates += 1;
         }
@@ -226,6 +238,61 @@ fn a_slid_frame_paints_what_a_build_at_its_edge_paints() {
             assert!(
                 compared > 10,
                 "{row}: slid frames were compared: {compared}"
+            );
+        }
+    }
+}
+
+/// The price rows `frame`'s book covers at `share` of its lane, painted as
+/// the pane paints it ([`MarketTransform::carrying_to_now`]).
+fn rows_at(frame: &VisibleOrderflow, share: f64) -> usize {
+    let projection = &frame.projection;
+    let map = MarketTransform::on_clock(projection, frame.live_edge, frame.slot_count)
+        .carrying_to_now(projection, frame.current_book_live);
+    let opening = (frame.slot_count - 1) as f64 / frame.slot_count as f64;
+    let x = opening + share * (1.0 - opening);
+    projection
+        .cells
+        .iter()
+        .filter_map(|cell| map.cell(cell))
+        .filter(|cell| cell.x0 <= x && cell.x1 > x)
+        .count()
+}
+
+#[test]
+fn an_idle_tape_paints_its_edge_columns_on_every_frame() {
+    // A thousandth of the lane in from each edge: its first and last columns.
+    const EDGES: [f64; 2] = [0.001, 0.999];
+    for averaging in [false, true] {
+        // The pane paints the frame the worker published last: the newest
+        // one, or one a few frames behind the clock.
+        for behind in [0, 3] {
+            let row = format!("averaging={averaging} behind={behind}");
+            let mut session = recorded(averaging);
+            let mut published: Vec<Arc<VisibleOrderflow>> = Vec::new();
+            let mut bare = Vec::new();
+            run_clock(&mut session, Book::Ahead, |_, ask, answer| {
+                published.push(Arc::clone(answer));
+                let Some(at) = published.len().checked_sub(behind + 1) else {
+                    return;
+                };
+                let frame = Arc::clone(&published[at]);
+                let edge = frame
+                    .live_edge
+                    .map(|own| TapeEnd::Live.edge(own, ask.lane_now_ms, own.window_ms));
+                let painted = frame.on_clock(edge);
+                let middle = rows_at(&painted, 0.5);
+                for share in EDGES {
+                    let rows = rows_at(&painted, share);
+                    if rows < middle {
+                        bare.push((ask.lane_now_ms, share, rows, middle));
+                    }
+                }
+            });
+            assert!(
+                bare.is_empty(),
+                "{row}: (clock, edge, rows, middle rows) of frames with an edge column \
+                 barer than the lane's middle: {bare:?}"
             );
         }
     }

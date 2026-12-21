@@ -298,6 +298,36 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
     }
 }
 
+/// A drag either way past the frame on screen shows the book at the frame's
+/// edge carried under the veil while the worker catches up: never bare
+/// canvas.
+#[test]
+fn a_drag_carries_the_frames_edge_book_under_the_veil() {
+    for asset in [btc(), win()] {
+        let mut engine = asset.engine();
+        let mut viewport = viewport();
+        viewport.pan_pixels(300.0, BARS);
+        let held = frame(&mut engine, asset, visible(&viewport, BARS));
+        for dx in [100.0, -200.0] {
+            viewport.pan_pixels(dx, BARS);
+            let shown = layout(&viewport, BARS, &held);
+            let style = OrderflowRenderStyle::default();
+            let layer = uncovered_depth(shown, &held, &style, None).expect("a band");
+            let rows = match layer.prims.first() {
+                Some(ScenePrim::Quads(mesh)) => mesh.0.len(),
+                _ => 0,
+            };
+            assert!(rows > 0, "dx {dx}: the edge book is carried under the veil");
+            assert!(
+                layer.prims[1..]
+                    .iter()
+                    .any(|prim| matches!(prim, ScenePrim::Rect(..))),
+                "dx {dx}: the veil lies over it"
+            );
+        }
+    }
+}
+
 /// The trader pushed the newest bar into the projection margin (the first
 /// screenshot): the forward space carries the current book, row by row.
 #[test]

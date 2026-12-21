@@ -18,7 +18,9 @@ impl CachedDepthPreview {
     /// The frame to draw `published` as at `now_ms`: the publication itself
     /// while its book is current ([`book_is_current`]), else the same frame
     /// with [`VisibleOrderflow::current_book_live`] cleared. O(1): at most one shallow
-    /// copy per publication.
+    /// copy per publication. The book is current while it, or the newest
+    /// update `heard_ms` the worker has not published yet, confirmed lately:
+    /// a worker busy with a long build leaves the venue's book current.
     ///
     /// `now_ms` is the pane's market clock, anchored by market timestamps and
     /// advanced by monotonic elapsed time (or replay position), never wall
@@ -27,12 +29,13 @@ impl CachedDepthPreview {
         &mut self,
         published: Option<&Arc<VisibleOrderflow>>,
         now_ms: Option<i64>,
+        heard_ms: Option<i64>,
     ) -> Option<Arc<VisibleOrderflow>> {
         let Some(published) = published else {
             self.drawn = None;
             return None;
         };
-        let output = self.relabel(published, now_ms);
+        let output = self.relabel(published, now_ms, heard_ms);
         self.drawn = Some((Arc::clone(published), Arc::clone(&output)));
         Some(output)
     }
@@ -54,9 +57,14 @@ impl CachedDepthPreview {
         &mut self,
         published: &Arc<VisibleOrderflow>,
         now_ms: Option<i64>,
+        heard_ms: Option<i64>,
     ) -> Arc<VisibleOrderflow> {
         let live = match (published.projection.current_book, now_ms) {
-            (Some(source), Some(now_ms)) => book_is_current(now_ms, source.event_ms),
+            (Some(source), Some(now_ms)) => {
+                let confirmed_ms =
+                    heard_ms.map_or(source.event_ms, |heard| heard.max(source.event_ms));
+                book_is_current(now_ms, confirmed_ms)
+            }
             _ => published.current_book_live,
         };
         if live == published.current_book_live {
