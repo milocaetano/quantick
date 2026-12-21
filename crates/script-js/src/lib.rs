@@ -8,8 +8,8 @@
 //!   `Promise`, and `Math.random` and `queueMicrotask` are deleted before the source runs. QuickJS
 //!   itself has no timers and no I/O; those live in its libc layer, which is
 //!   not linked.
-//! - Fuel is counted in the engine's interrupt polls. QuickJS polls about once
-//!   every ten thousand bytecode steps, so one unit is a fixed slice of work,
+//! - Fuel is counted in the engine's interrupt polls. QuickJS polls once every
+//!   ten thousand branches and calls, so one unit is a fixed slice of work,
 //!   the same on every run. Spent fuel raises an exception the script cannot
 //!   catch.
 //! - Values cross as JSON text, through `JSON.parse` and `JSON.stringify`.
@@ -52,19 +52,15 @@ impl ScriptRuntime for QuickJs {
                 .and_then(|()| ctx.eval::<(), _>(source))
                 .map_err(|error| fault(&ctx, error, &fuel, Stage::Load))
         })?;
-        Ok(Box::new(Loaded {
-            context,
-            fuel,
-            _runtime: runtime,
-        }))
+        Ok(Box::new(Loaded { context, fuel }))
     }
 }
 
-/// A source QuickJS has run, with the runtime that owns its heap.
+/// A source QuickJS has run. The context keeps its runtime, and so its heap,
+/// alive.
 struct Loaded {
     context: Context,
     fuel: Fuel,
-    _runtime: Runtime,
 }
 
 impl Script for Loaded {
@@ -146,7 +142,7 @@ fn fault(ctx: &Ctx<'_>, error: rquickjs::Error, fuel: &Fuel, stage: Stage) -> Sc
             };
             let name: String = exception.get("name").unwrap_or_default();
             let message = exception.message().unwrap_or_default();
-            if message == OUT_OF_MEMORY {
+            if name == "InternalError" && message == OUT_OF_MEMORY {
                 ScriptFault::OutOfMemory
             } else if name == "SyntaxError" && stage == Stage::Load {
                 ScriptFault::Syntax { message }

@@ -8,13 +8,17 @@
 //! - **A deterministic sandbox.** A script sees no `Date`, no `Math.random`,
 //!   no timers and no file, network or process access. The time, like every
 //!   other fact, arrives in the hook's input. The same source and the same
-//!   calls in the same order give the same results on every run.
+//!   calls in the same order give the same results on every run of the same
+//!   build; floating-point library functions such as `Math.sin` may differ
+//!   between platforms, which is one more reason prices stay strings.
 //! - **Prices are decimal strings.** A price or a quantity crosses as a string
 //!   such as `"125430.5"`, never as a JavaScript number, so no float rounds it.
 //! - **Bounded work.** [`ScriptLimits::fuel`] caps the work one load or one
 //!   call may do and [`ScriptLimits::memory_bytes`] caps the script's heap.
-//!   Spending either ends the call with [`ScriptFault::OutOfFuel`] or
-//!   [`ScriptFault::OutOfMemory`]; a script cannot catch the fuel stop.
+//!   Spent fuel ends the call with [`ScriptFault::OutOfFuel`], and a script
+//!   cannot catch it. A full heap fails the allocation; uncaught, that ends
+//!   the call with [`ScriptFault::OutOfMemory`], and a script that catches it
+//!   still runs inside the cap and the fuel.
 //! - **The host owns state.** A hook gets what it needs to remember in its
 //!   input and returns the next state in its result. Anything a script keeps
 //!   in its own globals is not part of the contract and is lost when the host

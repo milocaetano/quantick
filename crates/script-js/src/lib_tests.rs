@@ -147,12 +147,18 @@ fn errors_become_typed_faults() {
         "function fails() { throw new TypeError('bad bar'); }
          function throwsText() { throw 'plain'; }
          function parses() { return JSON.parse('{'); }
+         function claimsMemory() { throw new Error('out of memory'); }
          var notAFunction = 3;",
     );
     let at_call = [
         ("an Error", "fails", "TypeError: bad bar"),
         ("a non-Error value", "throwsText", "\"plain\""),
         ("a syntax error inside a call", "parses", "SyntaxError"),
+        (
+            "an Error that only says out of memory",
+            "claimsMemory",
+            "Error: out of memory",
+        ),
     ];
     for (row, hook, needle) in at_call {
         match script.call(hook, &Value::Null) {
