@@ -135,19 +135,47 @@ pub struct Converted {
 }
 
 /// Every converted family.
-pub const CONVERTED: &[Converted] = &[Converted {
-    family: "alerts",
-    files: &["crates/control-handlers/src/alerts.rs"],
-    refused: &[
-        "lent_host!",
-        "register_outside_replay",
-        "register_typed",
-        "register_typed_outside_replay",
-        "action!",
-        "mutation!",
-    ],
-    retired: &["UiCommand::OpenAlerts"],
-}];
+pub const CONVERTED: &[Converted] = &[
+    Converted {
+        family: "alerts",
+        files: &["crates/control-handlers/src/alerts.rs"],
+        refused: &[
+            "lent_host!",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "action!",
+            "mutation!",
+        ],
+        retired: &["UiCommand::OpenAlerts"],
+    },
+    Converted {
+        family: "workspace_book",
+        files: &[
+            "crates/control-handlers/src/workspace_book.rs",
+            "crates/control-handlers/src/workspace_book/calls.rs",
+            "crates/control-handlers/src/workspace_book/colour_popover.rs",
+            "crates/control-handlers/src/workspace_book/manage.rs",
+            "crates/control-handlers/src/workspace_book/revert.rs",
+            "crates/control-handlers/src/workspace_book/switch.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "action!",
+            "mutation!",
+        ],
+        retired: &[
+            "UiCommand::Workspace",
+            "WorkspaceBookHost",
+            "WorkspaceHand",
+            "BookCall",
+            "through_workspaces",
+        ],
+    },
+];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each
 /// end that is an identifier character.

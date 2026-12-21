@@ -115,7 +115,7 @@ impl Host {
     }
 }
 
-/// The host's book, lent through [`crate::workspace_book::WorkspaceBookHost`] on its
+/// The host's book, lent as the [`crate::workspace_book::Workspaces`] family on its
 /// one market tab.
 struct LentBook<'a>(&'a mut WorkspaceBook);
 
@@ -198,8 +198,8 @@ impl crate::TabDirectory for Host {
     }
 }
 
-impl crate::workspace_book::WorkspaceBookHost for Host {
-    fn workspaces(&mut self) -> Option<Box<dyn crate::workspace_book::WorkspaceOwner + '_>> {
+impl crate::lend::Lend<crate::workspace_book::Workspaces> for Host {
+    fn lend(&mut self) -> Option<Box<dyn crate::workspace_book::WorkspaceOwner + '_>> {
         let lent: Box<dyn crate::workspace_book::WorkspaceOwner + '_> =
             Box::new(LentBook(&mut self.book));
         self.lends_workspaces.then_some(lent)

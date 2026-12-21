@@ -149,7 +149,7 @@ fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
         Action::DescribeStrategy => MenuCommand::Ui(UiCommand::DescribeStrategy(Describe::Open)),
         Action::Row(id) => return settle_row(id, commands),
         Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
-        Action::Workspace(command) => MenuCommand::Ui(UiCommand::Workspace(command)),
+        Action::Workspace(command) => MenuCommand::Workspace(command),
         Action::SaveOnExit(on) => MenuCommand::Ui(UiCommand::Desk(DeskAct::SetReopen(on))),
         Action::SwitchLayout(id) => MenuCommand::Strip(StripAction::Switch(id)),
         Action::CreateLayout => MenuCommand::Strip(StripAction::Create),

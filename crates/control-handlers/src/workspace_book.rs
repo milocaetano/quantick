@@ -1,4 +1,4 @@
-//! `tab.workspace.set` and the `workspace.*` calls, through a headless host port.
+//! `tab.workspace.set` and the `workspace.*` calls, over the [`Workspaces`] family.
 //!
 //! The book decides; the window lends the book, writes it and redraws a tab. A
 //! call that changed nothing answers `changed: false` and journals nothing. A
@@ -31,7 +31,7 @@ use quantick_stores::workspaces::{
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
-use crate::lend::lent_host;
+use crate::lend::Family;
 use crate::owner_fault::OwnerFault;
 use crate::tabs::TabDirectory;
 
@@ -135,15 +135,13 @@ pub trait WorkspaceOwner: TabDirectory {
     }
 }
 
-lent_host! {
-    /// The door to the window's [`WorkspaceOwner`].
-    pub trait WorkspaceBookHost {
-        /// The owner, borrowed for one call; `None` for a host without workspaces.
-        fn workspaces(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
-            None
-        }
-    }
-    impl From;
+/// The workspace book family: every call borrows the window's
+/// [`WorkspaceOwner`]; `None` for a host without workspaces, which answers
+/// unavailable.
+pub struct Workspaces;
+
+impl Family for Workspaces {
+    type Lent<'a> = Option<Box<dyn WorkspaceOwner + 'a>>;
 }
 
 /// Every workspace's colour in `book`, `Default` first, as the snapshot reads

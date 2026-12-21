@@ -240,7 +240,7 @@ impl QuantickApp {
         if let TabAction::Close(index) = action {
             let tab = (index < self.runtime.tabs.len()).then(|| self.runtime.tabs.id_at(index));
             let close = WorkspaceCommand::Close(CloseScope::Tabs, Vec::from_iter(tab));
-            _ = execute(self.as_window(), UiCommand::Workspace(close));
+            self.workspace_calls().owners().workspace_row(close);
             return;
         }
         let asked = self.arrangement_adapter().apply_tab_action(action);
@@ -293,7 +293,7 @@ impl QuantickApp {
         let focused = self.runtime.tabs.windows().focused();
         let menu = &self.chrome.window_menu.tab_workspace;
         if let Some(answer) = super::native_windows::prompt_answer(focused, menu, ctx) {
-            apply_menu_command_on(self, ctx, MenuCommand::Ui(UiCommand::Workspace(answer)));
+            apply_menu_command_on(self, ctx, MenuCommand::Workspace(answer));
             let queue = &mut self.chrome.window_menu.tab_workspace.close;
             self.presentation.native.exit_when_settled(queue, ctx);
         }
@@ -404,6 +404,10 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     let refused = match ask {
         MenuCommand::Ui(command) => execute(window, command).err(),
         MenuCommand::Invoke(c) => window.control_action(c.id, c.version, Human, c.input).err(),
+        MenuCommand::Workspace(row) => {
+            app.workspace_calls().owners().workspace_row(row);
+            None
+        }
         MenuCommand::ToggleLayer(layer) => {
             let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
             let index = reads.active_tab_index();

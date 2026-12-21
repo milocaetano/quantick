@@ -5,7 +5,6 @@
 //! `quantick_session::manage_workspaces`'s, the time arrives in the intent
 //! (the window's frame) or with the call (`requested_at_unix_ms`).
 
-use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
 use quantick_control_wire::window_menu as text;
@@ -22,7 +21,7 @@ use quantick_stores::workspaces::{
     DeleteOutcome, UndoOutcome, WorkspaceBook, WorkspaceColour, WorkspaceRefusal, hex,
     parse_typed_hex, rgb_hsv,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::colour_popover::act_on;
 use super::{
@@ -30,7 +29,7 @@ use super::{
     wires,
 };
 use crate::JournalAccess;
-use crate::call::{answer, parse};
+use crate::call::CallCx;
 use crate::tabs::TabDirectory;
 
 /// Carry out a press or key in Manage workspaces; answers what to tell the
@@ -277,17 +276,16 @@ fn tab_of<H: TabDirectory + ?Sized>(app: &H, tab_id: Option<WireU64>) -> Result<
 /// `workspace.dialog.open`.
 pub(super) fn dialog_open<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
+    cx: &mut CallCx<'_, A>,
+    asked: WorkspaceDialogOpenInput,
+) -> Result<WorkspaceDialogOpenResult, ControlError> {
     let WorkspaceDialogOpenInput {
         mode,
         tab_id,
         timeframe_ms,
         charts,
         custom_hex,
-    } = parse(value)?;
+    } = asked;
     let tab = tab_of(app, tab_id)?;
     if mode != WorkspaceDialog::New
         && (timeframe_ms.is_some() || charts.is_some() || custom_hex.is_some())
@@ -345,27 +343,26 @@ pub(super) fn dialog_open<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     *app.workspace_menu().ok_or_else(unavailable)?.0 = menu;
     let payload = json!({ "dialog": mode.word(), "tab_id": WireU64::new(tab) });
     journal(
-        &mut Some((access, actor)),
+        &mut Some((&mut *cx.access, cx.actor)),
         WORKSPACE_DIALOG_OPENED_EVENT_KIND,
         payload,
     );
-    answer(&result)
+    Ok(result)
 }
 
 /// `workspace.delete.undo`, at the time the call was asked.
 pub(super) fn undo_call<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceDeleteUndoInput { name } = parse(value)?;
-    let now_ms = actor.requested_at_unix_ms;
-    let undone = undo_journaled(app, &mut Some((access, actor)), &name, now_ms)?;
+    cx: &mut CallCx<'_, A>,
+    asked: WorkspaceDeleteUndoInput,
+) -> Result<WorkspaceDeleteUndoResult, ControlError> {
+    let WorkspaceDeleteUndoInput { name } = asked;
+    let now_ms = cx.actor.requested_at_unix_ms;
+    let undone = undo_journaled(app, &mut Some((&mut *cx.access, cx.actor)), &name, now_ms)?;
     if let Some(dialog) = app.workspace_menu().and_then(|menu| menu.0.manage.as_mut()) {
         dialog.undone(&name);
     }
-    answer(&WorkspaceDeleteUndoResult {
+    Ok(WorkspaceDeleteUndoResult {
         workspace: undone.workspace,
         changed: undone.changed,
         colour: undone.colour.into(),

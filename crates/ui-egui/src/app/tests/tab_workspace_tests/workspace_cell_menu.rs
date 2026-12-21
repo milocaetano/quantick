@@ -44,9 +44,8 @@ fn a_menu_switch_journals_what_the_control_call_does() {
         app.control_action(id, 1, ActionOrigin::Human, input)
             .unwrap_or_else(|error| panic!("{id}: {error:?}"));
     };
-    let menu = |app: &mut QuantickApp, command| {
-        _ = execute(app.as_window(), UiCommand::Workspace(command))
-    };
+    let menu =
+        |app: &mut QuantickApp, command| app.workspace_calls().owners().workspace_row(command);
 
     call(&mut app, "workspace.save_as", json!({ "name": "Scalp" }));
     call(&mut app, "tab.workspace.set", json!({ "name": "Default" }));
@@ -84,9 +83,8 @@ fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
     assert!(menu.chip_menu_on(second));
     assert!(!menu.chip_menu_on(first), "the main window's tab");
 
-    let menu = |app: &mut QuantickApp, command| {
-        _ = execute(app.as_window(), UiCommand::Workspace(command))
-    };
+    let menu =
+        |app: &mut QuantickApp, command| app.workspace_calls().owners().workspace_row(command);
     menu(&mut app, WorkspaceCommand::BeginNew);
     let dialog = app.chrome.window_menu.tab_workspace.dialog.as_mut();
     dialog.expect("the name comes first").name = "Blank".to_owned();

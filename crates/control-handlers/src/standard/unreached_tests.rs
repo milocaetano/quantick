@@ -133,8 +133,13 @@ lends!(
     crate::trade::PaperOwner,
     crate::widgets::WidgetOwner,
     crate::window_act::WindowOwner,
-    crate::workspace_book::WorkspaceOwner,
 );
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::workspace_book::WorkspaceOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
 
 impl<'a> From<Unreached> for crate::home_tab::HomeTab<'a> {
     fn from(never: Unreached) -> Self {

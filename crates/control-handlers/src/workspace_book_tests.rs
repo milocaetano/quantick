@@ -1813,12 +1813,16 @@ fn colour_set_names_every_owner_when_two_hold_the_colour() {
 #[path = "workspace_book/switch_tests.rs"]
 mod switch_tests;
 
-/// A window whose door lends no workspaces.
+/// A window that lends no workspaces.
 struct Bare;
 
-impl WorkspaceBookHost for Bare {}
+impl crate::lend::Lend<Workspaces> for Bare {
+    fn lend(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
+        None
+    }
+}
 
-/// Every registered call reaches the book through the window's door, so a
+/// Every registered call reaches the book through the window's lend, so a
 /// window that lends none answers unavailable to each of them.
 #[test]
 fn a_window_without_workspaces_answers_every_call_unavailable() {
@@ -1827,9 +1831,13 @@ fn a_window_without_workspaces_answers_every_call_unavailable() {
     let (mut access, actor) = (FakeAccess::with_budget(0), FakeWindow::assistant());
     let ids: Vec<String> = registry.descriptors().map(|d| d.id.to_string()).collect();
     assert!(ids.len() > 10, "{ids:?}");
-    // The dock decodes a call's input before it reaches the door.
+    // The dock decodes a call's input before it reaches the lend.
     let asked = |id: &str| match id {
-        "tab.workspace.set" | "workspace.save_as" | "workspace.delete" => json!({"name": "A"}),
+        "tab.workspace.set" | "workspace.save_as" | "workspace.delete" | "workspace.delete.undo" => {
+            json!({"name": "A"})
+        }
+        "workspace.dialog.open" => json!({"mode": "manage"}),
+        "workspace.colour.popover" => json!({"act": "open"}),
         "workspace.rename" => json!({"name": "A", "to": "B"}),
         "workspace.colour.set" => json!({"name": "A", "colour": "sky"}),
         "workspace.autosave.set" => json!({"on": true}),
