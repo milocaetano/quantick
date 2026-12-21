@@ -315,7 +315,6 @@ struct EventFront {
 }
 
 impl EventFront {
-    /// The front line's width in points.
     fn width(self) -> f32 {
         if self.full { 1.6 } else { 1.1 }
     }
