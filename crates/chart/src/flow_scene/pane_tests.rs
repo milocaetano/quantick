@@ -139,13 +139,14 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
                 style: &style,
                 kept: KeptFlow {
                     held,
-                    backdrop: None,
+                    ..KeptFlow::default()
                 },
                 tape_live,
                 pointer: None,
                 bbo_lines: true,
                 price_range: (0.0, 1.0),
                 bubbles: None,
+                pixels_per_point: 1.0,
             },
             &mut (),
         ))
@@ -194,13 +195,14 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
                     projection: frame.projection.clone(),
                     transform: quantick_orderflow::projection::MarketTransform::IDENTITY,
                 }),
-                backdrop: None,
+                ..KeptFlow::default()
             },
             tape_live: false,
             pointer: None,
             bbo_lines: true,
             price_range: (0.0, 1.0),
             bubbles: None,
+            pixels_per_point: 1.0,
         },
         &mut marks,
     );
@@ -253,6 +255,7 @@ fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
                 bbo_lines: false,
                 price_range: (0.0, 1.0),
                 bubbles: None,
+                pixels_per_point: 1.0,
                 kept: KeptFlow::default(),
             },
             &mut (),
@@ -414,6 +417,7 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
                 bbo_lines: false,
                 price_range: (0.0, 1.0),
                 bubbles: None,
+                pixels_per_point: 1.0,
                 kept: KeptFlow::default(),
             },
             &mut (),

@@ -21,6 +21,8 @@ mod live_reuse_tests;
 mod mark_blocks_tests;
 #[path = "engine_price_pan_tests.rs"]
 mod price_pan_tests;
+#[path = "engine_reduction_hold_tests.rs"]
+mod reduction_hold_tests;
 #[path = "engine_settled_blocks_tests.rs"]
 mod settled_blocks_tests;
 #[path = "engine_settled_tiles_tests.rs"]
