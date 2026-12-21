@@ -67,6 +67,7 @@ impl TabDirectory for Window {
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
         (index == 0).then(|| ScriptTab {
+            runtime: None,
             library: Some(self.library.as_str()),
             strategies: &mut self.strategies,
             panes: (self.panes.iter())
@@ -98,6 +99,7 @@ fn arm_steady(window: &mut Window, pane_id: u64) {
         pane_id,
         script: "steady.pine",
         source: STEADY,
+        runtime: None,
         side: Side::Buy,
         place: ScriptPlacement::Anywhere,
         action: SignalAction::Alarm,

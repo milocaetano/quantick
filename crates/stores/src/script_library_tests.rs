@@ -134,11 +134,23 @@ fn an_unreadable_directory_degrades_to_embedded_only() {
 fn a_reported_scan_tells_found_missing_default_and_unreadable_apart() {
     let dir = scratch("reporting");
     dir.write("mine.pine", "plot(close)\n");
+    dir.write("alarm.js", "const meta = { kind: 'alarm' };\n");
     let missing = crate::scratch::thread_dir("script-library").join("missing");
     let bundled = EMBEDDED_SCRIPTS.len();
+    assert_eq!(
+        ScriptLibrary::scan_dir(dir.path()).entries().len(),
+        bundled + 1,
+        "an indicator folder lists no JavaScript"
+    );
     // (row, folder, is_default, how it read — `None` unreadable, scripts listed)
     let rows = [
-        ("found", dir.path(), false, Some(true), bundled + 1),
+        (
+            "found, .pine and .js",
+            dir.path(),
+            false,
+            Some(true),
+            bundled + 2,
+        ),
         (
             "missing default",
             missing.as_path(),

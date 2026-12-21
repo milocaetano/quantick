@@ -37,7 +37,9 @@ use quantick_strategy::script::{ScriptInstance, ScriptState, WARMUP_BARS};
 use quantick_strategy::{ArmedStrategy, ForceTrigger, Region};
 use rust_decimal::Decimal;
 
-use crate::script_strategies::{NoAccount, ScriptPlacement, SignalAction, action_refusal};
+use crate::script_strategies::{
+    NoAccount, ScriptPlacement, SignalAction, action_refusal, alarm_refusal,
+};
 use crate::strategies::{PaneStrategies, TabStrategies, rearm_instance};
 use crate::strategy_desk_book::drawn_ref;
 pub use crate::strategy_desk_book::{DAY_MS, InstanceRef};
@@ -396,7 +398,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     ///
     /// The sentence the caller reads: an id no instance has, a pause of an
     /// ended instance, an arm of a watching one, a save of a drawn one, an
-    /// action on a drawn one or an order [`action_refusal`] refuses, or —
+    /// action on a drawn one, an order [`action_refusal`] or
+    /// [`alarm_refusal`] refuses, or —
     /// for a caller that `may_start_orders` not — a resume, arm or duplicate
     /// of a drawn instance that places paper orders. Such a caller's asset
     /// resume leaves those instances paused.
@@ -442,6 +445,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let Located::Script { pane_id, index } = self.locate(id).ok_or(NO_SUCH)? else {
                     return Err(DRAWN_ACTION.into());
                 };
+                let id = self.located_pane(pane_id).scripts[index].id;
+                alarm_refusal(self.desk.scripts.get(&id).ok_or(NO_SUCH)?, action)?;
                 let script = &mut self.pane_at(pane_id).scripts[index];
                 let changed = script.action() != action;
                 script.set_action(action);

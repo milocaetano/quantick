@@ -24,11 +24,19 @@
 //!   in its own globals is not part of the contract and is lost when the host
 //!   loads the script again.
 //!
+//! What a script declares, which hooks the host calls, the facts they receive
+//! and the results they may return are [`CONTRACT`], `quantick.d.ts` beside
+//! this file.
+//!
 //! The port names no engine type. `quantick-script-js` implements it with
 //! QuickJS, and the shell runtime injects that implementation; this crate,
 //! like everything else on the wasm32 list, never links an engine.
 
 use serde_json::Value;
+
+/// The contract JavaScript alarms and strategies are written against, as a
+/// TypeScript declaration file.
+pub const CONTRACT: &str = include_str!("quantick.d.ts");
 
 /// How much a script may spend. The host picks the numbers; an engine
 /// enforces them.

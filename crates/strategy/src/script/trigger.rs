@@ -1,4 +1,5 @@
-//! [`ScriptTrigger`]: one compiled script judged on every closed bar.
+//! [`ScriptTrigger`]: one loaded script, Pine or JavaScript, judged on every
+//! closed bar.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -6,9 +7,11 @@ use std::rc::Rc;
 use quantick_engine::Side;
 use quantick_indicators::{Ctx, FootprintBar, Indicator, IndicatorBar};
 use quantick_pine::ScriptIndicator;
+use quantick_trading::Fill;
 use rust_decimal::Decimal;
 
-use super::compiled::{Script, ScriptFault};
+use super::compiled::{Body, Script, ScriptFault};
+use super::js::{Intent, JsRun};
 use crate::{Signal, Trigger, TriggerContext};
 
 /// How many closed bars re-warm a script at arm time: the deepest history a
@@ -39,18 +42,28 @@ enum Last {
 ///
 /// [`Bar`]: quantick_engine::Bar
 pub(crate) struct ScriptRun {
-    indicator: ScriptIndicator,
+    engine: Engine,
     script: String,
-    sides: Vec<(String, Side)>,
-    /// The side the instance hunts: when alerts of both sides hold on one
-    /// bar, this one wins, so neither instance is silenced by the other.
+    /// The side the instance hunts: when alerts or intents of both sides hold
+    /// on one bar, this one wins, so neither instance is silenced by the
+    /// other.
     hunted: Side,
-    /// The host-maintained cumulative delta, one value per bar judged.
-    cvd: Vec<f64>,
     /// The footprint POC of the bar about to be judged, taken by it.
     pub(crate) poc: Option<Decimal>,
     pub(crate) fault: Option<ScriptFault>,
     last: Last,
+}
+
+/// What runs the script: a Pine indicator, or a JavaScript run (`None` when
+/// the script could not start, its fault kept on the run).
+enum Engine {
+    Pine {
+        indicator: Box<ScriptIndicator>,
+        sides: Vec<(String, Side)>,
+        /// The host-maintained cumulative delta, one value per bar judged.
+        cvd: Vec<f64>,
+    },
+    Js(Option<JsRun>),
 }
 
 /// The trigger the kernel owns; its run is shared with the instance.
@@ -62,15 +75,29 @@ impl ScriptTrigger {
     /// A fresh run of `script` for an instance hunting `hunted`, and the
     /// handle the instance keeps on it.
     pub(crate) fn new(script: &Script, hunted: Side) -> (Self, Rc<RefCell<ScriptRun>>) {
-        let indicator = ScriptIndicator::new(script.compiled().clone(), script.source());
+        let (engine, fault) = match script.body() {
+            Body::Pine { compiled, sides } => {
+                let engine = Engine::Pine {
+                    indicator: Box::new(ScriptIndicator::new(
+                        compiled.as_ref().clone(),
+                        script.source(),
+                    )),
+                    sides: sides.clone(),
+                    cvd: Vec::new(),
+                };
+                (engine, None)
+            }
+            Body::Js(declared) => match JsRun::start(declared, script.source()) {
+                Ok(run) => (Engine::Js(Some(run)), None),
+                Err(fault) => (Engine::Js(None), Some(fault)),
+            },
+        };
         let run = Rc::new(RefCell::new(ScriptRun {
-            indicator,
+            engine,
             script: script.name().to_owned(),
-            sides: script.sides().to_vec(),
             hunted,
-            cvd: Vec::new(),
             poc: None,
-            fault: None,
+            fault,
             last: Last::Nothing,
         }));
         (
@@ -88,47 +115,93 @@ impl ScriptRun {
         self.last = Last::Nothing;
     }
 
+    /// The closed bars before the judged one the script reads.
+    fn history_bars(&self) -> usize {
+        match &self.engine {
+            Engine::Js(Some(run)) => run.history_bars(),
+            Engine::Pine { .. } | Engine::Js(None) => 0,
+        }
+    }
+
+    /// One of the instance's own fills, for a JavaScript script's `onFill`.
+    pub(crate) fn on_fill(&mut self, fill: &Fill) {
+        if self.fault.is_some() {
+            return;
+        }
+        if let Engine::Js(Some(run)) = &mut self.engine
+            && let Err(fault) = run.on_fill(fill)
+        {
+            self.fault = Some(fault);
+        }
+    }
+
     /// Run the script over one closed bar, answering the side of the alert
-    /// that held, if any.
+    /// or intent that held, if any.
     fn judge(&mut self, cx: &TriggerContext<'_>) -> Option<Side> {
         let poc = self.poc.take();
         if self.fault.is_some() {
             return None;
         }
-        let bar = IndicatorBar::from(&FootprintBar {
-            bar: cx.bar.clone(),
-            poc,
-        });
-        self.cvd
-            .push(self.cvd.last().copied().unwrap_or(0.0) + bar.delta());
-        let mut ctx = Ctx {
-            bar_index: self.cvd.len() - 1,
-            cvd: &self.cvd,
+        let held = match &mut self.engine {
+            Engine::Pine {
+                indicator,
+                sides,
+                cvd,
+            } => pine_alerts(indicator, sides, cvd, cx, poc),
+            Engine::Js(Some(run)) => run.on_closed_bar(cx.bar, cx.history, poc).map_err(Some),
+            Engine::Js(None) => return None,
         };
-        if self.indicator.on_close(&bar, &mut ctx).is_err() {
-            // A failed commit run always leaves its fault behind.
-            self.fault = self.indicator.runtime_fault().map(ScriptFault::runtime);
-            return None;
-        }
-        let fired = self.indicator.take_fired_alerts();
-        let side_of = |title: &str| {
-            (self.sides.iter())
-                .find(|(known, _)| known == title)
-                .map(|(_, side)| *side)
+        let held = match held {
+            Ok(held) => held,
+            Err(fault) => {
+                self.fault = fault;
+                return None;
+            }
         };
-        let mut held = fired
-            .iter()
-            .filter_map(|alert| Some((side_of(&alert.title)?, &alert.title)));
-        let first = held.next();
-        let chosen = (first.into_iter().chain(held))
-            .find(|(side, _)| *side == self.hunted)
-            .or(first);
+        let chosen = (held.iter().find(|intent| intent.side == self.hunted)).or(held.first());
         self.last = match chosen {
-            Some((_, title)) => Last::Fired(title.clone()),
+            Some(intent) => Last::Fired(intent.text.clone()),
             None => Last::Quiet,
         };
-        chosen.map(|(side, _)| side)
+        chosen.map(|intent| intent.side)
     }
+}
+
+/// Run a Pine script over one closed bar: each alert that held, in order,
+/// with the side its title names, or the fault the failed run left.
+fn pine_alerts(
+    indicator: &mut ScriptIndicator,
+    sides: &[(String, Side)],
+    cvd: &mut Vec<f64>,
+    cx: &TriggerContext<'_>,
+    poc: Option<Decimal>,
+) -> Result<Vec<Intent>, Option<ScriptFault>> {
+    let bar = IndicatorBar::from(&FootprintBar {
+        bar: cx.bar.clone(),
+        poc,
+    });
+    cvd.push(cvd.last().copied().unwrap_or(0.0) + bar.delta());
+    let mut ctx = Ctx {
+        bar_index: cvd.len() - 1,
+        cvd,
+    };
+    if indicator.on_close(&bar, &mut ctx).is_err() {
+        // A failed commit run always leaves its fault behind.
+        return Err(indicator.runtime_fault().map(ScriptFault::runtime));
+    }
+    let side_of = |title: &str| {
+        (sides.iter())
+            .find(|(known, _)| known == title)
+            .map(|(_, side)| *side)
+    };
+    Ok((indicator.take_fired_alerts().iter())
+        .filter_map(|alert| {
+            Some(Intent {
+                side: side_of(&alert.title)?,
+                text: alert.title.clone(),
+            })
+        })
+        .collect())
 }
 
 impl Trigger for ScriptTrigger {
@@ -151,8 +224,13 @@ impl Trigger for ScriptTrigger {
         match &run.last {
             Last::Nothing => format!("{}: waiting for bars", run.script),
             Last::Quiet => format!("{}: no alert", run.script),
-            Last::Fired(title) => format!("{}: {title}", run.script),
+            Last::Fired(text) if text.is_empty() => format!("{}: fired", run.script),
+            Last::Fired(text) => format!("{}: {text}", run.script),
         }
+    }
+
+    fn history_bars(&self) -> usize {
+        self.run.borrow().history_bars()
     }
 
     fn refusal(&self) -> Option<&'static str> {
@@ -171,8 +249,14 @@ impl Trigger for ScriptTrigger {
     /// instance it disarmed is re-armed by a new arm, not by a reset.
     fn reset(&mut self) {
         let mut run = self.run.borrow_mut();
-        run.indicator.reset();
-        run.cvd.clear();
+        match &mut run.engine {
+            Engine::Pine { indicator, cvd, .. } => {
+                indicator.reset();
+                cvd.clear();
+            }
+            Engine::Js(Some(js)) => js.reset(),
+            Engine::Js(None) => {}
+        }
         run.poc = None;
         run.last = Last::Nothing;
     }
