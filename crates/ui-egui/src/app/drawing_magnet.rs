@@ -8,21 +8,13 @@ pub(crate) use quantick_control_wire::drawing_magnet::*;
 use crate::app::{GatewayPort, TabsPort};
 use quantick_control::wire::WireU64;
 use quantick_drawings::DrawingId;
-use quantick_shell_runtime::ui_commands::execute;
-use quantick_ui_model::command::UiCommand;
 
 /// A hand's flip of the rail's magnet is `annotate.magnet.set`, so it
-/// journals alike. Without control access it lands directly.
+/// journals alike.
 pub(crate) fn flip_rail_magnet<P: GatewayPort + ?Sized>(app: &mut P, on: bool) {
-    let input = serde_json::json!({ "enabled": on });
-    let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
-    if app
-        .control_action(DRAWING_MAGNET_CAPABILITY_ID, 1, human, input)
-        .is_err()
-    {
-        let set = UiCommand::Window(quantick_session::window_act::WindowAct::SetRailMagnet(on));
-        _ = execute(app.as_window(), set);
-    }
+    use quantick_control_wire::{command::Invoke, local_invoke::ActionOrigin};
+    let call = Invoke::new(RAIL_MAGNET_COMMAND, &DrawingMagnetInput { enabled: on });
+    _ = app.control_action(call.id, call.version, ActionOrigin::Human, call.input);
 }
 
 /// Journal a hand's flip of the selection's own magnet as the call's event,

@@ -67,6 +67,9 @@ fn tree(baseline: &str) -> ScratchDir {
         ("crates/control-handlers/src/call.rs", CALL),
         ("crates/control-handlers/src/lend.rs", LEND),
         ("crates/control-handlers/src/alerts.rs", ALERTS),
+        ("crates/control-handlers/src/notify.rs", ALERTS),
+        ("crates/control-handlers/src/widgets.rs", ALERTS),
+        ("crates/control-handlers/src/drawing_magnet.rs", ALERTS),
         ("crates/ui-model/src/command.rs", COMMAND),
         ("crates/ui-model/src/late_effects.rs", LATE),
     ];
@@ -178,6 +181,21 @@ fn a_retired_token_is_refused_anywhere_tests_included() {
         found.contains("menu_tests.rs: 1 `UiCommand::OpenAlerts`, retired with the alerts family"),
         "{found}"
     );
+}
+
+#[test]
+fn the_notify_widgets_and_magnet_families_refuse_a_hand_registration() {
+    let root = tree(EXACT);
+    for family in ["notify", "widgets", "drawing_magnet"] {
+        let file = root.join(format!("crates/control-handlers/src/{family}.rs"));
+        let relapsed = format!("{ALERTS}registry.register(descriptor(), handler);\n");
+        fs::write(file, relapsed).unwrap();
+        let found = crate::lines(&check(root.path()));
+        assert!(
+            found.contains(&format!("1 `.register(` in the converted {family} family")),
+            "{found}"
+        );
+    }
 }
 
 #[test]

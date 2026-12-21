@@ -87,12 +87,6 @@ impl JournalAccess for Unreached {
 }
 
 impl crate::notify::NotifyAccess for Unreached {
-    fn allow_notification(
-        &mut self,
-        _: &quantick_control::envelope::ActorContext,
-    ) -> Result<(), std::time::Duration> {
-        match *self {}
-    }
     fn record_event(&mut self, _: NewEvent) {
         match *self {}
     }
@@ -131,11 +125,16 @@ lends!(
     crate::orderflow_settings::OrderflowSettingsOwner,
     crate::replay::ReplayTransportPort,
     crate::trade::PaperOwner,
-    crate::widgets::WidgetOwner,
     crate::window_act::WindowOwner,
 );
 
 impl<'a> From<Unreached> for Option<Box<dyn crate::workspace_book::WorkspaceOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::widgets::WidgetOwner + 'a>> {
     fn from(never: Unreached) -> Self {
         match never {}
     }

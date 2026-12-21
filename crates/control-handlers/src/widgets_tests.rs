@@ -280,8 +280,8 @@ impl WidgetOwner for Panes<'_> {
     }
 }
 
-impl WidgetHost for Window {
-    fn widgets(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
+impl Lend<Widgets> for Window {
+    fn lend(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
         let panes: Box<dyn WidgetOwner + '_> = Box::new(Panes(&mut self.asked));
         self.lends.then_some(panes)
     }

@@ -136,7 +136,6 @@ where
             WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
             WindowAct::OpenRecentDesk(path) => self.bundle().import_workspace_from(&path),
             WindowAct::RevealDesk => self.bundle().reveal_cockpit_home(),
-            WindowAct::CloseWidget(id) => return self.widget(&id, Some(false)).is_ok(),
             WindowAct::LoadOlderCandles => {
                 let tab_id = self.runtime.tabs.active_id();
                 let act = quantick_session::Act::LoadOlderCandles { tab_id };
@@ -144,7 +143,6 @@ where
                     .active_tab_mut()
                     .run_session(Some(self.config), act);
             }
-            WindowAct::SetRailMagnet(on) => return self.chrome.switch_rail_magnet(on),
         }
         true
     }
@@ -300,6 +298,15 @@ impl<S: TabShell + 'static, C: WindowChrome<S>> WidgetOwner for WorkspaceOwners<
     fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError> {
         let reads = (&*self.config, self.runtime.tz);
         self.chrome.widget(&mut self.runtime.tabs, reads, id, open)
+    }
+}
+
+/// The panes lent to a widget call: this window's, always.
+impl<'a, S: TabShell + 'static, C: WindowChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
+    for Option<Box<dyn WidgetOwner + 'a>>
+{
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        Some(Box::new(owners))
     }
 }
 

@@ -175,6 +175,24 @@ pub const CONVERTED: &[Converted] = &[
             "through_workspaces",
         ],
     },
+    Converted {
+        family: "notify",
+        files: &["crates/control-handlers/src/notify.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["AttentionHost", "UiCommand::ShowToast"],
+    },
+    Converted {
+        family: "widgets",
+        files: &["crates/control-handlers/src/widgets.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["WidgetHost", "WindowAct::CloseWidget"],
+    },
+    Converted {
+        family: "drawing_magnet",
+        files: &["crates/control-handlers/src/drawing_magnet.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["RailMagnetHost", "WindowAct::SetRailMagnet"],
+    },
 ];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each

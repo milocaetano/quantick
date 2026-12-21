@@ -14,10 +14,11 @@ use quantick_control_handlers::{
     contract_roll::{self, Settled},
     desk::{self, DeskHost},
     layout::{LayoutHost, preset_by_id},
+    lend::Lend,
     market_palette,
     market_switch::SwitchHost,
     market_tab::run_history,
-    notify::{AttentionHost, NotifyAccess},
+    notify::{Notify, NotifyAccess},
     orderflow_settings::OrderflowSettingsHost,
     recovery, script_alarms,
     strategy_describe::{StrategyDescribeHost, checked},
@@ -55,7 +56,7 @@ ui_command_host! {
         + SwitchHost
         + CanvasHost
         + StrategyDeskHost
-        + AttentionHost
+        + Lend<Notify>
         + LayoutHost
         + DeskHost
         + PaperHost
@@ -80,10 +81,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
         UiCommand::Canvas(command) => host.act_on_canvas(command).map(|result| result.changed),
         UiCommand::StrategyDesk(sent) => {
             strategy_desk::send_by_hand(host, sent);
-            Ok(true)
-        }
-        UiCommand::ShowToast(note) => {
-            host.attention().show_toast(note);
             Ok(true)
         }
         UiCommand::ApplyLayoutPreset(id) => {

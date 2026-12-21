@@ -13,9 +13,8 @@ use eframe::egui;
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::ui_commands::{
-    HandJournal, execute, record_hand_event, settle_auto_rolls, settle_market_palette,
+    HandJournal, record_hand_event, settle_auto_rolls, settle_market_palette,
 };
-use quantick_ui_model::command::UiCommand;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::tool_rail::Effect;
@@ -127,7 +126,7 @@ pub(super) trait FrameCalls: GatewayPort {
         if let Some(cue) = late.test_alert
             && let Some(note) = self.workspace_calls().audio.play(&[cue])
         {
-            _ = execute(self.as_window(), UiCommand::ShowToast(note));
+            quantick_control_handlers::notify::toast(self.as_window(), note);
         }
         if let Some(request) = late.arm_strategy {
             let calls = self.workspace_calls();

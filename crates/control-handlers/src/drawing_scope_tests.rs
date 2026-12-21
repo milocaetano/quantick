@@ -1,4 +1,5 @@
 use super::*;
+use quantick_control::wire::WireU64;
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
 use quantick_workspace::layout_document::LayoutId;
 
