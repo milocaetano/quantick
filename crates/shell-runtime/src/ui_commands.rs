@@ -12,13 +12,11 @@ use quantick_control_handlers::{
     JournalAccess, annotate,
     canvas::CanvasHost,
     contract_roll::{self, Settled},
-    desk::{self, DeskHost},
     lend::Lend,
     market_palette,
     market_switch::SwitchHost,
     market_tab::run_history,
     notify::{Notify, NotifyAccess},
-    orderflow_settings::OrderflowSettingsHost,
     recovery, script_alarms,
     strategy_describe::{StrategyDescribeHost, checked},
     strategy_desk::{self, StrategyDeskHost},
@@ -56,9 +54,7 @@ ui_command_host! {
         + CanvasHost
         + StrategyDeskHost
         + Lend<Notify>
-        + DeskHost
         + PaperHost
-        + OrderflowSettingsHost
         + StrategyDescribeHost
 }
 
@@ -81,7 +77,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
             strategy_desk::send_by_hand(host, sent);
             Ok(true)
         }
-        UiCommand::Desk(act) => desk::desk_act(host, act),
         UiCommand::Trade(command) => {
             let mut paper = host.paper();
             // The trader's hand, fanned out to every venue rather than one desk.
@@ -94,17 +89,8 @@ pub fn execute<H: UiCommandHost + ?Sized>(
             };
             Ok(!desk.execute(command).events.is_empty())
         }
-        UiCommand::OpenOrderFlowPanel(section) => {
-            let tab = host.tab_id_at(host.active_tab_index());
-            host.panel_owner().panel_seat(tab)?.open(Some(section))
-        }
         UiCommand::DescribeStrategy(command) => {
             host.describe(checked(command)?)?;
-            Ok(true)
-        }
-        UiCommand::Settings(act) => {
-            let mut desk = host.desk().ok_or_else(desk::unavailable)?;
-            desk.settle(act)?;
             Ok(true)
         }
         UiCommand::History(act) => {

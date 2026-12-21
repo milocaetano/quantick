@@ -394,11 +394,10 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     }
     let viewport = ctx.viewport_id();
     // Settings and Help open on the window that asked.
-    use UiCommand::{Desk, Window};
     use quantick_session::window_act::WindowAct::Open;
     let help = |id: &&str| quantick_ui_model::chrome_menu_bar::HELP_PAGES.contains(id);
-    if matches!(&ask, MenuCommand::Ui(Window(Open(id))) if help(id))
-        || matches!(ask, MenuCommand::Ui(Desk(DeskAct::OpenSettings(_))))
+    if matches!(&ask, MenuCommand::Ui(UiCommand::Window(Open(id))) if help(id))
+        || matches!(ask, MenuCommand::Desk(DeskAct::OpenSettings(_)))
     {
         app.chrome.window_menu.windows_viewport = Some(viewport);
     }
@@ -446,6 +445,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             window.take_mark(None);
             None
         }
+        MenuCommand::Desk(act) => quantick_control_handlers::desk::desk_act(window, act).err(),
         MenuCommand::ToggleWindowMenu => {
             app.chrome.window_menu.toggle(viewport, true);
             None

@@ -37,10 +37,8 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     fn service_indicator_requests(&mut self) {
         let mut wiring = self.workspace_calls().bound().into_wiring();
-        let guides = wiring.service_indicator_requests();
-        let id = quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
-        for input in guides {
-            let _ = self.control_action(id, 1, Human, input);
+        for call in wiring.service_indicator_requests() {
+            _ = self.control_action(call.id, call.version, Human, call.input);
         }
     }
     /// The gateway's frame work, lent the window, when it has any.
@@ -226,7 +224,14 @@ pub(super) trait FrameCalls: GatewayPort {
         }
         if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
             let open = quantick_control_wire::alerts::open();
-            _ = self.control_action(open.id, open.version, Human, open.input);
+            if let Err(refused) = self.control_action(open.id, open.version, Human, open.input) {
+                let calls = self.workspace_calls();
+                crate::surfaces::toast::note(
+                    &mut calls.surfaces.toast,
+                    refused.message,
+                    instant_now(),
+                );
+            }
         }
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);

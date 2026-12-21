@@ -8,12 +8,11 @@ use quantick_control_handlers::{
     OpenTabs, TabDirectory,
     canvas::{CanvasHost, owner::CanvasOwner},
     deal_recorder::{DealRecorder, DealRecordingPort},
-    desk::{DeskHost, DeskOwner},
+    desk::{Desk, DeskOwner},
     lend::Lend,
     market_palette::{MarketPaletteHost, MarketPaletteOwner, MarketTabs, TabOpening},
     market_tab::{FeedSelection, LentTab, MarketTab, MarketTabHost, RecoveredFeed, SourceOutcome},
     notify::{Attention, Notify},
-    orderflow_settings::{OrderflowSettingsHost, OrderflowSettingsOwner, PanelSeat},
     owner_fault::OwnerFault,
     session::{ReplayReading, SessionTab},
     settings::{SettingsOwner, SettleError},
@@ -25,9 +24,7 @@ use quantick_control_handlers::{
 };
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_control_wire::notify::AgentPopup;
-use quantick_control_wire::settings_sections::{
-    DeskAct, SettingsAct, SettingsReadings, SettingsSection,
-};
+use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsReadings};
 use quantick_control_wire::strategy_describe::{
     Command as DescribeCommand, Phase as DescribePhase, Status as DescribeStatus,
 };
@@ -51,7 +48,6 @@ use quantick_stores::{
     market_list::{MarketSnapshot, OpenChoice, SwitchTarget},
     symbol_catalog::SymbolCatalog,
     symbols_file::AddedSymbols,
-    ui_state::{AssetFolds, OrderFlowPanel, PanelSection},
 };
 use quantick_ui_model::command::UiCommand;
 use quantick_workspace::canvas::{
@@ -76,9 +72,6 @@ struct FakeHost {
     settings_settled: Vec<SettingsAct>,
     settings_refusal: Option<SettleError>,
     trade_desk: Option<FakeTradeDesk>,
-    panel: OrderFlowPanel,
-    folds: AssetFolds,
-    panel_flow_shown: bool,
     describe_commands: Vec<DescribeCommand>,
     describe_refusal: Option<ControlError>,
     history_tab: Option<PressTab>,
@@ -103,9 +96,6 @@ impl Default for FakeHost {
             settings_settled: Vec::new(),
             settings_refusal: None,
             trade_desk: None,
-            panel: OrderFlowPanel::default(),
-            folds: AssetFolds::default(),
-            panel_flow_shown: true,
             describe_commands: Vec::new(),
             describe_refusal: None,
             history_tab: None,
@@ -184,8 +174,8 @@ impl DeskOwner for FakeDesk<'_> {
     }
 }
 
-impl DeskHost for FakeHost {
-    fn desk(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
+impl Lend<Desk> for FakeHost {
+    fn lend(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
         self.desk_present
             .then(|| Box::new(FakeDesk(self)) as Box<dyn DeskOwner + '_>)
     }
@@ -224,26 +214,6 @@ impl PaperOwner for FakePaper<'_> {
 impl PaperHost for FakeHost {
     fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
         Box::new(FakePaper(self))
-    }
-}
-
-struct FakePanelOwner<'a>(&'a mut FakeHost);
-
-impl OrderflowSettingsOwner for FakePanelOwner<'_> {
-    fn panel_seat(&mut self, _: u64) -> Result<PanelSeat<'_>, ControlError> {
-        Ok(PanelSeat {
-            panel: &mut self.0.panel,
-            folds: &mut self.0.folds,
-            asset: "BTCUSDT",
-            flow_shown: self.0.panel_flow_shown,
-            lights_offered: false,
-        })
-    }
-}
-
-impl OrderflowSettingsHost for FakeHost {
-    fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_> {
-        Box::new(FakePanelOwner(self))
     }
 }
 
@@ -623,19 +593,6 @@ fn strategy_desk_command_runs_through_hand_dispatch() {
 }
 
 #[test]
-fn desk_command_forwards_act_and_refuses_when_desk_unavailable() {
-    let mut host = FakeHost::default();
-    let act = DeskAct::OpenSettings(SettingsSection::Display);
-    assert!(execute(&mut host, UiCommand::Desk(act)).expect("desk act succeeds"));
-    assert_eq!(host.desk_acts, vec![act]);
-
-    host.desk_present = false;
-    let error = execute(&mut host, UiCommand::Desk(DeskAct::Save("menu")))
-        .expect_err("missing desk refused");
-    assert!(!error.message.is_empty());
-}
-
-#[test]
 fn trade_command_forwards_to_active_desk_and_noops_without_desk() {
     let mut host = FakeHost::default();
     assert!(!execute(&mut host, UiCommand::Trade(TradeCommand::Flatten)).expect("no desk ok"));
@@ -645,20 +602,6 @@ fn trade_command_forwards_to_active_desk_and_noops_without_desk() {
         !execute(&mut host, UiCommand::Trade(TradeCommand::CancelAll))
             .expect("empty cancel executes")
     );
-}
-
-#[test]
-fn open_orderflow_panel_opens_section_and_refuses_when_flow_hidden() {
-    let mut host = FakeHost::default();
-    let changed =
-        execute(&mut host, UiCommand::OpenOrderFlowPanel(PanelSection::L2)).expect("panel opens");
-    assert!(changed);
-    assert!(host.panel.is_open());
-
-    host.panel_flow_shown = false;
-    let error = execute(&mut host, UiCommand::OpenOrderFlowPanel(PanelSection::L2))
-        .expect_err("hidden flow pane refused");
-    assert!(!error.message.is_empty());
 }
 
 #[test]
@@ -680,20 +623,4 @@ fn describe_strategy_forwards_command_and_propagates_refusal() {
     )
     .expect_err("refusal propagates");
     assert_eq!(error.message, "provider unavailable");
-}
-
-#[test]
-fn settings_command_settles_row_and_propagates_theme_refusal() {
-    let mut host = FakeHost::default();
-    let act = SettingsAct::PerfReadings(true);
-    assert!(execute(&mut host, UiCommand::Settings(act)).expect("settings settles"));
-    assert_eq!(host.settings_settled, vec![act]);
-
-    host.settings_refusal = Some(SettleError::Theme("disk full".to_owned()));
-    let error = execute(
-        &mut host,
-        UiCommand::Settings(SettingsAct::PerfReadings(false)),
-    )
-    .expect_err("theme error propagates");
-    assert_eq!(error.message, "disk full");
 }

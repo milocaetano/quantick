@@ -11,15 +11,14 @@
 //! Rate class: a human or an agent asking about, or flipping, the recorder.
 //! Never per trade.
 
-use crate::call::parse;
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::{
-    envelope::ActorContext,
     error::{ControlError, codes},
     id::ErrorCode,
     registry::RegistryError,
     wire::WireU64,
 };
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::deal_recording::{
     DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };
@@ -27,10 +26,9 @@ use quantick_control_wire::held::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 
-use serde_json::Value;
-
 use crate::deal_recorder::DealRefusal;
-use crate::desk::{DeskHost, unavailable};
+use crate::desk::{Desk, unavailable};
+use crate::lend::Lend;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::settings_sections::SettingsAct;
@@ -39,25 +37,34 @@ use quantick_control_wire::settings_sections::SettingsAct;
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: DeskHost + TabDirectory + ?Sized, A>(
+pub fn register<H: Lend<Desk> + TabDirectory + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<DealRecordingInput, DealRecordingResult>(&SET),
-        set,
-    )
+    dock_call::<DealRecordingInput, H, A>(registry)
 }
 
-fn set<H: DeskHost + TabDirectory + ?Sized, A>(
+impl<H: Lend<Desk> + TabDirectory + ?Sized> Call<H> for DealRecordingInput {
+    type Input = Self;
+    type Answer = DealRecordingResult;
+    const SPEC: CallSpec = CallSpec::traced(SET);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<DealRecordingResult, ControlError> {
+        set(host, cx.actor.requested_at_unix_ms, input)
+    }
+}
+
+fn set<H: Lend<Desk> + TabDirectory + ?Sized>(
     host: &mut H,
-    _access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: DealRecordingInput = parse(input)?;
+    requested_at_unix_ms: i64,
+    input: DealRecordingInput,
+) -> Result<DealRecordingResult, ControlError> {
     let index = tab_index(host, input.tab_id)?;
     let tab_id = host.tab_id_at(index);
-    let mut desk = host.desk().ok_or_else(unavailable)?;
+    let mut desk = host.lend().ok_or_else(unavailable)?;
     let tab = desk.deal_recorder(index).ok_or_else(tab_closed)?;
     if tab.replaying() {
         return Err(replaying(tab_id));
@@ -84,21 +91,16 @@ fn set<H: DeskHost + TabDirectory + ?Sized, A>(
         ],
     };
     for action in acts.into_iter().flatten() {
-        (tab.act_on_recorder(action, actor.requested_at_unix_ms)).map_err(recording_error)?;
+        (tab.act_on_recorder(action, requested_at_unix_ms)).map_err(recording_error)?;
     }
     if let Some(on) = input.record_by_default {
         desk.settle(SettingsAct::RecordDeals(on))?;
     }
     let tab = desk.deal_recorder(index).ok_or_else(tab_closed)?;
-    let result = DealRecordingResult {
+    Ok(DealRecordingResult {
         tab_id: WireU64::new(tab_id),
         symbol: tab.recorded_symbol().to_owned(),
         recording: tab.recorder_view().as_ref().map(snapshot),
-    };
-    serde_json::to_value(result).map_err(|error| {
-        ControlError::invalid_request(format!(
-            "the deal recording result could not be encoded: {error}"
-        ))
     })
 }
 

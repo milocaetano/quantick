@@ -2,7 +2,7 @@
 use super::{FAKE_DEFAULT_REACH, FakeIndicators, FakePane, FakeTab, fake_config};
 use crate::bubble_pane::BubbleTheme;
 use crate::drawing_magnet::RailMagnet;
-use crate::indicator_host::{IndicatorControlHost, IndicatorOwner};
+use crate::indicator_host::{IndicatorOwner, Indicators};
 use crate::lend::Lend;
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::notify::{Attention, Notify};
@@ -127,8 +127,8 @@ impl BubbleTheme<()> for FakeWindow {
     fn bubble_theme(&self) {}
 }
 
-impl IndicatorControlHost for FakeWindow {
-    fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_> {
+impl Lend<Indicators> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn IndicatorOwner + '_> {
         Box::new(&mut self.indicators)
     }
 }

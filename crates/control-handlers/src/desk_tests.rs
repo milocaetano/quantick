@@ -12,7 +12,7 @@ use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_control_wire::settings_sections::SettingsReadings;
 
 /// One call, as its docked handler runs it.
-fn run<C: Call<H>, H: DeskHost + ?Sized>(
+fn run<C: Call<H>, H: Lend<Desk> + ?Sized>(
     host: &mut H,
     access: &mut FakeAccess,
     actor: &ActorContext,
@@ -40,15 +40,19 @@ struct FakeHost {
 /// The fake's desk, lent for one call.
 struct Door<'a>(&'a mut FakeHost);
 
-impl DeskHost for FakeHost {
-    fn desk(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
+impl Lend<Desk> for FakeHost {
+    fn lend(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
         Some(Box::new(Door(self)))
     }
 }
 
-/// A host without a desk: the trait's default.
+/// A host without a desk.
 struct NoDesk;
-impl DeskHost for NoDesk {}
+impl Lend<Desk> for NoDesk {
+    fn lend(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
+        None
+    }
+}
 
 impl DealRecordingPort for Door<'_> {
     fn deal_recorder(&mut self, _index: usize) -> Option<&mut dyn DealRecorder> {
