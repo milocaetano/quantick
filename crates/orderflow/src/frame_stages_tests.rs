@@ -86,3 +86,27 @@ fn every_stage_has_its_own_code() {
     codes.dedup();
     assert_eq!(codes.len(), FrameStage::ALL.len());
 }
+
+/// A frame that drew under half of both neighbours is a blink; a lasting
+/// drop, a steady count and a stage drawing a handful are not.
+#[test]
+fn a_dip_for_one_frame_counts_as_a_blink() {
+    let rows = [
+        ("one frame gone and back", vec![100, 100, 10, 100, 100], 1),
+        ("a lasting drop", vec![100, 100, 10, 10, 10], 0),
+        ("steady", vec![100, 90, 110, 100], 0),
+        ("a handful flickers by design", vec![6, 1, 6, 1, 6], 0),
+        ("two blinks", vec![50, 0, 50, 50, 0, 50], 2),
+    ];
+    for (row, counts, blinks) in rows {
+        let mut timings = FrameStageTimings::default();
+        for count in counts {
+            frame(
+                &mut timings,
+                &[(FrameStage::LiquidityEvents, 1, Some(count))],
+            );
+        }
+        let reading = timings.readings()[0];
+        assert_eq!(reading.blinks, blinks, "{row}");
+    }
+}

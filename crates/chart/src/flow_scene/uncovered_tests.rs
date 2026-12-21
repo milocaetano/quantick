@@ -139,8 +139,7 @@ fn frame(engine: &mut BookEngine, asset: Asset, window: (usize, usize)) -> Visib
     frame_aged(engine, asset, window, SettledAge::Due)
 }
 
-/// [`frame`] with the settled half last built `age` ago: under
-/// [`SettledAge::Pan`] a drag is answered with the last frame.
+/// [`frame`] with the settled half last built `age` ago.
 fn frame_aged(
     engine: &mut BookEngine,
     asset: Asset,
@@ -279,7 +278,8 @@ fn a_scripted_pan_never_exposes_an_unexplained_column() {
     }
 }
 
-/// A held past slice dragged both ways reads as loading on either edge.
+/// A held past slice dragged both ways reads as loading on either edge: a
+/// light veil, never a caption that flashes with every rebuild.
 #[test]
 fn a_held_frame_reads_as_loading_on_both_edges() {
     for asset in [btc(), win()] {
@@ -293,7 +293,7 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
             assert_eq!(kinds(shown, &held), [kind], "dx {dx}");
             let style = OrderflowRenderStyle::default();
             let layer = uncovered_depth(shown, &held, &style, None).expect("a band");
-            assert!(texts(&layer.prims).any(|text| text == "L2 loading for this stretch"));
+            assert_eq!(texts(&layer.prims).count(), 0, "dx {dx}: no caption");
         }
     }
 }
@@ -447,8 +447,8 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
     for (asset, age) in [
         (btc(), SettledAge::Due),
         (win(), SettledAge::Due),
-        (btc(), SettledAge::Pan),
-        (win(), SettledAge::Pan),
+        (btc(), SettledAge::Recent),
+        (win(), SettledAge::Recent),
     ] {
         let mut engine = asset.engine();
         let mut backdrop = HeatBackdrop::default();
@@ -519,4 +519,67 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
 fn overscan_of(viewport: &Viewport) -> (usize, usize) {
     let (start, end) = visible(viewport, BARS);
     overscan(start, end, BARS)
+}
+
+/// The trader starts a drag at the live edge and pulls the history in from
+/// the left, slow to fast, with the worker's own cadence one frame behind
+/// the pointer. Every frame answers the view it was asked for, never an
+/// older one, so no bar the history holds reads as loading on any frame:
+/// a hold of the last frame left the exposed bars a loading band for up to
+/// its interval, the black blink at the start of a drag.
+#[test]
+fn a_drag_from_the_live_edge_never_shows_a_bar_loading() {
+    use quantick_orderflow::book_worker::SettledCadence;
+    use std::time::{Duration, Instant};
+    for (asset, px) in [(btc(), 15.0), (btc(), 60.0), (btc(), 120.0), (win(), 60.0)] {
+        let mut engine = asset.engine();
+        let mut backdrop = HeatBackdrop::default();
+        let mut viewport = viewport();
+        let bars = asset.bars();
+        let mut cadence = SettledCadence::default();
+        let start = Instant::now();
+        let mut ask = |engine: &mut BookEngine, window: (usize, usize), frame: u64| {
+            let request = ProjectionRequest {
+                timeline_revision: 0,
+                first_bar_index: window.0,
+                zoom_slots: overscan_reach(WIDTH, PX_PER_BAR),
+                closed: bars[window.0..window.1].to_vec(),
+                partial: None,
+                lane: false,
+                on_newest_bar: window.1 == bars.len(),
+                lane_reference_ms: None,
+                lane_now_ms: None,
+                lane_end_cap_ms: None,
+                price_range: asset.price_range(),
+                dot_zoom: None,
+            };
+            let now = start + Duration::from_millis(16 * frame);
+            let built = cadence.project(engine, &request, now, Instant::now);
+            built.expect("a frame over a recorded book")
+        };
+        let mut shown = ask(&mut engine, overscan_of(&viewport), 0);
+        for frame in 1..=12 {
+            let row = format!("{:?} {px} px a frame, frame {frame}", asset.tick);
+            viewport.pan_pixels(px, BARS);
+            viewport.clamp_to_window(WIDTH, BARS);
+            let window = overscan_of(&viewport);
+            backdrop.note_bars(
+                window.0,
+                bars[window.0..window.1].iter().map(|bar| bar.open_time),
+            );
+            backdrop.keep(&shown);
+            let painted = layout(&viewport, BARS, &shown);
+            let bands = uncovered_bands(painted, &shown, Some(&backdrop));
+            assert!(
+                bands.iter().all(|band| band.kind != Uncovered::Pending),
+                "{row}: {bands:?}"
+            );
+            shown = ask(&mut engine, window, frame);
+            assert_eq!(
+                (shown.first_bar_index, shown.slot_count),
+                (window.0, window.1 - window.0),
+                "{row}: answered where it was asked, never with an older frame"
+            );
+        }
+    }
 }

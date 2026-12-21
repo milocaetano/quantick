@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::engine_tests::{bar, confirmation, request, snapshot_event};
 use super::*;
-use crate::rebuild_cause::{LiveCause, PanRefusal};
+use crate::rebuild_cause::LiveCause;
 
 fn engine() -> BookEngine {
     let mut engine = BookEngine::new("BTCUSDT");
@@ -47,44 +47,6 @@ fn each_settled_rebuild_names_what_moved() {
     assert_eq!(engine.projection_builds, 5, "one cause per build");
     let counted: u64 = engine.published().rebuilds.settled.values().sum();
     assert_eq!(counted, 5, "the health summary counts the same builds");
-}
-
-#[test]
-fn a_refused_pan_says_why_and_a_served_one_says_nothing() {
-    let mut engine = engine();
-    let bars = [bar(900, 1_100), bar(1_100, 1_300), bar(1_300, 1_500)];
-    let mut ask = request(&bars, (98.0, 102.0));
-    ask.on_newest_bar = false;
-    engine.project(&ask, SettledAge::Due).unwrap();
-
-    ask.first_bar_index = 1;
-    engine.project(&ask, SettledAge::Pan).unwrap();
-    assert!(
-        engine.pan_held(),
-        "inside the pan interval the last frame answers"
-    );
-    ask.first_bar_index = 2;
-    engine.project(&ask, SettledAge::Recent).unwrap();
-    ask.price_range = (103.0, 107.0);
-    engine.project(&ask, SettledAge::Pan).unwrap();
-    ask.on_newest_bar = true;
-    ask.first_bar_index = 0;
-    engine.project(&ask, SettledAge::Pan).unwrap();
-
-    let refused = &engine.rebuilds.pan_refused;
-    let expected = [
-        (PanRefusal::NewestBar, 1),
-        (PanRefusal::RowsOrLane, 1),
-        (PanRefusal::Interval, 1),
-    ];
-    assert_eq!(
-        refused.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>(),
-        expected
-    );
-    assert_eq!(
-        recent(&engine)[1..],
-        ["layout.first_bar", "layout.price_rows", "layout.first_bar"]
-    );
 }
 
 #[test]

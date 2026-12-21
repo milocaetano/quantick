@@ -1051,9 +1051,9 @@ fn slot_band_after(steps: &[(i64, &str)]) -> Decimal {
         &BarTimeline::from_bars(0, &closed, None, Some(crate::LiveEdge::new(20_000, 5_000))),
         PriceWindow::new(dec("99.5"), dec("100.5")).unwrap(),
     );
+    // The sealed bar is drawn from its tile.
     projection
-        .cells
-        .iter()
+        .heat_cells()
         .find(|cell| cell.price_bucket == dec("100") && cell.x0 == 0.0)
         .map(|cell| cell.quantity)
         .unwrap()

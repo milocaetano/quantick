@@ -66,7 +66,7 @@ The engine's caches, and what each one is keyed on:
 | --- | --- | --- |
 | `SettledCache.half` (`engine_project.rs`) | the settled half last built | layout, dot rungs, seam, bar timeline and history versions; new history waits for `SettledAge::Due` |
 | `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, its tile (`heat_blocks/tiles.rs`), and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value (the marks' also hold the settings they read; a tile its cap share, opacity, row ranking and the history's restart cutoff) |
-| `LiveKey` + last frame (`engine_project.rs`) | the last frame, also answering a drag along the bars (`BookEngine::pan_frame`) | the request, the history version, the settings but painter-only ones, whether a tape is held; a drag, `SettledAge::Pan` (a drag frame built instead costs about 2.4 ms on the full-depth book, the tiles shared; a bar seen only at the slice's right edge is swept each frame) |
+| `LiveKey` + last frame (`engine_project.rs`) | the last frame | the request, the history version, the settings but painter-only ones, whether a tape is held; a drag builds every frame it asks for (about 3-5 ms on the full-depth book, the sealed bars' tiles shared, beside a tape too; a bar seen only at the slice's right edge is swept each frame) |
 | `TapeSeal` (`projection/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
 | `ViewAsk.held` (`engine_past_tape.rs`) | the tape held at a past instant; what its cells were folded from (`projection/past_fold.rs`), so the next fold copies the windows no print since reached; where its book sweep stopped and the coloured bands of the runs that ended before then (`projection/past_book.rs`) | the tape: its own end, window and price rows (`PastTape::reused_at`); the fold: its `TapeKey`, prints recorded, coverage and mark placement; the book: its blocks, lead, price rows, grouping, the settings, snapshots and gaps, the sweep's start, and no prune reaching the runs it read |
 | `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
@@ -83,7 +83,7 @@ Which file owns each half, and what it writes:
 | Half | Owner | Journal line | `flow_diagnosis` fields |
 | --- | --- | --- | --- |
 | settled | `engine_project.rs` → `projection.rs` `project_settled`, `projection/heat_blocks.rs` | `HEATMAP_SETTLED_REBUILT` | `settled_rebuild_causes`, `recent_settled_rebuild_causes` |
-| live | `engine_project.rs` → `projection.rs` `project_live`, `projection/lane_heat.rs` | — | `live_rebuild_causes`, `pan_refusals` |
+| live | `engine_project.rs` → `projection.rs` `project_live`, `projection/lane_heat.rs` | — | `live_rebuild_causes` |
 | live native tape | `projection/tape_reuse.rs`, `projection/tape_seal.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=live` | `tape_continued`, `tape_refold_causes` |
 | held tape | `engine_past_tape.rs` → `projection/past_tape.rs`, `projection/past_fold.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held` | `held_tape_fold_ms`, `held_tape_continued`, `held_tape_refold_causes`, `held_fold_pending_pieces` |
 | held book | `projection/past_book.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held_book` | `held_book_read_ms`, `held_book_continued`, `held_book_reread_causes` |
@@ -121,8 +121,7 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   (`rebuild_cause.rs`): `settled_rebuild_causes` (for example
   `invalidated.config.live_lane`, `layout.price_rows`, `new_data`),
   `recent_settled_rebuild_causes`, `live_rebuild_causes` (for example
-  `request.dot_zoom`, `tape_window`) and `pan_refusals` (for example
-  `tape_held`). Moving the price axis inside the held price rows rebuilds no
+  `request.dot_zoom`, `tape_window`). Moving the price axis inside the held price rows rebuilds no
   live half: the painter's price shift moves it, and only its dots' sizing
   follows the axis. A held tape's book is read on the same rows, placed once
   per read and moved by the painter (`HeldHeat`): a drag of its end or of the

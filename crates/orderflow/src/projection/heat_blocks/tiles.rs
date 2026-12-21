@@ -12,7 +12,7 @@ use std::sync::Arc;
 use super::{HeatAsk, HeatBlock, HeatBlockStats, HeatTile, Piece, PriceRows, run_draft};
 use crate::config::IntensityMode;
 use crate::history::HeatScale;
-use crate::projection::heat_cells::finish_capped;
+use crate::projection::heat_cells::{DraftCell, finish_capped};
 use crate::projection::model::HeatmapCell;
 use crate::timeline::SlotSpan;
 use crate::{HeatProfile, VisualLiquidityRun};
@@ -79,6 +79,82 @@ impl Tiles {
         rows: &mut PriceRows,
         stats: &mut HeatBlockStats,
     ) -> (HeatTile, usize) {
+        let open_ms = slot.start_ms;
+        let oldest_since_ms = || {
+            (block.pieces.iter())
+                .map(|piece| piece.run.since_ms)
+                .min()
+                .unwrap_or(i64::MAX)
+        };
+        let drafts = || {
+            let span = (block.end_ms - open_ms).max(1) as f64;
+            let local = |time_ms: i64| (time_ms - open_ms) as f64 / span;
+            let mut drafts = Vec::with_capacity(block.pieces.len());
+            drafts.extend(block.pieces.iter().filter_map(|Piece { run, .. }| {
+                let (y0, y1) = rows.get(run.price_bucket)?;
+                let (x0, x1) = (local(run.start_ms), local(run.end_ms));
+                let run = VisualLiquidityRun {
+                    since_ms: run.since_ms.max(restarted),
+                    ..run.clone()
+                };
+                (x1 > x0).then(|| run_draft(&run, x0, x1, y0, y1))
+            }));
+            drafts
+        };
+        self.cached(
+            (slot, block),
+            ask,
+            restarted,
+            stats,
+            (oldest_since_ms, drafts),
+        )
+    }
+
+    /// The tile of `block`'s summary bands, a tape on screen: each fills the
+    /// bar's slot, so it is built once and kept as the bar's runs are.
+    pub(super) fn summary_tile(
+        &mut self,
+        slot: &SlotSpan,
+        block: &HeatBlock,
+        ask: &HeatAsk<'_>,
+        restarted: i64,
+        stats: &mut HeatBlockStats,
+    ) -> (HeatTile, usize) {
+        let oldest_since_ms = || {
+            (block.summary.iter())
+                .map(|draft| draft.at_ms)
+                .min()
+                .unwrap_or(i64::MAX)
+        };
+        let drafts = || {
+            (block.summary.iter())
+                .map(|draft| DraftCell {
+                    x0: 0.0,
+                    x1: 1.0,
+                    at_ms: draft.at_ms.max(restarted),
+                    ..draft.clone()
+                })
+                .collect()
+        };
+        self.cached(
+            (slot, block),
+            ask,
+            restarted,
+            stats,
+            (oldest_since_ms, drafts),
+        )
+    }
+
+    /// The tile kept for `slot` when it still fits `ask`, else one built from
+    /// `drafts`, placed in the bar's own time; and the bands its cap left out.
+    fn cached(
+        &mut self,
+        (slot, block): (&SlotSpan, &HeatBlock),
+        ask: &HeatAsk<'_>,
+        restarted: i64,
+        stats: &mut HeatBlockStats,
+        (oldest_since_ms, drafts): (impl FnOnce() -> i64, impl FnOnce() -> Vec<DraftCell>),
+    ) -> (HeatTile, usize) {
         let config = ask.history.config();
         let key = TileKey {
             cap: ask.tile_cap,
@@ -99,25 +175,8 @@ impl Tiles {
                 tile
             }
             _ => {
-                let oldest_since_ms = block
-                    .pieces
-                    .iter()
-                    .map(|piece| piece.run.since_ms)
-                    .min()
-                    .unwrap_or(i64::MAX);
-                let span = (block.end_ms - open_ms).max(1) as f64;
-                let local = |time_ms: i64| (time_ms - open_ms) as f64 / span;
-                let mut drafts = Vec::with_capacity(block.pieces.len());
-                drafts.extend(block.pieces.iter().filter_map(|Piece { run, .. }| {
-                    let (y0, y1) = rows.get(run.price_bucket)?;
-                    let (x0, x1) = (local(run.start_ms), local(run.end_ms));
-                    let run = VisualLiquidityRun {
-                        since_ms: run.since_ms.max(restarted),
-                        ..run.clone()
-                    };
-                    (x1 > x0).then(|| run_draft(&run, x0, x1, y0, y1))
-                }));
-                let (cells, dropped) = finish_capped(drafts, ask.key, config, key.cap);
+                let oldest_since_ms = oldest_since_ms();
+                let (cells, dropped) = finish_capped(drafts(), ask.key, config, key.cap);
                 stats.tiles_built = stats.tiles_built.saturating_add(1);
                 stats.cells_placed = stats.cells_placed.saturating_add(cells.len() as u64);
                 self.0.entry(open_ms).insert_entry(Tile {

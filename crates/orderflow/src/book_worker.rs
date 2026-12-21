@@ -22,8 +22,7 @@ use rust_decimal::Decimal;
 
 use crate::HeatmapConfig;
 use crate::engine::{
-    BookEngine, BookPublished, PAN_INTERVAL, PROJECTION_INTERVAL, ProjectionRequest, SettledAge,
-    VisibleOrderflow,
+    BookEngine, BookPublished, PROJECTION_INTERVAL, ProjectionRequest, SettledAge, VisibleOrderflow,
 };
 
 pub mod commit;
@@ -229,9 +228,8 @@ const PROJECT_GAP: Duration = Duration::from_millis(16);
 
 /// How old the settled half is, told to the engine: new history reaches it
 /// once [`PROJECTION_INTERVAL`] has passed since it was last built, so a
-/// burst of book and trade events is coalesced into one rebuild, and a drag
-/// inside [`PAN_INTERVAL`] is answered with the last frame. The engine's
-/// caches hold no time; the caller that owns the clock decides here.
+/// burst of book and trade events is coalesced into one rebuild; a drag
+/// builds every frame it asks for. The engine's caches hold no time; the caller that owns the clock decides here.
 #[derive(Debug, Default)]
 pub struct SettledCadence {
     built_at: Option<Instant>,
@@ -248,7 +246,6 @@ impl SettledCadence {
     ) -> Option<Arc<VisibleOrderflow>> {
         let since = self.built_at.map(|at| now.saturating_duration_since(at));
         let age = match since {
-            Some(since) if since < PAN_INTERVAL => SettledAge::Pan,
             Some(since) if since < PROJECTION_INTERVAL => SettledAge::Recent,
             _ => SettledAge::Due,
         };
@@ -283,18 +280,12 @@ fn run(
     let mut cadence = SettledCadence::default();
 
     loop {
-        // An owed frame, or a pan answered with an older one, must still be
-        // built though nothing else arrives: the pane stops asking once a
-        // drag stops.
-        let wait = owed
-            .then(|| {
-                projected_at.map_or(Duration::ZERO, |at| {
-                    PROJECT_GAP.saturating_sub(now().saturating_duration_since(at))
-                })
+        // An owed frame must still be built though nothing else arrives.
+        let wait = owed.then(|| {
+            projected_at.map_or(Duration::ZERO, |at| {
+                PROJECT_GAP.saturating_sub(now().saturating_duration_since(at))
             })
-            .into_iter()
-            .chain(engine.pan_held().then_some(PAN_INTERVAL))
-            .min();
+        });
         let first = match wait {
             Some(wait) => match rx.recv_timeout(wait) {
                 Ok(command) => Some(command),
@@ -396,7 +387,7 @@ fn run(
         // At most one frame per [`PROJECT_GAP`]: a full-depth book applying
         // one delta per cycle otherwise projects per delta and falls behind
         // the tape. A flush is answered with a frame that holds its commands.
-        owed |= !batch_empty || engine.pan_held();
+        owed |= !batch_empty;
         let due = !flushes.is_empty()
             || projected_at.is_none_or(|at| now().saturating_duration_since(at) >= PROJECT_GAP);
         let project = owed && due;
@@ -412,9 +403,7 @@ fn run(
         if projected {
             engine.note_depth_projected(now());
         }
-        // A held pan republishes the frame the last receipt described:
-        // the prints since stay on the pane's pending overlay.
-        if projected && !engine.pan_held() {
+        if projected {
             tape_receipt = Some(TapeFrameReceipt {
                 epoch: tape_epoch,
                 through_ordinal,

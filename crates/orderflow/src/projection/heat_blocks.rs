@@ -15,7 +15,7 @@
 //! reductions are kept beside its heat ([`marks`]). Owner: the
 //! settled half's build ([`super::project_settled_grouped`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
@@ -389,35 +389,31 @@ impl HeatBlocks {
             }
         }
 
+        // Every bar a block now fits is drawn from its tile, built once.
+        let tiled: Vec<(SlotSpan, Arc<HeatBlock>)> = slots
+            .iter()
+            .filter_map(|slot| {
+                let block = self.blocks.get(&slot.start_ms)?;
+                fits(slot, block).then(|| (*slot, Arc::clone(block)))
+            })
+            .collect();
         if lane_form {
-            let first_served = served.first().map_or(usize::MAX, |(slot, _)| slot.index);
-            let split = fresh_summary.partition_point(|(index, _)| *index < first_served);
-            let (before, after) = fresh_summary.split_at(split);
-            heat.drafts.reserve(fresh_summary.len());
-            heat.drafts
-                .extend(before.iter().map(|(_, draft)| draft.clone()));
-            for (slot, block) in &served {
-                let (x0, x1) = ask.timeline.slot_bounds(slot.index);
-                heat.drafts
-                    .extend(block.summary.iter().map(|draft| DraftCell {
-                        x0,
-                        x1,
-                        at_ms: draft.at_ms.max(restarted),
-                        ..draft.clone()
-                    }));
+            // A sealed bar's summary is coloured and capped once, in its
+            // tile: a seal builds the new bar's alone, never every bar's.
+            let tiled_slots: BTreeSet<usize> = tiled.iter().map(|(slot, _)| slot.index).collect();
+            heat.drafts.extend(
+                (fresh_summary.iter())
+                    .filter(|(index, _)| !tiled_slots.contains(index))
+                    .map(|(_, draft)| draft.clone()),
+            );
+            for (slot, block) in &tiled {
+                let (tile, dropped) =
+                    (self.tiles).summary_tile(slot, block, ask, restarted, &mut self.stats);
+                heat.tiles.push(tile);
+                heat.tile_dropped += dropped;
             }
-            heat.drafts
-                .extend(after.iter().map(|(_, draft)| draft.clone()));
         } else {
-            // Every bar a block now fits is drawn from its tile; the swept
-            // stretches keep only what lies outside them.
-            let tiled: Vec<(SlotSpan, Arc<HeatBlock>)> = slots
-                .iter()
-                .filter_map(|slot| {
-                    let block = self.blocks.get(&slot.start_ms)?;
-                    fits(slot, block).then(|| (*slot, Arc::clone(block)))
-                })
-                .collect();
+            // The swept stretches keep only what lies outside the tiles.
             let cuts: Vec<(i64, i64)> = tiled
                 .iter()
                 .map(|(slot, _)| (slot.start_ms, slot.end_ms))
