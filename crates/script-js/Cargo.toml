@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 # The port this crate implements.
-quantick-strategy = { path = "../strategy" }
+quantick-indicators = { path = "../indicators" }
 rquickjs = { workspace = true }
 serde_json = { workspace = true }
 

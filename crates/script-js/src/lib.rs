@@ -1,4 +1,4 @@
-//! JavaScript on QuickJS-NG, behind `quantick_strategy::script_runtime`.
+//! JavaScript on QuickJS-NG, behind `quantick_indicators::script_runtime`.
 //!
 //! [`QuickJs`] keeps the port's contract this way:
 //!
@@ -18,6 +18,12 @@
 //!   while it runs, so the check alone cannot bound one long builtin call;
 //!   the shell runtime pairs it with a thread and a deadline.
 //! - Values cross as JSON text, through `JSON.parse` and `JSON.stringify`.
+//! - A thrown or syntax error's lines are read off the exception's stack:
+//!   the frames in the loaded source, whose file QuickJS names `eval_script`.
+//!   Frames of code the script built itself with `eval` or `Function` name
+//!   another file and are left out. Spent fuel names no line: QuickJS saves a
+//!   frame's place only at calls and throws, so the poll that stops a loop
+//!   reads the first line of the function around it.
 //!
 //! QuickJS is C, and does not build for wasm32: this crate is never linked by
 //! a crate on the wasm32 list. `CONSUMED_ONLY_BY` in
@@ -26,7 +32,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use quantick_strategy::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use rquickjs::context::intrinsic::{Eval, Json, MapSet, RegExp, RegExpCompiler, TypedArrays};
 use rquickjs::{Context, Ctx, Function, Runtime, Value};
 
@@ -40,6 +46,10 @@ const REMOVED_GLOBALS: &str = "delete Math.random; delete globalThis.queueMicrot
 
 /// The message QuickJS throws when an allocation passes the memory limit.
 const OUT_OF_MEMORY: &str = "out of memory";
+
+/// The file name QuickJS gives the source a load evaluates, as its stack
+/// frames print it: `at body (eval_script:3:5)`.
+const SOURCE_FILE: &str = "eval_script:";
 
 impl ScriptRuntime for QuickJs {
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
@@ -62,13 +72,13 @@ impl QuickJs {
     ) -> Result<Box<dyn Script>, ScriptFault> {
         let runtime = Runtime::new().map_err(|_| ScriptFault::OutOfMemory)?;
         runtime.set_memory_limit(limits.memory_bytes);
-        let fuel = Fuel::new(limits.fuel, Rc::new(stop));
+        let fuel = Fuel::new(Rc::new(stop));
         let polls = fuel.clone();
         runtime.set_interrupt_handler(Some(Box::new(move || polls.burn())));
         let context =
             Context::custom::<(Eval, RegExpCompiler, RegExp, Json, MapSet, TypedArrays)>(&runtime)
                 .map_err(|_| ScriptFault::OutOfMemory)?;
-        fuel.refill();
+        fuel.refill(limits.fuel);
         context.with(|ctx| {
             ctx.eval::<(), _>(REMOVED_GLOBALS)
                 .and_then(|()| ctx.eval::<(), _>(source))
@@ -90,11 +100,12 @@ impl Script for Loaded {
         &mut self,
         hook: &str,
         input: &serde_json::Value,
+        fuel: u64,
     ) -> Result<serde_json::Value, ScriptFault> {
         let text = serde_json::to_string(input).map_err(|error| ScriptFault::BadValue {
             message: error.to_string(),
         })?;
-        self.fuel.refill();
+        self.fuel.refill(fuel);
         let output = self.context.with(|ctx| {
             let function: Value = ctx
                 .globals()
@@ -164,17 +175,22 @@ fn fault(ctx: &Ctx<'_>, error: rquickjs::Error, fuel: &Fuel, stage: Stage) -> Sc
                     .flatten()
                     .and_then(|json| json.to_string().ok())
                     .unwrap_or_else(|| "a value that is not an Error".to_owned());
-                return ScriptFault::Thrown { message };
+                return ScriptFault::Thrown {
+                    message,
+                    lines: Vec::new(),
+                };
             };
+            let lines = lines(&thrown);
             let name: String = exception.get("name").unwrap_or_default();
             let message = exception.message().unwrap_or_default();
             if name == "InternalError" && message == OUT_OF_MEMORY {
                 ScriptFault::OutOfMemory
             } else if name == "SyntaxError" && stage == Stage::Load {
-                ScriptFault::Syntax { message }
+                ScriptFault::Syntax { message, lines }
             } else {
                 ScriptFault::Thrown {
                     message: format!("{name}: {message}"),
+                    lines,
                 }
             }
         }
@@ -185,11 +201,26 @@ fn fault(ctx: &Ctx<'_>, error: rquickjs::Error, fuel: &Fuel, stage: Stage) -> Sc
     }
 }
 
+/// The lines of the loaded source `thrown`'s stack ran through, innermost
+/// first.
+fn lines(thrown: &Value<'_>) -> Vec<usize> {
+    let stack: Option<String> = (thrown.as_object()).and_then(|error| error.get("stack").ok());
+    let Some(stack) = stack else {
+        return Vec::new();
+    };
+    (stack.lines())
+        .filter_map(|frame| {
+            let (_, at) = frame.split_once(SOURCE_FILE)?;
+            let digits = at.split(':').next()?;
+            digits.parse().ok()
+        })
+        .collect()
+}
+
 /// The fuel one load or one call may burn and the host's stop check, shared
 /// with the interrupt handler.
 #[derive(Clone)]
 struct Fuel {
-    full: u64,
     left: Rc<Cell<u64>>,
     spent: Rc<Cell<bool>>,
     stop: Rc<dyn Fn() -> bool>,
@@ -197,18 +228,17 @@ struct Fuel {
 }
 
 impl Fuel {
-    fn new(full: u64, stop: Rc<dyn Fn() -> bool>) -> Self {
+    fn new(stop: Rc<dyn Fn() -> bool>) -> Self {
         Self {
-            full,
-            left: Rc::new(Cell::new(full)),
+            left: Rc::new(Cell::new(0)),
             spent: Rc::new(Cell::new(false)),
             stop,
             stopped: Rc::new(Cell::new(false)),
         }
     }
 
-    fn refill(&self) {
-        self.left.set(self.full);
+    fn refill(&self, fuel: u64) {
+        self.left.set(fuel);
         self.spent.set(false);
         self.stopped.set(false);
     }

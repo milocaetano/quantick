@@ -43,3 +43,11 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 **The port moved.** `chart` cannot link `strategy` (same rank), so the `ScriptRuntime` port and its contract moved to `indicators`; `strategy` re-exports it. The port is `Sync`, so the shell lends one engine to the indicator thread.
 
 **Warmup.** One hook call runs `onBar` over up to 64 bars inside the engine. A batch that faults is run again one bar per call on a fresh load, so a heavy script never misses the deadline only for being batched. The state crosses through JSON after every bar either way, so both give the same rows. Release build, Windows, a JavaScript EMA, through `script_runtime()`: 10,000 bars warm up in 145 ms (14.5 µs a bar) on the indicator thread, against 367 ms at one call a bar; a batch of 64 takes about 1 ms of its 20 ms deadline.
+
+## Addendum, 2026-12-21: one Pine-style body
+
+**Shape.** Indicators, alarms and strategies are one kind of script, with Pine's model in plain JavaScript: a body the host runs once per closed bar, opened by `indicator()` or `strategy()`, with `input.*`, the series `close[0]`, `close[1]` and so on, `state`, `plot`, `alert` and a pure `ta` prelude. It replaces `meta`, `params` and the `onBar`, `onTimer` and `onFill` hooks, the shapes the two addenda above describe. An alarm is any script armed on the alarm form; in a `strategy()`, an alert's side is the entry intent. One host, `crates/indicators/src/javascript.rs`, runs it for the chart and for `strategy`; the contract is `crates/indicators/src/quantick.d.ts`. There is no Pine parser, transpiler or runtime in it.
+
+**Series in the heap.** The prelude keeps a 500-bar window of each series inside the engine and each call pushes only its new bars, so depth costs nothing per call and every bar carries `poc`. The host keeps a copy and resends it after a fresh load.
+
+**Fuel per bar, lines in faults.** A call now names its own fuel, 8 per bar it runs, so one bar has the hook budget above whether it is batched or not. A throw or a syntax error carries the lines its stack ran through, and the host reports the trader's: `JS_THROWN line 3: ...`. A runaway names no line: QuickJS saves a frame's place only at calls and throws, so the poll that stops a loop reads the first line of the function around it, and a deadline miss is answered from another thread.
