@@ -89,7 +89,7 @@ pub trait MarkTool: Sync {
     fn freehand(&self) -> bool {
         false
     }
-    /// See [`crate::ToolCatalog::remembers_last_style`].
+    /// See [`DrawingTool::remembers_last_style`].
     fn remembers_last_style(&self) -> bool {
         false
     }
@@ -456,6 +456,36 @@ impl DrawingTool {
         }
     }
 
+    /// The look a fresh object of this tool opens with under `theme`: the
+    /// stock look in the tool's semantic color. Applied only at creation.
+    #[must_use]
+    pub fn themed_style(self, theme: Option<&quantick_appearance::ResolvedTheme>) -> DrawingStyle {
+        let mut style = self.default_style();
+        if let Some(theme) = theme {
+            style.color = theme.color(self.0.default_color_token());
+        }
+        style
+    }
+
+    /// Whether editing a mark's look also sets the look the next mark of
+    /// this tool opens with. See [`crate::PresetContext::remember_last_style`].
+    #[must_use]
+    pub fn remembers_last_style(self) -> bool {
+        self.0.remembers_last_style()
+    }
+
+    /// The payload a mark's anchors moving from `before` to `after` leave
+    /// behind; `None` keeps it.
+    #[must_use]
+    pub fn reanchored_payload(
+        self,
+        payload: &dyn DrawingPayload,
+        before: &[crate::ChartPoint],
+        after: &[crate::ChartPoint],
+    ) -> Option<Box<dyn DrawingPayload>> {
+        self.0.reanchored_payload(payload, before, after)
+    }
+
     #[must_use]
     pub fn context_menu_label(self) -> Option<&'static str> {
         self.0.context_menu_label()
@@ -791,44 +821,5 @@ impl fmt::Debug for DrawingTool {
             .debug_tuple("DrawingTool")
             .field(&self.id())
             .finish()
-    }
-}
-
-impl crate::ToolCatalog for DrawingTool {
-    fn id(self) -> &'static str {
-        Self::id(self)
-    }
-    fn name(self) -> &'static str {
-        Self::name(self)
-    }
-    fn required_points(self) -> usize {
-        Self::required_points(self)
-    }
-    fn default_payload(self) -> Box<dyn DrawingPayload> {
-        Self::default_payload(self)
-    }
-    fn default_style(self) -> DrawingStyle {
-        Self::default_style(self)
-    }
-    fn themed_style(self, theme: Option<&quantick_appearance::ResolvedTheme>) -> DrawingStyle {
-        let mut style = self.default_style();
-        if let Some(theme) = theme {
-            style.color = theme.color(self.0.default_color_token());
-        }
-        style
-    }
-    fn remembers_last_style(self) -> bool {
-        self.0.remembers_last_style()
-    }
-    fn band_for(self, band: &DrawingBand) -> DrawingBand {
-        Self::band_for(self, band)
-    }
-    fn reanchored_payload(
-        self,
-        payload: &dyn DrawingPayload,
-        before: &[crate::ChartPoint],
-        after: &[crate::ChartPoint],
-    ) -> Option<Box<dyn DrawingPayload>> {
-        self.0.reanchored_payload(payload, before, after)
     }
 }

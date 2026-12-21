@@ -69,13 +69,13 @@ fn gallery_executor_projects_every_anchor_and_preserves_failed_placement() {
         panic!("gallery plan")
     };
     let mut projected = Vec::new();
-    plan.project_times(|slot| {
+    project_gallery_times(&mut plan, |slot| {
         projected.push(slot);
         Some(slot as i64 * 17)
     });
     let mut target = RefusingRecipient::default();
     assert!(
-        plan.apply_main(&mut target, |intent| {
+        apply_gallery_main(&plan, &mut target, |intent| {
             let mut effect = quantick_ui_model::drawing_chrome::Model::update(
                 &mut owner,
                 quantick_ui_model::drawing_chrome::Intent::Scenario(intent),
@@ -84,7 +84,7 @@ fn gallery_executor_projects_every_anchor_and_preserves_failed_placement() {
         })
         .is_none()
     );
-    plan.apply_bands(&mut target);
+    apply_gallery_bands(&plan, &mut target);
     assert!(!target.points.is_empty());
     assert_eq!(target.points.len(), projected.len());
     for ((_, point), slot) in target.points.iter().zip(projected) {
@@ -102,7 +102,7 @@ fn draft_adapter_maps_the_normalized_hand_and_applies_empty_plan() {
     }
     .plan(tool, facts());
     let mut target = RefusingRecipient::default();
-    plan.apply(&mut target);
+    apply_draft(&plan, &mut target);
     assert!(target.points.is_empty());
     let chart = PixelRect {
         left: 100.0,
@@ -110,9 +110,9 @@ fn draft_adapter_maps_the_normalized_hand_and_applies_empty_plan() {
         top: 100.0,
         bottom: 500.0,
     };
-    assert_eq!(plan.hand(chart).position, Px { x: 660.0, y: 240.0 });
+    assert_eq!(draft_hand(&plan, chart).position, Px { x: 660.0, y: 240.0 });
     assert_eq!(
-        plan.hand(chart).constrain,
+        draft_hand(&plan, chart).constrain,
         quantick_drawings::Constrain::Level
     );
 }
@@ -152,9 +152,9 @@ fn profile_executor_selects_after_each_pair_even_when_placement_fails() {
         DrawingTool::by_id(quantick_drawings::frvp::TOOL_ID).unwrap(),
         None,
     );
-    plan.project_times(|slot| Some(slot as i64));
+    project_profile_times(&mut plan, |slot| Some(slot as i64));
     let mut target = RefusingRecipient::default();
-    plan.apply(&mut target);
+    apply_profile(&plan, &mut target);
     assert_eq!(
         target.selections,
         [0, 0],

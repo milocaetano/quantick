@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::{PresetContext, PresetHost};
-use crate::{DRAWING_TOOLS, DrawingStyle, DrawingTool, ToolCatalog};
+use crate::{DRAWING_TOOLS, DrawingStyle, DrawingTool};
 use quantick_appearance::{ChartSurface, Ground};
 use quantick_chart::style::PremultipliedRgba;
 

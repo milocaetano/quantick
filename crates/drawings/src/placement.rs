@@ -4,8 +4,8 @@
 
 use crate::invariant::Invariant;
 use crate::{
-    ChartPoint, Drawing, DrawingBand, DrawingPayload, DrawingScope, Drawings, Duplicated,
-    NewDrawing, ToolCatalog,
+    ChartPoint, Drawing, DrawingBand, DrawingPayload, DrawingScope, DrawingTool, Drawings,
+    Duplicated, NewDrawing,
 };
 // Named only by the test-side placement shorthands below.
 #[cfg(any(test, feature = "test-support"))]
@@ -15,16 +15,16 @@ use crate::DrawingStyle;
 #[path = "placement_tests.rs"]
 mod tests;
 
-impl<T: ToolCatalog> Drawings<T> {
+impl Drawings<DrawingTool> {
     /// [`Self::place_with`] with the tool's stock look: a test-side shorthand.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn place(&mut self, tool: T, point: ChartPoint) -> bool {
+    pub fn place(&mut self, tool: DrawingTool, point: ChartPoint) -> bool {
         self.place_on(tool, &DrawingBand::Price, point)
     }
 
     /// [`Self::place`] on a named band.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn place_on(&mut self, tool: T, band: &DrawingBand, point: ChartPoint) -> bool {
+    pub fn place_on(&mut self, tool: DrawingTool, band: &DrawingBand, point: ChartPoint) -> bool {
         self.place_with(tool, band, point, |tool| {
             NewDrawing::explicit(DrawingStyle::default(), tool.default_payload())
         })
@@ -36,7 +36,7 @@ impl<T: ToolCatalog> Drawings<T> {
     /// than draft it. Answers whether every point landed in the draft.
     pub fn seed_draft(
         &mut self,
-        tool: T,
+        tool: DrawingTool,
         band: &DrawingBand,
         points: &[ChartPoint],
         opening: NewDrawing,
@@ -57,10 +57,10 @@ impl<T: ToolCatalog> Drawings<T> {
     /// applies the trader's saved defaults to newly created objects only.
     pub fn place_with(
         &mut self,
-        tool: T,
+        tool: DrawingTool,
         band: &DrawingBand,
         point: ChartPoint,
-        new_drawing: impl FnOnce(T) -> NewDrawing,
+        new_drawing: impl FnOnce(DrawingTool) -> NewDrawing,
     ) -> bool {
         if self.draft.as_ref().is_none_or(|draft| draft.tool != tool) {
             let fresh = new_drawing(tool);
@@ -199,7 +199,7 @@ impl<T: ToolCatalog> Drawings<T> {
     /// Every copy of the objects a change of bar space has to reach: the live
     /// items, the draft, the undo and redo snapshots and a gesture's baseline,
     /// so undoing later never resurrects a stale bar space.
-    pub(crate) fn each_copy(&mut self, mut apply: impl FnMut(&mut [Drawing<T>])) {
+    pub(crate) fn each_copy(&mut self, mut apply: impl FnMut(&mut [Drawing<DrawingTool>])) {
         apply(&mut self.items);
         if let Some(draft) = self.draft.as_mut() {
             apply(std::slice::from_mut(draft));
@@ -216,7 +216,7 @@ impl<T: ToolCatalog> Drawings<T> {
     /// tab no longer shows. Called on the one transition that changes the
     /// instrument under the marks; later placements start clean.
     pub fn mark_market_changed(&mut self) {
-        let mark = |items: &mut [Drawing<T>]| {
+        let mark = |items: &mut [Drawing<DrawingTool>]| {
             for drawing in items {
                 drawing.foreign_market = true;
             }
@@ -251,7 +251,7 @@ impl<T: ToolCatalog> Drawings<T> {
             return;
         }
         let delta = delta as f32;
-        let shift = |items: &mut Vec<Drawing<T>>| {
+        let shift = |items: &mut Vec<Drawing<DrawingTool>>| {
             for drawing in items {
                 for point in &mut drawing.points {
                     point.bar += delta;
@@ -342,7 +342,7 @@ impl<T: ToolCatalog> Drawings<T> {
 
 /// Let the tool carry its payload across an anchor move: the one place every
 /// move passes through.
-fn reanchor_payload<T: ToolCatalog>(drawing: &mut crate::Drawing<T>, before: &[ChartPoint]) {
+fn reanchor_payload(drawing: &mut crate::Drawing<DrawingTool>, before: &[ChartPoint]) {
     if let Some(payload) =
         drawing
             .tool

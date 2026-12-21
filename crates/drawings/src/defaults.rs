@@ -4,7 +4,7 @@ use std::ops::{Deref, DerefMut};
 
 use quantick_appearance::{Ground, Inheritance, PaneCanvas, ResolvedTheme};
 
-use crate::{Drawing, DrawingStyle, NewDrawing, ToolCatalog};
+use crate::{Drawing, DrawingStyle, DrawingTool, NewDrawing};
 
 /// Where a new object opens ([`ResolvedTheme::drawing_palette`]): its ink and
 /// saved-defaults ground; without a theme, the canvas's ground, else light.
@@ -34,10 +34,7 @@ pub(crate) fn palette_on(
 
 /// The factory look of `tool` in `palette`, nothing the trader saved: what a
 /// [`Inheritance::Theme`] mark wears, a pure function of tool and palette.
-pub(crate) fn factory_opening<T: ToolCatalog>(
-    palette: Option<&ResolvedTheme>,
-    tool: T,
-) -> NewDrawing {
+pub(crate) fn factory_opening(palette: Option<&ResolvedTheme>, tool: DrawingTool) -> NewDrawing {
     let mut payload = tool.default_payload();
     if let Some(palette) = palette {
         payload.apply_theme_defaults(palette);
@@ -108,7 +105,7 @@ impl<H> PresetContext<H> {
     /// `marks`' saved-defaults context over `host`; `None`, a pane that is
     /// gone, answers the default canvas's.
     #[must_use]
-    pub fn of_pane<T: ToolCatalog>(marks: Option<&crate::Drawings<T>>, host: H) -> Self {
+    pub fn of_pane(marks: Option<&crate::Drawings<DrawingTool>>, host: H) -> Self {
         Self::new(
             host,
             marks.map_or_else(PaneCanvas::default, crate::Drawings::canvas),
@@ -142,7 +139,7 @@ where
     /// configuration, then the *named* default preset. Anything saved makes it
     /// `Explicit`; otherwise it keeps [`Inheritance::Theme`].
     #[must_use]
-    pub fn new_drawing<T: ToolCatalog>(&self, tool: T) -> NewDrawing {
+    pub fn new_drawing(&self, tool: DrawingTool) -> NewDrawing {
         let host = self.host();
         let (theme, ground) = opening_on(host, self.canvas);
         let mut opening = factory_opening(theme, tool);
@@ -171,7 +168,7 @@ where
 
     /// Whether this tool has anything saved to forget on this pane's ground.
     #[must_use]
-    pub fn has_saved_default<T: ToolCatalog>(&self, tool: T) -> bool {
+    pub fn has_saved_default(&self, tool: DrawingTool) -> bool {
         let (host, ground) = (self.host(), self.ground());
         let tool_id = tool.id();
         host.default_style(tool_id, ground).is_some() || host.has_default_config(tool_id, ground)
@@ -191,7 +188,7 @@ where
     /// Remember this object's whole configuration as its tool's default on
     /// this pane's ground. Placed objects are never touched; a `Theme` mark
     /// never takes a saved default ([`crate::Drawings::follow_ground`]).
-    pub fn save_tool_default<T: ToolCatalog>(&mut self, drawing: &Drawing<T>) {
+    pub fn save_tool_default(&mut self, drawing: &Drawing<DrawingTool>) {
         let ground = self.ground();
         let tool_id = drawing.tool.id();
         self.host
@@ -211,7 +208,7 @@ where
 
     /// Forget this tool's saved style and configuration on this pane's ground;
     /// the other ground's and the shared named presets stay.
-    pub fn reset_tool_default<T: ToolCatalog>(&mut self, tool: T) {
+    pub fn reset_tool_default(&mut self, tool: DrawingTool) {
         let ground = self.ground();
         let tool_id = tool.id();
         self.host.set_default_style(tool_id, ground, None);
@@ -221,10 +218,10 @@ where
     /// Carry a finished edit's look forward as the default of a tool that
     /// remembers it (the pencil). Call once per gesture, at its end, never per
     /// frame: each default write persists the bank. Answers whether it wrote.
-    pub fn remember_last_style<T: ToolCatalog>(
+    pub fn remember_last_style(
         &mut self,
-        before: &Drawing<T>,
-        after: &Drawing<T>,
+        before: &Drawing<DrawingTool>,
+        after: &Drawing<DrawingTool>,
     ) -> bool {
         // Only the same object, and only one the trader placed.
         before.id == after.id
@@ -236,9 +233,9 @@ where
     /// last look (the pencil) and the look moved from `before`: the armed
     /// pencil's own bar edits its next stroke this way. Same once-per-gesture
     /// rule as [`Self::remember_last_style`]. Answers whether it wrote.
-    pub fn remember_style<T: ToolCatalog>(
+    pub fn remember_style(
         &mut self,
-        tool: T,
+        tool: DrawingTool,
         before: DrawingStyle,
         after: DrawingStyle,
     ) -> bool {
@@ -314,7 +311,7 @@ impl PresetHost for NullPresetHost {
 }
 
 /// A repeated object carries the source's preset appearance, never its content.
-pub fn repeat_opening<T: ToolCatalog>(drawing: &Drawing<T>) -> NewDrawing {
+pub fn repeat_opening(drawing: &Drawing<DrawingTool>) -> NewDrawing {
     let mut payload = drawing.tool.default_payload();
     if let Some(value) = drawing.payload.export_preset() {
         payload.import_preset(&value);

@@ -7,7 +7,7 @@
 use quantick_appearance::{Inheritance, PaneCanvas, ResolvedTheme};
 
 use crate::defaults::palette_on;
-use crate::{Drawing, Drawings, PresetHost, ToolCatalog};
+use crate::{Drawing, DrawingTool, Drawings, PresetHost};
 
 /// The palette a pane's factory-look marks were last dressed from, and the
 /// theme revision it was read at; see [`Drawings::follow_ground`].
@@ -50,7 +50,7 @@ impl<T> Drawings<T> {
     }
 }
 
-impl<T: ToolCatalog> Drawings<T> {
+impl Drawings<DrawingTool> {
     /// The canvas this pane's marks were last resolved on
     /// ([`Self::follow_ground`]); defaults read their ground from it.
     #[must_use]
