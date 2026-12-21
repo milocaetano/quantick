@@ -8,10 +8,8 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
-use quantick_replay::recorder::DealRecordingAction;
 use quantick_session::paper::TradeCommand;
-use quantick_shell_runtime::hand_calls;
-use quantick_shell_runtime::ui_commands::execute;
+use quantick_shell_runtime::{hand_calls, ui_commands::execute};
 use quantick_ui_model::command::UiCommand;
 
 use crate::toolbar::{self, ToolbarAction};
@@ -220,9 +218,8 @@ impl QuantickApp {
 }
 
 /// The recording's Start and Stop run their call; the rest stays on the owner.
-fn deal_recording(app: &mut QuantickApp, action: DealRecordingAction) {
-    let tab = app.runtime.tabs.active_id();
-    if !hand_calls::deal_recording(app.as_window(), tab, action) {
+fn deal_recording(app: &mut QuantickApp, action: quantick_replay::recorder::DealRecordingAction) {
+    if !hand_calls::deal_recording(app.as_window(), action) {
         app.workspace_calls().bound().apply_deal_recording(action);
     }
 }

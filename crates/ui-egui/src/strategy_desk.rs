@@ -12,14 +12,11 @@ pub(crate) use rail::Rail;
 
 /// Send what the tab asked last frame, draw the window and send what it
 /// asks; the tab's groups while it is open.
-pub(crate) fn settle<H>(
+pub(crate) fn settle<H: StrategyHand + ?Sized>(
     dock_tab: Option<crate::dock::DockTab>,
     host: &mut H,
     ctx: &egui::Context,
-) -> Option<Rail>
-where
-    H: StrategyHand + ?Sized,
-{
+) -> Option<Rail> {
     if let Some(sent) = rail::take(ctx) {
         hand_calls::strategy_desk(host, sent);
     }

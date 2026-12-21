@@ -9,7 +9,12 @@
 //! names more does not compile against it, which is the port's point.
 
 use quantick_control::envelope::{ActorContext, ActorKind};
+use quantick_control::error::ControlError;
+use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::strategy_describe::{DescribeOwner, StrategyDescribe};
+use quantick_control_wire::strategy_describe::Status;
 use quantick_feed as feed;
+use quantick_ui_model::strategy_describe::{Command, Intent};
 use tokio::sync::mpsc;
 
 use crate::shell::Tab;
@@ -118,37 +123,17 @@ impl TabsPort for FakeWindow {
 }
 
 /// The conversation as `ControlWindow` lends it: one command through its dispatch.
-struct FakeDescribe<'a>(&'a mut FakeWindow);
-
-impl quantick_control_handlers::strategy_describe::DescribeOwner for FakeDescribe<'_> {
-    fn describe(
-        &mut self,
-        command: quantick_ui_model::strategy_describe::Command,
-    ) -> Result<
-        quantick_control_wire::strategy_describe::Status,
-        quantick_control::error::ControlError,
-    > {
-        let intent = quantick_ui_model::strategy_describe::Intent::Command(command);
+impl DescribeOwner for &mut FakeWindow {
+    fn describe(&mut self, command: Command) -> Result<Status, ControlError> {
+        let intent = Intent::Command(command);
         let wiring = super::super::super::strategy_describe_wiring::dispatch;
-        let window = &mut *self.0;
-        wiring(
-            &mut window.surfaces.strategy_describe,
-            &mut window.tabs,
-            intent,
-        )
-        .map(Into::into)
+        wiring(&mut self.surfaces.strategy_describe, &mut self.tabs, intent).map(Into::into)
     }
 }
 
-impl
-    quantick_control_handlers::lend::Lend<
-        quantick_control_handlers::strategy_describe::StrategyDescribe,
-    > for FakeWindow
-{
-    fn lend(
-        &mut self,
-    ) -> Box<dyn quantick_control_handlers::strategy_describe::DescribeOwner + '_> {
-        Box::new(FakeDescribe(self))
+impl Lend<StrategyDescribe> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn DescribeOwner + '_> {
+        Box::new(self)
     }
 }
 

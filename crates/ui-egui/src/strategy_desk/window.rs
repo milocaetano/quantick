@@ -20,10 +20,7 @@ pub(super) fn open(ctx: &egui::Context, window: StrategyWindow) {
 }
 
 /// Draw the open window over its instance as listed now; what it sent.
-pub(super) fn show<H>(host: &mut H, ctx: &egui::Context) -> Option<Sent>
-where
-    H: StrategyHand + ?Sized,
-{
+pub(super) fn show<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) -> Option<Sent> {
     #[cfg(any(feature = "scenario-harness", test))]
     hooked(host, ctx);
     let mut window: StrategyWindow = ctx.data(|data| data.get_temp(key()))?;

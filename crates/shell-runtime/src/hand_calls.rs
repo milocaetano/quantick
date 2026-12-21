@@ -8,6 +8,7 @@
 
 use crate::ui_commands::{UiCommandHost, execute};
 use quantick_control::error::ControlError;
+use quantick_control_handlers::TabDirectory;
 use quantick_control_handlers::canvas::{self, Canvas};
 use quantick_control_handlers::deal_recording;
 use quantick_control_handlers::desk::{self, Desk};
@@ -99,11 +100,11 @@ pub fn settings_row<H: Hand + Lend<Desk> + ?Sized>(
 
 /// One REC act on `tab`, its refusal toasted; `false` when no call carries it,
 /// for the caller to hand to the tab's recorder.
-pub fn deal_recording<H: Hand + Lend<Notify> + ?Sized>(
+pub fn deal_recording<H: Hand + Lend<Notify> + TabDirectory + ?Sized>(
     host: &mut H,
-    tab: u64,
     action: DealRecordingAction,
 ) -> bool {
+    let tab = host.tab_id_at(host.active_tab_index());
     let Ok(call) = deal_recording::by_hand(tab, action) else {
         return false;
     };
