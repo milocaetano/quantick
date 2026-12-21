@@ -156,16 +156,14 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
         calls.runtime.active_tab_mut(),
     );
     let focused = tab.focused_side();
-    let (mut guides, mut asks) = (Vec::new(), Vec::new());
-    for (pane, side) in tab.panes_with_sides_mut() {
+    let asks: Vec<_> = tab
+        .panes_with_sides_mut()
+        .flat_map(|(p, s)| p.model.take_asks().into_iter().map(move |a| (s, p.id, a)))
+        .collect();
+    let mut guides = Vec::new();
+    for pane in tab.panes_mut() {
         let at = (tab_id, pane.id);
-        guides.extend((pane.layer_choices.drain(..)).map(|(l, on)| layer_call(at, l, on)));
-        asks.extend(
-            pane.model
-                .take_asks()
-                .into_iter()
-                .map(|ask| (side, pane.id, ask)),
-        );
+        guides.extend((pane.menu_layers.drain(..)).map(|(l, on)| layer_call(at, l, on)));
     }
     for (side, pane_id, ask) in asks {
         if let Some(act) = of_pane_ask(ask, side == focused) {

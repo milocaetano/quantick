@@ -72,8 +72,6 @@ pub struct ChartPane {
     /// What the right-click that opened the layer menu resolved — see
     /// [`PaneContextMenu`].
     pub context_menu: PaneContextMenu,
-    /// Layer rows the menu chose, which the window runs as calls.
-    pub(crate) layer_choices: Vec<(quantick_layers::ChartLayer, bool)>,
 }
 
 /// The headless pane on this window's threads, hearing its order-flow view.
@@ -257,7 +255,6 @@ impl ChartPane {
             hover_pos: None,
             paper_hud_anchor: None,
             context_menu: PaneContextMenu::default(),
-            layer_choices: Vec::new(),
         }
     }
 
@@ -743,7 +740,7 @@ impl ChartPane {
         chrome: &mut PaneChrome<'_>,
     ) {
         if let PaneMenuIntent::SetLayerVisible { layer, visible } = choice {
-            return self.layer_choices.push((layer, visible));
+            return self.core.menu_layers.push((layer, visible));
         }
         let window = MenuWindow {
             layer_actions: chrome.layers,
