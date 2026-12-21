@@ -72,7 +72,6 @@ fn light_creates_black_drawings_and_blue_gray_profiles_without_recoloring_saved_
 
 #[test]
 fn every_registered_tool_keeps_its_historical_dark_default() {
-    use crate::ToolCatalog;
     let dark = quantick_appearance::ResolvedTheme::default();
     for tool in crate::DRAWING_TOOLS {
         assert_eq!(

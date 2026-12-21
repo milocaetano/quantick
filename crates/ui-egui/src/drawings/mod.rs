@@ -23,8 +23,8 @@ mod tool_tabs;
 mod headless_pin_tests;
 
 pub(crate) use geometry::{egui_rect, pos, px, px_rect};
-pub use style::{StyleColor32, shortcut_key};
-pub(crate) use style::{painted_color, text_backing, to_color32};
+pub use style::shortcut_key;
+pub(crate) use style::{StyleColor32, painted_color, text_backing, to_color32};
 pub use tool_tabs::draw_extra_tab;
 
 /// One drawn mark, holding the registry tool that paints it.

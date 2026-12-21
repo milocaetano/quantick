@@ -44,13 +44,6 @@ pub fn elide_to_width(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> 
     elide_tail(text, lo)
 }
 
-/// A line's left and right text, fitted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FittedLine {
-    pub left: String,
-    pub right: String,
-}
-
 fn gap_before(right: &str, gap: f32) -> f32 {
     if right.is_empty() { 0.0 } else { gap }
 }
@@ -346,15 +339,6 @@ pub fn fit_session_head(
     }
     let kept: Vec<&str> = cut.iter().map(String::as_str).collect();
     fitted(elide_pieces(&kept, room, &measure), bare)
-}
-
-/// What a trade row's head line keeps at a given width.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeadLine {
-    /// Whether the instrument tag is shown.
-    pub tag: bool,
-    /// The entry-to-exit route, whole or elided.
-    pub route: String,
 }
 
 #[cfg(test)]

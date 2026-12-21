@@ -10,7 +10,7 @@ use quantick_drawings::{DrawingStyle, ToolShortcut};
 
 /// The colour of a [`DrawingStyle`] as the painter takes it; the only
 /// crossing into egui.
-pub trait StyleColor32 {
+pub(crate) trait StyleColor32 {
     fn color32(&self) -> egui::Color32;
     fn set_color32(&mut self, color: egui::Color32);
 }

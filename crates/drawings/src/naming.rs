@@ -3,11 +3,11 @@
 //! market's floors ([`Drawings::reserve_names`]) so no two charts' marks
 //! share a name.
 
-use crate::{Drawing, Drawings, ToolCatalog};
+use crate::{Drawing, DrawingTool, Drawings};
 use quantick_workspace::drawing_names::{self, NameFloors};
 use quantick_workspace::market_settings::MarketKey;
 
-impl<T: ToolCatalog> Drawings<T> {
+impl Drawings<DrawingTool> {
     /// Never name a mark at or below `floors`, the numbers `market` already
     /// uses. Floors rise while the store holds one market, reset on another.
     pub fn reserve_names(&mut self, market: &MarketKey, floors: &NameFloors) {
@@ -30,14 +30,14 @@ impl<T: ToolCatalog> Drawings<T> {
     }
 
     /// The next free name for a mark of `tool`, taken.
-    pub(crate) fn take_name(&mut self, tool: T) -> String {
+    pub(crate) fn take_name(&mut self, tool: DrawingTool) -> String {
         let names = self.items.iter().filter_map(|mark| mark.name.as_deref());
         drawing_names::raise_floors(&mut self.name_floors, names);
         drawing_names::next_name(&mut self.name_floors, tool.id())
     }
 
     /// `drawing` with a name: its own, or the next free one.
-    pub(crate) fn named(&mut self, mut drawing: Drawing<T>) -> Drawing<T> {
+    pub(crate) fn named(&mut self, mut drawing: Drawing<DrawingTool>) -> Drawing<DrawingTool> {
         if drawing.name.is_none() {
             let name = match self.pending_name.take() {
                 Some(name) => name,

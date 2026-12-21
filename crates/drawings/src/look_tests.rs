@@ -8,7 +8,7 @@ use quantick_appearance::{
 use crate::presets::{PRESETS_FILE, PresetStore};
 use crate::{
     ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingId, DrawingStyle, DrawingTool, Drawings,
-    PresetContext, PresetHost, SavedDrawingExt, TextPayload, ToolCatalog,
+    PresetContext, PresetHost, SavedDrawingExt, TextPayload,
 };
 use quantick_workspace::layout_document::SavedDrawing;
 

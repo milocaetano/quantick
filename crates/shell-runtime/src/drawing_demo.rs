@@ -35,118 +35,87 @@ pub fn resolve_avwap(
     Some((geometry, lookup()?))
 }
 
-trait GalleryHost {
-    fn project_times(&mut self, time: impl FnMut(usize) -> Option<i64>);
-    fn apply_main(
-        &self,
-        target: &mut impl DrawingRecipient,
-        phase: impl FnMut(Intent) -> Option<Effect>,
-    ) -> Option<f32>;
-    fn apply_bands(&self, target: &mut impl DrawingRecipient);
-}
-
-trait DraftHost {
-    fn project_times(&mut self, time: impl FnMut(usize) -> Option<i64>);
-    fn apply(&self, target: &mut impl DrawingRecipient);
-    fn hand(&self, chart: PixelRect) -> ParkedHand;
-}
-
-trait ProfileHost {
-    fn project_times(&mut self, time: impl FnMut(usize) -> Option<i64>);
-    fn apply(&self, target: &mut impl DrawingRecipient);
-    fn carries_inspector(&self) -> bool;
-}
-
-trait AnchorHost {
-    fn project(&mut self, time: &mut impl FnMut(usize) -> Option<i64>);
-    fn apply(&self, target: &mut impl DrawingRecipient) -> bool;
-}
-
-impl DraftHost for DraftPlan {
-    fn project_times(&mut self, mut time: impl FnMut(usize) -> Option<i64>) {
-        for anchor in &mut self.anchors {
-            anchor.project(&mut time);
-        }
-    }
-    fn apply(&self, target: &mut impl DrawingRecipient) {
-        for anchor in &self.anchors {
-            anchor.apply(target);
-        }
-    }
-    fn hand(&self, chart: PixelRect) -> ParkedHand {
-        let width = chart.right - chart.left;
-        let height = chart.bottom - chart.top;
-        ParkedHand {
-            position: Px {
-                x: chart.left + width * 0.5 + self.hand[0] * width,
-                y: chart.top + height * 0.5 + self.hand[1] * height,
-            },
-            constrain: if self.constrain {
-                quantick_drawings::Constrain::Level
-            } else {
-                quantick_drawings::Constrain::Free
-            },
-        }
+fn project_gallery_times(plan: &mut GalleryPlan, mut time: impl FnMut(usize) -> Option<i64>) {
+    for anchor in plan.anchors.iter_mut().chain(&mut plan.bands) {
+        project_anchor(anchor, &mut time);
     }
 }
 
-impl GalleryHost for GalleryPlan {
-    fn project_times(&mut self, mut time: impl FnMut(usize) -> Option<i64>) {
-        for anchor in self.anchors.iter_mut().chain(&mut self.bands) {
-            anchor.project(&mut time);
+fn apply_gallery_main(
+    plan: &GalleryPlan,
+    target: &mut impl DrawingRecipient,
+    mut phase: impl FnMut(Intent) -> Option<Effect>,
+) -> Option<f32> {
+    for anchor in &plan.anchors {
+        let completed = apply_anchor(anchor, target);
+        match phase(Intent::GalleryPlaced {
+            tool: anchor.tool,
+            completed,
+            selected: target.selected(),
+        }) {
+            Some(Effect::KeepSelectedLocal) => target.scope_selected(false),
+            Some(Effect::ShareSelected) => target.scope_selected(true),
+            _ => {}
         }
     }
-    fn apply_main(
-        &self,
-        target: &mut impl DrawingRecipient,
-        mut phase: impl FnMut(Intent) -> Option<Effect>,
-    ) -> Option<f32> {
-        for anchor in &self.anchors {
-            let completed = anchor.apply(target);
-            match phase(Intent::GalleryPlaced {
-                tool: anchor.tool,
-                completed,
-                selected: target.selected(),
-            }) {
-                Some(Effect::KeepSelectedLocal) => target.scope_selected(false),
-                Some(Effect::ShareSelected) => target.scope_selected(true),
-                _ => {}
-            }
-        }
-        if let Some(Effect::GallerySelection(Some(index))) = phase(Intent::GalleryFinished) {
-            target.select(index);
-            target.selected_center()
+    if let Some(Effect::GallerySelection(Some(index))) = phase(Intent::GalleryFinished) {
+        target.select(index);
+        target.selected_center()
+    } else {
+        None
+    }
+}
+
+fn apply_gallery_bands(plan: &GalleryPlan, target: &mut impl DrawingRecipient) {
+    for anchor in &plan.bands {
+        apply_anchor(anchor, target);
+    }
+}
+
+fn project_draft_times(plan: &mut DraftPlan, mut time: impl FnMut(usize) -> Option<i64>) {
+    for anchor in &mut plan.anchors {
+        project_anchor(anchor, &mut time);
+    }
+}
+
+fn apply_draft(plan: &DraftPlan, target: &mut impl DrawingRecipient) {
+    for anchor in &plan.anchors {
+        apply_anchor(anchor, target);
+    }
+}
+
+fn draft_hand(plan: &DraftPlan, chart: PixelRect) -> ParkedHand {
+    let width = chart.right - chart.left;
+    let height = chart.bottom - chart.top;
+    ParkedHand {
+        position: Px {
+            x: chart.left + width * 0.5 + plan.hand[0] * width,
+            y: chart.top + height * 0.5 + plan.hand[1] * height,
+        },
+        constrain: if plan.constrain {
+            quantick_drawings::Constrain::Level
         } else {
-            None
-        }
+            quantick_drawings::Constrain::Free
+        },
     }
-    fn apply_bands(&self, target: &mut impl DrawingRecipient) {
-        for anchor in &self.bands {
-            anchor.apply(target);
+}
+
+fn project_profile_times(plan: &mut ProfilePlan, mut time: impl FnMut(usize) -> Option<i64>) {
+    for anchor in &mut plan.anchors {
+        project_anchor(anchor, &mut time);
+    }
+}
+
+fn apply_profile(plan: &ProfilePlan, target: &mut impl DrawingRecipient) {
+    for anchor in &plan.anchors {
+        apply_anchor(anchor, target);
+        if anchor.select_after {
+            target.select(target.len().saturating_sub(1));
         }
     }
 }
 
-impl ProfileHost for ProfilePlan {
-    fn project_times(&mut self, mut time: impl FnMut(usize) -> Option<i64>) {
-        for anchor in &mut self.anchors {
-            anchor.project(&mut time);
-        }
-    }
-    fn apply(&self, target: &mut impl DrawingRecipient) {
-        for anchor in &self.anchors {
-            anchor.apply(target);
-            if anchor.select_after {
-                target.select(target.len().saturating_sub(1));
-            }
-        }
-    }
-    fn carries_inspector(&self) -> bool {
-        self.select
-    }
-}
-
-pub fn apply_recut_marker(
+pub(crate) fn apply_recut_marker(
     target: &mut impl DrawingRecipient,
     first: Option<i64>,
     close: Option<f64>,
@@ -158,7 +127,7 @@ pub fn apply_recut_marker(
     {
         let mut anchor = Anchor::new(tool, 0, 0.5, close.unwrap_or(1.0), Look::Default);
         anchor.point.time_ms = Some(first - DEMO_OFF_SERIES_LEAD_MS);
-        let placed = anchor.apply(target);
+        let placed = apply_anchor(&anchor, target);
         debug_assert!(placed, "a horizontal line completes on one anchor");
     }
 }
@@ -172,22 +141,21 @@ pub fn demo_recut_count(parameter: rust_decimal::Decimal) -> Option<rust_decimal
     Some(quantick_ui_model::drawing_chrome::scenario::recut_count(count).into())
 }
 
-impl AnchorHost for Anchor {
-    fn project(&mut self, time: &mut impl FnMut(usize) -> Option<i64>) {
-        self.point.time_ms = time(self.slot);
-    }
-    fn apply(&self, target: &mut impl DrawingRecipient) -> bool {
-        let completed = target.place(self.tool, &self.band, self.point, self.look);
-        if self.finish {
-            target.finish()
-        } else {
-            completed
-        }
+fn project_anchor(anchor: &mut Anchor, time: &mut impl FnMut(usize) -> Option<i64>) {
+    anchor.point.time_ms = time(anchor.slot);
+}
+
+fn apply_anchor(anchor: &Anchor, target: &mut impl DrawingRecipient) -> bool {
+    let completed = target.place(anchor.tool, &anchor.band, anchor.point, anchor.look);
+    if anchor.finish {
+        target.finish()
+    } else {
+        completed
     }
 }
 
 /// Only normal drawing-store operations; no pane, app or arbitrary callback.
-pub trait DrawingRecipient {
+pub(crate) trait DrawingRecipient {
     fn place(
         &mut self,
         tool: DrawingTool,
@@ -202,9 +170,6 @@ pub trait DrawingRecipient {
     fn select(&mut self, index: usize);
     fn selected_center(&self) -> Option<f32>;
     fn len(&self) -> usize;
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
 }
 
 impl DrawingRecipient for Drawings<DrawingTool> {
@@ -339,14 +304,16 @@ pub fn stage_drawing_demo<S: TabShell>(
             .set_layout(CanvasLayout::TimeAndFlow);
     }
     let pane = &mut runtime.active_tab_mut().flow_pane;
-    plan.project_times(|slot| pane.slot_open_time(slot));
-    let center = plan.apply_main(&mut pane.drawings, |intent| emit_scenario(chrome, intent));
+    project_gallery_times(&mut plan, |slot| pane.slot_open_time(slot));
+    let center = apply_gallery_main(&plan, &mut pane.drawings, |intent| {
+        emit_scenario(chrome, intent)
+    });
     if let (Some(center), Some(chart)) = (center, chart_area) {
         pane.model
             .viewport
             .center_on_bar(center, chart.width(), slots);
     }
-    plan.apply_bands(&mut pane.drawings);
+    apply_gallery_bands(&plan, &mut pane.drawings);
     carry_selection(chrome);
     if chrome.scenario.recut_requested() {
         let tab = runtime.active_tab_mut();
@@ -387,9 +354,9 @@ pub fn stage_drawing_draft<S: TabShell>(
         return None;
     };
     let pane = &mut runtime.active_tab_mut().flow_pane;
-    plan.project_times(|slot| pane.slot_open_time(slot));
-    plan.apply(&mut pane.drawings);
-    chart_area.map(|chart| plan.hand(chart))
+    project_draft_times(&mut plan, |slot| pane.slot_open_time(slot));
+    apply_draft(&plan, &mut pane.drawings);
+    chart_area.map(|chart| draft_hand(&plan, chart))
 }
 
 /// Stage the fixed-range volume profile demo, calling `deliver_prefix` when
@@ -437,9 +404,9 @@ pub fn stage_frvp_demo<S: TabShell>(
     };
     let price = close::<S>(pane, geometry.close_slot);
     let mut plan = geometry.plan(tool, price);
-    plan.project_times(|slot| pane.slot_open_time(slot));
-    plan.apply(&mut pane.drawings);
-    if plan.carries_inspector() {
+    project_profile_times(&mut plan, |slot| pane.slot_open_time(slot));
+    apply_profile(&plan, &mut pane.drawings);
+    if plan.select {
         carry_selection(chrome);
     }
 }
@@ -461,8 +428,8 @@ pub fn stage_avwap_demo<S: TabShell>(runtime: &mut WorkspaceRuntime<S>, chrome: 
     let pane = &mut runtime.active_tab_mut().flow_pane;
     let price = close::<S>(pane, geometry.slot);
     let mut plan = geometry.plan(tool, price);
-    plan.project_times(|slot| pane.slot_open_time(slot));
-    plan.apply(&mut pane.drawings);
+    project_profile_times(&mut plan, |slot| pane.slot_open_time(slot));
+    apply_profile(&plan, &mut pane.drawings);
     carry_selection(chrome);
 }
 

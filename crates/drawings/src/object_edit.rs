@@ -3,7 +3,7 @@
 //! the same undo step. Each answers whether it moved: a repeat records
 //! nothing ([`Drawings::revision`] stays put).
 
-use crate::{DrawingId, Drawings, ToolCatalog};
+use crate::{DrawingId, DrawingTool, Drawings};
 
 #[cfg(test)]
 #[path = "object_edit_tests.rs"]
@@ -45,9 +45,9 @@ impl ObjectEdit {
     ///
     /// # Errors
     /// An id this chart does not show, and a lock of a mark it does not own.
-    pub fn apply<T: ToolCatalog>(
+    pub fn apply(
         &self,
-        drawings: &mut Drawings<T>,
+        drawings: &mut Drawings<DrawingTool>,
         id: DrawingId,
     ) -> Result<bool, EditRefusal> {
         let index = drawings.shown_index_of(id).ok_or(EditRefusal::Unknown)?;

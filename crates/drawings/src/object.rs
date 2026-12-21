@@ -7,7 +7,7 @@ pub use quantick_chart_interaction::drawing_model::{
     PaneKey,
 };
 
-use crate::{DrawingPayload, DrawingStyle, ToolCatalog};
+use crate::{DrawingPayload, DrawingStyle, DrawingTool};
 use quantick_workspace::layout_document::LayoutId;
 
 #[derive(Debug, Clone)]
@@ -66,7 +66,7 @@ pub struct Drawing<T> {
     pub payload: Box<dyn DrawingPayload>,
 }
 
-impl<T: ToolCatalog> Drawing<T> {
+impl Drawing<DrawingTool> {
     /// Whether its name was chosen rather than generated for its tool
     /// ([`quantick_workspace::drawing_names::is_generated_for`]).
     #[must_use]
@@ -165,7 +165,7 @@ impl<T> Drawing<T> {
     }
 }
 
-impl Drawing<crate::DrawingTool> {
+impl Drawing<DrawingTool> {
     /// Geometry families that the alert target contract can address.
     #[must_use]
     pub fn supports_alert_target(&self) -> bool {
