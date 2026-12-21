@@ -41,6 +41,14 @@ pub(super) trait FrameCalls: GatewayPort {
             _ = self.control_action(call.id, call.version, Human, call.input);
         }
     }
+    fn draw_indicator_dialogs(&mut self, ctx: &egui::Context) {
+        let calls = self
+            .workspace_calls()
+            .bound()
+            .into_wiring()
+            .draw_indicator_surfaces(ctx);
+        quantick_shell_runtime::hand_calls::run_all(self.as_window(), calls);
+    }
     /// The gateway's frame work, lent the window, when it has any.
     fn service_gateway(&mut self, ctx: &egui::Context) {
         super::control_host::lend_gateway(self, |access, desk| {

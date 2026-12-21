@@ -100,6 +100,15 @@ pub fn layer_call((tab_id, pane_id): (u64, u64), layer: ChartLayer, visible: boo
     Invoke::new(CommandId::new(SET_VISIBILITY.id), &input)
 }
 
+/// Run each of `calls` as the trader's hand, a refusal toasted.
+pub fn run_all<H: Hand + Lend<Notify> + ?Sized>(host: &mut H, calls: Vec<Invoke>) {
+    for call in calls {
+        if let Err(refused) = run(host, call) {
+            notify::toast(host, refused.message);
+        }
+    }
+}
+
 /// One desk act: its call when one is made, else the desk's owner.
 ///
 /// # Errors

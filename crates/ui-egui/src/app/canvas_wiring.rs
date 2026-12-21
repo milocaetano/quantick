@@ -8,35 +8,20 @@ use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_wire::{command::Invoke, indicator_guide};
 use quantick_shell_runtime::hand_calls::{
-    canvas_command, layer_call, window_act as hand_window_act,
+    canvas_command, layer_call, run_all, window_act as hand_window_act,
 };
 use quantick_shell_runtime::layer_wiring::LayerWiring;
-use quantick_shell_runtime::metrics::instant_now;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::of_pane_ask;
 use quantick_workspace::canvas::{WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act};
 use quantick_workspace::canvas_layout::recipe_canvas;
-
-/// Run `calls` as the trader's hand, a refusal toasted.
-pub(super) fn hand_invokes(app: &mut impl GatewayPort, calls: Vec<Invoke>) {
-    use quantick_control_wire::local_invoke::ActionOrigin::Human;
-    for call in calls {
-        if let Err(refused) = app.control_action(call.id, call.version, Human, call.input) {
-            let (toast, now) = (
-                &mut app.workspace_calls().bound().surfaces.toast,
-                instant_now(),
-            );
-            crate::surfaces::toast::note(toast, refused.message, now);
-        }
-    }
-}
 
 /// After the canvas drew: carry out what its panes asked the window for, a
 /// ⋯ row or a strip's restore, Esc on a maximized chart, and the remove
 /// dialog's answer, each as the act its capability takes.
 pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let calls = settle_pane_asks(app);
-    hand_invokes(app, calls);
+    run_all(app.as_window(), calls);
     use quantick_ui_model::remove_chart::Effects;
     let runtime = app.runtime.bound(&app.presentation.binding);
     let scope = runtime.tabs.active_id();
