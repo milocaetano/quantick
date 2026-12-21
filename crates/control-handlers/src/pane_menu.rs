@@ -20,15 +20,17 @@
 //! §4). So version 1 stays docked as `v0.1.0` published it, the variants
 //! added since cut from its schema and refused by its handler, and version 2
 //! carries every variant.
+use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::axis_pane::AxisPane;
-use crate::call::{answer, parse};
+use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
 use crate::chart::ChartPort;
-use crate::chart_settings::ChartStyleHost;
+use crate::chart_settings::ChartLook;
+use crate::lend::Lend;
 use crate::tabs::OpenTabs;
 use quantick_chart_interaction::pane::MenuIntent;
 use quantick_chart_interaction::trade_display::{TradeDisplay, TradeScope};
-use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
+use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control::{
     registry::{CapabilityDescriptor, IdempotencyPolicy},
     wire::WireU64,
@@ -70,59 +72,68 @@ pub fn trade_display_snapshot(display: TradeDisplay) -> TradeDisplaySnapshot {
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: Aliased + ?Sized, A>(
+pub fn register<H: Aliased + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(v1_descriptor(), invoke_v1)?;
-    registry.register_outside_replay(v2_descriptor(), invoke)?;
-    registry.register_outside_replay(
-        spec_descriptor::<PriceTagProgressInput, PriceTagProgressResult>(&PRICE_TAG_PROGRESS),
-        set_price_tag_progress,
-    )?;
-    registry.register_outside_replay(
-        spec_descriptor::<PriceAxisFlipInput, PriceAxisFlipResult>(&PRICE_AXIS_FLIP),
-        set_flip_on_drag,
-    )
+    dock_call_with::<PaneMenuV1, _, _>(registry, v1_edit)?;
+    dock_call_with::<PaneMenuChoice, _, _>(registry, v2_edit)?;
+    dock_call::<PriceTagProgressInput, _, _>(registry)?;
+    dock_call::<PriceAxisFlipInput, _, _>(registry)
 }
 
 /// What the aliases read their `changed` from, beside the menu door.
 pub trait Aliased:
-    ChartStyleHost + OpenTabs<Workspace: ChartPort> + AddressedPanePort<Pane: AxisPane>
+    Lend<ChartLook> + OpenTabs<Workspace: ChartPort> + AddressedPanePort<Pane: AxisPane>
 {
 }
 impl<H> Aliased for H where
-    H: ChartStyleHost + OpenTabs<Workspace: ChartPort> + AddressedPanePort<Pane: AxisPane> + ?Sized
+    H: Lend<ChartLook>
+        + OpenTabs<Workspace: ChartPort>
+        + AddressedPanePort<Pane: AxisPane>
+        + ?Sized
 {
 }
 
-fn invoke<H: ChartStyleHost + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: PaneMenuChoice = parse(input)?;
-    let (tab, pane) = (input.tab_id.get(), input.pane_id.get());
-    host.style_owner()
-        .invoke_pane_menu(tab, pane, input.choice.clone())?;
-    answer(&input)
+/// Version 2: every choice.
+impl<H: Lend<ChartLook> + ?Sized> Call<H> for PaneMenuChoice {
+    type Input = Self;
+    type Answer = Self;
+    const SPEC: CallSpec = CallSpec::untraced(PANE_MENU_INVOKE);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<Self, ControlError> {
+        let (tab, pane) = (input.tab_id.get(), input.pane_id.get());
+        Lend::<ChartLook>::lend(host).invoke_pane_menu(tab, pane, input.choice.clone())?;
+        Ok(input)
+    }
 }
 
 /// Version 1: the choices `v0.1.0` published, refusing the ones added since.
-fn invoke_v1<H: ChartStyleHost + ?Sized, A>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    for (variant, _) in ADDED_SINCE_V1 {
-        if input["choice"].get(variant).is_some() {
-            return Err(ControlError::invalid_request(format!(
-                "{variant} is a version 2 choice of {PANE_MENU_INVOKE_CAPABILITY_ID}; send version 2"
-            )));
+pub struct PaneMenuV1;
+
+impl<H: Lend<ChartLook> + ?Sized> Call<H> for PaneMenuV1 {
+    type Input = PaneMenuChoice;
+    type Answer = PaneMenuChoice;
+    const SPEC: CallSpec = CallSpec::untraced(PANE_MENU_INVOKE);
+
+    fn run<A: JournalAccess>(
+        input: PaneMenuChoice,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<PaneMenuChoice, ControlError> {
+        let choice = serde_json::to_value(&input.choice).map_err(crate::invalid)?;
+        for (variant, _) in ADDED_SINCE_V1 {
+            if choice.get(variant).is_some() {
+                return Err(ControlError::invalid_request(format!(
+                    "{variant} is a version 2 choice of {PANE_MENU_INVOKE_CAPABILITY_ID}; send version 2"
+                )));
+            }
         }
+        <PaneMenuChoice as Call<H>>::run(input, host, cx)
     }
-    invoke(host, access, actor, input)
 }
 
 /// The wire variants version 1 leaves out, each with the definition only it
@@ -143,56 +154,69 @@ fn v1_schema(mut schema: Value) -> Value {
     schema
 }
 
-fn v1_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = spec_descriptor::<PaneMenuChoice, PaneMenuChoice>(&PANE_MENU_INVOKE);
+fn v1_edit(descriptor: &mut CapabilityDescriptor) {
     descriptor.description = format!(
         "{} Version 1 refuses set_trade_scope; send version 2 for it.",
         descriptor.description
     );
-    descriptor.input_schema = v1_schema(descriptor.input_schema);
-    descriptor.output_schema = v1_schema(descriptor.output_schema);
+    descriptor.input_schema = v1_schema(std::mem::take(&mut descriptor.input_schema));
+    descriptor.output_schema = v1_schema(std::mem::take(&mut descriptor.output_schema));
+}
+
+fn v2_edit(descriptor: &mut CapabilityDescriptor) {
+    descriptor.version = PANE_MENU_INVOKE_VERSION;
+}
+
+fn v1_descriptor() -> CapabilityDescriptor {
+    let mut descriptor = spec_descriptor::<PaneMenuChoice, PaneMenuChoice>(&PANE_MENU_INVOKE);
+    v1_edit(&mut descriptor);
     descriptor
 }
 
 fn v2_descriptor() -> CapabilityDescriptor {
     let mut descriptor = spec_descriptor::<PaneMenuChoice, PaneMenuChoice>(&PANE_MENU_INVOKE);
-    descriptor.version = PANE_MENU_INVOKE_VERSION;
+    v2_edit(&mut descriptor);
     descriptor
 }
 
 /// The price axis menu's first row, under the id it was published with.
-fn set_price_tag_progress<H: Aliased + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: PriceTagProgressInput = parse(input)?;
-    let (tab, pane) = (input.tab_id.get(), input.pane_id.get());
-    let was_on = host.workspace_reads().price_tag_progress(tab);
-    let choice = MenuIntent::SetBarProgress(input.on);
-    host.style_owner().invoke_pane_menu(tab, pane, choice)?;
-    answer(&input.result(was_on != input.on))
+impl<H: Aliased + ?Sized> Call<H> for PriceTagProgressInput {
+    type Input = Self;
+    type Answer = PriceTagProgressResult;
+    const SPEC: CallSpec = CallSpec::untraced(PRICE_TAG_PROGRESS);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PriceTagProgressResult, ControlError> {
+        let (tab, pane) = (input.tab_id.get(), input.pane_id.get());
+        let was_on = host.workspace_reads().price_tag_progress(tab);
+        let choice = MenuIntent::SetBarProgress(input.on);
+        Lend::<ChartLook>::lend(host).invoke_pane_menu(tab, pane, choice)?;
+        Ok(input.result(was_on != input.on))
+    }
 }
 
 /// The price axis menu's "Flip on drag" row, under the id it was published with.
-fn set_flip_on_drag<H: Aliased + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: PriceAxisFlipInput = parse(input)?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let was = pane.framing().price_axis_flip_on_drag;
-    let id = FLIP_ON_DRAG.id.to_owned();
-    let (tab, choice) = (
-        input.tab_id.get(),
-        MenuIntent::SetPaneSwitch { id, on: input.on },
-    );
-    host.style_owner()
-        .invoke_pane_menu(tab, input.pane_id.get(), choice)?;
-    answer(&input.result(was != Some(input.on)))
+impl<H: Aliased + ?Sized> Call<H> for PriceAxisFlipInput {
+    type Input = Self;
+    type Answer = PriceAxisFlipResult;
+    const SPEC: CallSpec = CallSpec::untraced(PRICE_AXIS_FLIP);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PriceAxisFlipResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        let was = pane.framing().price_axis_flip_on_drag;
+        let id = FLIP_ON_DRAG.id.to_owned();
+        let choice = MenuIntent::SetPaneSwitch { id, on: input.on };
+        let (tab, pane) = (input.tab_id.get(), input.pane_id.get());
+        Lend::<ChartLook>::lend(host).invoke_pane_menu(tab, pane, choice)?;
+        Ok(input.result(was != Some(input.on)))
+    }
 }
 
 pub const PANE_MENU_INVOKE_CAPABILITY_ID: &str = "chart.pane_menu.invoke";

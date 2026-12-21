@@ -216,6 +216,7 @@ fn the_converted_handler_families_refuse_a_hand_registration() {
         "appearance",
         "window_surface",
         "canvas",
+        "chart_settings",
         "strategy_describe",
         "strategy_desk",
         "bubble_preset",

@@ -19,7 +19,8 @@ use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
-use quantick_shell_runtime::{hand_calls::window_act, metrics::instant_now, ui_commands::execute};
+use quantick_shell_runtime::hand_calls::{set_layer, window_act};
+use quantick_shell_runtime::{metrics::instant_now, ui_commands::execute};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
 
@@ -408,15 +409,12 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
         }
         MenuCommand::ToggleLayer(layer) => {
             let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
-            let index = reads.active_tab_index();
-            let tab = &reads.tabs()[index];
-            let (pane, side) = (tab.focused_pane(), tab.focused_side());
+            let (tabs, index) = (reads.tabs(), reads.active_tab_index());
+            let (tab, pane) = (&tabs[index], tabs[index].focused_pane());
             let blocked = pane.layer_blocked(layer, tab.capabilities(reads.config()));
-            if blocked.is_none() {
-                let visible = !pane.layer_visible(layer, style);
-                window.layers().set_visible(index, side, layer, visible);
-            }
-            None
+            let visible = !pane.layer_visible(layer, style);
+            let at = blocked.is_none().then_some((tabs.id_at(index), pane.id));
+            at.and_then(|at| set_layer(window, at, layer, visible).err())
         }
         MenuCommand::SwitchLayoutIndex(index) => {
             let call = window.workspace_calls().layout().switch_call_at(index);

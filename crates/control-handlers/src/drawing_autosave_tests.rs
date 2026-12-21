@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::unreachable)]
 use super::*;
-use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
+use crate::chart_settings::{ChartLook, ChartStyleOwner};
+use crate::lend::Lend;
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
@@ -24,8 +25,8 @@ impl Default for Host {
         }
     }
 }
-impl ChartStyleHost for Host {
-    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_> {
+impl Lend<ChartLook> for Host {
+    fn lend(&mut self) -> Box<dyn ChartStyleOwner + '_> {
         Box::new(self)
     }
 }
@@ -111,7 +112,7 @@ fn malformed_or_missing_pane_is_refused_before_mutation() {
         json!({"tab_id": "1", "on": false}),
     ] {
         assert!(
-            set(&mut host, &mut access, &actor, &input).is_err(),
+            crate::call::handler::<Input, _, _>()(&mut host, &mut access, &actor, &input).is_err(),
             "{input}"
         );
     }

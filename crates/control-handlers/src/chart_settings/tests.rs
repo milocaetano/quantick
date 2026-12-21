@@ -4,6 +4,16 @@ use quantick_control_host::authority::spec_descriptor;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use serde_json::json;
 
+/// The docked `chart.settings.set` handler.
+fn set(
+    window: &mut crate::test_support::FakeWindow,
+    access: &mut crate::test_support::FakeAccess,
+    actor: &quantick_control::envelope::ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<ChartSettingsInput, _, _>()(window, access, actor, input)
+}
+
 #[test]
 fn chart_settings_descriptor_fits_budget_and_is_canonical() {
     let descriptor = spec_descriptor::<

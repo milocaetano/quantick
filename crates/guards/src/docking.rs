@@ -277,6 +277,24 @@ pub const CONVERTED: &[Converted] = &[
         retired: &["CanvasHost", "UiCommand::Canvas"],
     },
     Converted {
+        family: "chart_settings",
+        files: &[
+            "crates/control-handlers/src/chart_settings.rs",
+            "crates/control-handlers/src/drawing_autosave.rs",
+            "crates/control-handlers/src/layers.rs",
+            "crates/control-handlers/src/pane_menu.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "journal_answer",
+        ],
+        retired: &["ChartStyleHost", "style_owner"],
+    },
+    Converted {
         family: "strategy_describe",
         files: &["crates/control-handlers/src/strategy_describe.rs"],
         refused: &["lent_host!", ".register(", "register_outside_replay"],
