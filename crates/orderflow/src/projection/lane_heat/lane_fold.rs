@@ -530,12 +530,8 @@ pub struct LaneFold {
     /// The current book's rows, kept apart from the fold: a lane that only
     /// previews the book reads them too.
     pub(super) current: super::CurrentRows,
-    /// The exact lane's runs, when it is not averaged.
-    pub(super) runs: super::run_cache::LaneRuns,
-    /// Place every run before the cap picks: the complete pass the cap's
-    /// pick over the held runs is tested against.
-    #[cfg(test)]
-    place_every_run: bool,
+    /// The exact lane's sealed chunks, when it is not averaged.
+    pub(super) tiles: super::chunk_tiles::ChunkTiles,
 }
 
 impl LaneFold {
@@ -544,21 +540,16 @@ impl LaneFold {
         self.fold = None;
     }
 
-    /// A fold that places every run before the cap picks.
+    /// How many chunk tiles the exact lane ever built.
     #[cfg(test)]
-    pub(crate) fn placing_every_run() -> Self {
-        Self {
-            place_every_run: true,
-            ..Self::default()
-        }
+    pub(crate) fn tiles_built(&self) -> u64 {
+        self.tiles.built()
     }
 
-    /// Whether the cap picks only after every run is placed.
-    pub(super) fn places_every_run(&self) -> bool {
-        #[cfg(test)]
-        return self.place_every_run;
-        #[cfg(not(test))]
-        false
+    /// How many chunk tiles the exact lane keeps, and their approximate bytes.
+    #[cfg(test)]
+    pub(crate) fn tiles_held(&self) -> (usize, usize) {
+        self.tiles.held()
     }
 
     /// How many times the current rows were read from the book.

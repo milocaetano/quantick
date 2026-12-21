@@ -137,7 +137,7 @@ fn play_tuned(
         }
         let settled = settled.as_ref().unwrap();
         let reuse = previous.as_ref();
-        // The complete pass: one read of everything, every run placed.
+        // The complete pass: one read of everything, from scratch.
         let (complete, _) = project_live_folded(
             history,
             &timeline,
@@ -145,7 +145,7 @@ fn play_tuned(
             settled,
             Some(&dots),
             None,
-            &mut LaneFold::placing_every_run(),
+            &mut LaneFold::default(),
             false,
         );
         let (live, tape_fold) = project_live_folded(
@@ -286,11 +286,11 @@ fn a_drawn_book_refolds_exactly_when_the_seam_moves() {
     );
 }
 
-/// A lane past its cell cap, with the book previewed at the edge: the held
-/// runs keep, pass after pass, the bands placing every run keeps, in its
-/// order, and drop as many.
+/// A lane past its cell cap, with the book previewed at the edge: the kept
+/// lane keeps, pass after pass, the bands a lane cut from scratch keeps, in
+/// its order, and drops as many.
 #[test]
-fn a_capped_lane_keeps_what_placing_every_run_keeps() {
+fn a_capped_lane_keeps_what_a_fresh_lane_keeps() {
     let played = play_tuned(2, 15_000, 200, 4, true, |config| {
         config.max_visible_cells = 150;
         config.live_lane.forward_book_preview = true;

@@ -1,28 +1,32 @@
 //! The live book on the tape: read from the history on every frame, on that
 //! frame's own clock, and carried from its last confirmation out to the
 //! lane's live edge while the book is still confirming.
-//! Native rows reuse the captured RLE intervals directly; only wider display
-//! rows require another quantity sweep. An averaged lane is folded once per
-//! closed run instead ([`LaneFold`]), on bins that never move with the clock.
+//! The exact lane draws the chunks of market time the book has passed from
+//! their sealed tiles ([`chunk_tiles`]) and sweeps only the open chunk. An
+//! averaged lane is folded once per closed run instead ([`LaneFold`]), on
+//! bins that never move with the clock.
 
 use rust_decimal::Decimal;
 
 use std::collections::BTreeMap;
 
-use quantick_orderbook::{BookSide, OrderBook};
+use quantick_orderbook::OrderBook;
 
-use super::heat_cells::{DraftCell, HeatKey, PriceRows, book_gaps, finish_with_priority};
+use super::heat_blocks::{ColourKey, settled_settings};
+use super::heat_cells::{
+    DraftCell, HeatKey, PriceRows, book_gaps, finish_capped, finish_with_priority,
+};
 use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BookSource, GapPrimitive, HeatmapCell, PriceWindow,
 };
 use crate::LiquidityHistory;
+use crate::cache_epoch::CacheEpoch;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, bucket_for_price};
 use crate::history::{HistoryStatus, RestingSide};
 use crate::timeline::BarTimeline;
 
-mod lane_cap;
+mod chunk_tiles;
 mod lane_fold;
-mod run_cache;
 
 use lane_fold::DepthRun;
 pub use lane_fold::LaneFold;
@@ -343,11 +347,16 @@ pub(super) fn project_lane_heat_scaled(
         price_low: prices.low,
         price_high: prices.high,
     };
-    let (mut runs, lead, held) = if averaging {
+    let heat_key = HeatKey {
+        scales: history,
+        row_levels: super::heat_cells::row_levels(config, grouping),
+    };
+    let mut rows = PriceRows::new(grouping, prices);
+    let (runs, lead, sealed) = if averaging {
         // Only the averaged native book is drawn on the dots' inset clock, so
         // only it reads the older depth under the inset left of the oldest
         // dot, on the bins and in the mode the window chose without it.
-        fold.runs = run_cache::LaneRuns::default();
+        fold.tiles = chunk_tiles::ChunkTiles::default();
         let lead_start_ms = lane_start_ms.saturating_sub(timeline.lane_lead_ms());
         let (runs, lead) = fold.project_with_lead(
             history,
@@ -362,20 +371,41 @@ pub(super) fn project_lane_heat_scaled(
                 .retention_start_ms()
                 .map_or(lead_start_ms, |retained| retained.max(lead_start_ms)),
         );
-        (runs, lead, false)
+        (runs, lead, chunk_tiles::Sealed::default())
     } else {
         fold.clear();
-        match fold.runs.advance(history, grouping, window) {
-            Ok(()) => (Vec::new(), Vec::new(), true),
-            Err(runs) => (depth_runs(runs), Vec::new(), false),
-        }
+        let cut = chunk_tiles::ChunkCut {
+            history,
+            config,
+            timeline,
+            grouping,
+            prices,
+            key: heat_key,
+            colour: ColourKey::of(history, CacheEpoch::of(history, &settled_settings(config))),
+            start_ms,
+            end_ms: lane_end_ms,
+        };
+        let sealed = fold.tiles.place(&cut, &mut rows);
+        let runs = (sealed.fresh.iter())
+            .flat_map(|&(from_ms, to_ms)| {
+                chunk_tiles::sweep(
+                    history,
+                    grouping,
+                    GroupingWindow {
+                        start_ms: from_ms,
+                        end_ms: to_ms,
+                        ..window
+                    },
+                )
+            })
+            .collect();
+        (depth_runs(runs), Vec::new(), sealed)
     };
     let x = |time_ms: i64| {
         timeline
             .locate_in_lane_clamped(time_ms)
             .map(|position| position.normalized)
     };
-    let mut rows = PriceRows::new(grouping, prices);
     // The lead keeps its x clamped to the opening and carries its span on
     // the lane's own clock, which runs on below zero there.
     let window_ms = (lane_end_ms - lane_start_ms).max(1) as f64;
@@ -464,71 +494,26 @@ pub(super) fn project_lane_heat_scaled(
             }
         }
     }
-    let heat_key = HeatKey {
-        scales: history,
-        row_levels: super::heat_cells::row_levels(config, grouping),
-    };
-    // Past the cap, the held runs are placed only where the cap keeps them.
-    let mut capped = None;
-    if held {
-        let width = grouping.bucket_width;
-        let mut fresh = Vec::new();
-        for run in depth_runs(fold.runs.runs(window, width, true)) {
-            let tie = |part| {
-                (
-                    0,
-                    run.run.start_ms,
-                    run.run.end_ms,
-                    run.run.side == BookSide::Ask,
-                    part,
-                )
-            };
-            for (from_ms, part, draft) in bands(&run, false, &mut rows) {
-                fresh.push((tie(part), from_ms, draft));
-            }
-        }
-        for (position, draft) in current.iter().enumerate() {
-            fresh.push(((1, 0, 0, false, position), lane_end_ms, draft.clone()));
-        }
-        let cut = lane_cap::LaneCut {
-            window,
-            width,
-            timeline,
-            cap: config.max_visible_cells,
-        };
-        if config.show_liquidity && !fold.places_every_run() {
-            let colour = lane_cap::Colour {
-                key: heat_key,
-                config,
-                place: run_cache::PlaceKey {
-                    prices,
-                    grouping,
-                    scale_revision: history.heat_scale_revision(),
-                    config: config.clone(),
-                },
-            };
-            capped = lane_cap::select(&mut fold.runs, &cut, &mut rows, fresh, colour);
-        }
-        if capped.is_none() {
-            runs = depth_runs(fold.runs.runs(window, width, false));
-        }
+    let mut drafts = Vec::with_capacity(runs.len() + current.len());
+    for run in &runs {
+        drafts.extend(bands(run, false, &mut rows).map(|band| band.2));
     }
-    let (mut cells, mut dropped, mut lead_drafts) = match capped {
-        Some((kept, dropped)) => (kept, dropped, Vec::new()),
-        None => {
-            let mut drafts = Vec::with_capacity(runs.len() + current.len());
-            for run in &runs {
-                drafts.extend(bands(run, false, &mut rows).map(|band| band.2));
-            }
-            let lead_drafts: Vec<DraftCell> = lead
-                .iter()
-                .flat_map(|run| bands(run, true, &mut rows))
-                .map(|band| band.2)
-                .collect();
-            drafts.extend(current);
-            let (cells, dropped) = finish_with_priority(drafts, heat_key, config, averaging);
-            (cells, dropped, lead_drafts)
-        }
+    let mut lead_drafts: Vec<DraftCell> = lead
+        .iter()
+        .flat_map(|run| bands(run, true, &mut rows))
+        .map(|band| band.2)
+        .collect();
+    drafts.extend(current);
+    let (mut cells, mut dropped) = if averaging {
+        finish_with_priority(drafts, heat_key, config, true)
+    } else {
+        // The sealed chunks never take more than the cap: what they leave
+        // is the open chunk's.
+        let room = config.max_visible_cells.saturating_sub(sealed.cells.len());
+        let (fresh, dropped) = finish_capped(drafts, heat_key, config, room);
+        let mut cells = sealed.cells;
+        cells.extend(fresh);
+        (cells, dropped + sealed.dropped)
     };
     // The lead only takes what the lane left of the cap, newest first: it
     // never displaces a band of the lane's own window.
