@@ -4,8 +4,6 @@
 //! every output stays at the quantity-weighted position of its executions,
 //! except the open dot that follows NOW. Each merge removes one indexed dot,
 //! so a dense tape needs no repeated all-pairs collision pass.
-//!
-//! The tape's other stages sit under `tape/`, one directory each.
 
 use std::collections::BTreeMap;
 
