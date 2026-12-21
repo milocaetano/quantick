@@ -45,6 +45,16 @@ pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {
 
 impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
 
+impl quantick_shell_runtime::hand_calls::Hand for ControlWindow {
+    fn invoke(
+        &mut self,
+        call: quantick_control_wire::command::Invoke,
+    ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
+        let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
+        self.control_action(call.id, call.version, human, call.input)
+    }
+}
+
 /// Tabs and panes, read: the markets, their config and drawing defaults.
 pub(crate) trait TabsPort {
     fn tab_reads(&self) -> TabReads<'_>;

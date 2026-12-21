@@ -21,7 +21,7 @@ pub(in crate::app) fn harness(window: &mut impl GatewayPort, ctx: &egui::Context
     }
     let acts = calls.chrome.harness.take_windows();
     for act in acts {
-        _ = crate::app::menu_bar::window_call(window.as_window(), act);
+        _ = quantick_shell_runtime::hand_calls::window_act(window.as_window(), act);
     }
 }
 
