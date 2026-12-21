@@ -21,6 +21,9 @@ impl TabHooks for EguiShell {
     fn strategy_library() -> Option<&'static str> {
         operator_paths().strategies_dir.as_deref()
     }
+    fn script_runtime() -> Option<&'static dyn quantick_session::script_strategies::ScriptRuntime> {
+        Some(quantick_shell_runtime::scripts::script_runtime())
+    }
 }
 
 #[cfg(test)]

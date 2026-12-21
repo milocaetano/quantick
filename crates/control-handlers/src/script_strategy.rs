@@ -1,10 +1,12 @@
-//! `strategy.script.arm`, `.list` and `.disarm`: a Pine script from the
-//! strategy library armed on one chart's bars, read and removed by id, as
-//! named calls. `strategy.script.action.set` runs through the desk
+//! `strategy.script.arm`, `.list` and `.disarm`: a Pine or JavaScript script
+//! from the strategy library armed on one chart's bars, read and removed by
+//! id, as named calls. `strategy.script.action.set` runs through the desk
 //! (`crate::strategy_desk`) and parses here.
 //!
-//! A script fires when one of its `alertcondition`s holds on a closed bar
-//! whose body meets the placement; the title's first word is the side. It
+//! A Pine script fires when one of its `alertcondition`s holds on a closed bar
+//! whose body meets the placement; the title's first word is the side. A
+//! `.js` script fires when a hook returns a ring or an order intent naming
+//! its side, and runs on the engine the shell lends ([`ScriptTab::runtime`]). It
 //! rings, or — once `strategy.script.action.set` says so — places a paper
 //! order of a set quantity and protection. Instances live for the session
 //! only.
@@ -27,7 +29,8 @@ use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
 use quantick_session::script_strategies::{
-    OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
+    OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, ScriptRuntime, SignalAction,
+    SignalOrder,
 };
 use quantick_session::strategies::TabStrategies;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary};
@@ -92,8 +95,8 @@ pub struct ArmInput {
     /// chart.
     #[serde(default)]
     pub pane_id: Option<WireU64>,
-    /// A `.pine` file name in the strategy library, as `strategy.script.list`
-    /// reports it.
+    /// A `.pine` or `.js` file name in the strategy library, as
+    /// `strategy.script.list` reports it.
     #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
     pub script: String,
     /// The side the instance hunts: alerts whose title names the other side
@@ -186,7 +189,7 @@ pub struct LibraryListing {
     /// Why the folder could not be read; its scripts are then missing here.
     pub error: Option<String>,
     /// The scripts `strategy.script.arm` can name: the bundled ones, then
-    /// the folder's `.pine` files, sorted.
+    /// the folder's `.pine` and `.js` files, sorted.
     pub scripts: Vec<String>,
 }
 
@@ -222,20 +225,23 @@ pub struct ScriptPane<'a> {
 pub(crate) const DEFAULT_LIBRARY: &str = "strategies";
 
 /// One open tab, lent for one call: its strategies, its charts with the
-/// flow chart first, and the library folder the launch named (`None`: the
-/// default).
+/// flow chart first, the library folder the launch named (`None`: the
+/// default), and the engine `.js` scripts run on (`None`: refused).
 pub struct ScriptTab<'a> {
     pub strategies: &'a mut TabStrategies<DrawingId>,
     pub panes: Vec<ScriptPane<'a>>,
     pub library: Option<&'a str>,
+    pub runtime: Option<&'static dyn ScriptRuntime>,
 }
 
 impl<'a> ScriptTab<'a> {
     /// Lend a tab from its strategies, the library folder the launch named,
-    /// and each chart as `(id, series, drawings)`, the flow chart first.
+    /// the JavaScript engine the shell lends, and each chart as
+    /// `(id, series, drawings)`, the flow chart first.
     pub fn lend(
         strategies: &'a mut TabStrategies<DrawingId>,
         library: Option<&'a str>,
+        runtime: Option<&'static dyn ScriptRuntime>,
         panes: impl IntoIterator<Item = (u64, PaneSeriesRead<'a>, &'a Drawings<DrawingTool>)>,
     ) -> Self {
         let panes = (panes.into_iter())
@@ -249,6 +255,7 @@ impl<'a> ScriptTab<'a> {
             strategies,
             panes,
             library,
+            runtime,
         }
     }
 }
@@ -300,7 +307,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
             id: ARM_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,
             title: "Arm a script strategy",
-            description: "Loads a .pine file from the strategy library and arms it as an alarm on one chart's closed bars: an alertcondition that holds rings the alarm when the bar's body meets the placement (a drawn rectangle, a fixed range, a line crossed one way, or anywhere). The title's first word is the side (bull, buy or long; bear, sell or short; any case); a script with a title naming no side, a computed title, no alertcondition, no title naming the side asked for, or a compile error is refused with the reason, compile errors as `line N: <CODE> <message>`. Places no order: an `action` of `order` is refused, and strategy.script.action.set, in the trade tier, switches an armed instance to orders. A runtime error later disarms that instance alone; strategy.script.list shows the reason. Journaled as strategy.script.armed. Lives for the session.",
+            description: "Loads a .pine or .js file from the strategy library and arms it as an alarm on one chart's closed bars: an alertcondition that holds, or a JavaScript hook's ring or order intent, rings the alarm when the bar's body meets the placement (a drawn rectangle, a fixed range, a line crossed one way, or anywhere). A Pine title's first word is the side (bull, buy or long; bear, sell or short; any case); a script with a title naming no side, a computed title, no alertcondition, no title naming the side asked for, or a compile error is refused with the reason, compile errors as `line N: <CODE> <message>`. A JavaScript script that does not load or declares what its contract does not allow is refused with the reason; a JavaScript alarm can never be switched to orders. Places no order: an `action` of `order` is refused, and strategy.script.action.set, in the trade tier, switches an armed instance to orders. A runtime error later disarms that instance alone; strategy.script.list shows the reason. Journaled as strategy.script.armed. Lives for the session.",
             permissions: SCRIPT_PERMISSIONS,
             stale_input_safety: Some(ARMED_TWICE),
             posture: SCRIPT_ACTION,
@@ -324,6 +331,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
             strategies,
             panes,
             library,
+            runtime,
         } = host.script_tab(index).ok_or_else(tab_closed)?;
         let pane = match input.pane_id {
             None => panes.first(),
@@ -350,6 +358,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
             pane_id: pane.id,
             script: &input.script,
             source: &source,
+            runtime,
             side: input.side.into_engine(),
             place,
             action: SignalAction::Alarm,
@@ -375,7 +384,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
         id: LIST_CAPABILITY_ID,
         module: STRATEGY_MODULE_ID,
         title: "List script strategies",
-        description: "Reads the strategy library (the bundled scripts, then the folder's .pine files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
+        description: "Reads the strategy library (the bundled scripts, then the folder's .pine and .js files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,

@@ -178,3 +178,67 @@ fn errors_become_typed_faults() {
         );
     }
 }
+
+/// The worst stop of a runaway under the hook limits the host uses, for ADR
+/// 0005's record. Timing, not behaviour: run on a release build with
+/// `cargo test --release -p quantick-script-js -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement; prints its numbers"]
+fn measure_the_worst_runaway_stop_under_the_hook_limits() {
+    use quantick_strategy::script::HOOK_LIMITS;
+    let bodies = [
+        ("empty loop", "while (true) {}"),
+        ("counter", "let n = 0; while (true) { n += 1; }"),
+        (
+            "function calls",
+            "const f = (x) => x + 1; let n = 0; while (true) { n = f(n); }",
+        ),
+        (
+            "string growth",
+            "let s = ''; while (true) { s += 'x'; if (s.length > 4096) s = ''; }",
+        ),
+        (
+            "array growth",
+            "const a = []; while (true) { a.push({ n: a.length }); }",
+        ),
+        (
+            "sort",
+            "const a = []; for (let i = 0; i < 20000; i++) a.push((i * 7919) % 10007); while (true) { a.slice().sort((x, y) => x - y); }",
+        ),
+        (
+            "regexp",
+            "const r = /(a+)+b/; while (true) { r.test('aaaaaaaaaaaaaaaaaaaaaaaaaaaa'); }",
+        ),
+        (
+            "one megabyte copies",
+            "const s = 'x'.repeat(1 << 20); let n = 0; while (true) { n += (s + n).length; }",
+        ),
+        (
+            "joins of 65,536 items",
+            "const a = Array(1 << 16).fill('ab'); while (true) { a.join(''); }",
+        ),
+        (
+            "deep regexp",
+            "const r = /(a|a)*b/; const s = 'a'.repeat(28); while (true) { r.test(s); }",
+        ),
+    ];
+    for (row, body) in bodies {
+        let source = format!("function spin() {{ {body} }}");
+        let mut script = QuickJs.load(&source, HOOK_LIMITS).expect(row);
+        let mut times: Vec<u128> = (0..3)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                let fault = script.call("spin", &Value::Null);
+                assert!(fault.is_err(), "{row}");
+                start.elapsed().as_micros()
+            })
+            .collect();
+        times.sort_unstable();
+        let fault = script.call("spin", &Value::Null).err();
+        println!(
+            "{row}: p50 {} us, max {} us, {fault:?}",
+            times[times.len() / 2],
+            times[times.len() - 1]
+        );
+    }
+}

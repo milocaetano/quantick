@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use quantick_engine::{Bar, Side};
-use quantick_trading::Command;
+use quantick_trading::{Command, FillRole, VenueEvent};
 use rust_decimal::Decimal;
 
 use super::compiled::{Script, ScriptFault};
@@ -286,6 +286,38 @@ impl<D> RunnerInstance for ScriptInstance<D> {
 
     fn armed_mut(&mut self) -> &mut ArmedStrategy {
         &mut self.armed
+    }
+
+    /// The kernel hears the events first; then each fill of this instance's
+    /// own entry, or of the position it opened, reaches the script.
+    fn on_venue_events(&mut self, events: &[VenueEvent]) -> Vec<Command> {
+        let mut entry = match self.armed.state() {
+            ArmedState::Fired {
+                order_id: Some(id), ..
+            } => Some(*id),
+            _ => None,
+        };
+        let mut holding = matches!(self.armed.state(), ArmedState::InPosition);
+        let commands = self.armed.on_sim_events(events);
+        for event in events {
+            let VenueEvent::Filled(fill) = event else {
+                continue;
+            };
+            let own = match fill.role {
+                FillRole::Entry(id) => entry == Some(id),
+                FillRole::StopLoss | FillRole::TakeProfit | FillRole::Close | FillRole::Reset => {
+                    holding
+                }
+            };
+            if !own {
+                continue;
+            }
+            if let FillRole::Entry(_) = fill.role {
+                (entry, holding) = (None, true);
+            }
+            self.run.borrow_mut().on_fill(fill);
+        }
+        commands
     }
 
     /// The alarm judges the close the kernel just judged; a script that

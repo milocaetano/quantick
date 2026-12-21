@@ -77,6 +77,7 @@ fn arm_script(
         pane_id,
         script: "steady.pine",
         source,
+        runtime: None,
         side: Side::Buy,
         place,
         action: SignalAction::Alarm,
@@ -707,4 +708,72 @@ fn arm_and_duplicate_pass_the_chart_check_a_fresh_arm_passes() {
         run(StrategyDeskCommand::Duplicate(script)),
         Err(SessionError::region("drawing 3 is gone"))
     );
+}
+
+/// An engine whose every script declares itself a JavaScript alarm with an
+/// `onBar` that returns nothing.
+struct AlarmEngine;
+
+struct AlarmScript;
+
+impl quantick_strategy::script_runtime::ScriptRuntime for AlarmEngine {
+    fn load(
+        &self,
+        _source: &str,
+        _limits: quantick_strategy::script_runtime::ScriptLimits,
+    ) -> Result<
+        Box<dyn quantick_strategy::script_runtime::Script>,
+        quantick_strategy::script_runtime::ScriptFault,
+    > {
+        Ok(Box::new(AlarmScript))
+    }
+}
+
+impl quantick_strategy::script_runtime::Script for AlarmScript {
+    fn call(
+        &mut self,
+        _hook: &str,
+        _input: &serde_json::Value,
+    ) -> Result<serde_json::Value, quantick_strategy::script_runtime::ScriptFault> {
+        Ok(serde_json::json!({
+            "meta": { "kind": "alarm" },
+            "params": null,
+            "hooks": [true, false, false],
+        }))
+    }
+}
+
+#[test]
+fn the_desk_never_turns_a_javascript_alarm_into_orders() {
+    let mut strategies = TabStrategies::default();
+    let request = ScriptArm {
+        pane_id: TICK,
+        script: "ring.js",
+        source: "",
+        runtime: Some(&AlarmEngine),
+        side: Side::Buy,
+        place: ScriptPlacement::Anywhere,
+        action: SignalAction::Alarm,
+    };
+    let id = strategies
+        .arm_script(request, |_| Vec::new())
+        .expect("the alarm arms")
+        .id;
+    let order = SignalAction::Order(SignalOrder {
+        quantity: OrderQuantity::Fixed(Decimal::ONE),
+        stop: Decimal::TEN,
+        gain: Decimal::TEN,
+    });
+    let refused = command(
+        &mut strategies,
+        StrategyDeskCommand::SetAction {
+            id: InstanceRef::Script(id),
+            action: order,
+        },
+    );
+    let refused = refused
+        .expect_err("an alarm script places no orders")
+        .to_string();
+    assert!(refused.contains("an alarm script"), "{refused}");
+    assert_eq!(strategies.script_readings()[0].action, SignalAction::Alarm);
 }

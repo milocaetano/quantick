@@ -4,9 +4,12 @@
 
 use quantick_strategy::script_runtime::ScriptRuntime;
 
-/// The engine alarms and strategies run their JavaScript on.
-pub fn script_runtime() -> Box<dyn ScriptRuntime> {
-    Box::new(quantick_script_js::QuickJs)
+/// The engine alarms and strategies run their JavaScript on. Each script it
+/// loads is `!Send` and stays on the thread that loaded it: the one that owns
+/// the tab's strategies.
+#[must_use]
+pub fn script_runtime() -> &'static dyn ScriptRuntime {
+    &quantick_script_js::QuickJs
 }
 
 #[cfg(test)]
