@@ -2,11 +2,20 @@
 //! from a fixture book, broken at every gap, carried dimmed to the live edge.
 
 use super::*;
-use crate::history::bbo_fixture;
+use crate::history::fixtures::bbo_history;
 use crate::projection::{HeatmapProjection, project};
 use crate::timeline::BarTimeline;
 use crate::{LiquidityHistory, LiveEdge};
 use rust_decimal::Decimal;
+
+/// The core's top-of-book sequence, read through the view's config.
+fn bbo_fixture() -> LiquidityHistory {
+    bbo_history(crate::HeatmapConfig {
+        enabled: true,
+        price_grouping: Decimal::ONE,
+        ..crate::HeatmapConfig::default()
+    })
+}
 
 fn line(side: RestingSide, carried: bool, points: &[(i64, i64)]) -> BboLine<StepPoint> {
     BboLine {

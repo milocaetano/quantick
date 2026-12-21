@@ -10,7 +10,7 @@ use super::*;
 use crate::config::IntensityMode;
 use crate::config::theme::PaletteChoice;
 use crate::config::theme::{OrderflowRenderStyle, PRESENCE_ALPHA, heat_fill_parts};
-use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, btc_books, win_snapshot};
+use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, btc_books, win_snapshot};
 
 fn heat_config(display_grouping: DisplayGrouping) -> HeatmapConfig {
     HeatmapConfig {

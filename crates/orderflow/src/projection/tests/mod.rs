@@ -1051,9 +1051,9 @@ fn slot_band_after(steps: &[(i64, &str)]) -> Decimal {
         &BarTimeline::from_bars(0, &closed, None, Some(crate::LiveEdge::new(20_000, 5_000))),
         PriceWindow::new(dec("99.5"), dec("100.5")).unwrap(),
     );
+    // The sealed bar is drawn from its tile.
     projection
-        .cells
-        .iter()
+        .heat_cells()
         .find(|cell| cell.price_bucket == dec("100") && cell.x0 == 0.0)
         .map(|cell| cell.quantity)
         .unwrap()
@@ -1396,7 +1396,7 @@ fn projection_uses_live_end_of_partial_timeline() {
     // Two bar slots and the lane: three regions, the lane's floor of
     // `MIN_LANE_SPAN_MS` ending at 800 on the last of them, so the
     // confirmation at 750 sits 50 ms short of the edge.
-    let window = crate::constants::MIN_LANE_SPAN_MS as f64;
+    let window = quantick_orderflow_core::constants::MIN_LANE_SPAN_MS as f64;
     let book_x = (2.0 + (window - 50.0) / window) / 3.0;
     // The current book's rows stand at the edge for the strip's preview
     // and claim no lane time.

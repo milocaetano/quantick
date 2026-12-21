@@ -167,25 +167,6 @@ pub enum LiveCause {
     Request(RequestPart),
 }
 
-/// Why a pan was not answered with the last frame, forcing a settled rebuild.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PanRefusal {
-    /// The newest bar is in view: its prints may not wait.
-    NewestBar,
-    /// No frame has been drawn since the last change.
-    NoFrame,
-    /// The price rows or the lane moved, not only the bars.
-    RowsOrLane,
-    /// The bar timeline changed.
-    Timeline,
-    /// The tape is held in the past and the price axis moved: its marks are
-    /// folded on the axis.
-    TapeHeld,
-    /// The caller's clock says the last build is older than the pan
-    /// interval ([`crate::engine::SettledAge`]).
-    Interval,
-}
-
 /// Why the live pass folded the native tape again from its start instead of
 /// continuing the last publication's seal (`projection/tape_reuse.rs`), or a
 /// held tape every block instead of continuing its last fold
@@ -237,7 +218,6 @@ pub enum TapeFold {
 pub struct RebuildRecord {
     pub settled: BTreeMap<SettledCause, u64>,
     pub live: BTreeMap<LiveCause, u64>,
-    pub pan_refused: BTreeMap<PanRefusal, u64>,
     /// Requests that only moved the lane's clock (and perhaps the axis),
     /// answered by sliding the last live half instead of building one.
     pub lane_slides: u64,
@@ -307,14 +287,6 @@ impl RebuildRecord {
 
     pub(crate) fn note_live(&mut self, cause: LiveCause) {
         bump(&mut self.live, cause);
-    }
-
-    /// Count why a pan was not answered with the last frame; `None` is a
-    /// request that moved nothing to pan.
-    pub(crate) fn note_pan_refused(&mut self, refusal: Option<PanRefusal>) {
-        if let Some(refusal) = refusal {
-            bump(&mut self.pan_refused, refusal);
-        }
     }
 
     /// Count what a live pass did with the native tape; `true` when it did
@@ -440,19 +412,6 @@ impl fmt::Display for LiveCause {
             Self::TapeEnd => f.write_str("tape_end"),
             Self::Request(part) => write!(f, "request.{part}"),
         }
-    }
-}
-
-impl fmt::Display for PanRefusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::NewestBar => "newest_bar",
-            Self::NoFrame => "no_frame",
-            Self::RowsOrLane => "rows_or_lane",
-            Self::Timeline => "timeline",
-            Self::TapeHeld => "tape_held",
-            Self::Interval => "interval",
-        })
     }
 }
 

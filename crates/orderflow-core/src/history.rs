@@ -23,12 +23,10 @@ mod reconcile_tests;
 mod runs;
 mod settings;
 mod tape_range;
-#[cfg(test)]
-pub(crate) use bbo::tests::fixture as bbo_fixture;
 pub use bbo::{BboStep, BboTrail};
 pub use heat_scale::HeatScale;
-#[cfg(test)]
-pub(crate) use heat_scale::tests as heat_scale_tests;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 pub use openings::{RecordedOpeningAnchors, RecordedOpenings};
 
 /// Resting side represented by a liquidity run.

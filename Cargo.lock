@@ -3076,7 +3076,7 @@ name = "quantick-chart-interaction"
 version = "0.1.0"
 dependencies = [
  "quantick-layers",
- "quantick-orderflow",
+ "quantick-orderflow-core",
  "schemars",
  "serde",
  "serde_json",
@@ -3253,7 +3253,7 @@ dependencies = [
  "quantick-feed-plugin",
  "quantick-operability",
  "quantick-orderbook",
- "quantick-orderflow",
+ "quantick-orderflow-core",
  "quantick-replay",
  "quantick-sources",
  "quantick-test-support",
@@ -3411,12 +3411,24 @@ dependencies = [
  "quantick-backpressure",
  "quantick-engine",
  "quantick-orderbook",
+ "quantick-orderflow-core",
  "rust_decimal",
  "serde",
  "serde_json",
  "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",
+]
+
+[[package]]
+name = "quantick-orderflow-core"
+version = "0.1.0"
+dependencies = [
+ "quantick-engine",
+ "quantick-orderbook",
+ "rust_decimal",
+ "serde",
+ "thiserror 2.0.19",
 ]
 
 [[package]]

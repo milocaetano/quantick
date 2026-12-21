@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 quantick-layers = { path = "../layers" }
-quantick-orderflow = { path = "../orderflow" }
+quantick-orderflow-core = { path = "../orderflow-core" }
 schemars.workspace = true
 serde.workspace = true
 smallvec.workspace = true

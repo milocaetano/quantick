@@ -63,7 +63,7 @@ lent_host! {
     impl From;
 }
 
-fn desk_act<H: DeskHost + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, ControlError> {
+pub fn desk_act<H: DeskHost + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, ControlError> {
     Ok(app.desk().ok_or_else(unavailable)?.act(act))
 }
 

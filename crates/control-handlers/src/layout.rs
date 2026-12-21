@@ -589,15 +589,19 @@ impl<H: LayoutHost + ?Sized> Call<H> for ApplyPresetInput {
     ) -> Result<LayoutResult, ControlError> {
         let app = &mut *host.layout();
         let index = tab_index(app, input.target)?;
-        let preset = canvas_layout::preset(&input.preset_id).ok_or_else(|| {
-            ControlError::invalid_request(format!(
-                "no layout preset is named {}; `describe` lists them",
-                input.preset_id
-            ))
-        })?;
+        let preset = preset_by_id(&input.preset_id)?;
         let changed = tab_at(app, index)?.pick_preset(preset);
         result(app, index, changed)
     }
+}
+
+/// The preset named `id`, as the call and the UI command both look it up.
+pub fn preset_by_id(id: &str) -> Result<&'static LayoutPreset, ControlError> {
+    canvas_layout::preset(id).ok_or_else(|| {
+        ControlError::invalid_request(format!(
+            "no layout preset is named {id}; `describe` lists them"
+        ))
+    })
 }
 
 impl<H: LayoutHost + ?Sized> Call<H> for MovePaneInput {

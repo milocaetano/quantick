@@ -1,6 +1,6 @@
 use super::*;
 use crate::pane::{ContextPress, Effect, Intent, update};
-use quantick_orderflow::LANE_WINDOW_PRESETS_MS;
+use quantick_orderflow_core::lane_window::LANE_WINDOW_PRESETS_MS;
 fn facts() -> Facts {
     Facts {
         drawing_autosave: true,

@@ -89,7 +89,7 @@ impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand> Call<H> for Describe<
 }
 
 /// The size refusals the schemas state but decoding does not enforce.
-fn checked(command: Command) -> Result<Command, ControlError> {
+pub fn checked(command: Command) -> Result<Command, ControlError> {
     let refused = |text: &str, max| text.trim().is_empty() || text.len() > max;
     match &command {
         Command::Submit { text, .. } if refused(text, MAX_TEXT_BYTES) => Err(

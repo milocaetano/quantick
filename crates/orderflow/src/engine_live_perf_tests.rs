@@ -1,9 +1,8 @@
 //! A full-depth book (Cedro WIN: ~700 bid and ~960 ask levels, a 2-point
 //! capture bucket, ~30 depth deltas a second) recorded for fifteen minutes,
 //! then projected as the worker does: the live half per request, the settled
-//! half per pan. The timing test is manual; the drag test pins that a pan
-//! inside [`PAN_INTERVAL`] reuses the last frame and builds the same frame
-//! a fresh engine would once it is past.
+//! half per pan. The timing test is manual; the drag test pins that every
+//! drag frame is built where it is, the frame a fresh engine draws.
 use super::*;
 use crate::book_worker::test_support::{native_tape_config as config, native_tape_request};
 use quantick_engine::{Side, Trade};
@@ -466,11 +465,11 @@ fn build_cost_does_not_grow_with_the_book_outside_the_rows() {
     );
 }
 
-/// A drag along the time axis is answered with the last frame until
-/// [`PAN_INTERVAL`] has passed since the last build, then built where it
-/// is; the newest bar is never held, and a held pan asks to be revisited.
+/// A drag along the time axis is built where it is on the very next frame,
+/// never answered with an older one: the bars it exposes show at once, and
+/// the frame is the one a fresh engine draws there.
 #[test]
-fn a_drag_reuses_the_last_frame_until_the_pan_interval() {
+fn a_drag_builds_where_it_is_on_every_frame() {
     let mut dragged = session(4, false, 15_000);
     let bars = dragged.bars.len();
     assert!(bars >= 4, "the fixture spans several bars");
@@ -481,15 +480,11 @@ fn a_drag_reuses_the_last_frame_until_the_pan_interval() {
     };
     let first = project(&mut dragged, 0, 2, 0).expect("a frame");
     assert_eq!(first.first_bar_index, 0);
-    assert!(!dragged.engine.pan_held());
-
-    let held = project(&mut dragged, 1, 3, 16).expect("a frame");
-    assert!(Arc::ptr_eq(&first, &held), "the drag shows the last frame");
-    assert!(dragged.engine.pan_held(), "the worker must come back");
-
-    let built = project(&mut dragged, 1, 3, 16 + 100).expect("a frame");
-    assert_eq!(built.first_bar_index, 1, "built where the drag stopped");
-    assert!(!dragged.engine.pan_held());
+    let built = project(&mut dragged, 1, 3, 16).expect("a frame");
+    assert_eq!(
+        built.first_bar_index, 1,
+        "built where the drag is, one frame on"
+    );
     let mut fresh = session(4, false, 15_000);
     let expected = fresh
         .engine
@@ -497,15 +492,8 @@ fn a_drag_reuses_the_last_frame_until_the_pan_interval() {
         .expect("a frame");
     assert_eq!(
         built.projection.cells, expected.projection.cells,
-        "a build after a held drag is the frame a fresh engine draws"
+        "a drag frame is the frame a fresh engine draws"
     );
-
-    let newest = project(&mut dragged, 1, bars, 16 + 116).expect("a frame");
-    assert!(
-        !Arc::ptr_eq(&built, &newest),
-        "the newest bar is never held"
-    );
-    assert!(!dragged.engine.pan_held());
 }
 
 /// A request that changes nothing rebuilds nothing: the same frame comes
@@ -604,4 +592,129 @@ fn a_divider_drag_without_dots_folds_the_candles_as_a_fresh_build() {
         after.projection.mark_count(),
         expected.projection.mark_count()
     );
+}
+
+/// A one-second bar opening at `open_time` around the fixture's touch.
+fn short_bar(open_time: i64) -> Bar {
+    Bar {
+        open_time,
+        close_time: open_time + SHORT_BAR_MS - 1,
+        open: Decimal::from(MID),
+        high: Decimal::from(MID + TICK),
+        low: Decimal::from(MID - TICK),
+        close: Decimal::from(MID),
+        buy_volume: Decimal::ONE,
+        sell_volume: Decimal::ONE,
+        trade_count: 50,
+    }
+}
+
+/// Bars short enough to seal about once a second, as BTCUSDT's Tick·50.
+const SHORT_BAR_MS: i64 = 1_000;
+
+/// The request for the `visible` newest short bars, the newest forming, over
+/// `half_span` either side of the touch, beside the tape.
+fn short_bar_request(session: &Session, visible: i64, half_span: i64) -> ProjectionRequest {
+    let newest = session.latest_ms - session.latest_ms % SHORT_BAR_MS;
+    let first = newest - (visible - 1) * SHORT_BAR_MS;
+    let mut closed: Vec<Bar> = (0..visible)
+        .map(|index| short_bar(first + index * SHORT_BAR_MS))
+        .collect();
+    let partial = closed.pop();
+    let mut request = native_tape_request(
+        (0, u64::try_from(newest / SHORT_BAR_MS).unwrap()),
+        (closed, partial),
+        (session.latest_ms, SHORT_BAR_MS),
+        ((MID - half_span) as f64, (MID + half_span) as f64),
+    );
+    request.zoom_slots = usize::try_from(visible).unwrap() + 64;
+    request
+}
+
+/// Beside the tape every bar draws its summary bands. Each sealed bar's are
+/// coloured and capped once, in its tile, so a stream of seals, each one a
+/// settled rebuild, builds only the new bars' tiles: every bar's again was a
+/// quarter second a build on a live BTCUSDT Tick·50 pane, the worker
+/// saturated and the pane blinking.
+#[test]
+fn a_seal_beside_the_tape_builds_only_the_new_bars_tile() {
+    let mut session = session(2, false, 15_000);
+    let request = short_bar_request(&session, 60, 150);
+    session
+        .engine
+        .project(&request, SettledAge::Due)
+        .expect("a frame");
+    let before = session.engine.heat_block_stats();
+    let mut seals = 0;
+    let mut newest = request.partial.as_ref().map(|bar| bar.open_time);
+    for _ in 0..(3_000 / DELTA_MS) {
+        session.delta();
+        let request = short_bar_request(&session, 60, 150);
+        let open = request.partial.as_ref().map(|bar| bar.open_time);
+        seals += usize::from(open != newest);
+        newest = open;
+        session
+            .engine
+            .project(&request, SettledAge::Due)
+            .expect("a frame");
+        let tiles = &session
+            .engine
+            .last_frame
+            .as_ref()
+            .expect("a frame")
+            .projection
+            .tiles;
+        assert!(
+            tiles.len() >= 50,
+            "the sealed bars are drawn from tiles: {}",
+            tiles.len()
+        );
+    }
+    let built = session.engine.heat_block_stats().since(before);
+    assert!(seals >= 2, "the stream sealed bars: {seals}");
+    assert!(
+        built.tiles_built <= 2 * seals as u64,
+        "{seals} seals built {} tiles: {built:?}",
+        built.tiles_built
+    );
+}
+
+/// Short bars sealing about once a second, zoomed out over a few hundred of
+/// them and a wide price axis, as a BTCUSDT Tick·50 pane: the settled half's
+/// cost per build and the tiles it built, while the worker's cadence runs.
+#[test]
+#[ignore = "manual measurement; run in release with no concurrent compilation"]
+fn short_bar_seal_cost() {
+    let mut session = session(15, false, 180_000);
+    session.engine.view.leaves_tape_marks = true;
+    for (visible, half_span) in [(300_i64, 150_i64), (300, 1_500), (600, 1_500)] {
+        let mut cadence = crate::book_worker::SettledCadence::default();
+        let (mut settled, mut builds, mut frames) = (0.0, 0_u64, 0_u32);
+        let before = session.engine.heat_block_stats();
+        let started = Instant::now();
+        for _ in 0..(10_000 / DELTA_MS) {
+            session.delta();
+            let request = short_bar_request(&session, visible, half_span);
+            let was = session.engine.projection_builds;
+            let now = session.clock(0);
+            black_box(cadence.project(&mut session.engine, &request, now, Instant::now));
+            if session.engine.projection_builds > was {
+                settled += f64::from(session.engine.stats.projection_ms);
+                builds += 1;
+            }
+            frames += 1;
+        }
+        let worker_ms_per_s = millis(started.elapsed()) / 10.0;
+        let work = session.engine.heat_block_stats().since(before);
+        println!(
+            "short_bar_seal visible={visible} half_span_ticks={} settled_ms={:.2} settled_builds={builds}/{frames} tiles_built={} cells_placed={} closed_bars_swept={} worker_ms_per_s={worker_ms_per_s:.1} dropped_cells={} causes={:?}",
+            half_span / TICK,
+            settled / builds.max(1) as f64,
+            work.tiles_built,
+            work.cells_placed,
+            work.closed_bars_swept,
+            session.engine.stats.dropped_cells,
+            session.engine.published().rebuilds.settled,
+        );
+    }
 }

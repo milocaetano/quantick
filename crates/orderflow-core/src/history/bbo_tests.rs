@@ -2,7 +2,9 @@
 //! best bid or best ask, a book-less step at every gap, nothing else.
 
 use super::*;
-use crate::LiquidityHistory;
+use crate::capture::CaptureConfig;
+use crate::history::LiquidityHistory;
+use crate::history::fixtures::bbo_history;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 
 fn level(price: i64, quantity: i64) -> BookLevel {
@@ -18,54 +20,11 @@ fn top(start_ms: i64, generation: Option<u64>, bid: Option<i64>, ask: Option<i64
     }
 }
 
-/// Bid 950 and ask 960 at 1,000; a quantity-only change at 1,100; the best
-/// ask pulled at 1,200; a better bid at 1,300; a gap at 1,400; a new
-/// generation at 1,600; a confirmation that changes nothing at 1,700.
 pub(crate) fn fixture() -> LiquidityHistory {
-    let mut history = LiquidityHistory::new(crate::HeatmapConfig {
-        enabled: true,
+    bbo_history(CaptureConfig {
         price_grouping: Decimal::ONE,
-        ..crate::HeatmapConfig::default()
-    });
-    history
-        .install_snapshot(
-            1_000,
-            1,
-            BookSnapshot::new(
-                10,
-                vec![level(940, 3), level(950, 5)],
-                vec![level(960, 2), level(970, 4)],
-                BookCoverage::Full,
-            ),
-        )
-        .unwrap();
-    let deltas = [
-        (11, 1_100, vec![level(950, 6)], vec![]),
-        (12, 1_200, vec![], vec![level(960, 0)]),
-        (13, 1_300, vec![level(955, 1)], vec![]),
-    ];
-    for (id, time, bids, asks) in deltas {
-        history
-            .apply_delta(time, &BookDelta::new(id, id, bids, asks))
-            .unwrap();
-    }
-    history.mark_gap(1_400, "transport_closed").unwrap();
-    history
-        .install_snapshot(
-            1_600,
-            2,
-            BookSnapshot::new(
-                20,
-                vec![level(940, 1)],
-                vec![level(950, 1)],
-                BookCoverage::Full,
-            ),
-        )
-        .unwrap();
-    history
-        .apply_delta(1_700, &BookDelta::new(21, 21, vec![], vec![]))
-        .unwrap();
-    history
+        ..CaptureConfig::default()
+    })
 }
 
 #[test]
@@ -145,11 +104,10 @@ fn regrouping_the_capture_forgets_the_trail_with_the_book() {
 /// is fed evicts at exactly the same point as one whose trail stays empty.
 #[test]
 fn the_trail_never_moves_the_byte_cap() {
-    let config = crate::HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: Decimal::ONE,
         max_history_bytes: 4 * 1_024,
-        ..crate::HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let (mut fed, mut bare) = (
         LiquidityHistory::new(config.clone()),

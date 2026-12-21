@@ -13,12 +13,13 @@
 
 use std::borrow::Cow;
 
+use quantick_appearance::color::with_opacity;
 use quantick_appearance::scene::{Align, Quads, ScenePrim};
 use quantick_orderflow::HeatmapCell;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::projection::{
-    BEFORE_CAPTURE, BOOK_NOT_CURRENT, BOOK_PENDING, forward_book_preview, gap_label,
+    BEFORE_CAPTURE, BOOK_NOT_CURRENT, forward_book_preview, gap_label,
 };
 
 use super::backdrop::HeatBackdrop;
@@ -32,6 +33,10 @@ use crate::indicator_scene::SceneLayer;
 const NEWEST_EPSILON: f64 = 1e-6;
 /// The narrowest band that carries its words; a narrower one keeps its fill.
 const CAPTION_MIN_PX: f32 = 72.0;
+/// The opacity, of 255, of the light veil over bars whose heat is not
+/// computed yet: lighter than the canvas, so the stretch reads as loading,
+/// never as an empty book, and far fainter than any heat.
+const PENDING_VEIL_OPACITY: u8 = 22;
 
 /// What a stretch of the candles' pane outside the frame shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,12 +54,13 @@ pub enum Uncovered {
 }
 
 impl Uncovered {
-    /// The words a band of this kind reads; none for a carried book.
+    /// The words a band of this kind reads; none for a carried book, nor
+    /// for bars still being computed: a caption there flashed with every
+    /// rebuild, so the veil alone says it.
     #[must_use]
     pub fn label(self) -> Option<&'static str> {
         match self {
-            Self::CarriedBook | Self::Remembered => None,
-            Self::Pending => Some(gap_label(BOOK_PENDING)),
+            Self::CarriedBook | Self::Remembered | Self::Pending => None,
             Self::NoBook(label) => Some(label),
         }
     }
@@ -247,7 +253,12 @@ pub fn uncovered_depth(
                 }
             }
             kind => {
-                prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));
+                // Not computed yet is a light veil; no book at all, the gap's fill.
+                let fill = match kind {
+                    Uncovered::Pending => with_opacity(palette.muted_text, PENDING_VEIL_OPACITY),
+                    _ => palette.gap_fill,
+                };
+                prims.push(ScenePrim::Rect(corners(rect), 0.0, fill.into()));
                 let boundary = stroke(1.0, palette.gap_boundary);
                 for x in [rect.left, rect.right] {
                     let inner = x > layout.chart_rect.left && x < layout.history_rect().right;

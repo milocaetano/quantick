@@ -9,7 +9,7 @@
 
 use std::cell::RefCell;
 
-use quantick_appearance::scene::TextMeasure;
+use quantick_appearance::scene::{ScenePrim, TextMeasure};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
@@ -298,7 +298,15 @@ impl Layers {
         layer: Option<SceneLayer>,
         clip: Option<FlowRect>,
     ) {
-        let primitives = layer.as_ref().map_or(0, |layer| layer.prims.len());
+        // A mesh counts its quads: the heat is one mesh of thousands.
+        let primitives = layer.as_ref().map_or(0, |layer| {
+            (layer.prims.iter())
+                .map(|prim| match prim {
+                    ScenePrim::Quads(quads) => quads.0.len(),
+                    _ => 1,
+                })
+                .sum()
+        });
         self.push(layer, clip);
         marks.ended(stage, Some(primitives));
     }

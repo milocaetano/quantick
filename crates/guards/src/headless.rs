@@ -105,6 +105,7 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "engine",
     "orderbook",
     "orderflow",
+    "orderflow-core",
     "trading",
     "control",
     "control-local",
