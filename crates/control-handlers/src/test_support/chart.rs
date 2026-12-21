@@ -3,7 +3,8 @@ use super::{FakePane, FakeTab, FakeWindow};
 use crate::addressed_pane::AddressedPanePort;
 use crate::chart::{ChartPaneSource, ChartPort, ChartTab, ChartTabPane};
 use crate::chart_layer::LayerRead;
-use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
+use crate::chart_settings::{ChartLook, ChartStyleOwner};
+use crate::lend::Lend;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::MenuIntent;
@@ -88,8 +89,8 @@ impl AddressedPanePort for FakeWindow {
     }
 }
 
-impl ChartStyleHost for FakeWindow {
-    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_> {
+impl Lend<ChartLook> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn ChartStyleOwner + '_> {
         Box::new(self)
     }
 }

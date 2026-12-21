@@ -35,7 +35,7 @@ use crate::{
     canvas::Canvas,
     chart::{ChartPort, ChartTab},
     chart_context::ArmedTab,
-    chart_settings::ChartStyleHost,
+    chart_settings::ChartLook,
     desk::Desk,
     drawing_magnet::RailMagnet,
     drawing_position::DrawingDefaultsHost,
@@ -103,7 +103,7 @@ standard_host! {
     + Lend<Appearance>
     + Lend<Notify>
     + Lend<Canvas>
-    + ChartStyleHost
+    + Lend<ChartLook>
     + Lend<Desk>
     + DrawingDefaultsHost
     + HealthScopePort

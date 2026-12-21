@@ -276,6 +276,24 @@ pub const CONVERTED: &[Converted] = &[
         refused: &["lent_host!", ".register(", "register_outside_replay"],
         retired: &["CanvasHost", "UiCommand::Canvas"],
     },
+    Converted {
+        family: "chart_settings",
+        files: &[
+            "crates/control-handlers/src/chart_settings.rs",
+            "crates/control-handlers/src/drawing_autosave.rs",
+            "crates/control-handlers/src/layers.rs",
+            "crates/control-handlers/src/pane_menu.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "journal_answer",
+        ],
+        retired: &["ChartStyleHost", "style_owner"],
+    },
 ];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each
