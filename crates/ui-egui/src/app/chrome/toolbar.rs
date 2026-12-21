@@ -15,7 +15,10 @@ use quantick_ui_model::command::UiCommand;
 use crate::surfaces::toast::note;
 use crate::toolbar::{self, ToolbarAction};
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
-use quantick_shell_runtime::{indicator_ops::toolbar_invoke, metrics::instant_now};
+use quantick_shell_runtime::{
+    indicator_ops::{HandIndicator as Hand, toolbar_act},
+    metrics::instant_now,
+};
 
 use crate::app::{GatewayPort, QuantickApp};
 
@@ -186,16 +189,16 @@ impl QuantickApp {
         }
     }
 
-    /// One indicator act as the trader's hand: the call an agent reaches, a
-    /// refusal toasted. A hand add is the plainest request to see one, so it
-    /// then unfolds a folded legend rather than land the row inside the puck.
-    /// Not the auto-collapse the design ruled out: unfolding hides nothing.
-    /// It lives here, the trader's own path, and not in the call, which the
-    /// agent travels, nor in `ChartPane::add_indicator`, which the workspace
-    /// restore travels: there it would erase the fold on every launch.
+    /// One indicator act as the trader's hand: the agent's call, a refusal
+    /// toasted, or the edit no call expresses. A hand add then unfolds a folded
+    /// legend, so the row does not land inside the puck; unfolding hides
+    /// nothing. Here, on the trader's path, not in the call the agent travels
+    /// nor in `ChartPane::add_indicator`, where every restore would unfold it.
     fn indicator_by_hand(&mut self, action: &ToolbarAction) {
-        let Some(call) = toolbar_invoke(&self.runtime, action) else {
-            return;
+        let call = match toolbar_act(&mut self.runtime, action) {
+            Some(Hand::Call(call)) => call,
+            Some(Hand::Edit(edit)) => return self.indicator_wiring().apply_indicator_edit(edit),
+            None => return,
         };
         match self.control_action(call.id, call.version, Human, call.input) {
             Err(refused) => note(&mut self.surfaces.toast, refused.message, instant_now()),

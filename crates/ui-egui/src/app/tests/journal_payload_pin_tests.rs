@@ -80,11 +80,11 @@ fn every_hand_journaled_action_writes_its_pinned_event() {
     );
     app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
     settle_indicators(&mut app);
-    let cvd = app.active_tab().flow_pane.indicators.all()[0].slot.0;
+    let pin_script = app.active_tab().flow_pane.indicators.all()[0].slot.0;
     act(
         &mut app,
         "indicator.mouse_vertical_line.set",
-        json!({ "tab_id": tab_id, "pane_id": pane_id, "slot_id": cvd.to_string(), "enabled": true }),
+        json!({ "tab_id": tab_id, "pane_id": pane_id, "slot_id": pin_script.to_string(), "enabled": true }),
     );
     act(
         &mut app,

@@ -397,3 +397,35 @@ fn each_toolbar_indicator_act_journals_the_agents_row_by_hand() {
         );
     }
 }
+
+/// With the settings dialog open the trader's own hand still edits, as the
+/// toolbar always did; an agent's same edit waits for it to close.
+#[test]
+fn an_open_settings_dialog_refuses_the_agent_but_not_the_hand() {
+    let mut actions = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![volume(true)];
+    window.indicators.settings_open = true;
+    for call in [
+        wire::add(1, 2, "native.volume"),
+        wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: true }),
+        wire::set_slot(1, 2, 3, wire::SlotOp::Remove {}),
+    ] {
+        let action = actions.lookup(call.id, call.version).unwrap();
+        let mut run =
+            |actor| (action.handler)(&mut window, &mut FakeAccess::default(), &actor, &call.input);
+        let refused = run(FakeWindow::assistant()).unwrap_err();
+        assert!(
+            refused.message.contains("close indicator settings"),
+            "{}",
+            call.id
+        );
+        run(FakeWindow::trader()).unwrap();
+    }
+    assert_eq!(
+        window.indicators.applied.len(),
+        3,
+        "only the hand's applied"
+    );
+}

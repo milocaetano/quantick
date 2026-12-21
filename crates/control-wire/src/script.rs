@@ -91,6 +91,19 @@ pub struct DetachInput {
     pub slot_id: WireU64,
 }
 
+/// The detach, as the toolbar's remove of an operator's overlay invokes it.
+pub const DETACH_COMMAND: crate::command::CommandId<DetachInput> =
+    crate::command::CommandId::new(DETACH_CAPABILITY_ID);
+
+/// Detach the operator-attached overlay in slot `slot`.
+#[must_use]
+pub fn detach(slot: u64) -> crate::command::Invoke {
+    let input = DetachInput {
+        slot_id: WireU64::new(slot),
+    };
+    crate::command::Invoke::new(DETACH_COMMAND, &input)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DetachResult {
     pub slot_id: WireU64,
