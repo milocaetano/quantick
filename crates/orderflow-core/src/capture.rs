@@ -185,7 +185,10 @@ impl CaptureConfig {
     /// [`Self::max_history_bytes`] split as `(display, exact)`: the budget of
     /// closed display runs, aggressions and the session scales, and that of
     /// the exact level log's closed records. The two sum to the cap, so the
-    /// history never holds more than it, whichever side fills first.
+    /// history holds no more than it, whichever side fills first, unless the
+    /// session scales alone, which retention does not bound, exceed the
+    /// display share: the display side then evicts every closed run and
+    /// aggression and stays over its share by the scales' excess.
     #[must_use]
     pub fn history_byte_split(&self) -> (usize, usize) {
         let exact = self.max_history_bytes / EXACT_LOG_BYTE_DIVISOR;

@@ -856,7 +856,7 @@ fn a_level_sliding_off_a_depth_window_is_not_a_reduction() {
     let end = crate::flow_read::FlowRead::reductions(
         &history,
         crate::flow_read::FlowWindow {
-            from_ms: 0,
+            from_ms: 100,
             until_ms: 10_000,
             max_items: 64,
             skip: 0,
@@ -867,10 +867,7 @@ fn a_level_sliding_off_a_depth_window_is_not_a_reduction() {
             std::ops::ControlFlow::Continue(())
         },
     );
-    assert!(
-        !matches!(end, crate::flow_read::FlowReadEnd::Truncated { .. }),
-        "{end:?}"
-    );
+    assert_eq!(end, crate::flow_read::FlowReadEnd::Complete);
     assert_eq!(
         exact,
         [
