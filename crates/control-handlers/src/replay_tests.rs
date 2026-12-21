@@ -157,6 +157,30 @@ fn every_transport_action_reaches_the_replaying_tab() {
     }
 }
 
+/// What the transport bar sends by hand reaches the tab on screen as the
+/// very control the bar asked for.
+#[test]
+fn each_bar_control_by_hand_reaches_the_tab_on_screen_unchanged() {
+    let rows = [
+        ReplayControl::Play,
+        ReplayControl::Pause,
+        ReplayControl::TogglePlay,
+        ReplayControl::Restart,
+        ReplayControl::SetSpeed(0.5),
+        ReplayControl::SetSpeed(MAX_SPEED),
+        ReplayControl::SeekToFraction(0.0),
+        ReplayControl::SeekToFraction(0.375),
+        ReplayControl::SeekToFraction(1.0),
+    ];
+    for control in rows {
+        let mut window = Window::new();
+        let call = by_hand(control);
+        assert_eq!(call.id, TRANSPORT_SET_CAPABILITY_ID, "{control:?}");
+        transport(&mut window, call.input).unwrap_or_else(|error| panic!("{control:?}: {error:?}"));
+        assert_eq!(window.sent(0), [control], "{control:?}");
+    }
+}
+
 #[test]
 fn a_named_tab_is_the_one_driven() {
     let mut window = Window::new();

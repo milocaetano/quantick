@@ -1,3 +1,4 @@
+use quantick_control::envelope::ActorContext;
 use quantick_control::id::CapabilityId;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
@@ -5,6 +6,26 @@ use serde_json::json;
 
 use super::*;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
+
+/// The mark's resolver, from the caller's JSON to the input it records.
+fn resolve_mark(
+    window: &FakeWindow,
+    _actor: &ActorContext,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, ControlError> {
+    let asked: MarkInput = crate::call::parse(&input)?;
+    crate::call::answer(&CreateMark::resolve(asked, window)?)
+}
+
+/// The mark's docked handler.
+fn create_mark(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &serde_json::Value,
+) -> Result<serde_json::Value, ControlError> {
+    crate::call::handler::<CreateMark, FakeWindow, FakeAccess>()(window, access, actor, input)
+}
 
 fn docked() -> ActionRegistry<FakeWindow, FakeAccess> {
     let mut registry = ActionRegistry::new();
@@ -60,10 +81,7 @@ fn the_mark_registers_and_validates_its_schemas() {
 fn a_second_registration_of_the_same_action_is_refused() {
     let mut registry = docked();
     assert!(matches!(
-        registry.register(
-            spec_descriptor::<MarkInput, MarkResult>(&MARK),
-            create_mark::<FakeWindow, FakeAccess>
-        ),
+        registry.register(spec_descriptor::<MarkInput, MarkResult>(&MARK), create_mark),
         Err(RegistryError::Duplicate { .. })
     ));
 }

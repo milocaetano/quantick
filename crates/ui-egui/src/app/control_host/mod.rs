@@ -200,19 +200,10 @@ pub(crate) trait GatewayPort {
         }
     }
 
-    /// The mark hotkey's body: `attention.mark.create` with the resolved
-    /// cursor target, attributed to the human.
+    /// The mark hotkey's body: `attention.mark.create` on what is under the
+    /// pointer, as the trader's hand.
     fn take_mark(&mut self, note: Option<String>) {
-        let mut input = serde_json::Map::new();
-        if let Some(note) = note {
-            input.insert("note".to_owned(), serde_json::Value::String(note));
-        }
-        match self.control_action(
-            quantick_control_wire::attention::MARK_CAPABILITY_ID,
-            quantick_control_wire::attention::MARK_CAPABILITY_VERSION,
-            quantick_control_wire::local_invoke::ActionOrigin::Human,
-            serde_json::Value::Object(input),
-        ) {
+        match quantick_shell_runtime::hand_calls::mark(self.as_window(), note) {
             Ok(result) => tracing::info!(
                 target: "quantick::control",
                 event_code = "CONTROL_MARK_TAKEN",
