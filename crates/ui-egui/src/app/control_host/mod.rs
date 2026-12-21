@@ -30,7 +30,7 @@ pub(super) use seat::{CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, NotificationSt
 pub(crate) use views::{TabReads, TabsMut};
 
 use super::workspace_calls::WorkspaceCalls;
-use quantick_control_wire::local_invoke::ActionOrigin;
+use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_shell_runtime::hand_calls::{Hand, HandResult};
 
 /// The window as the gateway holds it: every family at once, `'static`
@@ -49,7 +49,7 @@ impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayP
 
 impl Hand for ControlWindow {
     fn invoke(&mut self, id: &str, version: u32, input: serde_json::Value) -> HandResult {
-        self.control_action(id, version, ActionOrigin::Human, input)
+        self.control_action(id, version, Human, input)
     }
 }
 
