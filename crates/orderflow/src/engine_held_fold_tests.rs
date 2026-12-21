@@ -193,6 +193,15 @@ fn draws_its_edge(tape: &PastTape, row: &str) {
             .any(|mark| mark.last_timestamp_ms >= from && mark.first_timestamp_ms <= until),
         "row {row}: no mark in the last minute"
     );
+    // Wherever the book is drawn, its prints are too: every five seconds
+    // of it up to the edge holds a mark on this dense tape.
+    for at in (heat.from_ms..heat.until_ms.min(tape.end_ms)).step_by(5_000) {
+        assert!(
+            (tape.projection.aggressions.iter())
+                .any(|mark| mark.last_timestamp_ms >= at && mark.first_timestamp_ms < at + 5_000),
+            "row {row}: book without prints at {at}"
+        );
+    }
 }
 
 /// Every mark and band of `partial` in the minute its fold started with is
