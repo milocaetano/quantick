@@ -38,11 +38,11 @@ use crate::{
     chart_settings::ChartLook,
     desk::Desk,
     drawing_magnet::RailMagnet,
-    drawing_position::DrawingDefaultsHost,
+    drawing_position::DrawingDefaults,
     feed_source::FeedLens,
     flow_door::FlowConfigPane,
     health::{HealthScopePort, HealthTab},
-    home_tab::HomeTabHost,
+    home_tab::Home,
     indicator_host::Indicators,
     interaction::InteractionLens,
     layout::Layouts,
@@ -105,9 +105,9 @@ standard_host! {
     + Lend<Canvas>
     + Lend<ChartLook>
     + Lend<Desk>
-    + DrawingDefaultsHost
+    + Lend<DrawingDefaults>
     + HealthScopePort
-    + HomeTabHost
+    + Lend<Home>
     + Lend<Indicators>
     + Lend<Layouts>
     + MarketTabHost

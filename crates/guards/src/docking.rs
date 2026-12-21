@@ -427,6 +427,39 @@ pub const CONVERTED: &[Converted] = &[
         ],
         retired: &[],
     },
+    Converted {
+        family: "home_tab",
+        files: &["crates/control-handlers/src/home_tab.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &["HomeTabHost"],
+    },
+    Converted {
+        family: "drawing_position",
+        files: &["crates/control-handlers/src/drawing_position.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &["DrawingDefaultsHost"],
+    },
+    Converted {
+        family: "native_window",
+        files: &["crates/control-handlers/src/native_window.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
 ];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each

@@ -270,10 +270,10 @@ pub fn layout_adapter<S: TabShell + 'static, C: LayoutChrome<S>>(
 }
 
 /// Home over the strip, holding the market on screen.
-impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for HomeTab<'a> {
+impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for Option<HomeTab<'a>> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
         let shown = crate::arrangement_adapter::market_shown(&owners.runtime.tabs);
-        HomeTab::new(owners.strip, shown)
+        Some(HomeTab::new(owners.strip, shown))
     }
 }
 
