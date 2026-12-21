@@ -3,14 +3,14 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::super::{native_facts, normalized_native_fact, window_start};
+use super::super::{native_facts, same_native_fact, window_start};
 use super::{BlockInputs, PastTapeMemory, by_window, settle_block};
 use crate::projection::constants::MAX_PAST_BLOCKS;
 use crate::projection::{
     AggressionPrimitive, HeatmapProjection, PastTape, TapeDotFrame, TapeDotMemory, TapeDotView,
 };
 
-/// The span and facts a held tape was reconciled from. Panning or zooming
+/// The span, width and facts a held tape was reconciled from. Panning
 /// inside the span, a republication of the same facts, or an eviction
 /// before the span needs no second reconciliation; a pan back onto a bucket
 /// the offscreen budget dropped does.
@@ -23,6 +23,8 @@ pub(super) struct Source {
     evicted: Option<i64>,
     from_ms: i64,
     until_ms: i64,
+    /// The view's width the groups were settled at: a zoom settles again.
+    window_ms: i64,
     /// Buckets the offscreen budget dropped since.
     trimmed: BTreeSet<i64>,
 }
@@ -34,7 +36,7 @@ fn same_facts(before: &[AggressionPrimitive], after: &[AggressionPrimitive]) -> 
         && before
             .iter()
             .zip(after)
-            .all(|(before, after)| normalized_native_fact(before) == normalized_native_fact(after))
+            .all(|(before, after)| same_native_fact(before, after))
 }
 
 impl PastTapeMemory {
@@ -83,14 +85,21 @@ impl PastTapeMemory {
         );
         inputs.evicted_through_ms = evicted;
         let in_span = evicted.filter(|horizon| *horizon >= tape.from_ms);
-        let visible = view
+        // A group keyed by its first print's bucket can reach one bucket in
+        // from either side.
+        let first = view
             .now_ms
             .saturating_sub(view.window_ms)
-            .div_euclid(bucket_ms)..=view.now_ms.div_euclid(bucket_ms);
+            .div_euclid(bucket_ms);
+        let visible = first.saturating_sub(1)..=view.now_ms.div_euclid(bucket_ms).saturating_add(1);
         let unchanged = match self.stable_source.as_mut() {
             Some(source)
-                if (source.from_ms, source.until_ms, source.evicted)
-                    == (tape.from_ms, tape.until_ms, in_span)
+                if (
+                    source.from_ms,
+                    source.until_ms,
+                    source.window_ms,
+                    source.evicted,
+                ) == (tape.from_ms, tape.until_ms, view.window_ms, in_span)
                     && source.trimmed.range(visible).next().is_none()
                     && (Arc::ptr_eq(&source.projection, &tape.projection)
                         || same_facts(
@@ -143,6 +152,7 @@ impl PastTapeMemory {
                 evicted: in_span,
                 from_ms: tape.from_ms,
                 until_ms: tape.until_ms,
+                window_ms: view.window_ms,
                 trimmed: BTreeSet::new(),
             });
         }

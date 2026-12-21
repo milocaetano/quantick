@@ -288,7 +288,7 @@ pub struct PlacedPastHeat {
     placed_cells: u64,
 }
 
-type PlacedKey = (Option<Arc<PastHeat>>, (i64, i64, usize));
+type PlacedKey = (Option<Arc<PastHeat>>, (i64, i64, usize), EffectiveGrouping);
 
 /// The bands of one book on its reference clock, for `(window_ms,
 /// slot_count)`.
@@ -306,8 +306,8 @@ impl PlacedPastHeat {
         clock: (i64, i64, usize),
         grouping: EffectiveGrouping,
     ) -> HeldHeat {
-        if let Some(((held, at), placed)) = &self.held
-            && *at == clock
+        if let Some(((held, at, on), placed)) = &self.held
+            && (*at, *on) == (clock, grouping)
             && match (held, heat) {
                 (Some(held), Some(heat)) => Arc::ptr_eq(held, heat),
                 (None, None) => true,
@@ -340,7 +340,7 @@ impl PlacedPastHeat {
                 }
             }
         };
-        self.held = Some(((heat.cloned(), clock), placed.clone()));
+        self.held = Some(((heat.cloned(), clock, grouping), placed.clone()));
         placed
     }
 
