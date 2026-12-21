@@ -124,15 +124,18 @@ impl ToolbarAction {
         }
     }
 
-    /// The UI command a button stands for: a History press, a workspace row
-    /// or a window act, sent as every surface sends it.
+    /// The UI command a button stands for, sent as every surface sends it.
     #[must_use]
     pub fn ui_command(self) -> Option<UiCommand> {
-        if let Self::LoadHistory(reach) = self {
-            return Some(UiCommand::History(HistoryAct::Press(reach)));
+        match self {
+            Self::LoadHistory(reach) => Some(UiCommand::History(HistoryAct::Press(reach))),
+            Self::CancelHistory => Some(UiCommand::History(HistoryAct::Cancel)),
+            Self::SetLayout(preset) => Some(UiCommand::ApplyLayoutPreset(preset.id)),
+            _ => {
+                let row = self.workspace_command().map(UiCommand::Workspace);
+                row.or_else(|| self.window_act().map(UiCommand::Window))
+            }
         }
-        let row = self.workspace_command().map(UiCommand::Workspace);
-        row.or_else(|| self.window_act().map(UiCommand::Window))
     }
 }
 
