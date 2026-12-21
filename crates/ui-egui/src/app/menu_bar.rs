@@ -19,9 +19,7 @@ use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
-use quantick_shell_runtime::metrics::instant_now;
-use quantick_shell_runtime::ui_commands::execute;
-use quantick_ui_model::command::UiCommand;
+use quantick_shell_runtime::{hand_calls::window_act, metrics::instant_now, ui_commands::execute};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
 
@@ -394,7 +392,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     // Settings and Help open on the window that asked.
     use quantick_session::window_act::WindowAct::Open;
     let help = |id: &&str| quantick_ui_model::chrome_menu_bar::HELP_PAGES.contains(id);
-    if matches!(&ask, MenuCommand::Ui(UiCommand::Window(Open(id))) if help(id))
+    if matches!(&ask, MenuCommand::Window(Open(id)) if help(id))
         || matches!(ask, MenuCommand::Desk(DeskAct::OpenSettings(_)))
     {
         app.chrome.window_menu.windows_viewport = Some(viewport);
@@ -402,6 +400,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     let window = app as &mut ControlWindow;
     let refused = match ask {
         MenuCommand::Ui(command) => execute(window, command).err(),
+        MenuCommand::Window(act) => window_act(window, act).err(),
         MenuCommand::Invoke(c) => window.control_action(c.id, c.version, Human, c.input).err(),
         MenuCommand::Workspace(row) => {
             app.workspace_calls().owners().workspace_row(row);
@@ -420,10 +419,10 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             None
         }
         MenuCommand::SwitchLayoutIndex(index) => {
-            let switched = window.workspace_calls().layout().switch_layout_index(index);
-            switched
+            let call = window.workspace_calls().layout().switch_call_at(index);
+            let call = call.map_err(|error| ControlError::invalid_request(error.to_string()));
+            call.and_then(|c| window.control_action(c.id, c.version, Human, c.input))
                 .err()
-                .map(|error| ControlError::invalid_request(error.to_string()))
         }
         MenuCommand::Strip(action) => {
             window.workspace_calls().layout().apply_strip_action(action);

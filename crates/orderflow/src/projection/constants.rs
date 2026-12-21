@@ -92,7 +92,8 @@ pub(crate) const HELD_FOLD_PIECE_MS: i64 = 30_000;
 
 /// Pieces of a held tape's marks a worker pass folds at most: a count of
 /// market time, never a clock, so the same history folds the same pieces on
-/// every machine. The tape is published once whole. On the full-depth book,
+/// every machine. Until whole, the marks so far are published nearest the
+/// tape's edge first (`engine/past_tape.rs`). On the full-depth book,
 /// 5 s behind the newest print at 600 s, a hold folds in 11 passes and a
 /// pan to the blocks before in 10 and back in 6, none over 36 ms with the
 /// live half; at once, a hold or a pan cost about 190 ms (release,

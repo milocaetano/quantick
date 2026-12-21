@@ -1,7 +1,8 @@
 //! A first hold of a ten-minute tape on the full-depth book folds a few
 //! pieces of market time a pass, never the whole span: the live half is
-//! drawn on every pass, the held tape is published only once whole, and the
-//! whole tape is the one a fold of the span at once draws.
+//! drawn on every pass, the held tape is published from the first pass on,
+//! nearest its edge first, and the whole tape is the one a fold of the span
+//! at once draws.
 //!
 //! The span is two blocks of the window, 1,200 s, about 190 ms to fold at
 //! once in release; [`HELD_FOLD_PIECES_PER_PASS`] pieces of market time a
@@ -30,9 +31,9 @@ impl BookEngine {
 
 /// Each row holds the tape and passes until it is whole, `delta` with a
 /// delta at the live edge before each pass after the first: every pass
-/// folds at most [`HELD_FOLD_PIECES_PER_PASS`] pieces and publishes no held
-/// tape until it is whole, and the whole tape equals a fold of the span at
-/// once over the same history.
+/// folds at most [`HELD_FOLD_PIECES_PER_PASS`] pieces and publishes a held
+/// tape, and the whole tape equals a fold of the span at once over the
+/// same history.
 #[test]
 fn a_first_hold_folds_in_pieces_and_ends_on_the_whole_fold() {
     for delta in [false, true] {
@@ -62,8 +63,8 @@ fn a_first_hold_folds_in_pieces_and_ends_on_the_whole_fold() {
                 break;
             }
             assert!(
-                published.past_tape.is_none(),
-                "row delta={delta}: pass {passes} publishes no partial held tape"
+                published.past_tape.is_some(),
+                "row delta={delta}: pass {passes} publishes the tape folded so far"
             );
             assert!(published.rebuilds.held_fold_pending_pieces > 0);
         }
@@ -167,6 +168,186 @@ fn folded_at_once(
     whole.engine.project(&ask(&whole), SettledAge::Due);
     assert!(!whole.engine.held_fold_pending());
     whole.engine.published().past_tape.expect("a held tape")
+}
+
+/// The minute before where `tape`'s fold starts, at its edge, holds book
+/// bands and marks, and its book reaches over it: nothing there reads as
+/// book still loading.
+fn draws_its_edge(tape: &PastTape, row: &str) {
+    let until = tape.fold_anchor_ms();
+    let from = until - 60_000;
+    let heat = &tape.heat;
+    assert!(
+        heat.from_ms <= from && heat.until_ms >= until,
+        "row {row}: the book read [{}, {}) misses [{from}, {until})",
+        heat.from_ms,
+        heat.until_ms
+    );
+    let at = |x: f64| heat.from_ms as f64 + x * (heat.until_ms - heat.from_ms) as f64;
+    assert!(
+        (heat.cells.iter()).any(|cell| at(cell.x1) > from as f64 && at(cell.x0) < until as f64),
+        "row {row}: no book band in the last minute"
+    );
+    assert!(
+        (tape.projection.aggressions.iter())
+            .any(|mark| mark.last_timestamp_ms >= from && mark.first_timestamp_ms <= until),
+        "row {row}: no mark in the last minute"
+    );
+    // Wherever the book is drawn, its prints are too: every five seconds
+    // of it up to the edge holds a mark on this dense tape.
+    for at in (heat.from_ms..heat.until_ms.min(tape.end_ms)).step_by(5_000) {
+        assert!(
+            (tape.projection.aggressions.iter())
+                .any(|mark| mark.last_timestamp_ms >= at && mark.first_timestamp_ms < at + 5_000),
+            "row {row}: book without prints at {at}"
+        );
+    }
+}
+
+/// Every mark and band of `partial` in the minute its fold started with is
+/// the whole tape's over the same history: a tape drawn nearest its edge
+/// first is a piece of the whole one, and the whole one recolours none of
+/// its bands.
+fn is_a_piece_of(partial: &PastTape, whole: &PastTape, row: &str) {
+    let until = partial.fold_anchor_ms();
+    let from = until - 60_000;
+    let marks = |tape: &PastTape| {
+        (tape.projection.aggressions.iter())
+            .filter(|mark| (from..until).contains(&mark.first_timestamp_ms))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(marks(partial), marks(whole), "row {row}: the marks differ");
+    let at = |heat: &crate::projection::PastHeat, x: f64| {
+        heat.from_ms as f64 + x * (heat.until_ms - heat.from_ms) as f64
+    };
+    let (near, all) = (&partial.heat, &whole.heat);
+    for cell in near
+        .cells
+        .iter()
+        .filter(|cell| at(near, cell.x0) >= from as f64)
+    {
+        let mid = (at(near, cell.x0) + at(near, cell.x1)) / 2.0;
+        assert!(
+            all.cells.iter().any(|band| {
+                (band.side, band.price_bucket, band.quantity)
+                    == (cell.side, cell.price_bucket, cell.quantity)
+                    && (band.intensity, band.alpha) == (cell.intensity, cell.alpha)
+                    && at(all, band.x0) <= mid
+                    && at(all, band.x1) >= mid
+            }),
+            "row {row}: the whole book draws {cell:?} otherwise"
+        );
+    }
+}
+
+/// A first hold from live, near now or five minutes back, then a pan one
+/// and a half windows back: one pass draws book and marks in the last
+/// minute before the edge, a piece of the whole tape its passes end on,
+/// which is the one folded at once.
+#[test]
+fn one_pass_draws_the_minute_nearest_the_edge() {
+    let ask = |session: &Session| request(session, 0, session.bars.len(), 2);
+    // Each live session is held once from live; the pan goes on from it.
+    let mut lives = [(); 2].map(|()| {
+        let mut session = session(11, false, SHORT_WINDOW_MS);
+        session.engine.project(&ask(&session), SettledAge::Due);
+        session
+    });
+    let latest_ms = lives[0].latest_ms;
+    for (row, live, end_ms) in [
+        ("hold", 0, latest_ms - BACK_MS),
+        ("hold five minutes back", 1, latest_ms - 300_000),
+        ("pan", 0, latest_ms - BACK_MS - SHORT_WINDOW_MS * 3 / 2),
+    ] {
+        let session = &mut lives[live];
+        session.engine.set_tape_end(Some(end_ms));
+        session.engine.project(&ask(session), SettledAge::Due);
+        assert!(
+            session.engine.held_fold_pending(),
+            "row {row}: one pass folded it whole"
+        );
+        let partial = session.engine.published().past_tape.expect("a held tape");
+        assert_eq!(
+            partial.end_ms, end_ms,
+            "row {row}: the tape drawn is the old one"
+        );
+        draws_its_edge(&partial, row);
+        let passes = until_whole(session, ask, row);
+        assert!(passes.shown, "row {row}: a pass published no tape");
+        let whole = session.engine.published().past_tape.expect("a whole tape");
+        assert_eq!(
+            whole,
+            folded_at_once(SHORT_WINDOW_MS, |_| (), ask, end_ms),
+            "row {row}: the tape folded nearest the edge first is the one folded at once"
+        );
+        is_a_piece_of(&partial, &whole, row);
+    }
+}
+
+/// A held tape stays published through a request that returns before the
+/// held tape is drawn (no price axis) and one that drops its fold (no
+/// lane), and the hold goes on to the tape folded at once.
+#[test]
+fn a_request_that_draws_no_held_tape_keeps_the_one_published() {
+    let blank = |session: &Session| {
+        let mut ask = request(session, 0, session.bars.len(), 2);
+        ask.price_range = (f64::NAN, f64::NAN);
+        ask
+    };
+    let laneless = |session: &Session| {
+        let mut ask = request(session, 0, session.bars.len(), 2);
+        ask.lane = false;
+        ask
+    };
+    type Ask = fn(&Session) -> ProjectionRequest;
+    let rows: [(&str, Ask); 2] = [("no axis", blank), ("no lane", laneless)];
+    let ask = |session: &Session| request(session, 0, session.bars.len(), 2);
+    for (row, odd) in rows {
+        let mut session = session(11, false, SHORT_WINDOW_MS);
+        let end_ms = session.latest_ms - BACK_MS;
+        session.engine.project(&ask(&session), SettledAge::Due);
+        assert_eq!(
+            session.engine.rebuilds.held_dropped, 0,
+            "row {row}: a live pass drops no hold"
+        );
+        session.engine.set_tape_end(Some(end_ms));
+        session.engine.project(&ask(&session), SettledAge::Due);
+        let before = session.engine.published().past_tape;
+        assert!(
+            before.is_some(),
+            "row {row}: the first pass publishes a tape"
+        );
+        let drops = session.engine.rebuilds.held_dropped;
+        // Asked twice, as a repaint does: the fold is dropped once.
+        session.engine.project(&odd(&session), SettledAge::Due);
+        session.engine.project(&odd(&session), SettledAge::Due);
+        assert!(
+            !session.engine.held_fold_pending(),
+            "row {row}: the worker would come back for a fold the request cannot draw"
+        );
+        let published = session.engine.published();
+        assert_eq!(
+            published.past_tape, before,
+            "row {row}: the tape published changed"
+        );
+        assert!(
+            published.rebuilds.held_dropped == drops + 1,
+            "row {row}: drops counted"
+        );
+        assert_eq!(
+            published.rebuilds.held_shown_end_ms,
+            Some(end_ms),
+            "row {row}"
+        );
+        let passes = until_whole(&mut session, ask, row);
+        assert!(passes.shown, "row {row}: a pass published no tape");
+        assert_eq!(
+            session.engine.published().past_tape,
+            Some(folded_at_once(SHORT_WINDOW_MS, |_| (), ask, end_ms)),
+            "row {row}: the hold ends on the tape folded at once"
+        );
+    }
 }
 
 /// A pan that leaves the held blocks, back one block and then forward

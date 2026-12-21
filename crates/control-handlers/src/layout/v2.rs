@@ -36,6 +36,7 @@ use std::marker::PhantomData;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec};
+use crate::lend::Lend;
 use quantick_control::wire::canonical_f64;
 use quantick_control::{
     error::ControlError,
@@ -50,7 +51,7 @@ use serde::{Deserialize, Serialize};
 // own, so the answer and the readback are one number written one way.
 use quantick_control_wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES as FRACTION_DECIMAL_PLACES;
 
-use super::{LayoutHost, LayoutResult, ResizeInput, TabTarget, tab_index};
+use super::{LayoutResult, Layouts, ResizeInput, TabTarget, tab_index};
 
 /// The version this module registers.
 pub const VERSION: u32 = 2;
@@ -94,7 +95,7 @@ pub struct V2<C>(PhantomData<C>);
 
 impl<H, C> Call<H> for V2<C>
 where
-    H: LayoutHost + ?Sized,
+    H: Lend<Layouts> + ?Sized,
     C: Call<H, Answer = LayoutResult>,
 {
     type Input = C::Input;
@@ -112,7 +113,7 @@ where
 
 /// Resize, with the share read as an exact decimal and handed to the v1 body
 /// as the number it has always taken — in process, where no wire is crossed.
-impl<H: LayoutHost + ?Sized> Call<H> for ResizeInputV2 {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for ResizeInputV2 {
     type Input = Self;
     type Answer = LayoutResultV2;
     const SPEC: CallSpec = <ResizeInput as Call<H>>::SPEC;
@@ -148,7 +149,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizeInputV2 {
         // one under the floor would be stored as a width no drag can reach, which
         // the trader's next nudge then collapses. So v2 refuses until the tab has
         // been shown.
-        let mut lent = app.layout();
+        let mut lent = app.lend();
         let index = tab_index(&*lent, input.target)?;
         let drawn = lent
             .layout_tab(index)

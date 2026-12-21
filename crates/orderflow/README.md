@@ -162,14 +162,18 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `HELD_FOLD_PIECES_PER_PASS` and `HELD_BOOK_PIECES_PER_FOLD_PIECE` in
   `projection/constants.rs`), each pass going on from the last, so neither a
   first hold, a pan to other blocks nor a tape setting freezes the app.
-  Pieces start where what a fold copies ends: a pan that leaves the blocks
-  copies the block the last whole tape shares and folds only the new one,
-  and market time past the newest book or print costs no piece. A move of
-  the rows the book is read on, over the same blocks, reads it at once: the
-  painter moves a book onto the axis, never onto other rows. The tape is
-  published once whole; until then the last whole tape stays drawn, and a
-  stretch it does not reach, all of it on a first hold, reads as book still
-  loading. `held_fold_pending_pieces` counts the pieces left, and
+  Pieces start at the tape's right edge, or where a copy within one pass
+  of it ends: a pan that leaves the blocks copies what the last whole tape
+  shares, and market time past the newest book or print costs no piece. A
+  move of the rows the book is read on, over the same blocks, reads it at
+  once: the painter moves a book onto the axis, never onto other rows.
+  Until whole, the last whole tape stays drawn while it reaches the edge;
+  otherwise the marks so far are drawn beside the book nearest the edge,
+  read at once, so one pass draws the edge. A stretch neither reaches reads
+  as book still loading. A request that draws no held tape drops only the
+  fold (`held_tape_dropped`), never the tape drawn, and
+  `held_shown_end_unix_ms` names its edge. `held_fold_pending_pieces`
+  counts the pieces left, and
   `HEATMAP_TAPE_FOLD_CHANGED` with `outcome` `folding` marks where such a
   fold starts, `folded` where it ends and `dropped` where the hold let it
   go; the passes between write no line.
