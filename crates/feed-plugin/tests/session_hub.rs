@@ -982,3 +982,58 @@ async fn a_second_tab_on_a_streaming_symbol_gets_its_backfill_gaps_and_link() {
         .expect("open");
     assert_eq!(notice, PluginNotice::Connected);
 }
+
+#[tokio::test]
+async fn a_day_sent_as_many_backfill_frames_reaches_the_tab_whole_and_in_order() {
+    const PRINTS: usize = 200_000;
+    const PER_FRAME: usize = 5_000;
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut tab = hub.subscribe("WING27", Some(1000)).expect("tab");
+    let _ = peer.recv().await;
+    // Two prints a millisecond; frames close on a millisecond boundary, as the plugin's do.
+    let day: Vec<PluginTradeWire> = (0..PRINTS)
+        .map(|i| PluginTradeWire {
+            timestamp_ms: 1_766_000_000_000 + (i / 2) as i64,
+            price: Decimal::new(131_500, 0),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        })
+        .collect();
+    for (index, frame) in day.chunks(PER_FRAME).enumerate() {
+        peer.send(&PluginToHostMsg::TapeBackfill {
+            symbol: "WING27".to_string(),
+            trades: frame.to_vec(),
+            complete: index + 1 == PRINTS / PER_FRAME,
+        })
+        .await;
+    }
+
+    let mut heard = Vec::with_capacity(PRINTS);
+    while heard.len() < PRINTS {
+        match timeout(Duration::from_secs(10), tab.events.recv())
+            .await
+            .expect("backfill frame")
+            .expect("open")
+        {
+            FeedEvent::Backfilled(trades) => heard.extend(trades.iter().map(|t| t.timestamp_ms)),
+            _ => panic!("expected only backfill"),
+        }
+    }
+    let sent: Vec<i64> = day.iter().map(|t| t.timestamp_ms).collect();
+    assert_eq!(heard, sent, "every print, once, in order");
+
+    let mut late = hub.subscribe("WING27", Some(1000)).expect("late tab");
+    match timeout(Duration::from_secs(10), late.events.recv())
+        .await
+        .expect("late replay")
+        .expect("open")
+    {
+        FeedEvent::Backfilled(trades) => {
+            assert_eq!(trades.len(), PRINTS, "the cache holds the day")
+        }
+        _ => panic!("expected the cached backfill"),
+    }
+}
