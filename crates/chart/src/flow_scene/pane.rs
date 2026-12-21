@@ -193,11 +193,11 @@ pub fn painted_bubbles(pass: &BubblePass<'_>) -> PaintedBubbles {
     with_bubble_context(pass, None, |context, _| {
         super::bubbles::painted_bubbles(context)
     })
+    .unwrap_or_default()
 }
 
 /// Factual aggressive prints over the candles, then a held tape's edge. A held
-/// native tape draws its own frozen past, and until it has one the history
-/// kept at the hold.
+/// native tape draws its own frozen past, and nothing until it has one.
 /// `painted` is this frame's [`painted_bubbles`] of `pass`.
 #[must_use]
 pub fn bubble_layers(
@@ -213,14 +213,16 @@ pub fn bubble_layers(
         layers.extend(feed_gap_marks(context));
         layers
     })
+    .unwrap_or_default()
 }
 
-/// `paint` over the bubble pass's context.
+/// `paint` over the bubble pass's context; `None` for a held native tape
+/// with no frozen past yet, which draws nothing.
 fn with_bubble_context<R>(
     pass: &BubblePass<'_>,
     painted: Option<&PaintedBubbles>,
     paint: impl FnOnce(&RenderContext<'_>, Option<&PastTape>) -> R,
-) -> R {
+) -> Option<R> {
     let BubblePass {
         frame,
         layout,
@@ -235,21 +237,30 @@ fn with_bubble_context<R>(
         .volume_dots
         .as_ref()
         .and_then(|scale| pass.dot_rungs.sizing(scale, layout.chart_rect.height()));
-    let held = !pass.tape_live && pass.native_tape;
-    let past = pass.past_tape.filter(|_| held);
+    let past = match pass.past_tape {
+        _ if pass.tape_live || !pass.native_tape => None,
+        Some(past) => Some(past),
+        None => return None,
+    };
     let projection = past.map_or(&*frame.projection, |past| &*past.projection);
     let context = RenderContext::new(projection, *layout, &style)
         .with_tape_price_range(pass.price_range)
-        .with_tape_memory(memory.dots, frame.tape_overlay.as_ref().filter(|_| !held))
-        .with_tape_rebuilds((!held).then_some((memory.rebuilds, &frame.projection)))
-        .with_past_tape(held.then_some((memory.past, past)))
+        .with_tape_memory(
+            memory.dots,
+            frame.tape_overlay.as_ref().filter(|_| past.is_none()),
+        )
+        .with_tape_rebuilds(
+            past.is_none()
+                .then_some((memory.rebuilds, &frame.projection)),
+        )
+        .with_past_tape(past.map(|past| (memory.past, past)))
         .with_painted(painted)
         .with_feed_gaps(pass.feed_gaps);
     let context = match (pass.tape_edge, frame.volume_dots.as_ref()) {
         (Some(edge), Some(dots)) => context.with_tape_time(edge, dots.tape_window_ms),
         _ => context,
     };
-    paint(&context, past)
+    Some(paint(&context, past))
 }
 
 /// What the canvas's key is drawn from.

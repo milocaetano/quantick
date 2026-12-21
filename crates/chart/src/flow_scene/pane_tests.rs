@@ -314,11 +314,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
         layers.iter().map(|layer| layer.prims.len()).sum::<usize>()
     };
     assert!(pass(true, false) > 0, "the live frame's print draws");
-    assert_eq!(
-        pass(false, false),
-        pass(true, false),
-        "a held tape keeps the candles' prints while its past loads"
-    );
+    assert_eq!(pass(false, false), 0, "a held tape waits for its past");
     assert_eq!(pass(true, true), 0, "FLOW owns the history's executions");
 }
 

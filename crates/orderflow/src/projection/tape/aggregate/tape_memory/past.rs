@@ -63,18 +63,18 @@ struct BlockInputs<'a> {
 }
 
 impl TapeDotMemory {
-    /// The same offscreen budget follows stable groups back to live; true
-    /// when it dropped any group.
-    pub(super) fn trim_history(&mut self, view: TapeDotView, changed: bool) -> bool {
+    /// The same offscreen budget follows stable groups back to live; the
+    /// buckets it dropped.
+    pub(super) fn trim_history(&mut self, view: TapeDotView, changed: bool) -> Vec<i64> {
         let Some(block_ms) = self.retained_bucket_ms else {
-            return false;
+            return Vec::new();
         };
         let position = (view.now_ms, view.window_ms);
         if changed || self.retained_trim_at != Some(position) {
             self.retained_trim_at = Some(position);
             return stable::trim(self, block_ms, view);
         }
-        false
+        Vec::new()
     }
 }
 

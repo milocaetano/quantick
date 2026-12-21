@@ -80,9 +80,8 @@ pub use reduction_band::{EventBand, marker_band};
 pub use tape::{TapeDotGeometry, merge_tape_dots, position_tape_at};
 pub use tape_display::TapeBubbleDisplay;
 pub use tape_frame::{
-    TapeFrameInputs, TapeRebuild, project_held_tape_frame, project_past_tape_frame,
-    project_retained_tape_frame, project_tape_frame, project_tape_frame_with_overlay,
-    tape_frame_work,
+    TapeFrameInputs, TapeRebuild, project_past_tape_frame, project_retained_tape_frame,
+    project_tape_frame, project_tape_frame_with_overlay, tape_frame_work,
 };
 pub use tape_geometry::{
     LEAD_READ_MARGIN, MAX_LEAD_SHARE, TapeHorizontalGeometry, drawn_gaps, finite_unit_f64,

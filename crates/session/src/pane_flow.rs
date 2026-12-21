@@ -288,8 +288,22 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// Pull the newest worker snapshot into this frame's mirror. Cheap: one
     /// mutex lock and a small clone (frames are shared through `Arc`).
+    /// A held tape keeps its last past tape while the worker publishes none
+    /// (a fold or book read still pending), on the same grouping; live and a
+    /// new epoch ([`Self::reset_pending_tape`]) drop it.
     pub fn sync_published(&mut self) {
+        let last = self.published.past_tape.take();
         self.published = self.pane_tape.admit(self.worker.publication());
+        if self.published.past_tape.is_none() && !self.tape_end.is_live() {
+            let grouping = self
+                .published
+                .frame
+                .as_ref()
+                .map(|frame| frame.projection.effective_grouping);
+            self.published.past_tape = last.filter(|past| {
+                grouping.is_none_or(|grouping| grouping == past.heat.effective_grouping)
+            });
+        }
         let base = self.published.base_price_grouping;
         self.capture_grouping.adopt(base, &mut self.config);
     }
@@ -945,6 +959,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.set_tape_end(quantick_orderflow::tape_view::TapeEnd::Live);
         let epoch = self.pane_tape.reset();
         self.published.frame = None;
+        self.published.past_tape = None;
         self.worker.send(BookCommand::TapeEpoch(epoch));
     }
 

@@ -219,35 +219,45 @@ fn stable_live_past_live_transfer_keeps_memberships_and_accepts_later_facts_once
     assert!(past.resume_live().is_none(), "ownership transfers once");
 }
 
-/// Before the held tape's first fold arrives, a pan draws the groups the
-/// hold kept on the new clock, the same the fold then shows.
+/// Eviction of prints older than the held span neither republishes the held
+/// tape nor reconciles its groups: one reconcile over ten frames.
 #[test]
-fn stable_hold_draws_its_kept_groups_on_the_panned_clock_before_the_fold() {
+fn stable_hold_ignores_eviction_before_its_span() {
     let trades = tape();
-    let end = 202_000;
-    let tape = past_at_window(&trades, end, WINDOW_MS);
-    let (sizing, bubbles, lane) = stable_style();
-    let mut live = TapeDotMemory::default();
-    let _ = live.project(
-        &tape.projection.aggressions,
-        view(end, &tape),
-        sizing,
-        &bubbles,
-        &lane,
-        &[],
-    );
-    let mut past = PastTapeMemory::default();
-    let none = past.draw_held(view(end, &tape), sizing, &bubbles, &[]);
-    assert!(none.marks.is_empty(), "no kept history draws nothing");
-    past.hold_live(live);
-    let panned = view(end - 2_000, &tape);
-    let carried = past.draw_held(panned, sizing, &bubbles, &[]);
+    let (kept, arriving) = trades.split_at(trades.len() - 10);
+    let mut engine = engine(&[]);
+    let mut config = engine.history.config().clone();
+    config.max_aggressions = kept.len() - 200;
+    engine.apply_visual_config(config);
+    for trade in kept {
+        engine.record_trade(trade);
+    }
+    let end = latest(kept) - 60_000;
+    engine.set_tape_end(Some(end));
+    let input = request(kept);
+    let mut memory = PastTapeMemory::default();
+    let mut first: Option<Arc<PastTape>> = None;
+    let mut retained = Vec::new();
+    for (frame, trade) in arriving.iter().enumerate() {
+        engine.project_held(&input, SettledAge::Due).unwrap();
+        let past = engine.published().past_tape.unwrap();
+        let evicted = engine.history.evicted_through_ms();
+        assert!(evicted.is_some_and(|at| at < past.from_ms), "frame {frame}");
+        retained.push(engine.history.tape_retained_from_ms());
+        let at = TapeDotView {
+            evicted_through_ms: evicted,
+            ..view(end, &past)
+        };
+        assert!(!stable_frame(&mut memory, &past, at).marks.is_empty());
+        let first = first.get_or_insert_with(|| Arc::clone(&past));
+        assert!(Arc::ptr_eq(first, &past), "frame {frame} republished");
+        engine.record_trade(trade);
+    }
     assert!(
-        !carried.marks.is_empty(),
-        "a pan before the fold is never blank"
+        retained.windows(2).all(|pair| pair[0] < pair[1]),
+        "{retained:?}"
     );
-    let folded = stable_frame(&mut past, &tape, panned);
-    assert_shared_groups(&carried, &folded, panned);
+    assert_eq!(memory.reconciliations(), 1);
 }
 
 #[test]
