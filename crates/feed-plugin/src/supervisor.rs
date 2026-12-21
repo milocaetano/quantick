@@ -139,33 +139,42 @@ impl SessionReader {
     /// Read the next [`PluginToHostMsg`], ignoring blank lines. Returns
     /// `Ok(None)` on clean EOF.
     ///
+    /// Cancel safe: the hub polls this inside `select!`, and a large frame
+    /// arrives over many reads. Bytes read before a cancellation stay in the
+    /// line buffer and the next call completes the same line.
+    ///
     /// # Errors
     ///
     /// Returns an error on I/O failure, oversized line, invalid UTF-8, or
     /// invalid JSON.
     pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, PluginError> {
         loop {
-            self.line_buf.clear();
-            let limit = (MAX_LINE_BYTES + 1) as u64;
+            let limit = (MAX_LINE_BYTES + 1).saturating_sub(self.line_buf.len()) as u64;
             let n = (&mut self.reader)
                 .take(limit)
                 .read_until(b'\n', &mut self.line_buf)
                 .await
                 .map_err(|source| PluginError::Socket { op: "read", source })?;
-            if n == 0 {
+            if n == 0 && self.line_buf.is_empty() {
                 return Ok(None);
             }
             if self.line_buf.len() > MAX_LINE_BYTES {
+                self.line_buf.clear();
                 return Err(PluginError::FrameTooLarge {
                     limit: MAX_LINE_BYTES,
                 });
             }
-            let text = std::str::from_utf8(&self.line_buf).map_err(PluginError::FrameNotUtf8)?;
-            if text.trim().is_empty() {
-                continue;
+            let parsed = match std::str::from_utf8(&self.line_buf) {
+                Ok(text) if text.trim().is_empty() => Ok(None),
+                Ok(text) => crate::parse_plugin_line(text)
+                    .map(Some)
+                    .map_err(PluginError::InvalidMessage),
+                Err(err) => Err(PluginError::FrameNotUtf8(err)),
+            };
+            self.line_buf.clear();
+            if let Some(msg) = parsed? {
+                return Ok(Some(msg));
             }
-            let msg = crate::parse_plugin_line(text).map_err(PluginError::InvalidMessage)?;
-            return Ok(Some(msg));
         }
     }
 }
@@ -496,3 +505,7 @@ pub(crate) fn resolve_executable(command_zero: &str, install_dir: &Path) -> Path
     }
     candidate.to_path_buf()
 }
+
+#[cfg(test)]
+#[path = "supervisor_tests.rs"]
+mod supervisor_tests;

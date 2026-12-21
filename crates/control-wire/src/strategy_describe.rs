@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::command::{CommandId, Invoke};
 use crate::held::static_id;
 use crate::readback::{Readback, journal};
 
@@ -34,9 +35,15 @@ pub fn unavailable_error() -> ControlError {
     error
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Empty {}
+
+/// Open the conversation, as the window menu's row does.
+#[must_use]
+pub fn open() -> Invoke {
+    Invoke::new(CommandId::<Empty>::new(OPEN_CAPABILITY_ID), &Empty {})
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

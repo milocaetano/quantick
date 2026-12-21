@@ -2,9 +2,10 @@
 //! refusals a client branches on, and the journal each call leaves.
 use super::*;
 use crate::test_support::{FakeAccess, FakePane, FakeTab, FakeWindow};
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::codes;
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// One tab (id 1) whose pane (id 2) holds two horizontal lines: the first
 /// the trader's own, the second placed by `author`. Answers their ids.
@@ -42,6 +43,26 @@ fn edit(id: u64, op: Value) -> Value {
 fn names(window: &FakeWindow) -> Vec<Option<String>> {
     let items = window.tabs[0].panes[0].drawings.items();
     items.iter().map(|mark| mark.name.clone()).collect()
+}
+
+/// Run `annotate.drawing.set` as the registry does.
+fn one(
+    host: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<One, _, FakeAccess>()(host, access, actor, input)
+}
+
+/// Run `annotate.drawings.set_all` as the registry does.
+fn all(
+    host: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<All, _, FakeAccess>()(host, access, actor, input)
 }
 
 #[test]

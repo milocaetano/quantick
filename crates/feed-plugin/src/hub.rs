@@ -729,6 +729,11 @@ impl HubActor {
                 self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
             }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
+                // A frame still in flight when the last tab closed would open a tape holding only
+                // the day's tail, and the resubscribe's full day joins it after that tail.
+                if !self.tape_refcounts.contains_key(&symbol) {
+                    return;
+                }
                 let (reading, converted) = self.convert_prints(&symbol, &trades);
                 self.tape_cache.backfilled(&symbol, &converted);
                 self.deliver_prints(&symbol, reading, || {

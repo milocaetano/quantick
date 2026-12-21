@@ -5,9 +5,10 @@
 use super::*;
 use crate::orderflow::HeatmapStateSnapshot;
 use crate::test_support::{FakeDoor, FlowPane};
+use quantick_control_host::authority::spec_descriptor;
 use quantick_orderflow::HeatmapConfig;
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn call(pane: &mut FlowPane, look: Value) -> Result<Value, ControlError> {
     let mut input = json!({"tab_id": "1", "pane_id": "0"});
@@ -15,7 +16,10 @@ fn call(pane: &mut FlowPane, look: Value) -> Result<Value, ControlError> {
         .as_object_mut()
         .unwrap()
         .extend(look.as_object().unwrap().clone());
-    answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
+    crate::call::answer(&answer(
+        pane,
+        serde_json::from_value(input).map_err(crate::invalid)?,
+    )?)
 }
 
 fn read_back(pane: &mut FlowPane) -> HeatmapStateSnapshot {

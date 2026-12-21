@@ -1,34 +1,38 @@
 //! `orderflow.tape.fold.set` through the pane's order-flow config door: the
 //! view by the side it closes, written by `LiveLaneStyle::set_fold`. Every word
 //! is allowed from every view, and repeating one changes nothing.
+use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::{register_typed, run_addressed_pane};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::flow_door::{self, FlowConfigPane};
-use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
+use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::tape_fold::{TAPE_FOLD, TapeFoldInput, TapeFoldResult};
 use quantick_orderflow::LaneFold;
-use serde_json::Value;
 
-pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    register_typed::<TapeFoldInput, TapeFoldResult, _, _>(registry, &TAPE_FOLD, set)?;
+    dock_call::<TapeFold, H, A>(registry)?;
     crate::tape_market_fold::register(registry)
 }
 
-fn set<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    run_addressed_pane(
-        host,
-        input,
-        |parsed: &TapeFoldInput| Ok((parsed.tab_id, parsed.pane_id, ())),
-        |pane, input, ()| apply_pane(pane, input),
-    )
+/// `orderflow.tape.fold.set`: the call, run on the addressed pane.
+pub struct TapeFold;
+
+impl<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized> Call<H> for TapeFold {
+    type Input = TapeFoldInput;
+    type Answer = TapeFoldResult;
+    const SPEC: CallSpec = CallSpec::traced(TAPE_FOLD);
+
+    fn run<A: JournalAccess>(
+        input: TapeFoldInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TapeFoldResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        apply_pane(pane, input)
+    }
 }
 
 fn apply_pane<P: FlowConfigPane + ?Sized>(

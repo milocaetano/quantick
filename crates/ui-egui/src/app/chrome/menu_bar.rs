@@ -4,13 +4,13 @@ use crate::app::{
     menu_bar::{MenuCommand, MenuDoor},
 };
 use eframe::egui;
-use quantick_control_wire::strategy_describe::Command as Describe;
+use quantick_control_wire::strategy_describe;
 use quantick_control_wire::window_menu::{self as menu, RowId};
 use quantick_control_wire::workspace;
 use quantick_control_wire::{orderflow_settings::open_by_hand, settings_sections::DeskAct};
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
-use quantick_ui_model::command::{UiCommand, window_act_of_row};
+use quantick_ui_model::command::window_act_of_row;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
 use crate::toolrail::ToolRailExt as _;
@@ -147,7 +147,7 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
 fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
     use crate::layout_strip::StripAction;
     let command = match action {
-        Action::DescribeStrategy => MenuCommand::Ui(UiCommand::DescribeStrategy(Describe::Open)),
+        Action::DescribeStrategy => MenuCommand::Invoke(strategy_describe::open()),
         Action::Row(id) => return settle_row(id, tab, commands),
         Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
         Action::Workspace(command) => MenuCommand::Workspace(command),
