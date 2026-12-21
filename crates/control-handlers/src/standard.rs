@@ -26,7 +26,7 @@ use crate::{
     alerts::Alerts,
     analysis::AnalysisTab,
     annotate::AnnotateHost,
-    appearance::{AppearanceHost, AppearanceRead},
+    appearance::{Appearance, AppearanceRead},
     attention::MarkTab,
     axis_pane::AxisPane,
     bubble_pane::{BubblePane, BubbleTheme},
@@ -36,7 +36,7 @@ use crate::{
     chart::{ChartPort, ChartTab},
     chart_context::ArmedTab,
     chart_settings::ChartStyleHost,
-    desk::DeskHost,
+    desk::Desk,
     drawing_magnet::RailMagnet,
     drawing_position::DrawingDefaultsHost,
     feed_source::FeedLens,
@@ -54,7 +54,7 @@ use crate::{
     observer::ObserverContract,
     opening_scale::OpeningScalePort,
     orderflow::OrderflowPort,
-    orderflow_settings::OrderflowSettingsHost,
+    orderflow_settings::OrderflowSettings,
     pane_marks::PaneMarks,
     replay::ReplayHost,
     scene::SceneLens,
@@ -100,11 +100,11 @@ standard_host! {
                   + PaneMarks,
     > + Lend<Alerts>
     + AnnotateHost
-    + AppearanceHost
+    + Lend<Appearance>
     + Lend<Notify>
     + CanvasHost
     + ChartStyleHost
-    + DeskHost
+    + Lend<Desk>
     + DrawingDefaultsHost
     + HealthScopePort
     + HomeTabHost
@@ -112,7 +112,7 @@ standard_host! {
     + LayoutHost
     + MarketTabHost
     + NativeWindowHost
-    + OrderflowSettingsHost
+    + Lend<OrderflowSettings>
     + PaperHost
     + Lend<RailMagnet>
     + ReplayHost

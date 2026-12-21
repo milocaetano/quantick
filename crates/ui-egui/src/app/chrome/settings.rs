@@ -47,7 +47,7 @@ pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Ve
 
 /// Carry out the Agent access acts, the window's own: the desk door a
 /// connection holds cannot reach them. A row act travels as
-/// [`quantick_ui_model::command::UiCommand::Settings`], which [`draw`] returns.
+/// `MenuCommand::Settings`, which [`draw`] returns.
 pub(in crate::app) fn settle(desk: &mut WorkspaceCalls, ctx: &egui::Context, action: Action) {
     match (action, desk.control.control_access.as_mut()) {
         (Action::OpenAgentAccess, Some(_)) => {

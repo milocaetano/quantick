@@ -1,6 +1,7 @@
 //! A menu command with a named call and that call leave the window the same:
 //! both reach the owner through the port the call's handler takes.
 use super::*;
+use quantick_control_wire::orderflow_settings::open_by_hand;
 
 use super::super::menu_bar::MenuCommand::Invoke;
 use super::super::menu_bar::{MenuCommand, MenuCommand::Ui, apply_menu_command_on};
@@ -84,15 +85,13 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
         ),
         // The desk door; its pickers would raise a native dialog.
         (
-            Ui(UiCommand::Desk(DeskAct::OpenSettings(
-                SettingsSection::Display,
-            ))),
+            MenuCommand::Desk(DeskAct::OpenSettings(SettingsSection::Display)),
             "settings.open",
             json!({ "section": SettingsSection::Display }),
             settings,
         ),
         (
-            Ui(UiCommand::OpenOrderFlowPanel(section)),
+            MenuCommand::Invoke(open_by_hand(test_app().0.runtime.tabs.active_id(), section)),
             "orderflow.settings.open",
             json!({ "tab_id": null, "section": section }),
             flow_panel,

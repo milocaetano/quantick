@@ -215,6 +215,27 @@ pub const CONVERTED: &[Converted] = &[
         ],
         retired: &["IndicatorControlHost", "guide_input"],
     },
+    Converted {
+        family: "desk",
+        files: &[
+            "crates/control-handlers/src/desk.rs",
+            "crates/control-handlers/src/deal_recording.rs",
+        ],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["DeskHost", "UiCommand::Desk", "UiCommand::Settings"],
+    },
+    Converted {
+        family: "orderflow_settings",
+        files: &["crates/control-handlers/src/orderflow_settings.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["OrderflowSettingsHost", "UiCommand::OpenOrderFlowPanel"],
+    },
+    Converted {
+        family: "appearance",
+        files: &["crates/control-handlers/src/appearance.rs"],
+        refused: &["lent_host!", ".register(", "register_typed_outside_replay"],
+        retired: &["AppearanceHost"],
+    },
 ];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each
