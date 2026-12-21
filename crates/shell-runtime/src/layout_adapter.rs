@@ -250,6 +250,7 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutPanes for LayoutAdapter<'_
         quantick_drawings::desk::persist_changed(&mut panes, store, now);
     }
 }
+
 /// The owner the control plane's layout calls write through, lent to the
 /// `Layouts` family.
 impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutOwner for LayoutAdapter<'_, S, C> {

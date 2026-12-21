@@ -539,8 +539,8 @@ impl<H: Lend<Layouts> + ?Sized> Call<H> for ApplyPresetInput {
     }
 }
 
-/// The preset named `id`, as the call and the UI command both look it up.
-pub fn preset_by_id(id: &str) -> Result<&'static LayoutPreset, ControlError> {
+/// The preset named `id`, or the refusal naming it.
+fn preset_by_id(id: &str) -> Result<&'static LayoutPreset, ControlError> {
     canvas_layout::preset(id).ok_or_else(|| {
         ControlError::invalid_request(format!(
             "no layout preset is named {id}; `describe` lists them"
