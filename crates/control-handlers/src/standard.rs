@@ -23,7 +23,7 @@ use quantick_control_host::{
 use crate::{
     JournalAccess, OpenTabs, TabDirectory,
     addressed_pane::AddressedPanePort,
-    alerts::AlertsHost,
+    alerts::Alerts,
     analysis::AnalysisTab,
     annotate::AnnotateHost,
     appearance::{AppearanceHost, AppearanceRead},
@@ -46,6 +46,7 @@ use crate::{
     indicator_host::IndicatorControlHost,
     interaction::InteractionLens,
     layout::LayoutHost,
+    lend::Lend,
     market_switch::SwitchHost,
     market_tab::MarketTabHost,
     market_windows::NativeWindowHost,
@@ -97,7 +98,7 @@ standard_host! {
                   + FlowConfigPane
                   + OpeningScalePort
                   + PaneMarks,
-    > + AlertsHost
+    > + Lend<Alerts>
     + AnnotateHost
     + AppearanceHost
     + AttentionHost

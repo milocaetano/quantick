@@ -7,7 +7,9 @@ mod scratch_dir;
 use std::fs;
 use std::process::Command;
 
-use quantick_guards::{GUARDS, app_lines, extension_boundary as boundary, graph, ui_tests};
+use quantick_guards::{
+    GUARDS, app_lines, docking, extension_boundary as boundary, graph, ui_tests,
+};
 use scratch_dir::ScratchDir;
 
 const SOURCE: &str = "\
@@ -89,6 +91,8 @@ fn fixture() -> ScratchDir {
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
     write_sec(graph::EXEMPTIONS_SECTION, "");
+    // The docking counts run beside this one in the CLI; the fixture holds none.
+    write_sec(docking::POLICY.section, "!budget 0\n");
     fs::write(root.join("crates/ui-egui/src/app.rs"), SOURCE).unwrap();
     // Lexical tokens deliberately keep & and the lifetime separate.
     write_sec(

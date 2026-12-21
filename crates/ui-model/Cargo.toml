@@ -35,6 +35,8 @@ serde.workspace = true
 serde_json.workspace = true
 # The wire shapes, for the surfaces that speak only them.
 quantick-control-wire = { path = "../control-wire" }
+# The call an alert definition change runs as, owned beside its handler.
+quantick-control-handlers = { path = "../control-handlers" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-stores = { path = "../stores" }
 quantick-session = { path = "../session" }

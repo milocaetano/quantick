@@ -69,7 +69,7 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
         HostEffect::Alerts(crate::alerts::Effects {
             request: Some(Box::new(AlertRequest::default())),
             preview: Some(cue(AlertSound::Question)),
-            command: None,
+            invoke: None,
         }),
         HostEffect::StrategyPopup(crate::strategy_popup::Effects {
             arm: Some(arm("second")),
@@ -82,7 +82,7 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
                 ..AlertRequest::default()
             })),
             preview: None,
-            command: None,
+            invoke: None,
         }),
     ]);
     assert_eq!(
@@ -96,22 +96,21 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
 /// Every alert command a frame's surfaces made runs, in the order they made it.
 #[test]
 fn alert_commands_keep_emission_order() {
-    let command = |expected_revision| {
+    let invoke = |expected_revision| {
         let id = quantick_alerts::AlertId(1);
-        let command = quantick_alerts::AlertCommand::Pause {
+        quantick_control_handlers::alerts::invoke(quantick_alerts::AlertCommand::Pause {
             id,
             expected_revision,
-        };
-        Box::new(command)
+        })
     };
     let alerts = |asked| {
         HostEffect::Alerts(crate::alerts::Effects {
-            command: Some(command(asked)),
+            invoke: Some(invoke(asked)),
             ..crate::alerts::Effects::default()
         })
     };
     let late = LateEffects::fold([alerts(1), HostEffect::BarSwitch(None), alerts(2)]);
-    assert_eq!(late.alert_commands, [*command(1), *command(2)]);
+    assert_eq!(late.alert_invokes, [invoke(1), invoke(2)]);
     assert_eq!(late.alerts, None, "a command is not a host request");
 }
 

@@ -35,7 +35,6 @@ use quantick_control::{error::codes, handshake::ProtocolLimits};
 use quantick_control_handlers::local_invoke::{self, LocalCall};
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_handlers::observer::PreparedDispatch;
-use quantick_control_handlers::{JournalAccess as _, alerts};
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_host::wire::known_error;
 use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
@@ -259,24 +258,6 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// lands without an action call; `None` without a process identity.
     pub fn hand_actor(&mut self) -> Option<ActorContext> {
         self.local_actor(ActorKind::HumanUi, None)
-    }
-
-    /// One alert definition change by the trader's hand, on the actor and
-    /// clock an `alerts.*` call from this window takes and journaled the
-    /// same way; refused without a process identity, as that call is.
-    pub fn alert_by_hand<H: alerts::AlertsHost + ?Sized>(
-        &mut self,
-        host: &mut H,
-        command: quantick_alerts::AlertCommand,
-    ) -> Result<Value, ControlError> {
-        let actor = self.hand_actor().ok_or_else(local_invoke::no_identity)?;
-        let now_ms = self.now_unix_ms();
-        alerts::apply(
-            host.alerts().alert_runtime(),
-            Some((self, &actor)),
-            now_ms,
-            command,
-        )
     }
 
     /// The trusted actor context for an action taken in this window by the

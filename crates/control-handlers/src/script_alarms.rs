@@ -16,7 +16,8 @@ use quantick_stores::script_alarms::{ScriptAlarmEntry, ScriptAlarmLog};
 use serde_json::Value;
 
 use crate::JournalAccess;
-use crate::alerts::AlertsHost;
+use crate::alerts::Alerts;
+use crate::lend::Lend;
 use crate::workspace_book::Journal;
 use quantick_control_host::actions::ActionRegistry;
 
@@ -24,22 +25,19 @@ use quantick_control_host::actions::ActionRegistry;
 /// The capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AlertsHost + ?Sized,
+    H: Lend<Alerts> + ?Sized,
 {
     register_typed::<Input, History, _, _>(registry, &wire::HISTORY, request)
 }
 
-fn request<H: AlertsHost + ?Sized, A>(
+fn request<H: Lend<Alerts> + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     run_typed(host, input, |host, input: wire::Input| {
-        Ok(history(
-            &host.alerts().alert_runtime().script_alarms,
-            &input,
-        ))
+        Ok(history(&host.lend().alert_runtime().script_alarms, &input))
     })
 }
 

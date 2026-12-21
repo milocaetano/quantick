@@ -29,6 +29,8 @@ use super::{
 pub(in crate::app) enum MenuCommand {
     /// What a named call also does, through the port its handler takes.
     Ui(UiCommand),
+    /// The named call itself, run as the trader's hand.
+    Invoke(quantick_control_wire::command::Invoke),
     /// `layers.visibility.set`: flip it on the focused pane, unless blocked.
     ToggleLayer(ChartLayer),
     /// `layout.tab.switch` to the layout at this strip position.

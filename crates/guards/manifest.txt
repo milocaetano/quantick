@@ -23,6 +23,17 @@ crates/ui-egui 51363
 ChartState 543
 QuantickApp 873
 
+[docking]
+# The old ways a capability docks, counted over production code: one `<token> <count>` entry each
+# and a `!budget` over their sum. Counts only fall; `--tighten` writes the cut. The tokens, their
+# trees and the converted families that must hold none are in crates/guards/src/docking.rs.
+!budget 138
+lent_host 16
+host_trait 25
+ui_command_variant 14
+handler_registration 70
+host_effect_arm 13
+
 [ui-test-lines]
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
