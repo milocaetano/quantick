@@ -5,9 +5,9 @@ use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use rust_decimal::Decimal;
 
-use crate::LiquidityHistory;
-use crate::config::HeatmapConfig;
-use crate::flow_read::*;
+use super::*;
+use crate::capture::CaptureConfig;
+use crate::history::LiquidityHistory;
 use crate::interaction::LiquidityEvidence;
 
 fn dec(value: &str) -> Decimal {
@@ -18,12 +18,11 @@ fn level(price: &str, quantity: &str) -> BookLevel {
     BookLevel::new(dec(price), dec(quantity)).unwrap()
 }
 
-fn config() -> HeatmapConfig {
-    HeatmapConfig {
-        enabled: true,
+fn config() -> CaptureConfig {
+    CaptureConfig {
         price_grouping: Decimal::ONE,
         liquidity_correlation_ms: 10,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     }
 }
 
@@ -40,7 +39,7 @@ fn print(agg_id: u64, timestamp_ms: i64, price: &str, side: Side) -> Trade {
 /// Bid 100 falls 3 -> 1 at 200 under a sell print there; ask 101 falls 4 -> 1
 /// at 300 with the nearest buy print 50 ms away; bid 99 grows at 400. Two
 /// prints share 250.
-fn history(config: HeatmapConfig) -> LiquidityHistory {
+fn history(config: CaptureConfig) -> LiquidityHistory {
     let mut history = LiquidityHistory::new(config);
     let snapshot = BookSnapshot::new(
         10,
@@ -219,16 +218,11 @@ fn a_page_pulls_only_what_it_visits() {
     );
 }
 
+/// The display knobs live in the view's settings, which the history reads
+/// only through `CaptureSettings::capture`: none reaches a read here.
 #[test]
 fn reductions_carry_evidence_whatever_the_display_hides() {
-    let hidden = HeatmapConfig {
-        show_unattributed_reductions: false,
-        show_aligned_depletion: false,
-        min_unattributed_reduction: 1.0,
-        min_unattributed_pull_share: 1.0,
-        ..config()
-    };
-    let history = history(hidden);
+    let history = history(config());
     let (events, end) = read(|visit| history.reductions(window(100, 1_000, 64), 1, visit));
     assert_eq!(end, FlowReadEnd::Complete);
     let facts: Vec<_> = events
@@ -261,7 +255,7 @@ fn reductions_carry_evidence_whatever_the_display_hides() {
 
 #[test]
 fn a_read_before_retention_reports_the_clip() {
-    let retained = HeatmapConfig {
+    let retained = CaptureConfig {
         retention_ms: 1_000,
         ..config()
     };
@@ -294,7 +288,7 @@ fn a_read_before_retention_reports_the_clip() {
 /// Bid 100 falls 3 -> 1 at `bid_at` and ask 101 falls 4 -> 2 at `ask_at`,
 /// after `prints` are recorded.
 fn two_reductions(
-    config: HeatmapConfig,
+    config: CaptureConfig,
     bid_at: i64,
     ask_at: i64,
     prints: &[Trade],
@@ -319,7 +313,7 @@ fn two_reductions(
 
 /// A 1_000 ms retention evicts the depth before the reduction at 1_000.
 fn evicted_depth_at_floor() -> LiquidityHistory {
-    let retained = HeatmapConfig {
+    let retained = CaptureConfig {
         retention_ms: 1_000,
         ..config()
     };
@@ -329,7 +323,7 @@ fn evicted_depth_at_floor() -> LiquidityHistory {
 /// A one-print cap evicts the print at 199, so the floor is 200 while the
 /// book before the reduction there is kept.
 fn evicted_print_at_floor() -> LiquidityHistory {
-    let capped = HeatmapConfig {
+    let capped = CaptureConfig {
         max_aggressions: 1,
         ..config()
     };
@@ -414,7 +408,7 @@ fn a_gap_is_read_as_its_own_interval() {
 
 #[test]
 fn a_resumed_read_clipped_by_retention_skips_nothing_at_the_floor() {
-    let capped = HeatmapConfig {
+    let capped = CaptureConfig {
         max_aggressions: 5,
         ..config()
     };
