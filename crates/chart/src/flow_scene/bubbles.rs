@@ -144,6 +144,16 @@ fn project_tape(
         std::borrow::Cow::Owned(context.bubbles().cloned().collect::<Vec<_>>())
     };
     if let Some((memory, past)) = context.past_tape {
+        let Some(past) = past else {
+            return quantick_orderflow::projection::project_held_tape_frame(
+                &memory.borrow(),
+                style,
+                geometry,
+                time,
+                prices,
+                context.projection.tape_facts.as_deref(),
+            );
+        };
         return quantick_orderflow::projection::project_past_tape_frame(
             &marks,
             &mut memory.borrow_mut(),

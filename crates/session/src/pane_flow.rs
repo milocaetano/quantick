@@ -941,6 +941,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.tape_dots.get_mut().clear();
         self.tape_rebuilds.get_mut().discard();
         self.past_dots.get_mut().clear();
+        *self.past_heat.get_mut() = Default::default();
         self.set_tape_end(quantick_orderflow::tape_view::TapeEnd::Live);
         let epoch = self.pane_tape.reset();
         self.published.frame = None;

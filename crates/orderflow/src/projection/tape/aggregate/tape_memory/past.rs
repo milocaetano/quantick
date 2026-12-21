@@ -4,6 +4,7 @@
 //! other panes keep a frozen block cache on the window's grid, rebuilt when
 //! its display epoch changes.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use rust_decimal::prelude::ToPrimitive as _;
@@ -47,6 +48,8 @@ pub struct PastTapeMemory {
     stable: Option<TapeDotMemory>,
     stable_block_ms: Option<i64>,
     stable_source: Option<stable::Source>,
+    /// Times the stable history reconciled a source's facts.
+    reconciliations: u64,
 }
 
 /// The inputs every block of one epoch is merged with.
@@ -60,22 +63,30 @@ struct BlockInputs<'a> {
 }
 
 impl TapeDotMemory {
-    /// The same offscreen budget follows stable groups back to live.
-    pub(super) fn trim_history(&mut self, view: TapeDotView, changed: bool) {
+    /// The same offscreen budget follows stable groups back to live; true
+    /// when it dropped any group.
+    pub(super) fn trim_history(&mut self, view: TapeDotView, changed: bool) -> bool {
         let Some(block_ms) = self.retained_bucket_ms else {
-            return;
+            return false;
         };
         let position = (view.now_ms, view.window_ms);
         if changed || self.retained_trim_at != Some(position) {
-            stable::trim(self, block_ms, view);
             self.retained_trim_at = Some(position);
+            return stable::trim(self, block_ms, view);
         }
+        false
     }
 }
 
 impl PastTapeMemory {
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// Times the stable history reconciled a held source's facts.
+    #[must_use]
+    pub fn reconciliations(&self) -> u64 {
+        self.reconciliations
     }
 
     #[must_use]
@@ -125,6 +136,8 @@ impl PastTapeMemory {
         self.stable_block_ms = None;
         self.stable_source = None;
         inputs.epoch = self.prepare(view, block_ms);
+        // Ordered once a frame, and only when a block settles.
+        let mut ordered = None;
         let first = view
             .now_ms
             .saturating_sub(view.window_ms)
@@ -145,7 +158,8 @@ impl PastTapeMemory {
             if start < tape.from_ms || end > tape.until_ms {
                 continue;
             }
-            let groups = settle_block(facts, start, end, &inputs);
+            let ordered = ordered.get_or_insert_with(|| by_window(facts, view.dot_window_ms));
+            let groups = settle_block(ordered, start, end, &inputs);
             // Frozen only once no print can still join it, and only whole.
             if end <= tape.settled_through_ms && whole {
                 self.blocks.insert(index, groups.clone());
@@ -196,8 +210,20 @@ impl PastTapeMemory {
     }
 }
 
+/// `facts` in [`settle_block`]'s order: by dot window, ties kept in place.
+fn by_window(facts: &[AggressionPrimitive], dot_window_ms: i64) -> Cow<'_, [AggressionPrimitive]> {
+    let key = |mark: &AggressionPrimitive| window_start(mark.first_timestamp_ms, dot_window_ms);
+    if facts.is_sorted_by_key(key) {
+        return Cow::Borrowed(facts);
+    }
+    let mut sorted = facts.to_vec();
+    sorted.sort_by_key(key);
+    Cow::Owned(sorted)
+}
+
 /// One cold causal pass over one block, at the window's pixels-per-ms; every
-/// group comes out settled.
+/// group comes out settled. `facts` are ordered by dot window ([`by_window`]),
+/// so the block is found by bisection, not a scan per block.
 fn settle_block(
     facts: &[AggressionPrimitive],
     start: i64,
@@ -205,19 +231,17 @@ fn settle_block(
     inputs: &BlockInputs<'_>,
 ) -> Vec<Group> {
     let epoch = inputs.epoch;
-    let block: Vec<_> = facts
-        .iter()
-        .filter(|mark| {
-            (start..end).contains(&window_start(mark.first_timestamp_ms, epoch.dot_window_ms))
-        })
-        .cloned()
-        .collect();
+    let window =
+        |mark: &AggressionPrimitive| window_start(mark.first_timestamp_ms, epoch.dot_window_ms);
+    let from = facts.partition_point(|mark| window(mark) < start);
+    let until = facts.partition_point(|mark| window(mark) < end);
+    let block = &facts[from..until];
     if block.is_empty() {
         return Vec::new();
     }
     let mut memory = TapeDotMemory::default();
     let _ = memory.project(
-        &block,
+        block,
         TapeDotView {
             now_ms: end,
             window_ms: end - start,

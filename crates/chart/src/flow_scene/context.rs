@@ -44,7 +44,9 @@ pub struct RenderContext<'a> {
     pub tape_prices: Option<PriceWindow>,
     pub tape_memory: Option<&'a RefCell<TapeDotMemory>>,
     pub tape_rebuilds: Option<(&'a dyn TapeProjector, &'a Arc<HeatmapProjection>)>,
-    pub past_tape: Option<(&'a RefCell<PastTapeMemory>, &'a PastTape)>,
+    /// A held tape's memory and frozen past; no past yet draws the history
+    /// the memory kept at the hold.
+    pub past_tape: Option<(&'a RefCell<PastTapeMemory>, Option<&'a PastTape>)>,
     pub tape_overlay: Option<&'a Arc<TapeOverlay>>,
     /// The frame's verdict on its current book (`VisibleOrderflow::current_book_live`).
     pub current_book_live: bool,
@@ -90,7 +92,7 @@ impl<'a> RenderContext<'a> {
     #[must_use]
     pub fn with_past_tape(
         mut self,
-        past: Option<(&'a RefCell<PastTapeMemory>, &'a PastTape)>,
+        past: Option<(&'a RefCell<PastTapeMemory>, Option<&'a PastTape>)>,
     ) -> Self {
         self.past_tape = past;
         self

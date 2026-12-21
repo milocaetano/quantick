@@ -125,6 +125,25 @@ pub fn project_past_tape_frame(
     ))
 }
 
+/// The held tape's frame before its first fold is published: the history
+/// [`PastTapeMemory::hold_live`] kept, moved onto the held clock.
+#[must_use]
+pub fn project_held_tape_frame(
+    memory: &PastTapeMemory,
+    style: &OrderflowRenderStyle,
+    geometry: TapeDotGeometry,
+    time: Option<(LiveEdge, i64)>,
+    prices: Option<PriceWindow>,
+    facts: Option<&TapeFacts>,
+) -> Option<TapeDotFrame> {
+    Some(memory.draw_held(
+        tape_view(time?, prices?, geometry, facts),
+        style.dot_sizing?,
+        &style.bubbles,
+        opening_bursts(style, facts),
+    ))
+}
+
 /// What [`project_tape_frame_with_overlay`] would ask of `memory` for this
 /// frame, measured without doing it ([`TapeRebuild`]).
 #[allow(clippy::too_many_arguments)]

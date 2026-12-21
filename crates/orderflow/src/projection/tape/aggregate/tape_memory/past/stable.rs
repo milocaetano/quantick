@@ -4,21 +4,24 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::super::{native_facts, window_start};
-use super::{BlockInputs, PastTapeMemory, settle_block};
+use super::{BlockInputs, PastTapeMemory, by_window, settle_block};
+use crate::config::BubbleStyle;
 use crate::projection::constants::MAX_PAST_BLOCKS;
 use crate::projection::{
-    AggressionPrimitive, HeatmapProjection, PastTape, TapeDotFrame, TapeDotMemory, TapeDotView,
+    AggressionPrimitive, DotSizing, HeatmapProjection, PastTape, TapeDotFrame, TapeDotMemory,
+    TapeDotView,
 };
 
-/// A held immutable publication needs one reconciliation. Navigation may
-/// expose facts evicted from the bounded cache, so it also participates.
+/// A held immutable publication needs one reconciliation; panning or zooming
+/// inside its span does not, since the span, not the view, bounds its facts.
+/// A trim that drops groups clears it, so navigation re-settles them.
 #[derive(Debug)]
 pub(super) struct Source {
     projection: Arc<HeatmapProjection>,
     evicted: Option<i64>,
     retained_from: Option<i64>,
-    now_ms: i64,
-    window_ms: i64,
+    from_ms: i64,
+    until_ms: i64,
 }
 
 impl PastTapeMemory {
@@ -46,6 +49,23 @@ impl PastTapeMemory {
         })
     }
 
+    /// The history [`Self::hold_live`] kept, drawn at `view` until the held
+    /// tape's first fold is published; empty when none was kept, never the
+    /// live clock's prints.
+    #[must_use]
+    pub fn draw_held(
+        &self,
+        view: TapeDotView,
+        sizing: DotSizing,
+        bubbles: &BubbleStyle,
+        opening_bursts: &[i64],
+    ) -> TapeDotFrame {
+        self.stable.as_ref().map_or_else(
+            || TapeDotMemory::default().draw_retained(&[], view, sizing, bubbles, &[]),
+            |memory| memory.draw_retained(&[], view, sizing, bubbles, opening_bursts),
+        )
+    }
+
     pub(super) fn project_stable(
         &mut self,
         facts: &[AggressionPrimitive],
@@ -70,8 +90,8 @@ impl PastTapeMemory {
             Arc::ptr_eq(&source.projection, &tape.projection)
                 && source.evicted == evicted
                 && source.retained_from == tape.retained_from_ms
-                && source.now_ms == view.now_ms
-                && source.window_ms == view.window_ms
+                && source.from_ms == tape.from_ms
+                && source.until_ms == tape.until_ms
         });
         let memory = self.stable.get_or_insert_with(TapeDotMemory::default);
         memory.epoch = Some(view);
@@ -84,6 +104,7 @@ impl PastTapeMemory {
         // Ownership is keyed on native facts, not the worker's fetch blocks;
         // only changed facts refresh their exact quantities.
         if !unchanged {
+            self.reconciliations += 1;
             let mut incoming = native_facts(
                 facts,
                 TapeDotView {
@@ -95,6 +116,7 @@ impl PastTapeMemory {
             );
             memory.replace_facts(&mut incoming, evicted, None, true);
             let unowned: Vec<_> = incoming.into_values().cloned().collect();
+            let unowned = by_window(&unowned, view.dot_window_ms);
             let first = tape.from_ms.div_euclid(tape.block_ms);
             let last = tape.until_ms.saturating_sub(1).div_euclid(tape.block_ms);
             for index in first..=last {
@@ -110,11 +132,13 @@ impl PastTapeMemory {
                 projection: Arc::clone(&tape.projection),
                 evicted,
                 retained_from: tape.retained_from_ms,
-                now_ms: view.now_ms,
-                window_ms: view.window_ms,
+                from_ms: tape.from_ms,
+                until_ms: tape.until_ms,
             });
         }
-        memory.trim_history(view, !unchanged);
+        if memory.trim_history(view, !unchanged) {
+            self.stable_source = None;
+        }
         memory.draw_retained(
             &[],
             view,
@@ -138,7 +162,8 @@ pub(super) fn bucket_count(memory: &TapeDotMemory, block_ms: i64) -> usize {
     buckets(memory, block_ms).len()
 }
 
-pub(super) fn trim(memory: &mut TapeDotMemory, block_ms: i64, view: TapeDotView) {
+/// Drops the farthest offscreen buckets past the budget; true when any went.
+pub(super) fn trim(memory: &mut TapeDotMemory, block_ms: i64, view: TapeDotView) -> bool {
     let first = view
         .now_ms
         .saturating_sub(view.window_ms)
@@ -158,6 +183,7 @@ pub(super) fn trim(memory: &mut TapeDotMemory, block_ms: i64, view: TapeDotView)
         .difference(&visible)
         .copied()
         .collect();
+    let trimmed = held.len() > MAX_PAST_BLOCKS;
     while held.len() > MAX_PAST_BLOCKS {
         let (Some(&oldest), Some(&newest)) = (held.first(), held.last()) else {
             break;
@@ -175,4 +201,5 @@ pub(super) fn trim(memory: &mut TapeDotMemory, block_ms: i64, view: TapeDotView)
             .frontier
             .retain(|group| group.mark.first_timestamp_ms.div_euclid(block_ms) != far);
     }
+    trimmed
 }

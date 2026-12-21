@@ -112,6 +112,54 @@ fn stable_past_keeps_groups_through_zoom_resize_uncovered_pan_and_return() {
 }
 
 #[test]
+fn stable_past_pans_inside_its_held_source_without_reconciling() {
+    let trades = tape();
+    let end = 202_000;
+    let source = past_at_window(&trades, end, WINDOW_MS);
+    let mut memory = PastTapeMemory::default();
+    let _ = stable_frame(&mut memory, &source, view(end, &source));
+    for step in 1..=3 {
+        let panned = view(end - step * 700, &source);
+        let warm = stable_frame(&mut memory, &source, panned);
+        let cold = stable_frame(&mut PastTapeMemory::default(), &source, panned);
+        assert!(!warm.marks.is_empty());
+        assert_eq!(warm.marks, cold.marks, "pan step {step}");
+        assert_eq!(warm.full_quantity, cold.full_quantity, "pan step {step}");
+    }
+    assert_eq!(memory.reconciliations(), 1, "a pan reuses the held source");
+}
+
+#[test]
+fn stable_past_resettles_trimmed_buckets_when_the_pan_returns() {
+    let trades = tape();
+    let end = 303_000;
+    let narrow = past_at_window(&trades, end, 3_000);
+    let wide = past_at_window(&trades, end, 300_000);
+    let at = |end_ms| TapeDotView {
+        now_ms: end_ms,
+        window_ms: 3_000,
+        ..view(end_ms, &narrow)
+    };
+    let back = at(end - 200_000);
+    let held = |memory: &mut PastTapeMemory, away: Option<TapeDotView>| {
+        let _ = stable_frame(memory, &narrow, at(end));
+        if let Some(away) = away {
+            let _ = stable_frame(memory, &wide, away);
+        }
+        stable_frame(memory, &wide, back)
+    };
+    let mut panned = PastTapeMemory::default();
+    let returned = held(&mut panned, Some(at(end)));
+    let direct = held(&mut PastTapeMemory::default(), None);
+    assert!(
+        !returned.marks.is_empty(),
+        "the trim must not blank the return"
+    );
+    assert_eq!(returned.marks, direct.marks);
+    assert!(panned.reconciliations() > 2, "the trim forces a re-settle");
+}
+
+#[test]
 fn stable_past_initial_grouping_matches_the_existing_typed_partition() {
     let trades = tape();
     let end = 202_000;
@@ -169,6 +217,37 @@ fn stable_live_past_live_transfer_keeps_memberships_and_accepts_later_facts_once
         "publication never adds a trade twice"
     );
     assert!(past.resume_live().is_none(), "ownership transfers once");
+}
+
+/// Before the held tape's first fold arrives, a pan draws the groups the
+/// hold kept on the new clock, the same the fold then shows.
+#[test]
+fn stable_hold_draws_its_kept_groups_on_the_panned_clock_before_the_fold() {
+    let trades = tape();
+    let end = 202_000;
+    let tape = past_at_window(&trades, end, WINDOW_MS);
+    let (sizing, bubbles, lane) = stable_style();
+    let mut live = TapeDotMemory::default();
+    let _ = live.project(
+        &tape.projection.aggressions,
+        view(end, &tape),
+        sizing,
+        &bubbles,
+        &lane,
+        &[],
+    );
+    let mut past = PastTapeMemory::default();
+    let none = past.draw_held(view(end, &tape), sizing, &bubbles, &[]);
+    assert!(none.marks.is_empty(), "no kept history draws nothing");
+    past.hold_live(live);
+    let panned = view(end - 2_000, &tape);
+    let carried = past.draw_held(panned, sizing, &bubbles, &[]);
+    assert!(
+        !carried.marks.is_empty(),
+        "a pan before the fold is never blank"
+    );
+    let folded = stable_frame(&mut past, &tape, panned);
+    assert_shared_groups(&carried, &folded, panned);
 }
 
 #[test]
