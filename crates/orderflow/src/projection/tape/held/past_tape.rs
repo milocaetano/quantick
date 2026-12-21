@@ -541,7 +541,7 @@ fn past_marks(
     projection.aggression_reference = settled.aggression_reference;
     projection.summary_reference = settled.summary_reference;
     let read = FoldRead {
-        key: TapeKey::of(config, dots.tape_window_ms),
+        key: TapeKey::of(history, dots.tape_window_ms),
         recorded: history.counters().aggressions_recorded,
         reach_ms,
         coverage,

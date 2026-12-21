@@ -49,6 +49,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.bbo.observe(timestamp_ms, Some(generation), &self.book);
         self.observe_heat_scale(timestamp_ms);
         self.counters.snapshots += 1;
+        self.epoch = self.epoch.wrapping_add(1);
         self.prune(timestamp_ms);
         Ok(())
     }

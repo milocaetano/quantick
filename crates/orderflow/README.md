@@ -54,16 +54,24 @@ bar, drawn to its last print, keeps the bands its tile kept over the whole
 bar, cut at the slot's end. A hover over one bar's piece of a long band
 reports that bar's slots.
 
-The engine's caches, and what each one is keyed on:
+The engine's caches, and what each one is keyed on. A cache that must not
+outlive a reset keys on the history's epoch (the core's
+`LiquidityHistory::epoch`: a snapshot, a gap or a regroup advances it, and a
+symbol's new history starts past the old one's), and where it reads
+settings, on a `CacheEpoch` (`cache_epoch.rs`): that epoch and a fixed hash
+of the settings it reads, so neither a reset nor a setting is listed by
+hand. Retention and the caps cut history on nearly every update, so a cache
+that reads a cut keeps its own finer key for it. `engine_shadow_tests.rs`
+checks every cached frame against a fresh engine over a seeded script.
 
 | Cache | Holds | Keyed on |
 | --- | --- | --- |
 | `SettledCache.half` (`engine/project.rs`) | the settled half last built | layout, dot rungs, seam, bar timeline and history versions; new history waits for `SettledAge::Due` |
-| `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, its tile (`heat_blocks/tiles.rs`), and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value (the marks' also hold the settings they read; a tile its cap share, opacity, row ranking and the history's restart cutoff) |
+| `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, its tile (`heat_blocks/tiles.rs`), and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value: the history's epoch, grouping, rows, tape form and whether reductions are wanted; the marks' and a tile's also the `CacheEpoch` of every closed-bar setting (a rare setting change rebuilds them); a tile its cap share and the history's restart cutoff |
 | `LiveKey` + last frame (`engine/project.rs`) | the last frame | the request, the history version, the settings but painter-only ones, whether a tape is held; a drag builds every frame it asks for (about 3-5 ms on the full-depth book, the sealed bars' tiles shared, beside a tape too; a bar seen only at the slice's right edge is swept each frame) |
-| `TapeSeal` (`projection/tape/seal/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
-| `ViewAsk.held` (`engine/past_tape.rs`) | the tape held at a past instant; what its cells were folded from (`projection/tape/held/past_fold.rs`), so the next fold copies the windows no print since reached; where its book sweep stopped and the coloured bands of the runs that ended before then (`projection/tape/held/past_book.rs`) | the tape: its own end, window and price rows (`PastTape::reused_at`); the fold: its `TapeKey`, prints recorded, coverage and mark placement; the book: its blocks, lead, price rows, grouping, the settings, snapshots and gaps, the sweep's start, and no prune reaching the runs it read |
-| `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
+| `TapeSeal` (`projection/tape/seal/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the history's epoch, the settings the fold reads, window and native bucket |
+| `ViewAsk.held` (`engine/past_tape.rs`) | the tape held at a past instant; what its cells were folded from (`projection/tape/held/past_fold.rs`), so the next fold copies the windows no print since reached; where its book sweep stopped and the coloured bands of the runs that ended before then (`projection/tape/held/past_book.rs`) | the tape: its own end, window and price rows (`PastTape::reused_at`), and a frozen tape the history's epoch; the fold: its `TapeKey`, prints recorded, coverage and mark placement; the book: its blocks, lead, price rows, grouping, its `CacheEpoch`, the sweep's start, and no prune reaching the runs it read |
+| `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs, the exact lane's runs (`lane_heat/run_cache.rs`) and the current book's rows | the history's epoch and the runs it folded |
 
 The desktop chart is the first consumer: `book_worker` owns one `BookEngine`
 on a thread the app starts through `quantick_backpressure::worker`, and `orderflow_view` and `pane/flow_drawing`

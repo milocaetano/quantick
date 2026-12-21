@@ -46,6 +46,26 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.counters
     }
 
+    /// Advances on every event that replaces what the history held instead
+    /// of extending it: a snapshot installed, a gap opened, the capture
+    /// bucket reset or resized. A cache built under another epoch read a
+    /// history this one no longer is. Retention and the caps cut history
+    /// too, but on nearly every update under retention, so they are not an
+    /// epoch: a cache that reads a cut keys the cut itself
+    /// ([`Self::truncated_through_ms`], [`Self::book_eviction`]).
+    #[must_use]
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// This history as the successor of one at epoch `previous`, so a cache
+    /// that outlives the history it read never matches this one.
+    #[must_use]
+    pub fn succeeding(mut self, previous: u64) -> Self {
+        self.epoch = previous.wrapping_add(1);
+        self
+    }
+
     /// Whether a generation is open: a snapshot installed and no gap since.
     #[must_use]
     pub fn is_synchronized(&self) -> bool {

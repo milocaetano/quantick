@@ -295,6 +295,8 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     gaps: VecDeque<CoverageGap>,
     pending_gap: Option<usize>,
     counters: HistoryCounters,
+    /// [`Self::epoch`].
+    epoch: u64,
     /// The book's best bid and ask over time ([`BboTrail`]). Its bytes are left out of
     /// `approximate_history_bytes`, like `aggression_max_ms`; retention and the cap
     /// prune it beside the runs.
@@ -337,6 +339,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             gaps: VecDeque::new(),
             pending_gap: None,
             counters: HistoryCounters::default(),
+            epoch: 0,
             bbo: BboTrail::default(),
             heat_scales: heat_scale::HeatScaleLog::default(),
         }

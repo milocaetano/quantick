@@ -60,9 +60,9 @@ pub(crate) struct LaneRuns {
     /// The prices held: the window's when swept whole, and as much again
     /// above and below, so a window moving inside them continues.
     band: (Decimal, Decimal),
-    /// The history's runs closed, evicted and created, its archive and its
-    /// open levels when last read.
-    seen: [u64; 5],
+    /// The history's epoch when last read: runs never continue across a
+    /// reset or a regroup.
+    epoch: u64,
     /// Every range's quantity before this instant is final.
     frontier_ms: i64,
     /// Runs ending at or before this were dropped; an earlier window refolds.
@@ -126,8 +126,8 @@ impl LaneRuns {
             return Err(sweep(history, grouping, window));
         }
         let widths = (history.config().price_grouping, grouping.bucket_width);
-        let seen = counts(history);
-        if !self.continues(history, widths, seen, window, render_end) {
+        let epoch = history.epoch();
+        if !self.continues(history, widths, epoch, window, render_end) {
             #[cfg(test)]
             let refolds = self.refolds + 1;
             let height = window.price_high - window.price_low;
@@ -141,7 +141,7 @@ impl LaneRuns {
                 ..Self::default()
             };
         }
-        self.seen = seen;
+        self.epoch = epoch;
         self.prune(window.start_ms);
         let stitched = self.stitch(history, grouping, window);
         let frontier_ms = history
@@ -189,27 +189,21 @@ impl LaneRuns {
         self.per_bucket.range((Excluded(low), Excluded(high)))
     }
 
-    /// Whether the history since the last pass only closed, opened and
-    /// evicted (none of what the window shows) runs.
+    /// Whether the history since the last pass, in the same epoch, only
+    /// closed, opened and evicted (none of what the window shows) runs.
     fn continues(
         &self,
         history: &LiquidityHistory,
         widths: (Decimal, Decimal),
-        seen: [u64; 5],
+        epoch: u64,
         window: GroupingWindow,
         render_end: i64,
     ) -> bool {
         let start_ms = window.start_ms;
-        let delta = |index: usize| i128::from(seen[index]) - i128::from(self.seen[index]);
-        // A reset or a regroup clears the archive or the open levels without
-        // closing or evicting them.
-        let archive = delta(3) == delta(0) - delta(1);
-        let open = delta(4) == delta(2) - delta(0);
         self.widths == Some(widths)
+            && self.epoch == epoch
             && self.band.0 <= window.price_low
             && window.price_high <= self.band.1
-            && archive
-            && open
             && history
                 .runs_evicted_through_ms()
                 .is_none_or(|evicted| evicted <= start_ms)
@@ -394,19 +388,6 @@ fn rank_of(order: &Order, (quantity, peak, since_ms): Depth) -> Rank {
         peak,
         since_ms,
     )
-}
-
-/// The history's runs closed, evicted and created, its archive's length and
-/// its open levels.
-fn counts(history: &LiquidityHistory) -> [u64; 5] {
-    let counters = history.counters();
-    [
-        counters.runs_closed,
-        counters.runs_evicted,
-        counters.runs_created,
-        history.archived_run_count() as u64,
-        history.active_level_count() as u64,
-    ]
 }
 
 /// The window's runs read from the history at once.

@@ -34,6 +34,9 @@ pub(super) struct ViewAsk {
     /// they ask for the whole span at once, the oracle a resumed fold equals.
     #[cfg(test)]
     pub(super) folds_whole: bool,
+    /// The price rows a shadow engine opens on: those its original held.
+    #[cfg(test)]
+    pub(super) rows: Option<super::price_rows::PriceRows>,
 }
 
 /// The held tape and what the next fold and read go on from. Its fold and
@@ -44,6 +47,9 @@ pub(super) struct HeldTape {
     /// folded from change ([`PastTape::reused_at`]), or still being folded
     /// piece by piece ([`FoldStep`]).
     tape: Arc<PastTape>,
+    /// The history's epoch it was folded in: a tape frozen in another one,
+    /// as of a symbol's book before a reset, is never reused.
+    epoch: u64,
     /// What its marks were folded from (`projection/tape/held/past_fold.rs`).
     fold: Option<PastFold>,
     /// What its book was read from (`projection/tape/held/past_book.rs`).
@@ -145,6 +151,9 @@ impl BookEngine {
         clock: &mut Stopwatch<'_>,
     ) {
         let started = clock.start();
+        let epoch = self.history.epoch();
+        // A tape from another epoch is gone on from, never reused whole.
+        let frozen = held.as_ref().is_some_and(|held| held.epoch == epoch);
         let (tape, fold, book, pass, shown) = held.map_or_else(Default::default, |held| {
             (Some(held.tape), held.fold, held.book, held.pass, held.shown)
         });
@@ -160,7 +169,7 @@ impl BookEngine {
         let drawn = PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
             let ask = (request, settled, dots, (visible, rows));
             let previous = (tape, fold.as_ref(), pass, whole);
-            self.project_past(ask, previous, refolds_the_same, &mut reads)
+            self.project_past(ask, previous, (refolds_the_same, frozen), &mut reads)
         });
         let (book, read) = reads.finish();
         // A fold going on from a stopped one journals only its start and end.
@@ -201,6 +210,7 @@ impl BookEngine {
         };
         self.view.held = Some(HeldTape {
             tape,
+            epoch,
             fold,
             book,
             pass: next,
@@ -212,7 +222,7 @@ impl BookEngine {
     /// and what its fold did when it folded. `held` is the tape held so far
     /// and what its marks were folded from; `refolds_the_same` when it was
     /// folded from this request, settings and history, so only the held end
-    /// can differ.
+    /// can differ; `reusable` when it was folded in the history's epoch.
     fn project_past(
         &self,
         (request, settled, dots, prices): (
@@ -222,7 +232,7 @@ impl BookEngine {
             (PriceWindow, PriceWindow),
         ),
         (held, fold, pass, whole): HeldSoFar<'_>,
-        refolds_the_same: bool,
+        (refolds_the_same, reusable): (bool, bool),
         reads: &mut BookRead<'_>,
     ) -> Option<(Arc<PastTape>, Option<HeldFold>, FoldPass)> {
         let end_ms = self
@@ -243,7 +253,7 @@ impl BookEngine {
             .map_or(0, |zoom| zoom.tape_lead_ms(window_ms));
         let lead = (lead_ms, request.tape_lead_capped());
         // A tape whose fold stopped short is gone on from, never reused.
-        let reusable = held.as_ref().filter(|_| pass.pending == 0);
+        let reusable = held.as_ref().filter(|_| reusable && pass.pending == 0);
         if let Some(reused) = reusable.and_then(|held| {
             held.reused_at(
                 (latest_end, window_ms),

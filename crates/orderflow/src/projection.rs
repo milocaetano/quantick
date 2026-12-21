@@ -6,6 +6,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
 
 use super::LiquidityHistory;
+use super::cache_epoch::CacheEpoch;
 use super::config::{DisplayGrouping, HeatmapConfig, IntensityMode};
 use super::grouping::EffectiveGrouping;
 pub use super::interaction::LiquidityEvidence;
@@ -237,6 +238,7 @@ pub fn project_settled_grouped(
         open_run_end_ms,
         key,
         tile_cap,
+        epoch: CacheEpoch::of(history, &heat_blocks::settled_settings(config)),
     };
     let heat = if depth_enabled {
         blocks.assemble(&heat_ask)

@@ -150,7 +150,10 @@ impl BookEngine {
         self.auto_base = true;
         self.venue_price_step = None;
         self.reference_price = None;
-        self.history = LiquidityHistory::new(price_rows::history_config(&self.config));
+        // The new history starts past the old one's epoch: no cache built
+        // on the old symbol's book can match it.
+        self.history = LiquidityHistory::new(price_rows::history_config(&self.config))
+            .succeeding(self.history.epoch());
         self.status = CaptureStatus::Disabled;
         self.generation_floor = 0;
         self.latest_generation = None;
@@ -233,3 +236,7 @@ mod live_perf_tests;
 #[cfg(test)]
 #[path = "engine_rebuild_cause_tests.rs"]
 mod rebuild_cause_tests;
+
+#[cfg(test)]
+#[path = "engine_shadow_tests.rs"]
+mod shadow_tests;
