@@ -20,6 +20,14 @@ pub const DEFAULT_ADAPTIVE_ROWS: u32 = 128;
 pub const MIN_ADAPTIVE_ROWS: u32 = 16;
 pub const MAX_ADAPTIVE_ROWS: u32 = 2_000;
 pub const MAX_DISPLAY_GROUP_MULTIPLE: u32 = 1_000_000;
+/// Default history window: ten hours, so a whole futures day (B3 trades from
+/// 09:00 to 18:25) keeps its story — every bubble since the open, and where a
+/// wall lived, when it was eaten and when it was pulled. The run, aggression
+/// and byte caps still bound it.
+pub const DEFAULT_RETENTION_MS: i64 = 10 * 60 * 60 * 1_000;
+pub const DEFAULT_BUBBLE_CLUSTER_MS: i64 = 200;
+/// Default distance accepted when correlating a depth reduction and aggression.
+pub const DEFAULT_LIQUIDITY_CORRELATION_MS: i64 = 250;
 pub const MAX_BUBBLE_CLUSTER_MS: i64 = 2_000;
 pub const MAX_LIQUIDITY_CORRELATION_MS: i64 = 10_000;
 
@@ -59,7 +67,7 @@ impl DisplayGrouping {
         }
     }
 
-    pub(crate) fn sanitized(self) -> Self {
+    pub fn sanitized(self) -> Self {
         match self {
             Self::Native => Self::Native,
             Self::Multiple(multiple) => {
@@ -139,6 +147,30 @@ pub struct CaptureConfig {
     /// Full-size quantity when [`Self::size_reference`] is
     /// [`BubbleSizeReference::Fixed`]; zero when none is pinned.
     pub fixed_size_reference: Decimal,
+}
+
+/// The capture defaults. The view's config takes each field from these but
+/// the bubble size reference, which its bubble style owns.
+impl Default for CaptureConfig {
+    fn default() -> Self {
+        Self {
+            price_grouping: Decimal::new(1, 2),
+            retention_ms: DEFAULT_RETENTION_MS,
+            bubble_cluster_ms: DEFAULT_BUBBLE_CLUSTER_MS,
+            liquidity_correlation_ms: DEFAULT_LIQUIDITY_CORRELATION_MS,
+            max_history_runs: 500_000,
+            // A WIN day is several hundred thousand aggressions after deal coalescing.
+            max_history_bytes: 160 * 1024 * 1024,
+            max_aggressions: 1_000_000,
+            intensity_mode: IntensityMode::BookScale,
+            // Above one so quiet liquidity sinks into the dark canvas and only
+            // real walls glow; below one paints a dense book edge-to-edge.
+            gamma: 1.8,
+            heat_profile: HeatProfile::default(),
+            size_reference: BubbleSizeReference::default(),
+            fixed_size_reference: Decimal::ZERO,
+        }
+    }
 }
 
 impl CaptureConfig {

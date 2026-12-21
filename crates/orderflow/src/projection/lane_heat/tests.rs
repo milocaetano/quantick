@@ -647,7 +647,7 @@ fn an_unchanged_book_is_read_once() {
 /// where a wall that left dates the row by the level still standing.
 #[test]
 fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
-    use crate::history::heat_scale_tests::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
+    use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
     // Forty seconds on, twenty bid levels hold sixteen times their size and
     // leave twenty seconds later; the first is odd, so two rows of two
     // levels hold a wall and a level that stays. The book ticks every second.

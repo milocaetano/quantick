@@ -8,7 +8,7 @@
 
 use super::runs::{ViewEdge, aggregate_book, quantity_diverged};
 use super::*;
-use crate::{HeatmapConfig, LiquidityHistory};
+use crate::capture::CaptureConfig;
 use quantick_orderbook::BookLevel;
 
 /// The full-book reconcile the incremental path replaced, kept verbatim as
@@ -153,12 +153,11 @@ fn side_updates(
 }
 
 fn run_scenario(scenario: &Scenario) -> Seen {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: scenario.grouping,
         retention_ms: 1_000,
         max_history_runs: 400,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut rng = Rng(scenario.seed);
     let mut snapshot_levels = |side| {

@@ -60,7 +60,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
 
     /// Rebuild capture buckets while retaining the tape's exact executions.
     /// Automatic inference can arrive after the opening burst but before L2.
-    pub(crate) fn resize_capture_grouping(
+    pub fn resize_capture_grouping(
         &mut self,
         grouping: Decimal,
     ) -> Result<GroupingReset, HistoryError> {

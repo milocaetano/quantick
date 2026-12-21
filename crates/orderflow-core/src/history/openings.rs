@@ -74,7 +74,7 @@ impl RecordedOpenings {
         self.0.binary_search(&window).is_ok()
     }
 
-    pub(crate) fn merge(&mut self, windows: &[i64]) {
+    pub fn merge(&mut self, windows: &[i64]) {
         for &window in windows {
             self.observe(window);
         }

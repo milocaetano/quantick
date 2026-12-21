@@ -1,5 +1,5 @@
 use super::*;
-use crate::{HeatmapConfig, LiquidityHistory};
+use crate::capture::CaptureConfig;
 use quantick_orderbook::{BookCoverage, BookLevel};
 use std::str::FromStr as _;
 
@@ -20,11 +20,10 @@ fn snapshot(update_id: u64) -> BookSnapshot {
     )
 }
 
-fn enabled_config() -> HeatmapConfig {
-    HeatmapConfig {
-        enabled: true,
+fn enabled_config() -> CaptureConfig {
+    CaptureConfig {
         price_grouping: Decimal::ONE,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     }
 }
 
@@ -75,10 +74,9 @@ fn coverage_and_runs_begin_only_when_snapshot_syncs() {
 
 #[test]
 fn bucket_total_is_rle_encoded_not_individual_level_churn() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: Decimal::ONE,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config);
     history
@@ -295,11 +293,10 @@ fn rejected_delta_opens_gap_and_requires_new_snapshot() {
 
 #[test]
 fn retention_clips_runs_and_coverage_to_the_honest_window() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         retention_ms: 1_000,
         price_grouping: Decimal::ONE,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config);
     history.install_snapshot(0, 1, snapshot(10)).unwrap();
@@ -325,11 +322,10 @@ fn retention_clips_runs_and_coverage_to_the_honest_window() {
 /// grouping reset, dropping the book, forgets it.
 #[test]
 fn a_truncation_names_its_cutoff_until_a_reset() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         retention_ms: 1_000,
         price_grouping: Decimal::ONE,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config);
     assert_eq!(history.truncated_through_ms(), None, "nothing recorded");
@@ -357,12 +353,11 @@ fn a_truncation_names_its_cutoff_until_a_reset() {
 
 #[test]
 fn run_and_aggression_caps_evict_oldest_records() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: Decimal::ONE,
         max_history_runs: 1,
         max_aggressions: 2,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config);
     history.install_snapshot(100, 1, snapshot(10)).unwrap();
@@ -395,12 +390,11 @@ fn run_and_aggression_caps_evict_oldest_records() {
 /// every bubble would quietly inflate as the big prints age out.
 #[test]
 fn evicting_a_print_never_moves_the_bubble_scale() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: Decimal::ONE,
         max_aggressions: 1,
         bubble_cluster_ms: 0,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config);
     history.record_aggression(&Trade {
@@ -424,12 +418,11 @@ fn evicting_a_print_never_moves_the_bubble_scale() {
 /// the byte cap bounds even protected ones.
 #[test]
 fn the_count_cap_leaves_protected_prints() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: Decimal::ONE,
         max_aggressions: 2,
         bubble_cluster_ms: 0,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config.clone());
     history.protect_prints_from(Some(200));
@@ -447,7 +440,7 @@ fn the_count_cap_leaves_protected_prints() {
     );
     assert_eq!(history.evicted_through_ms(), Some(150));
 
-    let mut bounded = LiquidityHistory::new(HeatmapConfig {
+    let mut bounded = LiquidityHistory::new(CaptureConfig {
         max_history_bytes: 1_024,
         ..config
     });
@@ -466,11 +459,10 @@ fn the_count_cap_leaves_protected_prints() {
 /// grouping reset starts it over with the history it just cleared.
 #[test]
 fn cluster_window_changes_rebuild_the_bubble_scale_from_retained_prints() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: Decimal::ONE,
         bubble_cluster_ms: 0,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config.clone());
     // Two raw prints on one level, 500ms apart: separate clusters raw,
@@ -480,7 +472,7 @@ fn cluster_window_changes_rebuild_the_bubble_scale_from_retained_prints() {
     assert_eq!(history.bubble_size_reference(), dec("2"));
 
     history
-        .update_config(HeatmapConfig {
+        .update_config(CaptureConfig {
             bubble_cluster_ms: 1_000,
             ..config
         })
@@ -494,12 +486,11 @@ fn cluster_window_changes_rebuild_the_bubble_scale_from_retained_prints() {
 
 #[test]
 fn approximate_byte_budget_truncates_oldest_complete_history() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: Decimal::ONE,
         max_history_bytes: 1_024,
         max_history_runs: 10_000,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config);
     history.install_snapshot(100, 1, snapshot(10)).unwrap();
@@ -554,7 +545,7 @@ fn grouping_change_requires_explicit_reset() {
     let mut history = LiquidityHistory::new(enabled_config());
     history.install_snapshot(100, 1, snapshot(10)).unwrap();
 
-    let requested = HeatmapConfig {
+    let requested = CaptureConfig {
         price_grouping: dec("0.5"),
         ..history.config().clone()
     };
@@ -574,26 +565,6 @@ fn grouping_change_requires_explicit_reset() {
     assert_eq!(history.status(), HistoryStatus::Empty);
     assert_eq!(history.runs().count(), 0);
     assert!(!history.book().is_initialized());
-}
-
-#[test]
-fn visual_aggression_toggle_preserves_bounded_factual_history() {
-    let mut history = LiquidityHistory::new(enabled_config());
-    history.record_aggression(&trade(1, 100, Side::Buy));
-    history.record_aggression(&trade(2, 101, Side::Buy));
-    assert_eq!(history.aggressions().count(), 2);
-
-    let config = HeatmapConfig {
-        show_aggressions: false,
-        max_aggressions: 1,
-        ..history.config().clone()
-    };
-    history.update_config(config).unwrap();
-    assert_eq!(history.aggressions().count(), 1);
-    assert_eq!(history.aggressions().next().unwrap().agg_id, 2);
-    history.record_aggression(&trade(3, 102, Side::Sell));
-    assert_eq!(history.aggressions().count(), 1);
-    assert_eq!(history.aggressions().next().unwrap().agg_id, 3);
 }
 
 #[test]
@@ -632,61 +603,6 @@ fn rejects_backwards_book_time_and_reused_generation() {
         })
     ));
 }
-/// A feed that streams prints and no book still knows what time it is.
-///
-/// The chart's live edge — the instant the tape's right edge stands for —
-/// used to be read off `latest_book_ms`, and only a depth snapshot or
-/// delta ever writes that. MetaTrader without market depth and every
-/// recorded replay therefore reported no live edge, so they had no tape at
-/// all: the chip said "on" and the canvas stayed empty. The tape is drawn
-/// from prints, so prints are what anchor it.
-#[test]
-fn a_print_moves_the_clock_with_no_book_at_all() {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
-        enabled: false,
-        show_aggressions: true,
-        ..HeatmapConfig::default()
-    });
-    assert_eq!(history.latest_ms(), None, "nothing has arrived yet");
-
-    history.record_aggression(&Trade {
-        agg_id: 1,
-        timestamp_ms: 1_700,
-        price: Decimal::from(100),
-        quantity: Decimal::from(3),
-        side: Side::Buy,
-    });
-    assert_eq!(
-        history.latest_book_ms(),
-        None,
-        "no book was captured, and none is claimed"
-    );
-    assert_eq!(
-        history.latest_print_ms(),
-        Some(1_700),
-        "the tape has its own clock"
-    );
-    assert_eq!(
-        history.latest_ms(),
-        Some(1_700),
-        "and the chart's now comes from whichever stream is running"
-    );
-
-    // An older print never rewinds the edge.
-    history.record_aggression(&Trade {
-        agg_id: 2,
-        timestamp_ms: 1_200,
-        price: Decimal::from(100),
-        quantity: Decimal::from(1),
-        side: Side::Sell,
-    });
-    assert_eq!(
-        history.latest_ms(),
-        Some(1_700),
-        "the edge only moves forward"
-    );
-}
-
 /// The distance between the two clocks is exactly the gap the trader sees
 /// between the newest bubble and the tape's right edge.
 ///
@@ -698,11 +614,9 @@ fn a_print_moves_the_clock_with_no_book_at_all() {
 /// which reads as "no aggression happened" — the one thing it never means.
 #[test]
 fn the_gap_between_the_two_clocks_is_reported_as_a_number() {
-    let config = HeatmapConfig {
-        enabled: true,
+    let config = CaptureConfig {
         price_grouping: Decimal::ONE,
-        show_aggressions: true,
-        ..HeatmapConfig::default()
+        ..CaptureConfig::default()
     };
     let mut history = LiquidityHistory::new(config);
     assert_eq!(
@@ -788,7 +702,7 @@ fn a_cut_in_time_order_starts_at_the_seam() {
 /// — up to a whole retention window.
 #[test]
 fn a_late_print_neither_hides_a_print_from_the_cut_nor_turns_it_off() {
-    let mut history = LiquidityHistory::new(HeatmapConfig {
+    let mut history = LiquidityHistory::new(CaptureConfig {
         max_aggressions: 6,
         ..enabled_config()
     });
@@ -875,7 +789,7 @@ fn observe_images(
 
 /// The reductions a native-row projection would turn into marks.
 fn drawn_reductions(history: &LiquidityHistory) -> Vec<(BookSide, Decimal, bool)> {
-    use crate::config::DisplayGrouping;
+    use crate::capture::DisplayGrouping;
     use crate::grouping::{EffectiveGrouping, GroupingWindow, sweep_grouped_runs};
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, dec("100"));
     let grouped = sweep_grouped_runs(

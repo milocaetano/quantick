@@ -241,14 +241,14 @@ pub struct SweepCut {
 /// The base-bucket sizes standing in one visual range, each with when its
 /// run began, and their counts.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Sizes(BTreeMap<(Decimal, i64), u32>);
+pub struct Sizes(BTreeMap<(Decimal, i64), u32>);
 
 impl Sizes {
-    pub(crate) fn add(&mut self, quantity: Decimal, began_ms: i64) {
+    pub fn add(&mut self, quantity: Decimal, began_ms: i64) {
         *self.0.entry((quantity, began_ms)).or_default() += 1;
     }
 
-    pub(crate) fn remove(&mut self, quantity: Decimal, began_ms: i64) {
+    pub fn remove(&mut self, quantity: Decimal, began_ms: i64) {
         if let Some(count) = self.0.get_mut(&(quantity, began_ms)) {
             *count -= 1;
             if *count == 0 {
@@ -258,7 +258,7 @@ impl Sizes {
     }
 
     /// The largest size standing; zero when none does.
-    pub(crate) fn peak(&self) -> Decimal {
+    pub fn peak(&self) -> Decimal {
         self.0
             .last_key_value()
             .map_or(Decimal::ZERO, |((size, _), _)| *size)
@@ -268,7 +268,7 @@ impl Sizes {
     /// a range is dated by ([`VisualLiquidityRun::since_ms`]), so it reads
     /// its largest level on the scale that level reads alone, at every
     /// grouping and wherever the window or a fold's floor clips it.
-    pub(crate) fn peak_began_ms(&self) -> Option<i64> {
+    pub fn peak_began_ms(&self) -> Option<i64> {
         self.0.last_key_value().map(|((_, began_ms), _)| *began_ms)
     }
 
@@ -656,7 +656,7 @@ fn transition_is_inside_coverage(
 }
 
 /// A resting side's rank in deterministic orders: bids before asks.
-pub(crate) fn side_key(side: RestingSide) -> u8 {
+pub fn side_key(side: RestingSide) -> u8 {
     match side {
         quantick_orderbook::BookSide::Bid => 0,
         quantick_orderbook::BookSide::Ask => 1,

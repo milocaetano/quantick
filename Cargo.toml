@@ -20,6 +20,7 @@ members = [
     "crates/indicators",
     "crates/orderbook",
     "crates/orderflow",
+    "crates/orderflow-core",
     "crates/pine",
     "crates/replay",
     "crates/sim",
