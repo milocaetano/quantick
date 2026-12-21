@@ -3,7 +3,7 @@
 //! Contract: [`HeatBlocks::assemble`] returns the drafts, run quantities and
 //! reductions one sweep of the whole window returns. A bar sealed by the
 //! tape's own rule ([`super::seal_from_ms`], never before the book passed
-//! it) is swept once into a [`HeatBlock`] keyed by its open under a
+//! it) is swept once into a [`HeatBlock`] keyed by its span under a
 //! [`BlockEpoch`] compared by value; every later build sweeps only what no
 //! block holds (the open zone, a bar the window clips, a bar never sealed
 //! here) and stitches the pieces. Without a tape each bar a block fits is
@@ -153,12 +153,16 @@ impl HeatBlockStats {
     }
 }
 
-/// The settled heat of sealed bars, keyed by bar open ([`HeatBlock`]), and
+/// A sealed bar's `(open_ms, end_ms)`: Tick bars can share an open, never
+/// a span.
+type BarKey = (i64, i64);
+
+/// The settled heat of sealed bars, keyed by bar span ([`HeatBlock`]), and
 /// their bubbles and reductions ([`marks::MarkBlock`]).
 #[derive(Debug, Default)]
 pub struct HeatBlocks {
     epoch: Option<BlockEpoch>,
-    blocks: BTreeMap<i64, Arc<HeatBlock>>,
+    blocks: BTreeMap<BarKey, Arc<HeatBlock>>,
     tiles: tiles::Tiles,
     marks: marks::MarkBlocks,
     stats: HeatBlockStats,
@@ -246,16 +250,18 @@ impl HeatBlocks {
         true
     }
 
-    /// The block of the bar that opens at `open_ms`, if one is kept.
+    /// The first kept block of a bar that opens at `open_ms`.
     #[cfg(test)]
     pub(crate) fn block(&self, open_ms: i64) -> Option<&HeatBlock> {
-        self.blocks.get(&open_ms).map(Arc::as_ref)
+        (self.blocks.range((open_ms, i64::MIN)..=(open_ms, i64::MAX)))
+            .next()
+            .map(|(_, block)| block.as_ref())
     }
 
-    /// Where the kept block of the bar opening at `open_ms` ends.
+    /// Where the first kept block of a bar opening at `open_ms` ends.
     #[cfg(test)]
     pub(crate) fn block_end_ms(&self, open_ms: i64) -> Option<i64> {
-        self.blocks.get(&open_ms).map(|block| block.end_ms)
+        self.block(open_ms).map(|block| block.end_ms)
     }
 
     /// The marks block of the bar that opens at `open_ms`, if one is kept.
@@ -304,15 +310,29 @@ impl HeatBlocks {
         .max();
         let restarted = restarted.unwrap_or(i64::MIN);
         if let Some(floor) = floor {
-            self.blocks = self.blocks.split_off(&floor.saturating_add(1));
+            self.blocks = self.blocks.split_off(&(floor.saturating_add(1), i64::MIN));
             self.tiles.keep_blocks(&self.blocks);
         }
         let sealed = seal_from_ms(ask.history, ask.timeline)
             .zip(ask.history.latest_book_ms())
             .map(|(seal, book)| seal.min(book));
         let last_slot = ask.timeline.len().checked_sub(1);
+        let slots: Vec<SlotSpan> = ask
+            .timeline
+            .slots_between(ask.start_ms, ask.end_ms)
+            .collect();
+        // Without a tape, a bar whose successor shares its open draws
+        // nothing: a sweep places that open in the successor's slot.
+        let first_index = slots.first().map_or(0, |slot| slot.index);
+        let shadowed = |slot: &SlotSpan| {
+            !lane_form
+                && slots
+                    .get(slot.index - first_index + 1)
+                    .is_some_and(|next| next.start_ms == slot.start_ms)
+        };
         let storable = |slot: &SlotSpan| {
-            Some(slot.index) != last_slot
+            !shadowed(slot)
+                && Some(slot.index) != last_slot
                 && slot.start_ms >= ask.start_ms
                 && slot.end_ms <= ask.end_ms
                 && floor.is_none_or(|floor| slot.start_ms > floor)
@@ -334,31 +354,40 @@ impl HeatBlocks {
                         && slot.start_ms >= ask.start_ms
                         && floor.is_none_or(|floor| slot.start_ms > floor)))
         };
-        let slots: Vec<SlotSpan> = ask
-            .timeline
-            .slots_between(ask.start_ms, ask.end_ms)
-            .collect();
-
-        // The first unbroken stretch of bars with a block; the rest is swept.
-        let mut served: Vec<(SlotSpan, Arc<HeatBlock>)> = Vec::new();
-        for slot in &slots {
-            match self
-                .blocks
-                .get(&slot.start_ms)
-                .filter(|block| fits(slot, block))
-            {
-                Some(block) => served.push((*slot, Arc::clone(block))),
-                None if served.is_empty() => {}
-                None => break,
-            }
-        }
-        let (served_from, served_to) = match (served.first(), served.last()) {
-            (Some(first), Some(last)) => (first.0.start_ms, last.0.end_ms),
-            _ => (ask.end_ms, ask.end_ms),
+        let kept = |blocks: &BTreeMap<BarKey, Arc<HeatBlock>>, slot: &SlotSpan| {
+            (blocks.range((slot.start_ms, slot.end_ms)..=(slot.start_ms, i64::MAX)))
+                .map(|(_, block)| block)
+                .find(|block| fits(slot, block))
+                .cloned()
         };
-        let fresh: Vec<Fresh> = [(ask.start_ms, served_from), (served_to, ask.end_ms)]
-            .into_iter()
-            .filter(|(from, to)| to > from)
+
+        // Bars sharing an open share its time, which the last of them spans
+        // whole: such a group is read from its blocks or swept as one. Only
+        // the gaps between the groups read from blocks are swept.
+        let mut served: Vec<(SlotSpan, Arc<HeatBlock>)> = Vec::new();
+        let mut gaps: Vec<(i64, i64)> = Vec::new();
+        let mut swept_from = ask.start_ms;
+        for group in slots.chunk_by(|a, b| a.start_ms == b.start_ms) {
+            let whole = (group.iter())
+                .filter(|slot| !shadowed(slot))
+                .all(|slot| kept(&self.blocks, slot).is_some());
+            let Some((span, block)) = group
+                .last()
+                .filter(|_| whole)
+                .and_then(|span| Some((span, kept(&self.blocks, span)?)))
+            else {
+                continue;
+            };
+            if span.start_ms > swept_from {
+                gaps.push((swept_from, span.start_ms));
+            }
+            swept_from = span.end_ms;
+            served.push((*span, block));
+        }
+        if swept_from < ask.end_ms {
+            gaps.push((swept_from, ask.end_ms));
+        }
+        let fresh: Vec<Fresh> = (gaps.into_iter())
             .map(|(from_ms, to_ms)| sweep(ask, from_ms, to_ms))
             .collect();
         let swept_closed = slots
@@ -393,8 +422,9 @@ impl HeatBlocks {
                 .collect();
             let built = build_blocks(&sealed, part, &fresh_summary, &mut rows, lane_form);
             for (slot, block) in sealed.iter().zip(built) {
-                self.tiles.forget(slot.start_ms);
-                self.blocks.insert(slot.start_ms, Arc::new(block));
+                let key = (slot.start_ms, slot.end_ms);
+                self.tiles.forget(key);
+                self.blocks.insert(key, Arc::new(block));
                 self.stats.blocks_built = self.stats.blocks_built.saturating_add(1);
             }
         }
@@ -402,10 +432,7 @@ impl HeatBlocks {
         // Every bar a block now fits is drawn from its tile, built once.
         let tiled: Vec<(SlotSpan, Arc<HeatBlock>)> = slots
             .iter()
-            .filter_map(|slot| {
-                let block = self.blocks.get(&slot.start_ms)?;
-                fits(slot, block).then(|| (*slot, Arc::clone(block)))
-            })
+            .filter_map(|slot| Some((*slot, kept(&self.blocks, slot)?)))
             .collect();
         if lane_form {
             // A sealed bar's summary is coloured and capped once, in its
@@ -457,7 +484,7 @@ impl HeatBlocks {
             }
         }
 
-        heat.events = joined_events(ask.start_ms, &fresh, served_from, &served);
+        heat.events = joined_events(ask.start_ms, &fresh, &served);
         // A block cut at a closed slice's last print holds reductions past it.
         if served
             .last()
@@ -469,25 +496,21 @@ impl HeatBlocks {
     }
 }
 
-/// The reductions of the swept head, the blocks and the swept tail, which
-/// are disjoint and ordered in time, so the join stays in the sweep's order.
+/// The reductions of the swept stretches and of each group's spanning
+/// block, which are disjoint, joined in time so they keep the sweep's order.
 /// A reduction at the window's very start is a clip, never an observation.
 fn joined_events(
     start_ms: i64,
     fresh: &[Fresh],
-    served_from: i64,
     served: &[(SlotSpan, Arc<HeatBlock>)],
 ) -> Vec<LiquidityEvent> {
-    let mut parts = fresh.iter();
-    let head = parts.next().filter(|part| part.from_ms < served_from);
-    let tail = head.map_or_else(|| fresh.first(), |_| parts.next());
-    let stretches = head
-        .into_iter()
-        .map(|part| part.events.as_slice())
-        .chain(served.iter().map(|(_, block)| block.events.as_slice()))
-        .chain(tail.into_iter().map(|part| part.events.as_slice()));
-    let mut events = Vec::with_capacity(stretches.clone().map(<[_]>::len).sum());
-    for stretch in stretches {
+    let mut stretches: Vec<(i64, &[LiquidityEvent])> = (fresh.iter())
+        .map(|part| (part.from_ms, part.events.as_slice()))
+        .chain((served.iter()).map(|(slot, block)| (slot.start_ms, block.events.as_slice())))
+        .collect();
+    stretches.sort_by_key(|(from_ms, _)| *from_ms);
+    let mut events = Vec::with_capacity(stretches.iter().map(|(_, part)| part.len()).sum());
+    for (_, stretch) in stretches {
         let from = stretch.partition_point(|event| event.timestamp_ms <= start_ms);
         events.extend_from_slice(&stretch[from..]);
     }
@@ -664,7 +687,9 @@ fn build_blocks(
     lane_form: bool,
 ) -> Vec<HeatBlock> {
     let mut cut: Vec<Vec<Piece>> = vec![Vec::new(); slots.len()];
-    for piece in &part.pieces {
+    // A summary block keeps no piece: cut none.
+    let pieces = if lane_form { &[][..] } else { &part.pieces[..] };
+    for piece in pieces {
         if rows.get(piece.run.price_bucket).is_none() {
             continue;
         }
