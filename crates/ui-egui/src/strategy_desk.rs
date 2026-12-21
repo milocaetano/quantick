@@ -5,9 +5,10 @@ mod rail;
 pub(crate) mod window;
 
 use eframe::egui;
+use quantick_control_handlers::{lend::Lend, notify::Notify, strategy_desk::StrategyDeskHost};
+use quantick_shell_runtime::hand_calls::{self, Hand};
 use quantick_shell_runtime::strategy_desk as desk;
-use quantick_shell_runtime::ui_commands::{UiCommandHost, execute};
-use quantick_ui_model::command::UiCommand;
+use quantick_shell_runtime::ui_commands::UiCommandHost;
 
 pub(crate) use rail::Rail;
 
@@ -19,13 +20,13 @@ pub(crate) fn settle<H>(
     ctx: &egui::Context,
 ) -> Option<Rail>
 where
-    H: UiCommandHost + ?Sized,
+    H: UiCommandHost + Hand + Lend<Notify> + StrategyDeskHost + ?Sized,
 {
     if let Some(sent) = rail::take(ctx) {
-        _ = execute(host, UiCommand::StrategyDesk(sent));
+        hand_calls::strategy_desk(host, sent);
     }
     if let Some(sent) = window::show(host, ctx) {
-        _ = execute(host, UiCommand::StrategyDesk(sent));
+        hand_calls::strategy_desk(host, sent);
     }
     (dock_tab == Some(crate::dock::DockTab::Strategies)).then(|| Rail(desk::rail(host)))
 }

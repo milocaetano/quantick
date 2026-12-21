@@ -12,6 +12,8 @@ use quantick_control_handlers::canvas::{self, Canvas};
 use quantick_control_handlers::deal_recording;
 use quantick_control_handlers::desk::{self, Desk};
 use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::notify::{self, Notify};
+use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
 use quantick_control_wire::command::Invoke;
@@ -105,6 +107,25 @@ pub fn deal_recording<H: Hand + ?Sized>(
     deal_recording::by_hand(tab, action)
         .ok()
         .map(|call| run(host, call))
+}
+
+/// One command from the Strategies tab or window, sent as the trader's hand:
+/// its call when one is made, else the desk's own send. What the trader must
+/// read, a refusal or the library file a save wrote, reaches the toast.
+pub fn strategy_desk<H: Hand + Lend<Notify> + StrategyDeskHost + ?Sized>(
+    host: &mut H,
+    sent: quantick_session::strategy_desk::DeskSent,
+) {
+    match strategy_desk::by_hand(sent) {
+        Ok(call) => {
+            let answer = host.invoke(call.id, call.version, call.input);
+            let saved = answer.map(|value| value["saved_as"].as_str().map(str::to_owned));
+            if let Some(text) = strategy_desk::hand_toast(saved) {
+                notify::toast(host, text);
+            }
+        }
+        Err(sent) => strategy_desk::send_by_hand(host, sent),
+    }
 }
 
 /// A toolbar button's UI command or window act; whether the button was one.

@@ -17,7 +17,9 @@
 
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::state::dec_from_f64;
+use quantick_control::envelope::ActorKind;
 use quantick_control::error::ControlError;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control::schema::schema_document;
 use quantick_control::wire::WireU64;
@@ -501,7 +503,6 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
 
 /// These calls sit in the indicator-script tier, below the trade tier, so
 /// none of them lets a drawn strategy start placing paper orders again.
-const MAY_START_ORDERS: bool = false;
 
 const NO_SUCH: &str = "no armed strategy on this tab has that id; read strategy.desk.list again";
 
@@ -551,10 +552,12 @@ impl<H: StrategyDeskHost + ?Sized, C: DeskCommand> Call<H> for Desk<C> {
     fn run<A: JournalAccess>(
         input: C::Input,
         host: &mut H,
-        _cx: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<CommandResult, ControlError> {
         let (tab_id, command) = (C::SEND)(input);
-        send(host, tab_id, command, MAY_START_ORDERS)
+        // Only the trader's own hand restarts a drawn instance's paper orders.
+        let by_trader = cx.actor.actor_kind == ActorKind::HumanUi;
+        send(host, tab_id, command, by_trader)
     }
 }
 
@@ -747,12 +750,49 @@ const fn capability(command: &Command) -> &'static str {
     }
 }
 
+/// The call that carries `sent` as the trader's hand, or the command back
+/// when no call is made for it (an action change, which has its own tier).
+///
+/// # Errors
+/// The command itself, for the caller to send through [`send_by_hand`].
+pub fn by_hand(sent: Sent) -> Result<Invoke, Sent> {
+    let (tab_id, command) = sent;
+    let on = |id, instance: InstanceRef<DrawingId>| {
+        let input = InstanceInput {
+            tab_id: WireU64::new(tab_id),
+            instance: instance_id(instance),
+        };
+        Invoke::new(CommandId::new(id), &input)
+    };
+    let of_asset = |id, Asset { symbol, bar_type }: Asset| {
+        Invoke::new(CommandId::new(id), &AssetInput { symbol, bar_type })
+    };
+    Ok(match command {
+        StrategyDeskCommand::Pause(i) => on(PAUSE_CAPABILITY_ID, i),
+        StrategyDeskCommand::Resume(i) => on(RESUME_CAPABILITY_ID, i),
+        StrategyDeskCommand::Remove(i) => on(REMOVE_CAPABILITY_ID, i),
+        StrategyDeskCommand::Arm(i) => on(ARM_CAPABILITY_ID, i),
+        StrategyDeskCommand::Duplicate(i) => on(DUPLICATE_CAPABILITY_ID, i),
+        StrategyDeskCommand::PauseAsset(a) => of_asset(ASSET_PAUSE_CAPABILITY_ID, a),
+        StrategyDeskCommand::ResumeAsset(a) => of_asset(ASSET_RESUME_CAPABILITY_ID, a),
+        StrategyDeskCommand::SaveAs { instance, name } => {
+            let input = SaveAsInput {
+                tab_id: WireU64::new(tab_id),
+                instance: instance_id(instance),
+                name,
+            };
+            Invoke::new(CommandId::new(SAVE_AS_CAPABILITY_ID), &input)
+        }
+        command @ StrategyDeskCommand::SetAction { .. } => return Err((tab_id, command)),
+    })
+}
+
 /// Send `sent` as the trader's hand sends it, and post what the trader must
 /// read: the session's refusal or the library file a save wrote.
 pub fn send_by_hand<H: StrategyDeskHost + Lend<Notify> + ?Sized>(host: &mut H, sent: Sent) {
     let (tab_id, command) = sent;
     let answer = send(host, tab_id, command, TRADER_MAY_START_ORDERS);
-    if let Some(text) = hand_toast(answer) {
+    if let Some(text) = hand_toast(answer.map(|result| result.saved_as)) {
         toast(host, text);
     }
 }
@@ -761,13 +801,11 @@ pub fn send_by_hand<H: StrategyDeskHost + Lend<Notify> + ?Sized>(host: &mut H, s
 /// through `strategy.desk.*` may not.
 const TRADER_MAY_START_ORDERS: bool = true;
 
-/// What the trader reads after a send answered `answer`; `None` when nothing
-/// needs saying.
-fn hand_toast(answer: Result<CommandResult, ControlError>) -> Option<String> {
+/// What the trader reads after a send whose answer named the library file it
+/// saved, if any; `None` when nothing needs saying.
+pub fn hand_toast(answer: Result<Option<String>, ControlError>) -> Option<String> {
     match answer {
-        Ok(result) => result
-            .saved_as
-            .map(|file| format!("saved to the library as {file}")),
+        Ok(saved) => saved.map(|file| format!("saved to the library as {file}")),
         Err(refused) => Some(refused.message),
     }
 }

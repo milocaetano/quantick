@@ -31,7 +31,6 @@ use quantick_paper::{
     report::session_edit::{JournalEdit, JournalEditOutcome, JournalScope, SessionEditError},
 };
 use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
-use quantick_session::strategy_desk::{Asset, StrategyDeskCommand};
 use quantick_session::tab::test_support::test_config;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
@@ -560,19 +559,6 @@ fn switch_market_refuses_when_active_tab_has_no_market() {
     let error = execute(&mut host, UiCommand::switch_market())
         .expect_err("switch mode without a listed live tab must be refused");
     assert!(!error.message.is_empty());
-}
-
-#[test]
-fn strategy_desk_command_runs_through_hand_dispatch() {
-    let mut host = FakeHost::default();
-    let sent = (
-        1,
-        StrategyDeskCommand::PauseAsset(Asset {
-            symbol: "BTCUSDT".to_owned(),
-            bar_type: "1m".to_owned(),
-        }),
-    );
-    assert!(execute(&mut host, UiCommand::StrategyDesk(sent)).unwrap());
 }
 
 #[test]

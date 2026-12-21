@@ -14,7 +14,6 @@ use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
 use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
-use quantick_session::strategy_desk::DeskSent;
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
 
@@ -23,8 +22,6 @@ use quantick_workspace::dock::DockTab;
 pub enum UiCommand {
     /// Show the market palette on the wire input's query and switch mode.
     ShowMarketPalette(MarketPaletteOpenInput),
-    /// One strategy-desk command sent by hand from the dock rail or window.
-    StrategyDesk(DeskSent),
     /// Apply a layout preset by id to the active tab (`layout.preset.apply`).
     ApplyLayoutPreset(&'static str),
     /// Move a context chart on the active tab (`layout.pane.move`).

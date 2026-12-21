@@ -18,7 +18,6 @@ use quantick_control_handlers::{
     market_tab::run_history,
     notify::{Notify, NotifyAccess},
     recovery, script_alarms,
-    strategy_desk::{self, StrategyDeskHost},
     trade::PaperHost,
     trade_kill,
     workspace_book::{self, Journal},
@@ -48,7 +47,6 @@ ui_command_host! {
     /// Any host capable of executing UI commands through `control-handlers`.
     /// Most bounds are lent family hosts; see `quantick_control_handlers::lend`.
     trait SwitchHost
-        + StrategyDeskHost
         + Lend<Notify>
         + LayoutHost
         + PaperHost
@@ -65,10 +63,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
     match command {
         UiCommand::ShowMarketPalette(input) => {
             market_palette::show(host, &input.query, input.switch)?;
-            Ok(true)
-        }
-        UiCommand::StrategyDesk(sent) => {
-            strategy_desk::send_by_hand(host, sent);
             Ok(true)
         }
         UiCommand::ApplyLayoutPreset(id) => {
