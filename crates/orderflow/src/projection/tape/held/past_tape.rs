@@ -89,9 +89,11 @@ impl PastTape {
     /// fits ([`PastHeat::fits`]). A book whose price axis, grouping or lead
     /// moved, or whose trail can now read a book recorded since, is read
     /// again by [`continue_past_tape`], in pieces when it is given a step.
+    /// The same `Arc` when only a retention start before `from_ms` moved, so
+    /// eviction of prints the tape never held republishes nothing.
     #[must_use]
     pub(crate) fn reused_at(
-        &self,
+        self: &Arc<Self>,
         (end_ms, window_ms): (i64, i64),
         dots: Option<&VolumeDots>,
         retained_from_ms: Option<i64>,
@@ -102,7 +104,7 @@ impl PastTape {
             (i64, bool),
         ),
         refolds_the_same: bool,
-    ) -> Option<Self> {
+    ) -> Option<Arc<Self>> {
         let rungs = rungs_of(dots);
         let (block_ms, from_ms, until_ms) = past_span(end_ms, window_ms, rungs.0);
         let same = (block_ms, from_ms, until_ms, window_ms, rungs)
@@ -117,11 +119,24 @@ impl PastTape {
             && retained_from_ms.is_none_or(|retained| retained <= from_ms);
         let (history, prices, grouping, lead) = book;
         let fits = self.heat.fits(history, prices, grouping, lead);
-        (same && (frozen || refolds_the_same) && fits).then(|| Self {
+        if !(same && (frozen || refolds_the_same) && fits) {
+            return None;
+        }
+        let before_span = |retained: Option<i64>| retained.is_some_and(|at| at <= from_ms);
+        let retained_from_ms =
+            if before_span(retained_from_ms) && before_span(self.retained_from_ms) {
+                self.retained_from_ms
+            } else {
+                retained_from_ms
+            };
+        if (end_ms, retained_from_ms) == (self.end_ms, self.retained_from_ms) {
+            return Some(Arc::clone(self));
+        }
+        Some(Arc::new(Self {
             end_ms,
             retained_from_ms,
-            ..self.clone()
-        })
+            ..(**self).clone()
+        }))
     }
 
     /// Where the window's prints traded, `(low, high)`: the axis a held tape fits.
