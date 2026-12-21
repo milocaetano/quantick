@@ -167,7 +167,15 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_live: self.tape_end.is_live(),
             past_tape: self.published.past_tape.as_deref(),
             tape_edge: self.tape_edge(frame),
+            feed_gaps: &self.feed_gaps,
         }
+    }
+
+    /// Hold the tab's feed gaps, as its seams remember them, for the tape
+    /// to mark where it crosses one ([`BubblePass::feed_gaps`]).
+    pub fn note_feed_gaps(&mut self, gaps: &[quantick_sources::feed_event::FeedGap]) {
+        self.feed_gaps.clear();
+        (self.feed_gaps).extend(gaps.iter().map(|gap| (gap.from_ms, gap.to_ms)));
     }
 
     /// This frame's bubbles ([`pane::painted_bubbles`]), placed for the

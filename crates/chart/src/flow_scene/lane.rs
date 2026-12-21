@@ -1,6 +1,6 @@
 //! The live lane's marks as scenes: the divider the tape opens at, the line
-//! market time has walked to, the quiet price path behind the tape's dots and
-//! the edge a tape held in the past carries.
+//! market time has walked to, the quiet price path behind the tape's dots,
+//! the edge a tape held in the past carries and the feed gaps it crosses.
 
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
@@ -13,7 +13,8 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::projection::{PastTape, TapeHorizontalGeometry};
 use quantick_orderflow::tape_view::{PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, retained_edge_fraction};
 
-use super::heatmap::{FlowFrame, palette_of};
+use super::context::RenderContext;
+use super::heatmap::{FlowFrame, GAP_DASH_PX, palette_of};
 use super::{dashed_vertical, layer};
 use crate::flow_geometry::{FlowRect, lane_divider_x};
 use crate::indicator_scene::SceneLayer;
@@ -22,6 +23,14 @@ use crate::indicator_scene::SceneLayer;
 const PAST_TAPE_LABEL_FONT_PX: f32 = 11.0;
 /// Where the held-tape label starts inside the lane, in pixels.
 const PAST_TAPE_LABEL_INSET: [f32; 2] = [6.0, 4.0];
+/// What a feed gap on the tape says: the venue sent nothing there, so the
+/// empty stretch is missing data, not a quiet market.
+pub const FEED_GAP_LABEL: &str = "Feed gap · no trades received";
+/// The narrowest feed gap that carries its words; a narrower one keeps its lines.
+const FEED_GAP_CAPTION_MIN_PX: f32 = 72.0;
+/// How far below the lane's top a feed gap's caption sits, clear of the
+/// depth caption and the held-tape label.
+const FEED_GAP_CAPTION_TOP_PX: f32 = 22.0;
 
 /// The reserved tape edge, drawn even before any depth, trade or projection
 /// arrives; nothing while the lane's marks are off or it has no divider.
@@ -80,9 +89,11 @@ pub fn live_lane_marks(frame: FlowFrame<'_>) -> Option<SceneLayer> {
 
 /// The quiet price path through factual centres, including offscreen
 /// vertices, behind the discs. The painter clips each segment; culling
-/// vertices would invent a shortcut.
+/// vertices would invent a shortcut. No segment crosses a feed gap (`gaps`,
+/// as [`feed_gap_spans`] gives them): joining across one would draw prices
+/// nobody traded.
 #[must_use]
-pub fn tape_path(points: impl Iterator<Item = [f32; 2]>) -> Vec<ScenePrim> {
+pub fn tape_path(points: impl Iterator<Item = [f32; 2]>, gaps: &[(f32, f32)]) -> Vec<ScenePrim> {
     let line = Stroke {
         width: PATH_WIDTH_PX,
         ink: Ink::Token(Token::TapePath, 1.0),
@@ -91,8 +102,70 @@ pub fn tape_path(points: impl Iterator<Item = [f32; 2]>) -> Vec<ScenePrim> {
     points.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
     points
         .windows(2)
+        .filter(|pair| {
+            !gaps.iter().any(|&(left, right)| {
+                let centre = (left + right) / 2.0;
+                pair[0][0] <= centre && pair[1][0] >= centre
+            })
+        })
         .map(|pair| ScenePrim::Segment([pair[0], pair[1]], line))
         .collect()
+}
+
+/// The lane's `[left, right]` pixels of each feed gap inside the tape's
+/// window, on the clock the dots are placed on; empty with no tape clock.
+#[must_use]
+pub fn feed_gap_spans(context: &RenderContext<'_>) -> Vec<(f32, f32)> {
+    let Some((edge, _)) = context.tape_time else {
+        return vec![];
+    };
+    let lane = context.layout.lane_rect();
+    let geometry =
+        TapeHorizontalGeometry::resolve(lane.width(), lane.height(), &context.style.bubbles);
+    let start = edge.now_ms.saturating_sub(edge.window_ms);
+    let x = |time_ms: i64| {
+        let fraction = (time_ms - start) as f64 / edge.window_ms.max(1) as f64;
+        lane.left + geometry.x(fraction.clamp(0.0, 1.0))
+    };
+    context
+        .feed_gaps
+        .iter()
+        .filter(|&&(from, to)| from < to && to > start && from < edge.now_ms)
+        .map(|&(from, to)| (x(from), x(to)))
+        .collect()
+}
+
+/// Each feed gap the tape's window crosses: dashed where the silence began
+/// and ended, captioned where it is wide enough, so an empty stretch reads
+/// as data the venue never sent. `None` while the tape draws no prints.
+#[must_use]
+pub fn feed_gap_marks(context: &RenderContext<'_>) -> Option<SceneLayer> {
+    let spans = feed_gap_spans(context);
+    if spans.is_empty() || !context.style.lane_aggression_layer {
+        return None;
+    }
+    let lane = context.layout.lane_rect();
+    let line = Stroke {
+        width: 1.0,
+        ink: Ink::Token(Token::GapLine, 1.0),
+    };
+    let mut prims = vec![];
+    for (left, right) in spans {
+        for x in [left, right] {
+            dashed_vertical(&mut prims, x, [lane.top, lane.bottom], GAP_DASH_PX, line);
+        }
+        if right - left >= FEED_GAP_CAPTION_MIN_PX {
+            prims.push(ScenePrim::Text(TextRun {
+                at: [(left + right) / 2.0, lane.top + FEED_GAP_CAPTION_TOP_PX],
+                text: FEED_GAP_LABEL.to_owned(),
+                ink: Ink::Token(Token::GapLabel, 1.0),
+                align: Align::TopCentre,
+                font: FontRole::ChartLabel,
+                size: PAST_TAPE_LABEL_FONT_PX,
+            }));
+        }
+    }
+    Some(layer(lane, prims))
 }
 
 /// A held tape says so on its top edge; where the retained tape begins inside

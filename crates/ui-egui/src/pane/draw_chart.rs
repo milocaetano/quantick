@@ -142,6 +142,9 @@ impl ChartPane {
             self.price_view.is_inverted(),
         );
         let demand = self.layer_read().projection_demand();
+        if let Some(orderflow) = self.core.orderflow.as_mut() {
+            orderflow.note_feed_gaps(chrome.feed_gaps);
+        }
         flow.project(
             self.core.orderflow.as_mut(),
             demand,

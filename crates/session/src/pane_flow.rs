@@ -164,6 +164,8 @@ macro_rules! orderflow_pane {
             /// frame counted them: no book was recorded under them.
             pub prefix_len: usize,
             pub(crate) stage_timings: RefCell<quantick_orderflow::frame_stages::FrameStageTimings>,
+            /// `(from_ms, to_ms)` of the tab's feed gaps, which the tape marks.
+            pub(crate) feed_gaps: Vec<(i64, i64)>,
         }
     };
 }
@@ -208,6 +210,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             trail_strip_px: 0.0,
             prefix_len: 0,
             stage_timings: Default::default(),
+            feed_gaps: Vec::new(),
         }
     }
 

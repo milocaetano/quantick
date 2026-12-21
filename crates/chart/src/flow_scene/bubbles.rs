@@ -420,7 +420,8 @@ pub fn aggression_bubbles(
             .marks()
             .filter(|trade| trade.live)
             .map(|trade| placement.center_at(trade));
-        layers.push(layer(lane, tape_path(centers)));
+        let gaps = super::lane::feed_gap_spans(context);
+        layers.push(layer(lane, tape_path(centers, &gaps)));
     }
     if let Some(trail) = trails(&placement, &colors) {
         layers.push(layer(context.layout.chart_rect, vec![trail]));

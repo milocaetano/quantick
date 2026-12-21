@@ -51,6 +51,9 @@ pub struct RenderContext<'a> {
     /// The bubbles this frame already placed ([`super::pane::painted_bubbles`]):
     /// its tape is read from them instead of projected again.
     pub painted: Option<&'a super::bubbles::PaintedBubbles>,
+    /// `(from_ms, to_ms)` of each stretch the feed confirmed it never
+    /// delivered, oldest first.
+    pub feed_gaps: &'a [(i64, i64)],
 }
 
 impl<'a> RenderContext<'a> {
@@ -79,6 +82,7 @@ impl<'a> RenderContext<'a> {
             tape_overlay: None,
             current_book_live: true,
             painted: None,
+            feed_gaps: &[],
         }
     }
 
@@ -143,6 +147,13 @@ impl<'a> RenderContext<'a> {
     #[must_use]
     pub fn with_painted(mut self, painted: Option<&'a super::bubbles::PaintedBubbles>) -> Self {
         self.painted = painted;
+        self
+    }
+
+    /// Mark the stretches the feed never delivered on the tape.
+    #[must_use]
+    pub fn with_feed_gaps(mut self, gaps: &'a [(i64, i64)]) -> Self {
+        self.feed_gaps = gaps;
         self
     }
 
