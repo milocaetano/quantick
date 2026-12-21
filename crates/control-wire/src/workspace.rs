@@ -114,6 +114,8 @@ pub struct SwitchLayoutTabInput {
 pub const APPLY_PRESET_COMMAND: CommandId<ApplyPresetInput> =
     CommandId::new(APPLY_PRESET_CAPABILITY_ID);
 pub const MOVE_PANE_COMMAND: CommandId<MovePaneInput> = CommandId::new(MOVE_PANE_CAPABILITY_ID);
+/// The calls that rearrange the chart on screen, which Home hides.
+pub const REARRANGES: [&str; 2] = [APPLY_PRESET_CAPABILITY_ID, MOVE_PANE_CAPABILITY_ID];
 pub const TAB_SWITCH_COMMAND: CommandId<SwitchLayoutTabInput> =
     CommandId::new(TAB_SWITCH_CAPABILITY_ID);
 

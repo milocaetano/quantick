@@ -7,8 +7,10 @@
 //! take, so a click and an agent reach the same owner method.
 
 use eframe::egui;
-use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
-use quantick_control_wire::workspace;
+use quantick_control_wire::{
+    settings_sections::{DeskAct, SettingsSection},
+    workspace,
+};
 use quantick_session::window_act::WindowAct;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 use quantick_ui_model::command::UiCommand;
@@ -61,11 +63,6 @@ impl MenuCommand {
     /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) fn needs_chart(&self) -> bool {
         use UiCommand::{Trade, Window};
-        use workspace::{APPLY_PRESET_COMMAND as PRESET, MOVE_PANE_COMMAND as MOVE};
-        if let Self::Invoke(call) = self {
-            let flow = quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID;
-            return [PRESET.id, MOVE.id, flow].contains(&call.id);
-        }
         matches!(
             self,
             Self::ToggleLayer(_)
@@ -80,6 +77,8 @@ impl MenuCommand {
                         )
                 )
         ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
+            || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID)
+            || matches!(self, Self::Invoke(call) if workspace::REARRANGES.contains(&call.id))
     }
 }
 

@@ -421,10 +421,9 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
         }
         MenuCommand::SwitchLayoutIndex(index) => {
             let call = window.workspace_calls().layout().switch_call_at(index);
-            match call {
-                Ok(c) => window.control_action(c.id, c.version, Human, c.input).err(),
-                Err(error) => Some(ControlError::invalid_request(error.to_string())),
-            }
+            let call = call.map_err(|error| ControlError::invalid_request(error.to_string()));
+            call.and_then(|c| window.control_action(c.id, c.version, Human, c.input))
+                .err()
         }
         MenuCommand::Strip(action) => {
             window.workspace_calls().layout().apply_strip_action(action);

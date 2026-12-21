@@ -16,6 +16,7 @@ use quantick_chart::indicator_session::SlotId;
 use quantick_ui_model::indicator_layout::IndicatorEdit;
 
 use crate::app::{GatewayPort, QuantickApp};
+use quantick_control_wire::local_invoke::ActionOrigin::Human;
 
 // A failed recut still owns older prints after venue paging is exhausted.
 // The history button retries those retained pages through its ordinary action.
@@ -162,7 +163,7 @@ impl QuantickApp {
             return;
         }
         if let Some(call) = action.invoke() {
-            return self.by_hand(call);
+            return drop(self.control_action(call.id, call.version, Human, call.input));
         }
         match action {
             ToolbarAction::DealRecording(action) => {

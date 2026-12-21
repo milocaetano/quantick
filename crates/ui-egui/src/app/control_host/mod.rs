@@ -145,12 +145,6 @@ pub(crate) trait GatewayPort {
         .unwrap_or_else(not_installed)
     }
 
-    /// `call` as the trader's hand, from a button with no answer to show.
-    fn by_hand(&mut self, call: quantick_control_wire::command::Invoke) {
-        use quantick_control_wire::local_invoke::ActionOrigin::Human;
-        _ = self.control_action(call.id, call.version, Human, call.input);
-    }
-
     /// Invoke one registered action as an *agent* would, from inside this
     /// window, so what it places carries a real assistant's attribution
     /// without a client on the socket; `origin` says who the caller is.
