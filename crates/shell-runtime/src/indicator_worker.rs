@@ -3,14 +3,20 @@
 use quantick_chart::indicator_session::IndicatorWorker;
 use quantick_feed::worker_threads::OsThreads;
 
-/// Spawn the indicator thread.
+/// Spawn the indicator thread, lending it the JavaScript engine.
 #[must_use]
 pub fn spawn() -> IndicatorWorker {
-    IndicatorWorker::start_live::<OsThreads>(quantick_stores::script_library::script_title)
+    IndicatorWorker::start_live::<OsThreads>(
+        quantick_stores::script_library::script_title,
+        crate::scripts::script_runtime(),
+    )
 }
 
 #[cfg(test)]
 mod script_load_tests;
+
+#[cfg(test)]
+mod javascript_tests;
 
 #[cfg(test)]
 mod object_event_tests;

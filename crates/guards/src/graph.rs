@@ -184,7 +184,8 @@ const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
     ("feed", SHELL_LAYER),
     ("gateway", SHELL_LAYER),
     // QuickJS is C and does not build for wasm32, so no crate on CI's wasm32
-    // list may link it; the core reaches JavaScript through `strategy`'s port.
+    // list may link it; the core reaches JavaScript through the `ScriptRuntime`
+    // port in `indicators`.
     ("script-js", &["shell-runtime"]),
     ("broker-mt5", &["ui-egui", "feed"]),
     ("feed-*", &["ui-egui", "feed"]),

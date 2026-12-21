@@ -1,0 +1,183 @@
+//! JavaScript indicators on the real engine and the real worker, as the
+//! shell lends it: the same values as a built-in, the same values on every
+//! run, and a fault that stays on its own pane.
+
+use std::time::{Duration, Instant};
+
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
+use quantick_chart::indicator_views::IndicatorViews;
+use quantick_engine::golden::replay;
+use quantick_indicators::javascript::JsIndicator;
+use quantick_indicators::{IndicatorHost, PlotId};
+
+use super::{spawn, trade};
+use crate::scripts::script_runtime;
+
+/// `native.ema` written in JavaScript, step for step.
+const EMA: &str = r#"
+const meta = { kind: "indicator", title: "JS EMA", overlay: true, plots: ["ema"] };
+const params = { len: 9 };
+function onBar({ bar, params, state }) {
+  const x = Number(bar.close);
+  const s = state ?? { sum: 0, count: 0, value: null };
+  if (s.value === null) {
+    s.sum += x;
+    s.count += 1;
+    if (s.count === params.len) s.value = s.sum / params.len;
+  } else {
+    const alpha = 2 / (params.len + 1);
+    s.value = alpha * x + (1 - alpha) * s.value;
+  }
+  return { state: s, plots: { ema: s.value } };
+}
+"#;
+
+/// 300 two-tick bars of the wiggle tape: several batches of history.
+fn bars() -> Vec<quantick_engine::Bar> {
+    let trades: Vec<_> = (1..=600).map(trade).collect();
+    replay(&mut quantick_engine::TickBarBuilder::new(2), &trades)
+}
+
+/// The views after `scripts` are added beside `native.ema` and the bars
+/// backfilled through one worker.
+fn run(scripts: &[(&str, &str)]) -> IndicatorViews {
+    let worker = spawn();
+    let mut views = IndicatorViews::new();
+    let native = views.allocate_slot("native.ema");
+    worker.send(IndicatorCommand::Add {
+        slot: native,
+        source: IndicatorSource::Native {
+            id: "native.ema".to_owned(),
+            values: Vec::new(),
+        },
+    });
+    for (name, text) in scripts {
+        let slot = views.allocate_slot(name);
+        worker.send(IndicatorCommand::Add {
+            slot,
+            source: IndicatorSource::Script {
+                name: (*name).to_owned(),
+                text: (*text).to_owned(),
+            },
+        });
+    }
+    let bars = bars();
+    worker.send(IndicatorCommand::Backfilled(
+        bars.into_iter().map(Into::into).collect(),
+    ));
+    worker.flush();
+    for event in worker.drain_events() {
+        views.apply(event);
+    }
+    views
+}
+
+fn bits(column: &[f64]) -> Vec<u64> {
+    column.iter().map(|value| value.to_bits()).collect()
+}
+
+#[test]
+fn a_javascript_ema_draws_the_built_in_ema_bit_for_bit_on_every_run() {
+    let views = run(&[("ema.js", EMA)]);
+    let [native, js] = views.all() else {
+        panic!("two slots");
+    };
+    assert!(js.error.is_none(), "{:?}", js.error);
+    assert_eq!(js.descriptor.title, "JS EMA");
+    assert!(js.descriptor.overlay);
+    assert_eq!(js.rows, bars().len());
+    assert!(js.columns[0][8].is_finite(), "the ninth bar seeds it");
+    assert_eq!(bits(&js.columns[0]), bits(&native.columns[0]));
+    let again = run(&[("ema.js", EMA)]);
+    assert_eq!(bits(&again.all()[1].columns[0]), bits(&js.columns[0]));
+}
+
+#[test]
+fn a_faulting_script_shows_its_reason_on_its_pane_and_the_chart_keeps_plotting() {
+    let throws = "const meta = { kind: 'indicator', plots: ['x'] };\n\
+                  function onBar({ index }) { if (index === 100) throw new Error('boom'); return { plots: { x: index } }; }";
+    let runaway = "const meta = { kind: 'indicator', plots: ['x'] };\n\
+                   function onBar() { const a = Array(1 << 16).fill('ab'); while (true) { a.join(''); } }";
+    let rows = [
+        (
+            "syntax.js",
+            "const meta = {",
+            "JS_SYNTAX: load: syntax error",
+        ),
+        (
+            "alarm.js",
+            "const meta = { kind: 'alarm' }; function onBar() {}",
+            "JS_DECLARATION",
+        ),
+        (
+            "throws.js",
+            throws,
+            "JS_THROWN: onBar: script threw: Error: boom",
+        ),
+        ("runaway.js", runaway, "JS_OUT_OF_TIME: onBar"),
+    ];
+    let started = Instant::now();
+    let views = run(&rows.map(|(name, text, _)| (name, text)));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the worker waited {:?}",
+        started.elapsed()
+    );
+    let [native, faulted @ ..] = views.all() else {
+        panic!("slots");
+    };
+    assert!(native.error.is_none());
+    assert_eq!(native.rows, bars().len(), "the built-in still plots");
+    for ((name, _, says), view) in rows.iter().zip(faulted) {
+        let error = view
+            .error
+            .as_ref()
+            .unwrap_or_else(|| panic!("{name}: no error"));
+        assert!(error.message.contains(says), "{name}: {}", error.message);
+    }
+    let thrown = faulted[2].error.as_ref().expect("thrown");
+    assert_eq!(thrown.bar_index, 100, "the fault names its bar");
+}
+
+/// The warmup's cost on the real engine, for the PR's record. Timing, not
+/// behaviour: run on a release build with
+/// `cargo test --release -p quantick-shell-runtime -- --ignored --nocapture measure_the_javascript`.
+#[test]
+#[ignore = "a measurement; prints its numbers"]
+fn measure_the_javascript_indicator_warmup() {
+    let trades: Vec<_> = (1..=20_000).map(trade).collect();
+    let bars = replay(&mut quantick_engine::TickBarBuilder::new(2), &trades);
+    for count in [1_000, 10_000] {
+        let history = &bars[..count];
+        let mut host = IndicatorHost::new();
+        let indicator = JsIndicator::load(script_runtime(), "ema.js", EMA).expect("loads");
+        let started = Instant::now();
+        let id = host.add(Box::new(indicator));
+        for bar in history {
+            host.push_closed_bar(bar);
+        }
+        let live = started.elapsed();
+        let warm = {
+            let mut host = IndicatorHost::new();
+            for bar in history {
+                host.push_closed_bar(bar);
+            }
+            let indicator = JsIndicator::load(script_runtime(), "ema.js", EMA).expect("loads");
+            let started = Instant::now();
+            let id = host.add(Box::new(indicator));
+            let warm = started.elapsed();
+            assert!(host.error(id).is_none());
+            warm
+        };
+        assert!(host.error(id).is_none());
+        assert_eq!(
+            host.plots(id).map(|p| p.column(PlotId::new(0)).len()),
+            Some(count)
+        );
+        println!(
+            "{count} bars: warmup in batches {warm:?} ({:.1} us a bar); one call a bar {live:?} ({:.1} us a bar)",
+            warm.as_secs_f64() * 1e6 / count as f64,
+            live.as_secs_f64() * 1e6 / count as f64,
+        );
+    }
+}

@@ -3,7 +3,8 @@
 //! The indicator runtime: the commit/preview contract ([`Indicator`]), plot
 //! and input models, the incremental `ta` kernels and the multi-indicator
 //! host. A pure domain crate: no UI, no network, no async, no threads, no
-//! wall clock.
+//! wall clock. JavaScript indicators ([`javascript`]) run on the engine the
+//! shell lends through [`script_runtime`]; this crate links none.
 //!
 //! An [`Indicator`] consumes [`IndicatorBar`]s (engine
 //! [`Bar`](quantick_engine::Bar)s converted once at the crate boundary) and
@@ -24,7 +25,9 @@
 
 pub mod fmath;
 pub mod golden;
+pub mod javascript;
 pub mod native;
+pub mod script_runtime;
 pub mod ta;
 
 mod bar;

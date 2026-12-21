@@ -9,6 +9,7 @@ use quantick_backpressure::progress::{
     Coalescing, ObservedOutput, ObservedSender, ProgressSnapshot, SharedProgress, WorkerProgress,
 };
 use quantick_backpressure::worker::WorkerThreads;
+use quantick_indicators::script_runtime::ScriptRuntime;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, sync_channel};
 
@@ -39,6 +40,7 @@ fn fold_commands(older: &mut WorkerCommand, newer: WorkerCommand) -> Option<Work
 struct RuntimeEffects<'a> {
     output: ObservedOutput<'a, IndicatorEvent>,
     script_title: ScriptTitle,
+    javascript: Option<&'static dyn ScriptRuntime>,
 }
 impl SessionEffects for RuntimeEffects<'_> {
     fn event(&mut self, mut event: IndicatorEvent) {
@@ -56,6 +58,9 @@ impl SessionEffects for RuntimeEffects<'_> {
             saved = d.saved, declared = d.declared, kept = d.kept,
             count_changed = d.count_changed, action = "bound_by_position",
             "saved settings were rebound to a changed input list");
+    }
+    fn javascript(&self) -> Option<&'static dyn ScriptRuntime> {
+        self.javascript
     }
 }
 #[cfg(any(test, feature = "test-support"))]
@@ -76,14 +81,21 @@ pub struct IndicatorWorker {
 
 impl IndicatorWorker {
     /// Start the indicator thread on `T` as a live window runs it: fresh
-    /// progress on `T`'s clock and the envelope's `INDICATOR_EVENT_QUEUE`.
+    /// progress on `T`'s clock, the envelope's `INDICATOR_EVENT_QUEUE`, and
+    /// `javascript`, the engine the shell lends `.js` indicators.
     #[must_use]
-    pub fn start_live<T: WorkerThreads + 'static>(script_title: ScriptTitle) -> Self {
-        Self::start::<T>(
+    pub fn start_live<T: WorkerThreads + 'static>(
+        script_title: ScriptTitle,
+        javascript: &'static dyn ScriptRuntime,
+    ) -> Self {
+        let (worker, run) = Self::prepared_with(
             WorkerProgress::on::<T>(),
             INDICATOR_EVENT_QUEUE,
             script_title,
-        )
+            Some(javascript),
+        );
+        T::start("quantick-indicators", Box::new(run));
+        worker
     }
 
     /// Start the indicator thread on `T`, with an event channel of
@@ -106,6 +118,15 @@ impl IndicatorWorker {
         event_capacity: usize,
         script_title: ScriptTitle,
     ) -> (Self, impl FnOnce() + Send + 'static) {
+        Self::prepared_with(progress, event_capacity, script_title, None)
+    }
+
+    fn prepared_with(
+        progress: WorkerProgress,
+        event_capacity: usize,
+        script_title: ScriptTitle,
+        javascript: Option<&'static dyn ScriptRuntime>,
+    ) -> (Self, impl FnOnce() + Send + 'static) {
         let (cmd_tx, cmd_rx) = sync_channel::<WorkerCommand>(INDICATOR_COMMAND_QUEUE);
         let (evt_tx, evt_rx) = sync_channel::<IndicatorEvent>(event_capacity);
         let observed = progress.consumer();
@@ -117,7 +138,7 @@ impl IndicatorWorker {
             #[cfg(any(test, feature = "test-support"))]
             lane_traffic: std::cell::Cell::new(0),
         };
-        let run = move || run_observed(&cmd_rx, &evt_tx, observed, script_title);
+        let run = move || run_observed(&cmd_rx, &evt_tx, observed, script_title, javascript);
         (worker, run)
     }
 
@@ -165,6 +186,7 @@ fn run_observed(
     sender: &SyncSender<IndicatorEvent>,
     progress: Arc<SharedProgress>,
     script_title: ScriptTitle,
+    javascript: Option<&'static dyn ScriptRuntime>,
 ) {
     let _lifecycle = progress.lifecycle(std::thread::panicking);
     let mut effects = RuntimeEffects {
@@ -173,6 +195,7 @@ fn run_observed(
             progress: &progress,
         },
         script_title,
+        javascript,
     };
     let mut session = IndicatorSession::new();
     while let Ok(first) = rx.recv() {

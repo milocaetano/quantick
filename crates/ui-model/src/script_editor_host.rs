@@ -139,6 +139,11 @@ pub fn tick(host: &mut impl EditorHost, epoch: Instant, frame: Instant) {
 /// The validation the host runs off the frame thread.
 #[must_use]
 pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
+    // Only the shell's engine can run JavaScript; a `.js` indicator's load
+    // fault shows on its pane, the way the worker reports it.
+    if quantick_indicators::script_runtime::is_javascript(&document.id) {
+        return (revision, document, None, Vec::new());
+    }
     let (inputs, error) =
         match quantick_control_wire::script::validate_script(&document.source, &document.title) {
             Ok(inputs) => (inputs, None),
