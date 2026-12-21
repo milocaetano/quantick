@@ -38,6 +38,16 @@ pub fn launch_open(tab_id: u64, section: PanelSection) -> Option<LaunchCall> {
 /// `orderflow.settings.open` by name, with the input it decodes.
 pub const OPEN_COMMAND: CommandId<SettingsOpenInput> = CommandId::new(OPEN_CAPABILITY_ID);
 
+/// The window menu's open of the panel on `tab_id`, as the trader's hand.
+#[must_use]
+pub fn open_by_hand(tab_id: u64, section: PanelSection) -> crate::command::Invoke {
+    let input = SettingsOpenInput {
+        tab_id: WireU64::new(tab_id),
+        section: Some(section.into()),
+    };
+    crate::command::Invoke::new(OPEN_COMMAND, &input)
+}
+
 impl From<PanelSection> for SettingsSection {
     fn from(section: PanelSection) -> Self {
         match section {

@@ -60,6 +60,11 @@ impl Family for Desk {
     type Lent<'a> = Option<Box<dyn DeskOwner + 'a>>;
 }
 
+/// The window's desk, lent for one call; `None` when it has none.
+pub fn desk_of<H: Lend<Desk> + ?Sized>(host: &mut H) -> Option<Box<dyn DeskOwner + '_>> {
+    host.lend()
+}
+
 /// One Settings window row, settled as its click does.
 ///
 /// # Errors

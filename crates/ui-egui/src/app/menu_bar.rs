@@ -390,14 +390,10 @@ pub(super) fn open_order_flow_panel(
     app: &mut QuantickApp,
     section: quantick_stores::ui_state::PanelSection,
 ) -> Result<serde_json::Value, ControlError> {
-    use quantick_control_wire::command::Invoke;
-    use quantick_control_wire::orderflow_settings::{OPEN_COMMAND, SettingsOpenInput};
-    let tab_id = quantick_control::wire::WireU64::new(app.runtime.tabs.active_id());
-    let input = SettingsOpenInput {
-        tab_id,
-        section: Some(section.into()),
-    };
-    let call = Invoke::new(OPEN_COMMAND, &input);
+    let call = quantick_control_wire::orderflow_settings::open_by_hand(
+        app.runtime.tabs.active_id(),
+        section,
+    );
     (app as &mut ControlWindow).control_action(call.id, call.version, Human, call.input)
 }
 
