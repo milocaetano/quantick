@@ -9,6 +9,7 @@
 use eframe::egui;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
+use quantick_shell_runtime::hand_calls;
 use quantick_shell_runtime::ui_commands::execute;
 use quantick_ui_model::command::UiCommand;
 
@@ -166,7 +167,15 @@ impl QuantickApp {
                 _ = execute(self.as_window(), UiCommand::switch_market());
             }
             ToolbarAction::DealRecording(action) => {
-                self.workspace_calls().bound().apply_deal_recording(action);
+                let tab = self.runtime.tabs.active_id();
+                match hand_calls::deal_recording(self.as_window(), tab, action) {
+                    None => self.workspace_calls().bound().apply_deal_recording(action),
+                    Some(Err(e)) => {
+                        let now = quantick_shell_runtime::metrics::instant_now();
+                        crate::surfaces::toast::note(&mut self.surfaces.toast, e.message, now);
+                    }
+                    Some(Ok(())) => {}
+                }
             }
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);

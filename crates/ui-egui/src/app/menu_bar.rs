@@ -19,7 +19,8 @@ use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
-use quantick_shell_runtime::{hand_calls::window_act, metrics::instant_now, ui_commands::execute};
+use quantick_shell_runtime::hand_calls::{desk_act, window_act};
+use quantick_shell_runtime::{metrics::instant_now, ui_commands::execute};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
 
@@ -432,7 +433,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             window.take_mark(None);
             None
         }
-        MenuCommand::Desk(act) => quantick_control_handlers::desk::desk_act(window, act).err(),
+        MenuCommand::Desk(act) => desk_act(window, act).err(),
         MenuCommand::ToggleWindowMenu => {
             app.chrome.window_menu.toggle(viewport, true);
             None

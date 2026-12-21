@@ -9,10 +9,14 @@
 use crate::ui_commands::{UiCommandHost, execute};
 use quantick_control::error::ControlError;
 use quantick_control_handlers::canvas::{self, Canvas};
+use quantick_control_handlers::deal_recording;
+use quantick_control_handlers::desk::{self, Desk};
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
 use quantick_control_wire::command::Invoke;
+use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
+use quantick_replay::recorder::DealRecordingAction;
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
 use quantick_workspace::canvas::CanvasCommand;
@@ -61,6 +65,46 @@ pub fn canvas_command<H: Hand + Lend<Canvas> + ?Sized>(
         Ok(call) => run(host, call),
         Err(command) => canvas::act_on_canvas(host, command).map(drop),
     }
+}
+
+/// One desk act: its call when one is made, else the desk's owner.
+///
+/// # Errors
+/// The call's or the owner's own refusal.
+pub fn desk_act<H: Hand + Lend<Desk> + ?Sized>(
+    host: &mut H,
+    act: DeskAct,
+) -> Result<(), ControlError> {
+    match desk::by_hand(act) {
+        Ok(call) => run(host, call),
+        Err(act) => desk::desk_act(host, act).map(drop),
+    }
+}
+
+/// One Settings window row: its call when one is made, else the desk's owner.
+///
+/// # Errors
+/// The call's or the owner's own refusal.
+pub fn settings_row<H: Hand + Lend<Desk> + ?Sized>(
+    host: &mut H,
+    act: SettingsAct,
+) -> Result<(), ControlError> {
+    match desk::row_by_hand(act) {
+        Ok(call) => run(host, call),
+        Err(act) => desk::settle_row(host, act).map(drop),
+    }
+}
+
+/// One REC act on `tab`: `None` when no call carries it, for the caller to
+/// hand to the tab's recorder.
+pub fn deal_recording<H: Hand + ?Sized>(
+    host: &mut H,
+    tab: u64,
+    action: DealRecordingAction,
+) -> Option<Result<(), ControlError>> {
+    deal_recording::by_hand(tab, action)
+        .ok()
+        .map(|call| run(host, call))
 }
 
 /// A toolbar button's UI command or window act; whether the button was one.
