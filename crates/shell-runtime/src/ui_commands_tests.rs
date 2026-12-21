@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::paper_account::PaperAccount as HostAccount;
 use quantick_chart::state::SpecSelector;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control::{envelope::ActorKind, error::ControlError, wire::WireU64};
+use quantick_control::envelope::ActorKind;
 use quantick_control_handlers::{
     OpenTabs, TabDirectory,
     deal_recorder::{DealRecorder, DealRecordingPort},
@@ -18,16 +18,12 @@ use quantick_control_handlers::{
     owner_fault::OwnerFault,
     session::{ReplayReading, SessionTab},
     settings::{SettingsOwner, SettleError},
-    strategy_describe::StrategyDescribeHost,
     trade::{PaperHost, PaperOwner, TradeDesk},
     workspace_book::{WorkspaceOwner, Workspaces},
 };
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_control_wire::notify::AgentPopup;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsReadings};
-use quantick_control_wire::strategy_describe::{
-    Command as DescribeCommand, Phase as DescribePhase, Status as DescribeStatus,
-};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::{
@@ -72,8 +68,6 @@ struct FakeHost {
     settings_settled: Vec<SettingsAct>,
     settings_refusal: Option<SettleError>,
     trade_desk: Option<FakeTradeDesk>,
-    describe_commands: Vec<DescribeCommand>,
-    describe_refusal: Option<ControlError>,
     history_tab: Option<PressTab>,
     history_default: HistoryReach,
 }
@@ -97,8 +91,6 @@ impl Default for FakeHost {
             settings_settled: Vec::new(),
             settings_refusal: None,
             trade_desk: None,
-            describe_commands: Vec::new(),
-            describe_refusal: None,
             history_tab: None,
             history_default: HistoryReach::Sessions(1),
         }
@@ -317,25 +309,6 @@ impl PaperOwner for FakePaper<'_> {
 impl PaperHost for FakeHost {
     fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
         Box::new(FakePaper(self))
-    }
-}
-
-impl StrategyDescribeHost for FakeHost {
-    fn describe(&mut self, command: DescribeCommand) -> Result<DescribeStatus, ControlError> {
-        if let Some(error) = self.describe_refusal.clone() {
-            return Err(error);
-        }
-        self.describe_commands.push(command);
-        Ok(DescribeStatus {
-            revision: WireU64(0),
-            phase: DescribePhase::Closed,
-            message: String::new(),
-            transcript: Vec::new(),
-            summary: None,
-            source: None,
-            markers: Vec::new(),
-            saved_id: None,
-        })
     }
 }
 
@@ -635,25 +608,4 @@ fn trade_command_forwards_to_active_desk_and_noops_without_desk() {
         !execute(&mut host, UiCommand::Trade(TradeCommand::CancelAll))
             .expect("empty cancel executes")
     );
-}
-
-#[test]
-fn describe_strategy_forwards_command_and_propagates_refusal() {
-    let mut host = FakeHost::default();
-    assert!(
-        execute(
-            &mut host,
-            UiCommand::DescribeStrategy(DescribeCommand::Open),
-        )
-        .expect("describe opens")
-    );
-    assert_eq!(host.describe_commands, vec![DescribeCommand::Open]);
-
-    host.describe_refusal = Some(ControlError::invalid_request("provider unavailable"));
-    let error = execute(
-        &mut host,
-        UiCommand::DescribeStrategy(DescribeCommand::Open),
-    )
-    .expect_err("refusal propagates");
-    assert_eq!(error.message, "provider unavailable");
 }

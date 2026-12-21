@@ -18,7 +18,6 @@ use quantick_control_handlers::{
     market_tab::run_history,
     notify::{Notify, NotifyAccess},
     recovery, script_alarms,
-    strategy_describe::{StrategyDescribeHost, checked},
     strategy_desk::{self, StrategyDeskHost},
     trade::PaperHost,
     trade_kill,
@@ -53,7 +52,6 @@ ui_command_host! {
         + Lend<Notify>
         + LayoutHost
         + PaperHost
-        + StrategyDescribeHost
 }
 
 /// Execute one [`UiCommand`] against `control-handlers` over `host`.
@@ -97,10 +95,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
                 return Ok(false);
             };
             Ok(!desk.execute(command).events.is_empty())
-        }
-        UiCommand::DescribeStrategy(command) => {
-            host.describe(checked(command)?)?;
-            Ok(true)
         }
         UiCommand::History(act) => {
             let lent = host.market_tab_mut(host.active_tab_index());

@@ -117,9 +117,10 @@ impl TabsPort for FakeWindow {
     }
 }
 
-/// The window's port as `ControlWindow` lends it: one command through the
-/// conversation's dispatch.
-impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for FakeWindow {
+/// The conversation as `ControlWindow` lends it: one command through its dispatch.
+struct FakeDescribe<'a>(&'a mut FakeWindow);
+
+impl quantick_control_handlers::strategy_describe::DescribeOwner for FakeDescribe<'_> {
     fn describe(
         &mut self,
         command: quantick_ui_model::strategy_describe::Command,
@@ -129,7 +130,25 @@ impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for Fake
     > {
         let intent = quantick_ui_model::strategy_describe::Intent::Command(command);
         let wiring = super::super::super::strategy_describe_wiring::dispatch;
-        wiring(&mut self.surfaces.strategy_describe, &mut self.tabs, intent).map(Into::into)
+        let window = &mut *self.0;
+        wiring(
+            &mut window.surfaces.strategy_describe,
+            &mut window.tabs,
+            intent,
+        )
+        .map(Into::into)
+    }
+}
+
+impl
+    quantick_control_handlers::lend::Lend<
+        quantick_control_handlers::strategy_describe::StrategyDescribe,
+    > for FakeWindow
+{
+    fn lend(
+        &mut self,
+    ) -> Box<dyn quantick_control_handlers::strategy_describe::DescribeOwner + '_> {
+        Box::new(FakeDescribe(self))
     }
 }
 
