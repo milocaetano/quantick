@@ -338,7 +338,7 @@ impl BookEngine {
                 refolds_the_same,
             )
         }) {
-            return Some((Arc::new(reused), None, FoldPass::default(), None));
+            return Some((reused, None, FoldPass::default(), None));
         }
         let previous = held.as_deref().zip(fold);
         let step = FoldStep {

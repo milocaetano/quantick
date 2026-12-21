@@ -4,7 +4,7 @@
 //! per-indicator guide.
 use quantick_control::annotation::PaneSideDto;
 
-use crate::lend::lent_host;
+use crate::lend::Family;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator as wire;
 use quantick_control_wire::script_editor::{
@@ -13,14 +13,19 @@ use quantick_control_wire::script_editor::{
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 
-lent_host! {
-    /// The window's indicator job: lend the owner of the bound workspace's
-    /// indicators. Everything else is the owner's.
-    pub trait IndicatorControlHost {
-        /// The owner every indicator and script call lands on.
-        fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_>;
+/// The indicator family: every call borrows the owner of the bound
+/// workspace's indicators, the window's [`IndicatorOwner`].
+pub struct Indicators;
+
+impl Family for Indicators {
+    type Lent<'a> = Box<dyn IndicatorOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: IndicatorOwner + 'a> From<T> for Box<dyn IndicatorOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
 }
 
 /// Every port the indicator owner serves, as one object the window lends.

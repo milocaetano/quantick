@@ -403,6 +403,41 @@ fn a_drag_of_the_held_tape_places_no_band() {
     assert_eq!(placed.placed_cells(), 2 * bands, "a new book places again");
 }
 
+/// A pan the worker has not read a book for yet keeps the last book's
+/// bands, moved onto the new clock: never a blank lane while it reads.
+#[test]
+fn a_pan_with_no_book_yet_carries_the_last_bands() {
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let end_ms = latest(&trades) - 4 * WINDOW_MS;
+    let (past, slots) = panned(&mut engine, &trades, end_ms);
+    let grouping = past.heat.effective_grouping;
+    let mut placed = PlacedPastHeat::default();
+    let first = placed.place(Some(&past.heat), (end_ms, past.window_ms, slots), grouping);
+    let bands = placed.placed_cells();
+    for step in 1..=10 {
+        let at = (end_ms - step * 1_000, past.window_ms, slots);
+        let moved = placed.place(None, at, grouping);
+        assert!(
+            Arc::ptr_eq(&first.projection.cells, &moved.projection.cells),
+            "step {step} keeps the bands"
+        );
+        assert_ne!(moved.transform, first.transform, "step {step} moves them");
+    }
+    assert_eq!(placed.placed_cells(), bands, "carrying places no band");
+    let regrouped = crate::grouping::EffectiveGrouping {
+        multiple: grouping.multiple * 2,
+        bucket_width: grouping.bucket_width * Decimal::from(2),
+        ..grouping
+    };
+    let at = (end_ms - 10_000, past.window_ms, slots);
+    let pending = placed.place(None, at, regrouped);
+    assert!(
+        pending.projection.cells.is_empty(),
+        "another grouping never wears the carried bands"
+    );
+}
+
 /// The tape held at the live edge draws the same bands the live lane does:
 /// one rule cuts both, so the two cannot drift apart.
 #[test]

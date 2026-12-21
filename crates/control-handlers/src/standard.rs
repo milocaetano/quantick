@@ -43,7 +43,7 @@ use crate::{
     flow_door::FlowConfigPane,
     health::{HealthScopePort, HealthTab},
     home_tab::HomeTabHost,
-    indicator_host::IndicatorControlHost,
+    indicator_host::Indicators,
     interaction::InteractionLens,
     layout::LayoutHost,
     lend::Lend,
@@ -108,7 +108,7 @@ standard_host! {
     + DrawingDefaultsHost
     + HealthScopePort
     + HomeTabHost
-    + IndicatorControlHost
+    + Lend<Indicators>
     + LayoutHost
     + MarketTabHost
     + NativeWindowHost

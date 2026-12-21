@@ -434,19 +434,9 @@ fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
     assert!(pane_set(app, PaneSide::Flow)[0].mouse_vertical_line);
     assert!(!pane_set(app, PaneSide::Flow)[1].mouse_vertical_line);
 
-    let result = app
-        .control_action(
-            quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID,
-            1,
-            quantick_control_wire::local_invoke::ActionOrigin::Human,
-            serde_json::json!({
-                "tab_id": tab_id.to_string(),
-                "pane_id": pane_id.to_string(),
-                "slot_id": cvd.0.to_string(),
-                "enabled": false,
-            }),
-        )
-        .unwrap();
+    let off = quantick_control_wire::indicator_guide::set(tab_id, pane_id, cvd.0, false);
+    let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
+    let result = (app.control_action(off.id, off.version, human, off.input)).unwrap();
     assert_eq!(result["enabled"], false);
     assert!(!pane_set(app, PaneSide::Flow)[0].mouse_vertical_line);
 }

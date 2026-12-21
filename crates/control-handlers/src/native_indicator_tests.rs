@@ -1,13 +1,19 @@
 //! `indicator.native.*` through the fake window.
 use super::wire::{EditInput, EditResult};
 use super::*;
-use crate::test_support::FakeWindow;
+use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
 fn list_target(window: &mut FakeWindow) -> Result<Value, ControlError> {
     let input = json!({ "target": { "tab_id": "1", "pane_id": "2" } });
-    list_request(window, &mut (), &FakeWindow::assistant(), &input)
+    let access = &mut FakeAccess::default();
+    crate::call::handler::<List, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 #[test]
@@ -44,7 +50,12 @@ fn edit_target(
     operation: Value,
 ) -> Result<Value, ControlError> {
     let input = json!({ "target": { "tab_id": "1", "pane_id": "2" }, "operation": operation });
-    edit_request(window, access, &FakeWindow::assistant(), &input)
+    crate::call::handler::<Edit, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 /// An edit asks the indicators grant and a retry key, unlike a layout edit.
@@ -194,7 +205,12 @@ fn set_slot(
     op: Value,
 ) -> Result<Value, ControlError> {
     let input = json!({ "target": { "tab_id": "1", "pane_id": "2" }, "slot_id": slot, "op": op });
-    slot_set_request(window, access, &FakeWindow::assistant(), &input)
+    crate::call::handler::<SlotSet, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 /// What the owner was asked to apply: slot, and the hidden state set or
