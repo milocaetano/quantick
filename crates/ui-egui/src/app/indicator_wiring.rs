@@ -70,9 +70,11 @@ impl IndicatorWiring<'_> {
     }
 
     /// Hook requests are resolved at their original frame phase; a pane's
-    /// are asks its canvas settles. Answers the hook's guide switch, as a
-    /// control-action input: the window carries it out through its gateway.
-    pub(super) fn service_indicator_requests(&mut self) -> Vec<serde_json::Value> {
+    /// are asks its canvas settles. Answers the hook's guide switch, as the
+    /// call the window invokes through its gateway.
+    pub(super) fn service_indicator_requests(
+        &mut self,
+    ) -> Vec<quantick_control_wire::command::Invoke> {
         #[cfg(any(feature = "scenario-harness", test))]
         {
             let tab_id = self.runtime.tabs.active_id();
@@ -104,7 +106,9 @@ impl IndicatorWiring<'_> {
             if let Some((pane_id, slot)) = target {
                 self.harness.indicator_mouse_line_opened();
                 let tab_id = self.runtime.tabs.active_id();
-                return vec![guide_input(tab_id, pane_id, slot, true)];
+                return vec![quantick_control_wire::indicator_guide::set(
+                    tab_id, pane_id, slot.0, true,
+                )];
             }
         }
         Vec::new()
@@ -191,7 +195,3 @@ impl IndicatorWiring<'_> {
         }
     }
 }
-
-/// The `indicator.guide.set` input that switches `slot`'s mouse-following
-/// line on the pane `pane_id` of tab `tab_id`.
-pub(super) use quantick_shell_runtime::indicator_ops::guide_input;

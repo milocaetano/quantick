@@ -2,7 +2,6 @@
 //! [`WorkspaceRuntime`].
 use std::sync::mpsc::Receiver;
 
-use quantick_chart::indicator_session::SlotId;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::indicator_host::AttachedScript;
@@ -187,16 +186,4 @@ pub fn spawn_script_validator(
     })
     .map_err(|error| ModelError::host(format!("cannot validate source: {error}")))?;
     Ok((revision, receiver))
-}
-
-/// The `indicator.guide.set` input that switches `slot`'s mouse-following line
-/// on the pane `pane_id` of tab `tab_id`.
-#[must_use]
-pub fn guide_input(tab_id: u64, pane_id: u64, slot: SlotId, enabled: bool) -> serde_json::Value {
-    serde_json::json!({
-        "tab_id": tab_id.to_string(),
-        "pane_id": pane_id.to_string(),
-        "slot_id": slot.0.to_string(),
-        "enabled": enabled,
-    })
 }

@@ -156,3 +156,21 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
         );
     }
 }
+
+/// The dock's bell toasts a refused `alerts.open` as the menu row does.
+#[test]
+fn the_bell_toasts_a_refused_open_as_the_menu_row_does() {
+    use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
+    let (mut app, _, _, _) = test_app();
+    app.gateway_slot().take();
+    let bell = PaperPanelEffects {
+        open_alerts: true,
+        ..Default::default()
+    };
+    let mut asked = Some(SurfaceResponse::effect_if(true, PaperPanel(bell)));
+    let dock = |ui: &mut egui::Ui| app.settle_dock(ui, asked.take().unwrap());
+    let mut pass = egui::Context::default().run_ui(Default::default(), dock);
+    pass.textures_delta.clear();
+    let note = Some("control access is not installed");
+    assert_eq!(app.surfaces.toast.model_state.message(), note);
+}
