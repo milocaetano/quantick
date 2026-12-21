@@ -41,6 +41,7 @@ pub(in crate::app) enum MenuCommand {
     Strip(StripAction),
     /// `attention.mark.create`.
     TakeMark,
+    Desk(DeskAct),
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
 }
@@ -51,14 +52,14 @@ impl MenuCommand {
     }
 
     pub(in crate::app) const fn settings(section: SettingsSection) -> Self {
-        Self::Ui(UiCommand::Desk(DeskAct::OpenSettings(section)))
+        Self::Desk(DeskAct::OpenSettings(section))
     }
 
     /// Whether this changes or trades the chart on screen, so means nothing
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
     /// are not the chart's, nor the kill switch, which reaches every chart.
-    pub(in crate::app) const fn needs_chart(&self) -> bool {
-        use UiCommand::{ApplyLayoutPreset, MoveContextChart, OpenOrderFlowPanel, Trade, Window};
+    pub(in crate::app) fn needs_chart(&self) -> bool {
+        use UiCommand::{ApplyLayoutPreset, MoveContextChart, Trade, Window};
         matches!(
             self,
             Self::ToggleLayer(_)
@@ -67,7 +68,6 @@ impl MenuCommand {
                 | Self::Ui(
                     ApplyLayoutPreset(_)
                         | MoveContextChart { .. }
-                        | OpenOrderFlowPanel(_)
                         | Trade(_)
                         | Window(
                             WindowAct::CloseReplay
@@ -76,6 +76,7 @@ impl MenuCommand {
                         )
                 )
         ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
+            || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID)
     }
 }
 
@@ -155,7 +156,7 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::TakeMark);
     }
     if pressed(&SAVE_WORKSPACE_SHORTCUT) {
-        commands.push(MenuCommand::Ui(UiCommand::Desk(DeskAct::Save("shortcut"))));
+        commands.push(MenuCommand::Desk(DeskAct::Save("shortcut")));
     }
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
     if chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT) {

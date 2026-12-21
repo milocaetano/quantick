@@ -685,15 +685,9 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         ),
         // Live: the flow pane's first indicator.
         ("indicator.mouse_vertical_line.set", 1, Moves, |app, _| {
-            let tab_id = app.runtime.tabs.active_id();
-            let tab = app.active_tab();
-            let view = &tab.flow_pane.indicators.all()[0];
-            json!({
-                "tab_id": tab_id.to_string(),
-                "pane_id": tab.flow_pane.id.to_string(),
-                "slot_id": view.slot.0.to_string(),
-                "enabled": true,
-            })
+            let (tab_id, flow) = (app.runtime.tabs.active_id(), &app.active_tab().flow_pane);
+            let slot = flow.indicators.all()[0].slot.0;
+            quantick_control_wire::indicator_guide::set(tab_id, flow.id, slot, true).input
         }),
         // Live: hides the flow pane's first indicator, the trader's own.
         ("indicator.slot.set", 1, Moves, |app, _| {

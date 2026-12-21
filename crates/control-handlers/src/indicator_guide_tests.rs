@@ -6,7 +6,12 @@ use serde_json::json;
 
 fn call(window: &mut FakeWindow, access: &mut FakeAccess) -> Result<Value, ControlError> {
     let input = json!({ "tab_id": "1", "pane_id": "2", "slot_id": "3", "enabled": true });
-    set(window, access, &FakeWindow::assistant(), &input)
+    crate::call::handler::<Set, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 #[test]

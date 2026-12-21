@@ -20,6 +20,7 @@ use quantick_control::{
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::command::CommandId;
 use quantick_control_wire::held::Invariant as _;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
@@ -194,6 +195,32 @@ where
         ReplayTrace::Recorded => registry.register(descriptor, erased::<C, H, A>),
         ReplayTrace::Excluded => registry.register_outside_replay(descriptor, erased::<C, H, A>),
     }
+}
+
+/// [`dock_call_with`], for the call a surface invokes by `command`: the id's
+/// input type is the call's own, and an id naming another call docks nothing.
+///
+/// # Errors
+///
+/// The capability is already docked, or `command` names another call.
+pub fn dock_command<C, H, A>(
+    registry: &mut ActionRegistry<H, A>,
+    command: CommandId<C::Input>,
+    edit: fn(&mut CapabilityDescriptor),
+) -> Result<(), RegistryError>
+where
+    C: Call<H>,
+    H: ?Sized,
+    A: JournalAccess,
+{
+    if command.id != C::SPEC.spec.id {
+        let id = command.id.to_owned();
+        return Err(RegistryError::Unknown {
+            kind: "command",
+            id,
+        });
+    }
+    dock_call_with::<C, H, A>(registry, edit)
 }
 
 /// The handler [`dock_call`] docks for `C`, for a test that drives one call.

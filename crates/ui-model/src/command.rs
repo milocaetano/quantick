@@ -10,7 +10,6 @@
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
-use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
 use quantick_control_wire::strategy_describe::Command as StrategyDescribeCommand;
 use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
@@ -18,7 +17,6 @@ use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
 use quantick_session::strategy_desk::DeskSent;
 use quantick_session::window_act::WindowAct;
-use quantick_stores::ui_state::PanelSection;
 use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::dock::DockTab;
 
@@ -37,16 +35,10 @@ pub enum UiCommand {
     ApplyLayoutPreset(&'static str),
     /// Move a context chart on the active tab (`layout.pane.move`).
     MoveContextChart { from: usize, to: usize },
-    /// Execute one desk act (`desk.*` / `settings.open`).
-    Desk(DeskAct),
     /// Execute one paper trade command on the active tab's desk (`trade.*`).
     Trade(TradeCommand),
-    /// Open an order-flow settings panel section on the active tab (`orderflow.settings.open`).
-    OpenOrderFlowPanel(PanelSection),
     /// Send a strategy-describe conversation command (`strategy.describe`).
     DescribeStrategy(StrategyDescribeCommand),
-    /// Settle one Settings window row (`settings.set`).
-    Settings(SettingsAct),
     /// The History button's press or cancel on the active tab (`feed.history.*`).
     History(HistoryAct),
 }

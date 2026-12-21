@@ -10,7 +10,8 @@ use quantick_engine::Side;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks};
 use quantick_orderflow::interaction::AggressionCluster;
-use quantick_orderflow::projection::PaneGeometry;
+use quantick_orderflow::projection::{PaneGeometry, PastTape};
+use quantick_orderflow::tape_view::TapeEnd;
 use std::sync::Arc;
 
 fn held_view(tape_only: bool) -> (OrderflowPane<TestThreads>, Arc<Gate>, Hold) {
@@ -693,4 +694,62 @@ fn a_frame_marks_its_request_and_pending_tape_and_reports_closed_frames() {
         (stages[0].stage, stages[0].primitives),
         (FrameStage::Paint, Some(9))
     );
+}
+
+/// A past tape stands for `frame`'s prints over `[from_ms, until_ms)`.
+fn past_tape_of(frame: &VisibleOrderflow, from_ms: i64, until_ms: i64) -> Arc<PastTape> {
+    use quantick_orderflow::projection::{PastHeat, PriceWindow};
+    let prices = PriceWindow::new(Decimal::from(90), Decimal::from(210)).unwrap();
+    let grouping = frame.projection.effective_grouping;
+    Arc::new(PastTape {
+        end_ms: until_ms,
+        window_ms: until_ms - from_ms,
+        block_ms: until_ms - from_ms,
+        from_ms,
+        until_ms,
+        settled_through_ms: until_ms,
+        retained_from_ms: Some(from_ms),
+        rungs: (100, 1),
+        projection: Arc::clone(&frame.projection),
+        heat: Arc::new(PastHeat::empty(from_ms, until_ms, prices, grouping)),
+    })
+}
+
+/// Held and dragged while the worker publishes no past tape, the pane keeps
+/// drawing the last one; live and a new epoch drop it.
+#[test]
+fn a_held_tape_keeps_its_last_past_tape_while_none_is_published() {
+    let (mut view, _, hold) = held_view(true);
+    let prints: Vec<_> = (0..40_i64)
+        .map(|step| {
+            let id = u64::try_from(step).unwrap() + 1;
+            print(id, 1_000 + step * 500, 100 + step % 5, 1, Side::Buy)
+        })
+        .collect();
+    for trade in &prints {
+        view.record_trade(trade);
+    }
+    let shown = frame(&mut view, &prints).expect("the pending tape draws");
+    view.published.frame = Some(Arc::clone(&shown));
+    view.set_tape_end(TapeEnd::Past { end_ms: 15_000 });
+    assert!(!view.tape_end().is_live(), "the tape is held");
+    let past = past_tape_of(&shown, 0, 20_000);
+    view.published.past_tape = Some(Arc::clone(&past));
+    for step in 1..=10 {
+        view.pan_tape(8.0, 640.0);
+        view.sync_published();
+        let kept = view.published.past_tape.as_ref();
+        assert!(
+            kept.is_some_and(|kept| Arc::ptr_eq(kept, &past)),
+            "step {step}: the drag never blanks the held tape"
+        );
+    }
+    view.reset_pending_tape();
+    view.sync_published();
+    assert!(view.published.past_tape.is_none(), "a new epoch drops it");
+    view.published.past_tape = Some(past);
+    view.set_tape_end(TapeEnd::Live);
+    view.sync_published();
+    assert!(view.published.past_tape.is_none(), "live drops it");
+    hold.release();
 }

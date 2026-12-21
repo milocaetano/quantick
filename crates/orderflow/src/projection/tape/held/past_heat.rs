@@ -282,11 +282,13 @@ pub struct HeldHeat {
 pub struct PlacedPastHeat {
     cells: Option<ReferenceCells>,
     held: Option<(PlacedKey, HeldHeat)>,
+    /// The newest book placed, carried onto a clock no book was read for yet.
+    last: Option<Arc<PastHeat>>,
     /// Bands placed since the pane opened: a drag adds none.
     placed_cells: u64,
 }
 
-type PlacedKey = (Option<Arc<PastHeat>>, (i64, i64, usize));
+type PlacedKey = (Option<Arc<PastHeat>>, (i64, i64, usize), EffectiveGrouping);
 
 /// The bands of one book on its reference clock, for `(window_ms,
 /// slot_count)`.
@@ -295,16 +297,17 @@ type ReferenceCells = (Arc<PastHeat>, (i64, usize), Arc<Vec<HeatmapCell>>);
 impl PlacedPastHeat {
     /// `heat` on `clock` (`(end_ms, window_ms, slot_count)`), its bands
     /// placed again only for another book, window or frame, its gaps and
-    /// lines for another clock. With no book yet the whole held window is
-    /// [`BOOK_PENDING`] on `grouping`.
+    /// lines for another clock. With no book for this clock the last one on
+    /// `grouping` is carried onto it, its unread part [`BOOK_PENDING`]; with
+    /// none ever, the whole held window is.
     pub fn place(
         &mut self,
         heat: Option<&Arc<PastHeat>>,
         clock: (i64, i64, usize),
         grouping: EffectiveGrouping,
     ) -> HeldHeat {
-        if let Some(((held, at), placed)) = &self.held
-            && *at == clock
+        if let Some(((held, at, on), placed)) = &self.held
+            && (*at, *on) == (clock, grouping)
             && match (held, heat) {
                 (Some(held), Some(heat)) => Arc::ptr_eq(held, heat),
                 (None, None) => true,
@@ -314,7 +317,14 @@ impl PlacedPastHeat {
             return placed.clone();
         }
         let (end_ms, window_ms, slot_count) = clock;
-        let placed = match heat {
+        if heat.is_some() {
+            self.last = heat.cloned();
+        }
+        let carried = self
+            .last
+            .clone()
+            .filter(|last| last.effective_grouping == grouping);
+        let placed = match heat.or(carried.as_ref()) {
             Some(heat) => self.held_at(heat, clock),
             None => {
                 let mut unread = HeatmapProjection::empty(true, grouping);
@@ -330,7 +340,7 @@ impl PlacedPastHeat {
                 }
             }
         };
-        self.held = Some(((heat.cloned(), clock), placed.clone()));
+        self.held = Some(((heat.cloned(), clock, grouping), placed.clone()));
         placed
     }
 
