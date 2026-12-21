@@ -143,6 +143,7 @@ const EVIDENCE_WITH_IMAGE: (&str, &str) = ("QUANTICK_CONTROL_EVIDENCE", "all,scr
 
 const RECIPIENT_CASES: &[(&str, Env)] = &[
     ("F01", &[("QUANTICK_CONTROL_ACCESS", "1")]),
+    ("F01", &[("QUANTICK_CONTROL_ACCESS", "screenshot")]),
     ("F03-empty", &[("QUANTICK_CONTROL_MARK", "1")]),
     ("F03-padded", &[("QUANTICK_CONTROL_MARK", " 1 ")]),
     ("F05", &[("QUANTICK_CONTROL_ANNOTATE", " alpha ")]),
@@ -260,11 +261,12 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
             // constructor filled. A scratch directory keeps the test's
             // descriptor out of the machine's discovery directory.
             let launch = quantick_stores::launch_env::LaunchEnv::capture(fixed_env(env));
-            assert!(launch.control_access);
             let directory = crate::scratch::thread_dir("launch-access");
             let access = app.gateway_slot().as_mut().unwrap();
+            assert!(access.launch_grant(launch.control_access));
             access.enable_for_test(crate::control::repaint(&ctx), directory, 4);
             assert!(!access.is_disabled_for_test());
+            assert_eq!(access.grants_screenshot(), env[0].1 == "screenshot");
         }
         "F03-empty" | "F03-padded" => {
             run_frame(&mut app, &ctx);

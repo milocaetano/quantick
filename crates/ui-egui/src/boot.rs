@@ -225,7 +225,8 @@ pub(crate) fn run() -> eframe::Result {
             app.attach_surface(cc);
             // Agent access the launch asked for. Enabling answers nothing:
             // only the frame's gateway service serves requests.
-            if control_access && let Some(access) = crate::app::GatewayPort::gateway_slot(&mut app)
+            if let Some(access) = crate::app::GatewayPort::gateway_slot(&mut app)
+                && access.launch_grant(control_access)
             {
                 access.enable(crate::control::repaint(&cc.egui_ctx));
             }
