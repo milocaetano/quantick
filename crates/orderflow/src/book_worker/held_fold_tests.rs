@@ -67,7 +67,9 @@ fn the_worker_finishes_a_held_fold_alone_and_a_flush_waits_for_it() {
     let started = std::time::Instant::now();
     let held = loop {
         let published = worker.published();
-        if let Some(past) = published.past_tape {
+        if let Some(past) = published.past_tape
+            && published.rebuilds.held_fold_pending_pieces == 0
+        {
             break (past, published.rebuilds);
         }
         assert!(
