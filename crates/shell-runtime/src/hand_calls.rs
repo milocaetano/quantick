@@ -115,13 +115,13 @@ pub fn deal_recording<H: Hand + Lend<Notify> + ?Sized>(
 
 /// A host the Strategies tab and window run against: they read it, and send
 /// the trader's commands as calls.
-pub trait DeskHost: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost {}
-impl<H: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost + ?Sized> DeskHost for H {}
+pub trait StrategyHand: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost {}
+impl<H: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost + ?Sized> StrategyHand for H {}
 
 /// One command from the Strategies tab or window, sent as the trader's hand:
 /// its call when one is made, else the desk's own send. What the trader must
 /// read, a refusal or the library file a save wrote, reaches the toast.
-pub fn strategy_desk<H: DeskHost + ?Sized>(
+pub fn strategy_desk<H: StrategyHand + ?Sized>(
     host: &mut H,
     sent: quantick_session::strategy_desk::DeskSent,
 ) {
