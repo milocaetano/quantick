@@ -491,9 +491,9 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
         .find(|target| target.side == PaneSide::Time(0))
         .unwrap();
     app.indicator_wiring().apply_indicator_legend_action(
-        (target.tab, target.side),
+        target.tab,
+        target.side,
         crate::indicator_legend::LegendAction::OpenSettings(target.slot),
-        &mut Vec::new(),
     );
     assert!(app.layout_adapter().move_context_pane(target.tab, 1, 2));
     let moved = app

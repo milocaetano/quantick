@@ -5,7 +5,6 @@ use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
 use crate::pane::PaneSide;
 use eframe::egui;
-use quantick_control_wire::command::Invoke;
 use quantick_shell_runtime::indicator_ops::legend_step;
 use quantick_shell_runtime::workspace_owners as owners;
 use quantick_ui_model::indicator_settings::Change;
@@ -50,20 +49,20 @@ impl IndicatorWiring<'_> {
         owners::apply_settings_change(self.runtime, super::layout_lender(self.surfaces), change);
     }
 
-    /// Actions carry the pane that drew them, never a later focus lookup. An
-    /// eye or a close is the call an agent reaches for it, pushed onto `calls`
-    /// for the window to run as the hand; the rest settles here.
+    /// Actions carry the pane that drew them, never a later focus lookup.
     pub(super) fn apply_indicator_legend_action(
         &mut self,
-        (tab_id, side): (u64, PaneSide),
+        tab_id: u64,
+        side: PaneSide,
         action: LegendAction,
-        calls: &mut Vec<Invoke>,
     ) {
         let (outcome, call) = legend_step(self.runtime, (tab_id, side), action);
-        calls.extend(call);
+        self.runtime.indicators.hand_calls.extend(call);
         match outcome {
             LegendOutcome::None => {}
-            LegendOutcome::Settings(intent) => _ = self.surfaces.indicator_settings.update(intent),
+            LegendOutcome::Settings(intent) => {
+                self.surfaces.indicator_settings.update(intent);
+            }
             LegendOutcome::Edit(edit) => self.apply_indicator_edit(edit),
         }
     }
@@ -110,10 +109,10 @@ impl IndicatorWiring<'_> {
                 )];
             }
         }
-        Vec::new()
+        std::mem::take(&mut self.runtime.indicators.hand_calls)
     }
 
-    pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) -> Vec<Invoke> {
+    pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) {
         #[cfg(any(feature = "scenario-harness", test))]
         {
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
@@ -189,10 +188,8 @@ impl IndicatorWiring<'_> {
             }
         }
         // Do not interleave mutations with drawing legends on other panes.
-        let mut calls = Vec::new();
         for (side, action) in pending {
-            self.apply_indicator_legend_action((tab_id, side), action, &mut calls);
+            self.apply_indicator_legend_action(tab_id, side, action);
         }
-        calls
     }
 }

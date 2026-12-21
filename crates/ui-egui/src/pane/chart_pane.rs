@@ -35,8 +35,6 @@ use quantick_stores::config::FeedCapabilities;
 use super::context_menu::ContextPress;
 use super::menus::{PaneMenuHosts, PaneMenuIntent};
 use super::*;
-use quantick_control_wire::command::Invoke;
-use quantick_shell_runtime::hand_calls::layer_call;
 use quantick_ui_model::pane_menu::PaneMenuRead;
 use quantick_ui_model::pane_menu_apply::{
     MenuPane, MenuWindow, PaneMenuWrite, apply_header, apply_menu, menu_read,
@@ -74,8 +72,7 @@ pub struct ChartPane {
     /// What the right-click that opened the layer menu resolved — see
     /// [`PaneContextMenu`].
     pub context_menu: PaneContextMenu,
-    /// The layer rows the menu chose this frame, for the window to run as the
-    /// `layers.visibility.set` call the pane cannot invoke itself.
+    /// Layer rows the menu chose, which the window runs as calls.
     pub(crate) layer_choices: Vec<(quantick_layers::ChartLayer, bool)>,
 }
 
@@ -725,13 +722,6 @@ impl ChartPane {
                 .close(&mut self.core.model, &self.core.drawings);
             self.apply_menu_intents(commit, chrome);
         }
-    }
-
-    /// The layer rows the menu chose, as the `layers.visibility.set` calls the
-    /// window runs: the pane cannot invoke them itself.
-    pub(crate) fn take_layer_calls(&mut self, tab_id: u64) -> impl Iterator<Item = Invoke> + '_ {
-        let at = (tab_id, self.core.id);
-        (self.layer_choices.drain(..)).map(move |(layer, on)| layer_call(at, layer, on))
     }
 
     /// Apply a frame's menu intents in the order they were asked.

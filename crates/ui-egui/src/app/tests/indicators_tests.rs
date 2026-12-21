@@ -634,13 +634,12 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
         side: PaneSide::Time(0),
         slot,
     };
-    let mut calls = Vec::new();
     app.indicator_wiring().apply_indicator_legend_action(
-        (target.tab, target.side),
+        target.tab,
+        target.side,
         crate::indicator_legend::LegendAction::ToggleHidden(target.slot),
-        &mut calls,
     );
-    quantick_shell_runtime::hand_calls::run_all(app.as_window(), calls);
+    app.service_indicator_requests();
     assert!(
         app.active_tab()
             .time_pane()
@@ -651,9 +650,9 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
         "the time pane's own slot was toggled, focus notwithstanding"
     );
     app.indicator_wiring().apply_indicator_legend_action(
-        (target.tab, target.side),
+        target.tab,
+        target.side,
         crate::indicator_legend::LegendAction::OpenSettings(target.slot),
-        &mut Vec::new(),
     );
     assert!(
         app.surfaces
