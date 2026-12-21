@@ -66,7 +66,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
     let cases: [Case; 8] = [
         (Invoke(open_alerts()), "alerts.open", json!({}), alerts),
         (
-            Ui(UiCommand::ApplyLayoutPreset(preset.id)),
+            Invoke(quantick_control_wire::workspace::apply_preset(preset.id)),
             "layout.preset.apply",
             json!({ "preset_id": preset.id }),
             layout,
@@ -78,7 +78,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
             strip,
         ),
         (
-            Ui(UiCommand::MoveContextChart { from: 1, to: 0 }),
+            Invoke(quantick_control_wire::workspace::move_chart(1, 0)),
             "layout.pane.move",
             json!({ "from": "1", "to": "0" }),
             context_order,

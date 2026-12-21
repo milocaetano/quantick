@@ -11,7 +11,6 @@ use quantick_control::error::ControlError;
 use quantick_control_handlers::{
     JournalAccess, annotate,
     contract_roll::{self, Settled},
-    layout::{LayoutHost, preset_by_id},
     lend::Lend,
     market_palette,
     market_switch::SwitchHost,
@@ -51,7 +50,6 @@ ui_command_host! {
     trait SwitchHost
         + StrategyDeskHost
         + Lend<Notify>
-        + LayoutHost
         + PaperHost
         + StrategyDescribeHost
 }
@@ -72,19 +70,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
         UiCommand::StrategyDesk(sent) => {
             strategy_desk::send_by_hand(host, sent);
             Ok(true)
-        }
-        UiCommand::ApplyLayoutPreset(id) => {
-            let preset = preset_by_id(id)?;
-            let index = host.active_tab_index();
-            let changed = host
-                .layout()
-                .layout_tab(index)
-                .is_some_and(|tab| tab.pick_preset(preset));
-            Ok(changed)
-        }
-        UiCommand::MoveContextChart { from, to } => {
-            let tab = host.tab_id_at(host.active_tab_index());
-            Ok(host.layout().move_context_pane(tab, from, to))
         }
         UiCommand::Trade(command) => {
             let mut paper = host.paper();

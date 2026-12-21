@@ -200,8 +200,15 @@ pub struct RebuildRecord {
     /// Pieces of market time the newest pass of a held tape's fold reached
     /// (`HELD_FOLD_PIECES_PER_PASS` at most).
     pub held_fold_pass_pieces: u64,
-    /// Pieces left before the held tape is whole and drawn; zero once it is.
+    /// Pieces left before the held tape is whole and drawn; zero once it is,
+    /// and once a pass drops it ([`Self::held_dropped`]).
     pub held_fold_pending_pieces: u64,
+    /// Passes that dropped the held tape's fold, its request drawing no
+    /// held tape: the tape published before stays drawn.
+    pub held_dropped: u64,
+    /// The right edge of the held tape published, whole or partial; `None`
+    /// with none.
+    pub held_shown_end_ms: Option<i64>,
     /// The worker's busy time and depth traffic over the newest second.
     pub duty: crate::duty_cycle::DutyCycle,
     /// The newest settled rebuilds' causes, oldest first.
@@ -276,6 +283,13 @@ impl RebuildRecord {
         self.held_fold_pass_pieces = wide(folded);
         self.held_fold_pending_pieces = wide(pending);
         (was == 0) != (pending == 0)
+    }
+
+    /// Count a pass that dropped the held tape's fold, `shown_end_ms` the
+    /// right edge of the tape still published.
+    pub(crate) fn note_held_dropped(&mut self, shown_end_ms: Option<i64>) {
+        self.held_dropped = self.held_dropped.saturating_add(1);
+        self.held_shown_end_ms = shown_end_ms;
     }
 
     /// Count what a read of a held tape's book did and what it cost; `true`

@@ -63,13 +63,17 @@ pub fn canvas_command<H: Hand + Lend<Canvas> + ?Sized>(
     }
 }
 
-/// A toolbar button's UI command or window act; whether the button was one.
+/// A toolbar button's UI command, call or window act; whether the button was one.
 pub fn toolbar<H: Hand + Lend<Surfaces> + UiCommandHost + ?Sized>(
     host: &mut H,
     action: ToolbarAction,
 ) -> bool {
     if let Some(command) = action.ui_command() {
         _ = execute(host, command);
+        return true;
+    }
+    if let Some(call) = action.invoke() {
+        _ = run(host, call);
         return true;
     }
     (action.window_act())

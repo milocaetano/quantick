@@ -360,12 +360,21 @@ pub struct FlowDiagnosisSnapshot {
     /// Pieces of market time left before a held tape is whole and drawn. A
     /// hold, a pan to other blocks or a tape setting folds
     /// a few pieces a worker pass, so the app never freezes on it; until
-    /// whole, the last whole tape stays drawn and a stretch it does not
-    /// reach reads as book still loading. Zero once whole; a fold in pieces
+    /// whole, the last whole tape stays drawn while it reaches the edge,
+    /// else the marks and book nearest the edge, and a stretch neither
+    /// reaches reads as book still loading. Zero once whole; a fold in pieces
     /// also writes `HEATMAP_TAPE_FOLD_CHANGED` with `tape` `held` and
     /// `outcome` `folding` where it starts, and `folded` where it ends or
     /// `dropped` where the hold let it go.
     pub held_fold_pending_pieces: WireU64,
+    /// Passes that dropped a held tape's fold because their request drew no
+    /// held tape; the tape published before stays drawn.
+    pub held_tape_dropped: WireU64,
+    /// Market-time right edge of the held tape published, whole or partial;
+    /// absent with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-unit" = "unix_milliseconds"))]
+    pub held_shown_end_unix_ms: Option<i64>,
     /// The book worker's busy time and depth traffic over its newest closed
     /// one-second window; absent before one closes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -441,6 +450,8 @@ impl FlowDiagnosisSnapshot {
             held_book_reread_causes: counted(&rebuilds.held_book_reread),
             held_book_read_ms: milliseconds(rebuilds.held_book_read_us),
             held_fold_pending_pieces: WireU64::new(rebuilds.held_fold_pending_pieces),
+            held_tape_dropped: WireU64::new(rebuilds.held_dropped),
+            held_shown_end_unix_ms: rebuilds.held_shown_end_ms,
             worker_duty: rebuilds
                 .duty
                 .last

@@ -13,11 +13,11 @@
 //! to find it on.
 //!
 //! The calls validate, refuse and answer here; the window lends them its
-//! layout book through [`LayoutHost`]'s [`LayoutOwner`] and each tab through [`LayoutTab`],
+//! layout book through the [`Layouts`] family's [`LayoutOwner`] and each tab through [`LayoutTab`],
 //! whose every act is the one the window's own gesture makes.
 
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::lend::lent_host;
+use crate::lend::{Family, Lend};
 use crate::owner_fault::OwnerFault;
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
 use quantick_chart::state::{BarConfiguration, BarKind, SpecSelector};
@@ -42,15 +42,15 @@ use serde::{Deserialize, Serialize};
 
 use quantick_control_host::authority::LAYOUT_MODULE_ID;
 pub use quantick_control_wire::workspace::{
-    BAR_SPEC_CAPABILITY_ID, LayoutTabSnapshot, TAB_CREATE_CAPABILITY_ID, TAB_SWITCH_CAPABILITY_ID,
+    APPLY_PRESET_CAPABILITY_ID, ApplyPresetInput, BAR_SPEC_CAPABILITY_ID, LayoutTabSnapshot,
+    LayoutTabTarget, MOVE_PANE_CAPABILITY_ID, MovePaneInput, SwitchLayoutTabInput,
+    TAB_CREATE_CAPABILITY_ID, TAB_SWITCH_CAPABILITY_ID, TabTarget,
 };
 use quantick_control_wire::workspace::{COLLAPSE_CAPABILITY_ID, FLOW_COLLAPSE_CAPABILITY_ID};
 
 mod stack;
 pub(crate) mod v2;
 
-pub const APPLY_PRESET_CAPABILITY_ID: &str = "layout.preset.apply";
-pub const MOVE_PANE_CAPABILITY_ID: &str = "layout.pane.move";
 pub const RESIZE_CAPABILITY_ID: &str = "layout.pane.resize";
 pub const EXPAND_CAPABILITY_ID: &str = "layout.pane.expand";
 pub const FLOW_EXPAND_CAPABILITY_ID: &str = "layout.flow.expand";
@@ -58,35 +58,6 @@ pub const FOCUS_CAPABILITY_ID: &str = "layout.focus.set";
 pub const INTERVAL_CAPABILITY_ID: &str = "layout.pane.set_interval";
 pub const TAB_RENAME_CAPABILITY_ID: &str = "layout.tab.rename";
 pub const RESIZE_PAIR_CAPABILITY_ID: &str = "layout.pane.resize_pair";
-
-/// Which tab a call is about. Omitted means the one the trader is looking at —
-/// the same default the chrome's own commands take.
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
-pub struct TabTarget {
-    /// The tab's id, as `observe.workspace` reports it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tab_id: Option<WireU64>,
-}
-
-/// Apply a named arrangement from the layout registry.
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct ApplyPresetInput {
-    #[serde(flatten)]
-    pub target: TabTarget,
-    /// A preset id from the registry — `describe` lists them.
-    pub preset_id: String,
-}
-
-/// Move one context chart within the stack.
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct MovePaneInput {
-    #[serde(flatten)]
-    pub target: TabTarget,
-    /// The pane's address now. `0` is the flow pane and cannot be moved.
-    pub from: WireU64,
-    /// Where it should sit.
-    pub to: WireU64,
-}
 
 /// Set the context column's share of the canvas.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -128,33 +99,6 @@ pub struct BarSpecInput {
     /// The same stable spelling configuration and workspace files use, such
     /// as `tick:50`, `time:60000`, or `trades:2000`.
     pub spec: String,
-}
-
-/// Which layout tab a call is about: by id, by name, or — omitted — the
-/// active one. An id and a name that disagree are refused rather than
-/// resolved, because a caller that gave both meant both.
-#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
-pub struct LayoutTabTarget {
-    /// The layout's id, as `observe.workspace` reports it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layout_id: Option<WireU64>,
-    /// The layout's name, as the strip shows it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-}
-
-/// Put a layout on one pane.
-#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
-pub struct SwitchLayoutTabInput {
-    #[serde(flatten)]
-    pub layout: LayoutTabTarget,
-    /// Which tab's pane changes layout. Omitted: the active tab.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tab_id: Option<WireU64>,
-    /// The pane's address (`0` the flow pane, `1..` the context stack).
-    /// Omitted: the focused pane — the pane the strip's own click switches.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pane: Option<WireU64>,
 }
 
 /// Add a layout tab and switch to it.
@@ -326,12 +270,12 @@ pub trait LayoutOwner: TabDirectory {
     fn layout_tab(&mut self, index: usize) -> Option<&mut dyn LayoutTab>;
 }
 
-lent_host! {
-    /// What the window lends the layout calls, as the owner the family reads and
-    /// writes through for the length of one call.
-    pub trait LayoutHost {
-        fn layout(&mut self) -> Box<dyn LayoutOwner + '_>;
-    }
+/// The layout family: every call borrows the window's [`LayoutOwner`] for
+/// the length of one call.
+pub struct Layouts;
+
+impl Family for Layouts {
+    type Lent<'a> = Box<dyn LayoutOwner + 'a>;
 }
 
 /// The strip as the control plane reports it — one reading for the layout
@@ -354,7 +298,7 @@ pub fn layout_tabs(
         .collect()
 }
 
-pub fn register<H: LayoutHost + ?Sized, A: JournalAccess>(
+pub fn register<H: Lend<Layouts> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     both::<ApplyPresetInput, H, A>(registry)?;
@@ -383,7 +327,7 @@ pub fn register<H: LayoutHost + ?Sized, A: JournalAccess>(
 fn both<C, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     C: Call<H, Answer = LayoutResult>,
-    H: LayoutHost + ?Sized,
+    H: Lend<Layouts> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<C, H, A>(registry)?;
@@ -460,7 +404,7 @@ fn no_pane(pane: usize) -> ControlError {
     ControlError::invalid_request(format!("this tab has no pane at address {pane}"))
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for SwitchLayoutTabInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for SwitchLayoutTabInput {
     type Input = Self;
     type Answer = LayoutTabResult;
     const SPEC: CallSpec = layout(
@@ -475,7 +419,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for SwitchLayoutTabInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let id = resolve_layout_tab(app, &input.layout)?;
         let index = crate::tab_index(app, input.tab_id)?;
         let tab = tab_at(app, index)?;
@@ -497,7 +441,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for SwitchLayoutTabInput {
     }
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for CreateLayoutTabInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for CreateLayoutTabInput {
     type Input = Self;
     type Answer = LayoutTabResult;
     const SPEC: CallSpec = layout(
@@ -512,7 +456,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for CreateLayoutTabInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let id = app
             .create_layout(input.name.as_deref())
             .map_err(layout_error)?;
@@ -520,7 +464,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for CreateLayoutTabInput {
     }
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for RenameLayoutTabInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for RenameLayoutTabInput {
     type Input = Self;
     type Answer = LayoutTabResult;
     const SPEC: CallSpec = layout(
@@ -535,7 +479,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for RenameLayoutTabInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let id = resolve_layout_tab(app, &input.target)?;
         let changed = app
             .rename_layout(id, &input.new_name)
@@ -572,7 +516,7 @@ fn result<H: LayoutOwner + ?Sized>(
     })
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for ApplyPresetInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for ApplyPresetInput {
     type Input = Self;
     type Answer = LayoutResult;
     const SPEC: CallSpec = layout(
@@ -587,7 +531,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for ApplyPresetInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let index = tab_index(app, input.target)?;
         let preset = preset_by_id(&input.preset_id)?;
         let changed = tab_at(app, index)?.pick_preset(preset);
@@ -595,8 +539,8 @@ impl<H: LayoutHost + ?Sized> Call<H> for ApplyPresetInput {
     }
 }
 
-/// The preset named `id`, as the call and the UI command both look it up.
-pub fn preset_by_id(id: &str) -> Result<&'static LayoutPreset, ControlError> {
+/// The preset named `id`, or the refusal naming it.
+fn preset_by_id(id: &str) -> Result<&'static LayoutPreset, ControlError> {
     canvas_layout::preset(id).ok_or_else(|| {
         ControlError::invalid_request(format!(
             "no layout preset is named {id}; `describe` lists them"
@@ -604,7 +548,7 @@ pub fn preset_by_id(id: &str) -> Result<&'static LayoutPreset, ControlError> {
     })
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for MovePaneInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for MovePaneInput {
     type Input = Self;
     type Answer = LayoutResult;
     const SPEC: CallSpec = layout(
@@ -619,7 +563,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for MovePaneInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let index = tab_index(app, input.target)?;
         let (from, to) = (input.from.get() as usize, input.to.get() as usize);
         tab_at(app, index)?;
@@ -631,7 +575,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for MovePaneInput {
     }
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for ResizeInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for ResizeInput {
     type Input = Self;
     type Answer = LayoutResult;
     const SPEC: CallSpec = layout(
@@ -646,7 +590,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizeInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let index = tab_index(app, input.target)?;
         let tab = tab_at(app, index)?;
         // The descriptor promises a call cannot reach a width a hand could not,
@@ -713,7 +657,7 @@ const FOLDS: [[CallSpec; 2]; 2] = [
     ],
 ];
 
-impl<H: LayoutHost + ?Sized, const FLOW: bool, const COLLAPSED: bool> Call<H>
+impl<H: Lend<Layouts> + ?Sized, const FLOW: bool, const COLLAPSED: bool> Call<H>
     for Fold<FLOW, COLLAPSED>
 {
     type Input = TabTarget;
@@ -725,7 +669,7 @@ impl<H: LayoutHost + ?Sized, const FLOW: bool, const COLLAPSED: bool> Call<H>
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let index = tab_index(app, input)?;
         let tab = tab_at(app, index)?;
         let changed = if FLOW {
@@ -745,7 +689,7 @@ impl<H: LayoutHost + ?Sized, const FLOW: bool, const COLLAPSED: bool> Call<H>
     }
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for FocusInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for FocusInput {
     type Input = Self;
     type Answer = LayoutResult;
     const SPEC: CallSpec = layout(
@@ -760,7 +704,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for FocusInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let index = tab_index(app, input.target)?;
         let pane = input.pane.get() as usize;
         let tab = tab_at(app, index)?;
@@ -780,7 +724,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for FocusInput {
     }
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for IntervalInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for IntervalInput {
     type Input = Self;
     type Answer = LayoutResult;
     const SPEC: CallSpec = layout(
@@ -795,7 +739,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for IntervalInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let asked = quantick_engine::bar_registry::BUILTIN_BARS
             .find("time")
             .invariant("registered time definition")
@@ -829,7 +773,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for IntervalInput {
     }
 }
 
-impl<H: LayoutHost + ?Sized> Call<H> for BarSpecInput {
+impl<H: Lend<Layouts> + ?Sized> Call<H> for BarSpecInput {
     type Input = Self;
     type Answer = LayoutResult;
     const SPEC: CallSpec = layout(
@@ -844,7 +788,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for BarSpecInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let app = &mut *host.layout();
+        let app = &mut *host.lend();
         let spec = quantick_engine::bar_registry::BUILTIN_BARS
             .parse(&input.spec)
             .map_err(|error| ControlError::invalid_request(format!("invalid bar spec: {error}")))?;

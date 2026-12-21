@@ -142,10 +142,13 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
         self.ops().switch(at, id)
     }
 
-    /// Switch the focused pane to the layout at strip position `index`.
-    pub fn switch_layout_index(&mut self, index: usize) -> Result<bool, LayoutError> {
-        let id = self.layout_book().at(index).ok_or(LayoutError::Unknown)?.id;
-        self.switch_layout(id)
+    /// `layout.tab.switch` to the layout at strip position `index`: `Alt+N`.
+    pub fn switch_call_at(
+        &self,
+        index: usize,
+    ) -> Result<quantick_control_wire::command::Invoke, LayoutError> {
+        let id = self.store.book().at(index).ok_or(LayoutError::Unknown)?.id;
+        Ok(quantick_control_wire::workspace::switch_layout(id.0))
     }
 
     /// Delete a layout. Every pane showing it moves to its left neighbour
@@ -258,7 +261,7 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutPanes for LayoutAdapter<'_
 }
 
 /// The owner the control plane's layout calls write through, lent to the
-/// blanket `LayoutHost`.
+/// `Layouts` family.
 impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutOwner for LayoutAdapter<'_, S, C> {
     fn layout_book(&self) -> &LayoutBook {
         self.store.book()
