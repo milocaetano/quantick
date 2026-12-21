@@ -10,7 +10,6 @@ use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
 use quantick_control::error::ControlError;
 use quantick_control_handlers::{
     JournalAccess, annotate,
-    canvas::CanvasHost,
     contract_roll::{self, Settled},
     lend::Lend,
     market_palette,
@@ -22,7 +21,6 @@ use quantick_control_handlers::{
     strategy_desk::{self, StrategyDeskHost},
     trade::PaperHost,
     trade_kill,
-    window_act::WindowHost,
     workspace_book::{self, Journal},
 };
 use quantick_control_wire::recovery::RecoveryResult;
@@ -49,9 +47,7 @@ macro_rules! ui_command_host {
 ui_command_host! {
     /// Any host capable of executing UI commands through `control-handlers`.
     /// Most bounds are lent family hosts; see `quantick_control_handlers::lend`.
-    trait WindowHost
-        + SwitchHost
-        + CanvasHost
+    trait SwitchHost
         + StrategyDeskHost
         + Lend<Notify>
         + PaperHost
@@ -67,12 +63,10 @@ pub fn execute<H: UiCommandHost + ?Sized>(
     command: UiCommand,
 ) -> Result<bool, ControlError> {
     match command {
-        UiCommand::Window(act) => Ok(host.surfaces().act(act)),
         UiCommand::ShowMarketPalette(input) => {
             market_palette::show(host, &input.query, input.switch)?;
             Ok(true)
         }
-        UiCommand::Canvas(command) => host.act_on_canvas(command).map(|result| result.changed),
         UiCommand::StrategyDesk(sent) => {
             strategy_desk::send_by_hand(host, sent);
             Ok(true)

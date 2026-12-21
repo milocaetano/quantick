@@ -552,9 +552,9 @@ fn slow_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
 /// on its way to the edge.
 #[test]
 fn a_column_drag_fold_reopens_by_call_where_it_stood() {
-    use quantick_control_handlers::canvas::CanvasHost;
+    use quantick_control_handlers::canvas::act_on_canvas;
     use quantick_control_handlers::layout::LayoutTab as _;
-    use quantick_workspace::canvas::CanvasCommand;
+    use quantick_workspace::canvas::CanvasCommand::Restore;
     let (mut h, flow, whole) = flow_layout("time+flow");
     let app = h.state();
     assert!(
@@ -569,10 +569,7 @@ fn a_column_drag_fold_reopens_by_call_where_it_stood() {
         h.state().active_tab().canvas.state.railed().contains(&flow),
         "folded"
     );
-    let restored = h
-        .state_mut()
-        .as_window()
-        .act_on_canvas(CanvasCommand::Restore { slot: flow });
+    let restored = act_on_canvas(h.state_mut().as_window(), Restore { slot: flow });
     assert!(
         restored.expect("the call takes it").changed,
         "the call opens it"

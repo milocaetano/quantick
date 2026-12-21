@@ -132,7 +132,7 @@ impl ToolbarAction {
             Self::LoadHistory(reach) => Some(UiCommand::History(HistoryAct::Press(reach))),
             Self::CancelHistory => Some(UiCommand::History(HistoryAct::Cancel)),
             Self::SwitchMarket => Some(UiCommand::switch_market()),
-            _ => self.window_act().map(UiCommand::Window),
+            _ => None,
         }
     }
 

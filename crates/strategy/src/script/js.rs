@@ -27,9 +27,9 @@ use crate::script_runtime::{
 /// every ten thousand branches and calls, about 80,000 at fuel 8: room for a
 /// hook that walks its 500 bars a few times. On a release build the slowest
 /// interpreted runaway measured stops in about 20 ms, and the 4 MiB heap holds
-/// the facts of 500 bars many times over. A runaway whose every branch calls
-/// one long builtin is not bounded in time by fuel; ADR 0005's addendum
-/// records the numbers and that limit.
+/// the facts of 500 bars many times over. A runaway inside long builtins is
+/// not bounded in time by fuel; the shell runtime's deadline stops it, and
+/// ADR 0005's addenda record the numbers.
 pub const HOOK_LIMITS: ScriptLimits = ScriptLimits {
     fuel: 8,
     memory_bytes: 4 * 1024 * 1024,
@@ -247,6 +247,7 @@ fn fault_of(hook: &str, fault: &EngineFault) -> ScriptFault {
         EngineFault::Syntax { .. } => "JS_SYNTAX",
         EngineFault::Thrown { .. } => "JS_THROWN",
         EngineFault::OutOfFuel => "JS_OUT_OF_FUEL",
+        EngineFault::OutOfTime => "JS_OUT_OF_TIME",
         EngineFault::OutOfMemory => "JS_OUT_OF_MEMORY",
         EngineFault::MissingHook { .. } => "JS_MISSING_HOOK",
         EngineFault::BadValue { .. } => "JS_BAD_VALUE",

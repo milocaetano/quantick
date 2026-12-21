@@ -17,18 +17,13 @@ use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
 use quantick_session::strategy_desk::DeskSent;
 use quantick_session::window_act::WindowAct;
-use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::dock::DockTab;
 
 /// One typed command a UI surface sends to the shell runtime.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiCommand {
-    /// One window-surface act (dock, toolbox, replay close, legend, settings).
-    Window(WindowAct),
     /// Show the market palette on the wire input's query and switch mode.
     ShowMarketPalette(MarketPaletteOpenInput),
-    /// One canvas layout, float, dock, remove or widget act on the active tab.
-    Canvas(CanvasCommand),
     /// One strategy-desk command sent by hand from the dock rail or window.
     StrategyDesk(DeskSent),
     /// Execute one paper trade command on the active tab's desk (`trade.*`).

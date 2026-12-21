@@ -13,12 +13,15 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::window_act::WindowHost;
+use crate::lend::Lend;
+use crate::window_act::Surfaces;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
+use quantick_control::wire::WireU64;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DESK_MODULE_ID, Spec};
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::window_surface::{
     DOCK_TAB_OPEN, DOCK_TOGGLE, DockTabInput, INDICATOR_SETTINGS, IndicatorSettingsInput,
     LEGEND_COLLAPSE, PanelName, REPLAY_BROWSER_OPEN, REPLAY_CLOSE, REPLAY_FORMAT_HELP,
@@ -43,6 +46,52 @@ pub fn open_act(id: &str, windows: &[windows::Window]) -> Result<WindowAct, Cont
         })
 }
 
+/// The call that runs `act` as the trader's hand, or the act back when no
+/// call carries it (the desk's files, the context column, older candles).
+///
+/// # Errors
+/// The act itself, for the caller to hand to the owner.
+pub fn by_hand(act: WindowAct) -> Result<Invoke, WindowAct> {
+    let plain = |spec: Spec| Invoke::new(CommandId::<SurfaceInput>::new(spec.id), &SurfaceInput {});
+    Ok(match act {
+        WindowAct::ToggleDock => plain(DOCK_TOGGLE),
+        WindowAct::ToggleToolbox => plain(TOOLRAIL_VISIBLE_TOGGLE),
+        WindowAct::CloseReplay => plain(REPLAY_CLOSE),
+        WindowAct::ToggleLegend => plain(LEGEND_COLLAPSE),
+        WindowAct::OpenDockTab(tab) => {
+            let panel = match tab {
+                DockTab::Session => PanelName::Session,
+                DockTab::Trading => PanelName::Trading,
+                DockTab::Trades => PanelName::Trades,
+                DockTab::Strategies => PanelName::Strategies,
+            };
+            Invoke::new(CommandId::new(DOCK_TAB_OPEN.id), &DockTabInput { panel })
+        }
+        WindowAct::SetToolboxDock(dock) => {
+            let edge = match dock {
+                ToolboxDock::Left => ToolboxEdge::Left,
+                ToolboxDock::Top => ToolboxEdge::Top,
+                ToolboxDock::Bottom => ToolboxEdge::Bottom,
+            };
+            Invoke::new(
+                CommandId::new(TOOLRAIL_DOCK_SET.id),
+                &ToolboxDockInput { edge },
+            )
+        }
+        WindowAct::Open(id) => {
+            let input = WindowOpenInput { id: id.to_owned() };
+            Invoke::new(CommandId::new(WINDOW_OPEN.id), &input)
+        }
+        WindowAct::OpenIndicatorSettings(slot) => {
+            let input = IndicatorSettingsInput {
+                slot: WireU64::new(slot),
+            };
+            Invoke::new(CommandId::new(INDICATOR_SETTINGS.id), &input)
+        }
+        other => return Err(other),
+    })
+}
+
 /// The dock tab `panel` names.
 fn dock_tab(panel: PanelName) -> DockTab {
     match panel {
@@ -63,13 +112,13 @@ fn toolbox_dock(edge: ToolboxEdge) -> ToolboxDock {
 }
 
 /// Run one act and journal that it ran.
-fn surface<H: WindowHost + ?Sized, A: JournalAccess>(
+fn surface<H: Lend<Surfaces> + ?Sized, A: JournalAccess>(
     host: &mut H,
     cx: &mut CallCx<'_, A>,
     capability: &'static str,
     act: WindowAct,
 ) -> Result<SurfaceResult, ControlError> {
-    let changed = host.surfaces().act(act);
+    let changed = host.lend().act(act);
     if changed {
         let payload = json!({ "capability": capability });
         let kind = WINDOW_ACTED_EVENT_KIND;
@@ -98,7 +147,7 @@ const PLAIN: [(Spec, ActFn); 6] = [
     (LEGEND_COLLAPSE, || WindowAct::ToggleLegend),
 ];
 
-impl<H: WindowHost + ?Sized, const K: usize> Call<H> for Plain<K> {
+impl<H: Lend<Surfaces> + ?Sized, const K: usize> Call<H> for Plain<K> {
     type Input = SurfaceInput;
     type Answer = SurfaceResult;
     const SPEC: CallSpec = CallSpec::untraced(PLAIN[K].0);
@@ -112,7 +161,7 @@ impl<H: WindowHost + ?Sized, const K: usize> Call<H> for Plain<K> {
     }
 }
 
-impl<H: WindowHost + ?Sized> Call<H> for DockTabInput {
+impl<H: Lend<Surfaces> + ?Sized> Call<H> for DockTabInput {
     type Input = Self;
     type Answer = SurfaceResult;
     const SPEC: CallSpec = CallSpec::untraced(DOCK_TAB_OPEN);
@@ -127,7 +176,7 @@ impl<H: WindowHost + ?Sized> Call<H> for DockTabInput {
     }
 }
 
-impl<H: WindowHost + ?Sized> Call<H> for WindowOpenInput {
+impl<H: Lend<Surfaces> + ?Sized> Call<H> for WindowOpenInput {
     type Input = Self;
     type Answer = SurfaceResult;
     const SPEC: CallSpec = CallSpec::untraced(WINDOW_OPEN);
@@ -142,7 +191,7 @@ impl<H: WindowHost + ?Sized> Call<H> for WindowOpenInput {
     }
 }
 
-impl<H: WindowHost + ?Sized> Call<H> for IndicatorSettingsInput {
+impl<H: Lend<Surfaces> + ?Sized> Call<H> for IndicatorSettingsInput {
     type Input = Self;
     type Answer = SurfaceResult;
     const SPEC: CallSpec = CallSpec::untraced(INDICATOR_SETTINGS);
@@ -157,7 +206,7 @@ impl<H: WindowHost + ?Sized> Call<H> for IndicatorSettingsInput {
     }
 }
 
-impl<H: WindowHost + ?Sized> Call<H> for ToolboxDockInput {
+impl<H: Lend<Surfaces> + ?Sized> Call<H> for ToolboxDockInput {
     type Input = Self;
     type Answer = SurfaceResult;
     const SPEC: CallSpec = CallSpec::untraced(TOOLRAIL_DOCK_SET);
@@ -175,7 +224,7 @@ impl<H: WindowHost + ?Sized> Call<H> for ToolboxDockInput {
 /// Outside the replay trace: these are the trader's view choices.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: WindowHost + ?Sized,
+    H: Lend<Surfaces> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<Plain<0>, _, _>(registry)?;

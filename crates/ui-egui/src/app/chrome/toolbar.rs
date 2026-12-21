@@ -9,14 +9,12 @@
 use eframe::egui;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
-use quantick_shell_runtime::ui_commands::execute;
 
 use crate::toolbar::{self, ToolbarAction};
 use quantick_chart::indicator_session::SlotId;
 use quantick_ui_model::indicator_layout::IndicatorEdit;
 
 use crate::app::{GatewayPort, QuantickApp};
-use quantick_control_wire::local_invoke::ActionOrigin::Human;
 
 // A failed recut still owns older prints after venue paging is exhausted.
 // The history button retries those retained pages through its ordinary action.
@@ -158,12 +156,8 @@ impl QuantickApp {
         if let Some(command) = action.trade_command() {
             return self.trade(command);
         }
-        if let Some(command) = action.ui_command() {
-            _ = execute(self.as_window(), command);
+        if quantick_shell_runtime::hand_calls::toolbar(self.as_window(), action) {
             return;
-        }
-        if let Some(call) = action.invoke() {
-            return drop(self.control_action(call.id, call.version, Human, call.input));
         }
         match action {
             ToolbarAction::DealRecording(action) => {

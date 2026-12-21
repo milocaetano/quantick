@@ -310,6 +310,17 @@ impl<'a, S: TabShell + 'static, C: WindowChrome<S> + 'a> From<WorkspaceOwners<'a
     }
 }
 
+/// The canvas lent to a call: this window's, always.
+impl<'a, S: TabShell + 'static, C: WindowChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
+    for Option<Box<dyn CanvasOwner + 'a>>
+where
+    S::Flow: ConfigDoor,
+{
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        Some(Box::new(owners))
+    }
+}
+
 /// The toolbox's magnet.
 impl<S: TabShell + 'static, C: WindowChrome<S>> RailMagnetPort for WorkspaceOwners<'_, S, C> {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {

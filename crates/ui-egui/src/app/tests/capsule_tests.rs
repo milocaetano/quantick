@@ -226,7 +226,7 @@ fn a_pick_confirms_and_ctrl_z_restores_the_previous_layout() {
 /// pick and the `canvas.layout.picker` read all say the registry's label.
 #[test]
 fn one_display_name_per_layout_in_cell_header_scene_and_read() {
-    use quantick_control_handlers::canvas::CanvasHost as _;
+    use quantick_control_handlers::canvas::layout_picker;
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
@@ -237,7 +237,7 @@ fn one_display_name_per_layout_in_cell_header_scene_and_read() {
         .cloned()
         .collect();
     assert_eq!(cells.len(), LAYOUT_PRESETS.len());
-    let read = app.as_window().layout_picker().unwrap();
+    let read = layout_picker(app.as_window()).unwrap();
     assert!(read.open);
     for (cell, preset) in cells.iter().zip(LAYOUT_PRESETS) {
         assert_eq!(cell.id, format!("toolbar.layout_popover.{}", preset.id));
@@ -259,7 +259,7 @@ fn one_display_name_per_layout_in_cell_header_scene_and_read() {
             .label
             .contains(&format!("Changed to {}", target.label))
     );
-    let read = app.as_window().layout_picker().unwrap();
+    let read = layout_picker(app.as_window()).unwrap();
     assert_eq!(read.current_id.as_deref(), Some(target.id));
     assert_eq!(read.undo_id.as_deref(), Some(current.id));
 }
