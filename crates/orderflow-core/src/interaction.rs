@@ -94,13 +94,14 @@ pub struct LiquidityEvent {
     /// Inclusive lower edge of the visual price range.
     pub price_bucket: Decimal,
     pub timestamp_ms: i64,
-    /// Opening quantity of the run held before the reduction, not the live depth: the
-    /// run's total may have drifted up to 10% (churn band) since it opened, so `before`
-    /// and `removed` carry that tolerance and reductions under 10% are not events.
+    /// The range's total before the reduction, as its source runs carry it
+    /// ([`LiquidityTransition::before`]): exact when read through
+    /// [`FlowRead`](crate::flow_read::FlowRead), which sweeps the exact level
+    /// log; a display run's opening quantity, within the 10% churn band, on a chart.
     pub before: Decimal,
-    /// Displayed quantity immediately after the reduction.
+    /// Displayed quantity after the reduction's instant.
     pub after: Decimal,
-    /// Exact factual reduction (`before - after`).
+    /// `before - after`, as exact as `before`.
     pub removed: Decimal,
     /// Reduction divided by `before`.
     pub fraction: f32,

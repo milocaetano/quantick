@@ -133,10 +133,11 @@ pub struct LiquidityTransition {
     pub price_bucket: Decimal,
     /// Exchange timestamp at which the new total became observable.
     pub timestamp_ms: i64,
-    /// Opening quantity of the run held before the observation, not the live total:
-    /// runs are otherwise cut only when a bucket moves more than 10% (a level appearing, vanishing or leaving the view also cuts), so this can lag by that band.
+    /// Summed quantity of the runs held before the observation. Swept from
+    /// display runs it is their opening quantity, which can lag the live total
+    /// by the 10% churn band; swept from the exact level log it is the true total.
     pub before: Decimal,
-    /// Summed displayed quantity immediately after the observation.
+    /// Summed displayed quantity after the observation.
     pub after: Decimal,
 }
 

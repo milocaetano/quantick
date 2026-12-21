@@ -219,30 +219,59 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         start_ms: i64,
         end_ms: i64,
     ) -> impl Iterator<Item = &LiquidityRun> {
+        self.intersecting(&self.archived, &self.active, start_ms, end_ms)
+    }
+
+    /// [`Self::runs_intersecting`] over the exact level log: one record per
+    /// total a bucket held, so consecutive records are an update's true before
+    /// and after.
+    pub(crate) fn exact_runs_intersecting(
+        &self,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> impl Iterator<Item = &LiquidityRun> {
+        self.intersecting(&self.exact.archived, &self.exact.active, start_ms, end_ms)
+    }
+
+    /// The exact level log's closed records, oldest first, then its open ones.
+    #[cfg(test)]
+    pub(crate) fn exact_runs(&self) -> impl Iterator<Item = &LiquidityRun> {
+        self.exact.archived.iter().chain(self.exact.active.values())
+    }
+
+    /// Approximate bytes of the exact level log's closed records, held under
+    /// [`CaptureConfig::max_history_bytes`] apart from
+    /// [`Self::approximate_history_bytes`], which it never enters.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn exact_log_bytes(&self) -> usize {
+        self.exact.bytes()
+    }
+
+    /// The latest end among the exact records retention or a cap evicted: a
+    /// reduction at or before it may have lost its before.
+    #[must_use]
+    pub(crate) fn exact_evicted_through_ms(&self) -> Option<i64> {
+        self.exact.evicted_through_ms()
+    }
+
+    fn intersecting<'a>(
+        &'a self,
+        archived: &'a VecDeque<LiquidityRun>,
+        active: &'a BTreeMap<LevelKey, LiquidityRun>,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> impl Iterator<Item = &'a LiquidityRun> {
         let effective_start = self
             .retention_start_ms()
             .map_or(start_ms, |retained| start_ms.max(retained));
-        let mut low = 0;
-        let mut high = self.archived.len();
-        while low < high {
-            let middle = low + (high - low) / 2;
-            let run_end = self
-                .archived
-                .get(middle)
-                .and_then(|run| run.end_ms)
-                .unwrap_or(i64::MAX);
-            if run_end <= effective_start {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
+        let low = archived.partition_point(|run| run.end_ms.unwrap_or(i64::MAX) <= effective_start);
         let latest_ms = self.latest_book_ms.unwrap_or(end_ms);
         let valid_window = end_ms > effective_start;
-        self.archived
+        archived
             .iter()
             .skip(low)
-            .chain(self.active.values())
+            .chain(active.values())
             .filter(move |run| {
                 let run_end = run.end_ms.unwrap_or(latest_ms);
                 valid_window && run.start_ms < end_ms && run_end > effective_start
