@@ -71,7 +71,6 @@ where
 impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalPickInput {
     type Input = Self;
     type Answer = JournalPickResult;
-    /// The pick journals itself.
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_PICK);
 
     fn run<A: JournalAccess>(
@@ -144,7 +143,6 @@ fn pick_refusal(refusal: PickRefusal) -> ControlError {
 impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
     type Input = Self;
     type Answer = JournalSessionsResult;
-    /// An act that changed something journals itself.
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_SESSIONS);
 
     fn run<A: JournalAccess>(
@@ -217,7 +215,6 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
 impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalDeleteInput {
     type Input = Self;
     type Answer = JournalSessionsResult;
-    /// The delete journals itself.
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_DELETE);
 
     fn run<A: JournalAccess>(
