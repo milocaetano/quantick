@@ -308,6 +308,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
             tape_live,
             past_tape: None,
             tape_edge: None,
+            feed_gaps: &[],
         };
         let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
         layers.iter().map(|layer| layer.prims.len()).sum::<usize>()

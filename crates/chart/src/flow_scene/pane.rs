@@ -21,7 +21,7 @@ use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
 use super::heatmap::{heatmap_background, pending_depth};
-use super::lane::{live_lane_marks, past_tape_edge};
+use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
 use super::uncovered::{KeptHeat, uncovered_depth};
@@ -180,6 +180,9 @@ pub struct BubblePass<'a> {
     pub past_tape: Option<&'a PastTape>,
     /// The native tape's clock.
     pub tape_edge: Option<LiveEdge>,
+    /// `(from_ms, to_ms)` of each stretch the feed confirmed it never
+    /// delivered, which the tape marks rather than leaves bare.
+    pub feed_gaps: &'a [(i64, i64)],
 }
 
 /// The bubbles `pass` paints, placed once for the frame: the depth pass
@@ -207,6 +210,7 @@ pub fn bubble_layers(
         let mut layers = aggression_bubbles(context, measure, fold_glyph);
         let edge = context.tape_time.map(|(edge, _)| edge);
         layers.extend(past_tape_edge(context.heat_frame(), edge, past));
+        layers.extend(feed_gap_marks(context));
         layers
     })
     .unwrap_or_default()
@@ -250,7 +254,8 @@ fn with_bubble_context<R>(
                 .then_some((memory.rebuilds, &frame.projection)),
         )
         .with_past_tape(past.map(|past| (memory.past, past)))
-        .with_painted(painted);
+        .with_painted(painted)
+        .with_feed_gaps(pass.feed_gaps);
     let context = match (pass.tape_edge, frame.volume_dots.as_ref()) {
         (Some(edge), Some(dots)) => context.with_tape_time(edge, dots.tape_window_ms),
         _ => context,
