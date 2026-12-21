@@ -31,6 +31,8 @@ pub(in crate::app) enum MenuCommand {
     Ui(UiCommand),
     /// The named call itself, run as the trader's hand.
     Invoke(quantick_control_wire::command::Invoke),
+    /// A workspace row, carried out by the trader's hand.
+    Workspace(WorkspaceCommand),
     /// `layers.visibility.set`: flip it on the focused pane, unless blocked.
     ToggleLayer(ChartLayer),
     /// `layout.tab.switch` to the layout at this strip position.
@@ -157,9 +159,7 @@ pub(super) fn read_shortcuts(
     }
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
     if chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT) {
-        commands.push(MenuCommand::Ui(UiCommand::Workspace(
-            WorkspaceCommand::SaveTo,
-        )));
+        commands.push(MenuCommand::Workspace(WorkspaceCommand::SaveTo));
     }
     if pressed(&PAPER_KILL_SHORTCUT) {
         commands.push(MenuCommand::Ui(UiCommand::Trade(TradeCommand::Kill {

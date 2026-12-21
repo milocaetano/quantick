@@ -67,13 +67,12 @@ fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
 }
 
 #[test]
-fn a_history_press_a_row_and_a_window_act_are_ui_commands() {
+fn a_history_press_and_a_window_act_are_ui_commands_and_a_row_is_not() {
     use crate::command::UiCommand;
     let reach = HistoryReach::Hours(2);
     let press = UiCommand::History(quantick_session::HistoryAct::Press(reach));
     assert_eq!(ToolbarAction::LoadHistory(reach).ui_command(), Some(press));
-    let row = UiCommand::Workspace(WorkspaceCommand::SaveTo);
-    assert_eq!(ToolbarAction::SaveWorkspace.ui_command(), Some(row));
+    assert_eq!(ToolbarAction::SaveWorkspace.ui_command(), None);
     let older = UiCommand::Window(WindowAct::LoadOlderCandles);
     assert_eq!(ToolbarAction::LoadOlderCandles.ui_command(), Some(older));
     let cancel = UiCommand::History(quantick_session::HistoryAct::Cancel);

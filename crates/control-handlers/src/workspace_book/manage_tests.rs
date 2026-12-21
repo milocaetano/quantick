@@ -18,6 +18,7 @@ use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::{
     PersistError, WorkspaceOwner, apply_row_command, manage::initial_creation,
 };
+use quantick_control_wire::workspace_manage::{WorkspaceDeleteUndoInput, WorkspaceDialogOpenInput};
 
 struct Host {
     book: WorkspaceBook,
@@ -490,7 +491,7 @@ fn the_dialog_call_opens_each_dialog() {
             host,
             access,
             &actor,
-            super::dialog_open,
+            super::super::calls::on_book::<WorkspaceDialogOpenInput, Host, FakeAccess>,
             json!({ "mode": mode }),
         )
         .unwrap()
@@ -516,7 +517,7 @@ fn the_dialog_call_opens_each_dialog() {
         &mut host,
         &mut access,
         &actor,
-        super::dialog_open,
+        super::super::calls::on_book::<WorkspaceDialogOpenInput, Host, FakeAccess>,
         json!({"mode": "manage", "tab_id": "9"}),
     );
     assert_eq!(stranger.unwrap_err(), "workspace.unknown_tab");
@@ -592,7 +593,7 @@ fn the_undo_call_restores_inside_ten_seconds_and_refuses_after() {
     let (mut host, mut access, actor) = host();
     let delete =
         super::super::calls::on_book::<super::super::WorkspaceDeleteInput, Host, FakeAccess>;
-    let undo = super::undo_call::<Host, FakeAccess>;
+    let undo = super::super::calls::on_book::<WorkspaceDeleteUndoInput, Host, FakeAccess>;
     let gone = call(
         &mut host,
         &mut access,

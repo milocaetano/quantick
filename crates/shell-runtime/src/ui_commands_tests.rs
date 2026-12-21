@@ -24,7 +24,7 @@ use quantick_control_handlers::{
     trade::{PaperHost, PaperOwner, TradeDesk},
     widgets::WidgetError,
     window_act::{WindowHost, WindowOwner},
-    workspace_book::WorkspaceBookHost,
+    workspace_book::{WorkspaceOwner, Workspaces},
 };
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_control_wire::notify::AgentPopup;
@@ -45,7 +45,6 @@ use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
 use quantick_session::strategy_desk::{Asset, StrategyDeskCommand};
 use quantick_session::tab::test_support::test_config;
 use quantick_session::window_act::WindowAct;
-use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::history_run::Press;
@@ -67,7 +66,6 @@ use quantick_workspace::{
 };
 
 use super::execute;
-use crate::workspace_owners::WorkspaceHand;
 
 struct FakeHost {
     config: AppConfig,
@@ -94,7 +92,6 @@ struct FakeHost {
     panel_flow_shown: bool,
     describe_commands: Vec<DescribeCommand>,
     describe_refusal: Option<ControlError>,
-    rows: Vec<WorkspaceCommand>,
     history_tab: Option<PressTab>,
     history_default: HistoryReach,
 }
@@ -126,7 +123,6 @@ impl Default for FakeHost {
             panel_flow_shown: true,
             describe_commands: Vec::new(),
             describe_refusal: None,
-            rows: Vec::new(),
             history_tab: None,
             history_default: HistoryReach::Sessions(1),
         }
@@ -608,20 +604,10 @@ impl Lend<Notify> for FakeHost {
     }
 }
 
-impl WorkspaceBookHost for FakeHost {}
-
-impl WorkspaceHand for FakeHost {
-    fn workspace_row(&mut self, command: WorkspaceCommand) {
-        self.rows.push(command);
+impl Lend<Workspaces> for FakeHost {
+    fn lend(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
+        None
     }
-}
-
-#[test]
-fn workspace_command_runs_the_row_by_hand() {
-    let mut host = FakeHost::default();
-    let set = WorkspaceCommand::Set("Default".to_owned());
-    assert!(execute(&mut host, UiCommand::Workspace(set.clone())).expect("row runs"));
-    assert_eq!(host.rows, vec![set]);
 }
 
 /// A tab that answers History acts and nothing else.

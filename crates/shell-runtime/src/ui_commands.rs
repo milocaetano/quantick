@@ -6,7 +6,6 @@
 //! [`UiCommandHost`].
 //! Owner: `quantick-shell-runtime`.
 
-use crate::workspace_owners::WorkspaceHand;
 use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
 use quantick_control::error::ControlError;
 use quantick_control_handlers::{
@@ -63,7 +62,6 @@ ui_command_host! {
         + PaperHost
         + OrderflowSettingsHost
         + StrategyDescribeHost
-        + WorkspaceHand
 }
 
 /// Execute one [`UiCommand`] against `control-handlers` over `host`.
@@ -122,10 +120,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
         UiCommand::Settings(act) => {
             let mut desk = host.desk().ok_or_else(desk::unavailable)?;
             desk.settle(act)?;
-            Ok(true)
-        }
-        UiCommand::Workspace(command) => {
-            host.workspace_row(command);
             Ok(true)
         }
         UiCommand::History(act) => {

@@ -73,7 +73,10 @@ fn tree(baseline: &str) -> ScratchDir {
         ("crates/ui-model/src/command.rs", COMMAND),
         ("crates/ui-model/src/late_effects.rs", LATE),
     ];
-    for (path, source) in files {
+    // Every other converted family's file, holding nothing.
+    let converted = CONVERTED.iter().flat_map(|family| family.files.iter());
+    let others = converted.filter(|file| !files.iter().any(|(path, _)| path == *file));
+    for (path, source) in files.into_iter().chain(others.map(|file| (*file, ""))) {
         let path = root.join(path);
         fs::create_dir_all(path.parent().unwrap()).expect("source dir is creatable");
         fs::write(path, source).expect("source is writable");

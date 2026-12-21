@@ -350,7 +350,7 @@ fn the_switch_prompt_s_esc_leaves_the_chart_s_selection_alone() {
     edit_split(&mut app, tab, 0.33);
     let row = app.runtime.book().tab_row(tab);
     let set = WorkspaceCommand::Set("Default".to_owned());
-    _ = execute(app.as_window(), UiCommand::Workspace(set));
+    app.workspace_calls().owners().workspace_row(set);
     assert!(app.chrome.window_menu.tab_workspace.asking());
     let ctx = egui::Context::default();
     run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);

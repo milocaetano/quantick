@@ -16,7 +16,7 @@ use quantick_stores::workspaces::WorkspaceBook;
 use quantick_ui_model::cell_menu::{self as cells, CellMenuCache, CellRow};
 use quantick_ui_model::colour_palette as palette;
 use quantick_ui_model::workspace_menu::{self as marks, Mark, Piece, Sheet};
-use quantick_ui_model::{command::UiCommand, workspace_menu_scene};
+use quantick_ui_model::workspace_menu_scene;
 
 use super::MenuCommand;
 use crate::app::QuantickApp;
@@ -110,8 +110,7 @@ pub(super) fn chip_menu(
     let shield = shield.fixed_pos(cover.min);
     let out = shield.show(ctx, |ui| ui.allocate_rect(cover, Sense::click()));
     let asked = picked.or(keyed).or(painted.asked.filter(|_| !inert)); // Under the popover.
-    let rows = asked.clone().flatten();
-    commands.extend(rows.map(|row| MenuCommand::Ui(UiCommand::Workspace(row))));
+    commands.extend(asked.clone().flatten().map(MenuCommand::Workspace));
     menu.settle(asked.as_ref(), escape, out.inner.clicked() || off);
     drawn.insert(0, (CellRow::menu(n), painted.rect.unwrap_or(anchor)));
     drawn.retain(|_| !fresh); // egui lays a new area out unseen first.

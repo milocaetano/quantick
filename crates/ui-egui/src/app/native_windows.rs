@@ -204,8 +204,7 @@ pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, window: WindowId, 
         if app.runtime.tabs.windows().windows().len() == 1 && !app.presentation.native.final_exit {
             let tabs = app.runtime.tabs.iter_with_ids().map(|(id, _)| id).collect();
             let exit = WorkspaceCommand::Close(CloseScope::App, tabs);
-            let exit = quantick_ui_model::command::UiCommand::Workspace(exit);
-            apply_menu_command_on(app, ctx, MenuCommand::Ui(exit));
+            apply_menu_command_on(app, ctx, MenuCommand::Workspace(exit));
             let close = &mut app.chrome.window_menu.tab_workspace.close;
             if !app.presentation.native.exit_when_settled(close, ctx) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

@@ -150,6 +150,32 @@ pub const CONVERTED: &[Converted] = &[
         retired: &["UiCommand::OpenAlerts"],
     },
     Converted {
+        family: "workspace_book",
+        files: &[
+            "crates/control-handlers/src/workspace_book.rs",
+            "crates/control-handlers/src/workspace_book/calls.rs",
+            "crates/control-handlers/src/workspace_book/colour_popover.rs",
+            "crates/control-handlers/src/workspace_book/manage.rs",
+            "crates/control-handlers/src/workspace_book/revert.rs",
+            "crates/control-handlers/src/workspace_book/switch.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "action!",
+            "mutation!",
+        ],
+        retired: &[
+            "UiCommand::Workspace",
+            "WorkspaceBookHost",
+            "WorkspaceHand",
+            "BookCall",
+            "through_workspaces",
+        ],
+    },
+    Converted {
         family: "notify",
         files: &["crates/control-handlers/src/notify.rs"],
         refused: &["lent_host!", ".register(", "register_outside_replay"],

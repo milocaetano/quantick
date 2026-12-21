@@ -126,8 +126,13 @@ lends!(
     crate::replay::ReplayTransportPort,
     crate::trade::PaperOwner,
     crate::window_act::WindowOwner,
-    crate::workspace_book::WorkspaceOwner,
 );
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::workspace_book::WorkspaceOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
 
 impl<'a> From<Unreached> for Option<Box<dyn crate::widgets::WidgetOwner + 'a>> {
     fn from(never: Unreached) -> Self {

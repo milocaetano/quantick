@@ -22,7 +22,6 @@ use quantick_control_handlers::annotate::{
 };
 use quantick_control_handlers::home_tab::HomeTab;
 use quantick_control_handlers::layout::LayoutOwner;
-use quantick_control_handlers::lend::WorkspaceLender;
 use quantick_control_handlers::market_tab::{LentTab, MarketTabOwner};
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
 use quantick_control_handlers::owner_fault::OwnerFault;
@@ -147,28 +146,13 @@ pub trait HandChrome {
     fn hand_seat(&mut self) -> &mut Option<ControlAccess<Self::Window>>;
 }
 
-/// A workspace row, carried out by the trader's hand.
-pub trait WorkspaceHand {
-    fn workspace_row(&mut self, command: WorkspaceCommand);
-}
-
-/// Every window works its rows on the calls it lends.
-impl<H: WorkspaceLender + ?Sized> WorkspaceHand for H
-where
-    for<'a> H::Calls<'a>: WorkspaceHand,
-{
-    fn workspace_row(&mut self, command: WorkspaceCommand) {
-        self.calls().workspace_row(command);
-    }
-}
-
-/// A row lands on what the active tab shows now, journaled as the hand.
-impl<S: TabShell + 'static, C: ArrangementChrome<S> + HandChrome> WorkspaceHand
-    for WorkspaceOwners<'_, S, C>
+impl<S: TabShell + 'static, C: ArrangementChrome<S> + HandChrome> WorkspaceOwners<'_, S, C>
 where
     S::Flow: ConfigDoor,
 {
-    fn workspace_row(&mut self, command: WorkspaceCommand) {
+    /// A workspace row, carried out by the trader's hand on what the active
+    /// tab shows now.
+    pub fn workspace_row(&mut self, command: WorkspaceCommand) {
         let tab = self.runtime.tabs.active_id();
         book_upkeep::watch_tab(self, tab, instant_now());
         let symbol = self.runtime.active_tab().core.symbol.clone();
@@ -178,12 +162,7 @@ where
         });
         *self.chrome.workspace_menu() = menu;
     }
-}
 
-impl<S: TabShell + 'static, C: ArrangementChrome<S> + HandChrome> WorkspaceOwners<'_, S, C>
-where
-    S::Flow: ConfigDoor,
-{
     /// What the frame owes the book; autosave writes quiet edits as the hand.
     pub fn maintain(&mut self) {
         self.layout().ops().own_copies();
@@ -338,6 +317,17 @@ impl<S: TabShell + 'static, C> TabDirectory for WorkspaceOwners<'_, S, C> {
     }
     fn tab_id_at(&self, index: usize) -> u64 {
         self.runtime.tabs.id_at(index)
+    }
+}
+
+/// The window's calls lend the workspace book family its owner.
+impl<'a, S: TabShell + 'static, C: ArrangementChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
+    for Option<Box<dyn WorkspaceOwner + 'a>>
+where
+    S::Flow: ConfigDoor,
+{
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        Some(Box::new(owners))
     }
 }
 

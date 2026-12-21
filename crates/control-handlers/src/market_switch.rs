@@ -5,10 +5,11 @@
 //! window's other source changes do.
 use crate::contract_roll::{self, MarketError};
 use crate::feed_source::{check_source, set_source};
+use crate::lend::Lend;
 use crate::market_palette::MarketPaletteHost;
 use crate::market_tab::{MarketTabHost, market};
 use crate::workspace_book::switch::ask_unjournaled;
-use crate::workspace_book::{WorkspaceBookHost, WorkspaceOwner, set_tab_workspace, unavailable};
+use crate::workspace_book::{WorkspaceOwner, Workspaces, set_tab_workspace, unavailable};
 use quantick_control::wire::WireU64;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_engine::bar_selection::BarInputAvailability;
@@ -17,9 +18,9 @@ use quantick_stores::market_list::{
 };
 
 /// What a switch host can do: the window's switch, its roll, its palette and
-/// the door to its workspace book.
-pub trait SwitchHost: MarketTabHost + MarketPaletteHost + WorkspaceBookHost {}
-impl<H: MarketTabHost + MarketPaletteHost + WorkspaceBookHost + ?Sized> SwitchHost for H {}
+/// the lend of its workspace book.
+pub trait SwitchHost: MarketTabHost + MarketPaletteHost + Lend<Workspaces> {}
+impl<H: MarketTabHost + MarketPaletteHost + Lend<Workspaces> + ?Sized> SwitchHost for H {}
 
 /// The active tab as the switch palette opens on it, with the roll its feed
 /// config names.
@@ -58,7 +59,8 @@ pub fn switch<H: SwitchHost + ?Sized>(
     if let Some(name) = &choice.workspace {
         (app.listed_markets().check_workspace(name))
             .map_err(|error| MarketError::owner(error.to_string()))?;
-        let mut book = (app.workspaces()).ok_or_else(|| MarketError::control(unavailable()))?;
+        let mut book =
+            (Lend::<Workspaces>::lend(app)).ok_or_else(|| MarketError::control(unavailable()))?;
         keeps_edits(&mut *book, choice.tab_id, name)?;
     }
     let tab = WireU64::new(choice.tab_id);
@@ -92,7 +94,7 @@ pub fn switch<H: SwitchHost + ?Sized>(
     // The door lent the book before anything moved: none of this can refuse
     // for want of it, which would leave the tab half switched.
     if let Some(name) = &choice.workspace
-        && let Some(mut book) = app.workspaces()
+        && let Some(mut book) = Lend::<Workspaces>::lend(app)
     {
         set_tab_workspace(&mut *book, choice.tab_id, name).map_err(MarketError::control)?;
     }
