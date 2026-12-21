@@ -5,56 +5,104 @@
 //! the bubble that took it wears the consumption mark. `DepthOnly` draws a
 //! faint violet front and fade, intentionally avoiding the word "cancel": depth
 //! alone does not reveal why displayed liquidity decreased. It is a detail for
-//! a zoomed-in chart: it fades out as the candles' columns narrow and is gone
-//! below [`DEPTH_ONLY_HIDDEN_BELOW_PX`].
+//! a zoomed-in chart: each side draws it only while a second of market time
+//! is at least [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`] wide ([`DepthOnlyZoom`]).
+//! It lands on whole device pixels, so a mark the clock slides keeps its size
+//! every frame.
 //!
 //! Three passes, painted in this order: the holes (every reduction's, then
 //! the carve behind each consuming bubble), the depth-only tails, and the
 //! depth-only fronts on top.
 
+use std::cell::Cell;
+
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::color::{RgbaExt, TRANSPARENT};
 use quantick_appearance::scene::{Quads, ScenePrim};
-use quantick_orderflow::LiquidityEvidence;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_unit};
 use quantick_orderflow::projection::{EventBand, marker_band};
+use quantick_orderflow::{LiquidityEvidence, LiveEdge};
 
 use super::bubbles::BubbleCut;
 use super::heatmap::{FlowFrame, corners, palette_of};
 use super::layer;
+use crate::candle_pixels::crisp_line;
 use crate::flow_geometry::FlowRect;
 use crate::indicator_scene::SceneLayer;
 
-/// A candle column narrower than this, in pixels, draws no depth-only mark:
-/// zoomed out, a violet line per pull buries the map.
-pub const DEPTH_ONLY_HIDDEN_BELOW_PX: f32 = 4.0;
+/// Points a second of market time must span, on the candles or the tape,
+/// for depth-only marks to show there: zoomed out, a violet line per pull
+/// buries the map, so none is drawn. A 30-minute tape or a Tick·50 trail
+/// two minutes wide is far below it; a one-minute tape is above it.
+pub const DEPTH_ONLY_SHOWN_FROM_PT_PER_S: f32 = 12.0;
 
-/// From this column width, in pixels, depth-only marks draw at full strength;
-/// between the two they fade in linearly.
-pub const DEPTH_ONLY_FULL_FROM_PX: f32 = 8.0;
+/// Shown marks stay until a second narrows below this: a zoom resting near
+/// [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`] never flickers them on and off.
+pub const DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S: f32 = 9.0;
 
-/// The tail an unattributed pull leaves on the tape, in pixels: the tape has
-/// no bar columns, so its tail is one full-strength column wide.
-const TAPE_TAIL_PX: f32 = DEPTH_ONLY_FULL_FROM_PX;
+/// The tail an unattributed pull leaves on the tape, in points: the tape has
+/// no bar columns.
+const TAPE_TAIL_PX: f32 = 8.0;
 
-/// How strongly depth-only marks draw over columns `column_px` wide: `0.0`
-/// under [`DEPTH_ONLY_HIDDEN_BELOW_PX`], `1.0` from [`DEPTH_ONLY_FULL_FROM_PX`].
-#[must_use]
-pub fn depth_only_visibility(column_px: f32) -> f32 {
-    if !column_px.is_finite() {
-        return 0.0;
+/// Whether each side shows depth-only marks at its zoom, with the hysteresis
+/// between [`DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S`] and
+/// [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`]. The pane keeps one across frames.
+#[derive(Debug, Default)]
+pub struct DepthOnlyZoom {
+    candles: Cell<bool>,
+    tape: Cell<bool>,
+}
+
+impl DepthOnlyZoom {
+    /// Whether the candles, `px_per_bar` wide, and the tape, `lane_px` wide,
+    /// show the marks on the clock `edge`, remembered for the next frame.
+    /// A bar spans the edge's typical bar duration, one second without an
+    /// edge; the tape spans its window, and shows none without an edge.
+    #[must_use]
+    pub fn shows(&self, px_per_bar: f32, lane_px: f32, edge: Option<LiveEdge>) -> (bool, bool) {
+        let seconds = |ms: i64| ms.max(1) as f32 / 1_000.0;
+        let bar_s = edge.map_or(1.0, |edge| seconds(edge.reference_ms));
+        let candles = gate(&self.candles, px_per_bar / bar_s);
+        let tape = gate(
+            &self.tape,
+            edge.map_or(0.0, |edge| lane_px / seconds(edge.window_ms)),
+        );
+        (candles, tape)
     }
-    ((column_px - DEPTH_ONLY_HIDDEN_BELOW_PX)
-        / (DEPTH_ONLY_FULL_FROM_PX - DEPTH_ONLY_HIDDEN_BELOW_PX))
-        .clamp(0.0, 1.0)
+}
+
+/// `shown`'s next state at `pt_per_s` points a second.
+fn gate(shown: &Cell<bool>, pt_per_s: f32) -> bool {
+    let from = if shown.get() {
+        DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S
+    } else {
+        DEPTH_ONLY_SHOWN_FROM_PT_PER_S
+    };
+    let next = pt_per_s.is_finite() && pt_per_s >= from;
+    shown.set(next);
+    next
+}
+
+/// How the depth-only marks land this frame.
+#[derive(Debug, Clone, Copy)]
+pub struct DepthOnlyMarks {
+    /// Each side is zoomed in enough ([`DepthOnlyZoom::shows`]).
+    pub on_candles: bool,
+    pub on_tape: bool,
+    /// Device pixels per point, which the marks snap to.
+    pub pixels_per_point: f32,
 }
 
 /// The reduction marks over the chart: the holes, then the tails, then the
 /// fronts, each one mesh. `cuts` are the painted bubbles that ate liquidity
 /// ([`super::bubbles::PaintedBubbles::cuts`]).
 #[must_use]
-pub fn liquidity_events(frame: FlowFrame<'_>, cuts: &[BubbleCut]) -> SceneLayer {
-    let pass = EventPass::new(frame);
+pub fn liquidity_events(
+    frame: FlowFrame<'_>,
+    cuts: &[BubbleCut],
+    depth_only: DepthOnlyMarks,
+) -> SceneLayer {
+    let pass = EventPass::new(frame, depth_only);
     let event_count = frame.projection.liquidity_events.len();
     let mut hole_mesh = Quads::default();
     hole_mesh.0.reserve(event_count);
@@ -69,7 +117,11 @@ pub fn liquidity_events(frame: FlowFrame<'_>, cuts: &[BubbleCut]) -> SceneLayer 
     // one column long. Drawn under the front lines.
     let mut tail_mesh = Quads::default();
     for front in &fronts {
-        front.add_tail(&pass.palette, &mut tail_mesh);
+        front.add_tail(
+            &pass.palette,
+            pass.depth_only.pixels_per_point,
+            &mut tail_mesh,
+        );
     }
     add_mesh(&mut prims, tail_mesh);
 
@@ -78,7 +130,11 @@ pub fn liquidity_events(frame: FlowFrame<'_>, cuts: &[BubbleCut]) -> SceneLayer 
     // cost flat during storms of reductions.
     let mut front_mesh = Quads::default();
     for front in fronts {
-        front.add_front(&pass.palette, &mut front_mesh);
+        front.add_front(
+            &pass.palette,
+            pass.depth_only.pixels_per_point,
+            &mut front_mesh,
+        );
     }
     add_mesh(&mut prims, front_mesh);
     layer(frame.layout.chart_rect, prims)
@@ -97,10 +153,11 @@ struct EventPass<'a> {
     style: OrderflowRenderStyle,
     palette: Palette<PremultipliedRgba>,
     canvas: PremultipliedRgba,
+    depth_only: DepthOnlyMarks,
 }
 
 impl<'a> EventPass<'a> {
-    fn new(frame: FlowFrame<'a>) -> Self {
+    fn new(frame: FlowFrame<'a>, depth_only: DepthOnlyMarks) -> Self {
         let style = frame.style.sanitized();
         let palette = palette_of(&style);
         let canvas = PremultipliedRgba::from_premultiplied(style.canvas_background);
@@ -109,6 +166,7 @@ impl<'a> EventPass<'a> {
             style,
             palette,
             canvas,
+            depth_only,
         }
     }
 
@@ -153,19 +211,19 @@ impl<'a> EventPass<'a> {
             if !pane_draws_book || !kind_shown {
                 continue;
             }
-            // A depth-only pull is a detail of a zoomed-in chart: its columns
-            // decide whether it draws at all, and how strongly.
+            // A depth-only pull is a detail of a zoomed-in chart: the
+            // candles' zoom decides whether it draws at all.
             let column_px = if on_tape {
                 TAPE_TAIL_PX
             } else {
                 layout.viewport.px_per_bar()
             };
-            let visibility = if depth_only {
-                depth_only_visibility(column_px)
+            let side_shows = if on_tape {
+                self.depth_only.on_tape
             } else {
-                1.0
+                self.depth_only.on_candles
             };
-            if visibility <= 0.0 {
+            if depth_only && !side_shows {
                 continue;
             }
             let band = layout.event_band(x, event.y0, event.y1, style.min_cell_height);
@@ -209,7 +267,6 @@ impl<'a> EventPass<'a> {
                     full,
                     pane,
                     tail_px: column_px,
-                    visibility,
                 });
             }
         }
@@ -255,29 +312,48 @@ struct EventFront {
     pane: FlowRect,
     /// How far right its fade reaches: one column.
     tail_px: f32,
-    /// [`depth_only_visibility`] of its columns, multiplying every alpha.
-    visibility: f32,
 }
 
 impl EventFront {
-    /// The violet fade a depth-only pull leaves.
-    fn add_tail(&self, palette: &Palette<PremultipliedRgba>, mesh: &mut Quads) {
+    fn width(self) -> f32 {
+        if self.full { 1.6 } else { 1.1 }
+    }
+
+    /// The front as painted: its `(left, right)` and `(top, bottom)` on
+    /// whole device pixels, at least one each way. Painted where it fell, a
+    /// sub-pixel line covered one device column on one frame and two on the
+    /// next as the clock slid it: the marks trembled.
+    fn crisp(self, pixels_per_point: f32) -> ((f32, f32), (f32, f32)) {
+        let (centre, width) = crisp_line(self.band.x, self.width(), pixels_per_point);
+        (
+            (centre - width * 0.5, centre + width * 0.5),
+            crisp_span(self.band.top, self.band.height(), pixels_per_point),
+        )
+    }
+
+    /// The violet fade a depth-only pull leaves, from the front's left edge.
+    fn add_tail(
+        &self,
+        palette: &Palette<PremultipliedRgba>,
+        pixels_per_point: f32,
+        mesh: &mut Quads,
+    ) {
         let Self {
-            band,
             reduction,
             full,
             pane,
             tail_px,
-            visibility,
+            ..
         } = *self;
+        let ((left, _), (top, bottom)) = self.crisp(pixels_per_point);
         let rect = FlowRect {
-            left: band.x,
-            top: band.top,
-            right: (band.x + tail_px).min(pane.right),
-            bottom: band.bottom,
+            left,
+            top,
+            right: (left + tail_px).min(pane.right),
+            bottom,
         };
         // A third of the fade it once drew: a hint, never a stain.
-        let strength = visibility * if full { 0.13 } else { 0.05 + 0.06 * reduction };
+        let strength = if full { 0.13 } else { 0.05 + 0.06 * reduction };
         mesh.gradient_rect(
             corners(rect.intersect(pane)),
             palette.depth_only.gamma_multiply(strength),
@@ -287,21 +363,39 @@ impl EventFront {
 
     /// The front line itself: a solid quad spanning the band at its `x`,
     /// clipped to its pane.
-    fn add_front(self, palette: &Palette<PremultipliedRgba>, mesh: &mut Quads) {
-        let width = if self.full { 1.6 } else { 1.1 };
-        let strength = self.visibility
-            * if self.full {
-                0.9
-            } else {
-                0.55 + 0.3 * self.reduction
-            };
+    fn add_front(
+        self,
+        palette: &Palette<PremultipliedRgba>,
+        pixels_per_point: f32,
+        mesh: &mut Quads,
+    ) {
+        let strength = if self.full {
+            0.9
+        } else {
+            0.55 + 0.3 * self.reduction
+        };
         let color = palette.depth_only.gamma_multiply(strength);
+        let ((left, right), (top, bottom)) = self.crisp(pixels_per_point);
         let rect = FlowRect {
-            left: self.band.x - width * 0.5,
-            top: self.band.top,
-            right: self.band.x + width * 0.5,
-            bottom: self.band.bottom,
+            left,
+            top,
+            right,
+            bottom,
         };
         mesh.gradient_rect(corners(rect.intersect(self.pane)), color, color);
     }
+}
+
+/// `(top, bottom)` of a span `height` points tall from `top`, on whole device
+/// pixels: the height rounds once, at least one pixel, so a span the axis
+/// slides keeps it.
+fn crisp_span(top: f32, height: f32, pixels_per_point: f32) -> (f32, f32) {
+    let dpr = if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
+        pixels_per_point
+    } else {
+        1.0
+    };
+    let top_px = (top * dpr).round();
+    let height_px = (height * dpr).round().max(1.0);
+    (top_px / dpr, (top_px + height_px) / dpr)
 }
