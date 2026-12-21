@@ -1,9 +1,11 @@
-//! The live lane's marks: the divider, the live-time line, the price path
-//! and the held tape's edge.
+//! The live lane's marks: the divider, the live-time line, the price path,
+//! the held tape's edge and the feed gaps it crosses.
 
 use quantick_appearance::scene::ScenePrim;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::projection::{BboPath, MarketTransform, PriceWindow};
+use quantick_orderflow::projection::{
+    BboPath, MarketTransform, PriceWindow, TapeHorizontalGeometry,
+};
 use quantick_orderflow::{
     DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveEdge, LiveLaneStyle, RestingSide,
 };
@@ -11,8 +13,9 @@ use rust_decimal::Decimal;
 use std::sync::Arc;
 
 use super::bbo_lines::bbo_lines;
+use super::context::RenderContext;
 use super::heatmap::FlowFrame;
-use super::lane::{live_lane_marks, tape_path};
+use super::lane::{FEED_GAP_LABEL, feed_gap_marks, live_lane_marks, tape_path};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::viewport::Viewport;
 
@@ -79,7 +82,7 @@ fn the_lane_marks_need_a_lane_and_permission_but_keep_the_offline_boundary() {
 
 #[test]
 fn the_price_path_joins_centres_left_to_right() {
-    let path = tape_path([[30.0, 1.0], [10.0, 5.0], [20.0, 2.0]].into_iter());
+    let path = tape_path([[30.0, 1.0], [10.0, 5.0], [20.0, 2.0]].into_iter(), &[]);
     let joined: Vec<_> = path
         .iter()
         .map(|prim| match prim {
@@ -91,7 +94,90 @@ fn the_price_path_joins_centres_left_to_right() {
         joined,
         [[[10.0, 5.0], [20.0, 2.0]], [[20.0, 2.0], [30.0, 1.0]]]
     );
-    assert!(tape_path([[1.0, 1.0]].into_iter()).is_empty());
+    assert!(tape_path([[1.0, 1.0]].into_iter(), &[]).is_empty());
+}
+
+/// A straight line across a feed gap would draw prices nobody traded.
+#[test]
+fn the_price_path_never_joins_across_a_feed_gap() {
+    let points = [[10.0, 5.0], [20.0, 2.0], [80.0, 4.0], [90.0, 3.0]];
+    let path = tape_path(points.into_iter(), &[(25.0, 75.0)]);
+    let joined: Vec<_> = path
+        .iter()
+        .map(|prim| match prim {
+            ScenePrim::Segment(points, _) => *points,
+            other => panic!("a path is segments: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        joined,
+        [[[10.0, 5.0], [20.0, 2.0]], [[80.0, 4.0], [90.0, 3.0]]]
+    );
+}
+
+/// The tape over a stretch the feed never delivered: a minute's window on a
+/// 400 px lane right of a 200 px history, a silence across its middle third.
+fn feed_gap_scene(gaps: &[(i64, i64)], style: &OrderflowRenderStyle) -> Vec<ScenePrim> {
+    let viewport = Viewport::new();
+    let projection = projection();
+    let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 1, 0, 2, 400.0);
+    let edge = LiveEdge {
+        now_ms: 60_000,
+        window_ms: 60_000,
+        reference_ms: 60_000,
+        on_newest_bar: true,
+    };
+    let context = RenderContext::new(&projection, layout, style)
+        .with_tape_time(edge, 60_000)
+        .with_feed_gaps(gaps);
+    feed_gap_marks(&context).map_or_else(Vec::new, |layer| layer.prims)
+}
+
+/// A feed gap the tape crosses is never bare: dashed where the silence began
+/// and ended, on the dots' own clock, and captioned as missing data.
+#[test]
+fn a_feed_gap_inside_the_tape_window_is_marked_and_captioned() {
+    let style = OrderflowRenderStyle::default();
+    let prims = feed_gap_scene(&[(20_000, 40_000)], &style);
+    let geometry = TapeHorizontalGeometry::resolve(400.0, 400.0, &style.bubbles);
+    let edges = [200.0 + geometry.x(1.0 / 3.0), 200.0 + geometry.x(2.0 / 3.0)];
+    for x in edges {
+        let dashes = prims
+            .iter()
+            .filter(
+                |prim| matches!(prim, ScenePrim::Segment([[a, _], _], _) if (a - x).abs() < 0.5),
+            )
+            .count();
+        assert!(dashes > 1, "a dashed boundary at {x}: {prims:?}");
+    }
+    let caption = prims.iter().find_map(|prim| match prim {
+        ScenePrim::Text(run) => Some(run),
+        _ => None,
+    });
+    let caption = caption.expect("a wide gap says what it is");
+    assert_eq!(caption.text, FEED_GAP_LABEL);
+    assert!(
+        (edges[0]..edges[1]).contains(&caption.at[0]),
+        "the caption sits inside the gap: {caption:?}"
+    );
+}
+
+/// Rows: what leaves the tape with no feed-gap marks.
+#[test]
+fn a_feed_gap_is_marked_only_where_the_tape_draws_it() {
+    let hidden = OrderflowRenderStyle {
+        lane_aggression_layer: false,
+        ..OrderflowRenderStyle::default()
+    };
+    let shown = OrderflowRenderStyle::default();
+    for (row, gaps, style) in [
+        ("no gap", &[][..], &shown),
+        ("before the window", &[(-30_000, -10_000)][..], &shown),
+        ("empty interval", &[(30_000, 30_000)][..], &shown),
+        ("tape prints hidden", &[(20_000, 40_000)][..], &hidden),
+    ] {
+        assert!(feed_gap_scene(gaps, style).is_empty(), "{row}");
+    }
 }
 
 fn bbo_frame() -> HeatmapProjection {

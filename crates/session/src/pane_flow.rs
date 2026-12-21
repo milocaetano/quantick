@@ -155,6 +155,8 @@ macro_rules! orderflow_pane {
             /// Sealed bars' heat from the frames painted, for the bars a
             /// frame on screen was not built over.
             pub(crate) heat_backdrop: quantick_chart::flow_scene::backdrop::HeatBackdrop,
+            /// Whether each side showed depth-only marks last frame.
+            pub(crate) depth_only_zoom: quantick_chart::flow_scene::liquidity_events::DepthOnlyZoom,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
@@ -164,6 +166,8 @@ macro_rules! orderflow_pane {
             /// frame counted them: no book was recorded under them.
             pub prefix_len: usize,
             pub(crate) stage_timings: RefCell<quantick_orderflow::frame_stages::FrameStageTimings>,
+            /// `(from_ms, to_ms)` of the tab's feed gaps, which the tape marks.
+            pub(crate) feed_gaps: Vec<(i64, i64)>,
         }
     };
 }
@@ -204,10 +208,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             placed: Default::default(),
             painted_axis: Default::default(),
             heat_backdrop: Default::default(),
+            depth_only_zoom: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
             prefix_len: 0,
             stage_timings: Default::default(),
+            feed_gaps: Vec::new(),
         }
     }
 

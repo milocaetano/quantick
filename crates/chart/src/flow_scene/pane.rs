@@ -21,9 +21,9 @@ use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
 use super::heatmap::{heatmap_background, pending_depth};
-use super::lane::{live_lane_marks, past_tape_edge};
+use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
-use super::liquidity_events::liquidity_events;
+use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
 use super::uncovered::{KeptHeat, uncovered_depth};
 use crate::flow_execution::FlowRegionVisual;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -49,6 +49,8 @@ pub struct DepthPass<'a> {
     /// The frame's bubbles as the bubble pass paints them: the liquidity
     /// they ate is carved around them.
     pub bubbles: Option<&'a PaintedBubbles>,
+    /// Device pixels per point, which the reduction marks snap to.
+    pub pixels_per_point: f32,
 }
 
 /// What the pane keeps beside the frame it paints.
@@ -59,6 +61,9 @@ pub struct KeptFlow<'a> {
     /// Sealed bars' heat earlier frames drew, painted on the bars this
     /// frame was not built over.
     pub backdrop: Option<&'a HeatBackdrop>,
+    /// Whether each side showed depth-only marks last frame; `None`
+    /// decides from this frame's zoom alone.
+    pub depth_only_zoom: Option<&'a DepthOnlyZoom>,
 }
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
@@ -126,7 +131,21 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
     );
     layers.mark(marks, FrameStage::LaneMarks, live_lane_marks(book), None);
     let cuts = pass.bubbles.map_or(&[][..], |painted| &painted.cuts);
-    let events = Some(liquidity_events(book, cuts));
+    let zoom = (
+        layout.viewport.px_per_bar(),
+        layout.lane_width_px,
+        pass.frame.live_edge,
+    );
+    let (on_candles, on_tape) = match pass.kept.depth_only_zoom {
+        Some(kept) => kept.shows(zoom.0, zoom.1, zoom.2),
+        None => DepthOnlyZoom::default().shows(zoom.0, zoom.1, zoom.2),
+    };
+    let depth_only = DepthOnlyMarks {
+        on_candles,
+        on_tape,
+        pixels_per_point: pass.pixels_per_point,
+    };
+    let events = Some(liquidity_events(book, cuts, depth_only));
     layers.mark(marks, FrameStage::LiquidityEvents, events, depth);
     layers.0
 }
@@ -161,6 +180,9 @@ pub struct BubblePass<'a> {
     pub past_tape: Option<&'a PastTape>,
     /// The native tape's clock.
     pub tape_edge: Option<LiveEdge>,
+    /// `(from_ms, to_ms)` of each stretch the feed confirmed it never
+    /// delivered, which the tape marks rather than leaves bare.
+    pub feed_gaps: &'a [(i64, i64)],
 }
 
 /// The bubbles `pass` paints, placed once for the frame: the depth pass
@@ -188,6 +210,7 @@ pub fn bubble_layers(
         let mut layers = aggression_bubbles(context, measure, fold_glyph);
         let edge = context.tape_time.map(|(edge, _)| edge);
         layers.extend(past_tape_edge(context.heat_frame(), edge, past));
+        layers.extend(feed_gap_marks(context));
         layers
     })
     .unwrap_or_default()
@@ -231,7 +254,8 @@ fn with_bubble_context<R>(
                 .then_some((memory.rebuilds, &frame.projection)),
         )
         .with_past_tape(past.map(|past| (memory.past, past)))
-        .with_painted(painted);
+        .with_painted(painted)
+        .with_feed_gaps(pass.feed_gaps);
     let context = match (pass.tape_edge, frame.volume_dots.as_ref()) {
         (Some(edge), Some(dots)) => context.with_tape_time(edge, dots.tape_window_ms),
         _ => context,

@@ -1,0 +1,3 @@
+# Hands the tab's feed gaps, which only the shell's pane chrome holds, to the
+# order-flow pane; the marks themselves are drawn below ui-egui (chart).
+crates/ui-egui +1
