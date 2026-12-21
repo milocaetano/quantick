@@ -173,10 +173,19 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.active.len()
     }
 
-    /// Approximate bytes used by the bounded event history — plus the session
-    /// scale, which is the one accumulation retention does *not* bound.
+    /// Approximate bytes used by the bounded event history — the display
+    /// side and the exact level log's closed records, held together under
+    /// [`CaptureConfig::max_history_bytes`]
+    /// ([`CaptureConfig::history_byte_split`]).
     #[must_use]
     pub fn approximate_history_bytes(&self) -> usize {
+        self.display_history_bytes() + self.exact.bytes()
+    }
+
+    /// The display side of [`Self::approximate_history_bytes`]: closed display
+    /// runs and aggressions, plus the session scales, the one accumulation
+    /// retention does *not* bound.
+    pub(super) fn display_history_bytes(&self) -> usize {
         self.archived.len() * size_of::<LiquidityRun>()
             + self.aggressions.len() * size_of::<Aggression>()
             + self.scale.approximate_bytes()
@@ -240,8 +249,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
     }
 
     /// Approximate bytes of the exact level log's closed records, held under
-    /// [`CaptureConfig::max_history_bytes`] apart from
-    /// [`Self::approximate_history_bytes`], which it never enters.
+    /// its share of [`CaptureConfig::max_history_bytes`].
     #[cfg(test)]
     #[must_use]
     pub(crate) fn exact_log_bytes(&self) -> usize {

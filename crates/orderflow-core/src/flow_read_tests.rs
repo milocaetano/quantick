@@ -680,9 +680,99 @@ fn a_capped_exact_log_reports_its_floor_and_stays_exact_after_it() {
         panic!("the capped log must report its clip, got {end:?}");
     };
     assert!(retained_from_ms > 1_001, "the cap evicted early depth");
+    let meta = history.meta();
+    assert_eq!(
+        meta.reductions_from_ms,
+        Some(retained_from_ms),
+        "the meta names the floor the read clipped at"
+    );
+    assert!(
+        meta.reductions_from_ms > meta.retained_from_ms,
+        "the exact log's cap sits above the history's floor"
+    );
     let expected: Vec<_> = shadow_reductions(&snapshot, &updates)
         .into_iter()
         .filter(|(at_ms, ..)| *at_ms >= retained_from_ms)
         .collect();
     assert_eq!(reduction_facts(&events), expected);
+}
+
+#[test]
+fn a_gap_then_a_new_snapshot_reads_no_reduction_across_them() {
+    let mut history = history(config());
+    history.mark_gap(500, "test_gap").unwrap();
+    // Bid 100 is back at 6 and ask 101 at 1: neither the gap nor the new
+    // image is compared with the book before the gap.
+    let snapshot = BookSnapshot::new(
+        20,
+        vec![level("99", "8"), level("100", "6")],
+        vec![level("101", "1"), level("102", "5")],
+        BookCoverage::Full,
+    );
+    history.install_snapshot(600, 2, snapshot).unwrap();
+    let delta = BookDelta::new(21, 21, vec![level("100", "2")], vec![]);
+    history.apply_delta(700, &delta).unwrap();
+    let (events, end) = read(|visit| history.reductions(window(100, 1_000, 64), 1, visit));
+    assert_eq!(end, FlowReadEnd::Complete);
+    let facts: Vec<_> = events
+        .iter()
+        .map(|event| {
+            (
+                event.timestamp_ms,
+                event.price_bucket,
+                event.before,
+                event.after,
+            )
+        })
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            (200, dec("100"), dec("3"), dec("1")),
+            (300, dec("101"), dec("4"), dec("1")),
+            (700, dec("100"), dec("6"), dec("2")),
+        ]
+    );
+}
+
+#[test]
+fn a_grouping_reset_reads_only_the_new_buckets() {
+    let mut history = history(config());
+    history.reset_price_grouping(dec("2")).unwrap();
+    let snapshot = BookSnapshot::new(
+        20,
+        vec![level("99", "8"), level("100", "6")],
+        vec![level("101", "1"), level("102", "5")],
+        BookCoverage::Full,
+    );
+    history.install_snapshot(600, 2, snapshot).unwrap();
+    let delta = BookDelta::new(21, 21, vec![level("99", "7"), level("100", "2")], vec![]);
+    history.apply_delta(700, &delta).unwrap();
+    let (events, end) = read(|visit| history.reductions(window(100, 1_000, 64), 1, visit));
+    assert_eq!(
+        end,
+        FlowReadEnd::ClippedByRetention {
+            retained_from_ms: 600
+        },
+        "the reset dropped everything before the new snapshot"
+    );
+    assert_eq!(history.meta().base_grouping, dec("2"));
+    let facts: Vec<_> = events
+        .iter()
+        .map(|event| {
+            (
+                event.timestamp_ms,
+                event.price_bucket,
+                event.before,
+                event.after,
+            )
+        })
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            (700, dec("100"), dec("6"), dec("2")),
+            (700, dec("98"), dec("8"), dec("7")),
+        ]
+    );
 }

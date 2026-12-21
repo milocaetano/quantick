@@ -176,7 +176,11 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             self.pop_aggression_front();
         }
 
-        while self.approximate_history_bytes() > self.capture.max_history_bytes {
+        // The exact log first, under its own share: the display loop below
+        // then truncates both, so neither share can push out the other.
+        let (display_bytes, exact_bytes) = self.capture.history_byte_split();
+        self.exact.cap(self.capture.max_history_runs, exact_bytes);
+        while self.display_history_bytes() > display_bytes {
             let run_time = self.archived.front().and_then(|run| run.end_ms);
             let aggression_time = self.aggressions.front().map(|trade| trade.timestamp_ms);
             match (run_time, aggression_time) {
@@ -186,10 +190,6 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
                 (None, None) => break,
             }
         }
-        self.exact.cap(
-            self.capture.max_history_runs,
-            self.capture.max_history_bytes,
-        );
     }
 
     fn truncate_before(&mut self, cutoff: i64) {

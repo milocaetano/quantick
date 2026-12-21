@@ -42,9 +42,9 @@
 //!   [`FlowRead::meta`] and is inclusive. A reduction compares the depth before
 //!   its instant with the depth at it, so one exactly at the floor is visited
 //!   when that earlier depth is kept; where retention or a cap evicted it
-//!   (the exact level log is capped on its own, see below), the reductions'
-//!   floor is one instant later and a read reaching it is clipped there,
-//!   never complete.
+//!   (the exact level log is capped apart, see below), the reductions' floor,
+//!   [`FlowReadMeta::reductions_from_ms`], is later, and a reductions read
+//!   reaching before it is clipped there, never complete.
 //! - Bump [`FLOW_READ_VERSION`] when a visited type's fields change meaning or
 //!   name; its doc lists what each version changed.
 //!
@@ -55,8 +55,8 @@
 //!   fall, however small, is visited with its true quantities. Updates sharing
 //!   one millisecond fold into one observation: a fall a rise undid within it
 //!   is not seen. The log is bounded by the capture's retention and, apart
-//!   from the display runs, by its run count and byte caps; what they evicted
-//!   raises the reductions' floor. [`FlowRead::resting`] still visits the
+//!   from the display runs, by the run count cap and its share of the byte
+//!   cap; what they evicted raises the reductions' floor. [`FlowRead::resting`] still visits the
 //!   display runs, whose quantity is a run's opening total.
 //! - A reduction is a fall in displayed depth. Its label is
 //!   [`DepthOnly`](interaction::LiquidityEvidence::DepthOnly) or
@@ -137,6 +137,11 @@ pub struct FlowReadMeta {
     /// The first instant whose book and prints were all recorded and are
     /// still kept; `None` before any stream arrived.
     pub retained_from_ms: Option<i64>,
+    /// The first instant whose reductions are all known, inclusive: at or
+    /// after [`Self::retained_from_ms`], later where retention or a cap
+    /// evicted the depth just before an instant. A reductions read reaching
+    /// before it ends [`FlowReadEnd::ClippedByRetention`] at it.
+    pub reductions_from_ms: Option<i64>,
     /// The instant through which both recorded streams have arrived; facts
     /// after it are not final.
     pub complete_through_ms: Option<i64>,
@@ -186,17 +191,7 @@ pub trait FlowRead {
 
 impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
     fn meta(&self) -> FlowReadMeta {
-        let retained_from_ms = [
-            self.recorded_from_ms(),
-            self.retention_start_ms(),
-            self.book_eviction()
-                .map(|eviction| eviction.retained_from_ms),
-            self.runs_evicted_through_ms(),
-            self.evicted_through_ms().map(|ms| ms.saturating_add(1)),
-        ]
-        .into_iter()
-        .flatten()
-        .max();
+        let retained_from_ms = retained_from(self);
         let complete_through_ms = match (self.latest_book_ms(), self.latest_print_ms()) {
             (Some(book), Some(print)) => Some(book.min(print)),
             (book, print) => book.or(print),
@@ -205,6 +200,7 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
             version: FLOW_READ_VERSION,
             base_grouping: self.capture().price_grouping,
             retained_from_ms,
+            reductions_from_ms: reduction_floor(self, retained_from_ms),
             complete_through_ms,
         }
     }
@@ -272,7 +268,7 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
         multiple: u32,
         visit: &mut Visit<'_, LiquidityEvent>,
     ) -> FlowReadEnd {
-        let read = match Read::new(window, reduction_floor(self)) {
+        let read = match Read::new(window, self.meta().reductions_from_ms) {
             Ok(read) => read,
             Err(end) => return end,
         };
@@ -443,9 +439,28 @@ fn resting_items<C: CaptureSettings>(
         .map(move |run| (run.end_ms.unwrap_or(latest).min(until_ms), run))
 }
 
-/// The first instant whose reductions are all known: after the floor, and
-/// after the last instant whose earlier depth retention or a cap evicted.
-fn reduction_floor<C: CaptureSettings>(history: &LiquidityHistory<C>) -> Option<i64> {
+/// [`FlowReadMeta::retained_from_ms`].
+fn retained_from<C: CaptureSettings>(history: &LiquidityHistory<C>) -> Option<i64> {
+    [
+        history.recorded_from_ms(),
+        history.retention_start_ms(),
+        history
+            .book_eviction()
+            .map(|eviction| eviction.retained_from_ms),
+        history.runs_evicted_through_ms(),
+        history.evicted_through_ms().map(|ms| ms.saturating_add(1)),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+}
+
+/// [`FlowReadMeta::reductions_from_ms`]: after `retained_from_ms`, and after
+/// the last instant whose earlier depth retention or a cap evicted.
+fn reduction_floor<C: CaptureSettings>(
+    history: &LiquidityHistory<C>,
+    retained_from_ms: Option<i64>,
+) -> Option<i64> {
     let depth_evicted_at = [
         history.retention_start_ms(),
         history
@@ -456,10 +471,7 @@ fn reduction_floor<C: CaptureSettings>(history: &LiquidityHistory<C>) -> Option<
     .into_iter()
     .flatten()
     .max();
-    history
-        .meta()
-        .retained_from_ms
-        .max(depth_evicted_at.map(|ms| ms.saturating_add(1)))
+    retained_from_ms.max(depth_evicted_at.map(|ms| ms.saturating_add(1)))
 }
 
 /// Every reduction timestamped in `[from_ms, until_ms)`, labelled, unfiltered.
