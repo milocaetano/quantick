@@ -254,6 +254,18 @@ pub const CONVERTED: &[Converted] = &[
         refused: &["lent_host!", ".register(", "register_outside_replay"],
         retired: &["CanvasHost", "UiCommand::Canvas"],
     },
+    Converted {
+        family: "strategy_describe",
+        files: &["crates/control-handlers/src/strategy_describe.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["StrategyDescribeHost", "UiCommand::DescribeStrategy"],
+    },
+    Converted {
+        family: "strategy_desk",
+        files: &["crates/control-handlers/src/strategy_desk.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["UiCommand::StrategyDesk"],
+    },
 ];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each

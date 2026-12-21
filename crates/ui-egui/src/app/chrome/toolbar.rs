@@ -8,6 +8,7 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
+use quantick_replay::recorder::DealRecordingAction;
 use quantick_session::paper::TradeCommand;
 use quantick_shell_runtime::hand_calls;
 use quantick_shell_runtime::ui_commands::execute;
@@ -166,17 +167,7 @@ impl QuantickApp {
             ToolbarAction::SwitchMarket => {
                 _ = execute(self.as_window(), UiCommand::switch_market());
             }
-            ToolbarAction::DealRecording(action) => {
-                let tab = self.runtime.tabs.active_id();
-                match hand_calls::deal_recording(self.as_window(), tab, action) {
-                    None => self.workspace_calls().bound().apply_deal_recording(action),
-                    Some(Err(e)) => {
-                        let now = quantick_shell_runtime::metrics::instant_now();
-                        crate::surfaces::toast::note(&mut self.surfaces.toast, e.message, now);
-                    }
-                    Some(Ok(())) => {}
-                }
-            }
+            ToolbarAction::DealRecording(action) => deal_recording(self, action),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);
                 self.runtime.route(&self.config).press(RoutePress::OpenList);
@@ -225,5 +216,18 @@ impl QuantickApp {
             // Ran above, or a menu toggle the toolbar's draw carries out.
             _ => {}
         }
+    }
+}
+
+/// The recording's Start and Stop run their call; the rest stays on the owner.
+fn deal_recording(app: &mut QuantickApp, action: DealRecordingAction) {
+    let tab = app.runtime.tabs.active_id();
+    match hand_calls::deal_recording(app.as_window(), tab, action) {
+        None => app.workspace_calls().bound().apply_deal_recording(action),
+        Some(Err(e)) => {
+            let now = quantick_shell_runtime::metrics::instant_now();
+            crate::surfaces::toast::note(&mut app.surfaces.toast, e.message, now);
+        }
+        Some(Ok(())) => {}
     }
 }
