@@ -7,7 +7,10 @@ use quantick_engine::Side;
 use quantick_indicators::InputValue;
 use quantick_pine::{AlertTitle, CompiledScript, PineError, RuntimeFault, alert_titles, compile};
 
-use super::js::{JsKind, JsScript};
+use quantick_indicators::InputSpec;
+use quantick_indicators::javascript::{Declaration, JsScript, ScriptKind};
+
+use super::js::fault_of;
 use crate::script_runtime::{ScriptRuntime, is_javascript};
 
 /// The words a title may open with to name a side, any case.
@@ -29,11 +32,11 @@ pub(crate) fn side_of_title(title: &str) -> Option<Side> {
     }
 }
 
-/// A script failure as the trader reads it: `line N: <CODE> <message>`, or
-/// `<CODE> <message>` when the engine names no line.
+/// A script failure as the trader reads it: `<CODE> line N: <message>`, or
+/// `<CODE>: <message>` when the engine names no line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptFault {
-    /// 1-based source line; `None` for a JavaScript fault.
+    /// 1-based source line, when the engine names one.
     pub line: Option<usize>,
     /// The stable error code (`PINE_LOOP_BUDGET`, `JS_OUT_OF_FUEL`, …).
     pub code: &'static str,
@@ -66,10 +69,10 @@ impl ScriptFault {
 
 impl fmt::Display for ScriptFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(line) = self.line {
-            write!(f, "line {line}: ")?;
+        match self.line {
+            Some(line) => write!(f, "{} line {line}: {}", self.code, self.message),
+            None => write!(f, "{}: {}", self.code, self.message),
         }
-        write!(f, "{} {}", self.code, self.message)
     }
 }
 
@@ -77,12 +80,9 @@ impl fmt::Display for ScriptFault {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ArmRefusal {
     /// The script does not compile, or a JavaScript source faulted while
-    /// loading; the first error.
+    /// loading or declaring; the first error.
     #[error("the script does not compile: {0}")]
     Compile(ScriptFault),
-    /// A JavaScript script declares something its contract does not allow.
-    #[error("{0}")]
-    Declaration(String),
     /// A JavaScript script, and no engine to run it.
     #[error("this build runs no JavaScript")]
     NoRuntime,
@@ -109,7 +109,7 @@ pub enum ArmRefusal {
 }
 
 /// A script ready to arm: a Pine script that compiled and whose every alert
-/// title names a side, or a JavaScript script whose declarations hold.
+/// title names a side, or a JavaScript script that declared itself.
 #[derive(Clone)]
 pub struct Script {
     name: String,
@@ -124,7 +124,10 @@ pub(crate) enum Body {
         /// Each alert title the script declares, with the side it names.
         sides: Vec<(String, Side)>,
     },
-    Js(JsScript),
+    Js {
+        runtime: &'static dyn ScriptRuntime,
+        declaration: Declaration,
+    },
 }
 
 impl fmt::Debug for Script {
@@ -170,12 +173,12 @@ impl Script {
         })
     }
 
-    /// Run a JavaScript `source` once on `runtime` and read its declarations.
+    /// Load a JavaScript `source` on `runtime` and read its declaration.
     ///
     /// # Errors
     ///
-    /// The engine's fault while loading, or the first declaration the
-    /// contract does not allow.
+    /// The engine's fault while loading or declaring, or a source that
+    /// declares neither `indicator()` nor `strategy()`.
     pub fn load_js(
         name: &str,
         source: &str,
@@ -184,7 +187,13 @@ impl Script {
         Ok(Self {
             name: name.to_owned(),
             source: source.to_owned(),
-            body: Body::Js(JsScript::read(source, runtime)?),
+            body: Body::Js {
+                runtime,
+                declaration: (JsScript::load(runtime, source))
+                    .map_err(|error| ArmRefusal::Compile(fault_of(error)))?
+                    .declaration()
+                    .clone(),
+            },
         })
     }
 
@@ -218,7 +227,7 @@ impl Script {
     pub fn sides(&self) -> &[(String, Side)] {
         match &self.body {
             Body::Pine { sides, .. } => sides,
-            Body::Js(_) => &[],
+            Body::Js { .. } => &[],
         }
     }
 
@@ -228,15 +237,15 @@ impl Script {
     pub fn can_fire(&self, side: Side) -> bool {
         match &self.body {
             Body::Pine { sides, .. } => sides.iter().any(|(_, named)| *named == side),
-            Body::Js(_) => true,
+            Body::Js { .. } => true,
         }
     }
 
-    /// Whether the script only rings: a JavaScript alarm, which returns no
-    /// order intent and so is never armed to place orders.
+    /// Whether the script only rings: a JavaScript `indicator()`, whose
+    /// alerts are no entry intent, so it is never armed to place orders.
     #[must_use]
     pub fn rings_only(&self) -> bool {
-        matches!(&self.body, Body::Js(js) if js.kind == JsKind::Alarm)
+        matches!(&self.body, Body::Js { declaration, .. } if declaration.kind == ScriptKind::Indicator)
     }
 
     /// The text it was compiled from.
@@ -245,26 +254,25 @@ impl Script {
         &self.source
     }
 
-    /// The title its `indicator()` declaration or its `meta.title` gives, or
-    /// the file name.
+    /// The title its `indicator()` or `strategy()` declaration gives.
     #[must_use]
     pub fn title(&self) -> &str {
         match &self.body {
             Body::Pine { compiled, .. } => &compiled.title,
-            Body::Js(js) => js.title.as_deref().unwrap_or(&self.name),
+            Body::Js { declaration, .. } => &declaration.title,
         }
     }
 
-    /// Each declared `input.*` in source order, or each JavaScript param by
-    /// name, as its label and default value: what the script runs with, since an
-    /// armed script takes no overrides.
+    /// Each declared `input.*` in source order, as its label and default
+    /// value: what the script runs with, since an armed script takes no
+    /// overrides.
     #[must_use]
     pub fn inputs(&self) -> Vec<(String, String)> {
-        let compiled = match &self.body {
-            Body::Pine { compiled, .. } => compiled,
-            Body::Js(js) => return js.inputs(),
+        let inputs: &[InputSpec] = match &self.body {
+            Body::Pine { compiled, .. } => &compiled.inputs,
+            Body::Js { declaration, .. } => &declaration.inputs,
         };
-        (compiled.inputs.iter())
+        (inputs.iter())
             .map(|input| (input.title().to_owned(), input_text(&input.default_value())))
             .collect()
     }

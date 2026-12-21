@@ -134,7 +134,7 @@ impl IndicatorSource {
                         "{name}: JavaScript indicators need the shell's script engine, and this build has none"
                     ))
                 })?;
-                let indicator = JsIndicator::load(runtime, name, text)
+                let indicator = JsIndicator::load(runtime, text)
                     .map_err(|error| BuildError::Script(format!("{name}: {error}")))?;
                 Ok(Box::new(
                     match bound(name, &indicator.descriptor().inputs, values, effects) {
