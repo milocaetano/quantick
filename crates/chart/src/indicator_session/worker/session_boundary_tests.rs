@@ -37,7 +37,8 @@ fn an_applying_error_blocks_later_markers_and_keeps_raw_event_order() {
     ] {
         assert!(commands.send(command).is_ok());
     }
-    let thread = std::thread::spawn(move || run_observed(&rx, &output, observed, str::to_owned));
+    let thread =
+        std::thread::spawn(move || run_observed(&rx, &output, observed, str::to_owned, None));
     let deadline = Instant::now() + Duration::from_secs(10);
     while commands.snapshot().counts.output_blocked == 0 {
         assert!(Instant::now() < deadline, "Applying send did not block");
