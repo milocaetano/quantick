@@ -167,7 +167,13 @@ pub(super) fn popover_call<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     let tab = app.tab_id_at(app.active_tab_index());
     let (held, dark) = app.workspace_menu().ok_or_else(super::unavailable)?;
     let mut menu = std::mem::take(held);
-    let result = drive(app, (&mut *cx.access, cx.actor, dark), &mut menu, tab, asked);
+    let result = drive(
+        app,
+        (&mut *cx.access, cx.actor, dark),
+        &mut menu,
+        tab,
+        asked,
+    );
     if let Some((held, _)) = app.workspace_menu() {
         *held = menu;
     }

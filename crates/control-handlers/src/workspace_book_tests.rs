@@ -1833,7 +1833,10 @@ fn a_window_without_workspaces_answers_every_call_unavailable() {
     assert!(ids.len() > 10, "{ids:?}");
     // The dock decodes a call's input before it reaches the lend.
     let asked = |id: &str| match id {
-        "tab.workspace.set" | "workspace.save_as" | "workspace.delete" | "workspace.delete.undo" => {
+        "tab.workspace.set"
+        | "workspace.save_as"
+        | "workspace.delete"
+        | "workspace.delete.undo" => {
             json!({"name": "A"})
         }
         "workspace.dialog.open" => json!({"mode": "manage"}),
