@@ -37,7 +37,7 @@ use crate::{
     chart_context::ArmedTab,
     chart_settings::ChartStyleHost,
     desk::DeskHost,
-    drawing_magnet::RailMagnetHost,
+    drawing_magnet::RailMagnet,
     drawing_position::DrawingDefaultsHost,
     feed_source::FeedLens,
     flow_door::FlowConfigPane,
@@ -50,7 +50,7 @@ use crate::{
     market_switch::SwitchHost,
     market_tab::MarketTabHost,
     market_windows::NativeWindowHost,
-    notify::{AttentionHost, NotifyAccess},
+    notify::{Notify, NotifyAccess},
     observer::ObserverContract,
     opening_scale::OpeningScalePort,
     orderflow::OrderflowPort,
@@ -63,7 +63,7 @@ use crate::{
     strategy_describe::StrategyDescribeHost,
     strategy_desk::StrategyDeskHost,
     trade::PaperHost,
-    widgets::WidgetHost,
+    widgets::Widgets,
     window_act::WindowHost,
     workspace::{WorkspaceScopePort, WorkspaceScopeTab},
 };
@@ -101,7 +101,7 @@ standard_host! {
     > + Lend<Alerts>
     + AnnotateHost
     + AppearanceHost
-    + AttentionHost
+    + Lend<Notify>
     + CanvasHost
     + ChartStyleHost
     + DeskHost
@@ -114,14 +114,14 @@ standard_host! {
     + NativeWindowHost
     + OrderflowSettingsHost
     + PaperHost
-    + RailMagnetHost
+    + Lend<RailMagnet>
     + ReplayHost
     + ScriptStrategyHost
     + StrategyDescribeHost
     + StrategyDeskHost
     + SwitchHost
     + TabDirectory
-    + WidgetHost
+    + Lend<Widgets>
     + WindowHost
     + WorkspaceScopePort
     + 'static

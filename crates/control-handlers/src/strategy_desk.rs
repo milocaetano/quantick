@@ -43,8 +43,9 @@ use std::path::Path;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
+use crate::lend::Lend;
 use crate::market_tab::MarketTabHost;
-use crate::notify::AttentionHost;
+use crate::notify::{Notify, toast};
 use crate::script_strategy::{
     DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptPane,
     ScriptStrategyHost, ScriptTab, action_words, footprint_warmup, placement, signal_action,
@@ -748,11 +749,11 @@ const fn capability(command: &Command) -> &'static str {
 
 /// Send `sent` as the trader's hand sends it, and post what the trader must
 /// read: the session's refusal or the library file a save wrote.
-pub fn send_by_hand<H: StrategyDeskHost + AttentionHost + ?Sized>(host: &mut H, sent: Sent) {
+pub fn send_by_hand<H: StrategyDeskHost + Lend<Notify> + ?Sized>(host: &mut H, sent: Sent) {
     let (tab_id, command) = sent;
     let answer = send(host, tab_id, command, TRADER_MAY_START_ORDERS);
-    if let Some(toast) = hand_toast(answer) {
-        host.attention().show_toast(toast);
+    if let Some(text) = hand_toast(answer) {
+        toast(host, text);
     }
 }
 

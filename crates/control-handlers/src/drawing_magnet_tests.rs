@@ -4,7 +4,50 @@ use super::*;
 use crate::test_support::{FakeAccess, FakePane, FakeTab, FakeWindow};
 use quantick_control::error::codes;
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
-use serde_json::json;
+use serde_json::{Value, json};
+
+use crate::call::handler;
+use crate::drawing_scope;
+use quantick_control::annotation::ANNOTATE_MODULE_ID;
+use quantick_control::envelope::ActorContext;
+use quantick_drawings::DrawingTool;
+
+/// One call of the family, run as the registry runs it.
+fn run<C: Call<FakeWindow>>(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    handler::<C, FakeWindow, FakeAccess>()(window, access, actor, input)
+}
+
+fn rail(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run::<Rail>(window, access, actor, input)
+}
+
+fn object(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run::<Object>(window, access, actor, input)
+}
+
+fn scope(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run::<Scope>(window, access, actor, input)
+}
 
 /// One tab (id 1) whose pane (id 2) holds one horizontal line.
 fn window() -> (FakeWindow, u64) {

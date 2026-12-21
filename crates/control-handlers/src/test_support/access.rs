@@ -46,9 +46,6 @@ impl JournalAccess for FakeAccess {
             .as_ref()
             .map(|(kind, client)| (*kind, client.as_str()))
     }
-}
-
-impl NotifyAccess for FakeAccess {
     fn allow_notification(&mut self, _actor: &ActorContext) -> Result<(), Duration> {
         if self.budget == 0 {
             return Err(self.retry_after);
@@ -56,6 +53,9 @@ impl NotifyAccess for FakeAccess {
         self.budget -= 1;
         Ok(())
     }
+}
+
+impl NotifyAccess for FakeAccess {
     fn record_event(&mut self, event: NewEvent) {
         self.events.push(event);
     }

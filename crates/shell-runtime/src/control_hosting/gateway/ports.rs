@@ -19,10 +19,6 @@ use super::ControlAccess;
 use crate::metrics;
 
 impl<W: ?Sized + 'static> NotifyAccess for ControlAccess<W> {
-    fn allow_notification(&mut self, actor: &ActorContext) -> Result<(), Duration> {
-        self.seat.allow_notification(actor)
-    }
-
     /// Journaled at the moment it is recorded, by the window's clock.
     fn record_event(&mut self, event: NewEvent) {
         ControlAccess::append_event(self, event);
@@ -39,5 +35,8 @@ impl<W: ?Sized + 'static> JournalAccess for ControlAccess<W> {
     fn recorded_actor(&self) -> Option<(ActorKind, &str)> {
         self.recorded_author()
             .map(|recorded| (recorded.actor_kind, recorded.client_name.as_str()))
+    }
+    fn allow_notification(&mut self, actor: &ActorContext) -> Result<(), Duration> {
+        self.seat.allow_notification(actor)
     }
 }

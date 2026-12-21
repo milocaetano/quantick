@@ -2,12 +2,9 @@
 //! call, the context bar and the inspector agree. The app only finds the pane
 //! and journals.
 
-use crate::call::{answer, parse};
 use quantick_control::error::ControlError;
-use quantick_control::wire::WireU64;
 pub use quantick_control_wire::drawing_scope::*;
 use quantick_drawings::{DrawingId, DrawingScope, DrawingTool, Drawings};
-use serde_json::Value;
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
@@ -70,21 +67,4 @@ pub fn set_scope(
         layout_id: after.layout.map(|layout| layout.0),
     };
     Ok(input.result(readback, changed))
-}
-
-/// The whole call: `pane` finds the named pane's store and the bars it is cut
-/// to, `journal` records the result under its event kind.
-///
-/// # Errors
-/// Malformed input, a pane `pane` refuses, and what [`set_scope`] refuses.
-pub fn call<'a, J>(
-    input: &Value,
-    pane: impl FnOnce(WireU64, WireU64) -> Result<(&'a mut Drawings<DrawingTool>, String), ControlError>,
-    journal: impl FnOnce(&'static str, Value) -> J,
-) -> Result<Value, ControlError> {
-    let input: DrawingScopeInput = parse(input)?;
-    let (drawings, bars) = pane(input.tab_id, input.pane_id)?;
-    let result = set_scope(drawings, &input, &bars)?;
-    let _ = journal(DRAWING_SCOPE_EVENT_KIND, event_payload(&result));
-    answer(&result)
 }

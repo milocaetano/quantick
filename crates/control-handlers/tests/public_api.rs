@@ -11,7 +11,10 @@ use quantick_control::envelope::{ActorContext, ActorKind};
 use quantick_control::error::codes;
 use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
 use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
-use quantick_control_handlers::notify::{self, Attention, AttentionHost, NotifyAccess};
+use quantick_control::wire::WireU64;
+use quantick_control_handlers::JournalAccess;
+use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::notify::{self, Attention, Notify};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::notify::{
@@ -28,8 +31,8 @@ struct Window {
     speaker_refusal: Option<String>,
 }
 
-impl AttentionHost for Window {
-    fn attention(&mut self) -> Box<dyn Attention + '_> {
+impl Lend<Notify> for Window {
+    fn lend(&mut self) -> Box<dyn Attention + '_> {
         Box::new(self)
     }
 }
@@ -53,7 +56,17 @@ struct Access {
     events: Vec<NewEvent>,
 }
 
-impl NotifyAccess for Access {
+impl JournalAccess for Access {
+    fn record_event(&mut self, event: NewEvent) -> WireU64 {
+        self.events.push(event);
+        WireU64::new(self.events.len() as u64)
+    }
+    fn now_unix_ms(&self) -> i64 {
+        0
+    }
+    fn recorded_actor(&self) -> Option<(ActorKind, &str)> {
+        None
+    }
     fn allow_notification(&mut self, _actor: &ActorContext) -> Result<(), Duration> {
         match self.budget.checked_sub(1) {
             Some(left) => {
@@ -62,9 +75,6 @@ impl NotifyAccess for Access {
             }
             None => Err(Duration::from_secs(2)),
         }
-    }
-    fn record_event(&mut self, event: NewEvent) {
-        self.events.push(event);
     }
 }
 
