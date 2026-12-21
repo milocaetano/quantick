@@ -1,0 +1,76 @@
+//! The port a script engine docks behind: load a JavaScript source, call one of
+//! its named hooks with a JSON value, get a JSON value or a typed fault back.
+//!
+//! # Contract
+//!
+//! Every implementation keeps these promises, and the host relies on them:
+//!
+//! - **A deterministic sandbox.** A script sees no `Date`, no `Math.random`,
+//!   no timers and no file, network or process access. The time, like every
+//!   other fact, arrives in the hook's input. The same source and the same
+//!   calls in the same order give the same results on every run.
+//! - **Prices are decimal strings.** A price or a quantity crosses as a string
+//!   such as `"125430.5"`, never as a JavaScript number, so no float rounds it.
+//! - **Bounded work.** [`ScriptLimits::fuel`] caps the work one load or one
+//!   call may do and [`ScriptLimits::memory_bytes`] caps the script's heap.
+//!   Spending either ends the call with [`ScriptFault::OutOfFuel`] or
+//!   [`ScriptFault::OutOfMemory`]; a script cannot catch the fuel stop.
+//! - **The host owns state.** A hook gets what it needs to remember in its
+//!   input and returns the next state in its result. Anything a script keeps
+//!   in its own globals is not part of the contract and is lost when the host
+//!   loads the script again.
+//!
+//! The port names no engine type. `quantick-script-js` implements it with
+//! QuickJS, and the shell runtime injects that implementation; this crate,
+//! like everything else on the wasm32 list, never links an engine.
+
+use serde_json::Value;
+
+/// How much a script may spend. The host picks the numbers; an engine
+/// enforces them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScriptLimits {
+    /// Work units one load or one hook call may spend. The engine defines a
+    /// unit's size, and counts it the same way on every run.
+    pub fuel: u64,
+    /// The most bytes the script's heap may hold.
+    pub memory_bytes: usize,
+}
+
+/// Why a load or a hook call produced no value.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ScriptFault {
+    /// The source does not parse.
+    #[error("syntax error: {message}")]
+    Syntax { message: String },
+    /// The script threw, at load or inside a hook.
+    #[error("script threw: {message}")]
+    Thrown { message: String },
+    /// The script spent its [`ScriptLimits::fuel`].
+    #[error("the script ran out of fuel")]
+    OutOfFuel,
+    /// The script reached its [`ScriptLimits::memory_bytes`].
+    #[error("the script ran out of memory")]
+    OutOfMemory,
+    /// The script defines no function by this name.
+    #[error("the script has no hook `{hook}`")]
+    MissingHook { hook: String },
+    /// A value could not cross between the host and the script.
+    #[error("a value could not cross the script boundary: {message}")]
+    BadValue { message: String },
+}
+
+/// A script engine: turns a source into a loaded [`Script`].
+pub trait ScriptRuntime {
+    /// Runs `source`'s top level under `limits` and keeps the result for
+    /// hook calls.
+    fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault>;
+}
+
+/// A loaded script.
+pub trait Script {
+    /// Calls the global function `hook` with `input` as its one argument and
+    /// returns what it returns; `undefined` comes back as `null`. Each call
+    /// gets the full [`ScriptLimits::fuel`] again.
+    fn call(&mut self, hook: &str, input: &Value) -> Result<Value, ScriptFault>;
+}

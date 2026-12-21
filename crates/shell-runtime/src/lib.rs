@@ -38,6 +38,7 @@ pub mod paper_account;
 pub mod paper_home;
 pub mod paper_report;
 pub mod replay_home;
+pub mod scripts;
 pub mod store_home;
 pub mod strategy_describe;
 pub mod strategy_desk;

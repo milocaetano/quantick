@@ -61,6 +61,9 @@
 //! the state machine. Both outputs are gated by one pair of functions over
 //! side, region and body geometry, so the alarm and the order can never
 //! come to disagree about the same bar.
+//!
+//! JavaScript alarms and strategies run behind [`script_runtime`], a port
+//! whose engine the shell injects, so this crate links none.
 
 mod alarm;
 pub mod anchors;
@@ -76,6 +79,7 @@ pub mod runner;
 #[path = "lib_tests.rs"]
 mod scratch;
 pub mod script;
+pub mod script_runtime;
 mod signal_action;
 #[cfg(test)]
 mod signal_action_tests;
