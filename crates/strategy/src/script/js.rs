@@ -243,18 +243,9 @@ fn refused(why: impl Into<String>) -> ArmRefusal {
 /// An engine fault as the trader reads it: a stable `JS_*` code and the hook
 /// it happened in.
 fn fault_of(hook: &str, fault: &EngineFault) -> ScriptFault {
-    let code = match fault {
-        EngineFault::Syntax { .. } => "JS_SYNTAX",
-        EngineFault::Thrown { .. } => "JS_THROWN",
-        EngineFault::OutOfFuel => "JS_OUT_OF_FUEL",
-        EngineFault::OutOfTime => "JS_OUT_OF_TIME",
-        EngineFault::OutOfMemory => "JS_OUT_OF_MEMORY",
-        EngineFault::MissingHook { .. } => "JS_MISSING_HOOK",
-        EngineFault::BadValue { .. } => "JS_BAD_VALUE",
-    };
     ScriptFault {
         line: None,
-        code,
+        code: fault.code(),
         message: format!("{hook}: {fault}"),
     }
 }

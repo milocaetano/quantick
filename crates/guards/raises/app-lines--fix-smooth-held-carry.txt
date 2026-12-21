@@ -1,0 +1,2 @@
+# The pane tells the held tape a pointer is down, which only egui's input knows.
+crates/ui-egui +2

@@ -28,6 +28,7 @@ pub(in crate::projection) mod live {
 
 /// The tape held at a past instant, and the book and heat beside it.
 pub(in crate::projection) mod held {
+    pub(in crate::projection) mod carried;
     pub(in crate::projection) mod past_book;
     pub(in crate::projection) mod past_fold;
     pub(in crate::projection) mod past_heat;

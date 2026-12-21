@@ -8,7 +8,7 @@ use quantick_indicators::InputValue;
 use quantick_pine::{AlertTitle, CompiledScript, PineError, RuntimeFault, alert_titles, compile};
 
 use super::js::{JsKind, JsScript};
-use crate::script_runtime::ScriptRuntime;
+use crate::script_runtime::{ScriptRuntime, is_javascript};
 
 /// The words a title may open with to name a side, any case.
 const BUY_WORDS: [&str; 3] = ["bull", "buy", "long"];
@@ -134,14 +134,6 @@ impl fmt::Debug for Script {
             .field("sides", &self.sides())
             .finish_non_exhaustive()
     }
-}
-
-/// Whether `name` is a JavaScript file: its extension is `js`, any case.
-#[must_use]
-pub fn is_javascript(name: &str) -> bool {
-    std::path::Path::new(name)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("js"))
 }
 
 impl Script {

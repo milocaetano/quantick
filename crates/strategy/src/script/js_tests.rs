@@ -3,8 +3,7 @@
 //! when `onTimer` and `onFill` are called and what they read. The real engine
 //! is the shell runtime's tests.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use quantick_engine::{Bar, Side};
 use quantick_trading::{
@@ -21,7 +20,7 @@ use crate::script_runtime::{
 };
 use crate::{OrderQuantity, SignalAction, SignalOrder};
 
-type Hook = Rc<dyn Fn(&str, &Value) -> Result<Value, EngineFault>>;
+type Hook = Arc<dyn Fn(&str, &Value) -> Result<Value, EngineFault> + Send + Sync>;
 
 /// An engine whose script declares `declared` and answers each hook with
 /// `hook`; a `load` fault fails every load.
@@ -43,7 +42,7 @@ impl ScriptRuntime for Fake {
         }
         Ok(Box::new(FakeScript {
             declared: self.declared.clone(),
-            hook: Rc::clone(&self.hook),
+            hook: Arc::clone(&self.hook),
         }))
     }
 }
@@ -67,11 +66,11 @@ const ON_BAR: [bool; 3] = [true, false, false];
 
 fn engine(
     declared: Value,
-    hook: impl Fn(&str, &Value) -> Result<Value, EngineFault> + 'static,
+    hook: impl Fn(&str, &Value) -> Result<Value, EngineFault> + Send + Sync + 'static,
 ) -> &'static Fake {
     Box::leak(Box::new(Fake {
         declared,
-        hook: Rc::new(hook),
+        hook: Arc::new(hook),
         load: None,
     }))
 }
@@ -85,18 +84,20 @@ fn load(runtime: &'static Fake) -> Result<Script, ArmRefusal> {
 }
 
 /// Every hook call, in order: its name and the facts it was handed.
-type Calls = Rc<RefCell<Vec<(String, Value)>>>;
+type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 
 /// An engine that records each call in `calls` and answers it with `answer`.
 fn recording(
     meta: Value,
     hooks: [bool; 3],
-    answer: impl Fn(&str, &Value) -> Value + 'static,
+    answer: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
 ) -> (&'static Fake, Calls) {
     let calls = Calls::default();
-    let log = Rc::clone(&calls);
+    let log = Arc::clone(&calls);
     let runtime = engine(declared(meta, hooks), move |hook, facts| {
-        log.borrow_mut().push((hook.to_owned(), facts.clone()));
+        log.lock()
+            .expect("calls")
+            .push((hook.to_owned(), facts.clone()));
         Ok(answer(hook, facts))
     });
     (runtime, calls)
@@ -251,7 +252,7 @@ fn a_declaration_the_contract_does_not_allow_is_refused_with_its_reason() {
 fn a_source_that_fails_to_load_or_has_no_engine_is_refused() {
     let broken: &'static Fake = Box::leak(Box::new(Fake {
         declared: Value::Null,
-        hook: Rc::new(|_, _| Ok(Value::Null)),
+        hook: Arc::new(|_, _| Ok(Value::Null)),
         load: Some(EngineFault::Syntax {
             message: "unexpected token".to_owned(),
         }),
@@ -296,7 +297,7 @@ fn an_alarm_rings_its_text_and_reads_the_state_it_returned() {
         .map(|bar| close(&mut instance, bar, &mut account))
         .collect();
     assert_eq!(rang, [false, false, true]);
-    let calls = calls.borrow();
+    let calls = calls.lock().expect("calls");
     let states: Vec<&Value> = calls.iter().map(|(_, facts)| &facts["state"]).collect();
     assert_eq!(
         states,
@@ -423,7 +424,7 @@ fn on_timer_runs_on_market_time_once_per_boundary_before_on_bar() {
         [false, false, true, false, true],
         "the first bar only sets the phase"
     );
-    let timers: Vec<(String, Value)> = (calls.borrow().iter())
+    let timers: Vec<(String, Value)> = (calls.lock().expect("calls").iter())
         .map(|(hook, facts)| (hook.clone(), facts["time"].clone()))
         .collect();
     let expected = [
@@ -484,7 +485,7 @@ fn a_strategy_order_goes_out_and_its_own_fill_reaches_on_fill_and_the_position()
         &mut account,
     );
     close(&mut instance, &bar(1, 101, 103), &mut account);
-    let calls = calls.borrow();
+    let calls = calls.lock().expect("calls");
     let fills: Vec<&Value> = (calls.iter())
         .filter(|(hook, _)| hook == "onFill")
         .map(|(_, facts)| &facts["fill"])

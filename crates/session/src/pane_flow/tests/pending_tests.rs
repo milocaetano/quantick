@@ -753,3 +753,189 @@ fn a_held_tape_keeps_its_last_past_tape_while_none_is_published() {
     assert!(view.published.past_tape.is_none(), "live drops it");
     hold.release();
 }
+
+const TAPE_MS: i64 = 900_000;
+
+/// A frame of the 15-minute tape `prints` stand in, at `now`.
+fn tape_frame(
+    view: &mut OrderflowPane<TestThreads>,
+    prints: &[Trade],
+    now: i64,
+) -> Arc<VisibleOrderflow> {
+    let mut partial = Bar::opened_by(&prints[0]);
+    for trade in &prints[1..] {
+        partial.extend(trade);
+    }
+    view.set_replay_clock_at(now, Some(now), None);
+    view.project_visible(
+        VisibleBarTimeline::new(prints.len() as u64, 0, &[], Some(&partial)),
+        true,
+        true,
+        Some(TAPE_MS),
+        (90.0, 210.0),
+        Some(PaneGeometry {
+            px_per_bar: 10.0,
+            lane_width_px: 640.0,
+            lane_window_ms: TAPE_MS,
+            height_px: 400.0,
+            lane_bars: vec![(partial.open_time, partial.close_time)],
+        }),
+        &mut (),
+    )
+    .expect("the pending tape draws")
+}
+
+/// `frame` with a book on its lane: a band every 30 s over the lane's clock.
+fn with_lane_book(frame: &VisibleOrderflow, now: i64) -> Arc<VisibleOrderflow> {
+    use quantick_orderflow::projection::{HeatmapCell, PriceWindow};
+    let mut projection = (*frame.projection).clone();
+    let regions = frame.slot_count as f64;
+    let (lane_x0, lane_width) = ((regions - 1.0) / regions, 1.0 / regions);
+    projection.lane_ms = Some((now - TAPE_MS, now));
+    projection.price_window = PriceWindow::new(Decimal::from(90), Decimal::from(210));
+    projection.cells = Arc::new(
+        (0..30)
+            .map(|step| HeatmapCell {
+                generation: 1,
+                side: quantick_orderflow::RestingSide::Bid,
+                price_bucket: Decimal::from(95),
+                quantity: Decimal::from(10 + step),
+                x0: lane_x0 + lane_width * f64::from(step) / 30.0,
+                x1: lane_x0 + lane_width * f64::from(step + 1) / 30.0,
+                y0: 0.9,
+                y1: 0.92,
+                intensity: 0.5,
+                alpha: 1.0,
+                carried: false,
+                time_averaged: false,
+                current_book: false,
+                lead_span: None,
+            })
+            .collect(),
+    );
+    Arc::new(VisibleOrderflow {
+        projection: Arc::new(projection),
+        ..frame.clone()
+    })
+}
+
+/// The tape's dots on the lane as the pane paints `frame` now.
+fn dots_painted(view: &OrderflowPane<TestThreads>, frame: &VisibleOrderflow) -> usize {
+    use quantick_chart::flow_geometry::{FlowRect, ProjectedLayout};
+    use quantick_orderflow::config::theme::OrderflowRenderStyle;
+    let viewport = quantick_chart::viewport::Viewport::new();
+    let chart = FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right: 1_280.0,
+        bottom: 400.0,
+    };
+    let layout = ProjectedLayout::new(chart, &viewport, 1, 0, frame.slot_count, 640.0);
+    let style = OrderflowRenderStyle::from_config(&view.config, [0, 0, 0, 255]);
+    let pass = view.bubble_pass(frame, layout, style, ((90.0, 210.0), false));
+    let painted = view.painted_bubbles(&pass);
+    painted
+        .tape()
+        .map_or(0, |tape| tape.marks.iter().filter(|mark| mark.live).count())
+}
+
+/// The tape as the pane paints `frame` now, on the clock it holds: its
+/// dots, the bands drawn on the lane, and the lane's share no band covers
+/// that is not captioned pending.
+fn painted_tape(
+    view: &OrderflowPane<TestThreads>,
+    frame: &VisibleOrderflow,
+) -> (usize, usize, f64) {
+    let dots = dots_painted(view, frame);
+    let held = view.held_heat(frame).expect("a held tape's book");
+    let lane = (frame.slot_count as f64 - 1.0) / frame.slot_count as f64;
+    let mut spans: Vec<(f64, f64)> = Vec::new();
+    let cells: Vec<_> = (held.projection.cells.iter())
+        .filter_map(|cell| held.transform.cell(cell))
+        .filter(|cell| cell.x1 > cell.x0.max(lane))
+        .collect();
+    spans.extend(cells.iter().map(|cell| (cell.x0, cell.x1)));
+    spans.extend(
+        (held.projection.gaps.iter())
+            .filter(|gap| gap.reason == quantick_orderflow::projection::BOOK_PENDING)
+            .filter_map(|gap| held.transform.gap(std::borrow::Cow::Borrowed(gap)))
+            .map(|gap| (gap.x0, gap.x1)),
+    );
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut reached, mut bare) = (lane, 0.0);
+    for (from, to) in spans {
+        bare += (from.min(1.0) - reached).max(0.0);
+        reached = reached.max(to.min(1.0));
+    }
+    bare += (1.0 - reached).max(0.0);
+    (dots, cells.len(), bare)
+}
+
+/// Trader 2026-12-21: leaving live blanked the tape for seconds, and a drag
+/// or zoom showed prints without their book. With the worker replying
+/// nothing, the tape held five minutes back and dragged and zoomed forty
+/// frames keeps the dots and the bands it drew, every stretch of the lane
+/// drawn or captioned pending, and projects its dots only once still.
+#[test]
+fn leaving_live_and_dragging_never_paints_the_tape_bare() {
+    let (mut view, _, hold) = held_view(true);
+    view.set_live_lane_window(LaneWindow::Fixed { ms: TAPE_MS });
+    let prints: Vec<_> = (0..180_i64)
+        .map(|step| {
+            let id = u64::try_from(step).unwrap() + 1;
+            print(
+                id,
+                1_000 + step * 5_000,
+                100 + step % 7,
+                1 + step % 3,
+                Side::Buy,
+            )
+        })
+        .collect();
+    for trade in &prints {
+        view.record_trade(trade);
+    }
+    let now = prints.last().unwrap().timestamp_ms;
+    let live = tape_frame(&mut view, &prints, now);
+    // The live tape's dots land once its rebuild beside the frame does.
+    let landed = (0..500).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        dots_painted(&view, &live) > 0
+    });
+    assert!(landed, "the live tape draws dots");
+    let projections = view.tape_projections();
+    // The frame the worker published last, its lane's book on it.
+    view.published.frame = Some(with_lane_book(&live, now));
+    view.set_tape_end(TapeEnd::Past {
+        end_ms: now - 300_000,
+    });
+    assert!(!view.tape_end().is_live(), "the tape is held");
+    let mut zoom = TAPE_MS;
+    for step in 0..=40 {
+        if step % 5 == 4 {
+            zoom = if zoom == TAPE_MS {
+                TAPE_MS / 2
+            } else {
+                TAPE_MS
+            };
+            view.set_live_lane_window(LaneWindow::Fixed { ms: zoom });
+        } else if step > 0 {
+            view.pan_tape(6.0, 640.0);
+        }
+        let frame = tape_frame(&mut view, &prints, now);
+        assert!(
+            view.published.past_tape.is_none(),
+            "the worker replies nothing"
+        );
+        let (dots, bands, bare) = painted_tape(&view, &frame);
+        assert!(dots > 0, "frame {step} draws dots");
+        assert!(bands > 0, "frame {step} draws bands");
+        assert!(bare < 1e-6, "frame {step} leaves {bare} of the lane bare");
+    }
+    assert_eq!(
+        view.tape_projections(),
+        projections,
+        "a held tape with no past projects nothing"
+    );
+    hold.release();
+}

@@ -35,3 +35,11 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 **What stays deterministic.** `strategy` reads no clock; the deadline lives in the shell. A script that finishes well inside its fuel gives the same results as before. Only a runaway's fault, out of fuel or out of time, may depend on the machine, and a heavily loaded machine can stall a well-behaved call past the deadline; that ends labelled `JS_OUT_OF_TIME`, never silently. At most four abandoned threads may still be inside a builtin before a new load is refused.
 
 **Measured.** Release build, Windows, a machine busy with other builds, through `script_runtime()`: the join loop stops in 20.4 to 20.9 ms (it ran 39 to 50 s), the one long search in 20.6 ms, and every other runaway in 20.6 ms or less. A small hook call costs 13 to 16 µs p50, the thread crossing included (5 to 9 µs before).
+
+## Addendum, 2026-12-21: our own indicators
+
+**Shape.** A `.js` file in the indicator library is an indicator: `meta.kind` is `"indicator"`, `meta.plots` names its plots, each scalar `params` value becomes an input, and `onBar` returns the next state and a value per plot. It draws through the same plot columns as a Pine indicator. The contract is `crates/indicators/src/quantick.d.ts`.
+
+**The port moved.** `chart` cannot link `strategy` (same rank), so the `ScriptRuntime` port and its contract moved to `indicators`; `strategy` re-exports it. The port is `Sync`, so the shell lends one engine to the indicator thread.
+
+**Warmup.** One hook call runs `onBar` over up to 64 bars inside the engine. A batch that faults is run again one bar per call on a fresh load, so a heavy script never misses the deadline only for being batched. The state crosses through JSON after every bar either way, so both give the same rows. Release build, Windows, a JavaScript EMA, through `script_runtime()`: 10,000 bars warm up in 145 ms (14.5 µs a bar) on the indicator thread, against 367 ms at one call a bar; a batch of 64 takes about 1 ms of its 20 ms deadline.
