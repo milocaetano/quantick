@@ -3488,7 +3488,7 @@ dependencies = [
 name = "quantick-script-js"
 version = "0.1.0"
 dependencies = [
- "quantick-strategy",
+ "quantick-indicators",
  "rquickjs",
  "serde_json",
 ]

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use quantick_strategy::script::HOOK_LIMITS;
+use quantick_indicators::javascript::LIMITS;
 use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits};
 use serde_json::{Value, json};
 
@@ -14,11 +14,11 @@ const JOINS: &str = "const a = Array(1 << 16).fill('ab'); while (true) { a.join(
 fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
     let source = format!("function ok() {{ return 1; }} function spin() {{ {JOINS} }}");
     let mut script = script_runtime()
-        .load(&source, HOOK_LIMITS)
+        .load(&source, LIMITS)
         .expect("the source loads");
     let start = Instant::now();
     assert_eq!(
-        script.call("spin", &Value::Null),
+        script.call("spin", &Value::Null, LIMITS.fuel),
         Err(ScriptFault::OutOfTime)
     );
     assert!(
@@ -27,7 +27,7 @@ fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
         start.elapsed()
     );
     assert_eq!(
-        script.call("ok", &Value::Null),
+        script.call("ok", &Value::Null, LIMITS.fuel),
         Err(ScriptFault::OutOfTime),
         "a script that missed stays out of time"
     );
@@ -80,17 +80,16 @@ fn measure_the_worst_runaway_stop_under_the_hook_limits() {
         let source = format!("function spin() {{ {body} }}");
         let mut times: Vec<u128> = (0..3)
             .map(|_| {
-                let mut script =
-                    script_runtime()
-                        .load(&source, HOOK_LIMITS)
-                        .unwrap_or_else(|fault| {
-                            panic!(
-                                "{row}: {fault:?}, {} abandoned",
-                                super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst)
-                            )
-                        });
+                let mut script = script_runtime()
+                    .load(&source, LIMITS)
+                    .unwrap_or_else(|fault| {
+                        panic!(
+                            "{row}: {fault:?}, {} abandoned",
+                            super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst)
+                        )
+                    });
                 let start = Instant::now();
-                let fault = script.call("spin", &Value::Null).err();
+                let fault = script.call("spin", &Value::Null, LIMITS.fuel).err();
                 let elapsed = start.elapsed().as_micros();
                 println!("{row}: {elapsed} us, {fault:?}");
                 // Lets an abandoned thread reach its next poll and end before
@@ -123,7 +122,7 @@ fn the_shell_runtime_injects_a_working_engine() {
         .load("function onBar(input) { return input.close; }", limits)
         .expect("the source loads");
     assert_eq!(
-        script.call("onBar", &json!({ "close": "125430.5" })),
+        script.call("onBar", &json!({ "close": "125430.5" }), LIMITS.fuel),
         Ok(json!("125430.5"))
     );
 }
@@ -131,10 +130,12 @@ fn the_shell_runtime_injects_a_working_engine() {
 /// A real tape, its renko bricks, and JavaScript alarms and strategies armed
 /// on them through the session's own path on the engine this crate injects.
 mod on_a_tape {
+    use quantick_chart::footprint_series::FootprintSeries;
     use quantick_engine::Bar;
     use quantick_engine::Side;
     use quantick_engine::bar_registry::BUILTIN_BARS;
     use quantick_engine::civil::CivilDate;
+    use quantick_indicators::FootprintBar;
     use quantick_paper::PaperAccount;
     use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
     use quantick_session::error::SessionError;
@@ -153,18 +154,34 @@ mod on_a_tape {
     const WIN_TAPE: &str = include_str!("../../engine/tests/fixtures/renko_win_50r_trades.csv");
     const THREE_UP: &str = include_str!("../tests/fixtures/three_up.js");
     const UP_CLOSE: &str = include_str!("../tests/fixtures/up_close.js");
+    /// The model's second example, as written.
+    const POC_FLIP: &str = include_str!("../tests/fixtures/renko_poc_flip.js");
     /// The bricks `three_up.js` rings on, one index a line.
     const THREE_UP_RINGS: &str = include_str!("../tests/fixtures/three_up_rings.txt");
     const PANE: u64 = 1;
 
     fn bricks() -> Vec<Bar> {
+        bricks_with_poc().into_iter().map(|(bar, _)| bar).collect()
+    }
+
+    /// The tape's bricks, each with the point of control of its own trades.
+    fn bricks_with_poc() -> Vec<(Bar, Option<Decimal>)> {
         let trades = quantick_engine::fixture::parse_trades(WIN_TAPE).expect("the tape parses");
         let mut builder = BUILTIN_BARS.parse("renko:50").expect("a bar spec").build();
-        let mut closed = Vec::new();
-        for trade in &trades {
+        let mut footprints = FootprintSeries::new(Decimal::from(5));
+        let (mut bricks, mut closed) = (Vec::new(), Vec::new());
+        for (index, trade) in trades.iter().enumerate() {
+            closed.clear();
             builder.push_into(trade, &mut closed);
+            footprints.observe(trades.as_slice(), index, &closed);
+            bricks.extend(closed.iter().cloned());
         }
-        closed
+        (bricks.into_iter().zip(footprints.closed()))
+            .map(|(bar, footprint)| {
+                let poc = FootprintBar::new(bar.clone(), Some(footprint)).poc;
+                (bar, poc)
+            })
+            .collect()
     }
 
     fn arm(
@@ -172,12 +189,21 @@ mod on_a_tape {
         (script, source): (&str, &str),
         action: SignalAction,
     ) -> Result<ScriptReading<u32>, SessionError> {
+        arm_side(strategies, (script, source), action, Side::Buy)
+    }
+
+    fn arm_side(
+        strategies: &mut TabStrategies<u32>,
+        (script, source): (&str, &str),
+        action: SignalAction,
+        side: Side,
+    ) -> Result<ScriptReading<u32>, SessionError> {
         let request = ScriptArm {
             pane_id: PANE,
             script,
             source,
             runtime: Some(script_runtime()),
-            side: Side::Buy,
+            side,
             place: ScriptPlacement::Anywhere,
             action,
         };
@@ -190,9 +216,18 @@ mod on_a_tape {
         port: &mut P,
         bars: &[Bar],
     ) -> Vec<usize> {
+        let bars: Vec<_> = bars.iter().map(|bar| (bar.clone(), None)).collect();
+        run_with_poc(strategies, port, &bars)
+    }
+
+    fn run_with_poc<P: StrategyPort>(
+        strategies: &mut TabStrategies<u32>,
+        port: &mut P,
+        bars: &[(Bar, Option<Decimal>)],
+    ) -> Vec<usize> {
         let mut rang = Vec::new();
-        for (slot, bar) in bars.iter().enumerate() {
-            strategies.queue_closed(PANE, bar, None, slot, true);
+        for (slot, (bar, poc)) in bars.iter().enumerate() {
+            strategies.queue_closed(PANE, bar, *poc, slot, true);
             let now_ms = u64::try_from(bar.close_time).expect("a recent time");
             let answer = strategies.evaluate(
                 &[PANE],
@@ -235,7 +270,7 @@ mod on_a_tape {
             .map(|line| line.parse().expect("an index"))
             .collect();
         assert!(!golden.is_empty(), "the fixture rings");
-        let runaway = "const meta = { kind: 'alarm' }; function onBar() { while (true) {} }";
+        let runaway = "indicator('Stuck');\nif (!isNaN(close[0])) while (true) {}";
         for run_number in 1..=2 {
             let mut strategies = TabStrategies::default();
             let alarm = arm(
@@ -245,7 +280,7 @@ mod on_a_tape {
             )
             .expect("the alarm arms");
             let stuck = arm(&mut strategies, ("stuck.js", runaway), SignalAction::Alarm)
-                .expect("a runaway hook still loads");
+                .expect("a runaway on bars still loads");
             let mut account = account(&dir, LockRules::default());
             let mut port = TabPaper::new(&mut account);
             let rang = run(&mut strategies, &mut port, &bars);
@@ -253,11 +288,51 @@ mod on_a_tape {
             let stuck = reading(&strategies, stuck.id).disarm_reason;
             assert_eq!(
                 stuck.as_deref(),
-                Some("JS_OUT_OF_FUEL onBar: the script ran out of fuel"),
+                Some("JS_OUT_OF_FUEL: the script ran out of fuel"),
                 "run {run_number}"
             );
             let alarm = reading(&strategies, alarm.id);
             assert_eq!(alarm.disarm_reason, None, "run {run_number}");
+        }
+    }
+
+    /// The model's POC flip alarm rings on the bricks a reference reading of
+    /// the same rule names, for the side each instance hunts.
+    #[test]
+    fn the_poc_flip_example_rings_on_the_bricks_its_rule_names() {
+        let dir = ScratchDir::new("js-poc-flip");
+        let bricks = bricks_with_poc();
+        let flips = |side: Side| -> Vec<usize> {
+            (1..bricks.len())
+                .filter(|&at| {
+                    let ((bar, now), (_, before)) = (&bricks[at], &bricks[at - 1]);
+                    let (Some(now), Some(before)) = (now, before) else {
+                        return false;
+                    };
+                    let up = bar.close > bar.open;
+                    match side {
+                        Side::Sell => up && now < before,
+                        Side::Buy => !up && now > before,
+                    }
+                })
+                .collect()
+        };
+        for side in [Side::Buy, Side::Sell] {
+            let expected = flips(side);
+            assert!(!expected.is_empty(), "{side:?}: the tape flips");
+            let mut strategies = TabStrategies::default();
+            let armed = arm_side(
+                &mut strategies,
+                ("renko_poc_flip.js", POC_FLIP),
+                SignalAction::Alarm,
+                side,
+            )
+            .expect("the example arms");
+            let mut account = account(&dir, LockRules::default());
+            let mut port = TabPaper::new(&mut account);
+            let rang = run_with_poc(&mut strategies, &mut port, &bricks);
+            assert_eq!(rang, expected, "{side:?}");
+            assert_eq!(reading(&strategies, armed.id).disarm_reason, None);
         }
     }
 
@@ -307,22 +382,23 @@ mod on_a_tape {
         let rows = [
             (
                 "a syntax error",
-                "const meta = { kind: 'alarm' ; function onBar() {}",
-                "JS_SYNTAX",
+                "indicator('x');\nconst a = {;",
+                "JS_SYNTAX line 2",
             ),
             (
-                "a runaway top level",
-                "const meta = { kind: 'alarm' }; function onBar() {} while (true) {}",
-                "JS_OUT_OF_FUEL",
+                "a runaway on the declaring run",
+                "strategy('x');\nlet n = 0;\nwhile (true) {\n  n += 1;\n}",
+                "JS_OUT_OF_FUEL: the script ran out of fuel",
             ),
             (
-                "a throw at load",
-                "throw new Error('no meta yet');",
-                "JS_THROWN",
+                "a throw before the declaration",
+                "throw new Error('no declaration yet');",
+                "JS_THROWN line 1",
             ),
+            ("no declaration", "", "JS_DECLARATION"),
             (
-                "an alarm asked to trade",
-                "const meta = { kind: 'alarm' }; function onBar() {}",
+                "an indicator asked to trade",
+                "indicator('x');",
                 "an alarm script: it rings and places no orders",
             ),
         ];
@@ -348,12 +424,12 @@ mod on_a_tape {
 #[ignore = "a measurement; prints its numbers"]
 fn measure_a_small_hook_call_through_its_thread() {
     let source = "function onBar(input) { return { state: { n: input.state.n + 1 }, up: input.close > input.open }; }";
-    let mut script = script_runtime().load(source, HOOK_LIMITS).expect("loads");
+    let mut script = script_runtime().load(source, LIMITS).expect("loads");
     let input = json!({ "state": { "n": 1 }, "open": "125430.5", "close": "125431.0" });
     let mut times: Vec<u128> = (0..100_000)
         .map(|_| {
             let start = Instant::now();
-            script.call("onBar", &input).expect("answers");
+            script.call("onBar", &input, LIMITS.fuel).expect("answers");
             start.elapsed().as_nanos()
         })
         .collect();

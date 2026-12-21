@@ -1,13 +1,9 @@
-// Rings when a bar closes up after two bars that closed up.
-const meta = { kind: "alarm", title: "Three up closes", reads: { bars: 2 } };
-const params = { run: 3 };
-
-function onBar({ bar, bars, state, params }) {
-  const up = (b) => Number(b.close) > Number(b.open);
-  const rings = (state && state.rings) || 0;
-  if (bars.length === params.run - 1 && bars.every(up) && up(bar)) {
-    const text = `${params.run} up closes at ${bar.close}, ring ${rings + 1}`;
-    return { state: { rings: rings + 1 }, ring: { side: "buy", text } };
-  }
-  return null;
+// Rings when a brick closes up after two bricks that closed up.
+indicator("Three up closes");
+const run = input.int("Run", 3, { min: 1, max: 500 });
+let up = true;
+for (let back = 0; back < run; back++) up = up && close[back] > open[back];
+if (up) {
+  state.rings = (state.rings ?? 0) + 1;
+  alert(run + " up closes at " + close[0] + ", ring " + state.rings, { side: "buy" });
 }

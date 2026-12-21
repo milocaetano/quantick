@@ -1,191 +1,120 @@
-// The contract a JavaScript alarm, strategy or indicator is written against.
+// The contract a JavaScript indicator, alarm or strategy is written against:
+// Pine's model, in plain JavaScript.
 //
-// A script is three parts: `meta`, `params` and hooks. The host reads `meta`
-// and `params` once, when the script is loaded, and refuses a script whose
-// declarations this file does not allow. It then calls a hook with the facts
-// the script declared and acts on what the hook returns. A hook has no side
-// effects: it returns data.
+// The script is a body the host runs once per closed bar, oldest first, as
+// Pine runs a script. It opens with `indicator()` or `strategy()`, declares
+// its inputs with `input.*` and its plots with `plot()`; the first run, over
+// an empty window, reads those declarations, so call them on every bar,
+// outside any `if`. Any script may call `alert()`: an alarm is a script armed
+// on the alarm form, not a kind of its own.
 //
-// The sandbox has no clock, no randomness, no timers and no I/O. Time arrives
-// in the facts, as market time in milliseconds since the Unix epoch. Prices
-// and quantities are decimal strings, never numbers, so nothing rounds them.
-// Each load and each hook call has a fixed work and memory budget; a script
-// that spends it, throws, or returns something this file does not allow is
-// disarmed with the reason, and the chart keeps running. An indicator that
-// does shows the reason on its pane, as a Pine compile error does.
+//   indicator("SMA", { overlay: true });
+//   const length = input.int("Length", 20, { min: 1, max: 500 });
+//   plot(ta.sma(close, length), "SMA");
+//
+// The sandbox has no clock, no randomness, no timers and no I/O; the body
+// runs in strict mode. Each bar has a fixed work and memory budget. A script
+// that throws, or calls something this file does not allow, stops with
+// `CODE line N: why`; one that spends its budget stops with `JS_OUT_OF_FUEL`
+// or `JS_OUT_OF_TIME`, which name no line. The chart keeps running.
+
+type Side = "buy" | "sell";
 
 /** A price or a quantity, exact: `"125430.5"`. */
 type Decimal = string;
 
-type Side = "buy" | "sell";
+/** Opens an indicator: it draws, and its alerts ring. */
+declare function indicator(title: string, options?: { overlay?: boolean }): void;
 
-interface Meta {
-  /** An alarm rings; a strategy returns order intents. */
-  kind: "alarm" | "strategy";
-  /** The name the trader sees; the file name when absent. */
-  title?: string;
-  /** The facts every hook call receives beyond the time, params and state. */
-  reads?: {
-    /**
-     * How many closed bars of the chart's own series, before the one being
-     * judged, `onBar` receives as `bars`; 0 to 500. Other timeframes and
-     * indicator values are not offered yet, and are refused.
-     */
-    bars?: number;
-    /** Whether `position` arrives. */
-    position?: boolean;
-  };
+/**
+ * Opens a strategy. Until `strategy.entry` lands, an `alert` with a side is
+ * its entry intent: the host places it as the instance is armed (quantity,
+ * stop and gain), through the trading lock and the simulator-only rule.
+ */
+declare function strategy(title: string, options?: { overlay?: boolean }): void;
+
+/**
+ * A series, newest first: `close[0]` is the current closed bar, `close[1]`
+ * the one before, up to `close[499]`. `NaN` is Pine's `na`, as before the
+ * first bar or on a brick that held no trade. Read-only.
+ */
+type Series = readonly number[];
+
+declare const open: Series;
+declare const high: Series;
+declare const low: Series;
+declare const close: Series;
+/** Buy plus sell volume. */
+declare const volume: Series;
+declare const buyVolume: Series;
+declare const sellVolume: Series;
+declare const trades: Series;
+/** Market time the bar opened, in milliseconds since the Unix epoch. */
+declare const time: Series;
+/** The footprint's point of control; `NaN` without one. */
+declare const poc: Series;
+
+/**
+ * What the script keeps across bars, as Pine's `var`: `{}` on the first bar,
+ * then what the last bar left. It must stay JSON.
+ */
+declare let state: any;
+
+/** The position this script's own orders opened; flat on the chart. */
+declare const position: {
+  readonly side: Side | "flat";
+  readonly quantity: Decimal;
+  readonly entry: Decimal | null;
+};
+
+/** This script's own fills since the bar before, oldest first. */
+declare const fills: readonly {
+  readonly side: Side;
+  readonly price: Decimal;
+  readonly quantity: Decimal;
+  readonly time: number;
+  readonly role: "entry" | "stop_loss" | "take_profit" | "close" | "reset";
+}[];
+
+/**
+ * Each input is a field of the script's edit form, titled `title`, and
+ * returns the value the trader set; the default until they change it.
+ */
+declare const input: {
+  int(title: string, defval: number, options?: { min?: number; max?: number }): number;
+  float(title: string, defval: number, options?: { min?: number; max?: number }): number;
+  bool(title: string, defval: boolean): boolean;
+  string(title: string, defval: string): string;
+};
+
+/** Draws `value` on this bar as the line `title`; `NaN` draws nothing. */
+declare function plot(value: number, title: string): void;
+
+/** Rings with `message` on this bar, naming the side it calls. */
+declare function alert(message: string, options: { side: Side }): void;
+
+/**
+ * Pine's helpers, pure over the window: no hidden state, so each is safe
+ * inside an `if`. A `length` runs from 1 to 500. A helper is `NaN` while any
+ * value it reads is `NaN`.
+ */
+declare const ta: {
+  sma(source: Series, length: number): number;
   /**
-   * `onTimer`'s period in milliseconds of market time. Required with
-   * `onTimer`, refused without it.
+   * Seeded with the SMA of the oldest `length` values of the window's newest
+   * run of numbers. Pine seeds once, at the first bar of all history; this
+   * equals Pine to display precision when `length` is well under 500.
    */
-  timer?: { everyMs: number };
-}
-
-/** Any JSON object; each value is shown to the trader as written. */
-type Params = Record<string, unknown>;
-
-interface Bar {
-  openTime: number;
-  closeTime: number;
-  open: Decimal;
-  high: Decimal;
-  low: Decimal;
-  close: Decimal;
-  buyVolume: Decimal;
-  sellVolume: Decimal;
-  trades: number;
-  /** The footprint's point of control; on the judged bar only, when known. */
-  poc?: Decimal;
-}
-
-/** The position this script's own orders opened. */
-interface Position {
-  side: Side | "flat";
-  quantity: Decimal;
-  entry: Decimal | null;
-}
-
-/** One fill of this script's own entry, or of the position it opened. */
-interface Fill {
-  side: Side;
-  price: Decimal;
-  quantity: Decimal;
-  time: number;
-  role: "entry" | "stop_loss" | "take_profit" | "close" | "reset";
-}
-
-/** What every hook receives. */
-interface Facts<P extends Params, S> {
-  /** Market time of what is being judged. */
-  time: number;
-  params: P;
-  /** What the last hook returned as `state`; `null` until one does. */
-  state: S | null;
-  /** Present when `meta.reads.position` is true. */
-  position?: Position;
-}
-
-interface BarFacts<P extends Params, S> extends Facts<P, S> {
-  bar: Bar;
-  /** The closed bars before `bar`, oldest first, at most `meta.reads.bars`. */
-  bars: Bar[];
-}
-
-interface FillFacts<P extends Params, S> extends Facts<P, S> {
-  fill: Fill;
-}
-
-/**
- * What a hook returns: nothing, or an object with any of these keys.
- * `state` replaces the state the next call receives.
- */
-interface AlarmResult<S> {
-  state?: S;
-  /** Ring the alarm. Only an alarm returns it. */
-  ring?: { side: Side; text: string };
-}
-
-interface StrategyResult<S> {
-  state?: S;
+  ema(source: Series, length: number): number;
+  highest(source: Series, length: number): number;
+  lowest(source: Series, length: number): number;
   /**
-   * Enter on `side`. The host places it as the instance is armed (quantity,
-   * stop and gain), on the closed bar, through the trading lock and the
-   * simulator-only rule. Only a strategy returns it. An intent for the side
-   * the instance is not armed to hunt, on a bar outside its placement, or
-   * while the account is not flat places nothing.
+   * `a` crossed above `b` on this bar. Each is a series or a number; to cross
+   * a value the script computes, keep its last value in `state` and pass
+   * `[now, before]`.
    */
-  order?: { side: Side; text?: string };
-}
-
-type Result<S> = AlarmResult<S> | StrategyResult<S> | null | undefined;
-
-declare const meta: Meta | IndicatorMeta;
-declare const params: Params;
-
-/** A bar of the chart's series closed. */
-declare function onBar(facts: BarFacts<Params, unknown>): Result<unknown>;
-
-/**
- * A boundary of `meta.timer.everyMs` passed in market time. Called as a bar
- * closes, at most once per bar and before `onBar`; the first bar only sets
- * the phase. Its intents are judged with that bar.
- */
-declare function onTimer(facts: Facts<Params, unknown>): Result<unknown>;
-
-/** One of this script's own fills. Its intents are judged with the next closed bar. */
-declare function onFill(facts: FillFacts<Params, unknown>): Result<unknown>;
-
-// Reserved for trading locks, which come next; never called yet:
-//   onOrder(facts): judges an order before it reaches the account.
-//   status(facts): what the lock tells the trader.
-
-// An indicator: `meta.kind` is "indicator". It draws plots on the chart, the
-// same way an imported Pine indicator does, and never rings or orders.
-
-interface IndicatorMeta {
-  kind: "indicator";
-  /** The name the trader sees; the file name when absent. */
-  title?: string;
-  /** Draw over the price chart; `false`, the default, draws in a pane below. */
-  overlay?: boolean;
-  /** The plots' names, in legend order; one at least. */
-  plots: string[];
-}
-
-/**
- * Each param becomes an input the trader can change: a whole number a
- * whole-number input, any other number a decimal one, a boolean a checkbox,
- * a string a text field. Other values are refused.
- */
-type IndicatorParams = Record<string, number | boolean | string>;
-
-interface IndicatorFacts<P extends IndicatorParams, S> {
-  /** The bar's index in the series, from 0. */
-  index: number;
-  /** Market time the bar closed. */
-  time: number;
-  /** A closed bar, or the forming bar as it stands. */
-  bar: Bar;
-  /** The params as the trader set them. */
-  params: P;
-  /**
-   * What the call for the closed bar before returned as `state`; `null` on
-   * the first bar. What a call for the forming bar returns is discarded.
-   */
-  state: S | null;
-}
-
-interface IndicatorResult<S> {
-  state?: S;
-  /** A value per plot name; a missing or `null` value draws nothing there. */
-  plots?: Record<string, number | null>;
-}
-
-/**
- * An indicator's only hook: once per closed bar, oldest first, and again for
- * the forming bar each time it changes.
- */
-declare function onBar(
-  facts: IndicatorFacts<IndicatorParams, unknown>,
-): IndicatorResult<unknown> | null | undefined;
+  crossover(a: Series | number, b: Series | number): boolean;
+  crossunder(a: Series | number, b: Series | number): boolean;
+  /** `source[0] - source[length]`; `length` 1 to 499, 1 by default. */
+  change(source: Series, length?: number): number;
+};
