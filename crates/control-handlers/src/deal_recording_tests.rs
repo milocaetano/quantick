@@ -100,9 +100,9 @@ fn call(
     window: &mut crate::test_support::FakeWindow,
     input: serde_json::Value,
 ) -> Result<serde_json::Value, ControlError> {
-    set(
+    crate::call::handler::<DealRecordingInput, _, crate::test_support::FakeAccess>()(
         window,
-        &mut (),
+        &mut crate::test_support::FakeAccess::default(),
         &crate::test_support::FakeWindow::assistant(),
         &input,
     )

@@ -70,6 +70,10 @@ fn tree(baseline: &str) -> ScratchDir {
         ("crates/control-handlers/src/notify.rs", ALERTS),
         ("crates/control-handlers/src/widgets.rs", ALERTS),
         ("crates/control-handlers/src/drawing_magnet.rs", ALERTS),
+        ("crates/control-handlers/src/desk.rs", ALERTS),
+        ("crates/control-handlers/src/deal_recording.rs", ALERTS),
+        ("crates/control-handlers/src/orderflow_settings.rs", ALERTS),
+        ("crates/control-handlers/src/appearance.rs", ALERTS),
         ("crates/ui-model/src/command.rs", COMMAND),
         ("crates/ui-model/src/late_effects.rs", LATE),
     ];
@@ -184,9 +188,16 @@ fn a_retired_token_is_refused_anywhere_tests_included() {
 }
 
 #[test]
-fn the_notify_widgets_and_magnet_families_refuse_a_hand_registration() {
+fn the_converted_handler_families_refuse_a_hand_registration() {
     let root = tree(EXACT);
-    for family in ["notify", "widgets", "drawing_magnet"] {
+    for family in [
+        "notify",
+        "widgets",
+        "drawing_magnet",
+        "desk",
+        "orderflow_settings",
+        "appearance",
+    ] {
         let file = root.join(format!("crates/control-handlers/src/{family}.rs"));
         let relapsed = format!("{ALERTS}registry.register(descriptor(), handler);\n");
         fs::write(file, relapsed).unwrap();
