@@ -76,7 +76,8 @@ fn a_history_press_a_row_and_a_window_act_are_ui_commands() {
     assert_eq!(ToolbarAction::SaveWorkspace.ui_command(), Some(row));
     let older = UiCommand::Window(WindowAct::LoadOlderCandles);
     assert_eq!(ToolbarAction::LoadOlderCandles.ui_command(), Some(older));
-    assert_eq!(ToolbarAction::CancelHistory.ui_command(), None);
+    let cancel = UiCommand::History(quantick_session::HistoryAct::Cancel);
+    assert_eq!(ToolbarAction::CancelHistory.ui_command(), Some(cancel));
 }
 
 #[test]

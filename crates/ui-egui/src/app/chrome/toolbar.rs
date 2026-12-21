@@ -14,7 +14,6 @@ use quantick_ui_model::command::UiCommand;
 
 use crate::toolbar::{self, ToolbarAction};
 use quantick_chart::indicator_session::SlotId;
-use quantick_session::tab::layout;
 use quantick_ui_model::indicator_layout::IndicatorEdit;
 
 use crate::app::{GatewayPort, QuantickApp};
@@ -154,8 +153,7 @@ impl QuantickApp {
         self.active_tab_mut().paper.send(command);
     }
 
-    /// One toolbar side effect: a workspace command, a trade or a window act
-    /// runs as the menu and the control call run it.
+    /// One toolbar side effect, run as the menu and the control call run it.
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
         if let Some(command) = action.trade_command() {
             return self.trade(command);
@@ -165,14 +163,12 @@ impl QuantickApp {
             return;
         }
         match action {
-            ToolbarAction::CancelHistory => _ = self.active_tab_mut().cancel_history(),
             ToolbarAction::SwitchMarket => {
                 _ = execute(self.as_window(), UiCommand::switch_market());
             }
             ToolbarAction::DealRecording(action) => {
                 self.workspace_calls().bound().apply_deal_recording(action);
             }
-            ToolbarAction::SetLayout(preset) => _ = layout::pick(self.active_tab_mut(), preset),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);
                 self.runtime.route(&self.config).press(RoutePress::OpenList);
