@@ -19,10 +19,10 @@ use quantick_control::{
     registry::RegistryError,
     wire::WireU64,
 };
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::deal_recording::{
     DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };
-use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::held::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};

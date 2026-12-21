@@ -97,22 +97,31 @@ pub fn settings_row<H: Hand + Lend<Desk> + ?Sized>(
     }
 }
 
-/// One REC act on `tab`: `None` when no call carries it, for the caller to
-/// hand to the tab's recorder.
-pub fn deal_recording<H: Hand + ?Sized>(
+/// One REC act on `tab`, its refusal toasted; `false` when no call carries it,
+/// for the caller to hand to the tab's recorder.
+pub fn deal_recording<H: Hand + Lend<Notify> + ?Sized>(
     host: &mut H,
     tab: u64,
     action: DealRecordingAction,
-) -> Option<Result<(), ControlError>> {
-    deal_recording::by_hand(tab, action)
-        .ok()
-        .map(|call| run(host, call))
+) -> bool {
+    let Ok(call) = deal_recording::by_hand(tab, action) else {
+        return false;
+    };
+    if let Err(refused) = run(host, call) {
+        notify::toast(host, refused.message);
+    }
+    true
 }
+
+/// A host the Strategies tab and window run against: they read it, and send
+/// the trader's commands as calls.
+pub trait DeskHost: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost {}
+impl<H: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost + ?Sized> DeskHost for H {}
 
 /// One command from the Strategies tab or window, sent as the trader's hand:
 /// its call when one is made, else the desk's own send. What the trader must
 /// read, a refusal or the library file a save wrote, reaches the toast.
-pub fn strategy_desk<H: Hand + Lend<Notify> + StrategyDeskHost + ?Sized>(
+pub fn strategy_desk<H: DeskHost + ?Sized>(
     host: &mut H,
     sent: quantick_session::strategy_desk::DeskSent,
 ) {

@@ -31,9 +31,9 @@ use quantick_control_host::authority::{
     TRANSIENT,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsSection};
-use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::workspace::DESK_SAVE_CAPABILITY_ID;
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
@@ -106,7 +106,10 @@ pub fn row_by_hand(act: SettingsAct) -> Result<Invoke, SettingsAct> {
         SettingsAct::VenueLeadIn(on) => input.venue_lead_in = Some(on),
         other => return Err(other),
     }
-    Ok(Invoke::new(CommandId::new(SETTINGS_SET_CAPABILITY_ID), &input))
+    Ok(Invoke::new(
+        CommandId::new(SETTINGS_SET_CAPABILITY_ID),
+        &input,
+    ))
 }
 
 /// One Settings window row, settled as its click does.

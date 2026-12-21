@@ -222,12 +222,7 @@ impl QuantickApp {
 /// The recording's Start and Stop run their call; the rest stays on the owner.
 fn deal_recording(app: &mut QuantickApp, action: DealRecordingAction) {
     let tab = app.runtime.tabs.active_id();
-    match hand_calls::deal_recording(app.as_window(), tab, action) {
-        None => app.workspace_calls().bound().apply_deal_recording(action),
-        Some(Err(e)) => {
-            let now = quantick_shell_runtime::metrics::instant_now();
-            crate::surfaces::toast::note(&mut app.surfaces.toast, e.message, now);
-        }
-        Some(Ok(())) => {}
+    if !hand_calls::deal_recording(app.as_window(), tab, action) {
+        app.workspace_calls().bound().apply_deal_recording(action);
     }
 }

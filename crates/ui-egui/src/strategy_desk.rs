@@ -5,10 +5,8 @@ mod rail;
 pub(crate) mod window;
 
 use eframe::egui;
-use quantick_control_handlers::{lend::Lend, notify::Notify, strategy_desk::StrategyDeskHost};
-use quantick_shell_runtime::hand_calls::{self, Hand};
+use quantick_shell_runtime::hand_calls::{self, DeskHost};
 use quantick_shell_runtime::strategy_desk as desk;
-use quantick_shell_runtime::ui_commands::UiCommandHost;
 
 pub(crate) use rail::Rail;
 
@@ -20,7 +18,7 @@ pub(crate) fn settle<H>(
     ctx: &egui::Context,
 ) -> Option<Rail>
 where
-    H: UiCommandHost + Hand + Lend<Notify> + StrategyDeskHost + ?Sized,
+    H: DeskHost + ?Sized,
 {
     if let Some(sent) = rail::take(ctx) {
         hand_calls::strategy_desk(host, sent);
