@@ -334,6 +334,21 @@ pub const CONVERTED: &[Converted] = &[
         retired: &["ReplayHost"],
     },
     Converted {
+        family: "ledger",
+        files: &[
+            "crates/control-handlers/src/journal_sessions.rs",
+            "crates/control-handlers/src/session_reports.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "spec_descriptor",
+            "PaperHost",
+        ],
+        retired: &[],
+    },
+    Converted {
         family: "strategy_describe",
         files: &["crates/control-handlers/src/strategy_describe.rs"],
         refused: &["lent_host!", ".register(", "register_outside_replay"],
