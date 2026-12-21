@@ -4,9 +4,9 @@ use crate::app::{
     menu_bar::{MenuCommand, MenuDoor},
 };
 use eframe::egui;
-use quantick_control_wire::settings_sections::DeskAct;
 use quantick_control_wire::strategy_describe::Command as Describe;
 use quantick_control_wire::window_menu::{self as menu, RowId};
+use quantick_control_wire::{orderflow_settings::open_by_hand, settings_sections::DeskAct};
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
 use quantick_ui_model::command::{UiCommand, window_act_of_row};
@@ -52,7 +52,7 @@ pub(in crate::app) fn draw(
                 app.chrome.window_menu.close();
             }
             for action in effect.actions {
-                settle(action, commands);
+                settle(action, app.runtime.tabs.active_id(), commands);
             }
         }
     }
@@ -143,14 +143,14 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
             .collect(),
     }
 }
-fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
+fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
     use crate::layout_strip::StripAction;
     let command = match action {
         Action::DescribeStrategy => MenuCommand::Ui(UiCommand::DescribeStrategy(Describe::Open)),
-        Action::Row(id) => return settle_row(id, commands),
+        Action::Row(id) => return settle_row(id, tab, commands),
         Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
         Action::Workspace(command) => MenuCommand::Workspace(command),
-        Action::SaveOnExit(on) => MenuCommand::Ui(UiCommand::Desk(DeskAct::SetReopen(on))),
+        Action::SaveOnExit(on) => MenuCommand::Desk(DeskAct::SetReopen(on)),
         Action::SwitchLayout(id) => MenuCommand::Strip(StripAction::Switch(id)),
         Action::CreateLayout => MenuCommand::Strip(StripAction::Create),
         Action::RenameLayout(id) => MenuCommand::Strip(StripAction::BeginRename(id)),
@@ -163,10 +163,10 @@ fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
     };
     commands.push(command);
 }
-fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
+fn settle_row(id: RowId, tab: u64, commands: &mut Vec<MenuCommand>) {
     use quantick_control_wire::settings_sections::SettingsSection;
     if let Some(section) = menu::panel_section_of(id) {
-        commands.push(MenuCommand::Ui(UiCommand::OpenOrderFlowPanel(section)));
+        commands.push(MenuCommand::Invoke(open_by_hand(tab, section)));
         return;
     }
     if let Some(act) = window_act_of_row(id) {
@@ -174,11 +174,11 @@ fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
         return;
     }
     let command = match id {
-        RowId::SaveDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::Save("menu"))),
+        RowId::SaveDesk => MenuCommand::Desk(DeskAct::Save("menu")),
         RowId::Alerts => MenuCommand::Invoke(quantick_control_wire::alerts::open()),
         RowId::Settings => MenuCommand::settings(SettingsSection::Display),
-        RowId::ExportDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::PickExport)),
-        RowId::ImportDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::PickImport)),
+        RowId::ExportDesk => MenuCommand::Desk(DeskAct::PickExport),
+        RowId::ImportDesk => MenuCommand::Desk(DeskAct::PickImport),
         _ => return,
     };
     commands.push(command);
