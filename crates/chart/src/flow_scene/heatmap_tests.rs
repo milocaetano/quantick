@@ -8,14 +8,14 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::projection::GapMarks;
 use quantick_orderflow::{
     DisplayGrouping, EffectiveGrouping, GapPrimitive, HeatmapCell, HeatmapProjection,
-    LiquidityEventPrimitive, LiquidityEvidence, RestingSide,
+    LiquidityEventPrimitive, LiquidityEvidence, LiveEdge, RestingSide,
 };
 use rust_decimal::Decimal;
 
 use super::heatmap::{FlowFrame, gap_marks, heatmap_background};
 use super::liquidity_events::{
-    DEPTH_ONLY_HIDDEN_BELOW_PX, DEPTH_ONLY_SHOWN_FROM_PX, DepthOnlyMarks, DepthOnlyZoom,
-    liquidity_events,
+    DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S, DEPTH_ONLY_SHOWN_FROM_PT_PER_S, DepthOnlyMarks,
+    DepthOnlyZoom, liquidity_events,
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -378,81 +378,133 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
     assert_eq!(ink(&neither), (0, 0), "both kinds off and something paints");
 }
 
-/// Depth-only marks on candles wide enough, at one pixel per point.
+/// Depth-only marks on both sides, at one pixel per point.
 const ZOOMED_IN: DepthOnlyMarks = DepthOnlyMarks {
     on_candles: true,
+    on_tape: true,
     pixels_per_point: 1.0,
 };
 
-/// A depth-only pull is a zoomed-in detail: the candles draw it from
-/// [`DEPTH_ONLY_SHOWN_FROM_PX`] and drop it, never fade it, below
-/// [`DEPTH_ONLY_HIDDEN_BELOW_PX`]; between the two it keeps what the last
-/// frame did, so a zoom resting there never flickers it. An aligned bite
-/// keeps its hole at every zoom.
+/// A depth-only pull is a zoomed-in detail: each side shows it while a
+/// second spans [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`] and drops it below
+/// [`DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S`]; between the two it keeps what the
+/// last frame did, so a zoom resting there never flickers it.
 #[test]
-fn a_depth_only_pull_draws_only_on_wide_enough_columns() {
+fn depth_only_marks_show_only_zoomed_in_with_hysteresis() {
+    let (shown, hidden) = (
+        DEPTH_ONLY_SHOWN_FROM_PT_PER_S,
+        DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S,
+    );
+    // Two-second bars beside a one-minute tape: a bar `2 * pt_per_s` wide,
+    // the lane `60 * pt_per_s`.
+    let edge = Some(LiveEdge {
+        reference_ms: 2_000,
+        ..LiveEdge::new(0, 60_000)
+    });
+    let at = |pt_per_s: f32| (2.0 * pt_per_s, 60.0 * pt_per_s);
+    // (row, points a second frame by frame, both sides shown on the last)
+    let rows: [(&str, &[f32], bool); 7] = [
+        ("just under shown", &[shown - 0.01], false),
+        ("at shown", &[shown], true),
+        ("a 30-minute tape, a dense trail", &[0.6], false),
+        ("shown, narrowed to the hidden edge", &[shown, hidden], true),
+        ("shown, narrowed past it", &[shown, hidden - 0.01], false),
+        (
+            "hidden, widened short of shown",
+            &[0.6, shown - 0.01],
+            false,
+        ),
+        ("hidden, then widened to shown", &[0.6, shown], true),
+    ];
+    for (row, frames, expected) in rows {
+        let zoom = DepthOnlyZoom::default();
+        let last = frames
+            .iter()
+            .map(|&pt_per_s| {
+                let (bar, lane) = at(pt_per_s);
+                zoom.shows(bar, lane, edge)
+            })
+            .last();
+        assert_eq!(last, Some((expected, expected)), "{row}");
+    }
+    let zoom = DepthOnlyZoom::default();
+    assert_eq!(
+        zoom.shows(shown, 600.0, None),
+        (true, false),
+        "no edge: one-second bars, no tape"
+    );
+    assert_eq!(
+        zoom.shows(f32::NAN, 0.0, None),
+        (false, false),
+        "no width, no mark"
+    );
+}
+
+/// A side its zoom hides drops every depth-only pull on it, never fading
+/// one; an aligned bite keeps its hole at every zoom.
+#[test]
+fn a_hidden_side_paints_no_depth_only_pull() {
     let style = OrderflowRenderStyle {
         depth_layer: true,
+        lane_depth_layer: true,
         ..OrderflowRenderStyle::default()
     };
-    let depth_only = LiquidityEvidence::DepthOnly;
-    let (shown, hidden) = (DEPTH_ONLY_SHOWN_FROM_PX, DEPTH_ONLY_HIDDEN_BELOW_PX);
-    // (row, columns frame by frame, evidence, paints on the last frame)
-    let rows: [(&str, &[f32], _, bool); 7] = [
-        ("just under shown", &[shown - 0.01], depth_only, false),
-        ("at shown", &[shown], depth_only, true),
-        ("zoomed out", &[3.0], depth_only, false),
+    let viewport = Viewport::new();
+    // Two slots: the bar, then the lane from x = 0.5.
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 800.0, 400.0), &viewport, 1, 0, 2, 400.0);
+    let hidden = DepthOnlyMarks {
+        on_candles: false,
+        on_tape: false,
+        ..ZOOMED_IN
+    };
+    // (row, x, evidence, marks, paints)
+    let rows = [
         (
-            "shown, narrowed to the hidden edge",
-            &[shown, hidden],
-            depth_only,
+            "candles shown",
+            0.2,
+            LiquidityEvidence::DepthOnly,
+            ZOOMED_IN,
             true,
         ),
         (
-            "shown, narrowed past it",
-            &[shown, hidden - 0.01],
-            depth_only,
+            "candles hidden",
+            0.2,
+            LiquidityEvidence::DepthOnly,
+            hidden,
             false,
         ),
         (
-            "hidden, widened short of shown",
-            &[3.0, shown - 0.01],
-            depth_only,
+            "tape shown",
+            0.8,
+            LiquidityEvidence::DepthOnly,
+            ZOOMED_IN,
+            true,
+        ),
+        (
+            "tape hidden",
+            0.8,
+            LiquidityEvidence::DepthOnly,
+            hidden,
             false,
         ),
         (
-            "aligned, zoomed out",
-            &[3.0],
+            "aligned, hidden zoom",
+            0.2,
             LiquidityEvidence::AggressionAligned,
+            hidden,
             true,
         ),
     ];
-    for (row, columns, evidence, paints) in rows {
-        let zoom = DepthOnlyZoom::default();
-        let mut painted = 0;
-        for &px in columns {
-            let mut viewport = Viewport::new();
-            viewport.set_px_per_bar(px);
-            let layout =
-                ProjectedLayout::new(rect(0.0, 0.0, 800.0, 400.0), &viewport, 2, 0, 2, 0.0);
-            let mut projection = projection();
-            projection.liquidity_events = vec![event(1, 0.2, evidence)].into();
-            let marks = DepthOnlyMarks {
-                on_candles: zoom.shows(px),
-                ..ZOOMED_IN
-            };
-            painted = meshes(&liquidity_events(
-                frame(&projection, layout, &style, true),
-                &[],
-                marks,
-            ));
-        }
+    for (row, x, evidence, marks, paints) in rows {
+        let mut projection = projection();
+        projection.liquidity_events = vec![event(1, x, evidence)].into();
+        let painted = meshes(&liquidity_events(
+            frame(&projection, layout, &style, true),
+            &[],
+            marks,
+        ));
         assert_eq!(painted > 0, paints, "{row}: painted {painted}");
     }
-    assert!(
-        !DepthOnlyZoom::default().shows(f32::NAN),
-        "no width, no mark"
-    );
 }
 
 /// Each row is a historical cell's price span on a 100 px tall chart: a row

@@ -5,9 +5,10 @@
 //! the bubble that took it wears the consumption mark. `DepthOnly` draws a
 //! faint violet front and fade, intentionally avoiding the word "cancel": depth
 //! alone does not reveal why displayed liquidity decreased. It is a detail for
-//! a zoomed-in chart: the candles draw it only on columns as wide as
-//! [`DEPTH_ONLY_SHOWN_FROM_PX`] ([`DepthOnlyZoom`]). It lands on whole device
-//! pixels, so a mark the clock slides keeps its size every frame.
+//! a zoomed-in chart: each side draws it only while a second of market time
+//! is at least [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`] wide ([`DepthOnlyZoom`]).
+//! It lands on whole device pixels, so a mark the clock slides keeps its size
+//! every frame.
 //!
 //! Three passes, painted in this order: the holes (every reduction's, then
 //! the carve behind each consuming bubble), the depth-only tails, and the
@@ -18,9 +19,9 @@ use std::cell::Cell;
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::color::{RgbaExt, TRANSPARENT};
 use quantick_appearance::scene::{Quads, ScenePrim};
-use quantick_orderflow::LiquidityEvidence;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_unit};
 use quantick_orderflow::projection::{EventBand, marker_band};
+use quantick_orderflow::{LiquidityEvidence, LiveEdge};
 
 use super::bubbles::BubbleCut;
 use super::heatmap::{FlowFrame, corners, palette_of};
@@ -29,47 +30,65 @@ use crate::candle_pixels::crisp_line;
 use crate::flow_geometry::FlowRect;
 use crate::indicator_scene::SceneLayer;
 
-/// Candle columns at least this wide, in points, show depth-only marks;
-/// zoomed out, a violet line per pull buries the map, so none is drawn.
-pub const DEPTH_ONLY_SHOWN_FROM_PX: f32 = 8.0;
+/// Points a second of market time must span, on the candles or the tape,
+/// for depth-only marks to show there: zoomed out, a violet line per pull
+/// buries the map, so none is drawn. A 30-minute tape or a Tick·50 trail
+/// two minutes wide is far below it; a one-minute tape is above it.
+pub const DEPTH_ONLY_SHOWN_FROM_PT_PER_S: f32 = 12.0;
 
-/// Shown marks stay until the columns narrow below this: a zoom resting
-/// near [`DEPTH_ONLY_SHOWN_FROM_PX`] never flickers them on and off.
-pub const DEPTH_ONLY_HIDDEN_BELOW_PX: f32 = 6.0;
+/// Shown marks stay until a second narrows below this: a zoom resting near
+/// [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`] never flickers them on and off.
+pub const DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S: f32 = 9.0;
 
 /// The tail an unattributed pull leaves on the tape, in points: the tape has
-/// no bar columns, so its tail is one shown column wide.
-const TAPE_TAIL_PX: f32 = DEPTH_ONLY_SHOWN_FROM_PX;
+/// no bar columns.
+const TAPE_TAIL_PX: f32 = 8.0;
 
-/// Whether the candles show depth-only marks at their zoom, with the
-/// hysteresis between [`DEPTH_ONLY_HIDDEN_BELOW_PX`] and
-/// [`DEPTH_ONLY_SHOWN_FROM_PX`]. The pane keeps one across frames; the tape
-/// shows them at every zoom.
+/// Whether each side shows depth-only marks at its zoom, with the hysteresis
+/// between [`DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S`] and
+/// [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`]. The pane keeps one across frames.
 #[derive(Debug, Default)]
 pub struct DepthOnlyZoom {
-    shown: Cell<bool>,
+    candles: Cell<bool>,
+    tape: Cell<bool>,
 }
 
 impl DepthOnlyZoom {
-    /// Whether columns `column_px` wide show the marks, remembered for the
-    /// next frame.
-    pub fn shows(&self, column_px: f32) -> bool {
-        let from = if self.shown.get() {
-            DEPTH_ONLY_HIDDEN_BELOW_PX
-        } else {
-            DEPTH_ONLY_SHOWN_FROM_PX
-        };
-        let shown = column_px.is_finite() && column_px >= from;
-        self.shown.set(shown);
-        shown
+    /// Whether the candles, `px_per_bar` wide, and the tape, `lane_px` wide,
+    /// show the marks on the clock `edge`, remembered for the next frame.
+    /// A bar spans the edge's typical bar duration, one second without an
+    /// edge; the tape spans its window, and shows none without an edge.
+    #[must_use]
+    pub fn shows(&self, px_per_bar: f32, lane_px: f32, edge: Option<LiveEdge>) -> (bool, bool) {
+        let seconds = |ms: i64| ms.max(1) as f32 / 1_000.0;
+        let bar_s = edge.map_or(1.0, |edge| seconds(edge.reference_ms));
+        let candles = gate(&self.candles, px_per_bar / bar_s);
+        let tape = gate(
+            &self.tape,
+            edge.map_or(0.0, |edge| lane_px / seconds(edge.window_ms)),
+        );
+        (candles, tape)
     }
+}
+
+/// `shown`'s next state at `pt_per_s` points a second.
+fn gate(shown: &Cell<bool>, pt_per_s: f32) -> bool {
+    let from = if shown.get() {
+        DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S
+    } else {
+        DEPTH_ONLY_SHOWN_FROM_PT_PER_S
+    };
+    let next = pt_per_s.is_finite() && pt_per_s >= from;
+    shown.set(next);
+    next
 }
 
 /// How the depth-only marks land this frame.
 #[derive(Debug, Clone, Copy)]
 pub struct DepthOnlyMarks {
-    /// The candles' columns are wide enough ([`DepthOnlyZoom::shows`]).
+    /// Each side is zoomed in enough ([`DepthOnlyZoom::shows`]).
     pub on_candles: bool,
+    pub on_tape: bool,
     /// Device pixels per point, which the marks snap to.
     pub pixels_per_point: f32,
 }
@@ -199,7 +218,12 @@ impl<'a> EventPass<'a> {
             } else {
                 layout.viewport.px_per_bar()
             };
-            if depth_only && !on_tape && !self.depth_only.on_candles {
+            let side_shows = if on_tape {
+                self.depth_only.on_tape
+            } else {
+                self.depth_only.on_candles
+            };
+            if depth_only && !side_shows {
                 continue;
             }
             let band = layout.event_band(x, event.y0, event.y1, style.min_cell_height);

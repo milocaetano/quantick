@@ -61,7 +61,7 @@ pub struct KeptFlow<'a> {
     /// Sealed bars' heat earlier frames drew, painted on the bars this
     /// frame was not built over.
     pub backdrop: Option<&'a HeatBackdrop>,
-    /// Whether the candles showed depth-only marks last frame; `None`
+    /// Whether each side showed depth-only marks last frame; `None`
     /// decides from this frame's zoom alone.
     pub depth_only_zoom: Option<&'a DepthOnlyZoom>,
 }
@@ -131,13 +131,18 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
     );
     layers.mark(marks, FrameStage::LaneMarks, live_lane_marks(book), None);
     let cuts = pass.bubbles.map_or(&[][..], |painted| &painted.cuts);
-    let column_px = layout.viewport.px_per_bar();
-    let on_candles = match pass.kept.depth_only_zoom {
-        Some(zoom) => zoom.shows(column_px),
-        None => DepthOnlyZoom::default().shows(column_px),
+    let zoom = (
+        layout.viewport.px_per_bar(),
+        layout.lane_width_px,
+        pass.frame.live_edge,
+    );
+    let (on_candles, on_tape) = match pass.kept.depth_only_zoom {
+        Some(kept) => kept.shows(zoom.0, zoom.1, zoom.2),
+        None => DepthOnlyZoom::default().shows(zoom.0, zoom.1, zoom.2),
     };
     let depth_only = DepthOnlyMarks {
         on_candles,
+        on_tape,
         pixels_per_point: pass.pixels_per_point,
     };
     let events = Some(liquidity_events(book, cuts, depth_only));
