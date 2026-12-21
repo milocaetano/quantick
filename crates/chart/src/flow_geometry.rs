@@ -352,8 +352,8 @@ impl<'a> ProjectedLayout<'a> {
     #[must_use]
     pub fn on_held(self, held: &HeldHeat, axis: Option<(f64, f64)>) -> Self {
         let transform = match axis {
-            Some(axis) => held.shift.onto_axis(&held.projection, axis),
-            None => held.shift,
+            Some(axis) => held.transform.onto_axis(&held.projection, axis),
+            None => held.transform,
         };
         self.with_lane_only().with_transform(transform)
     }

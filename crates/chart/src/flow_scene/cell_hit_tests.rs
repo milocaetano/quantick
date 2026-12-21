@@ -176,7 +176,7 @@ fn the_held_book_is_read_only_in_the_lane_and_carries_its_end() {
             Some((
                 HeldHeat {
                     projection,
-                    shift: quantick_orderflow::projection::MarketTransform::IDENTITY,
+                    transform: quantick_orderflow::projection::MarketTransform::IDENTITY,
                 },
                 Some(5_000),
             ))

@@ -273,7 +273,7 @@ pub struct HeldHeat {
     pub projection: Arc<HeatmapProjection>,
     /// Onto the held tape's clock now ([`MarketTransform::held`]); the
     /// identity paints the projection where it is, as with no book read yet.
-    pub shift: MarketTransform,
+    pub transform: MarketTransform,
 }
 
 /// [`PastHeat`]'s bands placed once per book and window, its gaps and lines
@@ -326,7 +326,7 @@ impl PlacedPastHeat {
                 }
                 HeldHeat {
                     projection: Arc::new(unread),
-                    shift: MarketTransform::IDENTITY,
+                    transform: MarketTransform::IDENTITY,
                 }
             }
         };
@@ -372,7 +372,7 @@ impl PlacedPastHeat {
         let lead = place.as_ref().map_or(0.0, |place| place.lead);
         HeldHeat {
             projection: Arc::new(projection),
-            shift: MarketTransform::held(
+            transform: MarketTransform::held(
                 reference,
                 (end_ms, window_ms),
                 slot_count,

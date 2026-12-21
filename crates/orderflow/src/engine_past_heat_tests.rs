@@ -394,7 +394,7 @@ fn a_drag_of_the_held_tape_places_no_band() {
             Arc::ptr_eq(&first.projection.cells, &moved.projection.cells),
             "step {step} shares the bands"
         );
-        assert_ne!(moved.shift, first.shift, "step {step} moves them");
+        assert_ne!(moved.transform, first.transform, "step {step} moves them");
     }
     assert_eq!(placed.placed_cells(), bands, "a drag places no band");
 
