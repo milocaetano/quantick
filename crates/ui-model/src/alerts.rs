@@ -1,7 +1,7 @@
 //! Alert manager and editor state. Alert rules stay in `quantick-alerts`; every
-//! definition change returns to the host as an [`AlertCommand`] it runs as the
-//! trader's hand, every other ask as a [`Request`], and the clock
-//! arrives inside the host's [`Context`].
+//! definition change returns to the host as the [`Invoke`] of its alert call,
+//! which the shell runs as the trader's hand, every other ask as a
+//! [`Request`], and the clock arrives inside the host's [`Context`].
 use crate::error::ModelError;
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{
@@ -11,6 +11,7 @@ use quantick_alerts::{
 };
 use quantick_control::error::ControlError;
 use quantick_control_wire::alerts::DrawingSelector;
+use quantick_control_wire::command::Invoke;
 
 #[path = "alerts/requests.rs"]
 pub mod requests;
@@ -54,7 +55,7 @@ impl Request {
 pub struct Effects {
     pub request: Option<Box<Request>>,
     pub preview: Option<Cue>,
-    pub command: Option<Box<AlertCommand>>,
+    pub invoke: Option<Invoke>,
 }
 impl Effects {
     fn request(request: Request) -> Self {
@@ -65,9 +66,57 @@ impl Effects {
     }
     fn command(command: AlertCommand) -> Self {
         Self {
-            command: Some(Box::new(command)),
+            invoke: Some(invoke(command)),
             ..Self::default()
         }
+    }
+}
+
+/// The call one alert definition change runs as, its spec in wire prices.
+pub fn invoke(command: AlertCommand) -> Invoke {
+    use quantick_control_wire::alerts::{
+        self as schema, EditInput, RevisionInput, SpecInput, wire_spec,
+    };
+    let revised = |command, id: AlertId, expected_revision| {
+        let input = RevisionInput {
+            id: id.0,
+            expected_revision,
+        };
+        Invoke::new(command, &input)
+    };
+    match command {
+        AlertCommand::Create(spec) => {
+            let spec = wire_spec(&spec);
+            Invoke::new(schema::CREATE_COMMAND, &SpecInput { spec })
+        }
+        AlertCommand::Edit {
+            spec,
+            expected_revision,
+        } => {
+            let spec = wire_spec(&spec);
+            let input = EditInput {
+                spec,
+                expected_revision,
+            };
+            Invoke::new(schema::EDIT_COMMAND, &input)
+        }
+        AlertCommand::Pause {
+            id,
+            expected_revision,
+        } => revised(schema::PAUSE_COMMAND, id, expected_revision),
+        AlertCommand::Resume {
+            id,
+            expected_revision,
+        } => revised(schema::RESUME_COMMAND, id, expected_revision),
+        AlertCommand::Rearm {
+            id,
+            expected_revision,
+        } => revised(schema::REARM_COMMAND, id, expected_revision),
+        AlertCommand::Delete {
+            id,
+            expected_revision,
+        } => revised(schema::DELETE_COMMAND, id, expected_revision),
+        AlertCommand::ClearHistory => schema::clear_history(),
     }
 }
 

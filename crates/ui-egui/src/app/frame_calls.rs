@@ -1,6 +1,5 @@
 //! Frame calls borrow their feature owners; the window only lends them. A
 //! frame stage's work lives here, one call from its arm in `frame.rs`.
-use super::control_host::{lend_gateway, not_installed};
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
 use super::frame_tail::TailOutcome;
 #[cfg(test)]
@@ -110,7 +109,7 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// What the registered surfaces asked for, in the order it lands.
     fn apply_late_effects(&mut self, late: LateEffects) {
-        self.alert_commands(late.alert_commands);
+        self.alert_invokes(late.alert_invokes);
         if let Some(request) = late.alerts {
             let wiring = self.workspace_calls().bound().into_wiring();
             super::alerts_runtime::apply_alert_request(wiring, *request);
@@ -160,10 +159,9 @@ pub(super) trait FrameCalls: GatewayPort {
         }
     }
     /// Each alert command as the trader's hand, answered to the editor.
-    fn alert_commands(&mut self, commands: Vec<quantick_alerts::AlertCommand>) {
-        for command in commands {
-            let answer = lend_gateway(self, |g, w| g.alert_by_hand(w.as_window(), command));
-            let answer = answer.unwrap_or_else(not_installed);
+    fn alert_invokes(&mut self, invokes: Vec<quantick_control_wire::command::Invoke>) {
+        for invoke in invokes {
+            let answer = self.invoke_by_hand(invoke);
             self.workspace_calls().surfaces.alerts.settle_call(answer);
         }
     }
@@ -232,11 +230,11 @@ pub(super) trait FrameCalls: GatewayPort {
             calls.runtime.route(calls.config).press(press);
         }
         if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
-            _ = execute(self.as_window(), UiCommand::OpenAlerts);
+            _ = self.invoke_by_hand(quantick_control_wire::alerts::open());
         }
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);
-        self.alert_commands(asked);
+        self.alert_invokes(asked);
         let Ok(response) = begun else { return };
         // The strategy editor is a window of the active tab's ticket, drawn
         // whatever the dock is showing and whether it is showing at all: it

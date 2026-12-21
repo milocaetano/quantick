@@ -10,9 +10,7 @@ use crate::workspace_owners::WorkspaceHand;
 use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
 use quantick_control::error::ControlError;
 use quantick_control_handlers::{
-    JournalAccess,
-    alerts::{self, AlertsHost},
-    annotate,
+    JournalAccess, annotate,
     canvas::CanvasHost,
     contract_roll::{self, Settled},
     desk::{self, DeskHost},
@@ -59,7 +57,6 @@ ui_command_host! {
         + CanvasHost
         + StrategyDeskHost
         + AttentionHost
-        + AlertsHost
         + LayoutHost
         + DeskHost
         + PaperHost
@@ -85,10 +82,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
         UiCommand::Canvas(command) => host.act_on_canvas(command).map(|result| result.changed),
         UiCommand::StrategyDesk(sent) => {
             strategy_desk::send_by_hand(host, sent);
-            Ok(true)
-        }
-        UiCommand::OpenAlerts => {
-            alerts::open_window(host)?;
             Ok(true)
         }
         UiCommand::ShowToast(note) => {

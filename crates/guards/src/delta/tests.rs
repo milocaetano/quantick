@@ -300,7 +300,12 @@ fn a_directive_amendment_beside_a_raise_passes_but_a_number_edit_does_not() {
 #[test]
 fn the_registry_derives_the_raise_sections_and_the_delta_ratchets() {
     let sections: BTreeSet<&str> = crate::ratchets().map(|r| r.policy.section).collect();
-    let expected = ["app-lines", "extension-boundary", "ui-test-lines"];
+    let expected = [
+        "app-lines",
+        "docking",
+        "extension-boundary",
+        "ui-test-lines",
+    ];
     assert_eq!(sections, BTreeSet::from(expected));
     let delta: BTreeSet<&str> = crate::ratchets()
         .filter(|r| r.delta.is_some())

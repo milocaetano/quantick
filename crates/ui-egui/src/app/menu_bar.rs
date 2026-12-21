@@ -402,6 +402,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     let window = app as &mut ControlWindow;
     let refused = match ask {
         MenuCommand::Ui(command) => execute(window, command).err(),
+        MenuCommand::Invoke(invoke) => window.invoke_by_hand(invoke).err(),
         MenuCommand::ToggleLayer(layer) => {
             let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
             let index = reads.active_tab_index();

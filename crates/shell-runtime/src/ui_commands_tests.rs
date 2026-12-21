@@ -3,13 +3,11 @@
 use std::path::PathBuf;
 
 use crate::paper_account::PaperAccount as HostAccount;
-use quantick_alerts::AlertError;
 use quantick_chart::state::SpecSelector;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::{envelope::ActorKind, error::ControlError, wire::WireU64};
 use quantick_control_handlers::{
     OpenTabs, TabDirectory,
-    alerts::{AlertDefinitionsPort, AlertsHost},
     canvas::{CanvasHost, owner::CanvasOwner},
     deal_recorder::{DealRecorder, DealRecordingPort},
     desk::{DeskHost, DeskOwner},
@@ -52,7 +50,6 @@ use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::history_run::Press;
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_stores::{
-    alerts::AlertRuntime,
     config::AppConfig,
     market_list::{MarketSnapshot, OpenChoice, SwitchTarget},
     symbol_catalog::SymbolCatalog,
@@ -81,9 +78,6 @@ struct FakeHost {
     palette_shown: Vec<(String, Option<SwitchTarget>)>,
     canvas_state: Option<CanvasState>,
     toasts: Vec<String>,
-    alerts_open: Result<(), AlertError>,
-    alerts_opened: usize,
-    alert_runtime: AlertRuntime,
     layout_book: LayoutBook,
     preset_picked: Vec<&'static str>,
     preset_changed: bool,
@@ -116,9 +110,6 @@ impl Default for FakeHost {
             palette_shown: Vec::new(),
             canvas_state: None,
             toasts: Vec::new(),
-            alerts_open: Ok(()),
-            alerts_opened: 0,
-            alert_runtime: AlertRuntime::open(PathBuf::new(), 0),
             layout_book: LayoutBook::default(),
             preset_picked: Vec::new(),
             preset_changed: true,
@@ -180,22 +171,6 @@ impl WindowHost for FakeHost {
 impl WindowOwner for &mut FakeHost {
     fn act(&mut self, act: WindowAct) -> bool {
         (**self).act(act)
-    }
-}
-
-impl AlertDefinitionsPort for FakeHost {
-    fn alert_open(&mut self) -> Result<(), AlertError> {
-        self.alerts_opened += 1;
-        self.alerts_open.clone()
-    }
-    fn alert_runtime(&mut self) -> &mut AlertRuntime {
-        &mut self.alert_runtime
-    }
-}
-
-impl AlertsHost for FakeHost {
-    fn alerts(&mut self) -> Box<dyn AlertDefinitionsPort + '_> {
-        Box::new(self)
     }
 }
 
@@ -781,17 +756,6 @@ fn canvas_command_applies_to_active_canvas_and_refuses_when_unavailable() {
     )
     .expect("float command succeeds");
     assert!(changed);
-}
-
-#[test]
-fn open_alerts_opens_window_and_maps_unavailable() {
-    let mut host = FakeHost::default();
-    assert!(execute(&mut host, UiCommand::OpenAlerts).expect("alerts opens"));
-    assert_eq!(host.alerts_opened, 1);
-
-    host.alerts_open = Err(AlertError::Unavailable);
-    let error = execute(&mut host, UiCommand::OpenAlerts).expect_err("unavailable refused");
-    assert!(!error.message.is_empty());
 }
 
 #[test]

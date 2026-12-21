@@ -15,7 +15,9 @@
 //! than spelled by hand ([`scratch`]), the crate graph runs one way and a
 //! crate with one consumer is signed for ([`graph`]), everything below the
 //! shell layer stays headless ([`headless`]), the trader's files are written
-//! through the one durable helper ([`durable_write`]).
+//! through the one durable helper ([`durable_write`]), and the old ways a
+//! capability docks only go down while converted families hold none
+//! ([`docking`]).
 //!
 //! Each is a rule `CLAUDE.md` states and each fails invisibly — fmt, clippy,
 //! build and the whole suite stay green while it is broken. Counting them
@@ -58,6 +60,7 @@
 pub mod app_lines;
 pub mod cycle;
 pub mod delta;
+pub mod docking;
 pub mod durable_write;
 pub mod encoding;
 pub mod error;
@@ -269,6 +272,20 @@ pub const GUARDS: &[Guard] = &[
             delta: Some(Delta::Each(|root| {
                 Ok(extension_boundary::inventory(root)?.counts)
             })),
+        }],
+    },
+    Guard {
+        name: "docking",
+        check: docking::check,
+        check_file: docking::check_file,
+        // No delta check: the counts are absolute ceilings, and a raise is
+        // a signed fragment the check itself reads.
+        ratchets: &[Ratchet {
+            name: "docking",
+            tighten: docking::tighten,
+            policy: &docking::POLICY,
+            measured: docking::measured,
+            delta: None,
         }],
     },
     Guard {

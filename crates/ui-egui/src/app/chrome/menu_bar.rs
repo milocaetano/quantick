@@ -175,7 +175,7 @@ fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
     }
     let command = match id {
         RowId::SaveDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::Save("menu"))),
-        RowId::Alerts => MenuCommand::Ui(UiCommand::OpenAlerts),
+        RowId::Alerts => MenuCommand::Invoke(quantick_control_wire::alerts::open()),
         RowId::Settings => MenuCommand::settings(SettingsSection::Display),
         RowId::ExportDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::PickExport)),
         RowId::ImportDesk => MenuCommand::Ui(UiCommand::Desk(DeskAct::PickImport)),

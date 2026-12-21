@@ -18,7 +18,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 13] = [
+const TESTED: [&str; 14] = [
     "size",
     "language",
     "encoding",
@@ -32,6 +32,7 @@ const TESTED: [&str; 13] = [
     "durable-write",
     "panic-hygiene",
     "ui-tests",
+    "docking",
 ];
 
 /// Run one named guard and fail with everything it found.
@@ -136,6 +137,13 @@ fn no_file_holds_a_string_error_or_an_inline_test_module() {
 #[test]
 fn the_ui_crate_test_code_stays_within_its_ceilings() {
     assert_clean(TESTED[12]);
+}
+
+/// The old ways a capability docks only go down, and a converted family
+/// holds none of them.
+#[test]
+fn the_old_docking_tokens_only_go_down() {
+    assert_clean(TESTED[13]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------

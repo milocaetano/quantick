@@ -99,7 +99,7 @@ fn delete_and_save_ask_the_host_and_wait() {
         id: AlertId(7),
         expected_revision: 3,
     };
-    assert_eq!(effects.command, Some(Box::new(delete)));
+    assert_eq!(effects.invoke, Some(invoke(delete)));
     assert!(
         effects.request.is_none(),
         "a command asks the host nothing else"
@@ -107,24 +107,19 @@ fn delete_and_save_ask_the_host_and_wait() {
     assert!(state.draft().unwrap().waiting);
     Model::update(&mut state, Intent::SettleCommand(Err("busy".into())));
     assert!(!state.draft().unwrap().waiting);
-    let command = Model::update(&mut state, Intent::Submit).command;
-    let Some(edit) = command else {
-        panic!("a submit on a saved draft edits it: {command:?}");
+    let edit = Model::update(&mut state, Intent::Submit).invoke;
+    let Some(edit) = edit else {
+        panic!("a submit on a saved draft edits it: {edit:?}");
     };
-    let AlertCommand::Edit {
-        spec,
-        expected_revision: 3,
-    } = *edit
-    else {
-        panic!("an edit at the draft's revision: {edit:?}");
-    };
-    assert_eq!(spec.id, AlertId(7));
+    assert_eq!(edit.id, quantick_control_wire::alerts::EDIT);
+    assert_eq!(edit.input["expected_revision"], 3, "at the draft's revision");
+    assert_eq!(edit.input["spec"]["id"], 7);
     let pause = AlertCommand::Pause {
         id: AlertId(7),
         expected_revision: 3,
     };
-    let command = Model::update(&mut state, Intent::Command(Box::new(pause.clone()))).command;
-    assert_eq!(command, Some(Box::new(pause)));
+    let command = Model::update(&mut state, Intent::Command(Box::new(pause.clone()))).invoke;
+    assert_eq!(command, Some(invoke(pause)));
 }
 
 #[test]

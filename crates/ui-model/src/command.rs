@@ -34,8 +34,6 @@ pub enum UiCommand {
     Canvas(CanvasCommand),
     /// One strategy-desk command sent by hand from the dock rail or window.
     StrategyDesk(DeskSent),
-    /// Open the alerts window (`alerts.open`).
-    OpenAlerts,
     /// Show one short toast notice on the window.
     ShowToast(String),
     /// Apply a layout preset by id to the active tab (`layout.preset.apply`).

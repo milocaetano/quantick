@@ -513,7 +513,7 @@ fn an_alert_command_by_hand_is_journaled_like_the_agents() {
     spec.id = quantick_alerts::AlertId(0);
     let create = quantick_alerts::AlertCommand::Create(spec);
     app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        alert_commands: vec![create],
+        alert_invokes: vec![quantick_ui_model::alerts::invoke(create)],
         ..Default::default()
     });
     let journal = app.control.control_access.as_ref().unwrap().journal();
@@ -535,7 +535,7 @@ fn an_alert_command_by_hand_is_journaled_like_the_agents() {
         expected_revision: 0,
     };
     app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        alert_commands: vec![delete],
+        alert_invokes: vec![quantick_ui_model::alerts::invoke(delete)],
         ..Default::default()
     });
     let refused = app.surfaces.alerts.model_state.error();
