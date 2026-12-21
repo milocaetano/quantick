@@ -35,7 +35,7 @@ pub fn resolve_avwap(
     Some((geometry, lookup()?))
 }
 
-pub trait GalleryHost {
+trait GalleryHost {
     fn project_times(&mut self, time: impl FnMut(usize) -> Option<i64>);
     fn apply_main(
         &self,
@@ -45,13 +45,13 @@ pub trait GalleryHost {
     fn apply_bands(&self, target: &mut impl DrawingRecipient);
 }
 
-pub trait DraftHost {
+trait DraftHost {
     fn project_times(&mut self, time: impl FnMut(usize) -> Option<i64>);
     fn apply(&self, target: &mut impl DrawingRecipient);
     fn hand(&self, chart: PixelRect) -> ParkedHand;
 }
 
-pub trait ProfileHost {
+trait ProfileHost {
     fn project_times(&mut self, time: impl FnMut(usize) -> Option<i64>);
     fn apply(&self, target: &mut impl DrawingRecipient);
     fn carries_inspector(&self) -> bool;

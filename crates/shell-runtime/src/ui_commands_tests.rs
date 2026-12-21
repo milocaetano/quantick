@@ -59,7 +59,7 @@ use quantick_stores::{
     symbols_file::AddedSymbols,
     ui_state::{AssetFolds, OrderFlowPanel, PanelSection},
 };
-use quantick_ui_model::command::{UiCommand, UiCommandPort};
+use quantick_ui_model::command::UiCommand;
 use quantick_workspace::{
     canvas::{
         CanvasCommand, CanvasRect, CanvasRefusal, CanvasState, Drawn, LAYOUT_PRESETS, LayoutPreset,
@@ -68,7 +68,7 @@ use quantick_workspace::{
     layout_document::{LayoutBook, LayoutError, LayoutId},
 };
 
-use super::{CommandExecutor, execute};
+use super::execute;
 use crate::workspace_owners::WorkspaceHand;
 
 struct FakeHost {
@@ -709,9 +709,8 @@ fn window_command_forwards_act_and_returns_changed_flag() {
         act_result: true,
         ..Default::default()
     };
-    let changed = CommandExecutor(&mut host)
-        .send(UiCommand::Window(WindowAct::ToggleDock))
-        .expect("window act succeeds");
+    let changed =
+        execute(&mut host, UiCommand::Window(WindowAct::ToggleDock)).expect("window act succeeds");
     assert!(changed);
     assert_eq!(host.acts, vec![WindowAct::ToggleDock]);
 }

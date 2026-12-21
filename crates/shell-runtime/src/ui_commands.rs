@@ -1,7 +1,7 @@
 //! Execute typed [`UiCommand`]s from `ui-model` against `control-handlers`.
 //!
-//! Contract: every UI surface sends one [`UiCommand`] into
-//! [`UiCommandPort`]; [`execute`] translates it into the matching
+//! Contract: every UI surface sends one [`UiCommand`] through [`execute`]
+//! in one line; [`execute`] translates it into the matching
 //! `quantick_control_handlers` call over any host implementing
 //! [`UiCommandHost`].
 //! Owner: `quantick-shell-runtime`.
@@ -39,10 +39,7 @@ use quantick_stores::{
     market_list::{MarketSnapshot, PaletteIntent},
     script_alarms::ScriptAlarmEntry,
 };
-use quantick_ui_model::{
-    command::{UiCommand, UiCommandPort},
-    error::ModelError,
-};
+use quantick_ui_model::{command::UiCommand, error::ModelError};
 
 /// The trait and its blanket from one bound list, so the two cannot drift.
 macro_rules! ui_command_host {
@@ -211,20 +208,6 @@ pub fn record_hand_event<A: NotifyAccess + JournalAccess>(
     match event {
         HandJournal::Reload(reloaded) => recovery::journal_reload(journal, reloaded),
         HandJournal::ScriptAlarms(scripts) => script_alarms::journal(journal, scripts),
-    }
-}
-
-/// Adapts any [`UiCommandHost`] into a [`UiCommandPort`].
-pub struct CommandExecutor<'a, H: UiCommandHost + ?Sized>(pub &'a mut H);
-
-/// Borrow `host` as a [`UiCommandPort`].
-pub fn commands<H: UiCommandHost + ?Sized>(host: &mut H) -> CommandExecutor<'_, H> {
-    CommandExecutor(host)
-}
-
-impl<H: UiCommandHost + ?Sized> UiCommandPort for CommandExecutor<'_, H> {
-    fn send(&mut self, command: UiCommand) -> Result<bool, ControlError> {
-        execute(self.0, command)
     }
 }
 
