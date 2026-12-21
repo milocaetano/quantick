@@ -205,7 +205,7 @@ impl FoldStep<'_> {
     }
 
     /// Market time the marks may fold this pass.
-    fn marks_ms(self, rungs: (i64, i64)) -> i64 {
+    pub(crate) fn marks_ms(self, rungs: (i64, i64)) -> i64 {
         Self::piece_ms(rungs).saturating_mul(i64::try_from(self.pieces.max(1)).unwrap_or(i64::MAX))
     }
 
@@ -501,8 +501,9 @@ fn past_marks(
             (from_ms, until_ms, reach_ms),
         )
     };
+    let last = kept(previous);
     let (kept, also) = copies(
-        [Some(kept(previous)), whole.map(|whole| kept(Some(whole)))],
+        [Some(last), whole.map(|whole| kept(Some(whole)))],
         anchor_ms,
         budget_ms,
     );
@@ -511,7 +512,9 @@ fn past_marks(
     let (kept_from, kept_until) = kept
         .as_ref()
         .map_or((anchor_ms, anchor_ms), |kept| (kept.from_ms, kept.until_ms));
-    let refused = previous.filter(|_| kept.is_none());
+    // Only a refusal of the last pass grows the budget, never a copy left
+    // because it lies far from the anchor.
+    let refused = previous.filter(|_| kept.is_none() && last.is_err());
     let budget_ms = budget_ms.map(|budget| refold_budget(budget, refused, (from_ms, until_ms)));
     let free_from_ms = history.latest_ms().map_or(from_ms, |latest_ms| {
         window_start(latest_ms, dots.tape_window_ms).saturating_add(dots.tape_window_ms)

@@ -106,6 +106,13 @@ impl HeldTape {
         self.pass.pending > 0
     }
 
+    /// Whether it is not whole yet: folding, or a partial tape kept from a
+    /// stopped fold, which the next request that draws a held tape folds
+    /// again though the worker does not come back for it alone.
+    pub(super) fn unfinished(&self) -> bool {
+        self.folding() || self.partial.is_some()
+    }
+
     /// A hold whose fold and book were dropped, keeping the tapes it
     /// published in `epoch`: the next pass folds again from the one drawn
     /// and the pane never goes blank meanwhile. A partial tape kept stays
@@ -166,6 +173,16 @@ impl BookEngine {
         self.note_held_pass(FoldPass::default(), true);
     }
 
+    /// Stop the held tape's fold in pieces, keeping the tape it publishes
+    /// ([`HeldTape::kept`]): a drop.
+    pub(super) fn stop_held_fold(&mut self) {
+        let kept = self.view.held.take().and_then(|held| {
+            let epoch = held.epoch;
+            HeldTape::kept(held.shown, held.partial, epoch)
+        });
+        self.drop_held(kept);
+    }
+
     /// Drop the held tape's fold, journalling a fold in pieces it abandons
     /// and counting the drop apart from a whole fold; `kept`, the hold it
     /// still publishes ([`HeldTape::kept`]), stays.
@@ -208,6 +225,7 @@ impl BookEngine {
     ) {
         let started = clock.start();
         let epoch = self.history.epoch();
+        let holding = held.is_some();
         // A tape from another epoch is gone on from, never reused whole.
         let frozen = held.as_ref().is_some_and(|held| held.epoch == epoch);
         let (tape, fold, book, pass, shown, partial) = held.map_or_else(Default::default, |held| {
@@ -252,8 +270,10 @@ impl BookEngine {
         let cost_us = u64::try_from(spent.as_micros()).unwrap_or(u64::MAX);
         let Some((tape, folded, next, partial)) = drawn else {
             // Only a tape folded in this epoch stays published.
-            let kept = frozen.then(|| HeldTape::kept(shown, partial, epoch));
-            self.drop_held(kept.flatten());
+            if holding {
+                let kept = frozen.then(|| HeldTape::kept(shown, partial, epoch));
+                self.drop_held(kept.flatten());
+            }
             return;
         };
         let fold = match folded {
@@ -364,7 +384,9 @@ impl BookEngine {
         // While the tape folds, the last whole one is drawn if it reaches
         // the stretch nearest the edge, else the marks so far beside the
         // book nearest the edge, read at once.
-        let budget_ms = FoldStep::book_ms(step, tape.rungs);
+        // The book is read as far as the first pass folds marks, so no
+        // stretch shows book without its prints.
+        let budget_ms = FoldStep::marks_ms(step, tape.rungs);
         let anchor_ms = tape.fold_anchor_ms();
         let reaches = |last: &PastTape| {
             last.from_ms <= anchor_ms.saturating_sub(budget_ms).max(tape.from_ms)
@@ -373,8 +395,11 @@ impl BookEngine {
         let partial = (pass.pending > 0 && !last.is_some_and(reaches)).then(|| {
             let book = (lead, prices.1, settled.effective_grouping);
             let heat = read_near_end(&self.history, &tape, book, budget_ms, near);
+            // Its marks cover only what is folded so far: no block of it
+            // is settled for a painter to keep.
             Arc::new(PastTape {
                 heat,
+                settled_through_ms: i64::MIN,
                 ..tape.clone()
             })
         });

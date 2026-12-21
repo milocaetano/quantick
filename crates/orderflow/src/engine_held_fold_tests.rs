@@ -232,21 +232,28 @@ fn is_a_piece_of(partial: &PastTape, whole: &PastTape, row: &str) {
     }
 }
 
-/// A first hold, then a pan one and a half windows back: one pass draws
-/// book and marks in the last minute before the edge, a piece of the whole
-/// tape its passes end on, which is the one folded at once.
+/// A first hold from live, near now or five minutes back, then a pan one
+/// and a half windows back: one pass draws book and marks in the last
+/// minute before the edge, a piece of the whole tape its passes end on,
+/// which is the one folded at once.
 #[test]
 fn one_pass_draws_the_minute_nearest_the_edge() {
-    let mut session = session(11, false, SHORT_WINDOW_MS);
     let ask = |session: &Session| request(session, 0, session.bars.len(), 2);
-    let held_ms = session.latest_ms - BACK_MS;
-    session.engine.project(&ask(&session), SettledAge::Due);
-    for (row, end_ms) in [
-        ("hold", held_ms),
-        ("pan", held_ms - SHORT_WINDOW_MS * 3 / 2),
-    ] {
-        session.engine.set_tape_end(Some(end_ms));
+    // Each live session is held once from live; the pan goes on from it.
+    let mut lives = [(); 2].map(|()| {
+        let mut session = session(11, false, SHORT_WINDOW_MS);
         session.engine.project(&ask(&session), SettledAge::Due);
+        session
+    });
+    let latest_ms = lives[0].latest_ms;
+    for (row, live, end_ms) in [
+        ("hold", 0, latest_ms - BACK_MS),
+        ("hold five minutes back", 1, latest_ms - 300_000),
+        ("pan", 0, latest_ms - BACK_MS - SHORT_WINDOW_MS * 3 / 2),
+    ] {
+        let session = &mut lives[live];
+        session.engine.set_tape_end(Some(end_ms));
+        session.engine.project(&ask(session), SettledAge::Due);
         assert!(
             session.engine.held_fold_pending(),
             "row {row}: one pass folded it whole"
@@ -257,7 +264,7 @@ fn one_pass_draws_the_minute_nearest_the_edge() {
             "row {row}: the tape drawn is the old one"
         );
         draws_its_edge(&partial, row);
-        let passes = until_whole(&mut session, ask, row);
+        let passes = until_whole(session, ask, row);
         assert!(passes.shown, "row {row}: a pass published no tape");
         let whole = session.engine.published().past_tape.expect("a whole tape");
         assert_eq!(
@@ -285,12 +292,16 @@ fn a_request_that_draws_no_held_tape_keeps_the_one_published() {
         ask
     };
     type Ask = fn(&Session) -> ProjectionRequest;
-    let rows: [(&str, Ask, u64); 2] = [("no axis", blank, 0), ("no lane", laneless, 1)];
+    let rows: [(&str, Ask); 2] = [("no axis", blank), ("no lane", laneless)];
     let ask = |session: &Session| request(session, 0, session.bars.len(), 2);
-    for (row, odd, drops) in rows {
+    for (row, odd) in rows {
         let mut session = session(11, false, SHORT_WINDOW_MS);
         let end_ms = session.latest_ms - BACK_MS;
         session.engine.project(&ask(&session), SettledAge::Due);
+        assert_eq!(
+            session.engine.rebuilds.held_dropped, 0,
+            "row {row}: a live pass drops no hold"
+        );
         session.engine.set_tape_end(Some(end_ms));
         session.engine.project(&ask(&session), SettledAge::Due);
         let before = session.engine.published().past_tape;
@@ -298,14 +309,19 @@ fn a_request_that_draws_no_held_tape_keeps_the_one_published() {
             before.is_some(),
             "row {row}: the first pass publishes a tape"
         );
+        let drops = session.engine.rebuilds.held_dropped;
         session.engine.project(&odd(&session), SettledAge::Due);
+        assert!(
+            !session.engine.held_fold_pending(),
+            "row {row}: the worker would come back for a fold the request cannot draw"
+        );
         let published = session.engine.published();
         assert_eq!(
             published.past_tape, before,
             "row {row}: the tape published changed"
         );
         assert!(
-            published.rebuilds.held_dropped >= drops,
+            published.rebuilds.held_dropped == drops + 1,
             "row {row}: drops counted"
         );
         assert_eq!(
