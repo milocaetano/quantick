@@ -5,27 +5,23 @@ mod rail;
 pub(crate) mod window;
 
 use eframe::egui;
+use quantick_shell_runtime::hand_calls::{self, StrategyHand};
 use quantick_shell_runtime::strategy_desk as desk;
-use quantick_shell_runtime::ui_commands::{UiCommandHost, execute};
-use quantick_ui_model::command::UiCommand;
 
 pub(crate) use rail::Rail;
 
 /// Send what the tab asked last frame, draw the window and send what it
 /// asks; the tab's groups while it is open.
-pub(crate) fn settle<H>(
+pub(crate) fn settle<H: StrategyHand + ?Sized>(
     dock_tab: Option<crate::dock::DockTab>,
     host: &mut H,
     ctx: &egui::Context,
-) -> Option<Rail>
-where
-    H: UiCommandHost + ?Sized,
-{
+) -> Option<Rail> {
     if let Some(sent) = rail::take(ctx) {
-        _ = execute(host, UiCommand::StrategyDesk(sent));
+        hand_calls::strategy_desk(host, sent);
     }
     if let Some(sent) = window::show(host, ctx) {
-        _ = execute(host, UiCommand::StrategyDesk(sent));
+        hand_calls::strategy_desk(host, sent);
     }
     (dock_tab == Some(crate::dock::DockTab::Strategies)).then(|| Rail(desk::rail(host)))
 }
