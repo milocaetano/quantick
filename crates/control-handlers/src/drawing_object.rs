@@ -10,17 +10,16 @@
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::annotate::annotation_author;
-use crate::call::{journal_answer, parse};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::pane_marks::PaneMarks;
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
-use quantick_control::envelope::ActorContext;
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
-use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec, spec_descriptor};
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_drawings::{
     DrawingAuthor, DrawingId, DrawingTool, Drawings, EditRefusal, ObjectEdit, PaneEdit,
@@ -28,7 +27,7 @@ use quantick_drawings::{
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub const DRAWING_OBJECT_CAPABILITY_ID: &str = "annotate.drawing.set";
 
@@ -302,53 +301,53 @@ where
     H: AddressedPanePort<Pane: PaneMarks> + ?Sized,
     A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<DrawingObjectInput, DrawingObjectResult>(&DRAWING_OBJECT),
-        one,
-    )?;
-    registry.register(
-        spec_descriptor::<PaneDrawingsInput, PaneDrawingsResult>(&PANE_DRAWINGS),
-        all,
-    )
+    dock_call::<One, H, A>(registry)?;
+    dock_call::<All, H, A>(registry)
 }
 
-fn one<H: AddressedPanePort<Pane: PaneMarks> + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: DrawingObjectInput = parse(value)?;
-    let by = annotation_author(access, actor);
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let result = set(pane.marks(), &input, by.as_ref())?;
-    journal_answer(
-        access,
-        actor,
-        ANNOTATE_MODULE_ID,
-        DRAWING_OBJECT_EVENT_KIND,
-        Some("drawing_object"),
-        &result,
-    )
+/// `annotate.drawing.set`: edit one drawing of the addressed pane.
+pub struct One;
+
+impl<H: AddressedPanePort<Pane: PaneMarks> + ?Sized> Call<H> for One {
+    type Input = DrawingObjectInput;
+    type Answer = DrawingObjectResult;
+    const SPEC: CallSpec = CallSpec::journaled(DRAWING_OBJECT, DRAWING_OBJECT_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: DrawingObjectInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<DrawingObjectResult, ControlError> {
+        let by = annotation_author(cx.access, cx.actor);
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        set(pane.marks(), &input, by.as_ref())
+    }
+
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "drawing_object": answer })
+    }
 }
 
-fn all<H: AddressedPanePort<Pane: PaneMarks> + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: PaneDrawingsInput = parse(value)?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let result = set_all(pane.marks(), &input);
-    journal_answer(
-        access,
-        actor,
-        ANNOTATE_MODULE_ID,
-        PANE_DRAWINGS_EVENT_KIND,
-        Some("pane_drawings"),
-        &result,
-    )
+/// `annotate.drawings.set_all`: edit every drawing of the addressed pane.
+pub struct All;
+
+impl<H: AddressedPanePort<Pane: PaneMarks> + ?Sized> Call<H> for All {
+    type Input = PaneDrawingsInput;
+    type Answer = PaneDrawingsResult;
+    const SPEC: CallSpec = CallSpec::journaled(PANE_DRAWINGS, PANE_DRAWINGS_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: PaneDrawingsInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PaneDrawingsResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        Ok(set_all(pane.marks(), &input))
+    }
+
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "pane_drawings": answer })
+    }
 }
 
 /// Apply `input`'s op to the drawing it names in `drawings`, as one undo

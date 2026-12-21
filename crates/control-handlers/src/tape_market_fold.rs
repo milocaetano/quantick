@@ -1,37 +1,37 @@
 //! `orderflow.tape.market_fold.set` through the pane's order-flow config door:
 //! the asset's market-closed setting.
+use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::{register_typed, run_addressed_pane};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::flow_door::{self, FlowConfigPane};
-use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
+use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::tape_market_fold::{
     TAPE_MARKET_FOLD, TapeMarketFoldInput, TapeMarketFoldResult,
 };
-use serde_json::Value;
 
-pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    register_typed::<TapeMarketFoldInput, TapeMarketFoldResult, _, _>(
-        registry,
-        &TAPE_MARKET_FOLD,
-        set,
-    )
+    dock_call::<TapeMarketFold, H, A>(registry)
 }
 
-fn set<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    run_addressed_pane(
-        host,
-        input,
-        |parsed: &TapeMarketFoldInput| Ok((parsed.tab_id, parsed.pane_id, ())),
-        |pane, input, ()| apply_pane(pane, input),
-    )
+/// `tape_market_fold`: the call, run on the addressed pane.
+pub struct TapeMarketFold;
+
+impl<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized> Call<H> for TapeMarketFold {
+    type Input = TapeMarketFoldInput;
+    type Answer = TapeMarketFoldResult;
+    const SPEC: CallSpec = CallSpec::traced(TAPE_MARKET_FOLD);
+
+    fn run<A: JournalAccess>(
+        input: TapeMarketFoldInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TapeMarketFoldResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        apply_pane(pane, input)
+    }
 }
 
 fn apply_pane<P: FlowConfigPane + ?Sized>(

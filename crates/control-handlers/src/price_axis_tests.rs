@@ -2,11 +2,12 @@
 //! to do, and what each call refuses before anything moves.
 use super::*;
 use crate::test_support::{FakePane, FakeTab, FakeTape, FakeWindow};
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::codes;
 use quantick_control_wire::tape_view::TapeViewSnapshot;
 use quantick_orderflow::LaneWindow;
 use quantick_orderflow::tape_view::TapeEnd;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// One tab (id 1) whose pane (id 2) has no native tape.
 fn window() -> FakeWindow {
@@ -17,6 +18,36 @@ fn window() -> FakeWindow {
 
 fn pane(window: &FakeWindow) -> &FakePane {
     &window.tabs[0].panes[0]
+}
+
+fn set_price<H: AddressedPanePort<Pane: AxisPane> + ?Sized>(
+    host: &mut H,
+    _: &mut (),
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    let mut access = crate::test_support::FakeAccess::default();
+    crate::call::handler::<PriceAxis, H, crate::test_support::FakeAccess>()(
+        host,
+        &mut access,
+        actor,
+        input,
+    )
+}
+
+fn set_tape<H: AddressedPanePort<Pane: AxisPane> + ?Sized>(
+    host: &mut H,
+    _: &mut (),
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    let mut access = crate::test_support::FakeAccess::default();
+    crate::call::handler::<TapeView, H, crate::test_support::FakeAccess>()(
+        host,
+        &mut access,
+        actor,
+        input,
+    )
 }
 
 #[test]

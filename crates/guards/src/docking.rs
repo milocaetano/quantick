@@ -289,6 +289,127 @@ pub const CONVERTED: &[Converted] = &[
         retired: &["UiCommand::StrategyDesk"],
     },
     Converted {
+        family: "bubble_preset",
+        files: &["crates/control-handlers/src/bubble_preset.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "bubble_save",
+        files: &["crates/control-handlers/src/bubble_save.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "bubble_scale",
+        files: &["crates/control-handlers/src/bubble_scale.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "heatmap_look_set",
+        files: &["crates/control-handlers/src/heatmap_look_set.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "opening_scale",
+        files: &["crates/control-handlers/src/opening_scale.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "price_axis",
+        files: &["crates/control-handlers/src/price_axis.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "time_axis",
+        files: &["crates/control-handlers/src/time_axis.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "tape_fold",
+        files: &["crates/control-handlers/src/tape_fold.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "tape_market_fold",
+        files: &["crates/control-handlers/src/tape_market_fold.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "tape_view_set",
+        files: &["crates/control-handlers/src/tape_view_set.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "drawing_object",
+        files: &["crates/control-handlers/src/drawing_object.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
         family: "home_tab",
         files: &["crates/control-handlers/src/home_tab.rs"],
         refused: &[

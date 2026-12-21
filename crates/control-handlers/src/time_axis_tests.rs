@@ -2,8 +2,9 @@
 //! takes, and what the pane cannot show.
 use super::*;
 use crate::test_support::{FakePane, FakeTab, FakeTape, FakeWindow};
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::codes;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// One tab (id 1) whose pane (id 2) has no native tape.
 fn window() -> FakeWindow {
@@ -14,6 +15,21 @@ fn window() -> FakeWindow {
 
 fn pane(window: &FakeWindow) -> &FakePane {
     &window.tabs[0].panes[0]
+}
+
+fn reset_time<H: AddressedPanePort<Pane: AxisPane> + ?Sized>(
+    host: &mut H,
+    _: &mut (),
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    let mut access = crate::test_support::FakeAccess::default();
+    crate::call::handler::<TimeAxisReset, H, crate::test_support::FakeAccess>()(
+        host,
+        &mut access,
+        actor,
+        input,
+    )
 }
 
 #[test]
