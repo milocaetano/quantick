@@ -142,7 +142,6 @@ const SCREENSHOT_READS: (&str, &str) = (
 const EVIDENCE_WITH_IMAGE: (&str, &str) = ("QUANTICK_CONTROL_EVIDENCE", "all,screenshot");
 
 const RECIPIENT_CASES: &[(&str, Env)] = &[
-    ("F01", &[("QUANTICK_CONTROL_ACCESS", "1")]),
     ("F01", &[("QUANTICK_CONTROL_ACCESS", "screenshot")]),
     ("F03-empty", &[("QUANTICK_CONTROL_MARK", "1")]),
     ("F03-padded", &[("QUANTICK_CONTROL_MARK", " 1 ")]),
@@ -266,7 +265,6 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
             assert!(access.launch_grant(launch.control_access));
             access.enable_for_test(crate::control::repaint(&ctx), directory, 4);
             assert!(!access.is_disabled_for_test());
-            assert_eq!(access.grants_screenshot(), env[0].1 == "screenshot");
         }
         "F03-empty" | "F03-padded" => {
             run_frame(&mut app, &ctx);

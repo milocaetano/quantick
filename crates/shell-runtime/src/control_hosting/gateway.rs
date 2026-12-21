@@ -538,8 +538,19 @@ impl<W: ?Sized + 'static> ControlAccess<W> {
         self.request_enable(repaint, GatewayOptions::default());
     }
 
+    /// `QUANTICK_CONTROL_ACCESS`: tick the grant it asks for, then enable.
+    pub fn open_at_launch(
+        &mut self,
+        launch: ControlAccessLaunch,
+        repaint: impl Fn() + Send + Sync + 'static,
+    ) {
+        if self.launch_grant(launch) {
+            self.enable(repaint);
+        }
+    }
+
     /// Tick the grant `launch` asks for, as the panel's checkboxes would;
-    /// answers whether access opens. Boot then calls [`Self::enable`].
+    /// answers whether access opens.
     pub fn launch_grant(&mut self, launch: ControlAccessLaunch) -> bool {
         if launch == ControlAccessLaunch::Screenshot {
             let ids: Vec<PermissionId> = (self.contract.selectable_permissions())
