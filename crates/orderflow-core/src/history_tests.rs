@@ -951,3 +951,79 @@ fn a_diff_stream_reports_its_far_edge_removals() {
         ]
     );
 }
+
+/// Each row applies one event to a synchronized history under a one-second
+/// retention: only an event that replaces what the history held advances
+/// its epoch; an extension, a print or a retention cut never does.
+#[test]
+fn only_a_replacing_event_advances_the_epoch() {
+    type Event = fn(&mut LiquidityHistory);
+    let rows: [(&str, Event, bool); 7] = [
+        (
+            "delta",
+            |history| {
+                let delta = BookDelta::new(11, 11, vec![level("99", "7")], vec![]);
+                history.apply_delta(200, &delta).unwrap();
+            },
+            false,
+        ),
+        (
+            "print",
+            |history| history.record_aggression(&trade(1, 200, Side::Buy)),
+            false,
+        ),
+        (
+            "retention cut",
+            |history| {
+                let delta = BookDelta::new(11, 11, vec![level("99", "7")], vec![]);
+                history.apply_delta(5_000, &delta).unwrap();
+            },
+            false,
+        ),
+        (
+            "snapshot",
+            |history| history.install_snapshot(200, 2, snapshot(20)).unwrap(),
+            true,
+        ),
+        (
+            "gap",
+            |history| history.mark_gap(200, "test").unwrap(),
+            true,
+        ),
+        (
+            "grouping reset",
+            |history| {
+                history.reset_price_grouping(Decimal::TWO).unwrap();
+            },
+            true,
+        ),
+        (
+            "grouping resize",
+            |history| {
+                history.resize_capture_grouping(Decimal::TWO).unwrap();
+            },
+            true,
+        ),
+    ];
+    for (name, event, advances) in rows {
+        let mut history = LiquidityHistory::new(CaptureConfig {
+            retention_ms: 1_000,
+            ..enabled_config()
+        });
+        history.install_snapshot(100, 1, snapshot(10)).unwrap();
+        let before = history.epoch();
+        event(&mut history);
+        assert_eq!(history.epoch() != before, advances, "{name}");
+    }
+}
+
+/// A history that replaces another starts past its epoch, so no cache built
+/// on the old one matches the new, even after as many events.
+#[test]
+fn a_succeeding_history_never_reuses_its_predecessors_epoch() {
+    let mut old = LiquidityHistory::new(enabled_config());
+    old.install_snapshot(100, 1, snapshot(10)).unwrap();
+    let mut new = LiquidityHistory::new(enabled_config()).succeeding(old.epoch());
+    new.install_snapshot(100, 1, snapshot(10)).unwrap();
+    assert!(new.epoch() > old.epoch());
+}

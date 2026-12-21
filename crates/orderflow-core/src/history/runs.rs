@@ -39,6 +39,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         });
         self.pending_gap = Some(self.gaps.len() - 1);
         self.counters.gaps += 1;
+        self.epoch = self.epoch.wrapping_add(1);
     }
 
     pub(super) fn complete_pending_gap(&mut self, timestamp_ms: i64, generation: u64) {

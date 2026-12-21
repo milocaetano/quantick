@@ -593,7 +593,7 @@ fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
             &mut facts,
             previous.as_ref(),
             SealInputs {
-                key: TapeKey::of(history.config(), 100),
+                key: TapeKey::of(&history, 100),
                 seal_from_ms: history.latest_ms(),
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: history.counters().aggressions_recorded,
@@ -744,6 +744,7 @@ fn a_seal_on_another_native_grid_starts_a_new_lineage() {
     use crate::projection::{SealInputs, TapeKey, seal_tape};
     let inputs = |native_width: Decimal| SealInputs {
         key: TapeKey {
+            history: 0,
             fold: Arc::new(HeatmapConfig::default().tape_fold()),
             window_ms: 100,
             native_width,
