@@ -502,8 +502,20 @@ pub(super) fn project_lane_heat_scaled(
         }
     }
     let mut drafts = Vec::with_capacity(runs.len() + current.len());
-    for run in &runs {
-        drafts.extend(bands(run, false, &mut rows).map(|band| band.2));
+    let mut orders: Vec<chunk_tiles::Order> = Vec::with_capacity(runs.len());
+    for depth in &runs {
+        let run = &depth.run;
+        let order = (
+            run.start_ms,
+            run.end_ms,
+            run.generation,
+            run.side == quantick_orderbook::BookSide::Ask,
+            run.price_bucket,
+        );
+        for (_, _, draft) in bands(depth, false, &mut rows) {
+            drafts.push(draft);
+            orders.push(order);
+        }
     }
     let mut lead_drafts: Vec<DraftCell> = lead
         .iter()
@@ -518,8 +530,7 @@ pub(super) fn project_lane_heat_scaled(
         // cap to the current book.
         let room = config.max_visible_cells.saturating_sub(sealed.cells.len());
         let (fresh, dropped) = finish_capped(drafts, heat_key, config, room);
-        let mut cells = sealed.cells;
-        cells.extend(fresh);
+        let mut cells = in_sweep_order(sealed.cells, fresh, &orders, dropped == 0);
         // Only a cap below one band a chunk leaves more: cut it across the
         // window.
         let over = cells.len().saturating_sub(config.max_visible_cells);
@@ -537,6 +548,39 @@ pub(super) fn project_lane_heat_scaled(
     lead_drafts.truncate(room);
     cells.extend(finish_with_priority(lead_drafts, heat_key, config, false).0);
     (cells, dropped, source.map(|(_, source)| source))
+}
+
+/// The sealed chunks' bands and the fresh ones, in the order one sweep of
+/// the window lists their runs, then the current book's rows: what the
+/// lane drew before its chunks were sealed. `fresh` holds one band for each
+/// of `orders` first, in their order, when `in_order` (the cap dropped
+/// none of them); otherwise the cap's order is kept after the sealed bands.
+fn in_sweep_order(
+    sealed: Vec<(chunk_tiles::Order, HeatmapCell)>,
+    fresh: Vec<HeatmapCell>,
+    orders: &[chunk_tiles::Order],
+    in_order: bool,
+) -> Vec<HeatmapCell> {
+    let mut cells = Vec::with_capacity(sealed.len() + fresh.len());
+    let mut fresh = fresh.into_iter();
+    let mut sealed = sealed;
+    // A tile lists its chunk's runs by their own start; the window clips
+    // the first chunk's.
+    sealed.sort_unstable_by_key(|(order, _)| *order);
+    if in_order {
+        let mut runs = orders.iter().zip(fresh.by_ref()).peekable();
+        for (order, cell) in sealed {
+            while let Some((_, earlier)) = runs.next_if(|(other, _)| **other < order) {
+                cells.push(earlier);
+            }
+            cells.push(cell);
+        }
+        cells.extend(runs.map(|(_, cell)| cell));
+    } else {
+        cells.extend(sealed.into_iter().map(|(_, cell)| cell));
+    }
+    cells.extend(fresh);
+    cells
 }
 
 #[cfg(test)]

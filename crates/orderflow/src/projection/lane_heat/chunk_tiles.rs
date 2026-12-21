@@ -31,6 +31,10 @@ use crate::projection::heat_cells::{DraftCell, HeatKey, PriceRows, coloured};
 use crate::projection::model::{HeatmapCell, PriceWindow};
 use crate::timeline::BarTimeline;
 
+/// A band's place in the order one sweep of the window lists its run in:
+/// start (clipped to the window), end, generation, ask side, bucket.
+pub(super) type Order = (i64, i64, u64, bool, Decimal);
+
 /// The span of one sealed chunk of market time.
 pub(crate) const CHUNK_MS: i64 = 30_000;
 
@@ -114,7 +118,8 @@ impl ChunkCut<'_> {
 /// fresh as a tile cuts and counts it.
 #[derive(Debug, Default)]
 pub(super) struct Sealed {
-    pub(super) cells: Vec<HeatmapCell>,
+    /// The placed bands, each with its run's place in the sweep's order.
+    pub(super) cells: Vec<(Order, HeatmapCell)>,
     /// Bands the chunks' cap left out.
     pub(super) dropped: usize,
     pub(super) fresh: Vec<(i64, i64)>,
@@ -211,7 +216,8 @@ impl ChunkTiles {
                     build(cut, chunk_ms, band, restarted)
                 }
             };
-            sealed.dropped += place(&tile, chunk_ms, &x, rows, tile_cap, &mut sealed.cells);
+            let at = (chunk_ms, cut.start_ms);
+            sealed.dropped += place(&tile, at, &x, rows, tile_cap, &mut sealed.cells);
             kept.insert(0, tile);
             kept.truncate(TILES_PER_CHUNK);
         }
@@ -337,34 +343,45 @@ fn build(cut: &ChunkCut<'_>, chunk_ms: i64, band: (Decimal, Decimal), restarted:
 /// them, strongest first, in the sweep's order; returns how many it left out.
 fn place(
     tile: &Tile,
-    chunk_ms: i64,
+    (chunk_ms, from_ms): (i64, i64),
     x: &impl Fn(i64) -> f64,
     rows: &mut PriceRows,
     cap: usize,
-    cells: &mut Vec<HeatmapCell>,
+    cells: &mut Vec<(Order, HeatmapCell)>,
 ) -> usize {
     let placed = |band: &Band, rows: &mut PriceRows| {
         let (y0, y1) = rows.get(band.price_bucket)?;
-        let (x0, x1) = (
-            x(chunk_ms + i64::from(band.from)),
-            x(chunk_ms + i64::from(band.to)),
+        let (start_ms, end_ms) = (
+            chunk_ms + i64::from(band.from),
+            chunk_ms + i64::from(band.to),
         );
-        (x1 > x0).then_some(HeatmapCell {
-            generation: band.generation,
-            side: band.side,
-            price_bucket: band.price_bucket,
-            quantity: band.quantity,
-            x0,
-            x1,
-            y0,
-            y1,
-            intensity: band.intensity,
-            alpha: band.alpha,
-            carried: false,
-            time_averaged: false,
-            current_book: false,
-            lead_span: None,
-        })
+        let (x0, x1) = (x(start_ms), x(end_ms));
+        let order = (
+            start_ms.max(from_ms),
+            end_ms,
+            band.generation,
+            band.side == RestingSide::Ask,
+            band.price_bucket,
+        );
+        (x1 > x0).then_some((
+            order,
+            HeatmapCell {
+                generation: band.generation,
+                side: band.side,
+                price_bucket: band.price_bucket,
+                quantity: band.quantity,
+                x0,
+                x1,
+                y0,
+                y1,
+                intensity: band.intensity,
+                alpha: band.alpha,
+                carried: false,
+                time_averaged: false,
+                current_book: false,
+                lead_span: None,
+            },
+        ))
     };
     let from = cells.len();
     cells.extend(tile.bands.iter().filter_map(|band| placed(band, rows)));
