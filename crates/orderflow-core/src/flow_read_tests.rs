@@ -3,7 +3,7 @@ use std::ops::ControlFlow;
 use std::str::FromStr as _;
 
 use quantick_engine::{Side, Trade};
-use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
+use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSide, BookSnapshot};
 use rust_decimal::Decimal;
 
 use super::*;
@@ -697,40 +697,48 @@ fn a_capped_exact_log_reports_its_floor_and_stays_exact_after_it() {
     assert_eq!(reduction_facts(&events), expected);
 }
 
+/// `history` resynced at 600 onto a new image of `bids` and asks 101 at 1
+/// and 102 at 5, then `delta_bids` at 700; and its reductions over
+/// `[100, 1_000)` with how the read ended, ordered as [`reduction_facts`].
+fn resynced(
+    mut history: LiquidityHistory,
+    bids: Vec<BookLevel>,
+    delta_bids: Vec<BookLevel>,
+) -> (
+    LiquidityHistory,
+    Vec<(i64, u8, Decimal, Decimal, Decimal)>,
+    FlowReadEnd,
+) {
+    let asks = vec![level("101", "1"), level("102", "5")];
+    let snapshot = BookSnapshot::new(20, bids, asks, BookCoverage::Full);
+    history.install_snapshot(600, 2, snapshot).unwrap();
+    let delta = BookDelta::new(21, 21, delta_bids, vec![]);
+    history.apply_delta(700, &delta).unwrap();
+    let (events, end) = read(|visit| history.reductions(window(100, 1_000, 64), 1, visit));
+    (history, reduction_facts(&events), end)
+}
+
 #[test]
 fn a_gap_then_a_new_snapshot_reads_no_reduction_across_them() {
     let mut history = history(config());
     history.mark_gap(500, "test_gap").unwrap();
-    // Bid 100 is back at 6 and ask 101 at 1: neither the gap nor the new
-    // image is compared with the book before the gap.
-    let snapshot = BookSnapshot::new(
-        20,
-        vec![level("99", "8"), level("100", "6")],
-        vec![level("101", "1"), level("102", "5")],
-        BookCoverage::Full,
+    // Bid 99 stood at 8 before the gap and the new image shows it at 5: a
+    // read comparing the image with the book before the gap would see it
+    // fall. Neither the gap nor the image is a reduction.
+    let (_, facts, end) = resynced(
+        history,
+        vec![level("99", "5"), level("100", "6")],
+        vec![level("100", "2")],
     );
-    history.install_snapshot(600, 2, snapshot).unwrap();
-    let delta = BookDelta::new(21, 21, vec![level("100", "2")], vec![]);
-    history.apply_delta(700, &delta).unwrap();
-    let (events, end) = read(|visit| history.reductions(window(100, 1_000, 64), 1, visit));
     assert_eq!(end, FlowReadEnd::Complete);
-    let facts: Vec<_> = events
-        .iter()
-        .map(|event| {
-            (
-                event.timestamp_ms,
-                event.price_bucket,
-                event.before,
-                event.after,
-            )
-        })
-        .collect();
+    let bid = side_key(BookSide::Bid);
+    let ask = side_key(BookSide::Ask);
     assert_eq!(
         facts,
         [
-            (200, dec("100"), dec("3"), dec("1")),
-            (300, dec("101"), dec("4"), dec("1")),
-            (700, dec("100"), dec("6"), dec("2")),
+            (200, bid, dec("100"), dec("3"), dec("1")),
+            (300, ask, dec("101"), dec("4"), dec("1")),
+            (700, bid, dec("100"), dec("6"), dec("2")),
         ]
     );
 }
@@ -739,16 +747,11 @@ fn a_gap_then_a_new_snapshot_reads_no_reduction_across_them() {
 fn a_grouping_reset_reads_only_the_new_buckets() {
     let mut history = history(config());
     history.reset_price_grouping(dec("2")).unwrap();
-    let snapshot = BookSnapshot::new(
-        20,
+    let (history, facts, end) = resynced(
+        history,
         vec![level("99", "8"), level("100", "6")],
-        vec![level("101", "1"), level("102", "5")],
-        BookCoverage::Full,
+        vec![level("99", "7"), level("100", "2")],
     );
-    history.install_snapshot(600, 2, snapshot).unwrap();
-    let delta = BookDelta::new(21, 21, vec![level("99", "7"), level("100", "2")], vec![]);
-    history.apply_delta(700, &delta).unwrap();
-    let (events, end) = read(|visit| history.reductions(window(100, 1_000, 64), 1, visit));
     assert_eq!(
         end,
         FlowReadEnd::ClippedByRetention {
@@ -757,22 +760,12 @@ fn a_grouping_reset_reads_only_the_new_buckets() {
         "the reset dropped everything before the new snapshot"
     );
     assert_eq!(history.meta().base_grouping, dec("2"));
-    let facts: Vec<_> = events
-        .iter()
-        .map(|event| {
-            (
-                event.timestamp_ms,
-                event.price_bucket,
-                event.before,
-                event.after,
-            )
-        })
-        .collect();
+    let bid = side_key(BookSide::Bid);
     assert_eq!(
         facts,
         [
-            (700, dec("100"), dec("6"), dec("2")),
-            (700, dec("98"), dec("8"), dec("7")),
+            (700, bid, dec("98"), dec("8"), dec("7")),
+            (700, bid, dec("100"), dec("6"), dec("2")),
         ]
     );
 }

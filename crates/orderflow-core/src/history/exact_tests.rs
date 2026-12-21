@@ -104,8 +104,9 @@ fn exact_log_bench() {
     let history = last.unwrap();
     let median_ns = laps[ROUNDS / 2].as_nanos() as f64 / UPDATES as f64;
     println!(
-        "ingest: {median_ns:.0} ns per update (median of {ROUNDS}); display runs {} archived, \
-         {} bytes per 10k updates; exact log {} records, {} bytes per 10k updates",
+        "ingest: {median_ns:.0} ns per update (median of {ROUNDS}); display runs {} archived; \
+         history {} bytes per 10k updates, both sides; exact log {} records, {} bytes per 10k \
+         updates",
         history.archived_run_count(),
         history.approximate_history_bytes(),
         history.exact_runs().count(),
