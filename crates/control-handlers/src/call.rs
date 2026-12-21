@@ -17,7 +17,7 @@ use quantick_control::{
     id::ErrorCode,
     registry::{CapabilityDescriptor, RegistryError},
 };
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::{ActionRegistry, ActionResolver, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::CommandId;
@@ -238,8 +238,8 @@ pub trait Resolved<H: ?Sized>: Call<H> {
     fn resolve(asked: Self::Asked, host: &H) -> Result<Self::Input, ControlError>;
 }
 
-/// Dock `C`, publishing [`Resolved::Asked`] as its input and recording the
-/// settled input in the control trace.
+/// Dock `C`, publishing [`Resolved::Asked`] as its input and, when the spec
+/// records in a replay's trace, recording the settled input there.
 ///
 /// # Errors
 ///
@@ -250,12 +250,21 @@ where
     H: ?Sized,
     A: JournalAccess,
 {
-    registry.register_resolved(
-        spec_descriptor::<C::Asked, C::Answer>(&C::SPEC.spec),
-        erased::<C, H, A>,
-        |host, _actor, input| answer(&C::resolve(parse(&input)?, host)?),
-        quantick_control::schema::generated_schema::<C::Input>(),
-    )
+    let descriptor = spec_descriptor::<C::Asked, C::Answer>(&C::SPEC.spec);
+    let resolve: ActionResolver<H> =
+        |host, _actor, input| answer(&C::resolve(parse(&input)?, host)?);
+    let schema = quantick_control::schema::generated_schema::<C::Input>();
+    match C::SPEC.replay {
+        ReplayTrace::Recorded => {
+            registry.register_resolved(descriptor, erased::<C, H, A>, resolve, schema)
+        }
+        ReplayTrace::Excluded => registry.register_resolved_outside_replay(
+            descriptor,
+            erased::<C, H, A>,
+            resolve,
+            schema,
+        ),
+    }
 }
 
 /// The handler [`dock_call`] docks for `C`, for a test that drives one call.
