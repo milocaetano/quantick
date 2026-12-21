@@ -446,8 +446,10 @@ fn a_replayed_hand_act_keeps_the_hands_exemption_from_open_settings() {
     let mut automation = FakeWindow::assistant();
     automation.actor_kind = ActorKind::Automation;
     let mut run = |recorded: Option<ActorKind>| {
-        let mut access = FakeAccess::default();
-        access.replayed = recorded.map(|kind| (kind, "recorded".to_owned()));
+        let mut access = FakeAccess {
+            replayed: recorded.map(|kind| (kind, "recorded".to_owned())),
+            ..FakeAccess::default()
+        };
         (action.handler)(&mut window, &mut access, &automation, &call.input)
     };
     assert!(run(None).is_err(), "unrecorded automation waits");
