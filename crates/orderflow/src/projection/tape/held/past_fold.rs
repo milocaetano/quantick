@@ -11,7 +11,7 @@
 //! only on the same placement, else every cell is placed again. The book
 //! beside the tape goes on from its own last read (`past_book.rs`).
 //!
-//! A fold bounded to pieces ([`super::FoldStep`]) covers only the windows
+//! A fold bounded to pieces ([`crate::projection::FoldStep`]) covers only the windows
 //! it reached, [`FoldRead::folded`]; the next one copies those and folds on,
 //! so a tape folded piece by piece equals one folded at once. The last whole
 //! tape is a second source: a pan that leaves its blocks copies what they
@@ -19,12 +19,12 @@
 
 use std::sync::{Arc, Weak};
 
-use super::dots::window_start;
-use super::tape_reuse::clipped;
-use super::tiers::TapeExecutionGeometry;
-use super::{HeatmapProjection, PastTape, TapeKey, VolumeDots};
 use crate::LiquidityHistory;
 use crate::history::CoverageSegment;
+use crate::projection::dots::window_start;
+use crate::projection::tape_reuse::clipped;
+use crate::projection::tiers::TapeExecutionGeometry;
+use crate::projection::{HeatmapProjection, PastTape, TapeKey, VolumeDots};
 use crate::rebuild_cause::{TapeFold, TapeRefold};
 
 /// What a held tape's marks were folded from, kept beside it so the next fold
@@ -46,32 +46,32 @@ pub(crate) struct HeldFold {
 
 /// What one fold of a held tape read.
 #[derive(Debug, Clone)]
-pub(super) struct FoldRead {
-    pub(super) key: TapeKey,
+pub(in crate::projection) struct FoldRead {
+    pub(in crate::projection) key: TapeKey,
     /// Prints recorded when it was folded.
-    pub(super) recorded: u64,
+    pub(in crate::projection) recorded: u64,
     /// Where its walk of the tape stopped
     /// ([`LiquidityHistory::aggressions_between`]).
-    pub(super) reach_ms: i64,
+    pub(in crate::projection) reach_ms: i64,
     /// The coverage its prints were keyed on.
-    pub(super) coverage: Vec<CoverageSegment>,
+    pub(in crate::projection) coverage: Vec<CoverageSegment>,
     /// The geometry its marks were placed on.
-    pub(super) placement: Option<TapeExecutionGeometry>,
+    pub(in crate::projection) placement: Option<TapeExecutionGeometry>,
     /// The windows its cells cover, `[from, until)`: the blocks, or what a
-    /// fold bounded to pieces reached so far ([`super::FoldStep`]).
-    pub(super) folded: (i64, i64),
+    /// fold bounded to pieces reached so far ([`crate::projection::FoldStep`]).
+    pub(in crate::projection) folded: (i64, i64),
 }
 
 impl PastFold {
     /// The windows its tape's cells cover ([`FoldRead::folded`]).
-    pub(super) fn folded(&self) -> (i64, i64) {
+    pub(in crate::projection) fn folded(&self) -> (i64, i64) {
         self.read.folded
     }
 }
 
 impl FoldRead {
     /// This read, as the description of `projection`, the fold it made.
-    pub(super) fn of(self, projection: &Arc<HeatmapProjection>) -> PastFold {
+    pub(in crate::projection) fn of(self, projection: &Arc<HeatmapProjection>) -> PastFold {
         PastFold {
             of: Arc::downgrade(projection),
             read: self,
@@ -81,17 +81,17 @@ impl FoldRead {
 
 /// The windows `[from_ms, until_ms)` a fold copies from `tape`, its last one,
 /// and whether its marks may be copied too.
-pub(super) struct Kept<'a> {
-    pub(super) from_ms: i64,
-    pub(super) until_ms: i64,
-    pub(super) tape: &'a PastTape,
-    pub(super) placement: Option<&'a TapeExecutionGeometry>,
+pub(in crate::projection) struct Kept<'a> {
+    pub(in crate::projection) from_ms: i64,
+    pub(in crate::projection) until_ms: i64,
+    pub(in crate::projection) tape: &'a PastTape,
+    pub(in crate::projection) placement: Option<&'a TapeExecutionGeometry>,
 }
 
 /// What a fold of the blocks `[from_ms, until_ms)`, walking the tape as far
 /// as `reach_ms`, may copy from `previous`, the held tape and what it was
 /// folded from; otherwise why every block is folded again.
-pub(super) fn kept<'a>(
+pub(in crate::projection) fn kept<'a>(
     previous: Option<(&'a PastTape, &'a PastFold)>,
     history: &LiquidityHistory,
     dots: &VolumeDots,
@@ -154,7 +154,7 @@ pub(super) fn kept<'a>(
 
 /// The better of two copies: the one that copies more windows, else the
 /// first one's refusal.
-pub(super) fn wider<'a>(
+pub(in crate::projection) fn wider<'a>(
     first: Result<Kept<'a>, TapeRefold>,
     second: Result<Kept<'a>, TapeRefold>,
 ) -> Result<Kept<'a>, TapeRefold> {
@@ -170,7 +170,7 @@ pub(super) fn wider<'a>(
 }
 
 /// What a fold that copied `kept`, or could not, did with the held tape.
-pub(super) fn outcome(kept: &Result<Kept<'_>, TapeRefold>) -> TapeFold {
+pub(in crate::projection) fn outcome(kept: &Result<Kept<'_>, TapeRefold>) -> TapeFold {
     kept.as_ref()
         .map_or_else(|cause| TapeFold::Refolded(*cause), |_| TapeFold::Continued)
 }

@@ -17,6 +17,39 @@ use crate::history::{AggressorSide, RestingSide};
 
 use super::constants::SMALLER_DOT_OVERLAP_SHARE;
 
+/// The live tape: its frame, presentation, geometry and pending prints.
+pub(in crate::projection) mod live {
+    pub(in crate::projection) mod pending;
+    pub(in crate::projection) mod pending_overlay;
+    pub(in crate::projection) mod tape_display;
+    pub(in crate::projection) mod tape_frame;
+    pub(in crate::projection) mod tape_geometry;
+}
+
+/// The tape held at a past instant, and the book and heat beside it.
+pub(in crate::projection) mod held {
+    pub(in crate::projection) mod past_book;
+    pub(in crate::projection) mod past_fold;
+    pub(in crate::projection) mod past_heat;
+    pub(in crate::projection) mod past_tape;
+}
+
+/// Prints grouped into dots: tiers, native cells, groups and their memory.
+pub(in crate::projection) mod aggregate {
+    pub(in crate::projection) mod native_cells;
+    pub(in crate::projection) mod tape_group;
+    pub(in crate::projection) mod tape_memory;
+    pub(in crate::projection) mod tiers;
+}
+
+/// What a pass may keep of the tape, and the rebuilds run beside the frame.
+pub(in crate::projection) mod seal {
+    pub(in crate::projection) mod tape_rebuild;
+    pub(in crate::projection) mod tape_rebuild_thread;
+    pub(in crate::projection) mod tape_reuse;
+    pub(in crate::projection) mod tape_seal;
+}
+
 /// The linear drawing space of the tape, after any common edge padding.
 /// Both the painter and this projection must use the same effective span.
 #[derive(Debug, Clone, Copy, PartialEq)]

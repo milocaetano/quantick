@@ -61,8 +61,8 @@ The engine's caches, and what each one is keyed on:
 | `SettledCache.half` (`engine_project.rs`) | the settled half last built | layout, dot rungs, seam, bar timeline and history versions; new history waits for `SettledAge::Due` |
 | `SettledCache.blocks` (`projection/heat_blocks.rs`) | each sealed bar's heat, its tile (`heat_blocks/tiles.rs`), and on a native tape its reductions (`heat_blocks/marks.rs`) | bar open, under epochs compared by value (the marks' also hold the settings they read; a tile its cap share, opacity, row ranking and the history's restart cutoff) |
 | `LiveKey` + last frame (`engine_project.rs`) | the last frame | the request, the history version, the settings but painter-only ones, whether a tape is held; a drag builds every frame it asks for (about 3-5 ms on the full-depth book, the sealed bars' tiles shared, beside a tape too; a bar seen only at the slice's right edge is swept each frame) |
-| `TapeSeal` (`projection/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
-| `ViewAsk.held` (`engine_past_tape.rs`) | the tape held at a past instant; what its cells were folded from (`projection/past_fold.rs`), so the next fold copies the windows no print since reached; where its book sweep stopped and the coloured bands of the runs that ended before then (`projection/past_book.rs`) | the tape: its own end, window and price rows (`PastTape::reused_at`); the fold: its `TapeKey`, prints recorded, coverage and mark placement; the book: its blocks, lead, price rows, grouping, the settings, snapshots and gaps, the sweep's start, and no prune reaching the runs it read |
+| `TapeSeal` (`projection/tape/seal/tape_seal.rs`) | the native tape's sealed cells, for the next pass and the painter | its `TapeKey`: the settings the fold reads, window and native bucket |
+| `ViewAsk.held` (`engine_past_tape.rs`) | the tape held at a past instant; what its cells were folded from (`projection/tape/held/past_fold.rs`), so the next fold copies the windows no print since reached; where its book sweep stopped and the coloured bands of the runs that ended before then (`projection/tape/held/past_book.rs`) | the tape: its own end, window and price rows (`PastTape::reused_at`); the fold: its `TapeKey`, prints recorded, coverage and mark placement; the book: its blocks, lead, price rows, grouping, the settings, snapshots and gaps, the sweep's start, and no prune reaching the runs it read |
 | `LaneFold` (`projection/lane_heat/lane_fold.rs`) | the averaged lane's closed runs | the runs it folded |
 
 The desktop chart is the first consumer: `book_worker` owns one `BookEngine`
@@ -78,9 +78,9 @@ Which file owns each half, and what it writes:
 | --- | --- | --- | --- |
 | settled | `engine_project.rs` → `projection.rs` `project_settled`, `projection/heat_blocks.rs` | `HEATMAP_SETTLED_REBUILT` | `settled_rebuild_causes`, `recent_settled_rebuild_causes` |
 | live | `engine_project.rs` → `projection.rs` `project_live`, `projection/lane_heat.rs` | — | `live_rebuild_causes` |
-| live native tape | `projection/tape_reuse.rs`, `projection/tape_seal.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=live` | `tape_continued`, `tape_refold_causes` |
-| held tape | `engine_past_tape.rs` → `projection/past_tape.rs`, `projection/past_fold.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held` | `held_tape_fold_ms`, `held_tape_continued`, `held_tape_refold_causes`, `held_fold_pending_pieces` |
-| held book | `projection/past_book.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held_book` | `held_book_read_ms`, `held_book_continued`, `held_book_reread_causes` |
+| live native tape | `projection/tape/seal/tape_reuse.rs`, `projection/tape/seal/tape_seal.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=live` | `tape_continued`, `tape_refold_causes` |
+| held tape | `engine_past_tape.rs` → `projection/tape/held/past_tape.rs`, `projection/tape/held/past_fold.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held` | `held_tape_fold_ms`, `held_tape_continued`, `held_tape_refold_causes`, `held_fold_pending_pieces` |
+| held book | `projection/tape/held/past_book.rs` | `HEATMAP_TAPE_FOLD_CHANGED` `tape=held_book` | `held_book_read_ms`, `held_book_continued`, `held_book_reread_causes` |
 | frame stages | `frame_stages.rs` | — | `frame_stages` |
 | settings | `engine_settings.rs` | `HEATMAP_CONFIG_CHANGED` | — |
 
@@ -106,7 +106,7 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `max_visible_cells`; a held band keeps its rows and colour until the
   price window, scale or settings move), shares the tape's
   sealed native cells with the last publication instead of copying them
-  (`projection/native_cells.rs`: each cell is cloned once, when it is
+  (`projection/tape/aggregate/native_cells.rs`: each cell is cloned once, when it is
   sealed), matches and places the window's reductions again,
   and joins the settled half's bands into a new list;
   `full_depth_projection_cost` measures it per window, past retention
@@ -128,7 +128,7 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `HEATMAP_CONFIG_CHANGED` line names its `changed_field`.
 - **Whether the tape was folded again.** A live pass copies the native
   tape's sealed cells and folds only the prints after the seal
-  (`projection/tape_reuse.rs`); otherwise it folds the whole tape again,
+  (`projection/tape/seal/tape_reuse.rs`); otherwise it folds the whole tape again,
   which costs what the window holds. `tape_continued` counts the passes that
   continued and `tape_refold_causes` the ones that did not, by cause:
   `unsealed` (nothing sealed yet), `fold_settings`, `window`, `bucket`,
@@ -146,11 +146,11 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   `live_projection_ms`: `held_tape_fold_ms` is the newest fold's, its book
   included. A fold copies the cells of the windows its last fold covered and
   no print since reached, and folds only new prints and a block a pan
-  exposed (`projection/past_fold.rs`); `held_tape_continued` counts those.
+  exposed (`projection/tape/held/past_fold.rs`); `held_tape_continued` counts those.
   `held_tape_refold_causes` counts the folds of every block: `unsealed`
   (the first since the hold), `moved` (a jump to blocks the last fold shares
   none of), and the live tape's codes. A fold goes a few pieces of market
-  time a worker pass (`FoldStep`, `projection/past_tape.rs`;
+  time a worker pass (`FoldStep`, `projection/tape/held/past_tape.rs`;
   `HELD_FOLD_PIECES_PER_PASS` and `HELD_BOOK_PIECES_PER_FOLD_PIECE` in
   `projection/constants.rs`), each pass going on from the last, so neither a
   first hold, a pan to other blocks nor a tape setting freezes the app.
@@ -168,7 +168,7 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
 - **Whether the held book was read again.** A held tape near now reads its
   book again as the book arrives. A read goes on from where the last one
   stopped, sweeping only the runs that changed since and copying the bands
-  of runs that ended before then (`projection/past_book.rs`);
+  of runs that ended before then (`projection/tape/held/past_book.rs`);
   `held_book_continued` counts those, and `held_book_read_ms` is the newest
   read's cost. `held_book_reread_causes` counts the reads of the whole book:
   `unsealed` (the first since the hold), `moved`, `fold_settings`,

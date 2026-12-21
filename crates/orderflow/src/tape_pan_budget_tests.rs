@@ -261,7 +261,7 @@ fn a_pan_step_after_new_prints_over_the_book_continues_the_held_fold() {
 
 /// With the tape's book drawn, a pan step after a delta reads only what the
 /// book recorded since its last read: the held book goes on from there
-/// (`projection/past_book.rs`) at a fraction of what reading it costs. So it
+/// (`projection/tape/held/past_book.rs`) at a fraction of what reading it costs. So it
 /// does in a session past retention, every delta truncating the history
 /// behind the held window, a bid in the window resting since before the
 /// cutoff: the tapes' folds go on across the cut too, as it lies before what

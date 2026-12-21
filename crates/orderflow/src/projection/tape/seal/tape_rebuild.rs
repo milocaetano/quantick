@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{self, AtomicBool};
 
-use super::{
+use crate::projection::{
     TapeDotFrame, TapeDotMemory, TapeFrameInputs, TapeRebuild, TapeWork,
     project_retained_tape_frame, project_tape_frame_with_overlay, tape_frame_work,
 };

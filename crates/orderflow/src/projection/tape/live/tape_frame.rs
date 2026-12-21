@@ -4,13 +4,13 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use super::{
+use crate::LiveEdge;
+use crate::config::theme::OrderflowRenderStyle;
+use crate::projection::{
     AggressionPrimitive, HeatmapProjection, PastTape, PastTapeMemory, PriceWindow, TapeDotFrame,
     TapeDotGeometry, TapeDotMemory, TapeDotView, TapeFacts, TapeOverlay, TapeSource, TapeWork,
     draws_bubble, merge_tape_dots, position_tape_at,
 };
-use crate::LiveEdge;
-use crate::config::theme::OrderflowRenderStyle;
 
 /// Merge a frame's tape into the dots a painter draws.
 ///

@@ -30,25 +30,12 @@ mod heat_tiles;
 mod lane_heat;
 mod market_transform;
 mod model;
-mod native_cells;
-mod past_book;
-mod past_fold;
-mod past_heat;
-mod past_tape;
-mod pending;
-mod pending_overlay;
 mod reduction_band;
 mod tape;
-mod tape_display;
-mod tape_frame;
-mod tape_geometry;
-mod tape_group;
-mod tape_memory;
-mod tape_rebuild;
-mod tape_rebuild_thread;
-mod tape_reuse;
-mod tape_seal;
-mod tiers;
+use tape::aggregate::{native_cells, tape_group, tape_memory, tiers};
+use tape::held::{past_book, past_fold, past_heat, past_tape};
+use tape::live::{pending, pending_overlay, tape_display, tape_frame, tape_geometry};
+use tape::seal::{tape_rebuild, tape_rebuild_thread, tape_reuse, tape_seal};
 
 pub use bbo_lines::{
     BboLine, BboPath, BboStroke, StepPoint, bbo_hidden_caption, bbo_lines, bbo_outward_offset_px,

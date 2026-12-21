@@ -1,20 +1,20 @@
 //! The book beside a tape held at a past instant.
 //!
 //! A past tape reads the runs the history kept for its own blocks, cut by the
-//! live frame's rules ([`super::heat_cells`]) and coloured against its own
+//! live frame's rules ([`crate::projection::heat_cells`]) and coloured against its own
 //! book, and places them on the tape's clock when drawn: a drag re-reads
 //! nothing.
 
 use std::sync::Arc;
 
-use super::MarketTransform;
-use super::bbo_lines::{BboLine, StepPoint};
-use super::model::{
+use crate::LiquidityHistory;
+use crate::grouping::EffectiveGrouping;
+use crate::projection::MarketTransform;
+use crate::projection::bbo_lines::{BboLine, StepPoint};
+use crate::projection::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
     HISTORY_EVICTED, HeatmapCell, HeatmapProjection, PriceWindow,
 };
-use crate::LiquidityHistory;
-use crate::grouping::EffectiveGrouping;
 
 /// The recorded book over a past tape's blocks. Horizontal positions are
 /// fractions of `[from_ms, until_ms]`, not chart positions: see
@@ -26,7 +26,7 @@ pub struct PastHeat {
     pub from_ms: i64,
     pub until_ms: i64,
     /// Market time read beyond each side of the tape's window, for the insets
-    /// ([`TapeHorizontalGeometry::lead_share`](super::TapeHorizontalGeometry::lead_share));
+    /// ([`TapeHorizontalGeometry::lead_share`](crate::projection::TapeHorizontalGeometry::lead_share));
     /// zero for a tape whose book does not share the dots' clock.
     pub lead_ms: i64,
     /// Whether that lead stopped at its cap; farther out is a
@@ -43,7 +43,7 @@ pub struct PastHeat {
     /// Where no book was recorded; `x` likewise.
     pub gaps: Vec<GapPrimitive>,
     /// The best bid and ask over the blocks, in market time and price
-    /// ([`super::past_bbo_lines`]).
+    /// ([`crate::projection::past_bbo_lines`]).
     pub bbo_lines: Vec<BboLine<StepPoint>>,
 }
 
@@ -476,7 +476,7 @@ impl Placement {
 }
 
 /// Read the book kept over `[from_ms, until_ms)` plus `lead`'s milliseconds a
-/// side ([`PastHeat::lead_ms`]), as the live frame does ([`super::heat_cells`]).
+/// side ([`PastHeat::lead_ms`]), as the live frame does ([`crate::projection::heat_cells`]).
 /// The blocks alone set the colour reference and keep the whole cell cap; the
 /// inset bands take their own cap, past which are [`BOOK_BEYOND_LEAD`] gaps.
 /// A read before the retained book is marked before capture.
@@ -488,11 +488,11 @@ pub fn project_past_heat(
     prices: PriceWindow,
     grouping: EffectiveGrouping,
 ) -> PastHeat {
-    super::past_book::read_book(history, (blocks, None), lead, prices, grouping, None).0
+    crate::projection::past_book::read_book(history, (blocks, None), lead, prices, grouping, None).0
 }
 
 /// A stretch of the tape, `[x0, x1]`, with no book read for `reason`.
-pub(super) fn reason_gap(x0: f64, x1: f64, reason: &str) -> GapPrimitive {
+pub(in crate::projection) fn reason_gap(x0: f64, x1: f64, reason: &str) -> GapPrimitive {
     GapPrimitive {
         from_generation: None,
         to_generation: None,

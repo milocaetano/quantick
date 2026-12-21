@@ -24,22 +24,22 @@ use std::time::Instant;
 
 use rust_decimal::Decimal;
 
-use super::heat_cells::{
-    DraftCell, HeatKey, PriceRows, book_gaps, coloured, finish_coloured, held_cap_key, rank_held,
-    recolour,
-};
-use super::model::{BOOK_BEYOND_LEAD, HISTORY_EVICTED, HeatmapCell, PriceWindow};
-use super::past_heat::{PastHeat, reason_gap};
 use crate::LiquidityHistory;
 use crate::config::HeatmapConfig;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, SweepCut, side_key, sweep_resumable};
+use crate::projection::heat_cells::{
+    DraftCell, HeatKey, PriceRows, book_gaps, coloured, finish_coloured, held_cap_key, rank_held,
+    recolour,
+};
+use crate::projection::model::{BOOK_BEYOND_LEAD, HISTORY_EVICTED, HeatmapCell, PriceWindow};
+use crate::projection::past_heat::{PastHeat, reason_gap};
 use crate::rebuild_cause::{TapeFold, TapeRefold};
 
 /// What a held tape's book was read from, kept beside it so the next read
 /// goes on from there.
 #[derive(Debug)]
 pub(crate) struct PastBook {
-    /// The book this describes; weak, as [`super::PastFold`]'s tape.
+    /// The book this describes; weak, as [`crate::projection::PastFold`]'s tape.
     of: Weak<PastHeat>,
     config: HeatmapConfig,
     /// Where the sweep's window began: the blocks' start, or retention's.
@@ -129,7 +129,7 @@ impl<'a> BookRead<'a> {
         }
     }
 
-    /// The book over `[from_ms, until_ms)` and `lead` ([`project_past_heat`](super::project_past_heat)),
+    /// The book over `[from_ms, until_ms)` and `lead` ([`project_past_heat`](crate::projection::project_past_heat)),
     /// continued from the last read where it can be; with `budget_ms`, read
     /// at most that much further ([`read_book`]). Also where this read began
     /// and stopped ([`BookSpan`]).
@@ -176,7 +176,7 @@ impl<'a> BookRead<'a> {
 pub(crate) type BookSpan = (i64, Option<i64>);
 
 /// Read the book over `[blocks_from_ms, blocks_until_ms)` and its lead, as
-/// [`project_past_heat`](super::project_past_heat) documents, going on from
+/// [`project_past_heat`](crate::projection::project_past_heat) documents, going on from
 /// `previous` where nothing it read can have changed. Returns what this read
 /// was read from, when there was a book to read whether it continued, and
 /// its [`BookSpan`].
@@ -186,7 +186,7 @@ pub(crate) type BookSpan = (i64, Option<i64>);
 /// goes on from none, and stops there as a read made when the newest book
 /// stood there stops: the next read goes on from its cut, so a book read
 /// piece by piece is the one read at once.
-pub(super) fn read_book(
+pub(in crate::projection) fn read_book(
     history: &LiquidityHistory,
     ((blocks_from_ms, blocks_until_ms), budget_ms): ((i64, i64), Option<i64>),
     (lead_ms, lead_capped): (i64, bool),
@@ -204,7 +204,7 @@ pub(super) fn read_book(
     let config = history.config();
     let span_ms = until_ms - from_ms;
     if !config.lane_depth_drawn() || span_ms <= 0 {
-        heat.bbo_lines = super::past_bbo_lines(history, from_ms, until_ms);
+        heat.bbo_lines = crate::projection::past_bbo_lines(history, from_ms, until_ms);
         return (heat, None, None, (blocks_until_ms, None));
     }
     let retained_ms = history.retention_start_ms();
@@ -242,7 +242,7 @@ pub(super) fn read_book(
     // its lines and gaps wait for the whole read.
     let drawn = through_ms.is_none();
     if drawn {
-        heat.bbo_lines = super::past_bbo_lines(history, from_ms, until_ms);
+        heat.bbo_lines = crate::projection::past_bbo_lines(history, from_ms, until_ms);
     }
     // A held tape near NOW re-reads its trail as the book arrives
     // ([`PastHeat::fits`]).
@@ -346,7 +346,7 @@ pub(super) fn read_book(
     }
     let key = HeatKey {
         scales: history,
-        row_levels: super::heat_cells::row_levels(config, grouping),
+        row_levels: crate::projection::heat_cells::row_levels(config, grouping),
     };
     if let Some(truncated_ms) = recolour_before {
         for band in (settled_blocks.settled.iter_mut())

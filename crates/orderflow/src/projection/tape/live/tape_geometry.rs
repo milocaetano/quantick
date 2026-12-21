@@ -5,7 +5,7 @@ use crate::config::{BubbleScaleTarget, BubbleStyle, bubble_halo_padding};
 use crate::projection::HeatmapCell;
 pub use crate::timeline::MAX_LEAD_SHARE;
 
-use super::constants::{MAX_DECORATED_INSET_SHARE, MAX_VERTICAL_RADIUS_SHARE};
+use crate::projection::constants::{MAX_DECORATED_INSET_SHARE, MAX_VERTICAL_RADIUS_SHARE};
 
 /// The tape's padded linear time span and the uniform radius it can display.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -222,7 +222,7 @@ pub fn drawn_gaps(
 /// `share` of `window_ms`, rounded up; zero for a share that is not a
 /// positive finite number.
 #[must_use]
-pub(super) fn share_of_window_ms(share: f64, window_ms: i64) -> i64 {
+pub(in crate::projection) fn share_of_window_ms(share: f64, window_ms: i64) -> i64 {
     if share.is_finite() && share > 0.0 {
         (share * window_ms.max(0) as f64).ceil() as i64
     } else {
