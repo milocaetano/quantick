@@ -37,7 +37,6 @@ use quantick_control_handlers::local_invoke::{self, LocalCall};
 use quantick_control_handlers::observer::PreparedDispatch;
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_host::wire::known_error;
-use quantick_control_wire::command::Invoke;
 use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
 
 impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
@@ -259,15 +258,6 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// lands without an action call; `None` without a process identity.
     pub fn hand_actor(&mut self) -> Option<ActorContext> {
         self.local_actor(ActorKind::HumanUi, None)
-    }
-
-    /// One command a surface invoked, run as the trader's hand: through the
-    /// registry and the handler an agent's call reaches, on the same actor
-    /// and clock, so both journal the same row. Refused without a process
-    /// identity, as every in-window action is.
-    pub fn invoke_by_hand(&mut self, app: &mut W, invoke: Invoke) -> Result<Value, ControlError> {
-        let (id, version) = (invoke.id, invoke.version);
-        self.invoke_local_action(app, id, version, invoke.input, ActionOrigin::Human)
     }
 
     /// The trusted actor context for an action taken in this window by the

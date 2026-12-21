@@ -141,7 +141,7 @@ mod confirmation {
             id: AlertId(7),
             expected_revision: 3,
         };
-        assert_eq!(invokes, [quantick_ui_model::alerts::invoke(delete)]);
+        assert_eq!(invokes, [quantick_control_handlers::alerts::invoke(delete)]);
     }
 }
 fn context() -> Context {

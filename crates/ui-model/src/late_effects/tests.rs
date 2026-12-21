@@ -98,7 +98,7 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
 fn alert_commands_keep_emission_order() {
     let invoke = |expected_revision| {
         let id = quantick_alerts::AlertId(1);
-        crate::alerts::invoke(quantick_alerts::AlertCommand::Pause {
+        quantick_control_handlers::alerts::invoke(quantick_alerts::AlertCommand::Pause {
             id,
             expected_revision,
         })

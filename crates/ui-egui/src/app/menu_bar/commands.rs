@@ -7,7 +7,6 @@
 //! take, so a click and an agent reach the same owner method.
 
 use eframe::egui;
-use quantick_control_wire::command::Invoke;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_session::window_act::WindowAct;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
@@ -31,7 +30,7 @@ pub(in crate::app) enum MenuCommand {
     /// What a named call also does, through the port its handler takes.
     Ui(UiCommand),
     /// The named call itself, run as the trader's hand.
-    Invoke(Invoke),
+    Invoke(quantick_control_wire::command::Invoke),
     /// `layers.visibility.set`: flip it on the focused pane, unless blocked.
     ToggleLayer(ChartLayer),
     /// `layout.tab.switch` to the layout at this strip position.

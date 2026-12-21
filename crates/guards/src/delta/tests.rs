@@ -311,6 +311,64 @@ fn the_registry_derives_the_raise_sections_and_the_delta_ratchets() {
         .filter(|r| r.delta.is_some())
         .map(|r| r.name)
         .collect();
-    let expected = ["app-lines", "extension-boundary", "ui-test-lines"];
+    let expected = [
+        "app-lines",
+        "docking",
+        "extension-boundary",
+        "ui-test-lines",
+    ];
     assert_eq!(delta, BTreeSet::from(expected));
+}
+
+/// A ratchet the branch introduces has no section on the base, so nothing
+/// was signed there: no entry may grow past what the base measures. Once the
+/// base holds it, growth needs a signed raise as any other ratchet's does.
+#[test]
+fn a_ratchet_new_to_the_branch_holds_what_the_base_measures() {
+    let docking = crate::ratchets().find(|r| r.name == "docking").unwrap();
+    let policy = docking.policy;
+    let hosts = |root: &Path, count: usize| {
+        let dir = root.join("crates/control-handlers/src");
+        fs::create_dir_all(&dir).unwrap();
+        let traits: String = (0..count)
+            .map(|n| format!("pub trait Old{n}Host {{}}\n"))
+            .collect();
+        fs::write(dir.join("lib.rs"), traits).unwrap();
+    };
+    let section = |root: &Path, count: usize| {
+        let entries = format!(
+            "!budget {count}\nlent_host 0\nhost_trait {count}\nui_command_variant 0\n\
+             handler_registration 0\nhost_effect_arm 0\n"
+        );
+        crate::guard_manifest::write_section(root, policy.baseline_file, policy.section, &entries)
+            .unwrap();
+    };
+    let (base, head) = (tree(10), tree(10));
+    hosts(base.path(), 1);
+    hosts(head.path(), 1);
+    section(head.path(), 1);
+    assert!(compare(head.path(), base.path(), docking).is_ok());
+    hosts(head.path(), 2);
+    section(head.path(), 2);
+    let grown = compare(head.path(), base.path(), docking).unwrap_err();
+    assert!(
+        grown
+            .to_string()
+            .contains("docking: host_trait grew by 1, this branch signed 0"),
+        "{grown}"
+    );
+    section(base.path(), 1);
+    let raised = compare(head.path(), base.path(), docking).unwrap_err();
+    assert!(
+        raised
+            .to_string()
+            .contains("baseline changed outside a downward fold"),
+        "{raised}"
+    );
+    section(head.path(), 1);
+    let dir = head.join(policy.raises_dir());
+    fs::create_dir_all(&dir).unwrap();
+    let raise = format!("{}signed.txt", policy.raise_prefix());
+    fs::write(dir.join(raise), "# One more\nhost_trait +1\n!budget +1\n").unwrap();
+    assert!(compare(head.path(), base.path(), docking).is_ok());
 }

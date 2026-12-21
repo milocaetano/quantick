@@ -2,7 +2,9 @@
 //! both reach the owner through the port the call's handler takes.
 use super::*;
 
+use super::super::menu_bar::MenuCommand::Invoke;
 use super::super::menu_bar::{MenuCommand, MenuCommand::Ui, apply_menu_command_on};
+use quantick_control_wire::alerts::open as open_alerts;
 use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_session::paper::TradeCommand;
@@ -61,12 +63,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
     let preset = &crate::canvas_layout::LAYOUT_PRESETS[2];
     let section = quantick_stores::ui_state::PanelSection::L2;
     let cases: [Case; 8] = [
-        (
-            MenuCommand::Invoke(quantick_control_wire::alerts::open()),
-            "alerts.open",
-            json!({}),
-            alerts,
-        ),
+        (Invoke(open_alerts()), "alerts.open", json!({}), alerts),
         (
             Ui(UiCommand::ApplyLayoutPreset(preset.id)),
             "layout.preset.apply",

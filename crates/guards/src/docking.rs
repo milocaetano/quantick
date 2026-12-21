@@ -141,6 +141,8 @@ pub const CONVERTED: &[Converted] = &[Converted {
     refused: &[
         "lent_host!",
         "register_outside_replay",
+        "register_typed",
+        "register_typed_outside_replay",
         "action!",
         "mutation!",
     ],
@@ -230,9 +232,26 @@ fn variants(body: &[u8]) -> usize {
     count
 }
 
-/// Hand-written handler registrations.
+/// Hand-written handler registrations: the untyped door and the typed
+/// helpers, each counted where it is called rather than imported.
 fn registrations(text: &[u8]) -> usize {
-    occurrences(text, ".register(").count() + occurrences(text, "register_outside_replay(").count()
+    let called = |token: &'static str| {
+        occurrences(text, token)
+            .filter(|at| {
+                let next = lex::skip_space(text, at + token.len());
+                matches!(text.get(next), Some(b'(' | b':'))
+            })
+            .count()
+    };
+    occurrences(text, ".register(").count()
+        + [
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+        ]
+        .into_iter()
+        .map(called)
+        .sum::<usize>()
 }
 
 /// Match arms naming a `HostEffect` variant: the pattern before a `=>` on its line.

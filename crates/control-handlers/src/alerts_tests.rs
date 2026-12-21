@@ -495,7 +495,7 @@ fn alert_wire_prices_reject_precision_loss() {
         let mut spec = draft();
         spec["conditions"][0]["target"]["Value"] = json!(price);
         let parsed = read_spec(spec.clone()).unwrap();
-        assert_eq!(wire_spec(&parsed), spec);
+        assert_eq!(wire_spec(&parsed, parsed.fixed_prices()), spec);
     }
     for price in ["1.00000000000000000001", "-0", "1.0", "1e3"] {
         let mut spec = draft();
@@ -609,4 +609,47 @@ fn opening_where_no_manager_exists_is_unavailable() {
     let error = open(&mut host, &mut access, &trader, &json!({})).unwrap_err();
     assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
     assert!(access.events.is_empty(), "opening journals nothing");
+}
+
+/// Every definition change the window raises is the call its id names: the
+/// invoke reaches that call through the registry under the trader's hand,
+/// and the `alerts.changed` row it leaves carries that call's operation.
+#[test]
+fn each_alert_command_invokes_the_call_its_id_names() {
+    use crate::test_support::FakeWindow;
+    let path = scratch::thread_dir("alert-invokes").join("alerts.toml");
+    let mut host = Host {
+        runtime: quantick_stores::alerts::AlertRuntime::open(path, 100),
+        resolutions: 0,
+    };
+    let client = Client::new();
+    let trader = FakeWindow::trader();
+    let spec = read_spec(draft()).unwrap();
+    let revised = |revision: u64| {
+        let id = AlertId(1);
+        [
+            AlertCommand::Pause { id, expected_revision: revision },
+            AlertCommand::Resume { id, expected_revision: revision + 1 },
+            AlertCommand::Rearm { id, expected_revision: revision + 2 },
+            AlertCommand::Delete { id, expected_revision: revision + 3 },
+        ]
+    };
+    let mut edited = spec.clone();
+    edited.id = AlertId(1);
+    let commands = [AlertCommand::Create(spec), AlertCommand::Edit { spec: edited, expected_revision: 1 }]
+        .into_iter()
+        .chain(revised(2))
+        .chain([AlertCommand::ClearHistory]);
+    for (at, command) in commands.enumerate() {
+        let call = invoke(command);
+        let action = client.actions.lookup(call.id, call.version).unwrap();
+        let mut access = client.access.borrow_mut();
+        (action.handler)(&mut host, &mut access, &trader, &call.input).unwrap();
+        let event = &access.events[at];
+        assert_eq!(event.kind.as_str(), schema::CHANGED_EVENT);
+        assert_eq!(event.payload["operation"], call.id, "{at}");
+        assert_eq!(event.actor.as_ref().unwrap().kind, ActorKind::HumanUi);
+    }
+    assert_eq!(client.access.borrow().events.len(), 7);
+    assert!(host.runtime.views().unwrap().is_empty(), "the delete removed it");
 }

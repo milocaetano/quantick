@@ -1,6 +1,7 @@
 //! Alert control contracts. Definitions use the domain's serialized vocabulary.
 use crate::command::{CommandId, Invoke};
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
+use crate::held::Invariant as _;
 use quantick_control_host::authority::{self, DURABLE, EmptyInput, Posture, Spec};
 use serde_json::{Value, json};
 pub const OPEN_CAPABILITY_ID: &str = "alerts.open";
@@ -174,7 +175,6 @@ const REMOVAL: Posture = Posture {
     ..MUTATION
 };
 
-/// `alerts.open`.
 pub const OPEN_SPEC: Spec = Spec {
     id: OPEN,
     module: MODULE_ID,
@@ -203,9 +203,7 @@ pub const fn read_spec(id: &'static str) -> Spec {
     }
 }
 
-/// `alerts.delete`'s description.
 pub const DELETE_DESCRIPTION: &str = "Permanently remove one alert definition. Recorded history remains. Requires cockpit.alert.delete; no command restores the definition.";
-/// `alerts.clear_history`'s description.
 pub const CLEAR_HISTORY_DESCRIPTION: &str = "Permanently clear all recorded alert history at execution time. Definitions remain. Requires cockpit.alert.delete; no command restores events.";
 
 /// A removal behind its own grant: `alerts.delete` and `.clear_history`.
@@ -286,17 +284,20 @@ pub fn clear_history() -> Invoke {
     Invoke::new(CLEAR_HISTORY_COMMAND, &EmptyInput {})
 }
 
-/// A spec as the wire carries it: its serialized form with every value
-/// target as a decimal string.
+/// A spec as the wire carries it: its serialized form with each condition's
+/// fixed price, given in order by the spec's owner, as a decimal string.
 #[must_use]
-pub fn wire_spec(spec: &impl serde::Serialize) -> Value {
+pub fn wire_spec(spec: &impl serde::Serialize, prices: impl Iterator<Item = Option<f64>>) -> Value {
     let mut value = json!(spec);
-    let conditions = value.get_mut("conditions").and_then(Value::as_array_mut);
-    for condition in conditions.into_iter().flatten() {
-        if let Some(price) = condition["target"].get_mut("Value")
-            && let Some(number) = price.as_f64()
-        {
-            *price = json!(wire_price(number));
+    let wires = value["conditions"]
+        .as_array_mut()
+        .invariant("alert conditions serialize as an array");
+    for (wire, price) in wires.iter_mut().zip(prices) {
+        if let Some(price) = price {
+            let slot = wire["target"]
+                .get_mut("Value")
+                .invariant("a fixed-price target serializes under Value");
+            *slot = json!(wire_price(price));
         }
     }
     value

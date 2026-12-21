@@ -11,6 +11,7 @@ use quantick_control::{envelope::ActorContext, error::ControlError, registry::Re
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::EmptyInput;
 use quantick_control_wire::alerts::{self as schema, wire_price, wire_spec};
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::held::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
@@ -67,18 +68,18 @@ impl<T: AlertDefinitionsPort + ?Sized> AlertDefinitionsPort for &mut T {
 pub fn register<H: Lend<Alerts> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    dock::<Open, H, A>(registry)?;
+    dock_command::<Open, H, A>(registry, schema::OPEN_COMMAND)?;
     dock::<List, H, A>(registry)?;
     dock::<Read, H, A>(registry)?;
     dock::<Validate, H, A>(registry)?;
-    dock::<Create, H, A>(registry)?;
-    dock::<Edit, H, A>(registry)?;
-    dock::<Pause, H, A>(registry)?;
-    dock::<Resume, H, A>(registry)?;
-    dock::<Rearm, H, A>(registry)?;
-    dock::<Delete, H, A>(registry)?;
+    dock_command::<Create, H, A>(registry, schema::CREATE_COMMAND)?;
+    dock_command::<Edit, H, A>(registry, schema::EDIT_COMMAND)?;
+    dock_command::<Pause, H, A>(registry, schema::PAUSE_COMMAND)?;
+    dock_command::<Resume, H, A>(registry, schema::RESUME_COMMAND)?;
+    dock_command::<Rearm, H, A>(registry, schema::REARM_COMMAND)?;
+    dock_command::<Delete, H, A>(registry, schema::DELETE_COMMAND)?;
     dock::<History, H, A>(registry)?;
-    dock::<ClearHistory, H, A>(registry)?;
+    dock_command::<ClearHistory, H, A>(registry, schema::CLEAR_HISTORY_COMMAND)?;
     dock::<ResolveTarget, H, A>(registry)
 }
 
@@ -87,6 +88,65 @@ fn dock<C: Call<H>, H: ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call_with::<C, H, A>(registry, schema::publish)
+}
+
+/// Dock `C` as the call the window invokes by `command`: the id's input type
+/// is the call's own, and an id naming another call docks nothing.
+fn dock_command<C: Call<H>, H: ?Sized, A: JournalAccess>(
+    registry: &mut ActionRegistry<H, A>,
+    command: CommandId<C::Input>,
+) -> Result<(), RegistryError> {
+    if command.id != C::SPEC.spec.id {
+        let id = command.id.to_owned();
+        return Err(RegistryError::Unknown { kind: "command", id });
+    }
+    dock::<C, H, A>(registry)
+}
+
+/// The call one alert definition change runs as, its spec in wire prices.
+pub fn invoke(command: AlertCommand) -> Invoke {
+    use schema::{EditInput, RevisionInput, SpecInput};
+    let revised = |command, id: AlertId, expected_revision| {
+        let input = RevisionInput {
+            id: id.0,
+            expected_revision,
+        };
+        Invoke::new(command, &input)
+    };
+    match command {
+        AlertCommand::Create(spec) => {
+            let spec = wire_spec(&spec, spec.fixed_prices());
+            Invoke::new(schema::CREATE_COMMAND, &SpecInput { spec })
+        }
+        AlertCommand::Edit {
+            spec,
+            expected_revision,
+        } => {
+            let spec = wire_spec(&spec, spec.fixed_prices());
+            let input = EditInput {
+                spec,
+                expected_revision,
+            };
+            Invoke::new(schema::EDIT_COMMAND, &input)
+        }
+        AlertCommand::Pause {
+            id,
+            expected_revision,
+        } => revised(schema::PAUSE_COMMAND, id, expected_revision),
+        AlertCommand::Resume {
+            id,
+            expected_revision,
+        } => revised(schema::RESUME_COMMAND, id, expected_revision),
+        AlertCommand::Rearm {
+            id,
+            expected_revision,
+        } => revised(schema::REARM_COMMAND, id, expected_revision),
+        AlertCommand::Delete {
+            id,
+            expected_revision,
+        } => revised(schema::DELETE_COMMAND, id, expected_revision),
+        AlertCommand::ClearHistory => schema::clear_history(),
+    }
 }
 
 /// `alerts.open`: bring the manager up beside the chart.
@@ -149,7 +209,6 @@ fn change<H: Lend<Alerts> + ?Sized, A: JournalAccess>(
     Ok(record(cx.access, cx.actor, operation, value))
 }
 
-/// `alerts.create`.
 pub struct Create;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Create {
     type Input = schema::SpecInput;
@@ -165,7 +224,6 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Create {
     }
 }
 
-/// `alerts.edit`.
 pub struct Edit;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Edit {
     type Input = schema::EditInput;
@@ -184,7 +242,6 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Edit {
     }
 }
 
-/// `alerts.pause`.
 pub struct Pause;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Pause {
     type Input = schema::RevisionInput;
@@ -204,7 +261,6 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Pause {
     }
 }
 
-/// `alerts.resume`.
 pub struct Resume;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Resume {
     type Input = schema::RevisionInput;
@@ -224,7 +280,6 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Resume {
     }
 }
 
-/// `alerts.rearm`.
 pub struct Rearm;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Rearm {
     type Input = schema::RevisionInput;
@@ -244,7 +299,6 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Rearm {
     }
 }
 
-/// `alerts.delete`.
 pub struct Delete;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Delete {
     type Input = schema::RevisionInput;
@@ -267,7 +321,6 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Delete {
     }
 }
 
-/// `alerts.clear_history`.
 pub struct ClearHistory;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for ClearHistory {
     type Input = EmptyInput;
@@ -298,7 +351,7 @@ fn view(value: AlertView) -> Value {
             ("suspended", Some(format!("{reason:?}")))
         }
     };
-    json!({"spec":wire_spec(&value.spec),"revision":value.revision,"status":status,"reason":reason,"summary":value.summary})
+    json!({"spec":wire_spec(&value.spec, value.spec.fixed_prices()),"revision":value.revision,"status":status,"reason":reason,"summary":value.summary})
 }
 fn page(page: schema::PageInput) -> Result<schema::PageInput, ControlError> {
     if page.limit == 0 || page.limit > 32 {
@@ -398,7 +451,7 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for History {
                 .into_iter()
                 .map(|event| {
                     let mut value = json!(event);
-                    value["spec"] = wire_spec(&event.spec);
+                    value["spec"] = wire_spec(&event.spec, event.spec.fixed_prices());
                     value["price"] = json!(wire_price(event.price));
                     value
                 }),

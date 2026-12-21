@@ -10,6 +10,7 @@ use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
+use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::ui_commands::{
     HandJournal, execute, record_hand_event, settle_auto_rolls, settle_market_palette,
@@ -40,12 +41,7 @@ pub(super) trait FrameCalls: GatewayPort {
         let guides = wiring.service_indicator_requests();
         let id = quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
         for input in guides {
-            let _ = self.control_action(
-                id,
-                1,
-                quantick_control_wire::local_invoke::ActionOrigin::Human,
-                input,
-            );
+            let _ = self.control_action(id, 1, Human, input);
         }
     }
     /// The gateway's frame work, lent the window, when it has any.
@@ -160,8 +156,8 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// Each alert command as the trader's hand, answered to the editor.
     fn alert_invokes(&mut self, invokes: Vec<quantick_control_wire::command::Invoke>) {
-        for invoke in invokes {
-            let answer = self.invoke_by_hand(invoke);
+        for call in invokes {
+            let answer = self.control_action(call.id, call.version, Human, call.input);
             self.workspace_calls().surfaces.alerts.settle_call(answer);
         }
     }
@@ -230,7 +226,8 @@ pub(super) trait FrameCalls: GatewayPort {
             calls.runtime.route(calls.config).press(press);
         }
         if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
-            _ = self.invoke_by_hand(quantick_control_wire::alerts::open());
+            let open = quantick_control_wire::alerts::open();
+            _ = self.control_action(open.id, open.version, Human, open.input);
         }
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);

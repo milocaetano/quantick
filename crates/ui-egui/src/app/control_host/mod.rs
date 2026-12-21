@@ -145,18 +145,6 @@ pub(crate) trait GatewayPort {
         .unwrap_or_else(not_installed)
     }
 
-    /// Run one command a surface invoked as the trader's hand, through the
-    /// shell's drain into the same registry an agent's call reaches.
-    fn invoke_by_hand(
-        &mut self,
-        invoke: quantick_control_wire::command::Invoke,
-    ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-        lend_gateway(self, |access, desk| {
-            access.invoke_by_hand(desk.as_window(), invoke)
-        })
-        .unwrap_or_else(not_installed)
-    }
-
     /// Invoke one registered action as an *agent* would, from inside this
     /// window, so what it places carries a real assistant's attribution
     /// without a client on the socket; `origin` says who the caller is.

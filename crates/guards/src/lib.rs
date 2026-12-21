@@ -278,14 +278,14 @@ pub const GUARDS: &[Guard] = &[
         name: "docking",
         check: docking::check,
         check_file: docking::check_file,
-        // No delta check: the counts are absolute ceilings, and a raise is
-        // a signed fragment the check itself reads.
         ratchets: &[Ratchet {
             name: "docking",
             tighten: docking::tighten,
             policy: &docking::POLICY,
             measured: docking::measured,
-            delta: None,
+            delta: Some(Delta::Each(|root| {
+                docking::inventory(root).map_err(delta::invalid)
+            })),
         }],
     },
     Guard {

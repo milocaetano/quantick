@@ -88,10 +88,15 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
         ));
     }
     let policy = ratchet.policy;
-    let before = policy.baseline(base)?;
-    let after = policy.baseline(root)?;
     let old_counts = counts(base, ratchet)?;
     let new_counts = counts(root, ratchet)?;
+    if !crate::guard_manifest::has_section(base, policy.baseline_file, policy.section)? {
+        // A ratchet this branch introduces: the base signed nothing, so no
+        // entry may grow past what the base measures.
+        return grown(ratchet, &old_counts, &new_counts, |_, _| (0, 0));
+    }
+    let before = policy.baseline(base)?;
+    let after = policy.baseline(root)?;
     let folded = validate_fragments(root, base, policy, &before, &after)?;
     for entry in &after.entries {
         if before.entry(&entry.path).is_none()
@@ -104,16 +109,7 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
             ));
         }
     }
-    let keys: BTreeSet<_> = old_counts.keys().chain(new_counts.keys()).collect();
-    let mut problems = Vec::new();
-    for key in keys {
-        let old = old_counts.get(key).copied().unwrap_or(0);
-        let new = new_counts.get(key).copied().unwrap_or(0);
-        // Entries at or under the threshold stay outside the policy.
-        if old <= policy.threshold && new <= policy.threshold {
-            continue;
-        }
-        let growth = new as i128 - old as i128;
+    grown(ratchet, &old_counts, &new_counts, |key, old| {
         let permission = if folded {
             0
         } else {
@@ -129,6 +125,29 @@ fn compare(root: &Path, base: &Path, ratchet: &Ratchet) -> Result<(), GuardError
         } else {
             permission
         };
+        (permission, allowance)
+    })
+}
+
+/// Every entry that grew past what `signed` allows it: `(permission,
+/// allowance)` for a key.
+fn grown(
+    ratchet: &Ratchet,
+    old_counts: &BTreeMap<String, usize>,
+    new_counts: &BTreeMap<String, usize>,
+    signed: impl Fn(&str, usize) -> (i128, i128),
+) -> Result<(), GuardError> {
+    let keys: BTreeSet<_> = old_counts.keys().chain(new_counts.keys()).collect();
+    let mut problems = Vec::new();
+    for key in keys {
+        let old = old_counts.get(key).copied().unwrap_or(0);
+        let new = new_counts.get(key).copied().unwrap_or(0);
+        // Entries at or under the threshold stay outside the policy.
+        if old <= ratchet.policy.threshold && new <= ratchet.policy.threshold {
+            continue;
+        }
+        let growth = new as i128 - old as i128;
+        let (permission, allowance) = signed(key, old);
         if growth > allowance {
             problems.push(format!(
                 "{}: {key} grew by {growth}, this branch signed {permission}",

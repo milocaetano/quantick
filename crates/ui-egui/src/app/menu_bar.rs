@@ -13,6 +13,7 @@ use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, 
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
 use quantick_control::error::ControlError;
+use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
@@ -402,7 +403,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     let window = app as &mut ControlWindow;
     let refused = match ask {
         MenuCommand::Ui(command) => execute(window, command).err(),
-        MenuCommand::Invoke(invoke) => window.invoke_by_hand(invoke).err(),
+        MenuCommand::Invoke(c) => window.control_action(c.id, c.version, Human, c.input).err(),
         MenuCommand::ToggleLayer(layer) => {
             let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
             let index = reads.active_tab_index();

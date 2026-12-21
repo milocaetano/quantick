@@ -12,8 +12,10 @@ lent_host! {
     }
 }
 pub trait Host {}
+use crate::call::{register_typed, run_typed};
 pub fn register(registry: &mut Registry) {
     registry.register(descriptor(), handler);
+    register_typed::<Input, Output, _, _>(registry, &SPEC, run);
     registry
         .register_outside_replay(descriptor(), handler);
     let text = \".register(\";
@@ -80,8 +82,8 @@ fn tree(baseline: &str) -> ScratchDir {
 }
 
 /// The counts the fixture holds, as a baseline.
-const EXACT: &str = "!budget 9\nlent_host 1\nhost_trait 1\nui_command_variant 3\n\
-    handler_registration 2\nhost_effect_arm 2\n";
+const EXACT: &str = "!budget 10\nlent_host 1\nhost_trait 1\nui_command_variant 3\n\
+    handler_registration 3\nhost_effect_arm 2\n";
 
 #[test]
 fn each_token_is_counted_in_its_tree_and_nowhere_else() {
@@ -91,7 +93,7 @@ fn each_token_is_counted_in_its_tree_and_nowhere_else() {
         ("lent_host", 1),
         ("host_trait", 1),
         ("ui_command_variant", 3),
-        ("handler_registration", 2),
+        ("handler_registration", 3),
         ("host_effect_arm", 2),
     ];
     let expected: Vec<(String, usize)> = expected
@@ -99,7 +101,7 @@ fn each_token_is_counted_in_its_tree_and_nowhere_else() {
         .map(|(label, count)| ((*label).to_owned(), *count))
         .collect();
     assert_eq!(counts, expected);
-    assert_eq!(measured(root.path()), Ok(9));
+    assert_eq!(measured(root.path()), Ok(10));
     assert!(check(root.path()).is_empty(), "{:?}", check(root.path()));
 }
 
@@ -135,7 +137,7 @@ fn a_count_that_fell_asks_for_its_ceiling_to_follow_and_tighten_writes_it() {
 #[test]
 fn a_token_without_an_entry_and_an_entry_without_a_token_are_findings() {
     let root = tree(
-        "!budget 9\nlent_host 1\nhost_trait 1\nui_command_variant 3\nhandler_registration 2\nretired_thing 2\n",
+        "!budget 10\nlent_host 1\nhost_trait 1\nui_command_variant 3\nhandler_registration 3\nretired_thing 2\n",
     );
     let found = crate::lines(&check(root.path()));
     assert!(
