@@ -351,6 +351,7 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
                 bbo_lines: false,
                 price_range: asset.price_range(),
                 bubbles: None,
+                pixels_per_point: 1.0,
                 kept: KeptFlow::default(),
             },
             &mut (),

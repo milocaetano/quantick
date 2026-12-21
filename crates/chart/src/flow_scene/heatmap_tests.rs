@@ -14,7 +14,8 @@ use rust_decimal::Decimal;
 
 use super::heatmap::{FlowFrame, gap_marks, heatmap_background};
 use super::liquidity_events::{
-    DEPTH_ONLY_FULL_FROM_PX, DEPTH_ONLY_HIDDEN_BELOW_PX, depth_only_visibility, liquidity_events,
+    DEPTH_ONLY_HIDDEN_BELOW_PX, DEPTH_ONLY_SHOWN_FROM_PX, DepthOnlyMarks, DepthOnlyZoom,
+    liquidity_events,
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -327,7 +328,7 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
         ..OrderflowRenderStyle::default()
     };
     let ink = |style: &OrderflowRenderStyle| {
-        let scene = liquidity_events(frame(&projection, layout, style, true), &[]);
+        let scene = liquidity_events(frame(&projection, layout, style, true), &[], ZOOMED_IN);
         let vertices: usize = scene
             .prims
             .iter()
@@ -377,40 +378,81 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
     assert_eq!(ink(&neither), (0, 0), "both kinds off and something paints");
 }
 
-/// A depth-only pull is a zoomed-in detail: zoomed out past
-/// [`DEPTH_ONLY_HIDDEN_BELOW_PX`] it paints nothing, between the two widths
-/// it fades in, and an aligned bite keeps its hole at every zoom.
+/// Depth-only marks on candles wide enough, at one pixel per point.
+const ZOOMED_IN: DepthOnlyMarks = DepthOnlyMarks {
+    on_candles: true,
+    pixels_per_point: 1.0,
+};
+
+/// A depth-only pull is a zoomed-in detail: the candles draw it from
+/// [`DEPTH_ONLY_SHOWN_FROM_PX`] and drop it, never fade it, below
+/// [`DEPTH_ONLY_HIDDEN_BELOW_PX`]; between the two it keeps what the last
+/// frame did, so a zoom resting there never flickers it. An aligned bite
+/// keeps its hole at every zoom.
 #[test]
 fn a_depth_only_pull_draws_only_on_wide_enough_columns() {
     let style = OrderflowRenderStyle {
         depth_layer: true,
         ..OrderflowRenderStyle::default()
     };
-    // (px per bar, evidence, paints)
     let depth_only = LiquidityEvidence::DepthOnly;
-    let rows = [
-        (3.0, depth_only, false),
-        (DEPTH_ONLY_HIDDEN_BELOW_PX, depth_only, false),
-        (6.0, depth_only, true),
-        (DEPTH_ONLY_FULL_FROM_PX, depth_only, true),
-        (3.0, LiquidityEvidence::AggressionAligned, true),
+    let (shown, hidden) = (DEPTH_ONLY_SHOWN_FROM_PX, DEPTH_ONLY_HIDDEN_BELOW_PX);
+    // (row, columns frame by frame, evidence, paints on the last frame)
+    let rows: [(&str, &[f32], _, bool); 7] = [
+        ("just under shown", &[shown - 0.01], depth_only, false),
+        ("at shown", &[shown], depth_only, true),
+        ("zoomed out", &[3.0], depth_only, false),
+        (
+            "shown, narrowed to the hidden edge",
+            &[shown, hidden],
+            depth_only,
+            true,
+        ),
+        (
+            "shown, narrowed past it",
+            &[shown, hidden - 0.01],
+            depth_only,
+            false,
+        ),
+        (
+            "hidden, widened short of shown",
+            &[3.0, shown - 0.01],
+            depth_only,
+            false,
+        ),
+        (
+            "aligned, zoomed out",
+            &[3.0],
+            LiquidityEvidence::AggressionAligned,
+            true,
+        ),
     ];
-    for (px, evidence, paints) in rows {
-        let mut viewport = Viewport::new();
-        viewport.set_px_per_bar(px);
-        let layout = ProjectedLayout::new(rect(0.0, 0.0, 800.0, 400.0), &viewport, 2, 0, 2, 0.0);
-        let mut projection = projection();
-        projection.liquidity_events = vec![event(1, 0.2, evidence)].into();
-        let scene = liquidity_events(frame(&projection, layout, &style, true), &[]);
-        assert_eq!(
-            meshes(&scene) > 0,
-            paints,
-            "{px} px per bar, {evidence:?}: painted {}",
-            meshes(&scene)
-        );
+    for (row, columns, evidence, paints) in rows {
+        let zoom = DepthOnlyZoom::default();
+        let mut painted = 0;
+        for &px in columns {
+            let mut viewport = Viewport::new();
+            viewport.set_px_per_bar(px);
+            let layout =
+                ProjectedLayout::new(rect(0.0, 0.0, 800.0, 400.0), &viewport, 2, 0, 2, 0.0);
+            let mut projection = projection();
+            projection.liquidity_events = vec![event(1, 0.2, evidence)].into();
+            let marks = DepthOnlyMarks {
+                on_candles: zoom.shows(px),
+                ..ZOOMED_IN
+            };
+            painted = meshes(&liquidity_events(
+                frame(&projection, layout, &style, true),
+                &[],
+                marks,
+            ));
+        }
+        assert_eq!(painted > 0, paints, "{row}: painted {painted}");
     }
-    assert_eq!(depth_only_visibility(6.0), 0.5, "halfway fades to half");
-    assert_eq!(depth_only_visibility(f32::NAN), 0.0, "no width, no mark");
+    assert!(
+        !DepthOnlyZoom::default().shows(f32::NAN),
+        "no width, no mark"
+    );
 }
 
 /// Each row is a historical cell's price span on a 100 px tall chart: a row
@@ -497,6 +539,64 @@ fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
     for (tiled, placed) in tiled.iter().zip(&placed) {
         for (a, b) in tiled.iter().zip(placed) {
             assert!((a - b).abs() < 1e-3, "{tiled:?} != {placed:?}");
+        }
+    }
+}
+
+/// Device pixels whose centre a box covers, as a GPU samples an
+/// unsmoothed mesh: `(columns, rows)`.
+fn covered_pixels([x0, y0, x1, y1]: [f32; 4], pixels_per_point: f32) -> (i32, i32) {
+    let centres = |from: f32, to: f32| {
+        let (from, to) = (from * pixels_per_point, to * pixels_per_point);
+        ((to - 0.5).ceil() - (from - 0.5).ceil()) as i32
+    };
+    (centres(x0, x1), centres(y0, y1))
+}
+
+/// A depth-only front slid by the tape's clock a fraction of a pixel per
+/// frame. Painted where it falls, a 1.1 point line covered one device
+/// column on some frames and two on others, and its 1.5 point minimum band
+/// one row or two: the purple marks trembled. On whole pixels every frame
+/// covers the same columns and rows.
+#[test]
+fn a_sliding_depth_only_front_keeps_its_pixel_size() {
+    let style = OrderflowRenderStyle {
+        depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let mut viewport = Viewport::new();
+    viewport.set_px_per_bar(12.0);
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 800.0, 400.0), &viewport, 2, 0, 2, 0.0);
+
+    for pixels_per_point in [1.0_f32, 1.25, 1.5] {
+        for (fraction, full) in [(0.2, false), (1.0, true)] {
+            let mut sizes = Vec::new();
+            for step in 0..40 {
+                let mut pull = event(
+                    1,
+                    0.25 + f64::from(step) * 0.00017,
+                    LiquidityEvidence::DepthOnly,
+                );
+                pull.fraction = fraction;
+                pull.full_removal = full;
+                pull.y0 = 0.4 + f64::from(step) * 0.00013;
+                pull.y1 = pull.y0 + 0.001;
+                let mut projection = projection();
+                projection.liquidity_events = vec![pull].into();
+                let marks = DepthOnlyMarks {
+                    pixels_per_point,
+                    ..ZOOMED_IN
+                };
+                let scene = liquidity_events(frame(&projection, layout, &style, true), &[], marks);
+                let front = *quad_rects(&scene).last().expect("a front");
+                sizes.push(covered_pixels(front, pixels_per_point));
+            }
+            let trembles = sizes.windows(2).filter(|pair| pair[0] != pair[1]).count();
+
+            assert_eq!(
+                trembles, 0,
+                "{pixels_per_point} px/pt, full={full}: the front changed size between frames: {sizes:?}"
+            );
         }
     }
 }

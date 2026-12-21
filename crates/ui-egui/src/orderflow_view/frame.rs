@@ -104,6 +104,7 @@ impl OrderflowView {
             bbo_lines: quantick_chart::orderflow_layers::bbo_lines_drawn(self.cached_config()),
             price_range: bubbles.0,
             bubbles: placed.as_deref(),
+            pixels_per_point: painter.ctx().pixels_per_point(),
         };
         let layers = pane::depth_layers(pass, &mut clock);
         paint_layers(painter, &layers);
