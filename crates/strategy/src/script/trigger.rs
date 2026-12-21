@@ -58,7 +58,7 @@ pub(crate) struct ScriptRun {
 /// the script could not start, its fault kept on the run).
 enum Engine {
     Pine {
-        indicator: ScriptIndicator,
+        indicator: Box<ScriptIndicator>,
         sides: Vec<(String, Side)>,
         /// The host-maintained cumulative delta, one value per bar judged.
         cvd: Vec<f64>,
@@ -78,7 +78,10 @@ impl ScriptTrigger {
         let (engine, fault) = match script.body() {
             Body::Pine { compiled, sides } => {
                 let engine = Engine::Pine {
-                    indicator: ScriptIndicator::new(compiled.clone(), script.source()),
+                    indicator: Box::new(ScriptIndicator::new(
+                        compiled.as_ref().clone(),
+                        script.source(),
+                    )),
                     sides: sides.clone(),
                     cvd: Vec::new(),
                 };

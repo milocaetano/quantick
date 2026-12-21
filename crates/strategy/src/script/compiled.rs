@@ -120,7 +120,7 @@ pub struct Script {
 #[derive(Clone)]
 pub(crate) enum Body {
     Pine {
-        compiled: CompiledScript,
+        compiled: Box<CompiledScript>,
         /// Each alert title the script declares, with the side it names.
         sides: Vec<(String, Side)>,
     },
@@ -171,7 +171,10 @@ impl Script {
         Ok(Self {
             name: name.to_owned(),
             source: source.to_owned(),
-            body: Body::Pine { compiled, sides },
+            body: Body::Pine {
+                compiled: Box::new(compiled),
+                sides,
+            },
         })
     }
 
