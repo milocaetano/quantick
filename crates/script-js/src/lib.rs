@@ -12,6 +12,11 @@
 //!   ten thousand branches and calls, so one unit is a fixed slice of work,
 //!   the same on every run. Spent fuel raises an exception the script cannot
 //!   catch.
+//! - A host that also bounds a call in time loads through
+//!   [`QuickJs::load_until`]: the engine asks the host's stop check at every
+//!   poll, and a yes ends the call with `OutOfTime`. A builtin does not poll
+//!   while it runs, so the check alone cannot bound one long builtin call;
+//!   the shell runtime pairs it with a thread and a deadline.
 //! - Values cross as JSON text, through `JSON.parse` and `JSON.stringify`.
 //!
 //! QuickJS is C, and does not build for wasm32: this crate is never linked by
@@ -38,9 +43,26 @@ const OUT_OF_MEMORY: &str = "out of memory";
 
 impl ScriptRuntime for QuickJs {
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        Self::load_until(source, limits, || false)
+    }
+}
+
+impl QuickJs {
+    /// Loads like [`ScriptRuntime::load`], and also ends the load or any
+    /// later call with [`ScriptFault::OutOfTime`] at the first interrupt poll
+    /// where `stop` answers yes. `stop` runs on the thread that loads.
+    ///
+    /// # Errors
+    ///
+    /// The fault that ended the load.
+    pub fn load_until(
+        source: &str,
+        limits: ScriptLimits,
+        stop: impl Fn() -> bool + 'static,
+    ) -> Result<Box<dyn Script>, ScriptFault> {
         let runtime = Runtime::new().map_err(|_| ScriptFault::OutOfMemory)?;
         runtime.set_memory_limit(limits.memory_bytes);
-        let fuel = Fuel::new(limits.fuel);
+        let fuel = Fuel::new(limits.fuel, Rc::new(stop));
         let polls = fuel.clone();
         runtime.set_interrupt_handler(Some(Box::new(move || polls.burn())));
         let context =
@@ -118,6 +140,10 @@ enum Stage {
 
 /// Names what went wrong, reading the pending exception off `ctx`.
 fn fault(ctx: &Ctx<'_>, error: rquickjs::Error, fuel: &Fuel, stage: Stage) -> ScriptFault {
+    if fuel.stopped() {
+        let _ = ctx.catch();
+        return ScriptFault::OutOfTime;
+    }
     if fuel.spent() {
         let _ = ctx.catch();
         return ScriptFault::OutOfFuel;
@@ -159,31 +185,41 @@ fn fault(ctx: &Ctx<'_>, error: rquickjs::Error, fuel: &Fuel, stage: Stage) -> Sc
     }
 }
 
-/// The fuel one load or one call may burn, shared with the interrupt handler.
+/// The fuel one load or one call may burn and the host's stop check, shared
+/// with the interrupt handler.
 #[derive(Clone)]
 struct Fuel {
     full: u64,
     left: Rc<Cell<u64>>,
     spent: Rc<Cell<bool>>,
+    stop: Rc<dyn Fn() -> bool>,
+    stopped: Rc<Cell<bool>>,
 }
 
 impl Fuel {
-    fn new(full: u64) -> Self {
+    fn new(full: u64, stop: Rc<dyn Fn() -> bool>) -> Self {
         Self {
             full,
             left: Rc::new(Cell::new(full)),
             spent: Rc::new(Cell::new(false)),
+            stop,
+            stopped: Rc::new(Cell::new(false)),
         }
     }
 
     fn refill(&self) {
         self.left.set(self.full);
         self.spent.set(false);
+        self.stopped.set(false);
     }
 
-    /// One interrupt poll: burns a unit, and asks the engine to stop once
-    /// none is left.
+    /// One interrupt poll: asks the engine to stop when the host says so,
+    /// else burns a unit and asks it to stop once none is left.
     fn burn(&self) -> bool {
+        if (self.stop)() {
+            self.stopped.set(true);
+            return true;
+        }
         match self.left.get().checked_sub(1) {
             Some(left) => {
                 self.left.set(left);
@@ -198,6 +234,10 @@ impl Fuel {
 
     fn spent(&self) -> bool {
         self.spent.get()
+    }
+
+    fn stopped(&self) -> bool {
+        self.stopped.get()
     }
 }
 

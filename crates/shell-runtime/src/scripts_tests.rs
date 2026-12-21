@@ -1,7 +1,117 @@
-use quantick_strategy::script_runtime::ScriptLimits;
-use serde_json::json;
+use std::time::{Duration, Instant};
+
+use quantick_strategy::script::HOOK_LIMITS;
+use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits};
+use serde_json::{Value, json};
 
 use super::script_runtime;
+
+/// A runaway every branch of which is a long builtin: fuel alone let it run
+/// 39 s.
+const JOINS: &str = "const a = Array(1 << 16).fill('ab'); while (true) { a.join(''); }";
+
+#[test]
+fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
+    let source = format!("function ok() {{ return 1; }} function spin() {{ {JOINS} }}");
+    let mut script = script_runtime()
+        .load(&source, HOOK_LIMITS)
+        .expect("the source loads");
+    let start = Instant::now();
+    assert_eq!(
+        script.call("spin", &Value::Null),
+        Err(ScriptFault::OutOfTime)
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "the tab waited {:?}",
+        start.elapsed()
+    );
+    assert_eq!(
+        script.call("ok", &Value::Null),
+        Err(ScriptFault::OutOfTime),
+        "a script that missed stays out of time"
+    );
+}
+
+/// The worst stop of a runaway under the hook limits, as the tab sees it,
+/// for ADR 0005's record. Timing, not behaviour: run on a release build with
+/// `cargo test --release -p quantick-shell-runtime -- --ignored --nocapture measure`.
+#[test]
+#[ignore = "a measurement; prints its numbers"]
+fn measure_the_worst_runaway_stop_under_the_hook_limits() {
+    let bodies = [
+        ("empty loop", "while (true) {}"),
+        ("counter", "let n = 0; while (true) { n += 1; }"),
+        (
+            "function calls",
+            "const f = (x) => x + 1; let n = 0; while (true) { n = f(n); }",
+        ),
+        (
+            "string growth",
+            "let s = ''; while (true) { s += 'x'; if (s.length > 4096) s = ''; }",
+        ),
+        (
+            "array growth",
+            "const a = []; while (true) { a.push({ n: a.length }); }",
+        ),
+        (
+            "sort",
+            "const a = []; for (let i = 0; i < 20000; i++) a.push((i * 7919) % 10007); while (true) { a.slice().sort((x, y) => x - y); }",
+        ),
+        (
+            "regexp",
+            "const r = /(a+)+b/; while (true) { r.test('aaaaaaaaaaaaaaaaaaaaaaaaaaaa'); }",
+        ),
+        (
+            "one megabyte copies",
+            "const s = 'x'.repeat(1 << 20); let n = 0; while (true) { n += (s + n).length; }",
+        ),
+        ("joins of 65,536 items", JOINS),
+        (
+            "deep regexp",
+            "const r = /(a|a)*b/; const s = 'a'.repeat(28); while (true) { r.test(s); }",
+        ),
+        (
+            "one long search",
+            "const s = 'a'.repeat(1 << 20); s.indexOf('a'.repeat(1 << 19) + 'b');",
+        ),
+    ];
+    for (row, body) in bodies {
+        let source = format!("function spin() {{ {body} }}");
+        let mut times: Vec<u128> = (0..3)
+            .map(|_| {
+                let mut script =
+                    script_runtime()
+                        .load(&source, HOOK_LIMITS)
+                        .unwrap_or_else(|fault| {
+                            panic!(
+                                "{row}: {fault:?}, {} abandoned",
+                                super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst)
+                            )
+                        });
+                let start = Instant::now();
+                let fault = script.call("spin", &Value::Null).err();
+                let elapsed = start.elapsed().as_micros();
+                println!("{row}: {elapsed} us, {fault:?}");
+                // Lets an abandoned thread reach its next poll and end before
+                // the next load; one stuck inside a single builtin may not.
+                let waited = Instant::now();
+                while super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst) > 0
+                    && waited.elapsed() < Duration::from_secs(2)
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                elapsed
+            })
+            .collect();
+        times.sort_unstable();
+        println!(
+            "{row}: p50 {} us, max {} us",
+            times[times.len() / 2],
+            times[times.len() - 1]
+        );
+    }
+}
 
 #[test]
 fn the_shell_runtime_injects_a_working_engine() {
@@ -230,4 +340,28 @@ mod on_a_tape {
             assert!(strategies.script_readings().is_empty(), "{row}");
         }
     }
+}
+
+/// What a small hook call costs through the script's thread, for ADR 0005's
+/// record. Run as the measurement above.
+#[test]
+#[ignore = "a measurement; prints its numbers"]
+fn measure_a_small_hook_call_through_its_thread() {
+    let source = "function onBar(input) { return { state: { n: input.state.n + 1 }, up: input.close > input.open }; }";
+    let mut script = script_runtime().load(source, HOOK_LIMITS).expect("loads");
+    let input = json!({ "state": { "n": 1 }, "open": "125430.5", "close": "125431.0" });
+    let mut times: Vec<u128> = (0..100_000)
+        .map(|_| {
+            let start = Instant::now();
+            script.call("onBar", &input).expect("answers");
+            start.elapsed().as_nanos()
+        })
+        .collect();
+    times.sort_unstable();
+    println!(
+        "a small hook call: p50 {} ns, p99 {} ns, max {} ns",
+        times[times.len() / 2],
+        times[times.len() * 99 / 100],
+        times[times.len() - 1]
+    );
 }
