@@ -7,9 +7,10 @@
 //! Updates sharing one millisecond fold into the last total of that instant:
 //! the instant is the finest time a reduction is keyed by. Closed records are
 //! kept in market order (end, then key within one update). Retention bounds the
-//! log with the display runs; the run count and byte caps bound it on their
-//! own, and [`ExactLog::evicted_through_ms`] tells a read where that left it
-//! incomplete. Nothing here changes the display runs or their byte count.
+//! log with the display runs; the run count cap and the log's share of the
+//! byte cap (`CaptureConfig::history_byte_split`) bound it on their own, and
+//! [`ExactLog::evicted_through_ms`] tells a read where that left it
+//! incomplete. Nothing here changes the display runs.
 
 use super::*;
 

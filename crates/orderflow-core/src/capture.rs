@@ -134,7 +134,10 @@ pub struct CaptureConfig {
     pub liquidity_correlation_ms: i64,
     /// Maximum number of closed RLE runs retained. Active levels are separate.
     pub max_history_runs: usize,
-    /// Approximate byte budget for closed runs and aggressions.
+    /// Approximate byte budget for the whole retained history, split
+    /// ([`Self::history_byte_split`]): a quarter for the exact level log's
+    /// closed records, the rest for closed display runs, aggressions and the
+    /// session scales.
     pub max_history_bytes: usize,
     /// Maximum number of aggressive executions retained.
     pub max_aggressions: usize,
@@ -173,7 +176,22 @@ impl Default for CaptureConfig {
     }
 }
 
+/// The exact level log's share of [`CaptureConfig::max_history_bytes`], as a
+/// divisor. A quarter of the default cap holds about as many records as the
+/// default run cap, so neither cap binds far before the other.
+const EXACT_LOG_BYTE_DIVISOR: usize = 4;
+
 impl CaptureConfig {
+    /// [`Self::max_history_bytes`] split as `(display, exact)`: the budget of
+    /// closed display runs, aggressions and the session scales, and that of
+    /// the exact level log's closed records. The two sum to the cap, so the
+    /// history never holds more than it, whichever side fills first.
+    #[must_use]
+    pub fn history_byte_split(&self) -> (usize, usize) {
+        let exact = self.max_history_bytes / EXACT_LOG_BYTE_DIVISOR;
+        (self.max_history_bytes - exact, exact)
+    }
+
     /// Each capture field clamped to what the history accepts. The one owner
     /// of these rules: the view's config sanitizes its capture fields here.
     #[must_use]

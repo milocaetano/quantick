@@ -852,6 +852,34 @@ fn a_level_sliding_off_a_depth_window_is_not_a_reduction() {
         ],
         "only the asks the price went through are reductions"
     );
+    let mut exact = Vec::new();
+    let end = crate::flow_read::FlowRead::reductions(
+        &history,
+        crate::flow_read::FlowWindow {
+            from_ms: 0,
+            until_ms: 10_000,
+            max_items: 64,
+            skip: 0,
+        },
+        1,
+        &mut |event: &crate::interaction::LiquidityEvent| {
+            exact.push((event.side, event.price_bucket, event.before, event.after));
+            std::ops::ControlFlow::Continue(())
+        },
+    );
+    assert!(
+        !matches!(end, crate::flow_read::FlowReadEnd::Truncated { .. }),
+        "{end:?}"
+    );
+    assert_eq!(
+        exact,
+        [
+            (BookSide::Ask, dec("501"), dec("7"), dec("0")),
+            (BookSide::Ask, dec("502"), dec("7"), dec("0")),
+            (BookSide::Ask, dec("503"), dec("7"), dec("0")),
+        ],
+        "the exact log reads the same: a bid leaving the view is no fall"
+    );
 }
 
 #[test]

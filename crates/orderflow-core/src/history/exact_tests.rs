@@ -61,9 +61,11 @@ fn the_caps_bound_the_exact_log() {
             closed <= capped.max_history_runs,
             "{row}: {closed} closed records"
         );
+        let (_, exact_share) = capped.history_byte_split();
+        assert!(history.exact_log_bytes() <= exact_share, "{row}");
         assert!(
-            history.exact_log_bytes() <= capped.max_history_bytes,
-            "{row}"
+            history.approximate_history_bytes() <= capped.max_history_bytes,
+            "{row}: the exact log and the display side share one cap"
         );
         assert!(
             history.exact_evicted_through_ms().is_some(),

@@ -251,7 +251,8 @@ pub struct HeatmapConfig {
     pub palette: theme::PaletteChoice,
     /// Maximum number of closed RLE runs retained. Active levels are separate.
     pub max_history_runs: usize,
-    /// Approximate byte budget for closed runs and aggressions.
+    /// Approximate byte budget for the whole retained history; see
+    /// [`CaptureConfig::max_history_bytes`](crate::capture::CaptureConfig::max_history_bytes).
     pub max_history_bytes: usize,
     /// Maximum number of aggressive executions retained.
     pub max_aggressions: usize,
