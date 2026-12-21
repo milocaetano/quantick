@@ -100,6 +100,16 @@ pub fn layer_call((tab_id, pane_id): (u64, u64), layer: ChartLayer, visible: boo
     Invoke::new(CommandId::new(SET_VISIBILITY.id), &input)
 }
 
+/// The calls for the layer rows a pane's menu chose, drained from `choices`.
+pub fn layer_calls(
+    at: (u64, u64),
+    choices: &mut Vec<(ChartLayer, bool)>,
+) -> impl Iterator<Item = Invoke> + '_ {
+    choices
+        .drain(..)
+        .map(move |(layer, on)| layer_call(at, layer, on))
+}
+
 /// Run each of `calls` as the trader's hand, a refusal toasted.
 pub fn run_all<H: Hand + Lend<Notify> + ?Sized>(host: &mut H, calls: Vec<Invoke>) {
     for call in calls {
