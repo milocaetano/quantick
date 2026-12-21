@@ -258,6 +258,7 @@ fn the_kept_fold_draws_what_a_fresh_fold_draws() {
             fold: Some(Fold::build(
                 &history,
                 FoldKey {
+                    history: history.epoch(),
                     capture: Decimal::ONE,
                     grouping,
                     width_ms,

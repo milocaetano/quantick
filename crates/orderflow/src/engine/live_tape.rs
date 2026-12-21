@@ -10,25 +10,9 @@ use std::sync::Arc;
 impl BookEngine {
     pub(super) fn invalidate_projection(&mut self, cause: Invalidation) {
         self.settled_cache.half = None;
+        // The sealed bars' blocks, tiles and marks key on the history's
+        // epoch and the settings they read, so none is dropped here.
         self.rebuilds.note_invalidation(cause);
-        match (cause, self.history.latest_book_ms()) {
-            // Every setting a block reads is in its epoch, compared by value.
-            (Invalidation::Config(_), _) => {}
-            // Marked at the book's newest instant, after every sealed bar.
-            (Invalidation::Gap | Invalidation::DeltaRejected, Some(at_ms)) => {
-                self.settled_cache.blocks.drop_from(at_ms);
-            }
-            // The book itself was replaced, reset or restarted.
-            (
-                Invalidation::Gap
-                | Invalidation::DeltaRejected
-                | Invalidation::Grouping
-                | Invalidation::Capture
-                | Invalidation::Restart
-                | Invalidation::Snapshot,
-                _,
-            ) => self.settled_cache.blocks.clear(),
-        }
         // Keep historical ink during a soft rebuild, but a lost generation
         // cannot continue advertising an exact current-book preview.
         if let Some(frame) = &mut self.last_frame
@@ -96,7 +80,7 @@ impl BookEngine {
             (projection.tape_facts.as_mut().and_then(Arc::get_mut), dots)
         {
             let inputs = SealInputs {
-                key: TapeKey::of(self.history.config(), dots.tape_window_ms),
+                key: TapeKey::of(&self.history, dots.tape_window_ms),
                 seal_from_ms,
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: self.history.counters().aggressions_recorded,

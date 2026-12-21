@@ -101,7 +101,7 @@ fn publish(history: &LiquidityHistory, request: &ProjectionRequest) -> Arc<Visib
                 key: crate::projection::TapeKey {
                     window_ms: dots.tape_window_ms,
                     native_width: Decimal::ONE,
-                    ..crate::projection::TapeKey::of(history.config(), dots.tape_window_ms)
+                    ..crate::projection::TapeKey::of(&history, dots.tape_window_ms)
                 },
                 seal_from_ms: Some(900),
                 lane_from_ms: timeline.lane_start_ms(),

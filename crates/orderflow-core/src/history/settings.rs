@@ -122,6 +122,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.truncated_through_ms = None;
         self.gaps.clear();
         self.pending_gap = None;
+        self.epoch = self.epoch.wrapping_add(1);
         Ok(reset)
     }
 

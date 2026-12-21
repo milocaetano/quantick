@@ -198,10 +198,11 @@ impl BookEngine {
         age: SettledAge,
         clock: &mut Stopwatch<'_>,
     ) -> Option<Arc<VisibleOrderflow>> {
-        let rows = PriceRows::next(
-            self.settled_cache.half.as_ref().map(|cache| &cache.rows),
-            request.price_range,
-        );
+        let held_rows = self.settled_cache.half.as_ref().map(|cache| cache.rows);
+        // A shadow engine opens on the rows its original held.
+        #[cfg(test)]
+        let held_rows = held_rows.or(self.view.rows);
+        let rows = PriceRows::next(held_rows.as_ref(), request.price_range);
         let layout = request.layout(&rows);
         let held = self.view.held.take();
         if !self.config.any_layer_enabled() {

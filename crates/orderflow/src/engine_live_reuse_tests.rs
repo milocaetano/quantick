@@ -198,7 +198,7 @@ fn play_tuned(
             &mut facts,
             previous.as_ref(),
             SealInputs {
-                key: TapeKey::of(history.config(), dots.tape_window_ms),
+                key: TapeKey::of(&history, dots.tape_window_ms),
                 seal_from_ms: seal_from_ms(history, &timeline),
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: history.counters().aggressions_recorded,

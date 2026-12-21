@@ -181,6 +181,8 @@ struct Event {
 /// What a fold was built for: a change of any of it refolds the lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FoldKey {
+    /// The history's epoch: a fold never continues across a reset.
+    history: u64,
     capture: Decimal,
     grouping: EffectiveGrouping,
     width_ms: i64,
@@ -573,6 +575,7 @@ impl LaneFold {
         start_ms: i64,
     ) -> &mut Fold {
         let key = FoldKey {
+            history: history.epoch(),
             capture: history.config().price_grouping,
             grouping,
             width_ms,

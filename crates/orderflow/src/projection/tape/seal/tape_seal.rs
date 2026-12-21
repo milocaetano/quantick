@@ -13,7 +13,6 @@ use std::sync::{Arc, OnceLock};
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
-use crate::HeatmapConfig;
 use crate::config::theme::OrderflowRenderStyle;
 use crate::interaction::AggressionCluster;
 use crate::projection::dots::{native_grouping, window_start};
@@ -22,6 +21,7 @@ use crate::projection::{
 };
 use crate::rebuild_cause::TapeRefold;
 use crate::timeline::BarTimeline;
+use crate::{HeatmapConfig, LiquidityHistory};
 
 /// One run of publications that agree on every sealed cell. Compared by
 /// allocation, never by value: two runs are never the same run.
@@ -32,6 +32,9 @@ pub struct TapeLineage;
 /// the same prints into the same cells.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TapeKey {
+    /// The history's epoch ([`LiquidityHistory::epoch`]): no cell continues
+    /// across a snapshot, a gap or a regroup.
+    pub history: u64,
     /// The settings the fold reads ([`HeatmapConfig::tape_fold`]).
     pub fold: Arc<HeatmapConfig>,
     /// The native window the cells are keyed on.
@@ -42,20 +45,25 @@ pub struct TapeKey {
 }
 
 impl TapeKey {
-    /// The key of cells folded now under `config` in `window_ms` windows.
-    pub(crate) fn of(config: &HeatmapConfig, window_ms: i64) -> Self {
+    /// The key of cells folded now from `history` in `window_ms` windows.
+    pub(crate) fn of(history: &LiquidityHistory, window_ms: i64) -> Self {
+        let config = history.config();
         Self {
+            history: history.epoch(),
             fold: Arc::new(config.tape_fold()),
             window_ms,
             native_width: native_grouping(config).bucket_width,
         }
     }
 
-    /// What keeps cells folded now under `config` in `window_ms` windows
+    /// What keeps cells folded now from `history` in `window_ms` windows
     /// from carrying this key; `None` when they would carry it. [`Self::of`]
     /// without building one.
-    pub(crate) fn refold(&self, config: &HeatmapConfig, window_ms: i64) -> Option<TapeRefold> {
-        if self.window_ms != window_ms {
+    pub(crate) fn refold(&self, history: &LiquidityHistory, window_ms: i64) -> Option<TapeRefold> {
+        let config = history.config();
+        if self.history != history.epoch() {
+            Some(TapeRefold::Coverage)
+        } else if self.window_ms != window_ms {
             Some(TapeRefold::Window)
         } else if self.native_width != native_grouping(config).bucket_width {
             Some(TapeRefold::Bucket)

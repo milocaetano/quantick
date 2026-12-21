@@ -18,6 +18,7 @@
 //! read the whole window at assembly. Owner: the settled half's build,
 //! through [`HeatBlocks::assemble_marks`].
 
+use crate::cache_epoch::CacheEpoch;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -48,9 +49,9 @@ struct MarkEpoch {
     /// The candles' dot level, when the bubbles are volume dots.
     dot_rungs: Option<i64>,
     summarizing: bool,
-    /// The settings, but for those only a painter reads, and the tape's
-    /// window and width, which no closed bar's mark reads.
-    config: HeatmapConfig,
+    /// The history's epoch and the settings a closed bar's marks read
+    /// ([`super::settled_settings`]).
+    epoch: CacheEpoch,
 }
 
 /// One sealed bar's marks over `[open, end_ms)`.
@@ -176,13 +177,13 @@ pub(super) struct MarkBlocks {
 
 impl MarkBlocks {
     /// Forget every block whose context reaches past `from_ms`.
-    pub(super) fn drop_from(&mut self, from_ms: i64) {
+    fn drop_from(&mut self, from_ms: i64) {
         let context = self.context_ms;
         self.blocks
             .retain(|_, block| block.end_ms.saturating_add(context) <= from_ms);
     }
 
-    pub(super) fn clear(&mut self) {
+    fn clear(&mut self) {
         self.blocks.clear();
     }
 
@@ -245,7 +246,7 @@ impl HeatBlocks {
             prices: heat.prices,
             dot_rungs: ask.dots.map(|dots| dots.candle_level_ticks),
             summarizing: ask.summarizing,
-            config: settled_settings(config),
+            epoch: heat.epoch,
         });
         let marks = &mut self.marks;
         if marks.epoch != epoch {
@@ -340,15 +341,6 @@ impl HeatBlocks {
         self.stats.closed_mark_bars = self.stats.closed_mark_bars.saturating_add(settled_closed);
         settled
     }
-}
-
-/// The settings a closed bar's marks read: all but the painter's and the
-/// tape's view (its window and width), which a wheel notch moves.
-fn settled_settings(config: &HeatmapConfig) -> HeatmapConfig {
-    let mut settings = config.without_painter_only();
-    settings.live_lane.window = Default::default();
-    settings.live_lane.width_share = Default::default();
-    settings
 }
 
 /// The instant at or before which the history has lost what a context may

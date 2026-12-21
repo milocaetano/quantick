@@ -163,7 +163,7 @@ fn a_run_cap_cutting_inside_the_live_half_refolds_the_tape() {
         &mut sealed,
         None,
         SealInputs {
-            key: TapeKey::of(history.config(), 100),
+            key: TapeKey::of(&history, 100),
             seal_from_ms: crate::projection::seal_from_ms(&history, &timeline),
             lane_from_ms: timeline.lane_start_ms(),
             recorded: history.counters().aggressions_recorded,
@@ -210,6 +210,6 @@ fn a_run_cap_cutting_inside_the_live_half_refolds_the_tape() {
         "the cap cut inside the live half"
     );
     // The fold settings are not what changed: the key follows the cap.
-    sealed.seal.as_mut().expect("sealed").key = TapeKey::of(history.config(), 100);
+    sealed.seal.as_mut().expect("sealed").key = TapeKey::of(&history, 100);
     assert_eq!(verdict(&history, &sealed), Err(TapeRefold::Coverage));
 }
