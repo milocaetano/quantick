@@ -135,19 +135,39 @@ pub struct Converted {
 }
 
 /// Every converted family.
-pub const CONVERTED: &[Converted] = &[Converted {
-    family: "alerts",
-    files: &["crates/control-handlers/src/alerts.rs"],
-    refused: &[
-        "lent_host!",
-        "register_outside_replay",
-        "register_typed",
-        "register_typed_outside_replay",
-        "action!",
-        "mutation!",
-    ],
-    retired: &["UiCommand::OpenAlerts"],
-}];
+pub const CONVERTED: &[Converted] = &[
+    Converted {
+        family: "alerts",
+        files: &["crates/control-handlers/src/alerts.rs"],
+        refused: &[
+            "lent_host!",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "action!",
+            "mutation!",
+        ],
+        retired: &["UiCommand::OpenAlerts"],
+    },
+    Converted {
+        family: "notify",
+        files: &["crates/control-handlers/src/notify.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["AttentionHost", "UiCommand::ShowToast"],
+    },
+    Converted {
+        family: "widgets",
+        files: &["crates/control-handlers/src/widgets.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["WidgetHost", "WindowAct::CloseWidget"],
+    },
+    Converted {
+        family: "drawing_magnet",
+        files: &["crates/control-handlers/src/drawing_magnet.rs"],
+        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        retired: &["RailMagnetHost", "WindowAct::SetRailMagnet"],
+    },
+];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each
 /// end that is an identifier character.

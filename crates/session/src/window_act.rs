@@ -36,10 +36,6 @@ pub enum WindowAct {
     OpenRecentDesk(PathBuf),
     /// Show the trader where the cockpit is kept.
     RevealDesk,
-    /// `widget.close`: close the widget pane with this id, without a journal.
-    CloseWidget(String),
     /// Fetch one more span of older venue candles on the active tab.
     LoadOlderCandles,
-    /// `annotate.magnet.set`: turn the rail magnet on or off, without a journal.
-    SetRailMagnet(bool),
 }

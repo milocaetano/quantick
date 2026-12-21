@@ -4,8 +4,48 @@
 use serde_json::json;
 
 use super::*;
+use crate::call::handler;
 use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control::envelope::ActorContext;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::notify::{AgentPopup, NOTIFICATION_EVENT_KIND};
+
+/// One call of the family, run as the registry runs it.
+fn run<C: Call<FakeWindow>>(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    handler::<C, FakeWindow, FakeAccess>()(window, access, actor, input)
+}
+
+fn raise_popup(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run::<Popup>(window, access, actor, input)
+}
+
+fn raise_toast(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run::<Toast>(window, access, actor, input)
+}
+
+fn sound_alert(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run::<Sound>(window, access, actor, input)
+}
 
 #[test]
 fn a_toast_lands_on_the_fake_windows_lane_with_its_author() {

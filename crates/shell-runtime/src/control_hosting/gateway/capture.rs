@@ -15,6 +15,7 @@ use quantick_control::{
     limits::{CONTROL_UI_BUDGET_US, CONTROL_UI_MAX_REQUESTS_PER_FRAME},
     wire::WireU64,
 };
+use quantick_control_handlers::notify::toast;
 use quantick_control_wire::evidence::RawScreenshot;
 use quantick_control_wire::scene::SceneSnapshot;
 use quantick_gateway::elapsed_us_since;
@@ -171,7 +172,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
         raw: RawScreenshot,
     ) {
         if self.captures.frames.accept(target, source, raw) {
-            app.attention().show_toast(SCREENSHOT_NOTICE.to_owned());
+            toast(app, SCREENSHOT_NOTICE.to_owned());
         }
     }
     /// Deadline, authority and closed-target checks run even if that target cannot paint.
@@ -284,7 +285,7 @@ impl CaptureService {
                 .frames
                 .accept_generation(target, target, frame.generation, frame.raw)
             {
-                app.attention().show_toast(SCREENSHOT_NOTICE.to_owned());
+                toast(app, SCREENSHOT_NOTICE.to_owned());
             }
         }
     }
