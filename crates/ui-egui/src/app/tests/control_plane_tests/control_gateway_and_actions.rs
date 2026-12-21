@@ -102,6 +102,31 @@ fn the_replay_restart_hook_seeks_once_on_a_recording_after_its_trades() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The replay bar's clicks run their calls as the trader's hand: a control
+/// reaches the tab's transport, and Close takes the tab back to live.
+#[test]
+fn the_replay_bar_sends_its_clicks_through_their_calls() {
+    use crate::replay_view::ReplayAction;
+    let (mut app, _events, mut cmd_rx, _book) = test_app();
+    let dir = crate::scratch::ScratchDir::new("replay-bar-calls");
+    let link = replay_test_support::detached_link(recording_at(&dir));
+    crate::shell::play_detached(app.active_tab_mut(), link);
+    while cmd_rx.try_recv().is_ok() {}
+    app.settle_replay_browser(Some(ReplayAction::Control(ReplayControl::Pause)));
+    assert!(
+        matches!(
+            cmd_rx.try_recv(),
+            Ok(FeedCommand::Replay(ReplayControl::Pause))
+        ),
+        "the pause reached the transport"
+    );
+    app.settle_replay_browser(Some(ReplayAction::Close));
+    assert!(
+        app.active_tab().link.replay.is_none(),
+        "the tab is live again"
+    );
+}
+
 #[test]
 fn a_selected_drawing_exposes_its_edit_and_delete_controls() {
     let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);

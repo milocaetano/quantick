@@ -12,7 +12,7 @@
 //! What is decided here is the whole capability: the input's parse, the
 //! pane it names, every anchor resolved before anything is placed, the
 //! intent folded into that pane's marks, the journal entry and the answer.
-//! The window lends its tabs and panes through [`AnnotateHost`] (an
+//! The window lends its tabs and panes as the [`Annotate`] family (an
 //! [`AnnotateOwner`] built from the lent calls) and
 //! [`AnnotatedPane`], and the replayed author through [`JournalAccess`].
 //!
@@ -21,10 +21,10 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::lend::lent_host;
+use crate::lend::{Family, Lend};
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
-    quick_range::{Owner, PlaceRequest, RangeContext},
+    quick_range::{Action, Owner, PlaceRequest, RangeContext},
 };
 use quantick_control::{
     annotation::{
@@ -63,6 +63,7 @@ use quantick_control_host::{
     journal::NewEvent,
     wire::{acting_author, actor_kind_name, chart_resolved_anchor},
 };
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::held::Invariant as _;
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingBand, DrawingEffect, DrawingId, DrawingIntent, DrawingTool,
@@ -159,12 +160,19 @@ pub trait AnnotateOwner: TabDirectory {
     fn pane_mut(&mut self, index: usize, side: PaneSide) -> &mut dyn AnnotatedPane;
 }
 
-lent_host! {
-    /// The window lends its [`AnnotateOwner`] for one call.
-    pub trait AnnotateHost {
-        fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_>;
+/// The annotate family: every call, and `annotate.text.*` in
+/// `crate::drawing_text`, borrows the window's [`AnnotateOwner`] for its length.
+pub struct Annotate;
+
+impl Family for Annotate {
+    type Lent<'a> = Box<dyn AnnotateOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: AnnotateOwner + 'a> From<T> for Box<dyn AnnotateOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
 }
 
 /// An annotation adds one object and edits nothing, behind the annotate
@@ -422,7 +430,7 @@ pub struct HorizontalLevels;
 /// Dock the annotate tier's actions.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AnnotateHost + ?Sized,
+    H: Lend<Annotate> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<Place<0>, _, _>(registry)?;
@@ -458,13 +466,13 @@ where
 /// Dock [`Chart<N>`] at the version its shape publishes.
 fn chart<const N: usize, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AnnotateHost + ?Sized,
+    H: Lend<Annotate> + ?Sized,
     A: JournalAccess,
 {
     dock_call_with::<Chart<N>, H, A>(registry, |descriptor| descriptor.version = CHART[N].2)
 }
 
-impl<H: AnnotateHost + ?Sized, const N: usize> Call<H> for Place<N> {
+impl<H: Lend<Annotate> + ?Sized, const N: usize> Call<H> for Place<N> {
     type Input = AnnotationInput;
     type Answer = AnnotationResult;
     const SPEC: CallSpec = PLACE[N].0;
@@ -474,11 +482,11 @@ impl<H: AnnotateHost + ?Sized, const N: usize> Call<H> for Place<N> {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<AnnotationResult, ControlError> {
-        place(&mut *app.annotate(), cx.access, cx.actor, input, PLACE[N].1)
+        place(&mut *app.lend(), cx.access, cx.actor, input, PLACE[N].1)
     }
 }
 
-impl<H: AnnotateHost + ?Sized, const N: usize> Call<H> for Chart<N> {
+impl<H: Lend<Annotate> + ?Sized, const N: usize> Call<H> for Chart<N> {
     type Input = ChartAnnotationInput;
     type Answer = ChartAnnotationResult;
     const SPEC: CallSpec = CHART[N].0;
@@ -488,11 +496,11 @@ impl<H: AnnotateHost + ?Sized, const N: usize> Call<H> for Chart<N> {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ChartAnnotationResult, ControlError> {
-        place_chart(&mut *app.annotate(), cx.access, cx.actor, input, CHART[N].1)
+        place_chart(&mut *app.lend(), cx.access, cx.actor, input, CHART[N].1)
     }
 }
 
-impl<H: AnnotateHost + ?Sized> Call<H> for HorizontalLevels {
+impl<H: Lend<Annotate> + ?Sized> Call<H> for HorizontalLevels {
     type Input = ChartAnnotationInput;
     type Answer = ChartAnnotationSetResult;
     const SPEC: CallSpec = placing(
@@ -506,7 +514,7 @@ impl<H: AnnotateHost + ?Sized> Call<H> for HorizontalLevels {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ChartAnnotationSetResult, ControlError> {
-        place_horizontal_levels(&mut *app.annotate(), cx.access, cx.actor, input)
+        place_horizontal_levels(&mut *app.lend(), cx.access, cx.actor, input)
     }
 }
 
@@ -514,7 +522,7 @@ impl<H: AnnotateHost + ?Sized> Call<H> for HorizontalLevels {
 /// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct RemoveAnnotation;
 
-impl<H: AnnotateHost + ?Sized> Call<H> for RemoveAnnotation {
+impl<H: Lend<Annotate> + ?Sized> Call<H> for RemoveAnnotation {
     type Input = RemoveInput;
     type Answer = RemoveResult;
     const SPEC: CallSpec = CallSpec::traced(Spec {
@@ -535,7 +543,7 @@ impl<H: AnnotateHost + ?Sized> Call<H> for RemoveAnnotation {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<RemoveResult, ControlError> {
-        remove(&mut *app.annotate(), cx.access, cx.actor, input)
+        remove(&mut *app.lend(), cx.access, cx.actor, input)
     }
 }
 
@@ -781,11 +789,45 @@ fn remove<H: AnnotateOwner + ?Sized, A: JournalAccess>(
     Ok(result)
 }
 
-/// Serialize a quick-range gesture's exact operation as the input of the
-/// admitted capability it runs through, so the gesture and a call share one
-/// path.
+/// The call a quick-range action places through, at the version it publishes.
+#[must_use]
+pub const fn quick_range_command(action: Action) -> CommandId<ChartAnnotationInput> {
+    let (id, version) = match action {
+        Action::Profile => (PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION),
+        Action::Retracement => (FIB_RETRACEMENT_CAPABILITY_ID, FIB_CAPABILITY_VERSION),
+        Action::Projection => (FIB_PROJECTION_CAPABILITY_ID, FIB_CAPABILITY_VERSION),
+        Action::Rectangle => (RECTANGLE_CAPABILITY_ID, RECTANGLE_CAPABILITY_VERSION),
+        Action::TrendLine => (TREND_LINE_CAPABILITY_ID, TREND_LINE_CAPABILITY_VERSION),
+        Action::Horizontal => (
+            HORIZONTAL_LEVELS_CAPABILITY_ID,
+            HORIZONTAL_LEVELS_CAPABILITY_VERSION,
+        ),
+        Action::Channel => (
+            PARALLEL_CHANNEL_CAPABILITY_ID,
+            PARALLEL_CHANNEL_CAPABILITY_VERSION,
+        ),
+        Action::LongPosition => (LONG_POSITION_CAPABILITY_ID, POSITION_CAPABILITY_VERSION),
+        Action::ShortPosition => (SHORT_POSITION_CAPABILITY_ID, POSITION_CAPABILITY_VERSION),
+    };
+    CommandId::versioned(id, version)
+}
+
+/// A quick-range gesture's exact operation as the call it runs through, run
+/// as the trader's hand, so the gesture and an agent's call share one path;
+/// `None` when its coordinates cannot be encoded.
+#[must_use]
+pub fn by_hand(request: &PlaceRequest, side: PaneSide) -> Option<Invoke> {
+    let input = quick_range_chart_input(request, side)?;
+    Some(Invoke::new(quick_range_command(request.action), &input))
+}
+
+/// [`by_hand`]'s input alone, as the wire carries it.
 #[must_use]
 pub fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<Value> {
+    by_hand(request, side).map(|call| call.input)
+}
+
+fn quick_range_chart_input(request: &PlaceRequest, side: PaneSide) -> Option<ChartAnnotationInput> {
     let pane_slot = match side {
         PaneSide::Flow => None,
         PaneSide::Time(slot) => Some(WireU64::new(u64::try_from(slot).ok()?)),
@@ -801,7 +843,7 @@ pub fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<Value
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    serde_json::to_value(ChartAnnotationInput {
+    Some(ChartAnnotationInput {
         target: Some(AnnotationTarget {
             tab_id: Some(WireU64::new(request.context.owner.tab)),
             pane_side: Some(side.into()),
@@ -816,7 +858,6 @@ pub fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<Value
         }),
         band: band_dto(&request.band),
     })
-    .ok()
 }
 
 /// The band a chart annotation names, as the pane's marks key it — refused

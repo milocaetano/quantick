@@ -163,8 +163,8 @@ impl AnnotateOwner for Lent<'_> {
     }
 }
 
-impl AnnotateHost for FakeWindow {
-    fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_> {
+impl Lend<Annotate> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn AnnotateOwner + '_> {
         Box::new(Lent {
             flow: &mut self.flow,
         })
@@ -239,7 +239,7 @@ fn a_label_call_and_its_drawing_intent_give_the_same_mark_and_effect() {
             tool,
             points: vec![ChartPoint::at_time(1.5, 101.5, Some(2_000))],
             band: DrawingBand::Price,
-            opening: window.annotate().new_drawing(0, PaneSide::Flow, tool),
+            opening: window.lend().new_drawing(0, PaneSide::Flow, tool),
             author: assistant_author(),
             name: Some("bid wall".to_owned()),
             text: Some("absorption".to_owned()),
@@ -297,7 +297,7 @@ fn horizontal_levels_and_their_intent_place_the_same_lines() {
         tool,
         points: vec![ChartPoint::at_time(0.5, price, Some(1_000))],
         band: DrawingBand::Price,
-        opening: window.annotate().new_drawing(0, PaneSide::Flow, tool),
+        opening: window.lend().new_drawing(0, PaneSide::Flow, tool),
         author: assistant_author(),
         name: None,
         text: None,
@@ -537,7 +537,7 @@ fn each_later_shape_places_attributed_refuses_and_removes() {
         assert!(window.flow.drawings.items().is_empty(), "{capability}");
 
         let held = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
-        let opening = window.annotate().new_drawing(0, PaneSide::Flow, held);
+        let opening = window.lend().new_drawing(0, PaneSide::Flow, held);
         let point = ChartPoint::at_time(0.5, 100.0, None);
         let drawings = &mut window.flow.drawings;
         assert!(!drawings.place_with(held, &DrawingBand::Price, point, |_| opening));
@@ -599,7 +599,7 @@ fn a_mark_drawn_by_hand_is_refused_and_stays() {
 fn a_draft_in_progress_refuses_before_anything_is_placed() {
     let mut window = FakeWindow::new();
     let tool = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
-    let opening = window.annotate().new_drawing(0, PaneSide::Flow, tool);
+    let opening = window.lend().new_drawing(0, PaneSide::Flow, tool);
     let point = ChartPoint::at_time(0.5, 100.0, None);
     let band = quantick_drawings::DrawingBand::Price;
     assert!(
@@ -630,7 +630,7 @@ fn a_draft_in_progress_refuses_before_anything_is_placed() {
 fn a_levels_call_that_cannot_place_leaves_no_drawing_and_no_journal_entry() {
     let mut window = FakeWindow::new();
     let tool = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
-    let opening = window.annotate().new_drawing(0, PaneSide::Flow, tool);
+    let opening = window.lend().new_drawing(0, PaneSide::Flow, tool);
     let point = ChartPoint::at_time(0.5, 100.0, None);
     let band = quantick_drawings::DrawingBand::Price;
     assert!(
@@ -749,6 +749,49 @@ fn a_price_range_writes_no_band_and_reads_back_as_the_price_band() {
     );
     let parsed: ChartAnnotationInput = serde_json::from_value(input).expect("a v2 input");
     assert_eq!(parsed.band, AnnotationBand::Price);
+}
+
+/// Each quick-range action names the call and version its gesture runs.
+#[test]
+fn each_quick_range_action_runs_its_own_call_at_its_published_version() {
+    let rows = [
+        (Action::Profile, PROFILE_CAPABILITY_ID, 2),
+        (Action::Retracement, FIB_RETRACEMENT_CAPABILITY_ID, 1),
+        (Action::Projection, FIB_PROJECTION_CAPABILITY_ID, 1),
+        (Action::Rectangle, RECTANGLE_CAPABILITY_ID, 1),
+        (Action::TrendLine, TREND_LINE_CAPABILITY_ID, 1),
+        (
+            Action::Horizontal,
+            HORIZONTAL_LEVELS_CAPABILITY_ID,
+            HORIZONTAL_LEVELS_CAPABILITY_VERSION,
+        ),
+        (
+            Action::Channel,
+            PARALLEL_CHANNEL_CAPABILITY_ID,
+            PARALLEL_CHANNEL_CAPABILITY_VERSION,
+        ),
+        (
+            Action::LongPosition,
+            LONG_POSITION_CAPABILITY_ID,
+            POSITION_CAPABILITY_VERSION,
+        ),
+        (
+            Action::ShortPosition,
+            SHORT_POSITION_CAPABILITY_ID,
+            POSITION_CAPABILITY_VERSION,
+        ),
+    ];
+    assert_eq!(
+        rows.map(|row| row.0),
+        Action::ALL,
+        "every action has its row"
+    );
+    for (action, id, version) in rows {
+        let command = quick_range_command(action);
+        assert_eq!((command.id, command.version), (id, version), "{action:?}");
+        let call = by_hand(&range_on(action, DrawingBand::Price), PaneSide::Flow).unwrap();
+        assert_eq!((call.id, call.version), (id, version), "{action:?} by hand");
+    }
 }
 
 #[test]

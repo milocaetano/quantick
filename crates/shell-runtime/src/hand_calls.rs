@@ -1,5 +1,5 @@
-//! Window, canvas and layer acts as the trader's hand: the call that is made
-//! for an act when there is one, the owner when there is not.
+//! Window, canvas, layer, mark and replay acts as the trader's hand: the call
+//! that is made for an act when there is one, the owner when there is not.
 //!
 //! Contract: a surface sends one act through one of these functions; the
 //! window runs a call through its registry as `Human`, so a click and an
@@ -10,11 +10,13 @@ use crate::ui_commands::{UiCommandHost, execute};
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::TabDirectory;
+use quantick_control_handlers::attention;
 use quantick_control_handlers::canvas::{self, Canvas};
 use quantick_control_handlers::deal_recording;
 use quantick_control_handlers::desk::{self, Desk};
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::notify::{self, Notify};
+use quantick_control_handlers::replay;
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
@@ -22,6 +24,7 @@ use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
 use quantick_layers::ChartLayer;
+use quantick_replay::clock::ReplayControl;
 use quantick_replay::recorder::DealRecordingAction;
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
@@ -38,8 +41,32 @@ pub trait Hand {
 }
 
 /// Run `call` on `host` as the trader's hand.
-fn run(host: &mut (impl Hand + ?Sized), call: Invoke) -> Result<(), ControlError> {
+///
+/// # Errors
+/// The call's own refusal.
+pub fn run(host: &mut (impl Hand + ?Sized), call: Invoke) -> Result<(), ControlError> {
     host.invoke(call.id, call.version, call.input).map(drop)
+}
+
+/// The mark hotkey: `attention.mark.create` on what is under the pointer.
+///
+/// # Errors
+/// The call's own refusal.
+pub fn mark(host: &mut (impl Hand + ?Sized), note: Option<String>) -> HandResult {
+    let call = attention::by_hand(note);
+    host.invoke(call.id, call.version, call.input)
+}
+
+/// One replay transport bar control, as `replay.transport.set` on the
+/// active tab.
+///
+/// # Errors
+/// The call's own refusal.
+pub fn replay_control(
+    host: &mut (impl Hand + ?Sized),
+    control: ReplayControl,
+) -> Result<(), ControlError> {
+    run(host, replay::by_hand(control))
 }
 
 /// One window act: its call when one is made, else the surfaces' owner.
