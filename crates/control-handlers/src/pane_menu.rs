@@ -94,16 +94,6 @@ impl<H> Aliased for H where
 {
 }
 
-/// Carry out `choice` on the addressed pane through the menu's door.
-fn choose<H: Lend<ChartLook> + ?Sized>(
-    host: &mut H,
-    tab: u64,
-    pane: u64,
-    choice: MenuIntent,
-) -> Result<(), ControlError> {
-    Lend::<ChartLook>::lend(host).invoke_pane_menu(tab, pane, choice)
-}
-
 /// Version 2: every choice.
 impl<H: Lend<ChartLook> + ?Sized> Call<H> for PaneMenuChoice {
     type Input = Self;
@@ -116,7 +106,7 @@ impl<H: Lend<ChartLook> + ?Sized> Call<H> for PaneMenuChoice {
         _: &mut CallCx<'_, A>,
     ) -> Result<Self, ControlError> {
         let (tab, pane) = (input.tab_id.get(), input.pane_id.get());
-        choose(host, tab, pane, input.choice.clone())?;
+        Lend::<ChartLook>::lend(host).invoke_pane_menu(tab, pane, input.choice.clone())?;
         Ok(input)
     }
 }
@@ -134,11 +124,13 @@ impl<H: Lend<ChartLook> + ?Sized> Call<H> for PaneMenuV1 {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<PaneMenuChoice, ControlError> {
-        if let MenuIntent::SetTradeScope(_) = input.choice {
-            let (variant, _) = ADDED_SINCE_V1[0];
-            return Err(ControlError::invalid_request(format!(
-                "{variant} is a version 2 choice of {PANE_MENU_INVOKE_CAPABILITY_ID}; send version 2"
-            )));
+        let choice = serde_json::to_value(&input.choice).map_err(crate::invalid)?;
+        for (variant, _) in ADDED_SINCE_V1 {
+            if choice.get(variant).is_some() {
+                return Err(ControlError::invalid_request(format!(
+                    "{variant} is a version 2 choice of {PANE_MENU_INVOKE_CAPABILITY_ID}; send version 2"
+                )));
+            }
         }
         <PaneMenuChoice as Call<H>>::run(input, host, cx)
     }
@@ -200,7 +192,8 @@ impl<H: Aliased + ?Sized> Call<H> for PriceTagProgressInput {
     ) -> Result<PriceTagProgressResult, ControlError> {
         let (tab, pane) = (input.tab_id.get(), input.pane_id.get());
         let was_on = host.workspace_reads().price_tag_progress(tab);
-        choose(host, tab, pane, MenuIntent::SetBarProgress(input.on))?;
+        let choice = MenuIntent::SetBarProgress(input.on);
+        Lend::<ChartLook>::lend(host).invoke_pane_menu(tab, pane, choice)?;
         Ok(input.result(was_on != input.on))
     }
 }
@@ -220,7 +213,8 @@ impl<H: Aliased + ?Sized> Call<H> for PriceAxisFlipInput {
         let was = pane.framing().price_axis_flip_on_drag;
         let id = FLIP_ON_DRAG.id.to_owned();
         let choice = MenuIntent::SetPaneSwitch { id, on: input.on };
-        choose(host, input.tab_id.get(), input.pane_id.get(), choice)?;
+        let (tab, pane) = (input.tab_id.get(), input.pane_id.get());
+        Lend::<ChartLook>::lend(host).invoke_pane_menu(tab, pane, choice)?;
         Ok(input.result(was != Some(input.on)))
     }
 }

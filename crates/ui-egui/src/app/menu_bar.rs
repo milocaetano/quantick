@@ -412,14 +412,9 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             let (tabs, index) = (reads.tabs(), reads.active_tab_index());
             let (tab, pane) = (&tabs[index], tabs[index].focused_pane());
             let blocked = pane.layer_blocked(layer, tab.capabilities(reads.config()));
-            let (at, visible) = (
-                (tabs.id_at(index), pane.id),
-                !pane.layer_visible(layer, style),
-            );
-            let set = blocked
-                .is_none()
-                .then(|| set_layer(window, at, layer, visible));
-            set.and_then(Result::err)
+            let visible = !pane.layer_visible(layer, style);
+            let at = blocked.is_none().then_some((tabs.id_at(index), pane.id));
+            at.and_then(|at| set_layer(window, at, layer, visible).err())
         }
         MenuCommand::SwitchLayoutIndex(index) => {
             let call = window.workspace_calls().layout().switch_call_at(index);

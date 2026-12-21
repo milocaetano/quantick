@@ -67,7 +67,7 @@ pub fn canvas_command<H: Hand + Lend<Canvas> + ?Sized>(
 }
 
 /// Switch `layer` of pane `pane_id` on tab `tab_id` to `visible` through
-/// `layers.visibility.set`, as the pane's menu row does.
+/// `layers.visibility.set`, as the menu bar's layer rows and shortcuts do.
 ///
 /// # Errors
 /// The call's own refusal.

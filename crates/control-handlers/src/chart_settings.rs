@@ -116,7 +116,9 @@ impl<H: Lend<ChartLook> + ?Sized> Call<H> for ChartSettingsInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<ChartSettingsResult, ControlError> {
-        (Lend::<ChartLook>::lend(host).apply_chart_settings(input)).map_err(preset_error)
+        Lend::<ChartLook>::lend(host)
+            .apply_chart_settings(input)
+            .map_err(preset_error)
     }
 
     fn entry(_: Value, answer: &Value) -> Value {
