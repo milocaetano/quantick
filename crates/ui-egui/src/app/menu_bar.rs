@@ -385,18 +385,6 @@ pub(super) fn workspace_cell(
     app.chrome.window_menu.cell_rows = drawn.unwrap_or_default();
 }
 
-/// `orderflow.settings.open` on the active tab, run as the trader's hand.
-pub(super) fn open_order_flow_panel(
-    app: &mut QuantickApp,
-    section: quantick_stores::ui_state::PanelSection,
-) -> Result<serde_json::Value, ControlError> {
-    let call = quantick_control_wire::orderflow_settings::open_by_hand(
-        app.runtime.tabs.active_id(),
-        section,
-    );
-    (app as &mut ControlWindow).control_action(call.id, call.version, Human, call.input)
-}
-
 /// Carry out one command a menu entry or shortcut recorded: a [`UiCommand`]
 /// through its named call's port, the rest through the ports their calls take.
 pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, ask: MenuCommand) {
@@ -448,7 +436,6 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             None
         }
         MenuCommand::Desk(act) => desk::desk_act(window, act).err(),
-        MenuCommand::OrderFlowPanel(section) => open_order_flow_panel(app, section).err(),
         MenuCommand::ToggleWindowMenu => {
             app.chrome.window_menu.toggle(viewport, true);
             None

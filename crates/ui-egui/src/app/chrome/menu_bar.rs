@@ -52,7 +52,7 @@ pub(in crate::app) fn draw(
                 app.chrome.window_menu.close();
             }
             for action in effect.actions {
-                settle(action, commands);
+                settle(action, app.runtime.tabs.active_id(), commands);
             }
         }
     }
@@ -143,11 +143,11 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
             .collect(),
     }
 }
-fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
+fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
     use crate::layout_strip::StripAction;
     let command = match action {
         Action::DescribeStrategy => MenuCommand::Ui(UiCommand::DescribeStrategy(Describe::Open)),
-        Action::Row(id) => return settle_row(id, commands),
+        Action::Row(id) => return settle_row(id, tab, commands),
         Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
         Action::Workspace(command) => MenuCommand::Workspace(command),
         Action::SaveOnExit(on) => MenuCommand::Desk(DeskAct::SetReopen(on)),
@@ -163,10 +163,11 @@ fn settle(action: Action, commands: &mut Vec<MenuCommand>) {
     };
     commands.push(command);
 }
-fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
+fn settle_row(id: RowId, tab: u64, commands: &mut Vec<MenuCommand>) {
     use quantick_control_wire::settings_sections::SettingsSection;
     if let Some(section) = menu::panel_section_of(id) {
-        commands.push(MenuCommand::OrderFlowPanel(section));
+        let open = quantick_control_wire::orderflow_settings::open_by_hand(tab, section);
+        commands.push(MenuCommand::Invoke(open));
         return;
     }
     if let Some(act) = window_act_of_row(id) {
