@@ -200,6 +200,7 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
             PaneAsk::Discipline => {}
         }
     }
+    guides.append(&mut app.workspace_calls().bound().runtime.indicators.hand_calls);
     guides
 }
 
