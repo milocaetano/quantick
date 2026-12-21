@@ -31,3 +31,55 @@ fn the_named_ceiling_seam_is_compiled_for_tests_alone() {
         "the seam module ships only in a test-support build"
     );
 }
+
+/// Access over no window: the modules the contract's own reads name, no scope.
+fn bare_access() -> super::ControlAccess<()> {
+    let mut projections =
+        super::ProjectionRegistry::new(std::sync::Arc::new(super::super::SystemClock));
+    for name in ["chart", "interaction", "health", "scene"] {
+        let descriptor = quantick_control::registry::ModuleDescriptor {
+            id: quantick_control::id::ModuleId::new(name).unwrap(),
+            title: name.to_owned(),
+            description: name.to_owned(),
+        };
+        projections
+            .register_module(descriptor, |_: &()| 0_u64)
+            .unwrap();
+    }
+    super::ControlAccess::with_registries(
+        projections,
+        super::ActionRegistry::new(),
+        super::BuildIdentity {
+            application_version: "fixture",
+            git_commit: None,
+        },
+    )
+    .expect("empty registries are valid")
+}
+
+/// `QUANTICK_CONTROL_ACCESS`: `screenshot` ticks exactly the evidence and
+/// screenshot grants the panel shows, and the panel can untick them again.
+#[test]
+fn the_launch_grant_ticks_evidence_and_screenshot_only_when_asked() {
+    use quantick_stores::launch_env::ControlAccessLaunch;
+    const TICKED: [&str; 2] = ["observe.evidence", "observe.screenshot"];
+    for (launch, opens, ticked) in [
+        (ControlAccessLaunch::Off, false, false),
+        (ControlAccessLaunch::Observer, true, false),
+        (ControlAccessLaunch::Screenshot, true, true),
+    ] {
+        let mut access = bare_access();
+        let before = access.seat().scopes().clone();
+        assert_eq!(access.launch_grant(launch), opens, "{launch:?} opens");
+        let added: Vec<&str> = (access.seat().scopes().difference(&before))
+            .map(|id| id.as_str())
+            .collect();
+        let expected: &[&str] = if ticked { &TICKED } else { &[] };
+        assert_eq!(added, expected, "{launch:?} ticks");
+        assert_eq!(access.panel_facts().analyst, ticked, "{launch:?} panel");
+        for id in TICKED {
+            access.request_permission(quantick_control::id::PermissionId::new(id).unwrap(), false);
+        }
+        assert_eq!(access.seat().scopes(), &before, "{launch:?} unticks");
+    }
+}

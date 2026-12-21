@@ -122,6 +122,7 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "stores",
     "paper",
     "strategy",
+    "script-js",
 ];
 
 /// The shell-layer crates that may own threads, a runtime and the wall clock

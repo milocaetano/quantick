@@ -79,6 +79,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("backtest", 5),
     ("session", 5),
     ("drawings", 4),
+    ("script-js", 4),
     ("stores", 4),
     ("chart", 3),
     ("feed", 3),
@@ -151,7 +152,7 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 /// links with it and changes no number: the `ui-egui` → shell-layer edge is not
 /// counted, and a sibling both still link counts once. While the layer is
 /// `ui-egui` alone, that is exactly `ui-egui`'s own count.
-pub const APP_DEPENDENCY_CEILING: usize = 23;
+pub const APP_DEPENDENCY_CEILING: usize = 24;
 
 /// The shell layer: the crates that may link what owns threads, sockets and OS
 /// windows (`feed`, `gateway`, `platform`), and that [`APP_DEPENDENCY_CEILING`]
@@ -182,6 +183,9 @@ const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
     ("platform", SHELL_LAYER),
     ("feed", SHELL_LAYER),
     ("gateway", SHELL_LAYER),
+    // QuickJS is C and does not build for wasm32, so no crate on CI's wasm32
+    // list may link it; the core reaches JavaScript through `strategy`'s port.
+    ("script-js", &["shell-runtime"]),
     ("broker-mt5", &["ui-egui", "feed"]),
     ("feed-*", &["ui-egui", "feed"]),
 ];

@@ -438,10 +438,12 @@ fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
 
 /// Shrink-only, pinned: a higher ceiling has to edit this test, which a
 /// review sees. 23 after `ui-egui` dropped `quantick-indicators` and
-/// `quantick-trading`.
+/// `quantick-trading`; 24 when `shell-runtime` linked `quantick-script-js`,
+/// signed as an architecture move: the JavaScript engine is C, so the shell
+/// layer is the only place it may be linked (ADR 0005).
 #[test]
 fn the_ceiling_only_shrinks() {
-    const { assert!(APP_DEPENDENCY_CEILING <= 23, "the app ceiling only falls") };
+    const { assert!(APP_DEPENDENCY_CEILING <= 24, "the app ceiling only falls") };
 }
 
 /// Moving wiring from `ui-egui` into a shell-layer crate costs no link: the

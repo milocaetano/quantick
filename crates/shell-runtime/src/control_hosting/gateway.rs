@@ -37,16 +37,19 @@ use quantick_control_host::gateway_limits::GatewayLimits;
 use quantick_control_host::{
     actions::ActionRegistry,
     authority::{
-        is_annotate_permission, is_cockpit_permission, is_private_read, is_trade_permission,
+        EVIDENCE_PERMISSION_ID, is_annotate_permission, is_cockpit_permission, is_private_read,
+        is_trade_permission,
     },
     evidence::EvidenceStore,
     journal::{EventJournal, NewEvent},
     projection::ProjectionRegistry,
     wire::known_error,
 };
+use quantick_control_wire::evidence::SCREENSHOT_PERMISSION_ID;
 use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
 use quantick_control_wire::scene::SceneSnapshot;
 use quantick_session::{tab::Tab, tab_shell::TabShell};
+use quantick_stores::launch_env::ControlAccessLaunch;
 use quantick_ui_model::access_panel::{Facts, Phase};
 use quantick_workspace::arrangement::Arrangement;
 #[cfg(feature = "test-support")]
@@ -77,9 +80,9 @@ const HOOK_ACTOR_CLIENT_NAME: &str = "launch hook (agent)";
 const CONTROL_MAX_SCREENSHOT_WAITERS: usize = CONTROL_UI_MAX_REQUESTS_PER_FRAME;
 /// What the window tells the trader when a picture of it leaves the process.
 ///
-/// Not optional and not configurable: a screenshot is the one observer read
-/// that copies the screen itself, and the person at it is told every time
-/// (threat model O-18).
+/// Not optional: a screenshot is the one observer read that copies the
+/// screen itself, and the person at it is told every time, also when the
+/// launch granted it (`QUANTICK_CONTROL_ACCESS=screenshot`; threat model O-18).
 const SCREENSHOT_NOTICE: &str = "Your assistant captured a picture of this window.";
 /// How long before its own deadline a waiting capture gives up on the window.
 ///
@@ -533,6 +536,34 @@ impl<W: ?Sized + 'static> ControlAccess<W> {
     /// gateway's workers have something for it.
     pub fn enable(&mut self, repaint: impl Fn() + Send + Sync + 'static) {
         self.request_enable(repaint, GatewayOptions::default());
+    }
+
+    /// `QUANTICK_CONTROL_ACCESS`: tick the grant it asks for, then enable.
+    pub fn open_at_launch(
+        &mut self,
+        launch: ControlAccessLaunch,
+        repaint: impl Fn() + Send + Sync + 'static,
+    ) {
+        if self.launch_grant(launch) {
+            self.enable(repaint);
+        }
+    }
+
+    /// Tick the grant `launch` asks for, as the panel's checkboxes would;
+    /// answers whether access opens.
+    pub fn launch_grant(&mut self, launch: ControlAccessLaunch) -> bool {
+        if launch == ControlAccessLaunch::Screenshot {
+            let ids: Vec<PermissionId> = (self.contract.selectable_permissions())
+                .map(|item| item.id.clone())
+                .filter(|id| {
+                    [EVIDENCE_PERMISSION_ID, SCREENSHOT_PERMISSION_ID].contains(&id.as_str())
+                })
+                .collect();
+            for id in ids {
+                self.request_permission(id, true);
+            }
+        }
+        launch != ControlAccessLaunch::Off
     }
 
     fn request_enable(
