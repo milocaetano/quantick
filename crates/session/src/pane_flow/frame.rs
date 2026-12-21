@@ -107,6 +107,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             held,
             backdrop: Some(&self.heat_backdrop),
             depth_only_zoom: Some(&self.depth_only_zoom),
+            bbo_zoom: Some(&self.bbo_zoom),
         }
     }
 

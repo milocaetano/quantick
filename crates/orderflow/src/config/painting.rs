@@ -83,6 +83,11 @@ pub const BBO_HALO_PX: f32 = 1.0;
 /// hidden ([`crate::projection::bbo_zoom_needed`]): four stroke widths, so a
 /// held price reads as a step and not as a blot of its own verticals.
 pub const BBO_MIN_STEP_SPAN_PX: f32 = 4.0 * BBO_LINE_WIDTH_PX;
+/// Shown BBO lines stay until the median held-price span narrows below this
+/// share of [`BBO_MIN_STEP_SPAN_PX`]: a live top of the book sliding through
+/// the window moves the median every frame, and a span resting near the
+/// floor never flickers the lines on and off.
+pub const BBO_HIDE_SHARE: f32 = 2.0 / 3.0;
 
 /// Chart width below which the chart legend hides, in pixels.
 pub const LEGEND_MIN_CHART_WIDTH_PX: f32 = 150.0;

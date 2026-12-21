@@ -1,5 +1,7 @@
 //! The tape's best bid and best ask: bold stepped lines over its book.
 
+use std::cell::Cell;
+
 use quantick_appearance::Token;
 use quantick_appearance::color::{PremultipliedRgba, RgbaExt};
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke};
@@ -14,13 +16,27 @@ use crate::indicator_scene::SceneLayer;
 /// How far the hidden-lines caption sits in from the tape's bottom right.
 const CAPTION_INSET_PX: f32 = 8.0;
 
+/// Whether the live tape and the held tape showed their lines last frame,
+/// for [`bbo_zoom_needed`]'s hysteresis. The pane keeps one across frames.
+#[derive(Debug, Default)]
+pub struct BboZoom {
+    pub live: Cell<bool>,
+    pub held: Cell<bool>,
+}
+
 /// The projected lines, over the heatmap and under the dots, clipped to the
 /// tape, as [`bbo_strokes`] lays them; `None` unless `shown`. Every vertex is
 /// a tape position, so it maps through the tape alone. Zoomed out past
 /// [`bbo_zoom_needed`] the lines give way to a caption at the tape's bottom
-/// right saying they are hidden and at what zoom they return.
+/// right saying they are hidden and at what zoom they return. `drawn` says
+/// whether they were drawn last frame and keeps this frame's answer; `None`
+/// decides from this frame alone.
 #[must_use]
-pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
+pub fn bbo_lines(
+    frame: FlowFrame<'_>,
+    shown: bool,
+    drawn: Option<&Cell<bool>>,
+) -> Option<SceneLayer> {
     if !shown {
         return None;
     }
@@ -31,7 +47,11 @@ pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
     });
     let place = |[x, y]: [f64; 2]| [lane_x(layout, x), layout.y_unclamped(y)];
     let paths = &*layout.transform.carried_paths(&frame.projection.bbo_lines);
-    if let Some(further) = bbo_zoom_needed(paths, place) {
+    let hidden = bbo_zoom_needed(paths, place, drawn.is_some_and(Cell::get));
+    if let Some(drawn) = drawn {
+        drawn.set(hidden.is_none());
+    }
+    if let Some(further) = hidden {
         let lane = layout.lane_rect();
         // Bottom right, off the depth caption's top-left rows, so both read.
         let at = [

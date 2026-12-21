@@ -209,7 +209,7 @@ fn the_tape_draws_bold_bbo_lines_only_while_their_switch_is_on() {
         style: &style,
         current_book_live: true,
     };
-    let scene = bbo_lines(frame, true).expect("shown");
+    let scene = bbo_lines(frame, true, None).expect("shown");
     let widths: Vec<f32> = scene
         .prims
         .iter()
@@ -220,7 +220,10 @@ fn the_tape_draws_bold_bbo_lines_only_while_their_switch_is_on() {
         .collect();
     assert_eq!(widths.len(), 4, "a halo under each line: {widths:?}");
     assert!(widths.contains(&quantick_orderflow::config::painting::BBO_LINE_WIDTH_PX));
-    assert!(bbo_lines(frame, false).is_none(), "off, nothing is drawn");
+    assert!(
+        bbo_lines(frame, false, None).is_none(),
+        "off, nothing is drawn"
+    );
 }
 
 #[test]
@@ -242,7 +245,7 @@ fn a_line_from_the_tape_opening_stays_on_the_tape_with_the_candles_panned() {
         style: &style,
         current_book_live: true,
     };
-    let scene = bbo_lines(frame, true).expect("shown");
+    let scene = bbo_lines(frame, true, None).expect("shown");
     let xs: Vec<f32> = scene
         .prims
         .iter()
@@ -290,7 +293,7 @@ fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
         style: &style,
         current_book_live: true,
     };
-    let scene = bbo_lines(frame, true).expect("shown");
+    let scene = bbo_lines(frame, true, None).expect("shown");
     let Some(ScenePrim::Line(points, _)) = scene.prims.last() else {
         panic!("a line: {:?}", scene.prims);
     };
@@ -331,7 +334,7 @@ fn a_tape_zoomed_out_past_its_bbo_steps_captions_them_clear_of_the_depth_caption
         style: &style,
         current_book_live: true,
     };
-    let scene = bbo_lines(frame, true).expect("shown");
+    let scene = bbo_lines(frame, true, None).expect("shown");
     let lane = layout.lane_rect();
     let anchors: Vec<[f32; 2]> = scene
         .prims

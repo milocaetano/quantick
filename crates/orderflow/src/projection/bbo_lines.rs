@@ -279,12 +279,18 @@ pub fn bbo_strokes(
 /// `place`, read as steps: `None` when their median held-price span (a
 /// horizontal leg, in pixels) is at least
 /// [`BBO_MIN_STEP_SPAN_PX`](crate::config::painting::BBO_MIN_STEP_SPAN_PX),
-/// or when there is no leg to measure. Zoomed out, a busy top of the book is
-/// a scribble over the price path; the shell hides the lines and says so
-/// with [`bbo_hidden_caption`].
+/// or, lines `shown` last frame, at least
+/// [`BBO_HIDE_SHARE`](crate::config::painting::BBO_HIDE_SHARE) of it; or
+/// when there is no leg to measure. Zoomed out, a busy top of the book is a
+/// scribble over the price path; the shell hides the lines and says so with
+/// [`bbo_hidden_caption`].
 #[must_use]
-pub fn bbo_zoom_needed(paths: &[BboPath], place: impl Fn([f64; 2]) -> [f32; 2]) -> Option<f32> {
-    use crate::config::painting::BBO_MIN_STEP_SPAN_PX;
+pub fn bbo_zoom_needed(
+    paths: &[BboPath],
+    place: impl Fn([f64; 2]) -> [f32; 2],
+    shown: bool,
+) -> Option<f32> {
+    use crate::config::painting::{BBO_HIDE_SHARE, BBO_MIN_STEP_SPAN_PX};
     let mut spans: Vec<f32> = paths
         .iter()
         .flat_map(|path| path.points.windows(2))
@@ -296,7 +302,12 @@ pub fn bbo_zoom_needed(paths: &[BboPath], place: impl Fn([f64; 2]) -> [f32; 2]) 
     }
     spans.sort_by(f32::total_cmp);
     let median = spans[spans.len() / 2];
-    (median < BBO_MIN_STEP_SPAN_PX).then(|| BBO_MIN_STEP_SPAN_PX / median.max(0.01))
+    let floor = if shown {
+        BBO_MIN_STEP_SPAN_PX * BBO_HIDE_SHARE
+    } else {
+        BBO_MIN_STEP_SPAN_PX
+    };
+    (median < floor).then(|| BBO_MIN_STEP_SPAN_PX / median.max(0.01))
 }
 
 /// What a tape hiding its BBO lines says in their place: they are hidden,

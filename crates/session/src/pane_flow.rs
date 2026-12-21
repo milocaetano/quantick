@@ -157,6 +157,8 @@ macro_rules! orderflow_pane {
             pub(crate) heat_backdrop: quantick_chart::flow_scene::backdrop::HeatBackdrop,
             /// Whether each side showed depth-only marks last frame.
             pub(crate) depth_only_zoom: quantick_chart::flow_scene::liquidity_events::DepthOnlyZoom,
+            /// Whether each tape drew its best bid and ask lines last frame.
+            pub(crate) bbo_zoom: quantick_chart::flow_scene::bbo_lines::BboZoom,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
@@ -209,6 +211,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             painted_axis: Default::default(),
             heat_backdrop: Default::default(),
             depth_only_zoom: Default::default(),
+            bbo_zoom: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
             prefix_len: 0,

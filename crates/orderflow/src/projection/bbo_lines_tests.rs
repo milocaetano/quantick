@@ -504,13 +504,47 @@ fn bbo_lines_hide_when_their_median_held_price_is_narrower_than_the_floor() {
         ),
     ];
     for (row, paths, width, expected) in rows {
-        let further = bbo_zoom_needed(&paths, on_px(width));
+        let further = bbo_zoom_needed(&paths, on_px(width), false);
         match (further, expected) {
             (None, None) => {}
             (Some(got), Some(want)) => assert!((got - want).abs() < 1e-3, "{row}: {got}"),
             _ => panic!("{row}: {further:?} vs {expected:?}"),
         }
     }
+}
+
+/// A live top of the book sliding through the window moves the median held
+/// span every frame: near the floor, shown lines stay until it narrows past
+/// the hide share, and hidden lines wait for the floor itself, so an idle
+/// tape never toggles them.
+#[test]
+fn bbo_lines_near_the_floor_hold_their_state() {
+    use crate::config::painting::{BBO_HIDE_SHARE, BBO_MIN_STEP_SPAN_PX};
+    let on_px = |px: f32| move |[x, y]: [f64; 2]| [x as f32 * px, y as f32 * px];
+    // Eight steps on a tape whose width sets the median span: 1.0 of the
+    // floor sits exactly on it.
+    let at = |share: f32| BBO_MIN_STEP_SPAN_PX * 8.0 * share;
+    let paths = vec![stepped(8, 0.125)];
+    let mut shown = false;
+    let mut toggles = 0;
+    // Idle frames: the median wobbling ±12% about 90% of the floor, then
+    // about the floor itself.
+    for share in [
+        0.95, 1.0, 0.88, 0.8, 0.97, 0.82, 1.02, 0.9, 0.78, 1.01, 0.89, 0.92,
+    ] {
+        let now = bbo_zoom_needed(&paths, on_px(at(share)), shown).is_none();
+        toggles += usize::from(now != shown);
+        shown = now;
+    }
+    assert_eq!(toggles, 1, "shown once at the floor, never hidden again");
+    assert!(
+        bbo_zoom_needed(&paths, on_px(at(BBO_HIDE_SHARE * 0.99)), true).is_some(),
+        "below the hide share shown lines go"
+    );
+    assert!(
+        bbo_zoom_needed(&paths, on_px(at(0.99)), false).is_some(),
+        "hidden lines wait for the floor"
+    );
 }
 
 #[test]

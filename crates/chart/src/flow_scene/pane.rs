@@ -17,7 +17,7 @@ use quantick_orderflow::projection::{HeldHeat, PastTape, PastTapeMemory, TapeDot
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
 use super::backdrop::HeatBackdrop;
-use super::bbo_lines::bbo_lines;
+use super::bbo_lines::{BboZoom, bbo_lines};
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
 use super::heatmap::{heatmap_background, pending_depth};
@@ -64,6 +64,9 @@ pub struct KeptFlow<'a> {
     /// Whether each side showed depth-only marks last frame; `None`
     /// decides from this frame's zoom alone.
     pub depth_only_zoom: Option<&'a DepthOnlyZoom>,
+    /// Whether each tape drew its best bid and ask lines last frame; `None`
+    /// decides from this frame alone.
+    pub bbo_zoom: Option<&'a BboZoom>,
 }
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
@@ -119,14 +122,22 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
         layers.mark(
             marks,
             FrameStage::BboLines,
-            bbo_lines(held, pass.bbo_lines),
+            bbo_lines(
+                held,
+                pass.bbo_lines,
+                pass.kept.bbo_zoom.map(|zoom| &zoom.held),
+            ),
             None,
         );
     }
     layers.mark(
         marks,
         FrameStage::BboLines,
-        bbo_lines(book, pass.bbo_lines),
+        bbo_lines(
+            book,
+            pass.bbo_lines,
+            pass.kept.bbo_zoom.map(|zoom| &zoom.live),
+        ),
         depth,
     );
     layers.mark(marks, FrameStage::LaneMarks, live_lane_marks(book), None);
