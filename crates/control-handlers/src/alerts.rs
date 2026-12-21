@@ -4,14 +4,14 @@
 //! family, so the trader's hand, invoked from the window, and an agent reach
 //! the same handler and journal the same `alerts.changed` row.
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call_with, parse};
+use crate::call::{Call, CallCx, CallSpec, dock_call_with, dock_command, parse};
 use crate::lend::{Family, Lend};
 use quantick_alerts::{AlertCommand, AlertError, AlertId, AlertSpec, AlertView, CommandResult};
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::EmptyInput;
 use quantick_control_wire::alerts::{self as schema, wire_price, wire_spec};
-use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::held::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
@@ -68,18 +68,18 @@ impl<T: AlertDefinitionsPort + ?Sized> AlertDefinitionsPort for &mut T {
 pub fn register<H: Lend<Alerts> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    dock_command::<Open, H, A>(registry, schema::OPEN_COMMAND)?;
+    dock_command::<Open, H, A>(registry, schema::OPEN_COMMAND, schema::publish)?;
     dock::<List, H, A>(registry)?;
     dock::<Read, H, A>(registry)?;
     dock::<Validate, H, A>(registry)?;
-    dock_command::<Create, H, A>(registry, schema::CREATE_COMMAND)?;
-    dock_command::<Edit, H, A>(registry, schema::EDIT_COMMAND)?;
-    dock_command::<Pause, H, A>(registry, schema::PAUSE_COMMAND)?;
-    dock_command::<Resume, H, A>(registry, schema::RESUME_COMMAND)?;
-    dock_command::<Rearm, H, A>(registry, schema::REARM_COMMAND)?;
-    dock_command::<Delete, H, A>(registry, schema::DELETE_COMMAND)?;
+    dock_command::<Create, H, A>(registry, schema::CREATE_COMMAND, schema::publish)?;
+    dock_command::<Edit, H, A>(registry, schema::EDIT_COMMAND, schema::publish)?;
+    dock_command::<Pause, H, A>(registry, schema::PAUSE_COMMAND, schema::publish)?;
+    dock_command::<Resume, H, A>(registry, schema::RESUME_COMMAND, schema::publish)?;
+    dock_command::<Rearm, H, A>(registry, schema::REARM_COMMAND, schema::publish)?;
+    dock_command::<Delete, H, A>(registry, schema::DELETE_COMMAND, schema::publish)?;
     dock::<History, H, A>(registry)?;
-    dock_command::<ClearHistory, H, A>(registry, schema::CLEAR_HISTORY_COMMAND)?;
+    dock_command::<ClearHistory, H, A>(registry, schema::CLEAR_HISTORY_COMMAND, schema::publish)?;
     dock::<ResolveTarget, H, A>(registry)
 }
 
@@ -88,22 +88,6 @@ fn dock<C: Call<H>, H: ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call_with::<C, H, A>(registry, schema::publish)
-}
-
-/// Dock `C` as the call the window invokes by `command`: the id's input type
-/// is the call's own, and an id naming another call docks nothing.
-fn dock_command<C: Call<H>, H: ?Sized, A: JournalAccess>(
-    registry: &mut ActionRegistry<H, A>,
-    command: CommandId<C::Input>,
-) -> Result<(), RegistryError> {
-    if command.id != C::SPEC.spec.id {
-        let id = command.id.to_owned();
-        return Err(RegistryError::Unknown {
-            kind: "command",
-            id,
-        });
-    }
-    dock::<C, H, A>(registry)
 }
 
 /// The call one alert definition change runs as, its spec in wire prices.

@@ -3,6 +3,7 @@
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SCRIPT_MODULE_ID};
 
+use crate::command::{CommandId, Invoke};
 use crate::readback::{EVERY_OPTIONAL_TEST, journal};
 use quantick_control::registry::IdempotencyPolicy::Optional;
 
@@ -48,4 +49,20 @@ crate::define_capability! {
         &[EVERY_OPTIONAL_TEST],
     ).replays_stateful()],
     documents: [],
+}
+
+/// The guide call, as the pane menu invokes it.
+pub const GUIDE_COMMAND: CommandId<IndicatorGuideInput> =
+    CommandId::new(INDICATOR_GUIDE_CAPABILITY_ID);
+
+/// Switch `slot`'s mouse-following line on the pane `pane_id` of tab `tab_id`.
+#[must_use]
+pub fn set(tab_id: u64, pane_id: u64, slot: u64, enabled: bool) -> Invoke {
+    let input = IndicatorGuideInput {
+        tab_id: WireU64::new(tab_id),
+        pane_id: WireU64::new(pane_id),
+        slot_id: WireU64::new(slot),
+        enabled,
+    };
+    Invoke::new(GUIDE_COMMAND, &input)
 }

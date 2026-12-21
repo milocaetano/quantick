@@ -1,11 +1,16 @@
 //! `indicator.script_editor.set` through the fake window.
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn call(window: &mut FakeWindow, input: &Value) -> Result<Value, ControlError> {
     let mut access = FakeAccess::with_budget(0);
-    edit(window, &mut access, &FakeWindow::assistant(), input)
+    crate::call::handler::<Edit, FakeWindow, FakeAccess>()(
+        window,
+        &mut access,
+        &FakeWindow::assistant(),
+        input,
+    )
 }
 
 #[test]
