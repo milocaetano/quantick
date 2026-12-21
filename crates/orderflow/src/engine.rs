@@ -11,29 +11,17 @@ use rust_decimal::Decimal;
 
 use crate::{HeatmapConfig, LiquidityHistory};
 
-#[path = "engine_auto_base.rs"]
 mod auto_base;
-#[path = "engine_frame.rs"]
 mod frame;
-#[path = "engine_ingest.rs"]
 mod ingest;
-#[path = "engine_live_tape.rs"]
 mod live_tape;
-#[path = "engine_past_tape.rs"]
 mod past_tape;
-#[path = "engine_pending.rs"]
 mod pending;
-#[path = "engine_price_rows.rs"]
 mod price_rows;
-#[path = "engine_project.rs"]
 mod project;
-#[path = "engine_published.rs"]
 mod published;
-#[path = "engine_readout.rs"]
 mod readout;
-#[path = "engine_settings.rs"]
 mod settings;
-#[path = "engine_stats.rs"]
 mod stats;
 use stats::ProjectionStats;
 

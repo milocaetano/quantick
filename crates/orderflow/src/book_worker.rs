@@ -13,7 +13,7 @@ use quantick_backpressure::progress::{
 };
 use quantick_backpressure::worker::WorkerThreads;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, sync_channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use quantick_engine::Trade;
@@ -24,6 +24,7 @@ use crate::HeatmapConfig;
 use crate::engine::{
     BookEngine, BookPublished, PROJECTION_INTERVAL, ProjectionRequest, SettledAge, VisibleOrderflow,
 };
+use crate::mailbox::recovered;
 
 pub mod commit;
 
@@ -73,15 +74,6 @@ pub enum BookCommand {
     /// Test barrier: acknowledged only after every earlier command in the
     /// queue has been applied and its effects published.
     Flush(Sender<()>),
-}
-
-/// Lock a mailbox, recovering the guard if a holder panicked.
-///
-/// Every mailbox here is replaced or cloned whole, so a panic on a holding
-/// thread cannot leave one torn; recovering keeps a worker panic from
-/// cascading into the UI thread, which reads these every frame.
-pub(crate) fn recovered<T>(mailbox: &Mutex<T>) -> MutexGuard<'_, T> {
-    mailbox.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// UI-side handle: send commands, read the latest published snapshot.
@@ -448,7 +440,3 @@ mod held_fold_tests;
 
 #[cfg(test)]
 mod progress_tests;
-
-#[cfg(test)]
-#[path = "book_worker_tests.rs"]
-mod poison_tests;

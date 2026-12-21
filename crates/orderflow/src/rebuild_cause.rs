@@ -3,7 +3,7 @@
 //! and the bounded record of them the health summary reports.
 //!
 //! Contract: every cause is a code from a closed list, never prose. The
-//! engine names the cause at the rebuild point (`engine_project.rs`); this
+//! engine names the cause at the rebuild point (`engine/project.rs`); this
 //! module owns the codes and the counting. Counts are cumulative since the
 //! engine started or changed symbol; a [`RebuildRecord`] holds at most one
 //! entry per code plus [`RECENT_SETTLED`] recent settled causes.
@@ -13,7 +13,6 @@ use std::fmt;
 
 use crate::HeatmapConfig;
 use crate::config::exact::FirstDifference;
-use crate::engine::ProjectionRequest;
 
 /// Settled rebuilds the record keeps in order, newest last.
 pub const RECENT_SETTLED: usize = 16;
@@ -102,49 +101,6 @@ pub enum RequestPart {
     LaneEndCap,
     PriceRange,
     DotZoom,
-}
-
-impl RequestPart {
-    /// The first field, in declaration order, `new` differs from `old` in.
-    #[must_use]
-    pub fn changed(old: &ProjectionRequest, new: &ProjectionRequest) -> Option<Self> {
-        let ProjectionRequest {
-            timeline_revision,
-            first_bar_index,
-            zoom_slots,
-            closed,
-            partial,
-            lane,
-            on_newest_bar,
-            lane_reference_ms,
-            lane_now_ms,
-            lane_end_cap_ms,
-            price_range,
-            dot_zoom,
-        } = old;
-        [
-            (
-                *timeline_revision != new.timeline_revision,
-                Self::TimelineRevision,
-            ),
-            (*first_bar_index != new.first_bar_index, Self::FirstBar),
-            (*zoom_slots != new.zoom_slots, Self::ZoomSlots),
-            (*closed != new.closed, Self::ClosedBars),
-            (*partial != new.partial, Self::PartialBar),
-            (*lane != new.lane, Self::Lane),
-            (*on_newest_bar != new.on_newest_bar, Self::OnNewestBar),
-            (
-                *lane_reference_ms != new.lane_reference_ms,
-                Self::LaneReference,
-            ),
-            (*lane_now_ms != new.lane_now_ms, Self::LaneNow),
-            (*lane_end_cap_ms != new.lane_end_cap_ms, Self::LaneEndCap),
-            (*price_range != new.price_range, Self::PriceRange),
-            (*dot_zoom != new.dot_zoom, Self::DotZoom),
-        ]
-        .into_iter()
-        .find_map(|(differs, part)| differs.then_some(part))
-    }
 }
 
 /// Why the live half was rebuilt instead of the last frame reused.

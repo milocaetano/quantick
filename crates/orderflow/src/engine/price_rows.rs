@@ -86,5 +86,5 @@ pub(super) fn history_config(config: &HeatmapConfig) -> HeatmapConfig {
 }
 
 #[cfg(test)]
-#[path = "engine_price_rows_tests.rs"]
+#[path = "price_rows_tests.rs"]
 mod engine_price_rows_tests;

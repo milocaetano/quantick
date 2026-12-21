@@ -11,9 +11,7 @@ use crate::duty_cycle::{DutyCycle, DutyStage};
 use crate::projection::{HeatBlockStats, HeatBlocks, project_settled_grouped};
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
 
-#[path = "engine_project_causes.rs"]
 mod causes;
-#[path = "engine_lane_slide.rs"]
 mod slide;
 
 /// The settled half's caches: the half last built, dropped by any
@@ -518,5 +516,5 @@ impl Stopwatch<'_> {
 }
 
 #[cfg(test)]
-#[path = "engine_project_tests.rs"]
+#[path = "project_tests.rs"]
 mod tests;

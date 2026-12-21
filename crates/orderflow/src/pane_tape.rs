@@ -17,7 +17,6 @@ use crate::engine::{
 use crate::projection::{PastTape, PendingTape};
 use crate::tape_clock::{TapeClock, TapeHold};
 
-#[path = "pane_depth.rs"]
 mod depth;
 
 #[cfg(test)]
