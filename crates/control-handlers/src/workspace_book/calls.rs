@@ -255,7 +255,8 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceAutosaveInput {
         let app = &mut *app;
         let Self { on } = input;
         let active = app.tab_id_at(app.active_tab_index());
-        let (changed, saved) = autosave_journaled(app, &mut Some((&mut *cx.access, cx.actor)), on, active)?;
+        let (changed, saved) =
+            autosave_journaled(app, &mut Some((&mut *cx.access, cx.actor)), on, active)?;
         Ok(WorkspaceAutosaveResult {
             auto_save: on,
             changed,
@@ -300,7 +301,12 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceColourSetInput {
         let Self { name, colour, swap } = input;
         let invalid = || refused(&WorkspaceRefusal::ColourInvalid(colour.clone()));
         let picked = WorkspaceColour::parse(&colour).ok_or_else(invalid)?;
-        let outcome = colour_journaled(app, &mut Some((&mut *cx.access, cx.actor)), &name, (picked, swap))?;
+        let outcome = colour_journaled(
+            app,
+            &mut Some((&mut *cx.access, cx.actor)),
+            &name,
+            (picked, swap),
+        )?;
         let book = app.workspace_book_ref().ok_or_else(unavailable)?;
         let found = quantick_stores::workspaces::palette::warnings(book, &name, picked);
         Ok(WorkspaceColourSetResult {

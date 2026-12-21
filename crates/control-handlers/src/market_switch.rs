@@ -5,10 +5,10 @@
 //! window's other source changes do.
 use crate::contract_roll::{self, MarketError};
 use crate::feed_source::{check_source, set_source};
+use crate::lend::Lend;
 use crate::market_palette::MarketPaletteHost;
 use crate::market_tab::{MarketTabHost, market};
 use crate::workspace_book::switch::ask_unjournaled;
-use crate::lend::Lend;
 use crate::workspace_book::{WorkspaceOwner, Workspaces, set_tab_workspace, unavailable};
 use quantick_control::wire::WireU64;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
@@ -59,7 +59,8 @@ pub fn switch<H: SwitchHost + ?Sized>(
     if let Some(name) = &choice.workspace {
         (app.listed_markets().check_workspace(name))
             .map_err(|error| MarketError::owner(error.to_string()))?;
-        let mut book = (Lend::<Workspaces>::lend(app)).ok_or_else(|| MarketError::control(unavailable()))?;
+        let mut book =
+            (Lend::<Workspaces>::lend(app)).ok_or_else(|| MarketError::control(unavailable()))?;
         keeps_edits(&mut *book, choice.tab_id, name)?;
     }
     let tab = WireU64::new(choice.tab_id);
