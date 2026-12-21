@@ -10,12 +10,10 @@
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
-use quantick_control_wire::strategy_describe::Command as StrategyDescribeCommand;
 use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
 use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
-use quantick_session::strategy_desk::DeskSent;
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
 
@@ -24,12 +22,8 @@ use quantick_workspace::dock::DockTab;
 pub enum UiCommand {
     /// Show the market palette on the wire input's query and switch mode.
     ShowMarketPalette(MarketPaletteOpenInput),
-    /// One strategy-desk command sent by hand from the dock rail or window.
-    StrategyDesk(DeskSent),
     /// Execute one paper trade command on the active tab's desk (`trade.*`).
     Trade(TradeCommand),
-    /// Send a strategy-describe conversation command (`strategy.describe`).
-    DescribeStrategy(StrategyDescribeCommand),
     /// The History button's press or cancel on the active tab (`feed.history.*`).
     History(HistoryAct),
 }

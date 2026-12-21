@@ -31,6 +31,7 @@ use quantick_control_host::authority::{
     TRANSIENT,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsSection};
 use quantick_control_wire::workspace::DESK_SAVE_CAPABILITY_ID;
@@ -63,6 +64,52 @@ impl Family for Desk {
 /// The window's desk, lent for one call; `None` when it has none.
 pub fn desk_of<H: Lend<Desk> + ?Sized>(host: &mut H) -> Option<Box<dyn DeskOwner + '_>> {
     host.lend()
+}
+
+/// The call that runs `act` as the trader's hand, or the act back when no
+/// call carries it (reading the choice, or the section only the trader opens).
+///
+/// # Errors
+/// The act itself, for the caller to hand to the owner.
+pub fn by_hand(act: DeskAct) -> Result<Invoke, DeskAct> {
+    let plain = |id| Invoke::new(CommandId::<DeskInput>::new(id), &DeskInput {});
+    Ok(match act {
+        DeskAct::Save(_) => plain(DESK_SAVE_CAPABILITY_ID),
+        DeskAct::Forget => plain(DESK_FORGET_CAPABILITY_ID),
+        DeskAct::PickExport => plain(DESK_EXPORT_CAPABILITY_ID),
+        DeskAct::PickImport => plain(DESK_IMPORT_CAPABILITY_ID),
+        DeskAct::SetReopen(reopen) => {
+            let input = DeskReopenInput { reopen };
+            Invoke::new(CommandId::new(DESK_REOPEN_CAPABILITY_ID), &input)
+        }
+        DeskAct::OpenSettings(section) if section != SettingsSection::AgentAccess => {
+            let input = SettingsOpenInput {
+                section: Some(section),
+            };
+            Invoke::new(CommandId::new(SETTINGS_OPEN_CAPABILITY_ID), &input)
+        }
+        other => return Err(other),
+    })
+}
+
+/// The call that runs one Settings row as the trader's hand, or the row back
+/// when no call carries it (the theme, the Appearance door, the record row).
+///
+/// # Errors
+/// The row itself, for the caller to hand to the owner.
+pub fn row_by_hand(act: SettingsAct) -> Result<Invoke, SettingsAct> {
+    let mut input = SettingsSetInput::default();
+    match act {
+        SettingsAct::Timezone(zone) => input.timezone_offset_minutes = Some(zone.minutes()),
+        SettingsAct::PerfReadings(on) => input.perf_readings = Some(on),
+        SettingsAct::ProgressiveHistory(on) => input.progressive_history = Some(on),
+        SettingsAct::VenueLeadIn(on) => input.venue_lead_in = Some(on),
+        other => return Err(other),
+    }
+    Ok(Invoke::new(
+        CommandId::new(SETTINGS_SET_CAPABILITY_ID),
+        &input,
+    ))
 }
 
 /// One Settings window row, settled as its click does.

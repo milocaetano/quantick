@@ -19,6 +19,7 @@ use quantick_control::{
     registry::RegistryError,
     wire::WireU64,
 };
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::deal_recording::{
     DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };
@@ -102,6 +103,26 @@ fn set<H: Lend<Desk> + TabDirectory + ?Sized>(
         symbol: tab.recorded_symbol().to_owned(),
         recording: tab.recorder_view().as_ref().map(snapshot),
     })
+}
+
+/// The call that runs `action` as the trader's hand on `tab_id`, or the
+/// action back when no call carries it (a day by index, the trades view, the folder).
+///
+/// # Errors
+/// The action itself, for the caller to hand to the owner.
+pub fn by_hand(tab_id: u64, action: DealRecordingAction) -> Result<Invoke, DealRecordingAction> {
+    let enabled = match action {
+        DealRecordingAction::Start => true,
+        DealRecordingAction::Stop => false,
+        other => return Err(other),
+    };
+    let input = DealRecordingInput {
+        tab_id: Some(WireU64::new(tab_id)),
+        enabled: Some(enabled),
+        load_day: None,
+        record_by_default: None,
+    };
+    Ok(Invoke::new(CommandId::new(SET.id), &input))
 }
 
 /// The view, on the wire.

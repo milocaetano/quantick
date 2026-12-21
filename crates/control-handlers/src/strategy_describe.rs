@@ -18,7 +18,7 @@ use std::marker::PhantomData;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::lend::WorkspaceLender;
+use crate::lend::{Family, Lend};
 use quantick_control_wire::script::{SCRIPT, STRATEGY_NAME_MAX_BYTES};
 use quantick_control_wire::strategy_describe::{
     CANCEL_CAPABILITY_ID, Command, EVENT, Empty, MAX_TEXT_BYTES, OPEN_CAPABILITY_ID,
@@ -31,19 +31,17 @@ pub trait DescribeOwner {
     fn describe(&mut self, command: Command) -> Result<Status, ControlError>;
 }
 
-/// The window's conversation, lent for one call; a refusal is its own.
-pub trait StrategyDescribeHost {
-    fn describe(&mut self, command: Command) -> Result<Status, ControlError>;
+/// The conversation's family: every call borrows the window's [`DescribeOwner`].
+pub struct StrategyDescribe;
+
+impl Family for StrategyDescribe {
+    type Lent<'a> = Box<dyn DescribeOwner + 'a>;
 }
 
-/// Every window that lends its calls lends the conversation: the lent calls
-/// are the owner, so the window carries no impl of its own.
-impl<H: WorkspaceLender + ?Sized> StrategyDescribeHost for H
-where
-    for<'a> H::Calls<'a>: DescribeOwner,
-{
-    fn describe(&mut self, command: Command) -> Result<Status, ControlError> {
-        self.calls().describe(command)
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: DescribeOwner + 'a> From<T> for Box<dyn DescribeOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
 }
 
@@ -53,7 +51,7 @@ pub fn register<H, A>(
     available: bool,
 ) -> Result<(), RegistryError>
 where
-    H: StrategyDescribeHost + ?Sized,
+    H: Lend<StrategyDescribe> + ?Sized,
     A: JournalAccess,
 {
     let edit: fn(&mut CapabilityDescriptor) = if available { |_| {} } else { unavailable };
@@ -72,7 +70,7 @@ trait DescribeCommand {
 
 struct Describe<C>(PhantomData<C>);
 
-impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand> Call<H> for Describe<C> {
+impl<H: Lend<StrategyDescribe> + ?Sized, C: DescribeCommand> Call<H> for Describe<C> {
     type Input = C::Input;
     type Answer = Status;
     const SPEC: CallSpec = C::SPEC;
@@ -81,7 +79,7 @@ impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand> Call<H> for Describe<
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<Status, ControlError> {
-        host.describe(checked(C::command(input))?)
+        host.lend().describe(checked(C::command(input))?)
     }
     fn entry(_asked: Value, answer: &Value) -> Value {
         json!({"operation": C::SPEC.spec.id, "revision": answer["revision"]})

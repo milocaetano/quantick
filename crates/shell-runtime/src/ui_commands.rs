@@ -17,8 +17,6 @@ use quantick_control_handlers::{
     market_tab::run_history,
     notify::{Notify, NotifyAccess},
     recovery, script_alarms,
-    strategy_describe::{StrategyDescribeHost, checked},
-    strategy_desk::{self, StrategyDeskHost},
     trade::PaperHost,
     trade_kill,
     workspace_book::{self, Journal},
@@ -48,10 +46,8 @@ ui_command_host! {
     /// Any host capable of executing UI commands through `control-handlers`.
     /// Most bounds are lent family hosts; see `quantick_control_handlers::lend`.
     trait SwitchHost
-        + StrategyDeskHost
         + Lend<Notify>
         + PaperHost
-        + StrategyDescribeHost
 }
 
 /// Execute one [`UiCommand`] against `control-handlers` over `host`.
@@ -67,10 +63,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
             market_palette::show(host, &input.query, input.switch)?;
             Ok(true)
         }
-        UiCommand::StrategyDesk(sent) => {
-            strategy_desk::send_by_hand(host, sent);
-            Ok(true)
-        }
         UiCommand::Trade(command) => {
             let mut paper = host.paper();
             // The trader's hand, fanned out to every venue rather than one desk.
@@ -82,10 +74,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
                 return Ok(false);
             };
             Ok(!desk.execute(command).events.is_empty())
-        }
-        UiCommand::DescribeStrategy(command) => {
-            host.describe(checked(command)?)?;
-            Ok(true)
         }
         UiCommand::History(act) => {
             let lent = host.market_tab_mut(host.active_tab_index());
