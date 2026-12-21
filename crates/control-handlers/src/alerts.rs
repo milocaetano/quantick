@@ -98,7 +98,10 @@ fn dock_command<C: Call<H>, H: ?Sized, A: JournalAccess>(
 ) -> Result<(), RegistryError> {
     if command.id != C::SPEC.spec.id {
         let id = command.id.to_owned();
-        return Err(RegistryError::Unknown { kind: "command", id });
+        return Err(RegistryError::Unknown {
+            kind: "command",
+            id,
+        });
     }
     dock::<C, H, A>(registry)
 }

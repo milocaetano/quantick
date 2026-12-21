@@ -1,7 +1,7 @@
 //! Alert control contracts. Definitions use the domain's serialized vocabulary.
 use crate::command::{CommandId, Invoke};
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
 use crate::held::Invariant as _;
+use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
 use quantick_control_host::authority::{self, DURABLE, EmptyInput, Posture, Spec};
 use serde_json::{Value, json};
 pub const OPEN_CAPABILITY_ID: &str = "alerts.open";

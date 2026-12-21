@@ -628,18 +628,36 @@ fn each_alert_command_invokes_the_call_its_id_names() {
     let revised = |revision: u64| {
         let id = AlertId(1);
         [
-            AlertCommand::Pause { id, expected_revision: revision },
-            AlertCommand::Resume { id, expected_revision: revision + 1 },
-            AlertCommand::Rearm { id, expected_revision: revision + 2 },
-            AlertCommand::Delete { id, expected_revision: revision + 3 },
+            AlertCommand::Pause {
+                id,
+                expected_revision: revision,
+            },
+            AlertCommand::Resume {
+                id,
+                expected_revision: revision + 1,
+            },
+            AlertCommand::Rearm {
+                id,
+                expected_revision: revision + 2,
+            },
+            AlertCommand::Delete {
+                id,
+                expected_revision: revision + 3,
+            },
         ]
     };
     let mut edited = spec.clone();
     edited.id = AlertId(1);
-    let commands = [AlertCommand::Create(spec), AlertCommand::Edit { spec: edited, expected_revision: 1 }]
-        .into_iter()
-        .chain(revised(2))
-        .chain([AlertCommand::ClearHistory]);
+    let commands = [
+        AlertCommand::Create(spec),
+        AlertCommand::Edit {
+            spec: edited,
+            expected_revision: 1,
+        },
+    ]
+    .into_iter()
+    .chain(revised(2))
+    .chain([AlertCommand::ClearHistory]);
     for (at, command) in commands.enumerate() {
         let call = invoke(command);
         let action = client.actions.lookup(call.id, call.version).unwrap();
@@ -651,5 +669,8 @@ fn each_alert_command_invokes_the_call_its_id_names() {
         assert_eq!(event.actor.as_ref().unwrap().kind, ActorKind::HumanUi);
     }
     assert_eq!(client.access.borrow().events.len(), 7);
-    assert!(host.runtime.views().unwrap().is_empty(), "the delete removed it");
+    assert!(
+        host.runtime.views().unwrap().is_empty(),
+        "the delete removed it"
+    );
 }
