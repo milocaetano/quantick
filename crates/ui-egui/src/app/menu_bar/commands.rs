@@ -7,10 +7,8 @@
 //! take, so a click and an agent reach the same owner method.
 
 use eframe::egui;
-use quantick_control_wire::{
-    settings_sections::{DeskAct, SettingsSection},
-    workspace,
-};
+use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::workspace::apply_preset;
 use quantick_session::window_act::WindowAct;
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 use quantick_ui_model::command::UiCommand;
@@ -77,8 +75,7 @@ impl MenuCommand {
                         )
                 )
         ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
-            || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID)
-            || matches!(self, Self::Invoke(call) if workspace::REARRANGES.contains(&call.id))
+            || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID || quantick_control_wire::workspace::REARRANGES.contains(&call.id))
     }
 }
 
@@ -135,7 +132,7 @@ pub(super) fn read_shortcuts(
             break;
         };
         if chart_on_screen && pressed(&shortcut) {
-            commands.push(MenuCommand::Invoke(workspace::apply_preset(preset.id)));
+            commands.push(MenuCommand::Invoke(apply_preset(preset.id)));
         }
     }
     // Layout tabs by number: `Alt+1..9`, beside `Ctrl+Shift+1..9` for the

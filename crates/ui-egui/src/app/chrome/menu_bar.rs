@@ -6,9 +6,8 @@ use crate::app::{
 use eframe::egui;
 use quantick_control_wire::strategy_describe::Command as Describe;
 use quantick_control_wire::window_menu::{self as menu, RowId};
-use quantick_control_wire::{
-    orderflow_settings::open_by_hand, settings_sections::DeskAct, workspace,
-};
+use quantick_control_wire::workspace;
+use quantick_control_wire::{orderflow_settings::open_by_hand, settings_sections::DeskAct};
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
 use quantick_ui_model::command::{UiCommand, window_act_of_row};
