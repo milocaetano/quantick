@@ -137,7 +137,7 @@ impl NativeCells {
     /// chunks before it while it is at least as long as the one before
     /// (so a tape holds logarithmically many chunks).
     #[must_use]
-    pub(super) fn continued(
+    pub(in crate::projection) fn continued(
         previous: &Self,
         kept: Range<usize>,
         fresh: Vec<AggressionCluster>,

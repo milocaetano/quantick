@@ -12,25 +12,32 @@ use std::collections::{BTreeMap, BinaryHeap};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::dots::{native_tape_radius, window_start};
-use super::tape::{Full, MergeDisc, TapeMoment, TapeReference, collide, combine_tape_facts};
-use super::{AggressionPrimitive, DotSizing, PriceWindow, TapeDotGeometry, TapeDotView};
 use crate::config::{BubbleStyle, LiveLaneStyle};
+use crate::projection::dots::{native_tape_radius, window_start};
+use crate::projection::tape::{
+    Full, MergeDisc, TapeMoment, TapeReference, collide, combine_tape_facts,
+};
+use crate::projection::{
+    AggressionPrimitive, DotSizing, PriceWindow, TapeDotGeometry, TapeDotView,
+};
 
 #[cfg(test)]
-#[path = "tests/dots_tests/tape_tests/group_merge_tests.rs"]
+#[path = "group_merge_tests.rs"]
 mod group_merge_tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct NativeKey(pub(super) i64, pub(super) Decimal);
+pub(in crate::projection) struct NativeKey(
+    pub(in crate::projection) i64,
+    pub(in crate::projection) Decimal,
+);
 
 #[derive(Debug, Clone)]
-pub(super) struct Group {
-    pub(super) mark: AggressionPrimitive,
-    pub(super) price_quantity: Decimal,
+pub(in crate::projection) struct Group {
+    pub(in crate::projection) mark: AggressionPrimitive,
+    pub(in crate::projection) price_quantity: Decimal,
     // Native keys survive venue trade-ID restarts. Keeping their exact facts
     // also permits a late execution or canonical eviction to update one group.
-    pub(super) sources: BTreeMap<NativeKey, AggressionPrimitive>,
+    pub(in crate::projection) sources: BTreeMap<NativeKey, AggressionPrimitive>,
     mean_ms: Decimal,
     /// Where the last merge placed the group, usually reused by the next.
     placed: Placement,
@@ -51,7 +58,7 @@ fn populated<T>(found: Option<T>) -> T {
 }
 
 impl Group {
-    pub(super) fn of(sources: BTreeMap<NativeKey, AggressionPrimitive>) -> Self {
+    pub(in crate::projection) fn of(sources: BTreeMap<NativeKey, AggressionPrimitive>) -> Self {
         let mark = populated(combine_tape_facts(sources.values()));
         let price_quantity = sources
             .values()
@@ -75,7 +82,7 @@ impl Group {
     }
 
     /// The quantity-weighted mean time of the facts.
-    pub(super) fn mean_ms(&self) -> Decimal {
+    pub(in crate::projection) fn mean_ms(&self) -> Decimal {
         self.mean_ms
     }
 
@@ -87,7 +94,7 @@ impl Group {
         }
     }
 
-    pub(super) fn visible_at(&self, now_ms: i64, window_ms: i64) -> bool {
+    pub(in crate::projection) fn visible_at(&self, now_ms: i64, window_ms: i64) -> bool {
         visible(
             self.mark.timestamp_quantity,
             self.mark.quantity,
@@ -96,7 +103,7 @@ impl Group {
         )
     }
 
-    pub(super) fn retained_at(&self, now_ms: i64, window_ms: i64) -> bool {
+    pub(in crate::projection) fn retained_at(&self, now_ms: i64, window_ms: i64) -> bool {
         // An expired aggregate keeps its later native members until they leave
         // the input, so a late update can move its mean back into view without
         // duplication.
@@ -107,7 +114,7 @@ impl Group {
                 .any(|key| key.0 >= now_ms.saturating_sub(window_ms))
     }
 
-    pub(super) fn refresh(&mut self) {
+    pub(in crate::projection) fn refresh(&mut self) {
         if let Some(mark) = combine_tape_facts(self.sources.values()) {
             self.mean_ms = mark.timestamp_quantity / mark.quantity;
             self.placed = Placement::default();
@@ -120,7 +127,7 @@ impl Group {
         }
     }
 
-    pub(super) fn reference_quantity(&self, opening_bursts: &[i64]) -> Decimal {
+    pub(in crate::projection) fn reference_quantity(&self, opening_bursts: &[i64]) -> Decimal {
         // Without a burst fact the sum below equals the fold's own quantity.
         if !self.bursting(opening_bursts) {
             return self.mark.quantity;
@@ -132,7 +139,7 @@ impl Group {
             .sum()
     }
 
-    pub(super) fn coincides(&self, other: &Self) -> bool {
+    pub(in crate::projection) fn coincides(&self, other: &Self) -> bool {
         // Rounded quotients only select candidates; exact cross-products
         // prove equality before any native memberships can be combined.
         match (
@@ -173,7 +180,7 @@ impl Group {
 
     /// [`Group::of`] over every member's facts: members in key order continue
     /// the first member's fold; interleaved members are refolded from facts.
-    pub(super) fn merge(mut members: Vec<Self>) -> Self {
+    pub(in crate::projection) fn merge(mut members: Vec<Self>) -> Self {
         members.sort_by_key(Self::first_key);
         if in_key_order(&members) {
             let mut members = members.into_iter();
@@ -242,7 +249,7 @@ fn in_key_order<G: std::borrow::Borrow<Group>>(groups: &[G]) -> bool {
 }
 
 /// Whether a group with these moments has its mean time inside the window.
-pub(super) fn visible(
+pub(in crate::projection) fn visible(
     timestamp_quantity: Decimal,
     quantity: Decimal,
     now_ms: i64,
@@ -499,7 +506,7 @@ fn merge_plan(
 }
 
 /// Merge `groups` into the retained groups the frontier holds next.
-pub(super) fn merge_groups(
+pub(in crate::projection) fn merge_groups(
     groups: Vec<Group>,
     view: TapeDotView,
     sizing: DotSizing,
@@ -536,15 +543,15 @@ pub(super) fn merge_groups(
 }
 
 /// One dot the preview draws, with its reference-eligible volume.
-pub(super) struct PreviewDot {
-    pub(super) mark: AggressionPrimitive,
-    pub(super) reference_quantity: Decimal,
+pub(in crate::projection) struct PreviewDot {
+    pub(in crate::projection) mark: AggressionPrimitive,
+    pub(in crate::projection) reference_quantity: Decimal,
 }
 
 /// The frontier and the forming windows as this frame draws them, merged at
 /// `now_ms` without taking a retained group apart.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn preview_groups(
+pub(in crate::projection) fn preview_groups(
     groups: &[&Group],
     view: TapeDotView,
     sizing: DotSizing,
@@ -605,7 +612,7 @@ fn merged_reference_quantity(members: &[&Group], opening_bursts: &[i64]) -> Opti
 /// settled groups still in view. The pass's clock only moves on, so a group
 /// that left the view is popped once; ties go to the later group.
 #[derive(Default)]
-pub(super) struct SettledReference {
+pub(in crate::projection) struct SettledReference {
     eligible: BinaryHeap<Held>,
     factual: BinaryHeap<Held>,
     /// Settled groups already held.
@@ -646,7 +653,7 @@ impl SettledReference {
     /// The reference a merge at `(now_ms, window_ms)` starts from over
     /// `settled` (which only grows between calls) and `candidates`: the
     /// largest eligible quantity in view, else the largest factual one.
-    pub(super) fn minimum_full(
+    pub(in crate::projection) fn minimum_full(
         &mut self,
         settled: &[Group],
         candidates: &[Group],

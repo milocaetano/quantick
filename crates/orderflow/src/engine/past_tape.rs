@@ -44,9 +44,9 @@ pub(super) struct HeldTape {
     /// folded from change ([`PastTape::reused_at`]), or still being folded
     /// piece by piece ([`FoldStep`]).
     tape: Arc<PastTape>,
-    /// What its marks were folded from (`projection/past_fold.rs`).
+    /// What its marks were folded from (`projection/tape/held/past_fold.rs`).
     fold: Option<PastFold>,
-    /// What its book was read from (`projection/past_book.rs`).
+    /// What its book was read from (`projection/tape/held/past_book.rs`).
     book: Option<PastBook>,
     /// Where its fold stopped, and the pieces left.
     pass: FoldPass,

@@ -124,9 +124,9 @@ pub enum LiveCause {
 }
 
 /// Why the live pass folded the native tape again from its start instead of
-/// continuing the last publication's seal (`projection/tape_reuse.rs`), or a
+/// continuing the last publication's seal (`projection/tape/seal/tape_reuse.rs`), or a
 /// held tape every block instead of continuing its last fold
-/// (`projection/past_fold.rs`).
+/// (`projection/tape/held/past_fold.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TapeRefold {
     /// No earlier publication sealed a native tape; for a held tape, none
@@ -190,7 +190,7 @@ pub struct RebuildRecord {
     /// microseconds; zero before one or without a clock.
     pub held_tape_fold_us: u64,
     /// Reads of a held tape's book that went on from the last one, cutting
-    /// only the runs that changed since (`projection/past_book.rs`).
+    /// only the runs that changed since (`projection/tape/held/past_book.rs`).
     pub held_book_continued: u64,
     /// Reads of a held tape's whole book, by cause.
     pub held_book_reread: BTreeMap<TapeRefold, u64>,

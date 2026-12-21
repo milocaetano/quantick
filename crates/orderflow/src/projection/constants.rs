@@ -107,7 +107,7 @@ pub(crate) const HELD_FOLD_PIECES_PER_PASS: usize = 2;
 /// block's marks: at two, the book takes no more passes than the marks.
 pub(crate) const HELD_BOOK_PIECES_PER_FOLD_PIECE: usize = 2;
 
-// Past tape memory (`tape_past_memory.rs`).
+// Past tape memory (`tape/aggregate/tape_memory/past.rs`).
 
 /// Most frozen blocks held at once; the farthest from the window go first.
 pub const MAX_PAST_BLOCKS: usize = 64;
@@ -118,7 +118,7 @@ pub const MAX_PAST_BLOCKS: usize = 64;
 /// would overlap or scatter on the new axis.
 pub const PAST_PRICE_SPAN_BAND: f64 = 2.0;
 
-// Tape work pricing (`tape_work.rs`).
+// Tape work pricing (`tape/aggregate/tape_memory/work.rs`).
 
 /// The work, in [`super::TapeWork::units`], a frame reconciles itself: past
 /// it the reconciliation runs beside the frame. A unit is about a microsecond

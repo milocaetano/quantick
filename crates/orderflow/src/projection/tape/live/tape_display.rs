@@ -2,8 +2,8 @@
 
 use rust_decimal::Decimal;
 
-use super::{AggressionPrimitive, normalized_area_size};
 use crate::config::BubbleStyle;
+use crate::projection::{AggressionPrimitive, normalized_area_size};
 
 /// One common scale for the final visible native Tape groups, with no merger
 /// inputs or camera state, so live, retained and replay frames share one rule.

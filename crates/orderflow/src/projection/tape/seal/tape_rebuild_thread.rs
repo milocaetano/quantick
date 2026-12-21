@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use quantick_backpressure::worker::WorkerThreads;
 
-use super::{RunnerStopped, TapeDotMemory, TapeRebuild, TapeRebuildRunner};
+use crate::projection::{RunnerStopped, TapeDotMemory, TapeRebuild, TapeRebuildRunner};
 
 type Channels = (Sender<(u64, TapeRebuild)>, Receiver<(u64, TapeDotMemory)>);
 
