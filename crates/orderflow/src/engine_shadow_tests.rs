@@ -384,7 +384,7 @@ impl Script {
             5 => {
                 self.apply(|c| {
                     c.live_lane.window = match c.live_lane.window {
-                        crate::LaneWindow::Fixed { ms } if ms == 15_000 => {
+                        crate::LaneWindow::Fixed { ms: 15_000 } => {
                             crate::LaneWindow::Fixed { ms: 30_000 }
                         }
                         _ => crate::LaneWindow::Fixed { ms: 15_000 },
@@ -403,7 +403,7 @@ impl Script {
                 self.apply(|c| {
                     c.volume_dots = VolumeDotStyle {
                         enabled: on,
-                        ..c.volume_dots.clone()
+                        ..c.volume_dots
                     }
                 });
                 "volume_dots"

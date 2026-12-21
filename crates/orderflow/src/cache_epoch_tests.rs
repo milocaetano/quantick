@@ -8,7 +8,8 @@ fn equal_settings_hash_equal_and_a_change_moves_it() {
     let config = HeatmapConfig::default();
     assert_eq!(settings_hash(&config), settings_hash(&config.clone()));
     assert_eq!(settings_hash(&"abc"), 0xc6cf_8fb5_38aa_dbab, "fixed hasher");
-    let rows: [(&str, fn(&mut HeatmapConfig)); 3] = [
+    type Change = fn(&mut HeatmapConfig);
+    let rows: [(&str, Change); 3] = [
         ("opacity", |config| config.opacity = 0.5),
         ("show_liquidity", |config| {
             config.show_liquidity = !config.show_liquidity
