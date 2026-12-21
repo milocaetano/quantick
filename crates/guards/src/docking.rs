@@ -176,6 +176,28 @@ pub const CONVERTED: &[Converted] = &[
         ],
     },
     Converted {
+        family: "layout",
+        files: &[
+            "crates/control-handlers/src/layout.rs",
+            "crates/control-handlers/src/layout/stack.rs",
+            "crates/control-handlers/src/layout/v2.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "action!",
+            "mutation!",
+        ],
+        retired: &[
+            "UiCommand::ApplyLayoutPreset",
+            "UiCommand::MoveContextChart",
+            "LayoutHost",
+            "switch_layout_index",
+        ],
+    },
+    Converted {
         family: "notify",
         files: &["crates/control-handlers/src/notify.rs"],
         refused: &["lent_host!", ".register(", "register_outside_replay"],
