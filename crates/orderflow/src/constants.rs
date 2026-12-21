@@ -9,7 +9,7 @@ use std::time::Duration;
 pub(crate) use quantick_orderflow_core::constants::NATIVE_TAPE_WINDOW_MS;
 pub use quantick_orderflow_core::constants::{HEAT_LEVELS, PRESENCE_INTENSITY};
 
-// Engine (`engine.rs`, `engine_pending.rs`) and its worker (`book_worker.rs`).
+// Engine (`engine.rs`, `engine/pending.rs`) and its worker (`book_worker.rs`).
 
 /// Minimum interval between the book worker's asks for the finished half of
 /// the chart on new history.

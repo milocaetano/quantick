@@ -3,7 +3,7 @@
 //! and the bounded record of them the health summary reports.
 //!
 //! Contract: every cause is a code from a closed list, never prose. The
-//! engine names the cause at the rebuild point (`engine_project.rs`); this
+//! engine names the cause at the rebuild point (`engine/project.rs`); this
 //! module owns the codes and the counting. Counts are cumulative since the
 //! engine started or changed symbol; a [`RebuildRecord`] holds at most one
 //! entry per code plus [`RECENT_SETTLED`] recent settled causes.
