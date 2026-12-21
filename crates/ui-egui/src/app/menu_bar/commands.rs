@@ -61,16 +61,13 @@ impl MenuCommand {
     /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) fn needs_chart(&self) -> bool {
         use UiCommand::{ApplyLayoutPreset, MoveContextChart, Trade};
+        use WindowAct::{CloseReplay, ToggleContextCharts, ToggleLegend};
         matches!(
             self,
             Self::ToggleLayer(_)
                 | Self::SwitchLayoutIndex(_)
                 | Self::Strip(_)
-                | Self::Window(
-                    WindowAct::CloseReplay
-                        | WindowAct::ToggleContextCharts
-                        | WindowAct::ToggleLegend
-                )
+                | Self::Window(CloseReplay | ToggleContextCharts | ToggleLegend)
                 | Self::Ui(ApplyLayoutPreset(_) | MoveContextChart { .. } | Trade(_))
         ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
             || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID)
