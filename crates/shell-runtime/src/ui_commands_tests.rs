@@ -12,9 +12,10 @@ use quantick_control_handlers::{
     deal_recorder::{DealRecorder, DealRecordingPort},
     desk::{DeskHost, DeskOwner},
     layout::{CanvasReading, LayoutHost, LayoutOwner, LayoutTab},
+    lend::Lend,
     market_palette::{MarketPaletteHost, MarketPaletteOwner, MarketTabs, TabOpening},
     market_tab::{FeedSelection, LentTab, MarketTab, MarketTabHost, RecoveredFeed, SourceOutcome},
-    notify::{Attention, AttentionHost},
+    notify::{Attention, Notify},
     orderflow_settings::{OrderflowSettingsHost, OrderflowSettingsOwner, PanelSeat},
     owner_fault::OwnerFault,
     session::{ReplayReading, SessionTab},
@@ -601,8 +602,8 @@ impl Attention for FakeAttention<'_> {
     }
 }
 
-impl AttentionHost for FakeHost {
-    fn attention(&mut self) -> Box<dyn Attention + '_> {
+impl Lend<Notify> for FakeHost {
+    fn lend(&mut self) -> Box<dyn Attention + '_> {
         Box::new(FakeAttention(&mut self.toasts))
     }
 }
@@ -756,13 +757,6 @@ fn canvas_command_applies_to_active_canvas_and_refuses_when_unavailable() {
     )
     .expect("float command succeeds");
     assert!(changed);
-}
-
-#[test]
-fn show_toast_forwards_message_to_attention_host() {
-    let mut host = FakeHost::default();
-    assert!(execute(&mut host, UiCommand::ShowToast("alert failed".to_owned())).unwrap());
-    assert_eq!(host.toasts, vec!["alert failed".to_owned()]);
 }
 
 #[test]

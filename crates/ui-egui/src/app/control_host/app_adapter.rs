@@ -5,9 +5,7 @@ use super::{
 };
 use crate::app::QuantickApp;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use quantick_session::window_act::WindowAct;
-use quantick_shell_runtime::ui_commands::execute;
-use quantick_ui_model::command::UiCommand;
+use quantick_control_wire::widget::{WIDGET_CLOSE_COMMAND, WidgetInput};
 
 impl TabsPort for QuantickApp {
     fn tab_reads(&self) -> TabReads<'_> {
@@ -17,24 +15,12 @@ impl TabsPort for QuantickApp {
 }
 
 /// A pane's close button closes it through `widget.close`, so the journal
-/// hears the trader's close as it hears an agent's; directly without a gateway.
+/// hears the trader's close as it hears an agent's.
 pub(crate) fn close_widget(app: &mut QuantickApp, id: &str) {
-    let close = quantick_control_wire::widget::WIDGET_CLOSE_CAPABILITY_ID;
-    let input = serde_json::json!({ "id": id });
-    if app
-        .control_action(
-            close,
-            1,
-            quantick_control_wire::local_invoke::ActionOrigin::Human,
-            input,
-        )
-        .is_err()
-    {
-        let _ = execute(
-            app.as_window(),
-            UiCommand::Window(WindowAct::CloseWidget(id.to_owned())),
-        );
-    }
+    use quantick_control_wire::{command::Invoke, local_invoke::ActionOrigin};
+    let input = WidgetInput { id: id.to_owned() };
+    let call = Invoke::new(WIDGET_CLOSE_COMMAND, &input);
+    _ = app.control_action(call.id, call.version, ActionOrigin::Human, call.input);
 }
 
 impl ChromePort for QuantickApp {

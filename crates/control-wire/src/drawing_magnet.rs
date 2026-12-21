@@ -1,6 +1,7 @@
 //! The drawing rail's OHLC magnet, shared by the rail button and automation,
 //! and each drawing's own, shared by its context bar and automation.
 
+use crate::command::CommandId;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec, TRANSIENT};
 use schemars::JsonSchema;
 
@@ -15,6 +16,10 @@ use quantick_control_host::journal::NewEvent;
 use serde::{Deserialize, Serialize};
 
 pub const DRAWING_MAGNET_CAPABILITY_ID: &str = "annotate.magnet.set";
+
+/// `annotate.magnet.set` by name, with the input it decodes.
+pub const RAIL_MAGNET_COMMAND: CommandId<DrawingMagnetInput> =
+    CommandId::new(DRAWING_MAGNET_CAPABILITY_ID);
 
 pub const DRAWING_MAGNET_EVENT_KIND: &str = "annotate.magnet.changed";
 
