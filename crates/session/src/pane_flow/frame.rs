@@ -180,6 +180,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
                     .as_ref()
                     .zip(self.tape_edge(frame))
                     .map(|(past, edge)| (past_key(past), held_span(past, edge))),
+                PriceWindow::from_f64_range(price_range),
             ),
             tape_edge: self.tape_edge(frame),
             feed_gaps: &self.feed_gaps,

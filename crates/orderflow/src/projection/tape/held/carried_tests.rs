@@ -43,15 +43,16 @@ fn prices(low: i64, high: i64) -> PriceWindow {
     PriceWindow::new(Decimal::from(low), Decimal::from(high)).unwrap()
 }
 
-/// Dots every second over the window ending at [`NOW_MS`], placed as the
-/// projection would: on that clock and on prices 90 to 110.
+/// A dot every second over the window ending at `end_ms`, one print each,
+/// placed as the projection would: on that clock and on prices 90 to 110.
 fn carried(previous: Option<&CarriedTape>, end_ms: i64) -> CarriedTape {
     let marks = (0..60)
         .map(|step| {
+            let at_ms = end_ms - WINDOW_MS + step * 1_000 + 500;
             dot(
-                step as u64 + 1,
-                end_ms - WINDOW_MS + step * 1_000 + 500,
-                95 + step % 10,
+                u64::try_from(at_ms).unwrap(),
+                at_ms,
+                95 + at_ms / 1_000 % 10,
             )
         })
         .collect();
@@ -139,6 +140,26 @@ fn a_newer_projection_keeps_the_dots_drawn_beside_it() {
         .filter(|mark| mark.live && mark.x > 0.9)
         .count();
     assert!(at_end > 20, "the newest stretch is still drawn: {at_end}");
+    let mut cut = carried(None, NOW_MS - WINDOW_MS / 2);
+    let shared = cut.frame.marks.first().unwrap().agg_ids[0];
+    Arc::make_mut(&mut cut.frame).marks[0]
+        .agg_ids
+        .push(shared + WINDOW_MS as u64);
+    let rebuilt = CarriedTape::new(
+        Arc::clone(&cut.frame),
+        prices(90, 110),
+        cut.covered,
+        Some(&older),
+    );
+    assert!(
+        !rebuilt
+            .frame
+            .marks
+            .iter()
+            .skip(cut.frame.marks.len())
+            .any(|mark| mark.agg_ids.contains(&(shared + WINDOW_MS as u64))),
+        "a dot sharing prints with one drawn now is not kept twice"
+    );
     let far = carried(Some(&newer), NOW_MS - 3 * WINDOW_MS);
     assert_eq!(
         far.covered(),
@@ -166,19 +187,23 @@ fn a_held_tape_projects_once_when_still_whatever_ticks() {
         motion.open_frame((end, window, 5));
         assert!(motion.moving(), "step {step} moves");
         assert!(
-            motion.carry(true, ask(end)).is_some(),
+            motion
+                .carry(true, ask(end), Some(prices(90, 110)))
+                .is_some(),
             "step {step} carries"
         );
     }
     assert!(
-        motion.carry(true, None).is_some(),
+        motion.carry(true, None, Some(prices(90, 110))).is_some(),
         "no past tape yet carries"
     );
     let projected = motion.projections();
     motion.open_frame((end, WINDOW_MS + 3_000, 5));
     assert!(!motion.moving(), "the second frame at rest is still");
     assert!(
-        motion.carry(true, ask(end)).is_none(),
+        motion
+            .carry(true, ask(end), Some(prices(90, 110)))
+            .is_none(),
         "the still frame projects"
     );
     let covered = (end - WINDOW_MS, end);
@@ -186,7 +211,9 @@ fn a_held_tape_projects_once_when_still_whatever_ticks() {
     for tick in 0..20 {
         motion.open_frame((end, WINDOW_MS + 3_000, 5));
         assert!(
-            motion.carry(true, ask(end)).is_some(),
+            motion
+                .carry(true, ask(end), Some(prices(90, 110)))
+                .is_some(),
             "tick {tick} carries"
         );
     }
@@ -196,19 +223,29 @@ fn a_held_tape_projects_once_when_still_whatever_ticks() {
         "one projection at rest"
     );
     assert!(
-        motion.carry(true, Some((8, covered))).is_none(),
+        motion
+            .carry(true, ask(end), Some(prices(80, 120)))
+            .is_none(),
+        "a new axis projects"
+    );
+    assert!(
+        motion
+            .carry(true, Some((8, covered)), Some(prices(90, 110)))
+            .is_none(),
         "a new past tape projects"
     );
     let later = Some((7, (end - WINDOW_MS, NOW_MS + 1_000)));
     assert!(
-        motion.carry(true, later).is_none(),
+        motion.carry(true, later, Some(prices(90, 110))).is_none(),
         "time not covered projects"
     );
     motion.note_gesture(true);
     motion.open_frame((end, WINDOW_MS + 3_000, 5));
     assert!(motion.moving(), "a pointer held down keeps it moving");
     assert!(
-        motion.carry(false, ask(end)).is_none(),
+        motion
+            .carry(false, ask(end), Some(prices(90, 110)))
+            .is_none(),
         "live never carries"
     );
 }

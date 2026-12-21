@@ -73,8 +73,9 @@ impl PastHeat {
     /// The live lane's bands and gaps as a past book over the market time
     /// its lane was placed on ([`HeatmapProjection::lane_ms`]), for the tape
     /// held out of live to carry until the worker reads its own: the cells
-    /// keep the colour they were drawn with. Inset cells and the best-price
-    /// lines are left out, so the held book shows only what the lane showed.
+    /// keep the colour they were drawn with. Inset cells, the current book's
+    /// preview and the best-price lines are left out: the held book shows
+    /// only what the lane recorded.
     /// `None` for a frame with no lane clock or price window.
     #[must_use]
     pub fn from_live_lane(projection: &HeatmapProjection, slot_count: usize) -> Option<Self> {
@@ -86,7 +87,8 @@ impl PastHeat {
         let in_lane = |x0: f64, x1: f64| x1 > lane_x0 && x1 > x0;
         let mut heat = Self::empty(from_ms, until_ms, prices, projection.effective_grouping);
         heat.cells = (projection.cells.iter())
-            .filter(|cell| cell.lead_span.is_none() && in_lane(cell.x0, cell.x1))
+            .filter(|cell| !cell.current_book && cell.lead_span.is_none())
+            .filter(|cell| in_lane(cell.x0, cell.x1))
             .map(|cell| HeatmapCell {
                 x0: unit(cell.x0),
                 x1: unit(cell.x1),

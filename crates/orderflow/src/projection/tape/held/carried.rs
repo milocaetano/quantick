@@ -81,9 +81,17 @@ impl CarriedTape {
     fn absorb(&mut self, previous: &Self) {
         let (from, until) = self.covered;
         let span = (until - from).max(1);
+        // A group the span's edge cut shares prints with one drawn now.
+        let drawn: std::collections::BTreeSet<u64> = (self.frame.marks.iter())
+            .flat_map(|mark| mark.agg_ids.iter().copied())
+            .collect();
         let outside = |mark: &&AggressionPrimitive| {
             let at = centroid_ms(mark);
-            mark.live && (at < from || at > until) && at >= from - span && at <= until + span
+            mark.live
+                && (at < from || at > until)
+                && at >= from - span
+                && at <= until + span
+                && !mark.agg_ids.iter().any(|id| drawn.contains(id))
         };
         let price_y = PriceShift::new(previous.prices, self.prices);
         let kept: Vec<_> = (previous.frame.marks.iter())
@@ -167,9 +175,10 @@ pub struct MovingTape {
     moving: bool,
     gesture: bool,
     carried: Option<Arc<CarriedTape>>,
-    /// The zoom, `(window_ms, slots)`, and past tape the carried dots were
-    /// projected for.
-    projected_for: Option<((i64, usize), usize)>,
+    /// The zoom, `(window_ms, slots)`, the carried dots were grouped at.
+    carried_zoom: Option<(i64, usize)>,
+    /// The past tape they were projected for, by address.
+    projected_for: Option<usize>,
     projections: u64,
 }
 
@@ -192,16 +201,23 @@ impl MovingTape {
         self.moving
     }
 
-    /// The dots a held frame paints in place of a projection: while it
-    /// moves, while it has no past tape yet, and while its `ask` is one the
-    /// carried dots answer. `None` asks for a projection.
+    /// The dots a held frame on `prices` paints in place of a projection:
+    /// while it moves, while it has no past tape yet, and while its `ask` is
+    /// one the carried dots answer, on their zoom and prices. `None` asks for
+    /// a projection.
     #[must_use]
-    pub fn carry(&self, held: bool, ask: Option<HeldAsk>) -> Option<Arc<CarriedTape>> {
+    pub fn carry(
+        &self,
+        held: bool,
+        ask: Option<HeldAsk>,
+        prices: Option<PriceWindow>,
+    ) -> Option<Arc<CarriedTape>> {
         let carried = self.carried.as_ref().filter(|_| held)?;
         let answered = ask.is_some_and(|(past, (from, until))| {
             let (covered_from, covered_until) = carried.covered;
-            let zoom = self.key.map(|(_, window, slots)| (window, slots));
-            zoom.is_some_and(|zoom| self.projected_for == Some((zoom, past)))
+            self.projected_for == Some(past)
+                && self.carried_zoom == self.zoom()
+                && prices == Some(carried.prices)
                 && (covered_from <= from && until <= covered_until)
         });
         (self.moving || ask.is_none() || answered).then(|| Arc::clone(carried))
@@ -219,17 +235,25 @@ impl MovingTape {
         past: Option<usize>,
     ) -> Arc<CarriedTape> {
         self.projections += 1;
-        let previous = self.carried.as_deref().filter(|_| past.is_some());
+        let zoom = self.zoom();
+        let previous =
+            (self.carried.as_deref()).filter(|_| past.is_some() && self.carried_zoom == zoom);
         let carried = Arc::new(CarriedTape::new(frame, prices, covered, previous));
-        let zoom = self.key.map(|(_, window, slots)| (window, slots));
-        self.projected_for = zoom.zip(past);
+        self.projected_for = past;
+        self.carried_zoom = zoom;
         self.carried = Some(Arc::clone(&carried));
         carried
+    }
+
+    /// The zoom, `(window_ms, slots)`, of the frame opened last.
+    fn zoom(&self) -> Option<(i64, usize)> {
+        self.key.map(|(_, window, slots)| (window, slots))
     }
 
     /// Drop the carried dots: another symbol, grouping or rows.
     pub fn clear(&mut self) {
         self.carried = None;
+        self.carried_zoom = None;
         self.projected_for = None;
     }
 

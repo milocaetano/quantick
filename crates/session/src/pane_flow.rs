@@ -875,9 +875,13 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             return false;
         };
         self.heat_backdrop.clear();
-        if commit.regroups_tape {
-            // Carried dots stay on their rows through a window change only.
+        // Carried dots stay through a change of the lane's window alone.
+        let mut windowed = before.clone();
+        windowed.live_lane.window = self.config.live_lane.window;
+        if windowed != self.config {
             self.tape_motion.get_mut().clear();
+        }
+        if commit.regroups_tape {
             self.tape_rebuilds
                 .get_mut()
                 .start_over(self.tape_dots.get_mut());
