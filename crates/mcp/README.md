@@ -146,6 +146,9 @@ $env:QUANTICK_CONTROL_ACCESS = "1"
 $env:QUANTICK_CONTROL_SCOPES = "observe.workspace,observe.attention,observe.market,observe.events,observe.system,observe.evidence,observe.screenshot"
 ```
 
+Any build launched with `QUANTICK_CONTROL_ACCESS=screenshot` opens access with
+evidence and screenshot already ticked.
+
 Use the UI harness's isolated store overrides and a replay fixture when
 launching a validation window; an ordinary unisolated launch can persist the
 user's workspace. Do not reuse an occupied MT5 port or close another instance.
