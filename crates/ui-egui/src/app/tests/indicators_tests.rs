@@ -858,35 +858,23 @@ fn every_native_in_the_catalog_adds_and_registers_without_being_named_here() {
     }
 }
 
-/// A native the catalog does not have is an error slot naming it — never a
-/// different indicator.
+/// A native the catalog does not have is never a different indicator.
 ///
 /// The arm this replaces mapped every unrecognised kind to the EMA, so a
 /// workspace naming a withdrawn native put an EMA on the chart and said
 /// nothing. A trader reading that line would have been reading a moving
-/// average while believing it was something else.
+/// average while believing it was something else. By hand it is the native
+/// edit's refusal, toasted, and nothing lands on the chart.
 #[test]
-fn an_unknown_native_id_is_an_error_slot_rather_than_a_silent_ema() {
+fn an_unknown_native_id_by_hand_is_refused_rather_than_a_silent_ema() {
     let (mut app, _commands) = app_with_history(200);
     app.apply_toolbar_action(ToolbarAction::AddNative("native.nonesuch"));
     settle_indicators(&mut app);
 
     let views = app.active_tab().flow_pane.indicators.all();
-    assert_eq!(
-        views.len(),
-        1,
-        "the slot is kept, so positions stay aligned"
-    );
-    assert!(
-        views[0].error.is_some(),
-        "the slot says it could not build: {:?}",
-        views[0].label()
-    );
-    assert!(
-        !views[0].label().contains("EMA"),
-        "and it is emphatically not an EMA: {}",
-        views[0].label()
-    );
+    assert_eq!(views.len(), 0, "nothing lands on the chart");
+    let note = app.surfaces.toast.model_state.message();
+    assert!(note.is_some_and(|note| note.contains("native")), "{note:?}");
 }
 
 /// The same for the restore path, which reaches natives through the layout

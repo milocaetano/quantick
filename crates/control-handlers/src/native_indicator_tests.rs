@@ -358,3 +358,74 @@ fn native_slots_answer_exactly_as_the_native_edit_does() {
         }
     }
 }
+
+/// Each toolbar act's call, run by the trader's hand, journals the row the
+/// agent's same call journals, under the trader's actor.
+#[test]
+fn each_toolbar_indicator_act_journals_the_agents_row_by_hand() {
+    use quantick_control::envelope::ActorKind;
+    let mut actions = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![volume(true)];
+    for call in [
+        wire::add(1, 2, "native.volume"),
+        wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: true }),
+        wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: false }),
+        wire::set_slot(1, 2, 3, wire::SlotOp::Remove {}),
+    ] {
+        let action = actions.lookup(call.id, call.version).unwrap();
+        let [agent, hand] = [FakeWindow::assistant(), FakeWindow::trader()].map(|actor| {
+            let mut access = FakeAccess::default();
+            (action.handler)(&mut window, &mut access, &actor, &call.input).unwrap();
+            assert_eq!(access.events.len(), 1, "{}: one row", call.id);
+            access.events.remove(0)
+        });
+        let row = |event: &quantick_control_host::journal::NewEvent| {
+            (
+                event.module_id.clone(),
+                event.kind.clone(),
+                event.payload.clone(),
+            )
+        };
+        assert_eq!(row(&hand), row(&agent), "{}", call.id);
+        let kind =
+            |event: &quantick_control_host::journal::NewEvent| event.actor.clone().unwrap().kind;
+        assert_eq!(
+            (kind(&agent), kind(&hand)),
+            (ActorKind::Agent, ActorKind::HumanUi)
+        );
+    }
+}
+
+/// With the settings dialog open the trader's own hand still edits, as the
+/// toolbar always did; an agent's same edit waits for it to close.
+#[test]
+fn an_open_settings_dialog_refuses_the_agent_but_not_the_hand() {
+    let mut actions = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![volume(true)];
+    window.indicators.settings_open = true;
+    for call in [
+        wire::add(1, 2, "native.volume"),
+        wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: true }),
+        wire::set_slot(1, 2, 3, wire::SlotOp::Remove {}),
+    ] {
+        let action = actions.lookup(call.id, call.version).unwrap();
+        let mut run =
+            |actor| (action.handler)(&mut window, &mut FakeAccess::default(), &actor, &call.input);
+        let refused = run(FakeWindow::assistant()).unwrap_err();
+        assert!(
+            refused.message.contains("close indicator settings"),
+            "{}",
+            call.id
+        );
+        run(FakeWindow::trader()).unwrap();
+    }
+    assert_eq!(
+        window.indicators.applied.len(),
+        3,
+        "only the hand's applied"
+    );
+}

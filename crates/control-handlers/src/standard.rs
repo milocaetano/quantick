@@ -60,7 +60,7 @@ use crate::{
     scene::SceneLens,
     script_strategy::ScriptStrategyHost,
     session::SessionTab,
-    strategy_describe::StrategyDescribeHost,
+    strategy_describe::StrategyDescribe,
     strategy_desk::StrategyDeskHost,
     trade::PaperHost,
     widgets::Widgets,
@@ -117,7 +117,7 @@ standard_host! {
     + Lend<RailMagnet>
     + ReplayHost
     + ScriptStrategyHost
-    + StrategyDescribeHost
+    + Lend<StrategyDescribe>
     + StrategyDeskHost
     + SwitchHost
     + TabDirectory

@@ -430,7 +430,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             window.take_mark(None);
             None
         }
-        MenuCommand::Desk(act) => quantick_control_handlers::desk::desk_act(window, act).err(),
+        MenuCommand::Desk(act) => quantick_shell_runtime::hand_calls::desk_act(window, act).err(),
         MenuCommand::ToggleWindowMenu => {
             app.chrome.window_menu.toggle(viewport, true);
             None

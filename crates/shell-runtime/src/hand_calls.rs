@@ -9,13 +9,20 @@
 use crate::ui_commands::{UiCommandHost, execute};
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
+use quantick_control_handlers::TabDirectory;
 use quantick_control_handlers::canvas::{self, Canvas};
+use quantick_control_handlers::deal_recording;
+use quantick_control_handlers::desk::{self, Desk};
 use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::notify::{self, Notify};
+use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
+use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
 use quantick_layers::ChartLayer;
+use quantick_replay::recorder::DealRecordingAction;
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
 use quantick_workspace::canvas::CanvasCommand;
@@ -84,6 +91,74 @@ pub fn set_layer(
         visible,
     };
     run(host, Invoke::new(CommandId::new(SET_VISIBILITY.id), &input))
+}
+
+/// One desk act: its call when one is made, else the desk's owner.
+///
+/// # Errors
+/// The call's or the owner's own refusal.
+pub fn desk_act<H: Hand + Lend<Desk> + ?Sized>(
+    host: &mut H,
+    act: DeskAct,
+) -> Result<(), ControlError> {
+    match desk::by_hand(act) {
+        Ok(call) => run(host, call),
+        Err(act) => desk::desk_act(host, act).map(drop),
+    }
+}
+
+/// One Settings window row: its call when one is made, else the desk's owner.
+///
+/// # Errors
+/// The call's or the owner's own refusal.
+pub fn settings_row<H: Hand + Lend<Desk> + ?Sized>(
+    host: &mut H,
+    act: SettingsAct,
+) -> Result<(), ControlError> {
+    match desk::row_by_hand(act) {
+        Ok(call) => run(host, call),
+        Err(act) => desk::settle_row(host, act).map(drop),
+    }
+}
+
+/// One REC act on `tab`, its refusal toasted; `false` when no call carries it,
+/// for the caller to hand to the tab's recorder.
+pub fn deal_recording<H: Hand + Lend<Notify> + TabDirectory + ?Sized>(
+    host: &mut H,
+    action: DealRecordingAction,
+) -> bool {
+    let tab = host.tab_id_at(host.active_tab_index());
+    let Ok(call) = deal_recording::by_hand(tab, action) else {
+        return false;
+    };
+    if let Err(refused) = run(host, call) {
+        notify::toast(host, refused.message);
+    }
+    true
+}
+
+/// A host the Strategies tab and window run against: they read it, and send
+/// the trader's commands as calls.
+pub trait StrategyHand: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost {}
+impl<H: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost + ?Sized> StrategyHand for H {}
+
+/// One command from the Strategies tab or window, sent as the trader's hand:
+/// its call when one is made, else the desk's own send. What the trader must
+/// read, a refusal or the library file a save wrote, reaches the toast.
+pub fn strategy_desk<H: StrategyHand + ?Sized>(
+    host: &mut H,
+    sent: quantick_session::strategy_desk::DeskSent,
+) {
+    match strategy_desk::by_hand(sent) {
+        Ok(call) => {
+            let answer = host.invoke(call.id, call.version, call.input);
+            let saved = answer.map(|value| value["saved_as"].as_str().map(str::to_owned));
+            if let Some(text) = strategy_desk::hand_toast(saved) {
+                notify::toast(host, text);
+            }
+        }
+        Err(sent) => strategy_desk::send_by_hand(host, sent),
+    }
 }
 
 /// A toolbar button's UI command, call or window act; whether the button was one.

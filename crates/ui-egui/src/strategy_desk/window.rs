@@ -4,8 +4,8 @@
 
 use eframe::egui;
 use quantick_session::strategy_desk::DeskSent as Sent;
+use quantick_shell_runtime::hand_calls::StrategyHand;
 use quantick_shell_runtime::strategy_desk as desk;
-use quantick_shell_runtime::ui_commands::UiCommandHost;
 use quantick_ui_model::strategy_desk::{NO_CODE, Page, StrategyWindow};
 
 use crate::theme;
@@ -20,10 +20,7 @@ pub(super) fn open(ctx: &egui::Context, window: StrategyWindow) {
 }
 
 /// Draw the open window over its instance as listed now; what it sent.
-pub(super) fn show<H>(host: &mut H, ctx: &egui::Context) -> Option<Sent>
-where
-    H: UiCommandHost + ?Sized,
-{
+pub(super) fn show<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) -> Option<Sent> {
     #[cfg(any(feature = "scenario-harness", test))]
     hooked(host, ctx);
     let mut window: StrategyWindow = ctx.data(|data| data.get_temp(key()))?;
@@ -107,7 +104,7 @@ fn history(ui: &mut egui::Ui, (caption, marks): (String, Vec<f32>)) {
 /// `QUANTICK_STRATEGY_WINDOW=<summary|code|history>`: the window open on
 /// that page over the first armed instance, once.
 #[cfg(any(feature = "scenario-harness", test))]
-fn hooked<H: UiCommandHost + ?Sized>(host: &mut H, ctx: &egui::Context) {
+fn hooked<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) {
     let done = egui::Id::unique("strategy_window_hooked");
     if let Some(page) = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_WINDOW")
         && ctx.data(|data| data.get_temp::<bool>(done)).is_none()
