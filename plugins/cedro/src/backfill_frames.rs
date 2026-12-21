@@ -1,6 +1,6 @@
 //! A symbol's backfill split into `tape_backfill` frames the host's line limit accepts.
 //!
-//! **Contract:** the frames, in order, hold exactly the input prints in their input order;
+//! **Contract:** the frames, in order, hold exactly the input prints, stably sorted by time;
 //! every frame but the last says `complete: false`; an empty tape is one empty complete frame.
 //! A frame closes at the first millisecond boundary once its prints would pass
 //! [`MAX_BACKFILL_FRAME_BYTES`], well under the host's 4 MiB NDJSON line limit
@@ -9,6 +9,8 @@
 //! newest it holds. Owner: the bridge.
 
 use std::io;
+
+use tracing::warn;
 
 use crate::plugin_wire::{PluginToHostMsg, PluginTradeWire};
 
@@ -24,12 +26,16 @@ pub fn backfill_frames(symbol: &str, trades: Vec<PluginTradeWire>) -> Vec<Plugin
 
 fn backfill_frames_within(
     symbol: &str,
-    trades: Vec<PluginTradeWire>,
+    mut trades: Vec<PluginTradeWire>,
     budget: usize,
 ) -> Vec<PluginToHostMsg> {
+    // The snapshot without a journal arrives in venue order; the host joins frames by time.
+    // Stable, so prints sharing a millisecond keep the venue's order.
+    trades.sort_by_key(|trade| trade.timestamp_ms);
     let mut chunks: Vec<Vec<PluginTradeWire>> = Vec::new();
     let mut chunk: Vec<PluginTradeWire> = Vec::new();
     let mut chunk_bytes = 0;
+    let mut largest = 0;
     for trade in trades {
         // One comma per print beside the print itself.
         let bytes = serialised_len(&trade) + 1;
@@ -38,13 +44,18 @@ fn backfill_frames_within(
             .is_some_and(|last| last.timestamp_ms == trade.timestamp_ms);
         if !chunk.is_empty() && !same_ms && chunk_bytes + bytes > budget {
             chunks.push(std::mem::take(&mut chunk));
+            largest = largest.max(chunk_bytes);
             chunk_bytes = 0;
         }
         chunk_bytes += bytes;
         chunk.push(trade);
     }
+    largest = largest.max(chunk_bytes);
     if !chunk.is_empty() || chunks.is_empty() {
         chunks.push(chunk);
+    }
+    if largest > 2 * budget {
+        warn!(symbol = %symbol, bytes = largest, "One millisecond of the backfill outgrew its frame; the host may refuse the line");
     }
     let last = chunks.len() - 1;
     chunks

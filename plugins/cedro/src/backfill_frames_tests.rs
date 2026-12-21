@@ -92,3 +92,16 @@ fn a_millisecond_over_the_budget_stays_in_one_frame() {
     let sizes: Vec<_> = frames.iter().map(|(_, t, _)| t.len()).collect();
     assert_eq!(sizes, [3, 3, 3], "one frame per millisecond");
 }
+
+#[test]
+fn a_snapshot_out_of_time_order_goes_out_sorted_keeping_each_milliseconds_order() {
+    let mut day = tape(6);
+    day.swap(0, 5);
+    let frames = decoded(&backfill_frames("WING27", day));
+    let ids: Vec<_> = frames
+        .into_iter()
+        .flat_map(|(_, t, _)| t)
+        .map(|t| t.trade_id.expect("id"))
+        .collect();
+    assert_eq!(ids, ["1", "2", "0", "5", "3", "4"]);
+}
