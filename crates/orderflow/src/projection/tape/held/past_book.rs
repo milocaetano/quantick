@@ -28,6 +28,7 @@ use crate::LiquidityHistory;
 use crate::cache_epoch::CacheEpoch;
 use crate::config::HeatmapConfig;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, SweepCut, side_key, sweep_resumable};
+use crate::projection::PastTape;
 use crate::projection::heat_cells::{
     DraftCell, HeatKey, PriceRows, book_gaps, coloured, finish_coloured, held_cap_key, rank_held,
     recolour,
@@ -406,6 +407,46 @@ pub(in crate::projection) fn read_book(
         beside: settled_beside,
     });
     (heat, book, outcome, (started_ms, through_ms))
+}
+
+/// The book nearest `tape`'s right edge, read at once over `budget_ms` of
+/// its blocks back from [`PastTape::fold_anchor_ms`] and its lead, while the
+/// whole book is still read piece by piece: drawn in its place, every
+/// stretch it does not reach is a [`BOOK_PENDING`](crate::projection::model::BOOK_PENDING)
+/// gap ([`PastHeat::placed`]). `previous` is returned again while it was read
+/// over the same stretch, lead, rows and grouping and no book was recorded
+/// since that it ended short of ([`PastHeat::fits`]), so a fold going on
+/// reads it once. Its bands are dated and coloured as the whole read's are: the
+/// whole book drawn after it recolours none.
+pub(crate) fn read_near_end(
+    history: &LiquidityHistory,
+    tape: &PastTape,
+    (lead, prices, grouping): ((i64, bool), PriceWindow, EffectiveGrouping),
+    budget_ms: i64,
+    previous: Option<&Arc<PastHeat>>,
+) -> Arc<PastHeat> {
+    let anchor_ms = tape.fold_anchor_ms();
+    let blocks = (
+        anchor_ms.saturating_sub(budget_ms).max(tape.from_ms),
+        anchor_ms,
+    );
+    let lead_ms = lead.0.max(0);
+    let read = (
+        (
+            blocks.0.saturating_sub(lead_ms),
+            blocks.1.saturating_add(lead_ms),
+            lead_ms,
+            lead.1,
+        ),
+        prices,
+        grouping,
+    );
+    if let Some(previous) = previous.filter(|previous| {
+        read_of(previous) == read && previous.fits(history, prices, grouping, lead)
+    }) {
+        return Arc::clone(previous);
+    }
+    Arc::new(read_book(history, (blocks, None), lead, prices, grouping, None).0)
 }
 
 /// What a read of `heat`'s blocks, its sweep starting at `start_ms`, may go

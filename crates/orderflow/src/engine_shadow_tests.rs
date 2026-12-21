@@ -537,6 +537,11 @@ fn shadow_run(drive: Drive) -> Result<usize, String> {
         };
         let cached = script.engine.project(&request, SettledAge::Due);
         let held = script.engine.published().past_tape;
+        // A request that draws no held tape keeps the one drawn, which a
+        // fresh engine never had; held tapes fold whole here, so only such
+        // a kept tape is unfinished.
+        let kept =
+            (script.engine.view.held.as_ref()).is_some_and(super::past_tape::HeldTape::unfinished);
         let seal = script.seal(&request);
         let (fresh, fresh_held) = script.engine.shadow(seal.as_ref(), &request);
         let recent = &steps[steps.len().saturating_sub(6)..];
@@ -570,7 +575,7 @@ fn shadow_run(drive: Drive) -> Result<usize, String> {
             (None, None) => {}
             _ => return differs("frame presence", &cached.is_some(), &fresh.is_some()),
         }
-        if held != fresh_held {
+        if held != fresh_held && !(kept && fresh_held.is_none()) {
             return differs("held tape", &held, &fresh_held);
         }
     }
