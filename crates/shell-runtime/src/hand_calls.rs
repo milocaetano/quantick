@@ -17,11 +17,19 @@ use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
 use quantick_workspace::canvas::CanvasCommand;
 
+/// What a call answers.
+pub type HandResult = Result<serde_json::Value, ControlError>;
+
 /// A window that runs a named call as the trader's hand.
 pub trait Hand {
     /// # Errors
     /// The call's own refusal.
-    fn invoke(&mut self, call: Invoke) -> Result<serde_json::Value, ControlError>;
+    fn invoke(&mut self, id: &str, version: u32, input: serde_json::Value) -> HandResult;
+}
+
+/// Run `call` on `host` as the trader's hand.
+fn run(host: &mut (impl Hand + ?Sized), call: Invoke) -> Result<(), ControlError> {
+    host.invoke(call.id, call.version, call.input).map(drop)
 }
 
 /// One window act: its call when one is made, else the surfaces' owner.
@@ -33,7 +41,7 @@ pub fn window_act<H: Hand + Lend<Surfaces> + ?Sized>(
     act: WindowAct,
 ) -> Result<(), ControlError> {
     match window_surface::by_hand(act) {
-        Ok(call) => host.invoke(call).map(drop),
+        Ok(call) => run(host, call),
         Err(act) => {
             host.lend().act(act);
             Ok(())
@@ -50,7 +58,7 @@ pub fn canvas_command<H: Hand + Lend<Canvas> + ?Sized>(
     command: CanvasCommand,
 ) -> Result<(), ControlError> {
     match canvas::by_hand(command) {
-        Ok(call) => host.invoke(call).map(drop),
+        Ok(call) => run(host, call),
         Err(command) => canvas::act_on_canvas(host, command).map(drop),
     }
 }

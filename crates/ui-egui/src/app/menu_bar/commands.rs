@@ -29,7 +29,6 @@ use super::{
 pub(in crate::app) enum MenuCommand {
     /// What a named call also does, through the port its handler takes.
     Ui(UiCommand),
-    /// One window-surface act, run as its call when one is made.
     Window(WindowAct),
     /// The named call itself, run as the trader's hand.
     Invoke(quantick_control_wire::command::Invoke),

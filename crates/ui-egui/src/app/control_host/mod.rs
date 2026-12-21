@@ -30,6 +30,8 @@ pub(super) use seat::{CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, NotificationSt
 pub(crate) use views::{TabReads, TabsMut};
 
 use super::workspace_calls::WorkspaceCalls;
+use quantick_control_wire::local_invoke::ActionOrigin;
+use quantick_shell_runtime::hand_calls::{Hand, HandResult};
 
 /// The window as the gateway holds it: every family at once, `'static`
 /// because the projection registry is keyed on the type it reads.
@@ -45,13 +47,9 @@ pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {
 
 impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
 
-impl quantick_shell_runtime::hand_calls::Hand for ControlWindow {
-    fn invoke(
-        &mut self,
-        call: quantick_control_wire::command::Invoke,
-    ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-        let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
-        self.control_action(call.id, call.version, human, call.input)
+impl Hand for ControlWindow {
+    fn invoke(&mut self, id: &str, version: u32, input: serde_json::Value) -> HandResult {
+        self.control_action(id, version, ActionOrigin::Human, input)
     }
 }
 
