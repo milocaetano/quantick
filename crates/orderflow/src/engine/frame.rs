@@ -4,7 +4,7 @@ use std::sync::Arc;
 use quantick_engine::Bar;
 
 use super::price_rows::PriceRows;
-use crate::rebuild_cause::LayoutPart;
+use crate::rebuild_cause::{LayoutPart, RequestPart};
 use crate::{DotScale, DotZoom, HeatmapProjection, LiveEdge, reserved_span_ms};
 
 /// One visible, already-projected order-flow frame.
@@ -187,3 +187,50 @@ pub(super) fn typical_bar_ms(request: &ProjectionRequest) -> i64 {
         .lane_reference_ms
         .unwrap_or_else(|| reserved_span_ms(&request.closed))
 }
+
+impl RequestPart {
+    /// The first field, in declaration order, `new` differs from `old` in.
+    #[must_use]
+    pub fn changed(old: &ProjectionRequest, new: &ProjectionRequest) -> Option<Self> {
+        let ProjectionRequest {
+            timeline_revision,
+            first_bar_index,
+            zoom_slots,
+            closed,
+            partial,
+            lane,
+            on_newest_bar,
+            lane_reference_ms,
+            lane_now_ms,
+            lane_end_cap_ms,
+            price_range,
+            dot_zoom,
+        } = old;
+        [
+            (
+                *timeline_revision != new.timeline_revision,
+                Self::TimelineRevision,
+            ),
+            (*first_bar_index != new.first_bar_index, Self::FirstBar),
+            (*zoom_slots != new.zoom_slots, Self::ZoomSlots),
+            (*closed != new.closed, Self::ClosedBars),
+            (*partial != new.partial, Self::PartialBar),
+            (*lane != new.lane, Self::Lane),
+            (*on_newest_bar != new.on_newest_bar, Self::OnNewestBar),
+            (
+                *lane_reference_ms != new.lane_reference_ms,
+                Self::LaneReference,
+            ),
+            (*lane_now_ms != new.lane_now_ms, Self::LaneNow),
+            (*lane_end_cap_ms != new.lane_end_cap_ms, Self::LaneEndCap),
+            (*price_range != new.price_range, Self::PriceRange),
+            (*dot_zoom != new.dot_zoom, Self::DotZoom),
+        ]
+        .into_iter()
+        .find_map(|(differs, part)| differs.then_some(part))
+    }
+}
+
+#[cfg(test)]
+#[path = "frame_tests.rs"]
+mod frame_tests;
