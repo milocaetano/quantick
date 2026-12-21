@@ -383,6 +383,11 @@ pub struct HeatmapProjection {
     /// were placed on, which a painter maps onto the tape's clock
     /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
     pub lane_ms: Option<(i64, i64)>,
+    /// The forming bar's slot `(start, end)` market time its reductions were
+    /// placed on while it stretches to the live edge, which a painter
+    /// stretches to the clock it paints
+    /// ([`MarketTransform`](super::MarketTransform)); `None` when it does not.
+    pub forming_ms: Option<(i64, i64)>,
     /// The price window its rows, gaps, reductions and best bid and ask were
     /// placed on, which a painter maps onto the axis it paints now
     /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
@@ -476,6 +481,7 @@ impl HeatmapProjection {
             current_book: None,
             live_now_x: None,
             lane_ms: None,
+            forming_ms: None,
             price_window: None,
             effective_grouping,
             aggression_reference: Decimal::ZERO,
@@ -672,6 +678,7 @@ impl SettledProjection {
             current_book: live.current_book,
             live_now_x: live.live_now_x,
             lane_ms: None,
+            forming_ms: None,
             price_window: None,
             effective_grouping: self.effective_grouping,
             aggression_reference: self.aggression_reference,

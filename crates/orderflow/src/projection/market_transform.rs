@@ -12,7 +12,7 @@
 //! so both maps are affine; bars are not touched.
 use std::borrow::Cow;
 
-use super::{GapPrimitive, HeatmapCell, HeatmapProjection, PriceWindow};
+use super::{BboPath, GapPrimitive, HeatmapCell, HeatmapProjection, PriceWindow};
 use crate::LiveEdge;
 
 /// The affine maps from where a frame's book was placed to where it is
@@ -35,6 +35,25 @@ struct TimeMap {
     /// to: a held tape's book, read beyond the lead it shows
     /// ([`MarketTransform::held`]).
     clip: Option<(f64, f64)>,
+    /// Normalized x of the live edge the frame was placed at, while its book
+    /// is still carried there ([`MarketTransform::carrying_to_now`]).
+    now_x: Option<f64>,
+    /// The forming bar's slot, which stretches with the clock.
+    forming: Option<Forming>,
+}
+
+/// The forming bar's slot, the one left of the lane, on the clock painted
+/// now: it runs from the bar's open to the later of its close and the live
+/// edge, so what was placed in it stretches with the clock, and what leaves
+/// the lane's window lands in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Forming {
+    /// A fraction of the slot as placed, on the slot now.
+    slot_scale: f64,
+    /// A lane fraction on the current window, as a fraction of the slot now:
+    /// `offset + fraction * scale`.
+    lane_offset: f64,
+    lane_scale: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -88,6 +107,17 @@ impl MarketTransform {
                         offset: (start - now_start) as f64 / window,
                         regions: regions as f64,
                         clip: None,
+                        now_x: None,
+                        forming: projection.forming_ms.filter(|_| regions > 1).and_then(
+                            |(open, placed_end)| {
+                                let span = (placed_end.max(edge.now_ms) - open) as f64;
+                                (placed_end > open).then(|| Forming {
+                                    slot_scale: (placed_end - open) as f64 / span,
+                                    lane_offset: (now_start - open) as f64 / span,
+                                    lane_scale: window / span,
+                                })
+                            },
+                        ),
                     },
                 )
             });
@@ -115,6 +145,8 @@ impl MarketTransform {
             offset: (start - now_start) as f64 / window,
             regions: regions as f64,
             clip: Some(clip),
+            now_x: None,
+            forming: None,
         });
         Self { time, price: None }
     }
@@ -142,6 +174,55 @@ impl MarketTransform {
             (span.is_finite() && span > 0.0 && map.offset.is_finite() && !identity).then_some(map)
         });
         Self { price, ..self }
+    }
+
+    /// The same time half, carrying what reached `projection`'s live edge to
+    /// the edge painted now while its book is `live`: the carried book and
+    /// the current rows run to NOW, wherever the frame was built
+    /// ([`HeatmapProjection::live_now_x`]). A frame the clock alone moved is
+    /// then the frame a build at NOW places; the engine answers such a
+    /// request with it instead of building again.
+    #[must_use]
+    pub fn carrying_to_now(self, projection: &HeatmapProjection, live: bool) -> Self {
+        let time = self.time.map(|time| TimeMap {
+            now_x: projection
+                .live_now_x
+                .filter(|_| live && time.clip.is_none()),
+            ..time
+        });
+        Self { time, ..self }
+    }
+
+    /// `paths` with each carried line's end at the frame's live edge moved
+    /// to where it lands on NOW ([`Self::carrying_to_now`]); borrowed when
+    /// none is.
+    #[must_use]
+    pub fn carried_paths(self, paths: &[BboPath]) -> Cow<'_, [BboPath]> {
+        let Some((time, now_x)) = self.time.and_then(|time| Some((time, time.now_x?))) else {
+            return Cow::Borrowed(paths);
+        };
+        let at_now = |path: &BboPath| path.carried && path.points.iter().any(|p| p[0] == now_x);
+        if !paths.iter().any(at_now) {
+            return Cow::Borrowed(paths);
+        }
+        // The x placed on the frame's own window that this map puts on NOW.
+        let now = (time.regions - 1.0 + (1.0 - time.offset) / time.scale) / time.regions;
+        Cow::Owned(
+            paths
+                .iter()
+                .map(|path| {
+                    let mut path = path.clone();
+                    if path.carried {
+                        for point in &mut path.points {
+                            if point[0] == now_x {
+                                point[0] = now;
+                            }
+                        }
+                    }
+                    path
+                })
+                .collect(),
+        )
     }
 
     /// The same time half, painting every row where it was placed.
@@ -172,15 +253,28 @@ impl MarketTransform {
         self.time.map_or(fraction, |time| time.fraction(fraction))
     }
 
-    /// A reduction's `x`: `None` once it left the lane's window.
+    /// A reduction's `x`: in the forming bar's slot once it left the lane's
+    /// window, stretched with it there; `None` once it left both.
     #[must_use]
     pub fn point(self, x: f64) -> Option<f64> {
         let Some(time) = self.time else {
             return Some(x);
         };
-        match time.lane_fraction(x) {
-            None => Some(x),
-            Some(fraction) => (0.0..=1.0).contains(&fraction).then(|| time.x(fraction)),
+        let slot = |fraction: f64| (time.regions - 2.0 + fraction) / time.regions;
+        // A reduction at the lane's very opening stays in it: the map's own
+        // rounding must not move it into the slot before.
+        let in_lane = -LANE_EDGE_TOLERANCE..=1.0 + LANE_EDGE_TOLERANCE;
+        match (time.lane_fraction(x), time.forming) {
+            (Some(fraction), _) if in_lane.contains(&fraction) => Some(time.x(fraction)),
+            (Some(fraction), Some(forming)) => {
+                let fraction = forming.lane_offset + fraction * forming.lane_scale;
+                (fraction >= 0.0).then(|| slot(fraction.min(1.0)))
+            }
+            (Some(_), None) => None,
+            (None, Some(forming)) if x * time.regions >= time.regions - 2.0 => Some(slot(
+                (x * time.regions - (time.regions - 2.0)) * forming.slot_scale,
+            )),
+            (None, _) => Some(x),
         }
     }
 
@@ -204,8 +298,14 @@ impl MarketTransform {
         let Some(time) = self.time else {
             return Some(Cow::Borrowed(cell));
         };
-        let (x0, x1, lead_span) =
-            time.interval((cell.x0, cell.x1), cell.lead_span, cell.current_book)?;
+        let to_now = |x: f64| (cell.carried || cell.current_book) && time.now_x == Some(x);
+        let pinned = (to_now(cell.x0), to_now(cell.x1));
+        let (x0, x1, lead_span) = time.interval(
+            (cell.x0, cell.x1),
+            cell.lead_span,
+            cell.current_book,
+            pinned,
+        )?;
         let lead_span = match (time.clip, lead_span) {
             (Some((low, high)), Some((from, to))) => {
                 let cut = (from.max(low), to.min(high));
@@ -231,7 +331,8 @@ impl MarketTransform {
         let Some(time) = self.time else {
             return Some(gap);
         };
-        let (x0, x1, lead_span) = time.interval((gap.x0, gap.x1), gap.lead_span, false)?;
+        let (x0, x1, lead_span) =
+            time.interval((gap.x0, gap.x1), gap.lead_span, false, (false, false))?;
         let moved @ (x0, x1, lead_span) = (x0, x1, time.held_lead(lead_span));
         if moved == (gap.x0, gap.x1, gap.lead_span) {
             return Some(gap);
@@ -267,12 +368,24 @@ impl TimeMap {
     /// `(x0, x1)` and the lead span of an interval on the current window: a
     /// bar's, one starting left of the lane, as it is; `None` once a lane run
     /// with a width has none left, unless `keep`.
-    fn interval(self, (x0, x1): (f64, f64), lead: Option<(f64, f64)>, keep: bool) -> Option<Span> {
+    /// An end `pinned` lands on NOW ([`MarketTransform::carrying_to_now`]).
+    fn interval(
+        self,
+        (x0, x1): (f64, f64),
+        lead: Option<(f64, f64)>,
+        keep: bool,
+        pinned: (bool, bool),
+    ) -> Option<Span> {
         let Some(from) = self.lane_fraction(x0) else {
             return Some((x0, x1, lead));
         };
+        let from = if pinned.0 { 1.0 } else { from };
         let lead = lead.map(|(from, to)| (self.fraction(from), self.fraction(to)));
-        let to = self.fraction(x1 * self.regions - (self.regions - 1.0));
+        let to = if pinned.1 {
+            1.0
+        } else {
+            self.fraction(x1 * self.regions - (self.regions - 1.0))
+        };
         let (left, right) = (self.x(from), self.x(to));
         (keep || lead.is_some() || right > left || x1 <= x0).then_some((left, right, lead))
     }
@@ -287,6 +400,10 @@ impl TimeMap {
         }
     }
 }
+
+/// How far past a lane edge, as a lane fraction, the affine map's rounding
+/// may put a reduction placed on it: a billionth of the window.
+const LANE_EDGE_TOLERANCE: f64 = 1e-9;
 
 /// Normalized `x0`, `x1` and a lead span.
 type Span = (f64, f64, Option<(f64, f64)>);

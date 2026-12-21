@@ -218,6 +218,9 @@ pub enum TapeFold {
 pub struct RebuildRecord {
     pub settled: BTreeMap<SettledCause, u64>,
     pub live: BTreeMap<LiveCause, u64>,
+    /// Requests that only moved the lane's clock (and perhaps the axis),
+    /// answered by sliding the last live half instead of building one.
+    pub lane_slides: u64,
     /// Live passes that continued the sealed native tape.
     pub tape_continued: u64,
     /// Live passes that folded the native tape again, by cause.

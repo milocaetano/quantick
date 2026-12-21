@@ -121,6 +121,40 @@ fn a_reduction_leaves_with_its_window() {
     assert_eq!(shift.point(0.55), None, "one past the opening is gone");
 }
 
+/// The forming bar's slot runs from its open to the live edge: what was
+/// placed in it stretches with the clock, a reduction that leaves the lane
+/// lands in it where a build at the new edge places it, and one at the
+/// lane's new opening stays in the lane.
+#[test]
+fn a_reduction_in_the_forming_slot_stretches_with_the_clock() {
+    let mut projection = placed();
+    // The bar opened at -6_000; its slot ran to the edge, 6_000.
+    projection.forming_ms = Some((-6_000, 6_000));
+    let shift = MarketTransform::on_clock(&projection, edge(7_500, 6_000), 2);
+    // Now the slot runs -6_000..7_500 and the lane 1_500..7_500.
+    let rows = [
+        (
+            "placed at 0, the slot's middle",
+            0.25,
+            6_000.0 / 13_500.0 / 2.0,
+        ),
+        (
+            "placed at 600 in the lane, left of it now",
+            0.55,
+            6_600.0 / 13_500.0 / 2.0,
+        ),
+        ("placed at 1_500, the lane's opening now", 0.625, 0.5),
+        ("placed at 3_000, still in the lane", 0.75, 0.625),
+    ];
+    for (row, x, expected) in rows {
+        let painted = shift.point(x).expect(row);
+        assert!(
+            (painted - expected).abs() < 1e-9,
+            "{row}: {painted} != {expected}"
+        );
+    }
+}
+
 /// A stepped line keeps its run into the opening: the painter clips it, so
 /// the best bid never piles onto the divider.
 #[test]

@@ -339,12 +339,10 @@ impl<'a> ProjectedLayout<'a> {
     /// the pointer both go through here, so they read the same rows.
     #[must_use]
     pub fn on_frame(self, frame: &VisibleOrderflow, axis: Option<(f64, f64)>) -> Self {
-        self.with_transform(MarketTransform::between(
-            &frame.projection,
-            frame.live_edge,
-            frame.slot_count,
-            axis,
-        ))
+        self.with_transform(
+            MarketTransform::between(&frame.projection, frame.live_edge, frame.slot_count, axis)
+                .carrying_to_now(&frame.projection, frame.current_book_live),
+        )
     }
 
     /// The same layout painting `held`, the book beside a tape held in the
@@ -354,8 +352,8 @@ impl<'a> ProjectedLayout<'a> {
     #[must_use]
     pub fn on_held(self, held: &HeldHeat, axis: Option<(f64, f64)>) -> Self {
         let transform = match axis {
-            Some(axis) => held.shift.onto_axis(&held.projection, axis),
-            None => held.shift,
+            Some(axis) => held.transform.onto_axis(&held.projection, axis),
+            None => held.transform,
         };
         self.with_lane_only().with_transform(transform)
     }

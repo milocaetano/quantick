@@ -11,6 +11,8 @@ use std::hint::black_box;
 
 #[path = "engine_held_fold_tests.rs"]
 mod held_fold_tests;
+#[path = "engine_lane_slide_tests.rs"]
+mod lane_slide_tests;
 #[path = "live_half_budget_tests.rs"]
 mod live_half_budget_tests;
 #[path = "engine_live_reuse_tests.rs"]
@@ -266,6 +268,44 @@ fn worker_loop(session: &mut Session) -> (f64, f64, u64) {
     )
 }
 
+/// Ten seconds of the pane's clock at 60 frames a second over a book
+/// updating ten times a second, each update stamped just behind the clock,
+/// projected as the worker does. Returns the worker's milliseconds busy a
+/// second and the live halves built.
+fn clock_slide(session: &mut Session) -> (f64, u64) {
+    let built = session
+        .engine
+        .published()
+        .rebuilds
+        .live
+        .values()
+        .sum::<u64>();
+    let mut cadence = crate::book_worker::SettledCadence::default();
+    let mut now_ms = session.latest_ms;
+    let started = Instant::now();
+    for _ in 0..(10_000 / 16) {
+        now_ms += 16;
+        if session.latest_ms + 105 <= now_ms {
+            session.latest_ms = now_ms - 5 - DELTA_MS;
+            session.delta();
+        }
+        let bars = session.bars.len();
+        let mut ask = request(session, 0, bars, u64::try_from(bars).unwrap());
+        ask.lane_now_ms = Some(now_ms);
+        let cache_now = session.clock(now_ms - session.latest_ms);
+        black_box(cadence.project(&mut session.engine, &ask, cache_now, Instant::now));
+    }
+    let builds = session
+        .engine
+        .published()
+        .rebuilds
+        .live
+        .values()
+        .sum::<u64>()
+        - built;
+    (millis(started.elapsed()) / 10.0, builds)
+}
+
 #[test]
 #[ignore = "manual measurement; run in release with no concurrent compilation"]
 fn full_depth_projection_cost() {
@@ -376,9 +416,10 @@ fn full_depth_projection_cost() {
         }
         let held_price_pan = millis(started.elapsed()) / 30.0;
         session.engine.set_tape_end(None);
+        let (slide_busy, slide_builds) = clock_slide(&mut session);
 
         println!(
-            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} candle_pan_unheld_ms_per_frame={unheld_pan:.2} candle_pan_cells_placed_per_frame={placed_per_pan} price_pan_ms_per_frame={price_pan_ms:.2} price_pan_live_builds={price_pan_lives}/60 tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2} held_price_pan_ms_per_frame={held_price_pan:.2}",
+            "full_depth profile={} averaging={averaging} window_ms={window_ms} setup_ms={setup_ms:.0} bars={bars} clock_slide_busy_ms_per_s={slide_busy:.1} clock_slide_live_builds={slide_builds}/625 archived_runs={} active_levels={} aggressions={} live_ms={live_ms:.2} settled_ms={settled_ms:.2} settled_builds={rebuilt} candle_pan_ms_per_frame={:.2} candle_pan_builds={pan_builds}/{pans} candle_pan_unheld_ms_per_frame={unheld_pan:.2} candle_pan_cells_placed_per_frame={placed_per_pan} price_pan_ms_per_frame={price_pan_ms:.2} price_pan_live_builds={price_pan_lives}/60 tape_hold_ms={tape_hold:.2} tape_pan_ms={tape_pan_mean:.2} tape_pan_worst_ms={tape_pan_worst:.2} tape_pan_new_data_ms={tape_pan_new_data:.2} held_price_pan_ms_per_frame={held_price_pan:.2}",
             if cfg!(debug_assertions) {
                 "debug"
             } else {

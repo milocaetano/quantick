@@ -13,6 +13,8 @@ use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots}
 
 #[path = "engine_project_causes.rs"]
 mod causes;
+#[path = "engine_lane_slide.rs"]
+mod slide;
 
 /// The settled half's caches: the half last built, dropped by any
 /// invalidation, and the sealed bars' heat it is assembled from, which
@@ -62,6 +64,9 @@ pub(super) struct ProjectionCache {
     /// What the last frame on this half was built from; the same again
     /// draws the same frame, so a request that changes nothing rebuilds nothing.
     live_key: Option<LiveKey>,
+    /// The live half last built on this half, which a later lane clock
+    /// slides instead of building again ([`slide::SlideBase`]).
+    pub(super) slide_base: Option<slide::SlideBase>,
 }
 
 /// Everything the live half reads besides the settled half it joins: the
@@ -88,6 +93,16 @@ impl LiveKey {
             && self.settled_revision == other.settled_revision
             && self.config == other.config
             && self.tape_end_ms.is_some() == other.tape_end_ms.is_some()
+    }
+
+    /// Whether `other` asks for what this key drew but on a later lane
+    /// clock or another price axis: what a slide answers
+    /// ([`BookEngine::slide_live`]).
+    fn slides_to(&self, other: &Self) -> bool {
+        same_but_clock_and_axis(&self.request, &other.request)
+            && self.settled_revision == other.settled_revision
+            && self.config == other.config
+            && self.tape_end_ms == other.tape_end_ms
     }
 }
 
@@ -262,6 +277,7 @@ impl BookEngine {
                     dot_rungs,
                     settled: Arc::clone(&settled),
                     live_key: None,
+                    slide_base: None,
                 });
                 self.rebuilds.note_settled(cause);
                 causes::journal_settled(
@@ -318,6 +334,21 @@ impl BookEngine {
             return Some(frame);
         }
 
+        let ask = slide::SlideAsk {
+            key: &live_key,
+            settled: &settled,
+            timeline: &timeline,
+            edge: live_edge,
+            dots: dots.as_ref(),
+            held: held.is_some(),
+        };
+        if let Some(frame) = self.slide_live(&ask, clock) {
+            if let Some(cache) = &mut self.settled_cache.half {
+                cache.live_key = Some(live_key);
+            }
+            return Some(frame);
+        }
+
         let (fresh, framed) = (
             self.rebuilds.take_settled_fresh(),
             self.last_frame.is_some(),
@@ -328,6 +359,7 @@ impl BookEngine {
         let live_started = clock.start();
         let mut projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
         projection.lane_ms = timeline.lane_bounds_ms();
+        projection.forming_ms = timeline.forming_bounds_ms();
         projection.price_window = Some(prices);
         self.stats.live_ms = clock
             .charge(&mut self.rebuilds.duty, DutyStage::Live, live_started)
@@ -360,6 +392,7 @@ impl BookEngine {
         self.last_frame = Some(Arc::clone(&frame));
         if let Some(cache) = &mut self.settled_cache.half {
             cache.live_key = Some(live_key);
+            cache.slide_base = slide::SlideBase::of(&frame, request);
         }
         Some(frame)
     }
@@ -415,6 +448,35 @@ fn same_but_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
         && *on_newest_bar == b.on_newest_bar
         && *lane_reference_ms == b.lane_reference_ms
         && *lane_now_ms == b.lane_now_ms
+        && *lane_end_cap_ms == b.lane_end_cap_ms
+        && *dot_zoom == b.dot_zoom
+        && *partial == b.partial
+        && *closed == b.closed
+}
+
+/// Whether two requests ask for the same thing but the lane's clock and the
+/// price axis; every field named, as in [`same_but_axis`].
+fn same_but_clock_and_axis(a: &ProjectionRequest, b: &ProjectionRequest) -> bool {
+    let ProjectionRequest {
+        timeline_revision,
+        first_bar_index,
+        zoom_slots,
+        closed,
+        partial,
+        lane,
+        on_newest_bar,
+        lane_reference_ms,
+        lane_now_ms: _,
+        lane_end_cap_ms,
+        price_range: _,
+        dot_zoom,
+    } = a;
+    *timeline_revision == b.timeline_revision
+        && *first_bar_index == b.first_bar_index
+        && *zoom_slots == b.zoom_slots
+        && *lane == b.lane
+        && *on_newest_bar == b.on_newest_bar
+        && *lane_reference_ms == b.lane_reference_ms
         && *lane_end_cap_ms == b.lane_end_cap_ms
         && *dot_zoom == b.dot_zoom
         && *partial == b.partial

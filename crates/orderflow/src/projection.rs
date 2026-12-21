@@ -70,6 +70,7 @@ pub use dots::{
 };
 pub use heat_blocks::{HeatBlockStats, HeatBlocks};
 pub use heat_tiles::HeatTile;
+pub(crate) use lane_heat::carry_state;
 pub use lane_heat::{
     BOOK_CARRY_MAX_MS, BookCarry, CARRIED_BOOK_ALPHA, LaneFold, book_carry, book_is_current,
 };
