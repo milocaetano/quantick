@@ -11,7 +11,7 @@ use crate::indicator_host::Indicators;
 use crate::lend::Lend;
 use crate::tabs::JournalAccess;
 use quantick_control::{
-    envelope::{ActorContext, ActorKind},
+    envelope::ActorContext,
     error::ControlError,
     registry::RegistryError,
     wire::WireU64,
@@ -58,9 +58,7 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Attach {
         // the recorded run whose hand it was, exactly as an annotation does:
         // replaying a script the trader attached by hand as automation's would
         // hand this tier a detach on the trader's own indicator.
-        let attached_by =
-            (cx.access.recorded_actor()).map_or(cx.actor.actor_kind, |(kind, _)| kind);
-        let by_operator = attached_by != ActorKind::HumanUi;
+        let by_operator = !cx.by_hand();
         let attached = host
             .lend()
             .attach_script(input.name.clone(), input.source, by_operator);

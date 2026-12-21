@@ -31,7 +31,7 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
                 events,
                 ..Default::default()
             },
-            |ctx| app.indicator_wiring().draw_indicator_surfaces(ctx),
+            |ctx| _ = app.indicator_wiring().draw_indicator_surfaces(ctx),
         )
     }
 

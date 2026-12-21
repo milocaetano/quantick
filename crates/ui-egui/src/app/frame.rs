@@ -221,7 +221,10 @@ impl QuantickApp {
             FrameStage::HomeToolbar => super::home_wiring::stand_in_for_toolbar(self),
             FrameStage::Toolbar => super::chrome::toolbar::draw(self, ui),
             FrameStage::IndicatorSurfaces => self.service_indicator_requests(),
-            FrameStage::IndicatorDialogs => self.indicator_wiring().draw_indicator_surfaces(ctx),
+            FrameStage::IndicatorDialogs => {
+                let calls = self.indicator_wiring().draw_indicator_surfaces(ctx);
+                super::canvas_wiring::hand_invokes(self, calls);
+            }
             FrameStage::StrategyPopupRequests => surfaces::open_requested_strategy_popups(
                 &mut self.runtime.tabs,
                 &mut self.surfaces.strategy_popup,

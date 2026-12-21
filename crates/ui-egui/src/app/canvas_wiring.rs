@@ -7,21 +7,36 @@ use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_wire::{command::Invoke, indicator_guide};
-use quantick_shell_runtime::hand_calls::{canvas_command, window_act as hand_window_act};
+use quantick_shell_runtime::hand_calls::{
+    canvas_command, layer_call, window_act as hand_window_act,
+};
 use quantick_shell_runtime::layer_wiring::LayerWiring;
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::of_pane_ask;
 use quantick_workspace::canvas::{WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
+/// Run `calls` as the trader's hand, a refusal toasted.
+pub(super) fn hand_invokes(app: &mut impl GatewayPort, calls: Vec<Invoke>) {
+    use quantick_control_wire::local_invoke::ActionOrigin::Human;
+    for call in calls {
+        if let Err(refused) = app.control_action(call.id, call.version, Human, call.input) {
+            let (toast, now) = (
+                &mut app.workspace_calls().bound().surfaces.toast,
+                instant_now(),
+            );
+            crate::surfaces::toast::note(toast, refused.message, now);
+        }
+    }
+}
+
 /// After the canvas drew: carry out what its panes asked the window for, a
 /// ⋯ row or a strip's restore, Esc on a maximized chart, and the remove
 /// dialog's answer, each as the act its capability takes.
 pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
-    for call in settle_pane_asks(app) {
-        let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
-        _ = app.control_action(call.id, call.version, human, call.input);
-    }
+    let calls = settle_pane_asks(app);
+    hand_invokes(app, calls);
     use quantick_ui_model::remove_chart::Effects;
     let runtime = app.runtime.bound(&app.presentation.binding);
     let scope = runtime.tabs.active_id();
@@ -156,11 +171,21 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
         calls.runtime.active_tab_mut(),
     );
     let focused = tab.focused_side();
-    let asks: Vec<_> = tab
-        .panes_with_sides_mut()
-        .flat_map(|(p, s)| p.model.take_asks().into_iter().map(move |a| (s, p.id, a)))
-        .collect();
-    let mut guides = Vec::new();
+    let (mut guides, mut asks) = (Vec::new(), Vec::new());
+    for (pane, side) in tab.panes_with_sides_mut() {
+        let at = (tab_id, pane.id);
+        guides.extend(
+            pane.layer_choices
+                .drain(..)
+                .map(|(layer, on)| layer_call(at, layer, on)),
+        );
+        asks.extend(
+            pane.model
+                .take_asks()
+                .into_iter()
+                .map(|ask| (side, pane.id, ask)),
+        );
+    }
     for (side, pane_id, ask) in asks {
         if let Some(act) = of_pane_ask(ask, side == focused) {
             _ = hand_window_act(app.as_window(), act);
@@ -168,16 +193,20 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
         }
         let mut calls = app.workspace_calls().bound();
         match ask {
-            PaneAsk::IndicatorSettings(slot) => calls.wiring().apply_indicator_legend_action(
-                tab_id,
-                side,
-                LegendAction::OpenSettings(SlotId(slot)),
-            ),
-            PaneAsk::HideIndicator(slot) => calls.wiring().apply_indicator_legend_action(
-                tab_id,
-                side,
-                LegendAction::ToggleHidden(SlotId(slot)),
-            ),
+            PaneAsk::IndicatorSettings(slot) => {
+                let open = LegendAction::OpenSettings(SlotId(slot));
+                calls
+                    .wiring()
+                    .apply_indicator_legend_action(tab_id, side, open);
+            }
+            PaneAsk::HideIndicator(slot) => {
+                let hide = LegendAction::ToggleHidden(SlotId(slot));
+                guides.extend(
+                    calls
+                        .wiring()
+                        .apply_indicator_legend_action(tab_id, side, hide),
+                );
+            }
             PaneAsk::IndicatorPicker => calls.wiring().open_indicator_picker_on(side),
             PaneAsk::IndicatorGuide { slot, enabled } => {
                 guides.push(indicator_guide::set(tab_id, pane_id, slot, enabled));

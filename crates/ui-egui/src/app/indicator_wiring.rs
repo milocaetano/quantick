@@ -5,6 +5,8 @@ use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
 use crate::pane::PaneSide;
 use eframe::egui;
+use quantick_control_wire::command::Invoke;
+use quantick_shell_runtime::indicator_ops::{HandIndicator as Hand, apply_legend_action, pane_act};
 use quantick_shell_runtime::workspace_owners as owners;
 use quantick_ui_model::indicator_settings::Change;
 use quantick_ui_model::{indicator_layout::IndicatorEdit, indicator_manager::LegendOutcome};
@@ -48,25 +50,30 @@ impl IndicatorWiring<'_> {
         owners::apply_settings_change(self.runtime, super::layout_lender(self.surfaces), change);
     }
 
-    /// Actions carry the pane that drew them, never a later focus lookup.
+    /// Actions carry the pane that drew them, never a later focus lookup. An
+    /// eye or a close is the call an agent reaches for it, for the window to
+    /// run as the hand; the rest settles here.
     pub(super) fn apply_indicator_legend_action(
         &mut self,
         tab_id: u64,
         side: PaneSide,
         action: LegendAction,
-    ) {
-        match quantick_shell_runtime::indicator_ops::apply_legend_action(
-            self.runtime,
-            tab_id,
-            side,
-            action,
-        ) {
-            LegendOutcome::None => {}
-            LegendOutcome::Settings(intent) => {
-                self.surfaces.indicator_settings.update(intent);
+    ) -> Option<Invoke> {
+        let at = (tab_id, side);
+        match pane_act(self.runtime, at, action) {
+            Some(Hand::Call(call)) => return Some(call),
+            Some(Hand::Edit(edit)) => {
+                self.apply_indicator_edit(edit);
+                return None;
             }
+            None => {}
+        }
+        match apply_legend_action(self.runtime, tab_id, side, action) {
+            LegendOutcome::None => {}
+            LegendOutcome::Settings(intent) => _ = self.surfaces.indicator_settings.update(intent),
             LegendOutcome::Edit(edit) => self.apply_indicator_edit(edit),
         }
+        None
     }
 
     /// Hook requests are resolved at their original frame phase; a pane's
@@ -114,7 +121,7 @@ impl IndicatorWiring<'_> {
         Vec::new()
     }
 
-    pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) {
+    pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) -> Vec<Invoke> {
         #[cfg(any(feature = "scenario-harness", test))]
         {
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
@@ -190,8 +197,8 @@ impl IndicatorWiring<'_> {
             }
         }
         // Do not interleave mutations with drawing legends on other panes.
-        for (side, action) in pending {
-            self.apply_indicator_legend_action(tab_id, side, action);
-        }
+        (pending.into_iter())
+            .filter_map(|(side, action)| self.apply_indicator_legend_action(tab_id, side, action))
+            .collect()
     }
 }
