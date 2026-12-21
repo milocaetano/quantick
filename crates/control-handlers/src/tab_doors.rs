@@ -17,6 +17,7 @@ use quantick_paper::report::chart_trades::ChartPick;
 use quantick_replay::recorder::{DealRecordingAction, RecordingView};
 use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::pane_layers::FlowLayers;
+use quantick_session::script_strategies::ScriptRuntime;
 use quantick_session::strategy_reading::ArmedReading;
 use quantick_session::tab::Tab;
 use quantick_session::tab::layout;
@@ -61,6 +62,11 @@ pub trait TabHooks: TabShell + Sized {
     fn cursor_snapshot(tab: &Tab<Self>, tab_id: u64, config: &AppConfig) -> CursorSnapshot;
     /// The strategy library folder the launch named, if it named one.
     fn strategy_library() -> Option<&'static str>;
+    /// The engine JavaScript alarms and strategies run on; a shell without
+    /// one refuses `.js` scripts with that reason.
+    fn script_runtime() -> Option<&'static dyn ScriptRuntime> {
+        None
+    }
 }
 
 /// The wire's word for `side`.
@@ -133,6 +139,7 @@ impl<S: TabHooks> MarketTab for Tab<S> {
         Some(ScriptTab::lend(
             &mut self.core.market.strategies,
             S::strategy_library(),
+            S::script_runtime(),
             panes,
         ))
     }

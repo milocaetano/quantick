@@ -52,6 +52,7 @@ impl TabDirectory for Window {
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
         (index == 0).then(|| ScriptTab {
+            runtime: None,
             library: self.dir.as_deref(),
             strategies: &mut self.strategies,
             panes: (self.panes.iter())

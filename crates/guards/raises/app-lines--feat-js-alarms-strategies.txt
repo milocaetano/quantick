@@ -1,0 +1,3 @@
+# The window lends the JavaScript engine to the tab: the one place the shell picks
+# it for the TabHooks port; loading and running scripts stay below ui-egui.
+crates/ui-egui +3

@@ -1,5 +1,7 @@
-//! The Pine scripts a tab arms on its panes — ringing, or placing paper
-//! orders — in plain words and numbers.
+//! The scripts a tab arms on its panes, Pine or JavaScript — ringing, or
+//! placing paper orders — in plain words and numbers. A `.js` library file
+//! runs on the engine the shell lends ([`ScriptRuntime`]); any other runs as
+//! Pine.
 //!
 //! The kernel types live in `quantick-strategy`, including its `script`
 //! module; this module owns the instances a tab arms, so a call
@@ -13,6 +15,7 @@ use quantick_engine::{Bar, Side};
 use quantick_strategy::runner::StrategyPort;
 pub use quantick_strategy::script::ScriptPlacement;
 use quantick_strategy::script::{Script, ScriptInstance, ScriptState, WARMUP_BARS};
+pub use quantick_strategy::script_runtime::ScriptRuntime;
 pub use quantick_strategy::{OrderQuantity, SignalAction, SignalOrder};
 use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
@@ -21,12 +24,15 @@ use crate::strategies::TabStrategies;
 
 /// One arm: which script, read by the caller from its library, on which
 /// pane, hunting which side, where, doing what when it fires.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ScriptArm<'a, D> {
     pub pane_id: u64,
-    /// The script's file name in the library.
+    /// The script's file name in the library: its extension picks the
+    /// language.
     pub script: &'a str,
     pub source: &'a str,
+    /// The engine a `.js` script runs on; `None` refuses one.
+    pub runtime: Option<&'static dyn ScriptRuntime>,
     pub side: Side,
     pub place: ScriptPlacement<D>,
     pub action: SignalAction,
@@ -68,7 +74,7 @@ impl<D: Copy> ScriptReading<D> {
 }
 
 impl<D: Copy + PartialEq> TabStrategies<D> {
-    /// Compile `request.source` and arm it on `request.pane_id` to do
+    /// Load `request.source` and arm it on `request.pane_id` to do
     /// `request.action`,
     /// warmed on `warmup(depth)` — closed bars with their footprint POC,
     /// oldest first. A script that fails while warming is armed already
@@ -77,8 +83,9 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     /// # Errors
     ///
     /// The sentence the caller reads: an order with no size or a negative
-    /// distance, a script that does not compile, an alert title that names
-    /// no side, or none naming `request.side`.
+    /// distance, a script that does not compile or load, an alert title that
+    /// names no side, none naming `request.side`, or a JavaScript alarm asked
+    /// to place orders.
     pub fn arm_script(
         &mut self,
         request: ScriptArm<'_, D>,
@@ -87,9 +94,10 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         let name = request.script;
         action_refusal(request.action)
             .map_err(|refusal| SessionError::arm(format!("`{name}` cannot be armed: {refusal}")))?;
-        let script = Script::load(name, request.source)
+        let script = Script::open(name, request.source, request.runtime)
             .map_err(|refusal| SessionError::arm(format!("`{name}` cannot be armed: {refusal}")))?;
-        if !script.sides().iter().any(|(_, side)| *side == request.side) {
+        alarm_refusal(&script, request.action)?;
+        if !script.can_fire(request.side) {
             let titles: Vec<_> = (script.sides().iter())
                 .map(|(title, _)| format!("`{title}`"))
                 .collect();
@@ -165,6 +173,18 @@ pub(crate) fn action_refusal(action: SignalAction) -> Result<(), &'static str> {
     }
     if order.stop < Decimal::ZERO || order.gain < Decimal::ZERO {
         return Err("stop and gain are distances from the entry: zero for no leg, never below");
+    }
+    Ok(())
+}
+
+/// Why `script` cannot do `action`: a JavaScript alarm returns no order
+/// intent, so it is never armed to place orders.
+pub(crate) fn alarm_refusal(script: &Script, action: SignalAction) -> Result<(), SessionError> {
+    if script.rings_only() && matches!(action, SignalAction::Order(_)) {
+        return Err(SessionError::arm(format!(
+            "`{}` is an alarm script: it rings and places no orders",
+            script.title()
+        )));
     }
     Ok(())
 }

@@ -8,7 +8,7 @@ use quantick_strategy::script::{ArmRefusal, Script, ScriptFault, ScriptInstance,
 
 fn diagnostic(fault: ScriptFault) -> Diagnostic {
     Diagnostic {
-        line: Some(fault.line),
+        line: fault.line,
         code: fault.code.into(),
         message: fault.message,
     }

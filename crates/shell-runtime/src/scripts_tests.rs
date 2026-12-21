@@ -17,3 +17,217 @@ fn the_shell_runtime_injects_a_working_engine() {
         Ok(json!("125430.5"))
     );
 }
+
+/// A real tape, its renko bricks, and JavaScript alarms and strategies armed
+/// on them through the session's own path on the engine this crate injects.
+mod on_a_tape {
+    use quantick_engine::Bar;
+    use quantick_engine::Side;
+    use quantick_engine::bar_registry::BUILTIN_BARS;
+    use quantick_engine::civil::CivilDate;
+    use quantick_paper::PaperAccount;
+    use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
+    use quantick_session::error::SessionError;
+    use quantick_session::paper::TabPaper;
+    use quantick_session::script_strategies::{
+        OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
+    };
+    use quantick_session::strategies::{Print, TabStrategies};
+    use quantick_strategy::runner::StrategyPort;
+    use rust_decimal::Decimal;
+
+    use super::super::script_runtime;
+
+    quantick_test_support::scratch!();
+
+    const WIN_TAPE: &str = include_str!("../../engine/tests/fixtures/renko_win_50r_trades.csv");
+    const THREE_UP: &str = include_str!("../tests/fixtures/three_up.js");
+    const UP_CLOSE: &str = include_str!("../tests/fixtures/up_close.js");
+    /// The bricks `three_up.js` rings on, one index a line.
+    const THREE_UP_RINGS: &str = include_str!("../tests/fixtures/three_up_rings.txt");
+    const PANE: u64 = 1;
+
+    fn bricks() -> Vec<Bar> {
+        let trades = quantick_engine::fixture::parse_trades(WIN_TAPE).expect("the tape parses");
+        let mut builder = BUILTIN_BARS.parse("renko:50").expect("a bar spec").build();
+        let mut closed = Vec::new();
+        for trade in &trades {
+            builder.push_into(trade, &mut closed);
+        }
+        closed
+    }
+
+    fn arm(
+        strategies: &mut TabStrategies<u32>,
+        (script, source): (&str, &str),
+        action: SignalAction,
+    ) -> Result<ScriptReading<u32>, SessionError> {
+        let request = ScriptArm {
+            pane_id: PANE,
+            script,
+            source,
+            runtime: Some(script_runtime()),
+            side: Side::Buy,
+            place: ScriptPlacement::Anywhere,
+            action,
+        };
+        strategies.arm_script(request, |_| Vec::new())
+    }
+
+    /// Close each of `bars` on the pane in turn; the indexes that rang.
+    fn run<P: StrategyPort>(
+        strategies: &mut TabStrategies<u32>,
+        port: &mut P,
+        bars: &[Bar],
+    ) -> Vec<usize> {
+        let mut rang = Vec::new();
+        for (slot, bar) in bars.iter().enumerate() {
+            strategies.queue_closed(PANE, bar, None, slot, true);
+            let now_ms = u64::try_from(bar.close_time).expect("a recent time");
+            let answer = strategies.evaluate(
+                &[PANE],
+                port,
+                Print {
+                    events: &[],
+                    now_ms,
+                },
+                |_, _| true,
+                |_, _, _| None,
+                |_| None,
+            );
+            if !answer.alarms.is_empty() {
+                rang.push(slot);
+            }
+        }
+        rang
+    }
+
+    fn account(dir: &ScratchDir, rules: LockRules) -> PaperAccount {
+        let lock = LockHandle::new(TradingLock::new(rules, None));
+        lock.tell(0, CivilDate::from_ymd(2026, 10, 1), ClockTime::hm(10, 0));
+        let mut account = PaperAccount::with_trades_dir(dir.join("paper"));
+        account.set_symbol("WINV26");
+        account.set_trading_lock(lock);
+        account
+    }
+
+    fn reading(strategies: &TabStrategies<u32>, id: u64) -> ScriptReading<u32> {
+        let readings = strategies.script_readings();
+        let found = readings.into_iter().find(|reading| reading.id == id);
+        found.expect("the instance is listed")
+    }
+
+    #[test]
+    fn a_javascript_alarm_rings_on_the_same_bricks_every_run_beside_a_faulting_one() {
+        let dir = ScratchDir::new("js-alarm");
+        let bars = bricks();
+        let golden: Vec<usize> = (THREE_UP_RINGS.lines())
+            .map(|line| line.parse().expect("an index"))
+            .collect();
+        assert!(!golden.is_empty(), "the fixture rings");
+        let runaway = "const meta = { kind: 'alarm' }; function onBar() { while (true) {} }";
+        for run_number in 1..=2 {
+            let mut strategies = TabStrategies::default();
+            let alarm = arm(
+                &mut strategies,
+                ("three_up.js", THREE_UP),
+                SignalAction::Alarm,
+            )
+            .expect("the alarm arms");
+            let stuck = arm(&mut strategies, ("stuck.js", runaway), SignalAction::Alarm)
+                .expect("a runaway hook still loads");
+            let mut account = account(&dir, LockRules::default());
+            let mut port = TabPaper::new(&mut account);
+            let rang = run(&mut strategies, &mut port, &bars);
+            assert_eq!(rang, golden, "run {run_number}");
+            let stuck = reading(&strategies, stuck.id).disarm_reason;
+            assert_eq!(
+                stuck.as_deref(),
+                Some("JS_OUT_OF_FUEL onBar: the script ran out of fuel"),
+                "run {run_number}"
+            );
+            let alarm = reading(&strategies, alarm.id);
+            assert_eq!(alarm.disarm_reason, None, "run {run_number}");
+        }
+    }
+
+    #[test]
+    fn a_javascript_strategy_order_reaches_the_paper_account_through_the_lock() {
+        let dir = ScratchDir::new("js-strategy");
+        let bars = bricks();
+        let order = SignalAction::Order(SignalOrder {
+            quantity: OrderQuantity::Fixed(Decimal::ONE),
+            stop: Decimal::ZERO,
+            gain: Decimal::ZERO,
+        });
+        let mut stop_rule = LockRules::default();
+        stop_rule.stop.enabled = true;
+        stop_rule.stop.max_points_per_contract = Decimal::from(100);
+        // (row, lock rules, whether the entry reaches the account, the
+        // instance's disarm reason)
+        let rows = [
+            ("no rule stands", LockRules::default(), true, None),
+            (
+                "the stop rule refuses an entry with no stop",
+                stop_rule,
+                false,
+                Some("entry rejected"),
+            ),
+        ];
+        for (row, rules, enters, reason) in rows {
+            let mut strategies = TabStrategies::default();
+            let armed = arm(&mut strategies, ("up_close.js", UP_CLOSE), order).expect(row);
+            let mut account = account(&dir, rules);
+            let trades = quantick_engine::fixture::parse_trades(WIN_TAPE).expect("the tape");
+            account.seed(&trades[0]);
+            let first_up = bars
+                .iter()
+                .position(|bar| bar.close > bar.open)
+                .expect("an up brick");
+            let mut port = TabPaper::new(&mut account);
+            let _ = run(&mut strategies, &mut port, &bars[..=first_up]);
+            assert_eq!(!account.is_flat(), enters, "{row}");
+            let reading = reading(&strategies, armed.id);
+            assert_eq!(reading.disarm_reason.as_deref(), reason, "{row}");
+        }
+    }
+
+    #[test]
+    fn a_script_that_does_not_load_is_refused_with_the_engines_reason() {
+        let rows = [
+            (
+                "a syntax error",
+                "const meta = { kind: 'alarm' ; function onBar() {}",
+                "JS_SYNTAX",
+            ),
+            (
+                "a runaway top level",
+                "const meta = { kind: 'alarm' }; function onBar() {} while (true) {}",
+                "JS_OUT_OF_FUEL",
+            ),
+            (
+                "a throw at load",
+                "throw new Error('no meta yet');",
+                "JS_THROWN",
+            ),
+            (
+                "an alarm asked to trade",
+                "const meta = { kind: 'alarm' }; function onBar() {}",
+                "an alarm script: it rings and places no orders",
+            ),
+        ];
+        let order = SignalAction::Order(SignalOrder {
+            quantity: OrderQuantity::Fixed(Decimal::ONE),
+            stop: Decimal::ZERO,
+            gain: Decimal::ZERO,
+        });
+        for (row, source, needle) in rows {
+            let mut strategies = TabStrategies::default();
+            let refused = arm(&mut strategies, ("broken.js", source), order)
+                .expect_err(row)
+                .to_string();
+            assert!(refused.contains(needle), "{row}: {refused}");
+            assert!(strategies.script_readings().is_empty(), "{row}");
+        }
+    }
+}
