@@ -9,12 +9,22 @@ const SOURCE: &str = "//@version=5\nindicator(\"fake\")\nplot(close)\n";
 
 fn attach_as(window: &mut FakeWindow, access: &mut FakeAccess) -> Result<Value, ControlError> {
     let input = json!({ "name": "fake", "source": SOURCE });
-    attach(window, access, &FakeWindow::assistant(), &input)
+    crate::call::handler::<Attach, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 fn detach_slot(window: &mut FakeWindow, access: &mut FakeAccess) -> Result<Value, ControlError> {
     let input = json!({ "slot_id": "0" });
-    detach(window, access, &FakeWindow::assistant(), &input)
+    crate::call::handler::<Detach, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 #[test]
@@ -59,6 +69,7 @@ fn a_script_that_does_not_compile_never_reaches_the_owner() {
     let mut window = FakeWindow::new(Vec::new());
     let mut access = FakeAccess::with_budget(0);
     let input = json!({ "name": "broken", "source": "plot(" });
+    let attach = crate::call::handler::<Attach, FakeWindow, FakeAccess>();
     let error = attach(&mut window, &mut access, &FakeWindow::assistant(), &input)
         .expect_err("a syntax error is refused");
     assert_eq!(error.code.as_str(), codes::INVALID_REQUEST);

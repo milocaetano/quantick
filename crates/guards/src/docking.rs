@@ -194,6 +194,28 @@ pub const CONVERTED: &[Converted] = &[
         retired: &["RailMagnetHost", "WindowAct::SetRailMagnet"],
     },
     Converted {
+        family: "indicator_host",
+        files: &[
+            "crates/control-handlers/src/chart_context.rs",
+            "crates/control-handlers/src/indicator_guide.rs",
+            "crates/control-handlers/src/indicator_host.rs",
+            "crates/control-handlers/src/indicator_picker.rs",
+            "crates/control-handlers/src/native_indicator.rs",
+            "crates/control-handlers/src/script.rs",
+            "crates/control-handlers/src/script_editor.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "journal_answer",
+            "spec_descriptor",
+        ],
+        retired: &["IndicatorControlHost", "guide_input"],
+    },
+    Converted {
         family: "desk",
         files: &[
             "crates/control-handlers/src/desk.rs",

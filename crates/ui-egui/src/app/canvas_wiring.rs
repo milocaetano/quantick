@@ -1,5 +1,4 @@
 //! Paint and input for the canvas; decisions are made by its lent owners.
-use super::indicator_wiring::guide_input;
 use super::workspace_calls::WorkspaceCalls;
 use super::{GatewayPort, QuantickApp};
 use crate::indicator_legend::LegendAction;
@@ -7,6 +6,7 @@ use eframe::egui;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
+use quantick_control_wire::{command::Invoke, indicator_guide};
 use quantick_shell_runtime::hand_calls::{canvas_command, window_act as hand_window_act};
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_stores::candle_settings::ChartSettingsTab;
@@ -18,14 +18,9 @@ use quantick_workspace::canvas_layout::recipe_canvas;
 /// ⋯ row or a strip's restore, Esc on a maximized chart, and the remove
 /// dialog's answer, each as the act its capability takes.
 pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
-    for input in settle_pane_asks(app) {
-        let id = quantick_control_wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
-        let _ = app.control_action(
-            id,
-            1,
-            quantick_control_wire::local_invoke::ActionOrigin::Human,
-            input,
-        );
+    for call in settle_pane_asks(app) {
+        let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
+        _ = app.control_action(call.id, call.version, human, call.input);
     }
     use quantick_ui_model::remove_chart::Effects;
     let runtime = app.runtime.bound(&app.presentation.binding);
@@ -153,8 +148,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
 /// The one drain of the active tab's pane asks, in the frame that raised
 /// them. An act that means the focused pane is taken only from that pane;
 /// every other ask keeps the side that asked. Answers the guide switches
-/// asked for, as control-action inputs the window sends through its gateway.
-pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<serde_json::Value> {
+/// asked for, as the calls the window invokes through its gateway.
+pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
     let calls = app.workspace_calls().bound();
     let (tab_id, tab) = (
         calls.runtime.tabs.active_id(),
@@ -185,7 +180,7 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<serde_json::Va
             ),
             PaneAsk::IndicatorPicker => calls.wiring().open_indicator_picker_on(side),
             PaneAsk::IndicatorGuide { slot, enabled } => {
-                guides.push(guide_input(tab_id, pane_id, SlotId(slot), enabled));
+                guides.push(indicator_guide::set(tab_id, pane_id, slot, enabled));
             }
             PaneAsk::FootprintSettings => {
                 layers(&mut calls).open_settings(ChartSettingsTab::Footprint)
