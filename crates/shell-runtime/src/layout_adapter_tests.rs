@@ -204,6 +204,8 @@ fn an_action_on_a_pane_never_built_is_refused_and_told() {
         .apply_strip_action_at(TAB, FLOW, StripAction::Switch(LayoutId(9_999)));
     assert_eq!(desk.chrome.notes.len(), 2, "{:?}", desk.chrome.notes);
     assert_eq!(desk.on(FLOW), layout);
+    let unknown = desk.adapter().switch_call_at(5);
+    assert_eq!(unknown, Err(LayoutError::Unknown));
 }
 
 /// A delete waits on the confirmation; confirmed, the layout goes and the

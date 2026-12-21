@@ -61,26 +61,25 @@ impl MenuCommand {
     /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) fn needs_chart(&self) -> bool {
         use UiCommand::{Trade, Window};
-        let by_name = [
-            workspace::APPLY_PRESET_COMMAND.id,
-            workspace::MOVE_PANE_COMMAND.id,
-            quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID,
-        ];
-        matches!(self, Self::Invoke(call) if by_name.contains(&call.id))
-            || matches!(
-                self,
-                Self::ToggleLayer(_)
-                    | Self::SwitchLayoutIndex(_)
-                    | Self::Strip(_)
-                    | Self::Ui(
-                        Trade(_)
-                            | Window(
-                                WindowAct::CloseReplay
-                                    | WindowAct::ToggleContextCharts
-                                    | WindowAct::ToggleLegend
-                            )
-                    )
-            ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
+        use workspace::{APPLY_PRESET_COMMAND as PRESET, MOVE_PANE_COMMAND as MOVE};
+        if let Self::Invoke(call) = self {
+            let flow = quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID;
+            return [PRESET.id, MOVE.id, flow].contains(&call.id);
+        }
+        matches!(
+            self,
+            Self::ToggleLayer(_)
+                | Self::SwitchLayoutIndex(_)
+                | Self::Strip(_)
+                | Self::Ui(
+                    Trade(_)
+                        | Window(
+                            WindowAct::CloseReplay
+                                | WindowAct::ToggleContextCharts
+                                | WindowAct::ToggleLegend
+                        )
+                )
+        ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
     }
 }
 

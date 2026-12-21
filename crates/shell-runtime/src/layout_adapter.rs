@@ -142,6 +142,15 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
         self.ops().switch(at, id)
     }
 
+    /// `layout.tab.switch` to the layout at strip position `index`: `Alt+N`.
+    pub fn switch_call_at(
+        &self,
+        index: usize,
+    ) -> Result<quantick_control_wire::command::Invoke, LayoutError> {
+        let id = self.store.book().at(index).ok_or(LayoutError::Unknown)?.id;
+        Ok(quantick_control_wire::workspace::switch_layout(id.0))
+    }
+
     /// Delete a layout. Every pane showing it moves to its left neighbour
     /// first, its marks only once it is gone: a refusal midway moves none.
     pub fn delete_layout(&mut self, id: LayoutId) -> Result<(), LayoutError> {
