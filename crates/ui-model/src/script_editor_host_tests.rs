@@ -5,6 +5,7 @@ use crate::script_editor::{Model, State};
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits};
 use quantick_stores::script_library::ScriptEntry;
 use quantick_workspace::lifetime::WorkspaceId;
 use std::sync::mpsc::sync_channel;
@@ -13,15 +14,10 @@ use std::time::SystemTime;
 /// Pine validates without an engine; a `.js` document loads on the shell's.
 struct NoEngine;
 impl ScriptRuntime for NoEngine {
-    fn load(
-        &self,
-        _: &str,
-        _: quantick_indicators::script_runtime::ScriptLimits,
-    ) -> Result<
-        Box<dyn quantick_indicators::script_runtime::Script>,
-        quantick_indicators::script_runtime::ScriptFault,
-    > {
-        unreachable!("a Pine document loads no JavaScript")
+    fn load(&self, _: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        Err(ScriptFault::Thrown {
+            message: "a Pine document loads no JavaScript".into(),
+        })
     }
 }
 

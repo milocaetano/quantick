@@ -74,7 +74,7 @@ fn run(scripts: &[(&str, &str)]) -> (IndicatorViews, Vec<SlotId>) {
     (views, slots)
 }
 
-fn ordered<'a>((views, slots): &'a (IndicatorViews, Vec<SlotId>)) -> Vec<&'a IndicatorView> {
+fn ordered((views, slots): &(IndicatorViews, Vec<SlotId>)) -> Vec<&IndicatorView> {
     let view = |slot: &SlotId| views.all().iter().find(|view| view.slot == *slot);
     slots.iter().filter_map(view).collect()
 }
