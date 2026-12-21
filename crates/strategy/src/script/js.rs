@@ -45,7 +45,8 @@ struct Position {
 
 /// One script running for one instance.
 pub(crate) struct JsRun {
-    script: JsScript,
+    /// Boxed: the window and the engine handle dwarf a Pine run.
+    script: Box<JsScript>,
     position: Position,
     /// The fills heard since the last closed bar, as the body reads them.
     fills: Vec<Value>,
@@ -58,7 +59,7 @@ impl JsRun {
         source: &str,
     ) -> Result<Self, ScriptFault> {
         Ok(Self {
-            script: JsScript::load(runtime, source).map_err(fault_of)?,
+            script: Box::new(JsScript::load(runtime, source).map_err(fault_of)?),
             position: Position::default(),
             fills: Vec::new(),
         })

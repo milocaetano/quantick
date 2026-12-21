@@ -206,10 +206,13 @@ impl JsScript {
         account: &Value,
         mut each: impl FnMut(BarOutput),
     ) -> Result<(), (usize, JsError)> {
+        let later = json!({ "position": account.get("position") });
         let mut done = 0;
         while done < bars.len() {
             let take = self.batch.min(bars.len() - done);
             let rows: Vec<Value> = bars[done..done + take].iter().map(row).collect();
+            // Only the call that runs the first bar reads the account's fills.
+            let account = if done == 0 { account } else { &later };
             let (outputs, state) = match self.call(&rows, account, false) {
                 Ok(ran) => ran,
                 Err(_) if take > 1 => {
@@ -250,6 +253,7 @@ impl JsScript {
         self.window.clear();
         self.state = None;
         self.resend = true;
+        self.batch = BATCH_BARS;
     }
 
     /// One call over `rows` from the committed state; a fresh load first

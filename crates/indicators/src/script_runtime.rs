@@ -10,7 +10,8 @@
 //!   other fact, arrives in the hook's input. The same source and the same
 //!   calls in the same order give the same results on every run of the same
 //!   build; floating-point library functions such as `Math.sin` may differ
-//!   between platforms, which is one more reason prices stay strings.
+//!   between platforms, which is one more reason money stays a decimal
+//!   string where it is counted: a position and its fills.
 //! - **Bounded work.** [`ScriptLimits::fuel`] caps the work a load may do,
 //!   the `fuel` argument of [`Script::call`] the work of that call, and
 //!   [`ScriptLimits::memory_bytes`] the script's heap.
