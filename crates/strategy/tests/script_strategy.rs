@@ -247,7 +247,7 @@ fn a_script_that_does_not_compile_refuses_with_line_and_code() {
     let ArmRefusal::Compile(fault) = &refusal else {
         panic!("a compile refusal, got {refusal:?}");
     };
-    assert_eq!(fault.line, 3);
+    assert_eq!(fault.line, Some(3));
     assert_eq!(fault.code, "PINE_UNKNOWN_NAME");
     assert!(
         fault.to_string().starts_with("line 3: PINE_UNKNOWN_NAME "),

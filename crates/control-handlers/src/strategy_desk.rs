@@ -805,6 +805,7 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
         strategies,
         panes,
         library,
+        ..
     } = host.script_tab(index).ok_or_else(tab_closed)?;
     let bar_types = bar_types(&panes);
     let tab = DeskTab {

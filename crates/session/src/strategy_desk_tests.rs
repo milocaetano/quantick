@@ -77,6 +77,7 @@ fn arm_script(
         pane_id,
         script: "steady.pine",
         source,
+        runtime: None,
         side: Side::Buy,
         place,
         action: SignalAction::Alarm,
