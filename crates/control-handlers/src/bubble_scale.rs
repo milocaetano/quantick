@@ -1,18 +1,16 @@
 //! Bubble magnification over the pane owner's narrow port. One rule says
 //! which bubbles a pane may size; the pane's size sliders and
 //! `orderflow.bubbles.size.set` both ask it, so they cannot disagree.
+use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::{register_typed, run_addressed_pane};
-use quantick_control::{
-    envelope::ActorContext, error::ControlError, id::PreconditionId, registry::RegistryError,
-};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use quantick_control::{error::ControlError, id::PreconditionId, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::bubble_scale::{
     BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
     DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
 };
 use quantick_control_wire::held::Invariant as _;
-use serde_json::Value;
 
 /// What the bubble size rule reads about a pane.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -124,24 +122,29 @@ pub trait BubbleScalePort {
     ) -> Result<(bool, f32), ControlError>;
 }
 
-pub fn register<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    register_typed::<BubbleScaleInput, BubbleScaleResult, _, _>(registry, &BUBBLE_SCALE, set)
+    dock_call::<BubbleScale, H, A>(registry)
 }
 
-fn set<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    run_addressed_pane(
-        host,
-        input,
-        |parsed: &BubbleScaleInput| Ok((parsed.tab_id, parsed.pane_id, parsed.validated_scale()?)),
-        apply_pane,
-    )
+/// `bubble_scale`: the call, run on the addressed pane.
+pub struct BubbleScale;
+
+impl<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized> Call<H> for BubbleScale {
+    type Input = BubbleScaleInput;
+    type Answer = BubbleScaleResult;
+    const SPEC: CallSpec = CallSpec::traced(BUBBLE_SCALE);
+
+    fn run<A: JournalAccess>(
+        input: BubbleScaleInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<BubbleScaleResult, ControlError> {
+        let scale = input.validated_scale()?;
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        apply_pane(pane, input, scale)
+    }
 }
 
 fn apply_pane<P: BubbleScalePort + ?Sized>(
