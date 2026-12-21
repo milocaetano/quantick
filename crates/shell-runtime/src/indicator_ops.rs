@@ -2,14 +2,19 @@
 //! [`WorkspaceRuntime`].
 use std::sync::mpsc::Receiver;
 
+use quantick_chart::indicator_session::SlotId;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::indicator_host::AttachedScript;
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::native_indicator::{self as native, SlotOp};
+use quantick_control_wire::script;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::script_library::{ScriptDocument, ScriptLibraryPort};
+use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::indicator_layout::IndicatorEdit;
 use quantick_ui_model::indicator_manager::LegendOutcome;
@@ -37,6 +42,68 @@ pub fn add_library_script_at<S: TabShell>(
     let (_, added) = runtime.indicators.add_library(&mut **pane, target, index)?;
     runtime.indicators.watch_attachment(added.watch);
     added.attachment.map(IndicatorEdit::Attached)
+}
+
+/// What a toolbar indicator act runs as the trader's hand.
+pub enum HandIndicator {
+    /// The call an agent reaches for the same act.
+    Call(Invoke),
+    /// The layout edit no call expresses, applied as before: a hide on a slot
+    /// that is not saved or not loaded, a removal of one neither saved nor
+    /// an operator's overlay.
+    Edit(IndicatorEdit),
+}
+
+/// What toolbar indicator act `action` runs, on the active tab's focused
+/// pane; `None` for any other act. A hide flips what the pane shows now.
+pub fn toolbar_act<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    action: &ToolbarAction,
+) -> Option<HandIndicator> {
+    let (tab, side) = (
+        runtime.tabs.active_id(),
+        runtime.active_tab().focused_side(),
+    );
+    let pane = runtime.active_tab().focused_pane();
+    let pane_id = pane.id;
+    let registry = &runtime.indicators.registry;
+    let saved = |slot: u64| registry.layout_slots_at(tab, side).contains(&SlotId(slot));
+    let call = match *action {
+        ToolbarAction::AddNative(id) => native::add(tab, pane_id, id),
+        ToolbarAction::ToggleIndicatorHidden(slot) => {
+            let mut views = pane.indicators.all().iter();
+            let view = views.find(|view| view.slot.0 == slot);
+            match view {
+                Some(view) if saved(slot) && view.error.is_none() => {
+                    let op = SlotOp::SetHidden {
+                        hidden: !view.hidden,
+                    };
+                    native::set_slot(tab, pane_id, slot, op)
+                }
+                _ => {
+                    let hide = LegendAction::ToggleHidden(SlotId(slot));
+                    let outcome = apply_legend_action(runtime, tab, side, hide);
+                    let LegendOutcome::Edit(edit) = outcome else {
+                        return None;
+                    };
+                    return Some(HandIndicator::Edit(edit));
+                }
+            }
+        }
+        ToolbarAction::RemoveIndicator(slot) => {
+            let target = runtime.target_slot(SlotId(slot));
+            let operator = registry.operator_target(slot);
+            if saved(slot) {
+                native::set_slot(tab, pane_id, slot, SlotOp::Remove {})
+            } else if matches!(operator, Ok(Some(owner)) if owner == target) {
+                script::detach(slot)
+            } else {
+                return Some(HandIndicator::Edit(IndicatorEdit::Remove(target)));
+            }
+        }
+        _ => return None,
+    };
+    Some(HandIndicator::Call(call))
 }
 
 /// Validate `change`'s target, forward any worker command, and return any
