@@ -117,7 +117,7 @@ impl Script {
             price_range: ((MID - 150) as f64, (MID + 150) as f64),
             dots: true,
             zoom_slots: 0,
-            resyncs: true,
+            resyncs: false,
         };
         script.engine.view.folds_whole = true;
         script.start_capture();
@@ -447,43 +447,89 @@ impl Script {
 
 /// Every frame and held tape the cached engine publishes over the script
 /// equals the fresh engine's: no cache outlives what it was built from.
-/// The script resyncs only with a symbol change; see
-/// [`every_seed_with_mid_session_resyncs`] for what is not green yet.
+/// The book resyncs here only with a symbol change.
 #[test]
 fn every_cached_frame_is_the_frame_a_fresh_engine_builds() {
-    let compared = shadow_run(17, false).unwrap_or_else(|difference| panic!("{difference}"));
+    let compared = shadow_run(Drive::new(17, STEPS)).unwrap_or_else(|why| panic!("{why}"));
     assert!(compared >= 500, "only {compared} frames compared");
 }
 
-/// The script on more seeds and with gaps and snapshots mid-session: the
-/// differences it still finds are follow-ups, each named by its seed, step
-/// and field. Run by hand: `cargo test -p quantick-orderflow --lib
-/// every_seed -- --ignored --nocapture`.
+/// The same with gaps and snapshots mid-session, reductions off: a cache
+/// built before a resync never answers after it. Its first 250 steps: at
+/// step 260 the script reaches a difference no epoch decides, which
+/// [`every_seed_with_mid_session_resyncs`] lists.
+#[test]
+fn no_cached_frame_outlives_a_resync() {
+    let drive = Drive {
+        resyncs: true,
+        evidence: false,
+        ..Drive::new(17, 250)
+    };
+    let compared = shadow_run(drive).unwrap_or_else(|why| panic!("{why}"));
+    assert!(compared >= 200, "only {compared} frames compared");
+}
+
+/// The script on more seeds, with resyncs mid-session and reductions on
+/// and off: the differences it still finds are follow-ups, each named by
+/// its seed, step and field. Run by hand: `cargo test -p quantick-orderflow
+/// --lib every_seed -- --ignored`.
 #[test]
 #[ignore = "triage: lists the differences the shadow check still finds"]
 fn every_seed_with_mid_session_resyncs() {
-    let failures: Vec<String> = (1..=8)
-        .filter_map(|seed| {
-            shadow_run(seed, true)
-                .err()
-                .map(|why| format!("seed {seed}: {why}"))
-        })
-        .collect();
+    let mut failures = Vec::new();
+    for seed in 1..=8 {
+        for evidence in [true, false] {
+            let drive = Drive {
+                resyncs: true,
+                evidence,
+                ..Drive::new(seed, STEPS)
+            };
+            if let Err(why) = shadow_run(drive) {
+                failures.push(format!("seed {seed}, reductions {evidence}: {why}"));
+            }
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Run the script from `seed`, with gaps and snapshots mid-session when
-/// `resyncs`, comparing every frame: the frames compared, or the first
-/// difference.
-fn shadow_run(seed: u64, resyncs: bool) -> Result<usize, String> {
-    let mut script = Script::new(seed);
-    script.resyncs = resyncs;
+/// How a shadow run drives its script.
+struct Drive {
+    seed: u64,
+    steps: usize,
+    /// Gaps and snapshots arrive mid-session, not only with a new symbol.
+    resyncs: bool,
+    /// Reductions are drawn, and matched with prints.
+    evidence: bool,
+}
+
+impl Drive {
+    fn new(seed: u64, steps: usize) -> Self {
+        Self {
+            seed,
+            steps,
+            resyncs: false,
+            evidence: true,
+        }
+    }
+}
+
+/// Run the script `drive` describes, comparing every frame: the frames
+/// compared, or the first difference.
+fn shadow_run(drive: Drive) -> Result<usize, String> {
+    let mut script = Script::new(drive.seed);
+    script.resyncs = drive.resyncs;
+    if !drive.evidence {
+        script.apply(|config| {
+            config.show_aligned_depletion = false;
+            config.show_unattributed_reductions = false;
+        });
+    }
     for _ in 0..120 {
         script.delta();
     }
     let mut compared = 0;
-    let mut steps = Vec::with_capacity(STEPS);
-    for index in 0..STEPS {
+    let mut steps = Vec::with_capacity(drive.steps);
+    for index in 0..drive.steps {
         let step = script.step();
         steps.push(step);
         let Some(request) = script.request() else {
