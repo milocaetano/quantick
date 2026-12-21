@@ -41,7 +41,6 @@ pub(in crate::app) enum MenuCommand {
     Strip(StripAction),
     /// `attention.mark.create`.
     TakeMark,
-    /// One `desk.*` or `settings.open` act, as the trader's hand.
     Desk(DeskAct),
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,

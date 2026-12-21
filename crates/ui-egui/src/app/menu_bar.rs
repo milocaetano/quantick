@@ -13,7 +13,6 @@ use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, 
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
 use quantick_control::error::ControlError;
-use quantick_control_handlers::desk;
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
@@ -435,7 +434,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             window.take_mark(None);
             None
         }
-        MenuCommand::Desk(act) => desk::desk_act(window, act).err(),
+        MenuCommand::Desk(act) => quantick_control_handlers::desk::desk_act(window, act).err(),
         MenuCommand::ToggleWindowMenu => {
             app.chrome.window_menu.toggle(viewport, true);
             None
