@@ -8,8 +8,8 @@ pub(crate) use quantick_control_wire::drawing_magnet::*;
 use crate::app::{GatewayPort, TabsPort};
 use quantick_control::wire::WireU64;
 use quantick_drawings::DrawingId;
-use quantick_shell_runtime::ui_commands::commands;
-use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
+use quantick_shell_runtime::ui_commands::execute;
+use quantick_ui_model::command::UiCommand;
 
 /// A hand's flip of the rail's magnet is `annotate.magnet.set`, so it
 /// journals alike. Without control access it lands directly.
@@ -21,7 +21,7 @@ pub(crate) fn flip_rail_magnet<P: GatewayPort + ?Sized>(app: &mut P, on: bool) {
         .is_err()
     {
         let set = UiCommand::Window(quantick_session::window_act::WindowAct::SetRailMagnet(on));
-        _ = commands(app.as_window()).send(set);
+        _ = execute(app.as_window(), set);
     }
 }
 

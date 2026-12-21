@@ -3,8 +3,8 @@
 use eframe::egui;
 use quantick_control_wire::window_menu as menu;
 use quantick_control_wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
-use quantick_shell_runtime::ui_commands::commands;
-use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
+use quantick_shell_runtime::ui_commands::execute;
+use quantick_ui_model::command::UiCommand;
 
 use super::super::{GatewayPort as _, QuantickApp};
 use super::{
@@ -38,7 +38,7 @@ pub(super) fn show(app: &mut QuantickApp, ctx: &egui::Context) {
         if app.surfaces.settings_window.model_state.shown().is_some() {
             for act in super::super::chrome::settings::draw(&mut app.workspace_calls().bound(), ctx)
             {
-                if let Err(error) = commands(app.as_window()).send(UiCommand::Settings(act)) {
+                if let Err(error) = execute(app.as_window(), UiCommand::Settings(act)) {
                     (app.surfaces.settings_window).update(
                         quantick_ui_model::settings_window::Intent::ThemeFailed(error.message),
                     );

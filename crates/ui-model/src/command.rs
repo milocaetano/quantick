@@ -1,15 +1,14 @@
-//! The single command port every UI surface sends typed commands through.
+//! The typed command vocabulary every UI surface sends.
 //!
-//! Contract: a UI button or surface sends one [`UiCommand`] into
-//! [`UiCommandPort`] in one line; `shell-runtime` executes that command against
-//! `control-handlers`. Actions go only through this port; `ui-egui` also
+//! Contract: a UI button or surface sends one [`UiCommand`] in one line through
+//! `shell-runtime`'s `ui_commands::execute`, which runs it against
+//! `control-handlers`. Actions go only through that call; `ui-egui` also
 //! implements `control-handlers`' ports, the control plane's host side.
-//! Owner: `quantick-ui-model` (command vocabulary and port);
+//! Owner: `quantick-ui-model` (command vocabulary);
 //! `quantick-shell-runtime` (execution).
 
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
-use quantick_control::error::ControlError;
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
 use quantick_control_wire::strategy_describe::Command as StrategyDescribeCommand;
@@ -100,15 +99,6 @@ pub const fn window_act_of_row(row: RowId) -> Option<WindowAct> {
         RowId::ResetStartupDesk => WindowAct::ResetStartupDesk,
         _ => return None,
     })
-}
-
-/// The single port UI buttons and surfaces send typed commands into.
-pub trait UiCommandPort {
-    /// Execute one UI command; returns whether state changed, or a refusal.
-    ///
-    /// # Errors
-    /// Returns any refusal or unavailability reported by the command's owner.
-    fn send(&mut self, command: UiCommand) -> Result<bool, ControlError>;
 }
 
 #[cfg(test)]

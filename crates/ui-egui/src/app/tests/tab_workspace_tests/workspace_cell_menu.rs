@@ -45,7 +45,7 @@ fn a_menu_switch_journals_what_the_control_call_does() {
             .unwrap_or_else(|error| panic!("{id}: {error:?}"));
     };
     let menu = |app: &mut QuantickApp, command| {
-        _ = commands(app.as_window()).send(UiCommand::Workspace(command))
+        _ = execute(app.as_window(), UiCommand::Workspace(command))
     };
 
     call(&mut app, "workspace.save_as", json!({ "name": "Scalp" }));
@@ -85,7 +85,7 @@ fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
     assert!(!menu.chip_menu_on(first), "the main window's tab");
 
     let menu = |app: &mut QuantickApp, command| {
-        _ = commands(app.as_window()).send(UiCommand::Workspace(command))
+        _ = execute(app.as_window(), UiCommand::Workspace(command))
     };
     menu(&mut app, WorkspaceCommand::BeginNew);
     let dialog = app.chrome.window_menu.tab_workspace.dialog.as_mut();

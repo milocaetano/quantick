@@ -13,9 +13,9 @@ use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::ui_commands::{
-    HandJournal, commands, record_hand_event, settle_auto_rolls, settle_market_palette,
+    HandJournal, execute, record_hand_event, settle_auto_rolls, settle_market_palette,
 };
-use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
+use quantick_ui_model::command::UiCommand;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::tool_rail::Effect;
@@ -132,7 +132,7 @@ pub(super) trait FrameCalls: GatewayPort {
         if let Some(cue) = late.test_alert
             && let Some(note) = self.workspace_calls().audio.play(&[cue])
         {
-            _ = commands(self.as_window()).send(UiCommand::ShowToast(note));
+            _ = execute(self.as_window(), UiCommand::ShowToast(note));
         }
         if let Some(request) = late.arm_strategy {
             let calls = self.workspace_calls();
@@ -232,7 +232,7 @@ pub(super) trait FrameCalls: GatewayPort {
             calls.runtime.route(calls.config).press(press);
         }
         if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
-            _ = commands(self.as_window()).send(UiCommand::OpenAlerts);
+            _ = execute(self.as_window(), UiCommand::OpenAlerts);
         }
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);

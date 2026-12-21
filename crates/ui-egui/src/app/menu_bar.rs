@@ -19,8 +19,8 @@ use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::metrics::instant_now;
-use quantick_shell_runtime::ui_commands::commands;
-use quantick_ui_model::command::{UiCommand, UiCommandPort as _};
+use quantick_shell_runtime::ui_commands::execute;
+use quantick_ui_model::command::UiCommand;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
 
@@ -239,7 +239,7 @@ impl QuantickApp {
         if let TabAction::Close(index) = action {
             let tab = (index < self.runtime.tabs.len()).then(|| self.runtime.tabs.id_at(index));
             let close = WorkspaceCommand::Close(CloseScope::Tabs, Vec::from_iter(tab));
-            _ = commands(self.as_window()).send(UiCommand::Workspace(close));
+            _ = execute(self.as_window(), UiCommand::Workspace(close));
             return;
         }
         let asked = self.arrangement_adapter().apply_tab_action(action);
@@ -401,7 +401,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     }
     let window = app as &mut ControlWindow;
     let refused = match ask {
-        MenuCommand::Ui(command) => commands(window).send(command).err(),
+        MenuCommand::Ui(command) => execute(window, command).err(),
         MenuCommand::ToggleLayer(layer) => {
             let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
             let index = reads.active_tab_index();
