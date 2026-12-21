@@ -11,10 +11,7 @@ use crate::indicator_host::Indicators;
 use crate::lend::Lend;
 use crate::tabs::JournalAccess;
 use quantick_control::{
-    envelope::ActorContext,
-    error::ControlError,
-    registry::RegistryError,
-    wire::WireU64,
+    envelope::ActorContext, error::ControlError, registry::RegistryError, wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::{authority::SCRIPT_MODULE_ID, journal::NewEvent};

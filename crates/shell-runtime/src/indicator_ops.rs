@@ -136,6 +136,21 @@ pub fn pane_act<S: TabShell>(
     Some(HandIndicator::Call(call))
 }
 
+/// What a legend action on pane `side` of `tab` does: the outcome the
+/// window settles, and the call an eye or a close runs as the trader's hand,
+/// in place of the layout edit it would otherwise make directly.
+pub fn legend_step<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    at: (u64, PaneSide),
+    action: LegendAction,
+) -> (LegendOutcome, Option<Invoke>) {
+    match pane_act(runtime, at, action) {
+        Some(HandIndicator::Call(call)) => (LegendOutcome::None, Some(call)),
+        Some(HandIndicator::Edit(edit)) => (LegendOutcome::Edit(edit), None),
+        None => (apply_legend_action(runtime, at.0, at.1, action), None),
+    }
+}
+
 /// Validate `change`'s target, forward any worker command, and return any
 /// layout edit to persist.
 pub fn apply_settings_change<S: TabShell>(

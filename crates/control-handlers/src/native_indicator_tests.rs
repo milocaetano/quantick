@@ -451,6 +451,9 @@ fn a_replayed_hand_act_keeps_the_hands_exemption_from_open_settings() {
         (action.handler)(&mut window, &mut access, &automation, &call.input)
     };
     assert!(run(None).is_err(), "unrecorded automation waits");
-    assert!(run(Some(ActorKind::Agent)).is_err(), "a replayed agent waits");
+    assert!(
+        run(Some(ActorKind::Agent)).is_err(),
+        "a replayed agent waits"
+    );
     run(Some(ActorKind::HumanUi)).expect("a replayed hand goes through");
 }

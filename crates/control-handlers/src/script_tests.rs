@@ -1,8 +1,8 @@
 //! `indicator.script.attach` and `.detach` through the fake window: the
 //! compile gate, the operator's authorship and the trader's own slot.
 use super::*;
-use quantick_control::envelope::ActorKind;
 use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control::envelope::ActorKind;
 use quantick_control::error::codes;
 use serde_json::json;
 

@@ -79,9 +79,9 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
     let slot = app.active_tab().pane(side).indicators.all()[0].slot;
     let tab = app.runtime.tabs.active_id();
     app.indicator_wiring().apply_indicator_legend_action(
-        tab,
-        side,
+        (tab, side),
         crate::indicator_legend::LegendAction::OpenSettings(slot),
+        &mut Vec::new(),
     );
     let target = app
         .surfaces
@@ -693,9 +693,9 @@ fn the_surfaces_before_the_indicator_dialog_paint_a_preview_it_just_replaced() {
         let slot = app.active_tab().pane(side).indicators.all()[0].slot;
         let tab = app.runtime.tabs.active_id();
         app.indicator_wiring().apply_indicator_legend_action(
-            tab,
-            side,
+            (tab, side),
             crate::indicator_legend::LegendAction::OpenSettings(slot),
+            &mut Vec::new(),
         );
         app.surfaces
             .indicator_settings

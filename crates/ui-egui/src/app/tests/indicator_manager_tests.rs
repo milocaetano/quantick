@@ -20,9 +20,9 @@ fn dialog_app() -> QuantickApp {
         slot: app.active_tab().pane(PaneSide::Time(0)).indicators.all()[0].slot,
     };
     app.indicator_wiring().apply_indicator_legend_action(
-        target.tab,
-        target.side,
+        (target.tab, target.side),
         crate::indicator_legend::LegendAction::OpenSettings(target.slot),
+        &mut Vec::new(),
     );
     let point = pane_point(app, PaneSide::Flow);
     click_at(&mut h, point);
@@ -102,9 +102,9 @@ fn preview_and_discard_keep_the_original_target_and_committed_values() {
 
     // Apply is the commit the preview was not: the layout keeps it.
     app.indicator_wiring().apply_indicator_legend_action(
-        target.tab,
-        target.side,
+        (target.tab, target.side),
         crate::indicator_legend::LegendAction::OpenSettings(target.slot),
+        &mut Vec::new(),
     );
     update_indicator_settings(
         &mut app,

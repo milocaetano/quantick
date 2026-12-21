@@ -7,9 +7,7 @@ use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_wire::{command::Invoke, indicator_guide};
-use quantick_shell_runtime::hand_calls::{
-    canvas_command, layer_call, run_all, window_act as hand_window_act,
-};
+use quantick_shell_runtime::hand_calls::{canvas_command, run_all, window_act as hand_window_act};
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::of_pane_ask;
@@ -158,12 +156,7 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
     let focused = tab.focused_side();
     let (mut guides, mut asks) = (Vec::new(), Vec::new());
     for (pane, side) in tab.panes_with_sides_mut() {
-        let at = (tab_id, pane.id);
-        guides.extend(
-            pane.layer_choices
-                .drain(..)
-                .map(|(layer, on)| layer_call(at, layer, on)),
-        );
+        guides.extend(pane.take_layer_calls(tab_id));
         asks.extend(
             pane.model
                 .take_asks()
@@ -178,20 +171,16 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
         }
         let mut calls = app.workspace_calls().bound();
         match ask {
-            PaneAsk::IndicatorSettings(slot) => {
-                let open = LegendAction::OpenSettings(SlotId(slot));
-                calls
-                    .wiring()
-                    .apply_indicator_legend_action(tab_id, side, open);
-            }
-            PaneAsk::HideIndicator(slot) => {
-                let hide = LegendAction::ToggleHidden(SlotId(slot));
-                guides.extend(
-                    calls
-                        .wiring()
-                        .apply_indicator_legend_action(tab_id, side, hide),
-                );
-            }
+            PaneAsk::IndicatorSettings(slot) => calls.wiring().apply_indicator_legend_action(
+                (tab_id, side),
+                LegendAction::OpenSettings(SlotId(slot)),
+                &mut guides,
+            ),
+            PaneAsk::HideIndicator(slot) => calls.wiring().apply_indicator_legend_action(
+                (tab_id, side),
+                LegendAction::ToggleHidden(SlotId(slot)),
+                &mut guides,
+            ),
             PaneAsk::IndicatorPicker => calls.wiring().open_indicator_picker_on(side),
             PaneAsk::IndicatorGuide { slot, enabled } => {
                 guides.push(indicator_guide::set(tab_id, pane_id, slot, enabled));

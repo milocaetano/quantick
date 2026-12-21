@@ -6,7 +6,7 @@ use crate::indicator_legend::LegendAction;
 use crate::pane::PaneSide;
 use eframe::egui;
 use quantick_control_wire::command::Invoke;
-use quantick_shell_runtime::indicator_ops::{HandIndicator as Hand, apply_legend_action, pane_act};
+use quantick_shell_runtime::indicator_ops::legend_step;
 use quantick_shell_runtime::workspace_owners as owners;
 use quantick_ui_model::indicator_settings::Change;
 use quantick_ui_model::{indicator_layout::IndicatorEdit, indicator_manager::LegendOutcome};
@@ -51,29 +51,21 @@ impl IndicatorWiring<'_> {
     }
 
     /// Actions carry the pane that drew them, never a later focus lookup. An
-    /// eye or a close is the call an agent reaches for it, for the window to
-    /// run as the hand; the rest settles here.
+    /// eye or a close is the call an agent reaches for it, pushed onto `calls`
+    /// for the window to run as the hand; the rest settles here.
     pub(super) fn apply_indicator_legend_action(
         &mut self,
-        tab_id: u64,
-        side: PaneSide,
+        (tab_id, side): (u64, PaneSide),
         action: LegendAction,
-    ) -> Option<Invoke> {
-        let at = (tab_id, side);
-        match pane_act(self.runtime, at, action) {
-            Some(Hand::Call(call)) => return Some(call),
-            Some(Hand::Edit(edit)) => {
-                self.apply_indicator_edit(edit);
-                return None;
-            }
-            None => {}
-        }
-        match apply_legend_action(self.runtime, tab_id, side, action) {
+        calls: &mut Vec<Invoke>,
+    ) {
+        let (outcome, call) = legend_step(self.runtime, (tab_id, side), action);
+        calls.extend(call);
+        match outcome {
             LegendOutcome::None => {}
             LegendOutcome::Settings(intent) => _ = self.surfaces.indicator_settings.update(intent),
             LegendOutcome::Edit(edit) => self.apply_indicator_edit(edit),
         }
-        None
     }
 
     /// Hook requests are resolved at their original frame phase; a pane's
@@ -197,8 +189,10 @@ impl IndicatorWiring<'_> {
             }
         }
         // Do not interleave mutations with drawing legends on other panes.
-        (pending.into_iter())
-            .filter_map(|(side, action)| self.apply_indicator_legend_action(tab_id, side, action))
-            .collect()
+        let mut calls = Vec::new();
+        for (side, action) in pending {
+            self.apply_indicator_legend_action((tab_id, side), action, &mut calls);
+        }
+        calls
     }
 }
