@@ -25,11 +25,12 @@ use super::heat_cells::{DraftCell, HeatKey, PriceRows};
 use super::heat_tiles::HeatTile;
 use super::model::PriceWindow;
 use super::tape_reuse::seal_from_ms;
-use crate::LiquidityHistory;
+use crate::cache_epoch::CacheEpoch;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
 use crate::history::{CoverageSegment, RestingSide};
 use crate::interaction::{LiquidityEvent, liquidity_events};
 use crate::timeline::{BarTimeline, SlotSpan};
+use crate::{HeatmapConfig, LiquidityHistory};
 
 mod marks;
 mod tiles;
@@ -39,12 +40,24 @@ pub(super) use marks::{MarkAsk, SettledMarks};
 /// by value: no revision counter, so an equal view finds its blocks again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BlockEpoch {
+    /// The history's epoch ([`LiquidityHistory::epoch`]): a snapshot, a
+    /// gap or a regroup drops every block.
+    history: u64,
     grouping: EffectiveGrouping,
     /// The held price rows' window: where each band's rows fall.
     prices: PriceWindow,
     /// A tape on screen: each bar draws summary bands, not its runs.
     lane_form: bool,
     events: bool,
+}
+
+/// The settings a closed bar's tile and marks read: all but the painter's
+/// and the tape's view (its window and width), which a wheel notch moves.
+pub(super) fn settled_settings(config: &HeatmapConfig) -> HeatmapConfig {
+    let mut settings = config.without_painter_only();
+    settings.live_lane.window = Default::default();
+    settings.live_lane.width_share = Default::default();
+    settings
 }
 
 /// One sealed bar's settled heat over `[open, end_ms)`.
@@ -86,6 +99,9 @@ pub(super) struct HeatAsk<'a> {
     pub(super) key: HeatKey<'a>,
     /// The most bands one sealed bar's tile keeps ([`tiles`]).
     pub(super) tile_cap: usize,
+    /// The history's epoch and the settings a closed bar reads
+    /// ([`settled_settings`]): what every block, tile and mark keys on.
+    pub(super) epoch: CacheEpoch,
 }
 
 /// The settled half's heat before colour and cap.
@@ -212,19 +228,6 @@ impl HeatBlocks {
         self.stats
     }
 
-    /// Forget every block that ends after `from_ms`: a fact arrived there.
-    pub(crate) fn drop_from(&mut self, from_ms: i64) {
-        self.blocks.retain(|_, block| block.end_ms <= from_ms);
-        self.tiles.keep_blocks(&self.blocks);
-        self.marks.drop_from(from_ms);
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.blocks.clear();
-        self.tiles.clear();
-        self.marks.clear();
-    }
-
     /// Blocks that serve nothing: every build is one sweep of its window.
     #[cfg(test)]
     pub(crate) fn untiled() -> Self {
@@ -249,6 +252,12 @@ impl HeatBlocks {
         self.blocks.get(&open_ms).map(Arc::as_ref)
     }
 
+    /// Where the kept block of the bar opening at `open_ms` ends.
+    #[cfg(test)]
+    pub(crate) fn block_end_ms(&self, open_ms: i64) -> Option<i64> {
+        self.blocks.get(&open_ms).map(|block| block.end_ms)
+    }
+
     /// The marks block of the bar that opens at `open_ms`, if one is kept.
     #[cfg(test)]
     pub(crate) fn mark_block(&self, open_ms: i64) -> Option<&marks::MarkBlock> {
@@ -263,6 +272,7 @@ impl HeatBlocks {
         }
         let lane_form = ask.timeline.lane_start_ms().is_some();
         let epoch = Some(BlockEpoch {
+            history: ask.epoch.history,
             grouping: ask.grouping,
             prices: ask.prices,
             lane_form,

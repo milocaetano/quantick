@@ -158,7 +158,7 @@ pub(crate) fn reusable_through<'a>(
         .ok_or(TapeRefold::HistoryCut)?;
     let retained = history.aggression_count();
     let coverage_until = seal.through_ms.saturating_add(reach);
-    if let Some(cause) = seal.key.refold(config, dots.tape_window_ms) {
+    if let Some(cause) = seal.key.refold(history, dots.tape_window_ms) {
         return Err(cause);
     }
     refold_if(

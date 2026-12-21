@@ -103,8 +103,7 @@ pub(in crate::projection) fn kept<'a>(
     let Some(facts) = facts.filter(|_| of.as_ptr() == Arc::as_ptr(&tape.projection)) else {
         return Err(TapeRefold::Unsealed);
     };
-    let config = history.config();
-    if let Some(cause) = fold.key.refold(config, dots.tape_window_ms) {
+    if let Some(cause) = fold.key.refold(history, dots.tape_window_ms) {
         return Err(cause);
     }
     refold_if(tape.rungs.1 != dots.tape_level_ticks, TapeRefold::Level)?;

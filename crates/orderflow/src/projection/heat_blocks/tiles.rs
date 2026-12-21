@@ -10,29 +10,26 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::{HeatAsk, HeatBlock, HeatBlockStats, HeatTile, Piece, PriceRows, run_draft};
-use crate::config::IntensityMode;
+use crate::VisualLiquidityRun;
+use crate::cache_epoch::CacheEpoch;
 use crate::history::HeatScale;
 use crate::projection::heat_cells::{DraftCell, finish_capped};
 use crate::projection::model::HeatmapCell;
 use crate::timeline::SlotSpan;
-use crate::{HeatProfile, VisualLiquidityRun};
 
 /// Everything a tile's bands depend on besides its block, compared by value:
-/// the cap, and every setting colour reads. A scale step is recorded at a
-/// book stamp, and a block is sealed short of the newest book, so a step
-/// added later dates after every band a tile holds; a prune keeps the step
-/// in force at its cutoff, which dates any band from before it.
-/// Only the first measurement colours what read the presence band before.
+/// the cap, and the epoch of every setting colour reads (row levels too,
+/// read off the settings and the block's grouping). A scale step is
+/// recorded at a book stamp, and a block is sealed short of the newest
+/// book, so a step added later dates after every band a tile holds; a
+/// prune keeps the step in force at its cutoff, which dates any band from
+/// before it. Only the first measurement colours what read the presence
+/// band before.
 #[derive(Debug, Clone, PartialEq)]
 struct TileKey {
     cap: usize,
     measured: bool,
-    intensity_mode: IntensityMode,
-    gamma_bits: u32,
-    heat_profile: HeatProfile,
-    row_levels: u32,
-    opacity_bits: u32,
-    show_liquidity: bool,
+    epoch: CacheEpoch,
 }
 
 #[derive(Debug)]
@@ -159,12 +156,7 @@ impl Tiles {
         let key = TileKey {
             cap: ask.tile_cap,
             measured: ask.history.heat_scale_at(i64::MIN).is_some(),
-            intensity_mode: config.intensity_mode.clone(),
-            gamma_bits: config.gamma.to_bits(),
-            heat_profile: config.heat_profile,
-            row_levels: ask.key.row_levels,
-            opacity_bits: config.opacity.to_bits(),
-            show_liquidity: config.show_liquidity,
+            epoch: ask.epoch,
         };
         let open_ms = slot.start_ms;
         let restart = |oldest_since_ms: i64| {

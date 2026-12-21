@@ -25,6 +25,7 @@ use std::time::Instant;
 use rust_decimal::Decimal;
 
 use crate::LiquidityHistory;
+use crate::cache_epoch::CacheEpoch;
 use crate::config::HeatmapConfig;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, SweepCut, side_key, sweep_resumable};
 use crate::projection::heat_cells::{
@@ -41,11 +42,10 @@ use crate::rebuild_cause::{TapeFold, TapeRefold};
 pub(crate) struct PastBook {
     /// The book this describes; weak, as [`crate::projection::PastFold`]'s tape.
     of: Weak<PastHeat>,
-    config: HeatmapConfig,
+    /// The history's epoch and settings it was read under.
+    epoch: CacheEpoch,
     /// Where the sweep's window began: the blocks' start, or retention's.
     start_ms: i64,
-    /// Snapshots installed and gaps opened when it was read.
-    resyncs: (u64, u64),
     /// Its bands were coloured on a measured or pinned heat scale.
     scaled: bool,
     /// The history's truncation when it was read: a later one colours the
@@ -394,12 +394,10 @@ pub(in crate::projection) fn read_book(
                 .push(reason_gap(0.0, fraction(retained), HISTORY_EVICTED));
         }
     }
-    let counters = history.counters();
     let book = cut.map(|sweep| PastBook {
         of: Weak::new(),
-        config: config.clone(),
+        epoch: CacheEpoch::of(history, history.config()),
         start_ms,
-        resyncs: (counters.snapshots, counters.gaps),
         scaled: history.heat_scale_at(sweep.cut_ms).is_some(),
         truncated_ms,
         sweep,
@@ -421,12 +419,12 @@ fn kept(
     let (held, book) = previous.ok_or(TapeRefold::Unsealed)?;
     refold_if(book.of.as_ptr() != Arc::as_ptr(&held), TapeRefold::Unsealed)?;
     refold_if(read_of(&held) != read_of(heat), TapeRefold::Moved)?;
-    refold_if(history.config() != &book.config, TapeRefold::FoldSettings)?;
-    let counters = history.counters();
+    let epoch = CacheEpoch::of(history, history.config());
     refold_if(
-        (counters.snapshots, counters.gaps) != book.resyncs,
-        TapeRefold::Coverage,
+        epoch.settings != book.epoch.settings,
+        TapeRefold::FoldSettings,
     )?;
+    refold_if(epoch.history != book.epoch.history, TapeRefold::Coverage)?;
     let cut_ms = book.sweep.cut_ms;
     refold_if(cut_ms <= start_ms, TapeRefold::Unsealed)?;
     // A reset clears the book, and retention moves where the window's sweep

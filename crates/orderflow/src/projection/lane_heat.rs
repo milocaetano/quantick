@@ -131,8 +131,8 @@ type BookRows = Vec<((RestingSide, Decimal), (Decimal, Decimal))>;
 /// then says it is unchanged.
 #[derive(Debug, Default)]
 pub(crate) struct CurrentRows {
-    /// The book generation, its last update id, the grouping and the
-    /// window the rows were read for.
+    /// The history's epoch (which names the book's generation), the book's
+    /// last update id, the grouping and the window the rows were read for.
     key: Option<(u64, u64, EffectiveGrouping, PriceWindow)>,
     rows: BookRows,
     #[cfg(test)]
@@ -143,13 +143,13 @@ impl CurrentRows {
     fn read(
         &mut self,
         history: &LiquidityHistory,
-        (generation, source): (u64, BookSource),
+        source: BookSource,
         prices: PriceWindow,
         grouping: EffectiveGrouping,
     ) -> &BookRows {
         let key = source
             .update_id
-            .map(|update_id| (generation, update_id, grouping, prices));
+            .map(|update_id| (history.epoch(), update_id, grouping, prices));
         if key.is_none() || key != self.key {
             self.rows = current_quantities(history.book(), prices, grouping)
                 .into_iter()
@@ -442,9 +442,7 @@ pub(super) fn project_lane_heat_scaled(
             Some(x1)
         }
     {
-        let read = fold
-            .current
-            .read(history, (generation, source), prices, grouping);
+        let read = fold.current.read(history, source, prices, grouping);
         for &((side, price_bucket), (quantity, peak)) in read {
             if let Some((y0, y1)) = rows.get(price_bucket) {
                 current.push(DraftCell {
