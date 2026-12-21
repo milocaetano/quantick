@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::{HeatAsk, HeatBlock, HeatBlockStats, HeatTile, Piece, PriceRows, run_draft};
+use super::{BarKey, HeatAsk, HeatBlock, HeatBlockStats, HeatTile, Piece, PriceRows, run_draft};
 use crate::VisualLiquidityRun;
 use crate::cache_epoch::CacheEpoch;
 use crate::history::HeatScale;
@@ -46,23 +46,23 @@ struct Tile {
     dropped: usize,
 }
 
-/// The tiles of the blocks [`super::HeatBlocks`] keeps, by bar open.
+/// The tiles of the blocks [`super::HeatBlocks`] keeps, by bar span.
 #[derive(Debug, Default)]
-pub(super) struct Tiles(BTreeMap<i64, Tile>);
+pub(super) struct Tiles(BTreeMap<BarKey, Tile>);
 
 impl Tiles {
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }
 
-    /// Forget the tile of the bar opening at `open_ms`: its block is new.
-    pub(super) fn forget(&mut self, open_ms: i64) {
-        self.0.remove(&open_ms);
+    /// Forget the tile of the bar over `span`: its block is new.
+    pub(super) fn forget(&mut self, span: BarKey) {
+        self.0.remove(&span);
     }
 
     /// Keep only the tiles whose block is still kept.
-    pub(super) fn keep_blocks(&mut self, blocks: &BTreeMap<i64, Arc<HeatBlock>>) {
-        self.0.retain(|open_ms, _| blocks.contains_key(open_ms));
+    pub(super) fn keep_blocks(&mut self, blocks: &BTreeMap<BarKey, Arc<HeatBlock>>) {
+        self.0.retain(|span, _| blocks.contains_key(span));
     }
 
     /// The tile of `block`, drawn in `slot`, built if none fits `ask`, and
@@ -159,10 +159,11 @@ impl Tiles {
             epoch: ask.epoch,
         };
         let open_ms = slot.start_ms;
+        let span = (open_ms, block.end_ms);
         let restart = |oldest_since_ms: i64| {
             (restarted > oldest_since_ms).then(|| ask.history.heat_scale_at(restarted))
         };
-        let tile = match self.0.get(&open_ms) {
+        let tile = match self.0.get(&span) {
             Some(tile) if tile.key == key && tile.restarted == restart(tile.oldest_since_ms) => {
                 tile
             }
@@ -171,14 +172,14 @@ impl Tiles {
                 let (cells, dropped) = finish_capped(drafts(), ask.key, config, key.cap);
                 stats.tiles_built = stats.tiles_built.saturating_add(1);
                 stats.cells_placed = stats.cells_placed.saturating_add(cells.len() as u64);
-                self.0.entry(open_ms).insert_entry(Tile {
+                self.0.entry(span).insert_entry(Tile {
                     key,
                     oldest_since_ms,
                     restarted: restart(oldest_since_ms),
                     cells: Arc::new(cells),
                     dropped,
                 });
-                &self.0[&open_ms]
+                &self.0[&span]
             }
         };
         let stretch = (block.end_ms - open_ms) as f64 / (slot.end_ms - open_ms).max(1) as f64;

@@ -136,6 +136,61 @@ fn assembled_blocks_equal_one_sweep_of_the_window() {
     }
 }
 
+/// Tick bars can share an open: each keeps its own block, so the bars after
+/// them are read from blocks, not swept again on every build.
+#[test]
+fn bars_sharing_an_open_are_read_from_their_blocks() {
+    let mut session = depth_session();
+    inside_open_bar(&mut session);
+    let twin = session.bars[1].clone();
+    session.bars.insert(1, twin);
+    let bars = session.bars.len();
+    let windows = [(bars, "with the tape"), (bars - 1, "without it")];
+    for (step, (to, tape)) in (0..).step_by(2).zip(windows) {
+        session.delta();
+        let first = request(&session, 0, to, step);
+        session
+            .engine
+            .project(&first, SettledAge::Due)
+            .expect("a frame");
+        session.delta();
+        let before = session.engine.settled_cache.blocks.stats();
+        let second = request(&session, 0, to, step + 1);
+        let (assembled, cold) = settled_against_cold(&mut session, &second);
+        assert_eq!(assembled, cold, "{tape}: assembled from blocks");
+        let swept = session.engine.settled_cache.blocks.stats().since(before);
+        assert!(
+            swept.closed_bars_swept <= 2,
+            "{tape}: {bars} bars, swept {swept:?}"
+        );
+    }
+}
+
+/// A bar that spanned two bars under another bar spec leaves no block
+/// beside the bar's own once that spec is back.
+#[test]
+fn a_bar_spec_switched_back_keeps_one_block_per_bar() {
+    let mut session = depth_session();
+    inside_open_bar(&mut session);
+    let bars = session.bars.clone();
+    let open_ms = bars[0].open_time;
+    let wider: Vec<Bar> = (bars.iter().enumerate())
+        .filter(|(index, _)| *index != 1)
+        .map(|(_, bar)| bar.clone())
+        .collect();
+    for (revision, spec) in [bars.clone(), wider, bars].into_iter().enumerate() {
+        session.bars = spec;
+        let ask = request(&session, 0, session.bars.len(), revision as u64);
+        let (assembled, cold) = settled_against_cold(&mut session, &ask);
+        assert_eq!(assembled, cold, "spec {revision}: assembled from blocks");
+        assert_eq!(
+            session.engine.settled_cache.blocks.blocks_at(open_ms),
+            1,
+            "spec {revision}: blocks at the first open"
+        );
+    }
+}
+
 /// A cap that keeps about three minutes of runs evicts behind the window
 /// while far levels stand across kept blocks, and restarts them at its
 /// cutoff: the blocks still assemble into what one sweep builds.
