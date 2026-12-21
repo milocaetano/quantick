@@ -2,14 +2,14 @@
 //! reaches the host as one validated act, and answers a result its own output
 //! schema accepts.
 
-use crate::canvas::{CanvasHost, refused, register};
+use crate::canvas::owner::CanvasOwner;
+use crate::canvas::{Canvas, refused, register};
+use crate::lend::Lend;
 use crate::test_support::FakeAccess;
 use quantick_control::error::ControlError;
-use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::CAPABILITY_VERSION;
 use quantick_control_wire::canvas::{CANVAS_CAPABILITY_IDS, CanvasResult};
-use quantick_control_wire::workspace::{CanvasPaneDto, CanvasPaneKind, CanvasPaneMode};
 use quantick_workspace::canvas::{CanvasCommand, CanvasRect, CanvasState, Drawn, SplitAxis};
 use serde_json::{Value, json};
 
@@ -23,22 +23,54 @@ fn act(
     (state.execute(saved, drawn, command)).map_err(refused)
 }
 
-#[derive(Default)]
-struct FakeCanvas {
-    acts: Vec<CanvasCommand>,
-    menu_opened: usize,
-}
+/// A canvas owner that records what reaches it, over a real three-pane state.
+struct Recorder<'a>(&'a mut FakeCanvas);
 
-impl CanvasHost for FakeCanvas {
-    fn open_window_menu(&mut self) -> Result<bool, ControlError> {
-        self.menu_opened += 1;
-        Ok(true)
+impl CanvasOwner for Recorder<'_> {
+    fn state(&self) -> &CanvasState {
+        &self.0.state
     }
-
-    fn layout_picker(
+    fn drawn(&self) -> Drawn {
+        Drawn {
+            area: CanvasRect::new(0.0, 0.0, 1600.0, 900.0),
+            columns: false,
+        }
+    }
+    fn saved(&self) -> Option<CanvasState> {
+        None
+    }
+    fn unsaved(&self) -> bool {
+        true
+    }
+    fn origin(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+    fn monitor(&self, _: CanvasRect) -> Option<String> {
+        None
+    }
+    fn pick_layout(&mut self, preset: &'static quantick_workspace::canvas::LayoutPreset) {
+        let preset_id = preset.id.to_owned();
+        self.0.acts.push(CanvasCommand::PickLayout { preset_id });
+    }
+    fn show_widget(&mut self, id: &'static str) -> Result<(), crate::widgets::WidgetError> {
+        let widget_id = id.to_owned();
+        self.0.acts.push(CanvasCommand::AddWidget { widget_id });
+        Ok(())
+    }
+    fn act(
         &mut self,
-    ) -> Result<quantick_control_wire::workspace::LayoutPickerResult, ControlError> {
-        Ok(quantick_control_wire::workspace::LayoutPickerResult {
+        _: Option<&CanvasState>,
+        command: CanvasCommand,
+    ) -> Result<(bool, Option<u32>), quantick_workspace::canvas::CanvasRefusal> {
+        self.0.acts.push(command);
+        Ok((true, Some(2)))
+    }
+    fn open_window_menu(&mut self) -> bool {
+        self.0.menu_opened += 1;
+        true
+    }
+    fn picker_read(&self) -> quantick_control_wire::workspace::LayoutPickerResult {
+        quantick_control_wire::workspace::LayoutPickerResult {
             open: true,
             workspace: "Flow".to_owned(),
             status: "Saved: Flow".to_owned(),
@@ -48,31 +80,41 @@ impl CanvasHost for FakeCanvas {
             changed: None,
             undo_id: None,
             cells: Vec::new(),
-        })
-    }
-
-    fn act_on_canvas(&mut self, command: CanvasCommand) -> Result<CanvasResult, ControlError> {
-        self.acts.push(command);
-        Ok(CanvasResult {
-            changed: true,
-            slot: Some(2),
-            preset_id: Some("time+time+flow".to_owned()),
-            unsaved: true,
-            panes: vec![CanvasPaneDto {
-                slot: 2,
-                kind: CanvasPaneKind::Time,
-                mode: CanvasPaneMode::Docked,
-                railed: false,
-                width_share: Some(CanonicalDecimal::new("0.6").unwrap()),
-                height_share: None,
-            }],
-        })
+        }
     }
 }
 
-/// A host that lends nothing: every call is refused by the port's defaults.
+struct FakeCanvas {
+    acts: Vec<CanvasCommand>,
+    menu_opened: usize,
+    state: CanvasState,
+}
+
+impl Default for FakeCanvas {
+    fn default() -> Self {
+        let state =
+            CanvasState::from_preset(quantick_workspace::canvas::preset("time+time+flow").unwrap());
+        Self {
+            acts: Vec::new(),
+            menu_opened: 0,
+            state,
+        }
+    }
+}
+
+impl Lend<Canvas> for FakeCanvas {
+    fn lend(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
+        Some(Box::new(Recorder(self)))
+    }
+}
+
+/// A host that lends nothing: every call is refused.
 struct NoCanvas;
-impl CanvasHost for NoCanvas {}
+impl Lend<Canvas> for NoCanvas {
+    fn lend(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
+        None
+    }
+}
 
 fn rect() -> CanvasRect {
     CanvasRect::new(10.0, 20.0, 300.0, 200.0)
@@ -220,7 +262,7 @@ fn every_canvas_action_is_registered_and_readable() {
                 let read: CanvasResult = serde_json::from_value(result).unwrap();
                 assert!(read.changed && read.unsaved, "{id}");
                 assert_eq!(read.preset_id.as_deref(), Some("time+time+flow"));
-                assert_eq!(read.panes.len(), 1);
+                assert_eq!(read.panes.len(), 3);
             }
         }
 
@@ -552,16 +594,49 @@ struct LiveCanvas {
     drawn: Drawn,
 }
 
-impl CanvasHost for LiveCanvas {
-    fn act_on_canvas(&mut self, command: CanvasCommand) -> Result<CanvasResult, ControlError> {
-        let (changed, slot) = act(&mut self.state, None, self.drawn, command)?;
-        Ok(crate::canvas::result(
-            &self.state,
-            changed,
-            slot,
-            false,
-            self.drawn,
-        ))
+struct LiveOwner<'a>(&'a mut LiveCanvas);
+
+impl CanvasOwner for LiveOwner<'_> {
+    fn state(&self) -> &CanvasState {
+        &self.0.state
+    }
+    fn drawn(&self) -> Drawn {
+        self.0.drawn
+    }
+    fn saved(&self) -> Option<CanvasState> {
+        None
+    }
+    fn unsaved(&self) -> bool {
+        false
+    }
+    fn origin(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+    fn monitor(&self, _: CanvasRect) -> Option<String> {
+        None
+    }
+    fn pick_layout(&mut self, _: &'static quantick_workspace::canvas::LayoutPreset) {}
+    fn show_widget(&mut self, _: &'static str) -> Result<(), crate::widgets::WidgetError> {
+        Ok(())
+    }
+    fn act(
+        &mut self,
+        saved: Option<&CanvasState>,
+        command: CanvasCommand,
+    ) -> Result<(bool, Option<u32>), quantick_workspace::canvas::CanvasRefusal> {
+        self.0.state.execute(saved, self.0.drawn, command)
+    }
+    fn open_window_menu(&mut self) -> bool {
+        false
+    }
+    fn picker_read(&self) -> quantick_control_wire::workspace::LayoutPickerResult {
+        unreachable!("the live canvas is not asked for the picker")
+    }
+}
+
+impl Lend<Canvas> for LiveCanvas {
+    fn lend(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
+        Some(Box::new(LiveOwner(self)))
     }
 }
 

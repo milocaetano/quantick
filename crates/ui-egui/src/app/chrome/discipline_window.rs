@@ -15,15 +15,13 @@ use quantick_control_wire::windows::DISCIPLINE;
 /// toolbar draws so the card paints this frame.
 #[cfg(any(feature = "scenario-harness", test))]
 pub(in crate::app) fn harness(window: &mut impl GatewayPort, ctx: &egui::Context) {
-    use quantick_shell_runtime::ui_commands::execute;
-    use quantick_ui_model::command::UiCommand;
     let calls = window.workspace_calls().bound();
     if calls.chrome.harness.take_discipline_card() {
         egui::Popup::open_id(ctx, crate::toolbar::discipline_signal::card_id());
     }
     let acts = calls.chrome.harness.take_windows();
     for act in acts {
-        _ = execute(window.as_window(), UiCommand::Window(act));
+        _ = crate::app::menu_bar::window_call(window.as_window(), act);
     }
 }
 

@@ -1,5 +1,6 @@
 //! Canvas transactions over the tab and workspace owners, independent of painting.
-use super::{CanvasHost, ControlError, refused};
+use super::{Canvas, ControlError, refused};
+use crate::lend::Lend;
 use crate::widgets::WidgetError;
 use quantick_control_wire::canvas::CanvasResult;
 use quantick_control_wire::workspace::LayoutPickerResult;
@@ -57,9 +58,9 @@ pub fn answer(
 }
 
 pub(super) fn lend(
-    host: &mut (impl CanvasHost + ?Sized),
+    host: &mut (impl Lend<Canvas> + ?Sized),
 ) -> Result<Box<dyn CanvasOwner + '_>, ControlError> {
-    host.canvas_owner().ok_or_else(super::unavailable)
+    host.lend().ok_or_else(super::unavailable)
 }
 
 #[cfg(test)]

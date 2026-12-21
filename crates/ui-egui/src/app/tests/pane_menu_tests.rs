@@ -303,18 +303,20 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
 
 #[test]
 fn refused_remove_still_consumes_the_pending_answer() {
-    use quantick_control_handlers::canvas::CanvasHost;
+    use quantick_control_handlers::canvas::act_on_canvas;
     use quantick_workspace::canvas::CanvasCommand;
     let (mut app, ctx) = saved_tab("time+flow");
     let (time, flow) = (slot_of(&app, PaneKind::Time), slot_of(&app, PaneKind::Flow));
     press(&mut app, &ctx, &format!("pane_menu.{time}"));
     press(&mut app, &ctx, &format!("pane_menu.{time}.remove"));
-    app.as_window()
-        .act_on_canvas(CanvasCommand::Remove {
+    act_on_canvas(
+        app.as_window(),
+        CanvasCommand::Remove {
             slot: flow,
             confirm: true,
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     frames(&mut app, &ctx, 2);
     assert_eq!(pending(&mut app), Some(time));
     press(&mut app, &ctx, "remove_chart.remove");

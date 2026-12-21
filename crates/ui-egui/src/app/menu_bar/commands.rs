@@ -29,6 +29,8 @@ use super::{
 pub(in crate::app) enum MenuCommand {
     /// What a named call also does, through the port its handler takes.
     Ui(UiCommand),
+    /// One window-surface act, run as its call when one is made.
+    Window(WindowAct),
     /// The named call itself, run as the trader's hand.
     Invoke(quantick_control_wire::command::Invoke),
     /// A workspace row, carried out by the trader's hand.
@@ -48,7 +50,7 @@ pub(in crate::app) enum MenuCommand {
 
 impl MenuCommand {
     pub(in crate::app) const fn window(act: WindowAct) -> Self {
-        Self::Ui(UiCommand::Window(act))
+        Self::Window(act)
     }
 
     pub(in crate::app) const fn settings(section: SettingsSection) -> Self {
@@ -59,22 +61,18 @@ impl MenuCommand {
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
     /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) fn needs_chart(&self) -> bool {
-        use UiCommand::{ApplyLayoutPreset, MoveContextChart, Trade, Window};
+        use UiCommand::{ApplyLayoutPreset, MoveContextChart, Trade};
         matches!(
             self,
             Self::ToggleLayer(_)
                 | Self::SwitchLayoutIndex(_)
                 | Self::Strip(_)
-                | Self::Ui(
-                    ApplyLayoutPreset(_)
-                        | MoveContextChart { .. }
-                        | Trade(_)
-                        | Window(
-                            WindowAct::CloseReplay
-                                | WindowAct::ToggleContextCharts
-                                | WindowAct::ToggleLegend
-                        )
+                | Self::Window(
+                    WindowAct::CloseReplay
+                        | WindowAct::ToggleContextCharts
+                        | WindowAct::ToggleLegend
                 )
+                | Self::Ui(ApplyLayoutPreset(_) | MoveContextChart { .. } | Trade(_))
         ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
             || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID)
     }

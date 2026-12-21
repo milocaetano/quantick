@@ -158,8 +158,7 @@ impl QuantickApp {
         if let Some(command) = action.trade_command() {
             return self.trade(command);
         }
-        if let Some(command) = action.ui_command() {
-            _ = execute(self.as_window(), command);
+        if crate::app::menu_bar::toolbar_hand(self.as_window(), action) {
             return;
         }
         match action {

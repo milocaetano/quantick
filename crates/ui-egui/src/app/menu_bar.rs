@@ -13,17 +13,19 @@ use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, 
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
 use quantick_control::error::ControlError;
+use quantick_control_handlers::{canvas, lend::Lend, window_act::Surfaces, window_surface};
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
+use quantick_session::window_act::WindowAct;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::ui_commands::execute;
-use quantick_ui_model::command::UiCommand;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
+use quantick_workspace::canvas::CanvasCommand;
 
 use super::{ControlWindow, QuantickApp};
 pub(super) use commands::MenuCommand;
@@ -384,6 +386,47 @@ pub(super) fn workspace_cell(
     app.chrome.window_menu.cell_rows = drawn.unwrap_or_default();
 }
 
+/// One window act as the trader's hand: its call when one is made, else the owner.
+pub(super) fn window_call(window: &mut ControlWindow, act: WindowAct) -> Result<(), ControlError> {
+    match window_surface::by_hand(act) {
+        Ok(c) => window
+            .control_action(c.id, c.version, Human, c.input)
+            .map(drop),
+        Err(act) => {
+            Lend::<Surfaces>::lend(window).act(act);
+            Ok(())
+        }
+    }
+}
+
+/// A toolbar button's UI command or window act, run as the trader's hand;
+/// whether the button was one.
+pub(super) fn toolbar_hand(
+    window: &mut ControlWindow,
+    action: crate::toolbar::ToolbarAction,
+) -> bool {
+    if let Some(command) = action.ui_command() {
+        _ = execute(window, command);
+        return true;
+    }
+    (action.window_act())
+        .map(|act| _ = window_call(window, act))
+        .is_some()
+}
+
+/// One canvas command as the trader's hand: its call when one is made, else the owner.
+pub(super) fn canvas_call(
+    window: &mut ControlWindow,
+    cmd: CanvasCommand,
+) -> Result<(), ControlError> {
+    match canvas::by_hand(cmd) {
+        Ok(c) => window
+            .control_action(c.id, c.version, Human, c.input)
+            .map(drop),
+        Err(cmd) => canvas::act_on_canvas(window, cmd).map(drop),
+    }
+}
+
 /// Carry out one command a menu entry or shortcut recorded: a [`UiCommand`]
 /// through its named call's port, the rest through the ports their calls take.
 pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, ask: MenuCommand) {
@@ -394,7 +437,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     // Settings and Help open on the window that asked.
     use quantick_session::window_act::WindowAct::Open;
     let help = |id: &&str| quantick_ui_model::chrome_menu_bar::HELP_PAGES.contains(id);
-    if matches!(&ask, MenuCommand::Ui(UiCommand::Window(Open(id))) if help(id))
+    if matches!(&ask, MenuCommand::Window(Open(id)) if help(id))
         || matches!(ask, MenuCommand::Desk(DeskAct::OpenSettings(_)))
     {
         app.chrome.window_menu.windows_viewport = Some(viewport);
@@ -402,6 +445,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     let window = app as &mut ControlWindow;
     let refused = match ask {
         MenuCommand::Ui(command) => execute(window, command).err(),
+        MenuCommand::Window(act) => window_call(window, act).err(),
         MenuCommand::Invoke(c) => window.control_action(c.id, c.version, Human, c.input).err(),
         MenuCommand::Workspace(row) => {
             app.workspace_calls().owners().workspace_row(row);
