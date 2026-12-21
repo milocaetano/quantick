@@ -117,6 +117,39 @@ pub fn menu_row(
     prims
 }
 
+/// A row of the list a handle of folded charts hangs, and the list's least
+/// width.
+pub const FOLD_ROW_PX: f32 = 30.0;
+const FOLD_LIST_PX: f32 = 120.0;
+const FOLD_LABEL_INSET_PX: f32 = 8.0;
+
+/// How wide the list stands for these `names`.
+#[must_use]
+pub fn fold_list_width<'a>(names: impl Iterator<Item = &'a str>, measure: &dyn TextMeasure) -> f32 {
+    let width = |name| measure.measure(name, FontRole::Body, ROW_GLYPH_PX)[0];
+    let widest = names.map(width).fold(0.0, f32::max);
+    (widest + 2.0 * FOLD_LABEL_INSET_PX)
+        .max(FOLD_LIST_PX)
+        .ceil()
+}
+
+/// One row of that list: hover patch and label.
+#[must_use]
+pub fn fold_row(rect: [f32; 4], hovered: bool, label: &str) -> Vec<ScenePrim> {
+    let hover = ScenePrim::Rect(rect, HOVER_ROUNDING_PX, Token::HoverFill.into());
+    let words = ScenePrim::FixedText(FixedRun {
+        at: [rect[0] + FOLD_LABEL_INSET_PX, (rect[1] + rect[3]) / 2.0],
+        text: label.to_owned(),
+        ink: Token::TextPrimary.into(),
+        align: Align::Left,
+        font: fixed_proportional(ROW_GLYPH_PX),
+        wrap: None,
+    });
+    (hovered.then_some(hover).into_iter())
+        .chain([words])
+        .collect()
+}
+
 /// A minimized chart's strip: backdrop, edge rule, restore chevron (with hover
 /// patch) and the chart name written upwards in a tall strip or across in a
 /// flat one. `font_scale` is the theme's scale of [`FontRole::Body`].

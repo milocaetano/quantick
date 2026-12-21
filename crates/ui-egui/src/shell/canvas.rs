@@ -17,11 +17,11 @@ use quantick_chart_interaction::pane_focus::{
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::layout::TabCanvas;
-use quantick_workspace::canvas::{Hand, PANE_MENU_BUTTON_PX, RailHolds, RailLook, seat_slot};
+use quantick_workspace::canvas::{Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, seat_slot, slot_seat};
 use smallvec::SmallVec;
 
-use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneKind};
-use crate::floating_panes::model_rect;
+use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES};
+use crate::floating_panes::{model_rect, screen_rect};
 use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
@@ -100,8 +100,8 @@ struct CanvasFrame {
     time_area: Option<egui::Rect>,
     divider: Option<egui::Rect>,
     flow_band: egui::Rect,
-    collapsed_rail: Option<egui::Rect>,
-    flow_rail: Option<egui::Rect>,
+    /// The context side and the flow side folded away.
+    folded: [bool; 2],
     /// Laid out from the model's tree: no column divider, no rails.
     tree: bool,
 }
@@ -197,7 +197,7 @@ pub(crate) fn draw_canvas(
         crate::paper_hud::draw(ui.ctx(), rect.egui(), &mut tab.paper, &scale);
     }
 
-    draw_canvas_chrome(tab, tab_id, ui, &frame, &rects);
+    draw_canvas_chrome(tab, tab_id, ui, &frame, &rects, chrome);
 }
 
 /// Measure this frame's [`CanvasFrame`], clamping the split fraction so
@@ -221,8 +221,7 @@ fn canvas_frame(tab: &mut Tab, area: egui::Rect) -> CanvasFrame {
         time_area: at.time.map(band),
         divider: at.divider.map(band),
         flow_band: band(at.flow),
-        collapsed_rail: at.context_rail.map(band),
-        flow_rail: at.flow_rail.map(band),
+        folded: [at.context_folded, at.flow_folded],
         tree: false,
     }
 }
@@ -264,22 +263,6 @@ fn draw_context_column(
             .flatten();
         for (slot, band) in bands.panes.iter().enumerate().take(context_shown) {
             if tab.canvas.context_stack.heights[slot].is_collapsed() {
-                // Its hit area is the dividers' beside it, as far as they reach.
-                let near = [slot.wrapping_sub(1), slot].map(|at| bands.dividers.get(at));
-                let reach = egui::vec2(0.0, canvas_layout::COLLAPSED_HIT_PX / 2.0);
-                let hits: Vec<_> = near.iter().flatten().map(|at| at.expand2(reach)).collect();
-                let way = (true, slot + 1 < context_shown);
-                let look = RailLook::on(model_rect(*band), model_rect(column), way, 1);
-                paint_rail(ui.painter(), *band, look, rail_hot(ui.painter(), &hits));
-                let name = || Some(strip_name(tab, PaneSide::Time(slot)));
-                let words = RailHolds::of([PaneKind::Time]).words(name);
-                let canvas = &mut tab.canvas;
-                if let Some(at) =
-                    seat_slot(&canvas.model.state, &mut canvas.model.seats, Some(slot))
-                {
-                    let id = format!("pane_menu.{at}.rail");
-                    tab.ui.menus.publish_rail(id, *band, words);
-                }
                 rects.context_charts.push(None);
                 continue;
             }
@@ -742,45 +725,44 @@ fn draw_panes(
     edits
 }
 
-/// The canvas's own chrome, over the panes: the collapsed rail, the
-/// dividers, and the focus frame.
+/// The canvas's own chrome, over the panes: the focus frame, the dividers and
+/// the handles of folded charts.
 fn draw_canvas_chrome(
     tab: &mut Tab,
     tab_id: u64,
     ui: &mut egui::Ui,
     frame: &CanvasFrame,
     rects: &PaneRects,
+    chrome: &mut CanvasChrome<'_>,
 ) {
     let palette = theme::get(ui.ctx());
     let area = frame.area;
-    if let Some(rail) = frame.collapsed_rail {
-        draw_collapsed_rail(tab, tab_id, ui, rail, area, false);
-    }
-    if let Some(rail) = frame.flow_rail {
-        draw_collapsed_rail(tab, tab_id, ui, rail, area, true);
-    }
-    if frame.time_area.is_some() {
-        draw_context_dividers(tab, tab_id, ui, &rects.context_dividers);
-    }
-    if let (Some(_), Some(divider)) = (frame.time_area, frame.divider) {
-        let drawn_width = divider.center().x - area.left();
-        if frame.flow_rail.is_none() {
-            draw_canvas_divider(tab, tab_id, ui, divider, drawn_width, area.width());
-        }
-    } else if frame.tree {
-        draw_tree_seams(tab, tab_id, ui, area);
-    } else {
-        return;
-    }
     // A frame around the focused pane once another pane is on screen: the
-    // click that activates a pane has to show which one it activated.
-    if tab.drawn_panes().count() < 2 {
-        return;
-    }
+    // click that activates a pane has to show which one it activated. Under
+    // the handles, which stand on its edge.
     let focused = tab.focused_side();
-    if let Some((_, band)) = rects.pane_bands.iter().find(|(side, _)| *side == focused) {
+    let mut bands = rects.pane_bands.iter();
+    if (frame.tree || frame.split)
+        && tab.drawn_panes().count() > 1
+        && let Some((_, band)) = bands.find(|(side, _)| *side == focused)
+    {
         let prim = canvas_chrome_scene::focus_frame(boxed(*band), FOCUS_FRAME_PX);
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+    }
+    if frame.tree {
+        draw_tree_seams(tab, tab_id, ui, area, chrome);
+    }
+    let [context, flow] = frame.folded;
+    if let Some(column) = frame.time_area {
+        let stack = (column, &rects.context_dividers[..]);
+        draw_context_dividers(tab, tab_id, ui, stack, chrome);
+        if let Some(divider) = frame.divider.filter(|_| !flow) {
+            let drawn_width = divider.center().x - area.left();
+            draw_canvas_divider(tab, tab_id, ui, divider, drawn_width, area.width());
+        }
+    }
+    if context || flow {
+        draw_side_rail(tab, tab_id, ui, area, chrome, flow);
     }
 }
 
@@ -905,65 +887,84 @@ fn focus_from_pointer(
     }
 }
 
-/// The collapsed context column: a rail with a grip, and the way back.
-///
-/// A pane dragged to nothing has to leave something behind. Blender's
-/// manual puts the rule plainly — a hidden region leaves a little arrow to
-/// click — and the vertical axis in this app already refuses zero for the
-/// same reason (`quantick_chart::indicator_views::COLLAPSED_PANE_HEIGHT_PX`). Eight pixels of a
-/// 1920 px canvas is four tenths of one percent: near enough to the "size
-/// zero" a trader asks for, and not so near that the chart is gone for
-/// good.
-///
-/// The paint is 8 px wide; the *hit* area is 24 px, reaching into the
-/// chart beside it where it costs nothing but the pointer's first few
-/// pixels. A rail that photographed well but could not be hit would be a
-/// picture of an affordance rather than one.
-fn draw_collapsed_rail(
+/// One folded side of the flow pane: its handle on the canvas's edge, and the
+/// drag that opens it.
+fn draw_side_rail(
     tab: &mut Tab,
     tab_id: u64,
     ui: &egui::Ui,
-    rail: egui::Rect,
     canvas: egui::Rect,
+    chrome: &mut CanvasChrome<'_>,
     right: bool,
 ) {
-    #[cfg(test)]
-    {
-        tab.ui.collapsed_rail = Some(rail);
-    }
-    let (held, look) = tab
-        .canvas
-        .state
-        .side_rail(right, model_rect(rail), model_rect(canvas));
-    let side = [PaneSide::Time(0), PaneSide::Flow][usize::from(right)];
-    let words = held.words(|| Some(strip_name(tab, side)));
-    let reach = canvas_layout::COLLAPSED_HIT_PX.max(rail.width());
-    let hit = if right {
-        rail.with_min_x(rail.right() - reach)
-    } else {
-        rail.with_max_x(rail.left() + reach)
-    };
-    let response = ui
-        .interact(
-            hit,
-            egui::Id::unique(("canvas_divider", tab_id)),
-            egui::Sense::drag(),
-        )
-        .on_hover_text(&words);
-    if response.hovered() || response.dragged() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-    }
+    let rail = tab.canvas.state.side_rail(right, model_rect(canvas));
+    let id = egui::Id::unique(("canvas_divider", tab_id));
+    let drag = draw_rail(tab, tab_id, ui, (&rail, canvas), id, chrome);
+    let at = [0.0, canvas.width()][usize::from(right)];
+    apply_canvas_drag(tab, &drag, at, canvas.width(), rail.at());
+}
 
-    paint_rail(ui.painter(), rail, look, rail_hot(ui.painter(), &[hit]));
-    if let Some(id) = tab.canvas.state.side_rail_id(right) {
-        tab.ui.menus.publish_rail(id, rail, words);
+/// The handle of the folds on one line, over the panes, on `canvas`: its drag
+/// is answered for the caller's seam under `id`, a click opens the one chart
+/// behind it or lists them, and each keeps its restore in the scene.
+pub(super) fn draw_rail(
+    tab: &mut Tab,
+    tab_id: u64,
+    ui: &egui::Ui,
+    (rail, canvas): (&Rail, egui::Rect),
+    id: egui::Id,
+    chrome: &mut CanvasChrome<'_>,
+) -> egui::Response {
+    let area = model_rect(canvas);
+    let names: Vec<String> = (rail.slots.iter())
+        .filter_map(|slot| slot_name(tab, *slot))
+        .collect();
+    let words = rail.holds.words(&names);
+    let (grab, press) = (screen_rect(rail.grab()), screen_rect(rail.click(area)));
+    let drag = ui.interact(grab.intersect(canvas), id, egui::Sense::drag());
+    let click = ui.interact(
+        press.intersect(canvas),
+        id.with("open"),
+        egui::Sense::click(),
+    );
+    if drag.hovered() || drag.dragged() || click.hovered() {
+        let row = usize::from(!rail.flat);
+        ui.ctx().set_cursor_icon(tree::CURSORS[row]);
     }
-    let drawn_width = if right {
-        rail.left() - canvas.left()
+    let lit = rail_hot(ui.painter(), &[drag.rect, click.rect]);
+    let handle = rail.handle(area, lit);
+    let at = screen_rect(handle.rect);
+    paint_rail(ui.painter(), handle);
+    let menus = &mut tab.ui.menus;
+    for slot in &rail.slots {
+        menus.publish_rail(Rail::control_id(*slot), at, words.clone());
+    }
+    let (click, drag) = if click.hovered() {
+        (click.on_hover_text(words), drag)
     } else {
-        rail.width() / 2.0
+        (click, drag.on_hover_text(words))
     };
-    apply_canvas_drag(tab, &response, drawn_width, canvas.width());
+    if let ([slot], true) = (&rail.slots[..], click.clicked()) {
+        menus.opens.push(*slot);
+    } else if rail.slots.len() > 1 {
+        let order = tab.canvas.state.reopening(&rail.slots);
+        let rows: Vec<_> = rail.slots.iter().copied().zip(names).collect();
+        chrome.surfaces.remove_chart.with_scoped_updates(
+            tab_id,
+            |_| {},
+            |_, session| {
+                crate::pane_menu::folds(&click, (at, canvas), &rows, &order, menus, session)
+            },
+        );
+    }
+    drag
+}
+
+/// What the strip of the chart in `slot` calls it.
+fn slot_name(tab: &mut Tab, slot: PaneSlot) -> Option<String> {
+    let model = &mut tab.canvas.model;
+    let seat = slot_seat(&model.state, &mut model.seats, slot)?;
+    Some(strip_name(tab, seat.map_or(PaneSide::Flow, PaneSide::Time)))
 }
 
 /// The divider between the panes, as a resize handle.
@@ -999,81 +1000,93 @@ fn draw_canvas_divider(
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
-    apply_canvas_drag(tab, &handle, drawn_width, canvas_width);
+    apply_canvas_drag(tab, &handle, drawn_width, canvas_width, divider.center().x);
 }
 
-fn apply_canvas_drag(tab: &mut Tab, response: &egui::Response, at: f32, width: f32) {
-    let (canvas, hand) = (&mut tab.canvas, hand(response, true));
+fn apply_canvas_drag(tab: &mut Tab, response: &egui::Response, at: f32, width: f32, line: f32) {
+    let (canvas, hand) = (&mut tab.canvas, hand(response, true, line));
     let model = &mut canvas.model;
     let held = (&mut model.drag, &mut model.split_fraction);
     model.state.column_hand(held, hand, (at, width));
 }
 
-/// The horizontal dividers between context charts.
+/// The horizontal dividers between context charts, and the handles of those
+/// folded among them.
 ///
 /// Each drag moves one boundary, so the chart above and the chart below
 /// exchange height while every other boundary stays put. Registered after
 /// the pane bodies so a resize wins over the chart pan beneath its handle.
-fn draw_context_dividers(tab: &mut Tab, tab_id: u64, ui: &egui::Ui, dividers: &[egui::Rect]) {
+fn draw_context_dividers(
+    tab: &mut Tab,
+    tab_id: u64,
+    ui: &egui::Ui,
+    (column, dividers): (egui::Rect, &[egui::Rect]),
+    chrome: &mut CanvasChrome<'_>,
+) {
     let palette = theme::get(ui.ctx());
     #[cfg(test)]
     tab.ui.context_dividers.extend(dividers.iter().copied());
-
+    let id = |tab: &Tab, index: usize| {
+        let (upper, lower) = (tab.time_panes[index].id, tab.time_panes[index + 1].id);
+        egui::Id::unique(("context_divider", tab_id, upper, lower))
+    };
+    let folded = |tab: &Tab, at: usize| tab.canvas.context_stack.heights[at].is_collapsed();
+    let rails = tab.canvas.stack_rails(model_rect(column));
     for (index, divider) in dividers.iter().copied().enumerate() {
-        let upper_collapsed = tab.canvas.context_stack.heights[index].is_collapsed();
-        let lower_collapsed = tab.canvas.context_stack.heights[index + 1].is_collapsed();
-        let beside = upper_collapsed || lower_collapsed;
-        if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), !beside) {
+        if folded(tab, index) || folded(tab, index + 1) {
+            continue;
+        }
+        if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), true) {
             scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         }
-        let handle = ui
-            .interact(
-                divider.expand2(egui::vec2(
-                    0.0,
-                    if beside {
-                        canvas_layout::COLLAPSED_HIT_PX / 2.0
-                    } else {
-                        CANVAS_DIVIDER_HANDLE_PX
-                    },
-                )),
-                egui::Id::unique((
-                    "context_divider",
-                    tab_id,
-                    tab.time_panes[index].id,
-                    tab.time_panes[index + 1].id,
-                )),
-                egui::Sense::drag(),
-            )
-            .on_hover_text(if upper_collapsed {
-                "drag down to reopen the upper chart"
-            } else if lower_collapsed {
-                "drag up to reopen the lower chart"
-            } else {
-                "drag to resize the context charts"
-            });
+        let reach = egui::vec2(0.0, CANVAS_DIVIDER_HANDLE_PX);
+        let grab = divider.expand2(reach);
+        let handle = (ui.interact(grab, id(tab, index), egui::Sense::drag()))
+            .on_hover_text("drag to resize the context charts");
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
         }
-        let (hand, at) = (hand(&handle, false), divider.center().y);
-        if let Some(wanted_y) = tab.canvas.on_stack(|stack| stack.hand(index, hand, at)) {
-            let _ = tab.canvas.resize_context_pair(
-                tab_id,
-                quantick_workspace::canvas_layout::ResizeContextPair {
-                    upper_pane_id: tab.time_panes[index].id,
-                    lower_pane_id: tab.time_panes[index + 1].id,
-                    wanted_y,
-                },
-                quantick_control::envelope::ActorKind::HumanUi,
-                &tab.time_panes,
-            );
+        move_context_divider(tab, tab_id, &handle, index, divider.center().y);
+    }
+    for (rail, index) in rails {
+        if let Some(prim) =
+            canvas_chrome_scene::divider(boxed(screen_rect(rail.line)), rail.divides())
+        {
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
         }
+        let drag = draw_rail(tab, tab_id, ui, (&rail, column), id(tab, index), chrome);
+        move_context_divider(tab, tab_id, &drag, index, rail.at());
     }
 }
 
-/// The hand on `r` this frame, along x (`row`) or y.
-pub(super) fn hand(r: &egui::Response, row: bool) -> Hand {
-    let delta = [r.drag_delta().y, r.drag_delta().x][usize::from(row)];
-    Hand::of([r.drag_started(), r.dragged(), r.drag_stopped()], delta)
+/// The hand on the divider below context chart `index`, drawn at `at`.
+fn move_context_divider(tab: &mut Tab, tab_id: u64, r: &egui::Response, index: usize, at: f32) {
+    let hand = hand(r, false, at);
+    if let Some((index, wanted_y)) = tab.canvas.on_stack(|stack| stack.hand(index, hand, at)) {
+        let _ = tab.canvas.resize_context_pair(
+            tab_id,
+            quantick_workspace::canvas_layout::ResizeContextPair {
+                upper_pane_id: tab.time_panes[index].id,
+                lower_pane_id: tab.time_panes[index + 1].id,
+                wanted_y,
+            },
+            quantick_control::envelope::ActorKind::HumanUi,
+            &tab.time_panes,
+        );
+    }
+}
+
+/// The hand on `r` this frame, along x (`row`) or y, over the line at `line`.
+pub(super) fn hand(r: &egui::Response, row: bool, line: f32) -> Hand {
+    let along = |at: egui::Vec2| [at.y, at.x][usize::from(row)];
+    let origin = r.ctx.input(|input| input.pointer.press_origin());
+    Hand {
+        grab: origin.map_or(0.0, |at| along(at.to_vec2()) - line),
+        ..Hand::of(
+            [r.drag_started(), r.dragged(), r.drag_stopped()],
+            along(r.drag_delta()),
+        )
+    }
 }
 
 use crate::pane::lane_rail::{paint_rail, rail_hot};

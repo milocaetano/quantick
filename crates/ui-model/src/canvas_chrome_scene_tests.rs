@@ -1,8 +1,8 @@
 //! Golden paint lists for the canvas's own chrome: surface fills, dividers,
-//! the focus frame, and folded-pane rails.
+//! the focus frame, and the handle of a folded chart.
 use quantick_appearance::Token;
 use quantick_appearance::scene::testkit::assert_golden;
-use quantick_workspace::canvas::{CanvasRect, RailLook};
+use quantick_workspace::canvas::{CanvasRect, RailHandle};
 
 use super::*;
 
@@ -28,38 +28,29 @@ fn focus_frame_insets_by_half_the_stroke() {
     );
 }
 
+/// The handle inside its outline, in the token of its light; the count in the
+/// outline's own colour, which is what reads on both fills.
 #[test]
-fn rail_maps_workspace_marks_to_rest_and_hover_tokens() {
-    let area = CanvasRect::new(0.0, 0.0, 800.0, 600.0);
-    let box_rect = CanvasRect::new(0.0, 0.0, 8.0, 600.0);
-    let look = RailLook::on(box_rect, area, (false, true), 1);
-
-    let rest = rail(box_rect, look, false);
-    let hot = rail(box_rect, look, true);
-    assert_eq!(rest.len(), hot.len());
-    assert!(!rest.is_empty());
-
-    let rest_tokens: Vec<Token> = rest
-        .iter()
-        .map(|prim| match prim {
-            ScenePrim::Rect(_, r, Ink::Token(token, alpha)) => {
-                assert_eq!(*r, 0.0);
-                assert_eq!(*alpha, 1.0);
-                *token
-            }
-            other => panic!("unexpected rail prim: {other:?}"),
-        })
-        .collect();
-    assert!(rest_tokens.contains(&Token::RailBand));
-    assert!(rest_tokens.contains(&Token::RailGrip));
-
-    let hot_tokens: Vec<Token> = hot
-        .iter()
-        .map(|prim| match prim {
-            ScenePrim::Rect(_, _, Ink::Token(token, _)) => *token,
-            other => panic!("unexpected rail prim: {other:?}"),
-        })
-        .collect();
-    assert!(hot_tokens.contains(&Token::RailBandHover));
-    assert!(hot_tokens.contains(&Token::RailGripHover));
+fn the_fold_handle_paints_its_outline_fill_and_count() {
+    let handle = |width: f32, count, lit| RailHandle {
+        rect: CanvasRect::new(100.0, 200.0, width, 36.0),
+        radius: 2.0,
+        count,
+        lit,
+    };
+    assert_golden(
+        &fold_handle(handle(4.0, None, false)),
+        &[
+            "rect 99,199 105,237 r3 FoldHandleEdge*1",
+            "rect 100,200 104,236 r2 FoldHandle*1",
+        ],
+    );
+    assert_golden(
+        &fold_handle(handle(14.0, Some(3), true)),
+        &[
+            "rect 99,199 115,237 r3 FoldHandleEdge*1",
+            "rect 100,200 114,236 r2 FoldHandleHover*1",
+            "fixed \"3\" 107,218 Centre Proportional@11 bold FoldHandleEdge*1",
+        ],
+    );
 }

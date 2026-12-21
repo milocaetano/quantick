@@ -251,7 +251,7 @@ fn a_tree_seam_grabbed_off_centre_moves_only_as_far_as_the_pointer() {
 #[test]
 fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
     use quantick_control_handlers::layout::LayoutTab as _;
-    use quantick_workspace::canvas::{COLLAPSED_PANE_WIDTH_PX, PaneKind, tree_rails, tree_seams};
+    use quantick_workspace::canvas::{PaneKind, tree_rails, tree_seams};
     let (app, _evt, _cmd, _book) = test_app();
     let mut h = pinned_harness(app, TEST_WINDOW);
     let preset = (LAYOUT_PRESETS.iter())
@@ -280,11 +280,7 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
     );
     let rails = tree_rails(state, whole, CANVAS_DIVIDER_PX);
     assert_eq!(rails.len(), 1);
-    assert!(
-        (rails[0].rect.w - COLLAPSED_PANE_WIDTH_PX).abs() < 0.01,
-        "the column painter's rail width: {:?}",
-        rails[0].rect
-    );
+    assert_eq!(rails[0].rail.slots, [flow]);
     assert!(
         app.active_tab().reading().flow_collapsed,
         "the layout call reads the fold"
@@ -300,8 +296,8 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
             quantick_workspace::canvas::PaneMenuItem::Restore
         ))
     );
-    let rail = rails[0].rect;
-    let from = egui::pos2(rail.x + rail.w / 2.0, grab.y);
+    let handle = rails[0].rail.handle(whole, false).rect;
+    let from = egui::pos2(handle.x + handle.w / 2.0, grab.y);
     slow_drag(&mut h, from, egui::pos2(area.center().x, grab.y));
     let state = &h.state().active_tab().canvas.state;
     assert!(
@@ -312,10 +308,8 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
         .find(|(slot, _)| *slot == flow)
         .expect("the flow pane")
         .1;
-    // Pressed `grabbed` points past the seam's centre, it keeps them.
-    let grabbed = from.x - (rail.x - CANVAS_DIVIDER_PX / 2.0);
     assert!(
-        (flow_rect.x - (area.center().x - grabbed)).abs() < 1.0,
+        (flow_rect.x - area.center().x).abs() < 0.5,
         "it opened under the pointer: {flow_rect:?}"
     );
 }

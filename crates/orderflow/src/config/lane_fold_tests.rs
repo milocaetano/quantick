@@ -103,7 +103,7 @@ fn a_shown_close_lays_out_as_its_view() {
         ..LiveLaneStyle::default()
     };
     let tape = shown(LaneView::CandlesOnly);
-    assert_eq!(tape.resolved_width_px(CHART), LANE_FOLD_RAIL_PX);
+    assert_eq!(tape.resolved_width_px(CHART), 0.0);
     assert_eq!(tape.fold_rail(CHART).unwrap().side, LaneSide::Tape);
     let candles = shown(LaneView::TapeOnly);
     assert_eq!(candles.resolved_width_px(CHART), CHART);
@@ -157,7 +157,7 @@ fn a_drag_during_a_hold_stands_it_down_and_follows_the_hand() {
     let mut drag = LaneDividerDrag::begin(&held, CHART);
     assert!(drag.drag(&mut held, -292.0, CHART), "the rail opened");
     assert!(!held.market_held() && held.market_hold.stood_down);
-    assert_under_the_hand(&held, LANE_FOLD_RAIL_PX + 292.0);
+    assert_under_the_hand(&held, 292.0);
 }
 
 /// A lane beside the candles is the lane every pane always had: the same band at
@@ -176,51 +176,36 @@ fn an_open_lane_takes_exactly_the_band_it_always_took() {
     }
 }
 
-/// A view reserves what it always did, and the rail stands at the closed edge
-/// whichever way it closed. Only candles keep clear of it: the tape alone runs
-/// under its rail, its window unmoved.
+/// A closed side takes nothing: the open one has the whole chart, and the handle
+/// stands on the closed edge, pressed over its whole reach into the open side.
 #[test]
-fn one_side_alone_keeps_a_rail_at_the_closed_edge() {
-    let candles = lane(LaneView::CandlesOnly);
-    assert_eq!(candles.resolved_width_px(CHART), 0.0);
-    assert!((candles.candles_clear_px(CHART) - LANE_FOLD_RAIL_PX).abs() < 0.01);
+fn one_side_alone_takes_the_whole_chart_and_keeps_a_press_at_the_closed_edge() {
+    for (view, width, side, edge, hit) in [
+        (
+            LaneView::CandlesOnly,
+            0.0,
+            LaneSide::Tape,
+            CHART,
+            (CHART - LANE_FOLD_HIT_PX, CHART),
+        ),
+        (
+            LaneView::TapeOnly,
+            CHART,
+            LaneSide::Trail,
+            0.0,
+            (0.0, LANE_FOLD_HIT_PX),
+        ),
+    ] {
+        let alone = lane(view);
+        assert_eq!(alone.resolved_width_px(CHART), width, "{view:?}");
+        let rail = alone.fold_rail(CHART).expect("a closed side");
+        assert_eq!((rail.side, rail.edge_px), (side, edge), "{view:?}");
+        assert_eq!((rail.hit_from_px, rail.hit_to_px), hit, "{view:?}");
+        assert!(alone.fold_rail(0.0).is_none(), "no chart, no handle");
+        assert!(alone.fold_rail(f32::NAN).is_none());
+    }
     let tape = lane(LaneView::TapeOnly);
-    assert_eq!(tape.resolved_width_px(CHART), CHART);
-    assert_eq!(tape.candles_clear_px(CHART), CHART);
-
-    // Never more rail than half a tiny chart, never a rail on no chart.
-    assert!((candles.candles_clear_px(10.0) - 5.0).abs() < 0.01);
-    assert!(tape.fold_rail(0.0).is_none());
-    assert!(candles.fold_rail(f32::NAN).is_none());
     assert_eq!(tape.resolved_width_px(f32::NAN), 0.0);
-
-    let beside = LiveLaneStyle::default();
-    assert_eq!(
-        beside.candles_clear_px(CHART),
-        beside.resolved_width_px(CHART)
-    );
-}
-
-/// The rail is painted as wide as a canvas pane's and hit wider, reaching
-/// into the side that is still open.
-#[test]
-fn the_rail_sits_on_the_closed_edge_and_is_hit_wider_than_it_paints() {
-    let tape = lane(LaneView::CandlesOnly)
-        .fold_rail(CHART)
-        .expect("a rail");
-    assert_eq!(tape.side, LaneSide::Tape);
-    assert!((tape.paint_from_px - (CHART - LANE_FOLD_RAIL_PX)).abs() < 0.01);
-    assert!((tape.paint_to_px - CHART).abs() < 0.01);
-    assert!((tape.hit_from_px - (CHART - LANE_FOLD_HIT_PX)).abs() < 0.01);
-    assert!((tape.hit_to_px - CHART).abs() < 0.01);
-
-    let candles = lane(LaneView::TapeOnly).fold_rail(CHART).expect("a rail");
-    assert_eq!(candles.side, LaneSide::Trail);
-    assert_eq!(candles.paint_from_px, 0.0);
-    assert!((candles.paint_to_px - LANE_FOLD_RAIL_PX).abs() < 0.01);
-    assert_eq!(candles.hit_from_px, 0.0);
-    assert!((candles.hit_to_px - LANE_FOLD_HIT_PX).abs() < 0.01);
-    const { assert!(LANE_FOLD_HIT_PX > LANE_FOLD_RAIL_PX) };
 }
 
 /// Dragging the divider to the right is the Tape segment's click: the switch
@@ -299,7 +284,7 @@ fn a_button_closed_side_reopens_under_the_hand_with_no_snap() {
     assert!(!drag.drag(&mut style, -50.0, CHART), "a twitch on the rail");
     assert_eq!(style.view(), LaneView::CandlesOnly);
     assert!(drag.drag(&mut style, -250.0, CHART));
-    assert_under_the_hand(&style, LANE_FOLD_RAIL_PX + 300.0);
+    assert_under_the_hand(&style, 300.0);
     assert!(!drag.drag(&mut style, 300.0, CHART), "and shut again");
     assert!(style.release_drag_close());
     assert_eq!(style.view(), LaneView::CandlesOnly);
@@ -309,7 +294,7 @@ fn a_button_closed_side_reopens_under_the_hand_with_no_snap() {
     assert!(!drag.drag(&mut style, 50.0, CHART), "a twitch on the rail");
     assert_eq!(style.view(), LaneView::TapeOnly);
     assert!(drag.drag(&mut style, 250.0, CHART));
-    assert_under_the_hand(&style, CHART - LANE_FOLD_RAIL_PX - 300.0);
+    assert_under_the_hand(&style, CHART - 300.0);
 }
 
 /// Closed by a drag and reopened by a click on its rail: the default width.
@@ -486,10 +471,6 @@ fn the_divider_is_taken_on_its_band_or_on_its_rail() {
         let hit = Some((rail.hit_from_px, rail.hit_to_px));
         assert_eq!(alone.divider_hit(CHART, 5.0), hit, "{view:?}");
     }
-    let tape = lane(LaneView::CandlesOnly).fold_rail(CHART).unwrap();
-    assert!((tape.edge_px() - (CHART - LANE_FOLD_RAIL_PX)).abs() < 0.01);
-    let candles = lane(LaneView::TapeOnly).fold_rail(CHART).unwrap();
-    assert!((candles.edge_px() - LANE_FOLD_RAIL_PX).abs() < 0.01);
 }
 
 /// A drag says when the view changed, so the caller can keep the view as a

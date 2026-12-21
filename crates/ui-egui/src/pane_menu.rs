@@ -25,6 +25,8 @@ const ROW_PX: f32 = 26.0;
 const RULE_PX: f32 = 9.0;
 /// How far in from its door's right end a ⋯ sits.
 const DOOR_INSET_PX: f32 = 4.0;
+/// How far from its handle the list of folded charts hangs.
+const FOLDS_GAP_PX: f32 = 8.0;
 
 /// One tab's chart menus: a ⋯ dragged this frame to lift its chart, and
 /// every ⋯, row, restore and dialog button as drawn, for the scene.
@@ -32,6 +34,8 @@ const DOOR_INSET_PX: f32 = 4.0;
 pub(crate) struct PaneMenus {
     pub(crate) lift: Option<PaneSlot>,
     pub(crate) drawn: Vec<DrawnControl>,
+    /// The folded charts a handle or its list opens this frame, in order.
+    pub(crate) opens: Vec<PaneSlot>,
 }
 
 impl PaneMenus {
@@ -165,8 +169,7 @@ pub(crate) fn button(
     }
 }
 
-/// The menu under the ⋯ at `door`, its right edge on the door's. A press
-/// outside it, Esc or a row closes it.
+/// The menu under the ⋯ at `door`, its right edge on the door's.
 fn hang(
     ctx: &egui::Context,
     door: Rect,
@@ -176,29 +179,101 @@ fn hang(
     session: &mut UpdateSession<'_, Model>,
 ) {
     let palette = theme::get(ctx);
+    let at = (door.right_bottom() + vec2(0.0, 4.0), Align2::RIGHT_TOP);
+    popup(ctx, slot, at, 6, response, session, |ui, session| {
+        for item in pane_menu(state, slot) {
+            if item == Item::Remove {
+                let size = vec2(MENU_PX, RULE_PX);
+                let (at, _) = ui.allocate_exact_size(size, Sense::hover());
+                let prim = pane_menu_scene::separator(boxed(at));
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+            }
+            row(ui, item, (slot, menus), session);
+        }
+    });
+}
+
+/// The list a handle of more than one folded chart hangs beside it, while it
+/// is open: a row per chart by its strip's name, then all of them, `order` the
+/// one that gives each its size back.
+pub(crate) fn folds(
+    click: &egui::Response,
+    (handle, canvas): (Rect, Rect),
+    rows: &[(PaneSlot, String)],
+    order: &[PaneSlot],
+    menus: &mut PaneMenus,
+    session: &mut UpdateSession<'_, Model>,
+) {
+    let Some((key, _)) = rows.first() else {
+        return;
+    };
+    if click.clicked() {
+        session.update(Intent::ToggleMenu(*key));
+    }
+    if session.state().menu_open() != Some(*key) {
+        return;
+    }
+    let ctx = &click.ctx;
+    let palette = theme::get(ctx);
+    let measure = FontMeasure(ctx, &palette);
+    let names = rows.iter().map(|(_, name)| name.as_str());
+    let width = pane_menu_scene::fold_list_width(names, &measure);
+    let (at, pivot) = if handle.right() + width + 2.0 * FOLDS_GAP_PX < canvas.right() {
+        (
+            handle.right_center() + vec2(FOLDS_GAP_PX, 0.0),
+            Align2::LEFT_CENTER,
+        )
+    } else {
+        (
+            handle.left_center() - vec2(FOLDS_GAP_PX, 0.0),
+            Align2::RIGHT_CENTER,
+        )
+    };
+    popup(ctx, *key, (at, pivot), 4, click, session, |ui, session| {
+        let all = (order, "Open all", format!("pane_menu.{key}.open_all"));
+        let each = rows.iter().map(|(slot, name)| {
+            let id = format!("pane_menu.{slot}.{}", Item::Restore.id());
+            (std::slice::from_ref(slot), name.as_str(), id)
+        });
+        for (slots, name, id) in each.chain([all]) {
+            let size = vec2(width, pane_menu_scene::FOLD_ROW_PX);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            let prims = pane_menu_scene::fold_row(boxed(rect), response.hovered(), name);
+            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+            let restores = (slots.len() == 1).then(|| item_capability(Item::Restore));
+            menus.publish(id, name, rect, restores);
+            if response.clicked() {
+                menus.opens.extend(slots);
+                session.update(Intent::DismissMenu);
+            }
+        }
+    });
+}
+
+/// A popup of rows under `slot`'s door, its `pivot` at `at`. A press outside
+/// it and its door, Esc or a row closes it.
+fn popup(
+    ctx: &egui::Context,
+    slot: PaneSlot,
+    (at, pivot): (egui::Pos2, Align2),
+    pad: i8,
+    response: &egui::Response,
+    session: &mut UpdateSession<'_, Model>,
+    rows: impl FnOnce(&mut egui::Ui, &mut UpdateSession<'_, Model>),
+) {
     let shown = egui::Area::new(egui::Id::unique(("pane_menu_rows", slot)))
         .order(egui::Order::Foreground)
-        .fixed_pos(door.right_bottom() + vec2(0.0, 4.0))
-        .pivot(Align2::RIGHT_TOP)
+        .fixed_pos(at)
+        .pivot(pivot)
         .show(ctx, |ui| {
-            let frame = egui::Frame::popup(ui.style());
-            frame
-                .inner_margin(egui::Margin::symmetric(4, 6))
+            egui::Frame::popup(ui.style())
+                .inner_margin(egui::Margin::symmetric(4, pad))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    let rows = pane_menu(state, slot);
-                    for item in rows {
-                        if item == Item::Remove {
-                            let size = vec2(MENU_PX, RULE_PX);
-                            let (at, _) = ui.allocate_exact_size(size, Sense::hover());
-                            let prim = pane_menu_scene::separator(boxed(at));
-                            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-                        }
-                        row(ui, item, (slot, menus), session);
-                    }
+                    rows(ui, session);
                 });
         });
-    let pointer = ctx.input(|input| input.pointer.any_click());
+    let pointer = ctx.input(|input| input.pointer.any_pressed());
     let outside = !shown.response.contains_pointer() && !response.contains_pointer();
     let escape = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if (pointer && outside) || escape {

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::bubbles::{
     BubbleStyle, MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_MIN_RADIUS, MIN_BUBBLE_MAX_RADIUS,
 };
-use super::lane_fold::{LaneFold, MarketHold, OldTapeFold, beside_width_px, rail_px};
+use super::lane_fold::{LaneFold, MarketHold, OldTapeFold, beside_width_px};
 use super::lane_view::LaneView;
 use super::{MAX_BUBBLE_CLUSTER_MS, finite_clamp};
 use crate::lane_window::{DEFAULT_LIVE_LANE_ZOOM, LaneWindow};
@@ -290,7 +290,7 @@ impl LiveLaneStyle {
         }
         match self.shown_view() {
             LaneView::TapeOnly => chart_width,
-            LaneView::CandlesOnly => rail_px(chart_width),
+            LaneView::CandlesOnly => 0.0,
             LaneView::Beside => beside_width_px(chart_width, self.open_share()),
         }
     }

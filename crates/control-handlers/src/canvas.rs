@@ -517,7 +517,7 @@ pub fn view(state: &CanvasState, drawn: Drawn) -> CanvasView {
             SplitAxis::Column => CanvasDimension::Height,
         },
         resizable: seam.resizable,
-        rail_slot: seam.rail.map(|rail| rail.slot),
+        rail_slot: seam.rail,
     });
     CanvasView {
         preset_id: state.preset().map(|preset| preset.id.to_owned()),

@@ -11,7 +11,9 @@ use quantick_shell_runtime::hand_calls::{canvas_command, window_act as hand_wind
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::of_pane_ask;
-use quantick_workspace::canvas::{WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act};
+use quantick_workspace::canvas::{
+    CanvasCommand, WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act,
+};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
 /// After the canvas drew: carry out what its panes asked the window for, a
@@ -80,9 +82,15 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         .filter_map(|(slot, events)| window_act(slot, (events.moved, events.closed)))
         .collect();
     acts.extend(dropped.map(|(slot, outcome)| drop_act(slot, outcome, origin, monitor)));
+    let opens = std::mem::take(&mut app.active_tab_mut().ui.menus.opens);
+    acts.extend(
+        opens
+            .into_iter()
+            .map(|slot| CanvasCommand::Restore { slot }),
+    );
     for act in acts.into_iter().chain(hooked) {
         if let Err(error) = canvas_command(app.as_window(), act) {
-            tracing::warn!(error = %error.message, "the floating chart's act was refused");
+            tracing::warn!(error = %error.message, "the canvas act was refused");
         }
     }
     #[cfg(any(feature = "scenario-harness", test))]

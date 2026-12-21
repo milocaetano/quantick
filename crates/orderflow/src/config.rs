@@ -53,8 +53,7 @@ pub use lane::{
     MIN_LIVE_LANE_RADIUS_SCALE, MIN_LIVE_LANE_SHARE, MIN_LIVE_LANE_WIDTH_PX,
 };
 pub use lane_fold::{
-    FoldRail, LANE_FOLD_AT_PX, LANE_FOLD_HIT_PX, LANE_FOLD_RAIL_PX, LaneDividerDrag, LaneFold,
-    MarketHold, OldTapeFold,
+    FoldRail, LANE_FOLD_AT_PX, LANE_FOLD_HIT_PX, LaneDividerDrag, LaneFold, MarketHold, OldTapeFold,
 };
 pub use lane_view::{LaneSide, LaneView};
 

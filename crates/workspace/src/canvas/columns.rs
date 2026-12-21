@@ -3,7 +3,7 @@
 //! and whether the column painter draws a canvas at all. The window keeps
 //! the split and the focus; what they become is decided here.
 
-use super::metrics::{COLLAPSE_AT_PX, COLLAPSED_PANE_WIDTH_PX, MIN_PANE_WIDTH_PX};
+use super::metrics::{COLLAPSE_AT_PX, MIN_PANE_WIDTH_PX};
 use super::presets::{LayoutPreset, PaneKind};
 use super::rail::Hand;
 use super::state::CanvasState;
@@ -103,7 +103,8 @@ impl CanvasState {
             let from = self.flow_side_folds();
             *hold = Some(ColumnHold {
                 at,
-                travel: 0.0,
+                // A rail opens under the pointer, not beside it.
+                travel: if from.0 || from.1 { hand.grab } else { 0.0 },
                 from,
                 split: *split,
             });
@@ -138,7 +139,7 @@ impl CanvasState {
 /// column folded (`from`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ColumnDrag {
-    /// Nothing: a drag from a rail still pressed against its own edge.
+    /// Nothing: a drag from a rail no further in than its own edge.
     Hold,
     FoldContext,
     FoldFlow,
@@ -151,8 +152,7 @@ pub enum ColumnDrag {
 /// held to [`MIN_PANE_WIDTH_PX`] where the canvas affords two.
 #[must_use]
 pub fn column_drag(wanted_px: f32, width: f32, from: (bool, bool)) -> ColumnDrag {
-    let pressed = COLLAPSED_PANE_WIDTH_PX / 2.0;
-    if (from.0 && wanted_px <= pressed) || (from.1 && width - wanted_px <= pressed) {
+    if (from.0 && wanted_px <= 0.0) || (from.1 && wanted_px >= width) {
         return ColumnDrag::Hold;
     }
     if wanted_px < COLLAPSE_AT_PX {

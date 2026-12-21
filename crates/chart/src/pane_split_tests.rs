@@ -5,7 +5,7 @@ use super::{fit_width, resolve};
 use crate::flow_band::TRAIL_CANDLES_MIN_PX;
 use crate::flow_geometry::FlowRect;
 use crate::price_axis_fit::tape_only_candles_px;
-use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneView, LiveLaneStyle};
+use quantick_orderflow::{LaneView, LiveLaneStyle};
 
 const CHART: FlowRect = FlowRect {
     left: 20.0,
@@ -30,7 +30,6 @@ fn lane(edit: impl FnOnce(&mut LiveLaneStyle)) -> Option<LiveLaneStyle> {
 fn the_split_follows_the_lane_view_and_the_strip() {
     let beside = LiveLaneStyle::default().resolved_width_px(CHART.width());
     let divider = CHART.right - beside;
-    let rail = CHART.right - LANE_FOLD_RAIL_PX;
     let floor = CHART.left + TRAIL_CANDLES_MIN_PX;
     let rows = [
         ("no lane", None, STRIP_PX, None, None, None),
@@ -61,13 +60,13 @@ fn the_split_follows_the_lane_view_and_the_strip() {
             Some(floor),
         ),
         (
-            "tape off: no divider, only the rail kept clear",
+            "tape off: no divider, the candles take the whole chart",
             lane(|lane| {
                 lane.set_enabled(false);
             }),
             STRIP_PX,
             None,
-            Some(rail),
+            None,
             None,
         ),
         (
@@ -86,9 +85,9 @@ fn the_split_follows_the_lane_view_and_the_strip() {
             "a drag-close carves the committed view",
             lane(|lane| lane.drag_close = Some(LaneView::CandlesOnly)),
             STRIP_PX,
-            Some(rail),
-            Some(rail - STRIP_PX),
-            Some(rail - STRIP_PX),
+            Some(CHART.right),
+            Some(CHART.right - STRIP_PX),
+            Some(CHART.right - STRIP_PX),
         ),
     ];
     for (row, lane, strip_px, divider, candles_right, strip_left) in rows {

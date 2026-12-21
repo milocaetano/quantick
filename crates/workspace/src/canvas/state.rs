@@ -400,7 +400,7 @@ impl CanvasState {
     }
 
     /// Bring a maximized pane back to its place, folded if it was; else
-    /// unfold a minimized pane, or every pane of the rail it folded to.
+    /// unfold a minimized pane, or one folded to a rail at the size it had.
     ///
     /// # Errors
     /// The canvas holds no such pane.

@@ -300,7 +300,7 @@ fn the_lane_divider_resizes_under_an_armed_ticket_and_over_a_line() {
 /// it the candles, each resting at the pointer's price.
 #[test]
 fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
-    use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneFold};
+    use quantick_orderflow::LaneFold;
     for fold in [LaneFold::Candles, LaneFold::Tape] {
         let mut h = tape_app(TapeMode::Chart);
         h.state_mut()
@@ -315,8 +315,8 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
             .expect("laid out")
             .egui();
         let rail = match fold {
-            LaneFold::Candles => chart.left() + LANE_FOLD_RAIL_PX / 2.0,
-            _ => chart.right() - LANE_FOLD_RAIL_PX / 2.0,
+            LaneFold::Candles => chart.left() + 4.0,
+            _ => chart.right() - 4.0,
         };
         let on_rail = at_x(h.state(), rail);
         click_with(&mut h, on_rail, egui::Modifiers::SHIFT);

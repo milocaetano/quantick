@@ -117,8 +117,8 @@ fn the_tape_view_window_moves_the_view_and_is_not_filed() {
 /// brings both sides back at the default width whatever width the lane had.
 #[test]
 fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_default() {
+    use quantick_orderflow::LaneView;
     use quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE;
-    use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneView};
     let (mut h, _, _) = tape_split();
     let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
@@ -138,11 +138,7 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
         !lane_of(h.state()).enabled,
         "the very switch the segment reads"
     );
-    let edge = divider(h.state()).expect("the rail's edge");
-    assert!(
-        (edge - (chart.right() - LANE_FOLD_RAIL_PX)).abs() < 0.5,
-        "{edge}"
-    );
+    assert_eq!(divider(h.state()), None, "the candles take the whole chart");
     let scene = observer_scene(h.state());
     assert_eq!(scene_control(&scene, &rail)["label"], "Tape rail");
     assert_eq!(
@@ -181,15 +177,21 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
     let scene = observer_scene(h.state());
     assert_eq!(scene_control(&scene, &rail)["label"], "Trail rail");
 
-    click_at(&mut h, egui::pos2(chart.left() + 4.0, y));
+    // A hand's jitter inside a click is still a click.
+    let at = egui::pos2(chart.left() + 4.0, y);
+    let to = at + egui::vec2(2.0, 1.0);
+    let moved = |at| egui::Event::PointerMoved(at);
+    step_events(&mut h, vec![moved(at)]);
+    step_events(&mut h, vec![pointer_button(at, true)]);
+    step_events(&mut h, vec![moved(to)]);
+    step_events(&mut h, vec![pointer_button(to, false)]);
     h.step();
     assert_eq!(view_of(h.state()), LaneView::Beside);
     assert_eq!(lane_of(h.state()).width_share, DEFAULT_LIVE_LANE_SHARE);
 }
 
 /// A side closed by button reopens by dragging its rail: the rail takes the
-/// drag and the tape opens under the hand. The width the drag lands on is
-/// `lane_fold_tests::a_button_closed_side_reopens_under_the_hand_with_no_snap`'s.
+/// drag and the tape opens under the hand.
 #[test]
 fn a_button_closed_side_reopens_by_dragging_its_rail() {
     use quantick_orderflow::LaneView;
@@ -209,7 +211,7 @@ fn a_button_closed_side_reopens_by_dragging_its_rail() {
         assert_eq!(view_of(h.state()), LaneView::Beside, "{closed:?}");
         let divider = (h.state().active_tab().flow_pane.frame.lane_divider_x).unwrap();
         assert!(
-            (divider - drop).abs() < 6.0,
+            (divider - drop).abs() < 0.5,
             "{closed:?}: {divider} at {drop}"
         );
     }
@@ -290,7 +292,7 @@ fn the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back() {
 /// and jump-to-live chip leave the strip to the rail meanwhile.
 #[test]
 fn closed_candles_keep_their_view_and_leave_the_strip_to_their_rail() {
-    use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneFold};
+    use quantick_orderflow::LaneFold;
     let (mut h, _, _) = tape_split();
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     let total = pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
@@ -304,7 +306,7 @@ fn closed_candles_keep_their_view_and_leave_the_strip_to_their_rail() {
     );
     let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
     let output = frame(&mut h);
-    let candle_strip = (chart.left() - 100.0, chart.left() + LANE_FOLD_RAIL_PX);
+    let candle_strip = (chart.left() - 100.0, chart.left());
     assert!(lane_texts(&output, egui::Rect::EVERYTHING).contains(&"» live".to_owned()));
 
     set_fold(h.state_mut(), LaneFold::Candles);
@@ -326,11 +328,11 @@ fn closed_candles_keep_their_view_and_leave_the_strip_to_their_rail() {
     );
 }
 
-/// A closed tape writes no time under its rail: the lane's labels go with the
+/// A closed tape writes no time past the candles: the lane's labels go with the
 /// lane and come back with it.
 #[test]
 fn a_closed_tape_leaves_the_strip_to_its_rail() {
-    use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneFold};
+    use quantick_orderflow::LaneFold;
     let (mut h, _, _) = tape_split();
     let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
     let divider = (h.state().active_tab().flow_pane.frame.lane_divider_x).unwrap();
@@ -341,7 +343,7 @@ fn a_closed_tape_leaves_the_strip_to_its_rail() {
     set_fold(h.state_mut(), LaneFold::Tape);
     h.step();
     let output = frame(&mut h);
-    let rail = (chart.right() - LANE_FOLD_RAIL_PX, chart.right() + 100.0);
+    let rail = (chart.right(), chart.right() + 100.0);
     let crowded = strip_texts(h.state(), &output, rail);
     assert!(crowded.is_empty(), "{crowded:?}");
 }

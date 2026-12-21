@@ -1,10 +1,10 @@
-//! The canvas's own chrome as scene prims, in window points: folded-pane
-//! rails, column and tree dividers, the focus frame, and bare surface fills
+//! The canvas's own chrome as scene prims, in window points: folded panes'
+//! handles, column and tree dividers, the focus frame, and bare surface fills
 //! (overlay takeovers, placeholders, and the flow pane's backdrop).
+use quantick_appearance::FontFamily;
 use quantick_appearance::Token;
-use quantick_appearance::rail::rail_inks;
-use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
-use quantick_workspace::canvas::{CanvasRect, RailLook, rail_marks};
+use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke};
+use quantick_workspace::canvas::{HANDLE_OUTLINE_PX, RailHandle};
 
 /// A solid rectangular backdrop with sharp corners.
 #[must_use]
@@ -32,20 +32,41 @@ pub fn focus_frame([left, top, right, bottom]: [f32; 4], width_px: f32) -> Scene
     )
 }
 
-/// A folded side's rail: the workspace's marks for `look`, lit while `hot`.
+/// Size of the count on a handle, in fixed points.
+const HANDLE_COUNT_FONT_PX: f32 = 11.0;
+
+/// The handle of folded panes: its outline, its fill and the count on it.
 #[must_use]
-pub fn rail(rect: CanvasRect, look: RailLook, hot: bool) -> Vec<ScenePrim> {
-    let inks = rail_inks(hot);
-    rail_marks(rect, look)
-        .into_iter()
-        .map(|(mark, ink)| {
-            ScenePrim::Rect(
-                [mark.x, mark.y, mark.right(), mark.bottom()],
-                0.0,
-                inks[ink.index()].into(),
-            )
-        })
-        .collect()
+pub fn fold_handle(handle: RailHandle) -> Vec<ScenePrim> {
+    let (at, rim) = (handle.rect, HANDLE_OUTLINE_PX);
+    let fill = if handle.lit {
+        Token::FoldHandleHover
+    } else {
+        Token::FoldHandle
+    };
+    let around = [at.x - rim, at.y - rim, at.right() + rim, at.bottom() + rim];
+    let within = [at.x, at.y, at.right(), at.bottom()];
+    let edge = Token::FoldHandleEdge;
+    let mut prims = vec![
+        ScenePrim::Rect(around, handle.radius + rim, edge.into()),
+        ScenePrim::Rect(within, handle.radius, fill.into()),
+    ];
+    if let Some(count) = handle.count {
+        prims.push(ScenePrim::FixedText(FixedRun {
+            at: [at.x + at.w / 2.0, at.y + at.h / 2.0],
+            text: count.to_string(),
+            ink: edge.into(),
+            align: Align::Centre,
+            font: FixedFont {
+                family: FontFamily::Proportional,
+                size: HANDLE_COUNT_FONT_PX,
+                bold: true,
+                italic: false,
+            },
+            wrap: None,
+        }));
+    }
+    prims
 }
 
 #[cfg(test)]

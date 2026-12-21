@@ -33,9 +33,8 @@ pub fn plot_lane_view(lane: &LiveLaneStyle) -> LaneView {
 /// The split of `chart` for a pane with `lane`, or none, and a live strip
 /// `live_strip_px` wide reaching down to `strip_top`.
 ///
-/// The candles first keep clear of the lane, or of a closed tape's rail, which
-/// no lane reserves; beside the tape the trail's strip then stops them at its
-/// left edge.
+/// The candles first keep clear of the lane; beside the tape the trail's strip
+/// then stops them at its left edge.
 #[must_use]
 pub fn resolve(
     chart: FlowRect,
@@ -43,9 +42,8 @@ pub fn resolve(
     lane: Option<&LiveLaneStyle>,
     live_strip_px: f32,
 ) -> PaneSplit {
-    let clear_px = lane.map_or(0.0, |lane| lane.candles_clear_px(chart.width()));
     let divider = divider(chart, lane);
-    let mut candles_right = lane_divider_x(chart, clear_px);
+    let mut candles_right = divider;
     let trail = trail_strip(lane.map(plot_lane_view), chart.left, divider, live_strip_px);
     let live_strip = trail.map(|(left, right)| {
         candles_right = Some(left);
@@ -67,10 +65,11 @@ pub fn resolve(
 /// Where the tape's divider stands on `chart` for `lane`; `None` without a tape.
 #[must_use]
 pub fn divider(chart: FlowRect, lane: Option<&LiveLaneStyle>) -> Option<f32> {
-    lane_divider_x(
-        chart,
-        lane.map_or(0.0, |lane| lane.resolved_width_px(chart.width())),
-    )
+    let lane = lane?;
+    // A drag showing the tape closed still holds its divider, at the edge.
+    let held = lane.drag_close.is_some() && lane.shown_view() == LaneView::CandlesOnly;
+    let width = lane.resolved_width_px(chart.width());
+    lane_divider_x(chart, width).or_else(|| held.then_some(chart.right))
 }
 
 /// The width the candles' price axis fits: tape only fits the candles the
