@@ -8,7 +8,6 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::{envelope::ActorKind, error::ControlError, wire::WireU64};
 use quantick_control_handlers::{
     OpenTabs, TabDirectory,
-    canvas::{CanvasHost, owner::CanvasOwner},
     deal_recorder::{DealRecorder, DealRecordingPort},
     desk::{Desk, DeskOwner},
     layout::{CanvasReading, LayoutHost, LayoutOwner, LayoutTab},
@@ -21,8 +20,6 @@ use quantick_control_handlers::{
     settings::{SettingsOwner, SettleError},
     strategy_describe::StrategyDescribeHost,
     trade::{PaperHost, PaperOwner, TradeDesk},
-    widgets::WidgetError,
-    window_act::{WindowHost, WindowOwner},
     workspace_book::{WorkspaceOwner, Workspaces},
 };
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
@@ -31,7 +28,6 @@ use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsRea
 use quantick_control_wire::strategy_describe::{
     Command as DescribeCommand, Phase as DescribePhase, Status as DescribeStatus,
 };
-use quantick_control_wire::workspace::LayoutPickerResult;
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::{
@@ -41,7 +37,6 @@ use quantick_paper::{
 use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
 use quantick_session::strategy_desk::{Asset, StrategyDeskCommand};
 use quantick_session::tab::test_support::test_config;
-use quantick_session::window_act::WindowAct;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::history_run::Press;
@@ -54,10 +49,7 @@ use quantick_stores::{
 };
 use quantick_ui_model::command::UiCommand;
 use quantick_workspace::{
-    canvas::{
-        CanvasCommand, CanvasRect, CanvasRefusal, CanvasState, Drawn, LAYOUT_PRESETS, LayoutPreset,
-        preset,
-    },
+    canvas::{LAYOUT_PRESETS, LayoutPreset},
     layout_document::{LayoutBook, LayoutError, LayoutId},
 };
 
@@ -67,11 +59,8 @@ struct FakeHost {
     config: AppConfig,
     added: AddedSymbols,
     symbols_path: PathBuf,
-    acts: Vec<WindowAct>,
-    act_result: bool,
     palette_present: bool,
     palette_shown: Vec<(String, Option<SwitchTarget>)>,
-    canvas_state: Option<CanvasState>,
     toasts: Vec<String>,
     layout_book: LayoutBook,
     preset_picked: Vec<&'static str>,
@@ -95,11 +84,8 @@ impl Default for FakeHost {
             config: test_config(),
             added: AddedSymbols::default(),
             symbols_path: PathBuf::new(),
-            acts: Vec::new(),
-            act_result: false,
             palette_present: false,
             palette_shown: Vec::new(),
-            canvas_state: None,
             toasts: Vec::new(),
             layout_book: LayoutBook::default(),
             preset_picked: Vec::new(),
@@ -139,25 +125,6 @@ impl std::ops::Deref for FakeTradeDesk {
 impl std::ops::DerefMut for FakeTradeDesk {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
-    }
-}
-
-impl WindowOwner for FakeHost {
-    fn act(&mut self, act: WindowAct) -> bool {
-        self.acts.push(act);
-        self.act_result
-    }
-}
-
-impl WindowHost for FakeHost {
-    fn surfaces(&mut self) -> Box<dyn WindowOwner + '_> {
-        Box::new(self)
-    }
-}
-
-impl WindowOwner for &mut FakeHost {
-    fn act(&mut self, act: WindowAct) -> bool {
-        (**self).act(act)
     }
 }
 
@@ -503,59 +470,6 @@ impl SessionTab for NoMarketTab {
     }
 }
 
-struct FakeCanvas<'a>(&'a mut CanvasState);
-
-impl CanvasOwner for FakeCanvas<'_> {
-    fn state(&self) -> &CanvasState {
-        self.0
-    }
-    fn drawn(&self) -> Drawn {
-        Drawn {
-            area: CanvasRect::new(0.0, 0.0, 800.0, 600.0),
-            columns: false,
-        }
-    }
-    fn saved(&self) -> Option<CanvasState> {
-        None
-    }
-    fn unsaved(&self) -> bool {
-        false
-    }
-    fn origin(&self) -> (f32, f32) {
-        (0.0, 0.0)
-    }
-    fn monitor(&self, _: CanvasRect) -> Option<String> {
-        None
-    }
-    fn pick_layout(&mut self, preset: &'static LayoutPreset) {
-        *self.0 = CanvasState::from_preset(preset);
-    }
-    fn show_widget(&mut self, _: &'static str) -> Result<(), WidgetError> {
-        Ok(())
-    }
-    fn act(
-        &mut self,
-        saved: Option<&CanvasState>,
-        command: CanvasCommand,
-    ) -> Result<(bool, Option<u32>), CanvasRefusal> {
-        self.0.execute(saved, self.drawn(), command)
-    }
-    fn open_window_menu(&mut self) -> bool {
-        false
-    }
-    fn picker_read(&self) -> LayoutPickerResult {
-        panic!("UiCommand::Canvas does not read the picker")
-    }
-}
-
-impl CanvasHost for FakeHost {
-    fn canvas_owner(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
-        self.canvas_state
-            .as_mut()
-            .map(|state| Box::new(FakeCanvas(state)) as Box<dyn CanvasOwner + '_>)
-    }
-}
-
 struct FakeAttention<'a>(&'a mut Vec<String>);
 
 impl Attention for FakeAttention<'_> {
@@ -636,18 +550,6 @@ fn history_press_without_a_tab_to_lend_changes_nothing() {
 }
 
 #[test]
-fn window_command_forwards_act_and_returns_changed_flag() {
-    let mut host = FakeHost {
-        act_result: true,
-        ..Default::default()
-    };
-    let changed =
-        execute(&mut host, UiCommand::Window(WindowAct::ToggleDock)).expect("window act succeeds");
-    assert!(changed);
-    assert_eq!(host.acts, vec![WindowAct::ToggleDock]);
-}
-
-#[test]
 fn show_market_palette_forwards_query_when_available() {
     let mut host = FakeHost {
         palette_present: true,
@@ -685,34 +587,6 @@ fn switch_market_refuses_when_active_tab_has_no_market() {
     let error = execute(&mut host, UiCommand::switch_market())
         .expect_err("switch mode without a listed live tab must be refused");
     assert!(!error.message.is_empty());
-}
-
-#[test]
-fn canvas_command_applies_to_active_canvas_and_refuses_when_unavailable() {
-    let mut missing = FakeHost::default();
-    let error = execute(
-        &mut missing,
-        UiCommand::Canvas(CanvasCommand::Float {
-            slot: 0,
-            rect: None,
-        }),
-    )
-    .expect_err("missing canvas must be refused");
-    assert!(!error.message.is_empty());
-
-    let mut host = FakeHost {
-        canvas_state: Some(CanvasState::from_preset(preset("time+flow").unwrap())),
-        ..Default::default()
-    };
-    let changed = execute(
-        &mut host,
-        UiCommand::Canvas(CanvasCommand::Float {
-            slot: 0,
-            rect: None,
-        }),
-    )
-    .expect("float command succeeds");
-    assert!(changed);
 }
 
 #[test]

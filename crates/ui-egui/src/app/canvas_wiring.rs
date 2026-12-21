@@ -7,10 +7,10 @@ use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_wire::{command::Invoke, indicator_guide};
+use quantick_shell_runtime::hand_calls::{canvas_command, window_act as hand_window_act};
 use quantick_shell_runtime::layer_wiring::LayerWiring;
-use quantick_shell_runtime::ui_commands::execute;
 use quantick_stores::candle_settings::ChartSettingsTab;
-use quantick_ui_model::command::{UiCommand, of_pane_ask};
+use quantick_ui_model::command::of_pane_ask;
 use quantick_workspace::canvas::{WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
@@ -81,7 +81,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         .collect();
     acts.extend(dropped.map(|(slot, outcome)| drop_act(slot, outcome, origin, monitor)));
     for act in acts.into_iter().chain(hooked) {
-        if let Err(error) = execute(app.as_window(), UiCommand::Canvas(act)) {
+        if let Err(error) = canvas_command(app.as_window(), act) {
             tracing::warn!(error = %error.message, "the floating chart's act was refused");
         }
     }
@@ -140,7 +140,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
             },
         );
     }
-    if let Some(error) = act.and_then(|a| execute(app.as_window(), UiCommand::Canvas(a)).err()) {
+    if let Some(error) = act.and_then(|a| canvas_command(app.as_window(), a).err()) {
         tracing::warn!(error = %error.message, "the chart menu's act was refused");
     }
 }
@@ -163,7 +163,7 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
     let mut guides = Vec::new();
     for (side, pane_id, ask) in asks {
         if let Some(act) = of_pane_ask(ask, side == focused) {
-            _ = execute(app.as_window(), UiCommand::Window(act));
+            _ = hand_window_act(app.as_window(), act);
             continue;
         }
         let mut calls = app.workspace_calls().bound();
@@ -228,7 +228,7 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
         },
         |_, session| crate::add_widget::hang(ctx, &rows, &mut app.chrome.add_menu, session),
     );
-    if let Some(Err(error)) = picked.map(|act| execute(app.as_window(), UiCommand::Canvas(act))) {
+    if let Some(Err(error)) = picked.map(|act| canvas_command(app.as_window(), act)) {
         tracing::warn!(error = %error.message, "the add menu's widget was refused");
     }
 }

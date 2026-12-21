@@ -30,8 +30,8 @@ impl WindowOwner for Door<'_> {
     }
 }
 
-impl WindowHost for FakeSurfaces {
-    fn surfaces(&mut self) -> Box<dyn WindowOwner + '_> {
+impl Lend<Surfaces> for FakeSurfaces {
+    fn lend(&mut self) -> Box<dyn WindowOwner + '_> {
         Box::new(Door(self))
     }
 }

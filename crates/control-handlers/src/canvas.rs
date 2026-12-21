@@ -7,7 +7,7 @@ pub mod owner;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::lend::lent_host;
+use crate::lend::{Family, Lend};
 use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
@@ -20,6 +20,7 @@ use quantick_control_wire::canvas::{
     ResizePaneInput, SEAM_DRAG, SHARE_DECIMAL_PLACES, SeamDragInput, WindowMenuInput,
     WindowMenuResult,
 };
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::workspace::{
     CanvasDimension, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto,
     CanvasView, LayoutPickerResult,
@@ -37,34 +38,74 @@ fn unavailable() -> ControlError {
     ControlError::invalid_request("the workspace canvas is unavailable")
 }
 
-lent_host! {
-    /// What the window lends the canvas capabilities.
-    pub trait CanvasHost {
-        /// The owner, borrowed for one call; `None` for a host without a canvas.
-        fn canvas_owner(&mut self) -> Option<Box<dyn owner::CanvasOwner + '_>> {
-            None
-        }
-        /// Open the window menu at the toolbar's list door; answers whether it is up.
-        fn open_window_menu(&mut self) -> Result<bool, ControlError> {
-            Ok(owner::lend(self)?.open_window_menu())
-        }
+/// The canvas family: every call borrows the owner of the active tab's
+/// canvas, when the window has one.
+pub struct Canvas;
 
-        /// The active tab's layout picker, as the toolbar draws it.
-        fn layout_picker(&mut self) -> Result<LayoutPickerResult, ControlError> {
-            Ok(owner::lend(self)?.picker_read())
-        }
+impl Family for Canvas {
+    type Lent<'a> = Option<Box<dyn owner::CanvasOwner + 'a>>;
+}
 
-        /// Apply `command` to the active tab's canvas and answer the canvas after.
-        fn act_on_canvas(&mut self, command: CanvasCommand) -> Result<CanvasResult, ControlError> {
-            owner::answer(&mut *owner::lend(self)?, command)
+/// Open the window menu at the toolbar's list door; answers whether it is up.
+///
+/// # Errors
+/// The window has no canvas.
+pub fn open_window_menu<H: Lend<Canvas> + ?Sized>(host: &mut H) -> Result<bool, ControlError> {
+    Ok(owner::lend(host)?.open_window_menu())
+}
+
+/// The active tab's layout picker, as the toolbar draws it.
+///
+/// # Errors
+/// The window has no canvas.
+pub fn layout_picker<H: Lend<Canvas> + ?Sized>(
+    host: &mut H,
+) -> Result<LayoutPickerResult, ControlError> {
+    Ok(owner::lend(host)?.picker_read())
+}
+
+/// Apply `command` to the active tab's canvas and answer the canvas after.
+///
+/// # Errors
+/// The window has no canvas, or the canvas refuses the command.
+pub fn act_on_canvas<H: Lend<Canvas> + ?Sized>(
+    host: &mut H,
+    command: CanvasCommand,
+) -> Result<CanvasResult, ControlError> {
+    owner::answer(&mut *owner::lend(host)?, command)
+}
+
+/// The call that runs `command` as the trader's hand, or the command back
+/// when no call is made for it: a drag's geometry stays the owner's, one act
+/// a frame, never a journal row each.
+///
+/// # Errors
+/// The command itself, for the caller to hand to the owner.
+pub fn by_hand(command: CanvasCommand) -> Result<Invoke, CanvasCommand> {
+    let on_slot = |spec: Spec, slot| Invoke::new(CommandId::new(spec.id), &PaneInput { slot });
+    Ok(match command {
+        CanvasCommand::PickLayout { preset_id } => Invoke::new(
+            CommandId::new(PICK_LAYOUT.id),
+            &PickLayoutInput { preset_id },
+        ),
+        CanvasCommand::Minimize { slot } => on_slot(MINIMIZE, slot),
+        CanvasCommand::Maximize { slot } => on_slot(MAXIMIZE, slot),
+        CanvasCommand::Restore { slot } => on_slot(RESTORE, slot),
+        CanvasCommand::Return { slot } => on_slot(RETURN, slot),
+        CanvasCommand::Remove { slot, confirm } => Invoke::new(
+            CommandId::new(REMOVE.id),
+            &RemovePaneInput { slot, confirm },
+        ),
+        CanvasCommand::AddWidget { widget_id } => {
+            Invoke::new(CommandId::new(ADD_WIDGET.id), &AddWidgetInput { widget_id })
         }
-    }
-    impl From;
+        other => return Err(other),
+    })
 }
 
 /// Dock every canvas capability. The window menu is presentation and never
 /// enters a replay's trace; the canvas edits are traced like layout edits.
-pub fn register<H: CanvasHost + ?Sized, A: JournalAccess>(
+pub fn register<H: Lend<Canvas> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call::<WindowMenuInput, _, _>(registry)?;
@@ -84,7 +125,7 @@ pub fn register<H: CanvasHost + ?Sized, A: JournalAccess>(
     dock_call::<SeamDragInput, _, _>(registry)
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for WindowMenuInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for WindowMenuInput {
     type Input = Self;
     type Answer = WindowMenuResult;
     const SPEC: CallSpec = CallSpec::untraced(OPEN_WINDOW_MENU);
@@ -94,12 +135,12 @@ impl<H: CanvasHost + ?Sized> Call<H> for WindowMenuInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<WindowMenuResult, ControlError> {
-        let open = app.open_window_menu()?;
+        let open = open_window_menu(app)?;
         Ok(WindowMenuResult { open })
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for LayoutPickerInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for LayoutPickerInput {
     type Input = Self;
     type Answer = LayoutPickerResult;
     const SPEC: CallSpec = CallSpec::untraced(LAYOUT_PICKER);
@@ -109,11 +150,11 @@ impl<H: CanvasHost + ?Sized> Call<H> for LayoutPickerInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutPickerResult, ControlError> {
-        app.layout_picker()
+        layout_picker(app)
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for PickLayoutInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for PickLayoutInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(PICK_LAYOUT);
@@ -124,7 +165,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for PickLayoutInput {
         _: &mut CallCx<'_, A>,
     ) -> Result<CanvasResult, ControlError> {
         let preset_id = input.preset_id;
-        app.act_on_canvas(CanvasCommand::PickLayout { preset_id })
+        act_on_canvas(app, CanvasCommand::PickLayout { preset_id })
     }
 }
 
@@ -142,7 +183,7 @@ const ON_SLOT: [(Spec, SlotAct); 4] = [
     (RETURN, |slot| CanvasCommand::Return { slot }),
 ];
 
-impl<H: CanvasHost + ?Sized, const N: usize> Call<H> for OnSlot<N> {
+impl<H: Lend<Canvas> + ?Sized, const N: usize> Call<H> for OnSlot<N> {
     type Input = PaneInput;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(ON_SLOT[N].0);
@@ -152,11 +193,11 @@ impl<H: CanvasHost + ?Sized, const N: usize> Call<H> for OnSlot<N> {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<CanvasResult, ControlError> {
-        app.act_on_canvas(ON_SLOT[N].1(input.slot))
+        act_on_canvas(app, ON_SLOT[N].1(input.slot))
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for RemovePaneInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for RemovePaneInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(REMOVE);
@@ -167,11 +208,11 @@ impl<H: CanvasHost + ?Sized> Call<H> for RemovePaneInput {
         _: &mut CallCx<'_, A>,
     ) -> Result<CanvasResult, ControlError> {
         let RemovePaneInput { slot, confirm } = input;
-        app.act_on_canvas(CanvasCommand::Remove { slot, confirm })
+        act_on_canvas(app, CanvasCommand::Remove { slot, confirm })
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for AddWidgetInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for AddWidgetInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(ADD_WIDGET);
@@ -182,11 +223,11 @@ impl<H: CanvasHost + ?Sized> Call<H> for AddWidgetInput {
         _: &mut CallCx<'_, A>,
     ) -> Result<CanvasResult, ControlError> {
         let AddWidgetInput { widget_id } = input;
-        app.act_on_canvas(CanvasCommand::AddWidget { widget_id })
+        act_on_canvas(app, CanvasCommand::AddWidget { widget_id })
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for FloatPaneInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for FloatPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(FLOAT);
@@ -198,11 +239,11 @@ impl<H: CanvasHost + ?Sized> Call<H> for FloatPaneInput {
     ) -> Result<CanvasResult, ControlError> {
         let FloatPaneInput { slot, rect } = input;
         let rect = rect_of(rect)?;
-        app.act_on_canvas(CanvasCommand::Float { slot, rect })
+        act_on_canvas(app, CanvasCommand::Float { slot, rect })
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for DockPaneInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for DockPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(DOCK);
@@ -214,7 +255,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for DockPaneInput {
     ) -> Result<CanvasResult, ControlError> {
         let target = dock_target(&input)?;
         let slot = input.slot;
-        app.act_on_canvas(CanvasCommand::Dock { slot, target })
+        act_on_canvas(app, CanvasCommand::Dock { slot, target })
     }
 }
 
@@ -243,7 +284,7 @@ const fn edge_of(edge: CanvasEdge) -> Edge {
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for ParkPaneInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for ParkPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(PARK);
@@ -255,11 +296,11 @@ impl<H: CanvasHost + ?Sized> Call<H> for ParkPaneInput {
     ) -> Result<CanvasResult, ControlError> {
         let ParkPaneInput { slot, corner } = input;
         let corner = corner_of(corner);
-        app.act_on_canvas(CanvasCommand::Park { slot, corner })
+        act_on_canvas(app, CanvasCommand::Park { slot, corner })
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for PopOutInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for PopOutInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(POP_OUT);
@@ -281,15 +322,18 @@ impl<H: CanvasHost + ?Sized> Call<H> for PopOutInput {
         {
             return Err(ControlError::invalid_request("monitor names no monitor"));
         }
-        app.act_on_canvas(CanvasCommand::PopOut {
-            slot,
-            monitor,
-            rect,
-        })
+        act_on_canvas(
+            app,
+            CanvasCommand::PopOut {
+                slot,
+                monitor,
+                rect,
+            },
+        )
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for ResizePaneInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for ResizePaneInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(RESIZE);
@@ -306,11 +350,11 @@ impl<H: CanvasHost + ?Sized> Call<H> for ResizePaneInput {
         } = input;
         let share = share_of(share.as_str())?;
         let axis = axis_of(dimension);
-        app.act_on_canvas(CanvasCommand::Resize { slot, axis, share })
+        act_on_canvas(app, CanvasCommand::Resize { slot, axis, share })
     }
 }
 
-impl<H: CanvasHost + ?Sized> Call<H> for SeamDragInput {
+impl<H: Lend<Canvas> + ?Sized> Call<H> for SeamDragInput {
     type Input = Self;
     type Answer = CanvasResult;
     const SPEC: CallSpec = CallSpec::traced(SEAM_DRAG);
@@ -334,11 +378,14 @@ impl<H: CanvasHost + ?Sized> Call<H> for SeamDragInput {
             )));
         }
         let travel = travel.to_f32().unwrap_or_default();
-        app.act_on_canvas(CanvasCommand::SeamDrag {
-            path,
-            index,
-            travel,
-        })
+        act_on_canvas(
+            app,
+            CanvasCommand::SeamDrag {
+                path,
+                index,
+                travel,
+            },
+        )
     }
 }
 
