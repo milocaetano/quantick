@@ -70,12 +70,15 @@ function __quantickIndicatorRun(input) {
   let state = input.state === null ? null : JSON.parse(input.state);
   const results = input.bars.map(({ index, bar }) => {
     const result = onBar({ index, time: bar.closeTime, bar, params: input.params, state });
+    const isObject = result !== null && typeof result === 'object' && !Array.isArray(result);
+    if (isObject && 'state' in result) state = result.state;
+    // Through JSON on every bar, as a live bar's state crosses, even one
+    // `onBar` only mutated, so a batch and one bar per call give the same rows.
+    const text = JSON.stringify(state === undefined ? null : state);
+    if (text !== undefined) state = JSON.parse(text);
     if (result === null || result === undefined) return null;
-    if (typeof result !== 'object' || Array.isArray(result)) return { not: typeof result };
-    const { state: next, plots, ...rest } = result;
-    // Through JSON on every bar, as a live bar's state crosses, so a batch
-    // and one bar per call give the same rows.
-    if ('state' in result) state = JSON.parse(JSON.stringify(next === undefined ? null : next));
+    if (!isObject) return { not: typeof result };
+    const { state: _, plots, ...rest } = result;
     return { plots: __quantickIndicatorPlots(plots), rest: Object.keys(rest) };
   });
   return { state: JSON.stringify(state === undefined ? null : state), results };

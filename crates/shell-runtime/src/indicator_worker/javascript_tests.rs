@@ -149,29 +149,48 @@ fn a_faulting_script_shows_its_reason_on_its_pane_and_the_chart_keeps_plotting()
 }
 
 /// A state JSON cannot hold (`NaN` becomes `null`) reads the same whether the
-/// bars were replayed in batches or closed one by one.
+/// bars were replayed in batches or closed one by one, returned or only
+/// mutated in place.
 #[test]
 fn history_replayed_in_batches_plots_what_bars_closed_one_by_one_plot() {
-    let nan_state = "const meta = { kind: 'indicator', plots: ['x'] };\n\
-                     function onBar({ state }) { const s = state ?? { n: NaN, count: 0 }; s.count += 1;\n\
-                     return { state: s, plots: { x: Number.isNaN(s.n) ? s.count : -s.count } }; }";
+    let rows = [
+        (
+            "returned",
+            "const s = state ?? { n: NaN, count: 0 }; s.count += 1; return { state: s,",
+        ),
+        (
+            "mutated",
+            "if (state === null) return { state: { n: NaN, count: 1 }, plots: { x: 0 } };\n\
+                     const s = state; s.count += 1; return {",
+        ),
+    ];
     let bars = bars();
     let column =
         |host: &IndicatorHost, id| bits(host.plots(id).expect("plots").column(PlotId::new(0)));
-    let mut live = IndicatorHost::new();
-    let one_by_one = live.add(Box::new(
-        JsIndicator::load(script_runtime(), "x.js", nan_state).expect("loads"),
-    ));
-    for bar in &bars {
-        live.push_closed_bar(bar);
+    for (name, body) in rows {
+        let text = format!(
+            "const meta = {{ kind: 'indicator', plots: ['x'] }};\n\
+             function onBar({{ state }}) {{ {body} plots: {{ x: Number.isNaN(s.n) ? s.count : -s.count }} }}; }}"
+        );
+        let load = || Box::new(JsIndicator::load(script_runtime(), "x.js", &text).expect(name));
+        let mut live = IndicatorHost::new();
+        let one_by_one = live.add(load());
+        for bar in &bars {
+            live.push_closed_bar(bar);
+        }
+        let mut replayed = IndicatorHost::new();
+        let batched = replayed.add(load());
+        replayed.rebuild(&bars, None);
+        assert!(
+            live.error(one_by_one).is_none() && replayed.error(batched).is_none(),
+            "{name}"
+        );
+        assert_eq!(
+            column(&replayed, batched),
+            column(&live, one_by_one),
+            "{name}"
+        );
     }
-    let mut replayed = IndicatorHost::new();
-    let batched = replayed.add(Box::new(
-        JsIndicator::load(script_runtime(), "x.js", nan_state).expect("loads"),
-    ));
-    replayed.rebuild(&bars, None);
-    assert!(live.error(one_by_one).is_none() && replayed.error(batched).is_none());
-    assert_eq!(column(&replayed, batched), column(&live, one_by_one));
 }
 
 /// The warmup's cost on the real engine, for the PR's record. Timing, not
