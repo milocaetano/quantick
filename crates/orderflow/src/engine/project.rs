@@ -198,13 +198,27 @@ impl BookEngine {
         age: SettledAge,
         clock: &mut Stopwatch<'_>,
     ) -> Option<Arc<VisibleOrderflow>> {
+        let frame = self.project_frame(request, age, clock);
+        // A request that draws nothing stops a fold in pieces, so the worker
+        // never comes back for it, and keeps the tape drawn.
+        if frame.is_none() && self.held_fold_pending() {
+            self.stop_held_fold();
+        }
+        frame
+    }
+
+    fn project_frame(
+        &mut self,
+        request: &ProjectionRequest,
+        age: SettledAge,
+        clock: &mut Stopwatch<'_>,
+    ) -> Option<Arc<VisibleOrderflow>> {
         let held_rows = self.settled_cache.half.as_ref().map(|cache| cache.rows);
         // A shadow engine opens on the rows its original held.
         #[cfg(test)]
         let held_rows = held_rows.or(self.view.rows);
         let rows = PriceRows::next(held_rows.as_ref(), request.price_range);
         let layout = request.layout(&rows);
-        let held = self.view.held.take();
         if !self.config.any_layer_enabled() {
             return None;
         }
@@ -290,6 +304,9 @@ impl BookEngine {
             }
         };
 
+        // Taken past every early return, so a request that draws nothing
+        // never loses the held tape.
+        let held = self.view.held.take();
         let live_key = LiveKey {
             request: request.clone(),
             settled_revision: self.settled_revision,
@@ -303,7 +320,7 @@ impl BookEngine {
         {
             let folding = held
                 .as_ref()
-                .is_some_and(super::past_tape::HeldTape::folding);
+                .is_some_and(super::past_tape::HeldTape::unfinished);
             if *drawn == live_key && !folding {
                 self.view.held = held;
                 return Some(Arc::clone(frame));

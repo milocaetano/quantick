@@ -9,8 +9,7 @@
 use eframe::egui;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
-use quantick_shell_runtime::{hand_calls, ui_commands::execute};
-use quantick_ui_model::command::UiCommand;
+use quantick_shell_runtime::hand_calls;
 
 use crate::toolbar::{self, ToolbarAction};
 use quantick_chart::indicator_session::SlotId;
@@ -162,9 +161,6 @@ impl QuantickApp {
             return;
         }
         match action {
-            ToolbarAction::SwitchMarket => {
-                _ = execute(self.as_window(), UiCommand::switch_market());
-            }
             ToolbarAction::DealRecording(action) => deal_recording(self, action),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);

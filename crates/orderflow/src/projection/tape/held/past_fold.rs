@@ -81,6 +81,7 @@ impl FoldRead {
 
 /// The windows `[from_ms, until_ms)` a fold copies from `tape`, its last one,
 /// and whether its marks may be copied too.
+#[derive(Clone, Copy)]
 pub(in crate::projection) struct Kept<'a> {
     pub(in crate::projection) from_ms: i64,
     pub(in crate::projection) until_ms: i64,

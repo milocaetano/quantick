@@ -22,10 +22,6 @@ use quantick_workspace::dock::DockTab;
 pub enum UiCommand {
     /// Show the market palette on the wire input's query and switch mode.
     ShowMarketPalette(MarketPaletteOpenInput),
-    /// Apply a layout preset by id to the active tab (`layout.preset.apply`).
-    ApplyLayoutPreset(&'static str),
-    /// Move a context chart on the active tab (`layout.pane.move`).
-    MoveContextChart { from: usize, to: usize },
     /// Execute one paper trade command on the active tab's desk (`trade.*`).
     Trade(TradeCommand),
     /// The History button's press or cancel on the active tab (`feed.history.*`).
