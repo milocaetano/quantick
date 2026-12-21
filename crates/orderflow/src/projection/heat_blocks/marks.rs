@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
-use super::{BarKey, HeatAsk, HeatBlock, HeatBlocks, sweep};
+use super::{BarKey, HeatAsk, HeatBlock, HeatBlocks, drop_foreign, sweep};
 use crate::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
 use crate::interaction::{LiquidityEvent, cluster_aggressions};
@@ -110,18 +110,25 @@ impl WindowEvents<'_> {
     fn kept_between(&self, from_ms: i64, to_ms: i64) -> Option<Vec<LiquidityEvent>> {
         let mut covering = Vec::new();
         let mut next_open: Option<i64> = None;
+        // An open none of whose blocks joins the run yet.
+        let mut unjoined: Option<i64> = None;
         for ((open, _), block) in self.kept.range(..=(to_ms, i64::MAX)).rev() {
-            // Bars sharing an open: the widest, met first, spans them all.
+            // Bars sharing an open: one joining block spans the others.
             if next_open == Some(*open) {
                 continue;
+            }
+            if unjoined.is_some_and(|unjoined| unjoined != *open) {
+                return None;
             }
             let joins = match next_open {
                 None => block.end_ms > to_ms,
                 Some(next) => block.end_ms == next,
             };
             if !joins {
-                return None;
+                unjoined = Some(*open);
+                continue;
             }
+            unjoined = None;
             covering.push(block);
             next_open = Some(*open);
             if *open <= from_ms {
@@ -294,6 +301,7 @@ impl HeatBlocks {
             .timeline
             .slots_between(first_ms, ask.live_from_ms)
             .collect();
+        drop_foreign(&mut marks.blocks, &slots);
         let complete = complete_through_ms(heat, ask.reductions);
         let last_slot = heat.timeline.len().checked_sub(1);
         let storable = |slot: &SlotSpan| {

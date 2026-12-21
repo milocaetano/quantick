@@ -153,8 +153,8 @@ impl HeatBlockStats {
     }
 }
 
-/// A sealed bar's `(open_ms, end_ms)`: Tick bars can share an open, never
-/// a span.
+/// A sealed bar's `(open_ms, end_ms)`: Tick bars can share an open, and
+/// the last of them spans the whole group.
 type BarKey = (i64, i64);
 
 /// The settled heat of sealed bars, keyed by bar span ([`HeatBlock`]), and
@@ -258,6 +258,12 @@ impl HeatBlocks {
             .map(|(_, block)| block.as_ref())
     }
 
+    /// How many blocks are kept at `open_ms`.
+    #[cfg(test)]
+    pub(crate) fn blocks_at(&self, open_ms: i64) -> usize {
+        (self.blocks.range((open_ms, i64::MIN)..=(open_ms, i64::MAX))).count()
+    }
+
     /// Where the first kept block of a bar opening at `open_ms` ends.
     #[cfg(test)]
     pub(crate) fn block_end_ms(&self, open_ms: i64) -> Option<i64> {
@@ -321,6 +327,9 @@ impl HeatBlocks {
             .timeline
             .slots_between(ask.start_ms, ask.end_ms)
             .collect();
+        if drop_foreign(&mut self.blocks, &slots) {
+            self.tiles.keep_blocks(&self.blocks);
+        }
         // Without a tape, a bar whose successor shares its open draws
         // nothing: a sweep places that open in the successor's slot.
         let first_index = slots.first().map_or(0, |slot| slot.index);
@@ -494,6 +503,24 @@ impl HeatBlocks {
         }
         heat
     }
+}
+
+/// Drop the blocks at an open inside `slots`, short of the last slot's,
+/// whose span no slot has: another bar spec built them, and a block built
+/// at their open no longer replaces them. Returns whether any went.
+fn drop_foreign<V>(blocks: &mut BTreeMap<BarKey, V>, slots: &[SlotSpan]) -> bool {
+    let (Some(first), Some(last)) = (slots.first(), slots.last()) else {
+        return false;
+    };
+    let foreign: Vec<BarKey> = (blocks
+        .range((first.start_ms, i64::MIN)..(last.start_ms, i64::MIN)))
+    .map(|(span, _)| *span)
+    .filter(|span| (slots.binary_search_by(|slot| (slot.start_ms, slot.end_ms).cmp(span))).is_err())
+    .collect();
+    for span in &foreign {
+        blocks.remove(span);
+    }
+    !foreign.is_empty()
 }
 
 /// The reductions of the swept stretches and of each group's spanning
