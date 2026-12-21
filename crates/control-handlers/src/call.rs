@@ -78,6 +78,17 @@ pub struct CallCx<'a, A> {
     pub access: &'a mut A,
 }
 
+impl<A: JournalAccess> CallCx<'_, A> {
+    /// Whether the trader's own hand runs the call: a rerun asks the recorded
+    /// run whose hand it was, so a replayed hand act stays the trader's and is
+    /// not automation's.
+    #[must_use]
+    pub fn by_hand(&self) -> bool {
+        let kind = (self.access.recorded_actor()).map_or(self.actor.actor_kind, |(kind, _)| kind);
+        kind == quantick_control::envelope::ActorKind::HumanUi
+    }
+}
+
 /// One call over host `H`.
 pub trait Call<H: ?Sized> {
     /// The owner type the call decodes: `Self`, or the input a marker shares.

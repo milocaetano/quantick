@@ -212,6 +212,8 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
             modifiers: egui::Modifiers::default(),
         }],
     );
+    let calls = crate::app::canvas_wiring::settle_pane_asks(&mut app);
+    quantick_shell_runtime::hand_calls::run_all(app.as_window(), calls);
     assert!(
         !layer_on(&app, ChartLayer::Crosshair),
         "clicking the switch has to switch the layer"

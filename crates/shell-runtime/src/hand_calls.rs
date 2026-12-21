@@ -107,17 +107,43 @@ pub fn canvas_command<H: Hand + Lend<Canvas> + ?Sized>(
 /// The call's own refusal.
 pub fn set_layer(
     host: &mut (impl Hand + ?Sized),
-    (tab_id, pane_id): (u64, u64),
+    at: (u64, u64),
     layer: ChartLayer,
     visible: bool,
 ) -> Result<(), ControlError> {
+    run(host, layer_call(at, layer, visible))
+}
+
+/// The `layers.visibility.set` call that switches `layer` of pane `pane_id` on
+/// tab `tab_id` to `visible`, for a caller that runs it later.
+#[must_use]
+pub fn layer_call((tab_id, pane_id): (u64, u64), layer: ChartLayer, visible: bool) -> Invoke {
     let input = SetVisibilityInput {
         tab_id: WireU64::new(tab_id),
         pane_id: WireU64::new(pane_id),
         layer_id: layer.id().to_owned(),
         visible,
     };
-    run(host, Invoke::new(CommandId::new(SET_VISIBILITY.id), &input))
+    Invoke::new(CommandId::new(SET_VISIBILITY.id), &input)
+}
+
+/// The calls for the layer rows a pane's menu chose, drained from `choices`.
+pub fn layer_calls(
+    at: (u64, u64),
+    choices: &mut Vec<(ChartLayer, bool)>,
+) -> impl Iterator<Item = Invoke> + '_ {
+    choices
+        .drain(..)
+        .map(move |(layer, on)| layer_call(at, layer, on))
+}
+
+/// Run each of `calls` as the trader's hand, a refusal toasted.
+pub fn run_all<H: Hand + Lend<Notify> + ?Sized>(host: &mut H, calls: Vec<Invoke>) {
+    for call in calls {
+        if let Err(refused) = run(host, call) {
+            notify::toast(host, refused.message);
+        }
+    }
 }
 
 /// One desk act: its call when one is made, else the desk's owner.
