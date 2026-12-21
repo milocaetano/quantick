@@ -1,5 +1,5 @@
-//! The JavaScript engine the shell injects behind `strategy`'s
-//! `ScriptRuntime` port. The core holds only the port; this is the one place
+//! The JavaScript engine the shell injects behind the `ScriptRuntime` port
+//! (in `indicators`). The core holds only the port; this is the one place
 //! the engine is chosen.
 //!
 //! Fuel bounds a script's work in engine steps, but a builtin such as
@@ -50,7 +50,7 @@ const THREAD_ENDED: &str = "the script's thread ended without an answer";
 type Request = (String, Value);
 type Answer = Result<Value, ScriptFault>;
 
-/// The engine alarms and strategies run their JavaScript on.
+/// The engine alarms, strategies and indicators run their JavaScript on.
 #[must_use]
 pub fn script_runtime() -> &'static dyn ScriptRuntime {
     &Deadlined

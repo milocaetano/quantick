@@ -35,8 +35,9 @@ mod js;
 mod placement;
 mod trigger;
 
-pub use compiled::{ArmRefusal, Script, ScriptFault, is_javascript};
+pub use compiled::{ArmRefusal, Script, ScriptFault};
 pub use instance::{ScriptInstance, ScriptState};
 pub use js::{HOOK_LIMITS, JsKind, MAX_BARS_READ};
 pub use placement::{ResolvedPlacement, ScriptPlacement};
+pub use quantick_indicators::script_runtime::is_javascript;
 pub use trigger::{SCRIPT_FAULT, ScriptTrigger, WARMUP_BARS};

@@ -236,8 +236,17 @@ impl IndicatorHost {
             instance.error = None;
             instance.preview = None;
         }
-        for bar in bars {
-            self.commit_bar(&bar.project());
+        self.bars.extend(bars.iter().map(HostBar::project));
+        let mut cvd = 0.0;
+        self.cvd.extend(self.bars.iter().map(|bar| {
+            cvd += bar.delta();
+            cvd
+        }));
+        // Each instance replays the whole history in one go, so one whose
+        // runs cross to a script engine can batch them.
+        for instance in &mut self.instances {
+            let replayed = instance.indicator.on_close_many(&self.bars, 0, &self.cvd);
+            instance.error = replayed.err();
         }
         self.set_partial(partial);
     }
@@ -271,14 +280,7 @@ impl IndicatorHost {
         cvd: &[f64],
     ) -> Result<(), EvalError> {
         indicator.reset();
-        for (bar_index, bar) in bars.iter().enumerate() {
-            let mut ctx = Ctx {
-                bar_index,
-                cvd: &cvd[..=bar_index],
-            };
-            indicator.on_close(bar, &mut ctx)?;
-        }
-        Ok(())
+        indicator.on_close_many(bars, 0, cvd)
     }
 
     /// The alarms instance `id` raised on the bar [`Self::push_closed_bar`]

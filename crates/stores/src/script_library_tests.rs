@@ -139,8 +139,8 @@ fn a_reported_scan_tells_found_missing_default_and_unreadable_apart() {
     let bundled = EMBEDDED_SCRIPTS.len();
     assert_eq!(
         ScriptLibrary::scan_dir(dir.path()).entries().len(),
-        bundled + 1,
-        "an indicator folder lists no JavaScript"
+        bundled + 2,
+        "an indicator folder lists JavaScript too"
     );
     // (row, folder, is_default, how it read — `None` unreadable, scripts listed)
     let rows = [

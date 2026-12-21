@@ -5,10 +5,21 @@ use crate::script_editor::{Model, State};
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits};
 use quantick_stores::script_library::ScriptEntry;
 use quantick_workspace::lifetime::WorkspaceId;
 use std::sync::mpsc::sync_channel;
 use std::time::SystemTime;
+
+/// Pine validates without an engine; a `.js` document loads on the shell's.
+struct NoEngine;
+impl ScriptRuntime for NoEngine {
+    fn load(&self, _: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        Err(ScriptFault::Thrown {
+            message: "a Pine document loads no JavaScript".into(),
+        })
+    }
+}
 
 #[derive(Default)]
 struct Library {
@@ -105,7 +116,7 @@ fn an_idle_save_validates_and_its_completion_publishes() {
     let (sender, receiver) = sync_channel(1);
     let mut pending = Some((2, receiver));
     let document = host.state.editor().document.clone().unwrap();
-    sender.send(validation(2, document)).unwrap();
+    sender.send(validation(2, document, &NoEngine)).unwrap();
     let intent = completion(&mut pending).expect("a finished validation");
     assert!(
         pending.is_none(),
@@ -162,10 +173,13 @@ fn validation_reports_the_declared_inputs_or_the_error() {
         source: source.into(),
         read_only: false,
     };
-    let (revision, _, error, inputs) =
-        validation(3, document("x = input.int(9, \"Length\")\nplot(close * x)"));
+    let (revision, _, error, inputs) = validation(
+        3,
+        document("x = input.int(9, \"Length\")\nplot(close * x)"),
+        &NoEngine,
+    );
     assert_eq!((revision, error, inputs.len()), (3, None, 1));
-    let (_, _, error, inputs) = validation(4, document("plot(unknown_value)"));
+    let (_, _, error, inputs) = validation(4, document("plot(unknown_value)"), &NoEngine);
     assert!(error.is_some() && inputs.is_empty());
 }
 

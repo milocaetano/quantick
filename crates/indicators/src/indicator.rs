@@ -110,6 +110,33 @@ pub trait Indicator {
     /// the host stops evaluating this indicator and surfaces the error.
     fn on_close(&mut self, bar: &IndicatorBar, ctx: &mut Ctx<'_>) -> Result<(), EvalError>;
 
+    /// Commit runs for consecutive closed bars, the first at index `first`;
+    /// `cvd` holds the committed cvd through the last of them. The host
+    /// replays history through this. The default commits each bar with
+    /// [`on_close`](Indicator::on_close); an indicator whose every run
+    /// crosses to another engine commits them in fewer crossings, with the
+    /// same rows.
+    ///
+    /// # Errors
+    ///
+    /// The first failure; the rows of the bars before it stay committed.
+    fn on_close_many(
+        &mut self,
+        bars: &[IndicatorBar],
+        first: usize,
+        cvd: &[f64],
+    ) -> Result<(), EvalError> {
+        for (offset, bar) in bars.iter().enumerate() {
+            let bar_index = first + offset;
+            let mut ctx = Ctx {
+                bar_index,
+                cvd: &cvd[..=bar_index],
+            };
+            self.on_close(bar, &mut ctx)?;
+        }
+        Ok(())
+    }
+
     /// Preview run for the forming bar. Must not observably mutate state:
     /// implementations stage into their own buffers and roll back before
     /// returning (`&mut self` only makes staging cheap).

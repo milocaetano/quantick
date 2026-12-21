@@ -1,6 +1,6 @@
-//! The script library: where `.pine` sources come from.
+//! The script library: where `.pine` and `.js` sources come from.
 //!
-//! Embedded starter scripts plus the `.pine` files in the indicators
+//! Embedded starter scripts plus the `.pine` and `.js` files in the indicators
 //! directory (created on first scan). The window hands the directory in;
 //! nothing here reads the environment. The scan runs once at startup; the
 //! window reloads a loaded file-backed script when its mtime changes.
@@ -68,10 +68,9 @@ pub enum ScriptEditorAction {
     Close,
 }
 
-/// What an indicator folder lists: Pine imports only.
-const INDICATOR_EXTENSIONS: &[&str] = &["pine"];
-/// What a strategy folder lists: Pine, and JavaScript alarms and strategies.
-const STRATEGY_EXTENSIONS: &[&str] = &["pine", "js"];
+/// What a script folder lists: Pine, and JavaScript indicators, alarms and
+/// strategies.
+const EXTENSIONS: &[&str] = &["pine", "js"];
 
 #[derive(Debug, Default)]
 pub struct ScriptLibrary {
@@ -119,10 +118,11 @@ impl ScriptLibrary {
             .collect()
     }
 
-    /// Embedded scripts plus the `.pine` files in `dir`, without creating it.
+    /// Embedded scripts plus the `.pine` and `.js` files in `dir`, without
+    /// creating it.
     pub fn scan_dir(dir: &Path) -> Self {
         match std::fs::read_dir(dir) {
-            Ok(read) => Self::listed(dir, read, INDICATOR_EXTENSIONS),
+            Ok(read) => Self::listed(dir, read),
             Err(error) => {
                 tracing::warn!(
                     target: "quantick::app",
@@ -149,7 +149,7 @@ impl ScriptLibrary {
     /// Any other failure to read the folder, the embedded scripts listed.
     pub fn scan_reporting(dir: &Path, is_default: bool) -> (Self, std::io::Result<bool>) {
         match std::fs::read_dir(dir) {
-            Ok(read) => (Self::listed(dir, read, STRATEGY_EXTENSIONS), Ok(true)),
+            Ok(read) => (Self::listed(dir, read), Ok(true)),
             Err(error) if is_default && error.kind() == std::io::ErrorKind::NotFound => {
                 (Self::bundled(dir), Ok(false))
             }
@@ -158,8 +158,8 @@ impl ScriptLibrary {
     }
 
     /// Embedded scripts plus the files `read` lists from `dir` whose
-    /// extension is one of `extensions`.
-    fn listed(dir: &Path, read: std::fs::ReadDir, extensions: &[&str]) -> Self {
+    /// extension is one of [`EXTENSIONS`].
+    fn listed(dir: &Path, read: std::fs::ReadDir) -> Self {
         let mut entries = Self::embedded();
         let mut files: Vec<PathBuf> = read
             .filter_map(Result::ok)
@@ -169,7 +169,7 @@ impl ScriptLibrary {
                 // Case-insensitive: on Windows `EMA.PINE` is a `.pine` file.
                 path.extension()
                     .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| extensions.iter().any(|ok| ext.eq_ignore_ascii_case(ok)))
+                    .is_some_and(|ext| EXTENSIONS.iter().any(|ok| ext.eq_ignore_ascii_case(ok)))
             })
             .collect();
         // Deterministic menu order whatever the OS returns.

@@ -63,7 +63,8 @@
 //! come to disagree about the same bar.
 //!
 //! JavaScript alarms and strategies run behind [`script_runtime`], a port
-//! whose engine the shell injects, so this crate links none.
+//! whose engine the shell injects, so this crate links none. The port lives
+//! in `quantick-indicators`, below `chart`, so JavaScript indicators share it.
 
 mod alarm;
 pub mod anchors;
@@ -79,7 +80,7 @@ pub mod runner;
 #[path = "lib_tests.rs"]
 mod scratch;
 pub mod script;
-pub mod script_runtime;
+pub use quantick_indicators::script_runtime;
 mod signal_action;
 #[cfg(test)]
 mod signal_action_tests;

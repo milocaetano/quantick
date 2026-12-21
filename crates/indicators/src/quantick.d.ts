@@ -1,4 +1,4 @@
-// The contract a JavaScript alarm or strategy is written against.
+// The contract a JavaScript alarm, strategy or indicator is written against.
 //
 // A script is three parts: `meta`, `params` and hooks. The host reads `meta`
 // and `params` once, when the script is loaded, and refuses a script whose
@@ -11,7 +11,8 @@
 // and quantities are decimal strings, never numbers, so nothing rounds them.
 // Each load and each hook call has a fixed work and memory budget; a script
 // that spends it, throws, or returns something this file does not allow is
-// disarmed with the reason, and the chart keeps running.
+// disarmed with the reason, and the chart keeps running. An indicator that
+// does shows the reason on its pane, as a Pine compile error does.
 
 /** A price or a quantity, exact: `"125430.5"`. */
 type Decimal = string;
@@ -119,7 +120,7 @@ interface StrategyResult<S> {
 
 type Result<S> = AlarmResult<S> | StrategyResult<S> | null | undefined;
 
-declare const meta: Meta;
+declare const meta: Meta | IndicatorMeta;
 declare const params: Params;
 
 /** A bar of the chart's series closed. */
@@ -138,3 +139,53 @@ declare function onFill(facts: FillFacts<Params, unknown>): Result<unknown>;
 // Reserved for trading locks, which come next; never called yet:
 //   onOrder(facts): judges an order before it reaches the account.
 //   status(facts): what the lock tells the trader.
+
+// An indicator: `meta.kind` is "indicator". It draws plots on the chart, the
+// same way an imported Pine indicator does, and never rings or orders.
+
+interface IndicatorMeta {
+  kind: "indicator";
+  /** The name the trader sees; the file name when absent. */
+  title?: string;
+  /** Draw over the price chart; `false`, the default, draws in a pane below. */
+  overlay?: boolean;
+  /** The plots' names, in legend order; one at least. */
+  plots: string[];
+}
+
+/**
+ * Each param becomes an input the trader can change: a whole number a
+ * whole-number input, any other number a decimal one, a boolean a checkbox,
+ * a string a text field. Other values are refused.
+ */
+type IndicatorParams = Record<string, number | boolean | string>;
+
+interface IndicatorFacts<P extends IndicatorParams, S> {
+  /** The bar's index in the series, from 0. */
+  index: number;
+  /** Market time the bar closed. */
+  time: number;
+  /** A closed bar, or the forming bar as it stands. */
+  bar: Bar;
+  /** The params as the trader set them. */
+  params: P;
+  /**
+   * What the call for the closed bar before returned as `state`; `null` on
+   * the first bar. What a call for the forming bar returns is discarded.
+   */
+  state: S | null;
+}
+
+interface IndicatorResult<S> {
+  state?: S;
+  /** A value per plot name; a missing or `null` value draws nothing there. */
+  plots?: Record<string, number | null>;
+}
+
+/**
+ * An indicator's only hook: once per closed bar, oldest first, and again for
+ * the forming bar each time it changes.
+ */
+declare function onBar(
+  facts: IndicatorFacts<IndicatorParams, unknown>,
+): IndicatorResult<unknown> | null | undefined;

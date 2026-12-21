@@ -123,3 +123,20 @@ fn an_empty_value_set_keeps_a_natives_restored_values() {
         .expect("the EMA is in the catalog");
     assert_eq!(rebound.descriptor().title, "EMA(5)");
 }
+
+/// Where the shell lends no engine, a `.js` indicator is an error slot that
+/// says so, never a Pine compile of JavaScript.
+#[test]
+fn a_javascript_indicator_without_an_engine_is_an_error_slot_saying_so() {
+    let source = IndicatorSource::Script {
+        name: "sma.js".to_owned(),
+        text: "const meta = { kind: 'indicator', plots: ['sma'] };".to_owned(),
+    };
+    let Err(BuildError::Script(message)) = source.build(&mut Silent) else {
+        panic!("built without an engine");
+    };
+    assert!(
+        message.starts_with("sma.js: JavaScript indicators need"),
+        "{message}"
+    );
+}
