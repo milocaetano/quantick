@@ -3350,6 +3350,7 @@ dependencies = [
  "quantick-control-local",
  "quantick-control-wire",
  "quantick-gateway",
+ "quantick-test-support",
  "serde_json",
  "thiserror 2.0.19",
  "tracing",
