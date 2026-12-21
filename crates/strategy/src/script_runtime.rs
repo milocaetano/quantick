@@ -19,6 +19,14 @@
 //!   cannot catch it. A full heap fails the allocation; uncaught, that ends
 //!   the call with [`ScriptFault::OutOfMemory`], and a script that catches it
 //!   still runs inside the cap and the fuel.
+//! - **Bounded time, for runaways only.** Fuel bounds work in engine steps,
+//!   and a builtin can run long inside one step, so a host may also give a
+//!   load or a call a deadline. A miss ends it with
+//!   [`ScriptFault::OutOfTime`] and leaves the script unusable. A script that
+//!   finishes well inside its fuel gives the same results as without a
+//!   deadline. One that spends most of its fuel, or a call a loaded machine
+//!   stalls, may end out of time instead, and which fault ends a runaway may
+//!   depend on the machine.
 //! - **The host owns state.** A hook gets what it needs to remember in its
 //!   input and returns the next state in its result. Anything a script keeps
 //!   in its own globals is not part of the contract and is lost when the host
@@ -61,6 +69,10 @@ pub enum ScriptFault {
     /// The script spent its [`ScriptLimits::fuel`].
     #[error("the script ran out of fuel")]
     OutOfFuel,
+    /// The host's time limit ended the load or the call. The script keeps
+    /// answering this fault to every later call.
+    #[error("the script ran out of time")]
+    OutOfTime,
     /// The script reached its [`ScriptLimits::memory_bytes`].
     #[error("the script ran out of memory")]
     OutOfMemory,

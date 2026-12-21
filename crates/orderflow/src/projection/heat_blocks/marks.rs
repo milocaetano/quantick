@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
-use super::{HeatAsk, HeatBlock, HeatBlocks, sweep};
+use super::{BarKey, HeatAsk, HeatBlock, HeatBlocks, drop_foreign, sweep};
 use crate::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
 use crate::interaction::{LiquidityEvent, cluster_aggressions};
@@ -85,7 +85,7 @@ struct Placed<T> {
 struct WindowEvents<'a> {
     events: Vec<LiquidityEvent>,
     taken: usize,
-    kept: &'a BTreeMap<i64, Arc<HeatBlock>>,
+    kept: &'a BTreeMap<BarKey, Arc<HeatBlock>>,
 }
 
 impl WindowEvents<'_> {
@@ -110,14 +110,25 @@ impl WindowEvents<'_> {
     fn kept_between(&self, from_ms: i64, to_ms: i64) -> Option<Vec<LiquidityEvent>> {
         let mut covering = Vec::new();
         let mut next_open: Option<i64> = None;
-        for (open, block) in self.kept.range(..=to_ms).rev() {
+        // An open none of whose blocks joins the run yet.
+        let mut unjoined: Option<i64> = None;
+        for ((open, _), block) in self.kept.range(..=(to_ms, i64::MAX)).rev() {
+            // Bars sharing an open: one joining block spans the others.
+            if next_open == Some(*open) {
+                continue;
+            }
+            if unjoined.is_some_and(|unjoined| unjoined != *open) {
+                return None;
+            }
             let joins = match next_open {
                 None => block.end_ms > to_ms,
                 Some(next) => block.end_ms == next,
             };
             if !joins {
-                return None;
+                unjoined = Some(*open);
+                continue;
             }
+            unjoined = None;
             covering.push(block);
             next_open = Some(*open);
             if *open <= from_ms {
@@ -162,12 +173,12 @@ pub(in crate::projection) struct SettledMarks {
     pub(in crate::projection) off_rows: Vec<u64>,
 }
 
-/// The marks of sealed bars, keyed by bar open, and how far the tape they
+/// The marks of sealed bars, keyed by bar span, and how far the tape they
 /// were cut from had been recorded.
 #[derive(Debug, Default)]
 pub(super) struct MarkBlocks {
     epoch: Option<MarkEpoch>,
-    blocks: BTreeMap<i64, Arc<MarkBlock>>,
+    blocks: BTreeMap<BarKey, Arc<MarkBlock>>,
     /// The history's print count when the blocks were last checked: a print
     /// recorded since, behind a block's context, drops it.
     recorded: u64,
@@ -187,9 +198,12 @@ impl MarkBlocks {
         self.blocks.clear();
     }
 
+    /// The first kept block of a bar that opens at `open_ms`.
     #[cfg(test)]
     pub(super) fn block(&self, open_ms: i64) -> Option<&MarkBlock> {
-        self.blocks.get(&open_ms).map(Arc::as_ref)
+        (self.blocks.range((open_ms, i64::MIN)..=(open_ms, i64::MAX)))
+            .next()
+            .map(|(_, block)| block.as_ref())
     }
 }
 
@@ -277,7 +291,7 @@ impl HeatBlocks {
         if let Some(floor) = floor {
             marks
                 .blocks
-                .retain(|open, _| open.saturating_sub(context) > floor);
+                .retain(|(open, _), _| open.saturating_sub(context) > floor);
         }
 
         let Some((first_ms, _)) = heat.timeline.timestamp_range() else {
@@ -287,6 +301,7 @@ impl HeatBlocks {
             .timeline
             .slots_between(first_ms, ask.live_from_ms)
             .collect();
+        drop_foreign(&mut marks.blocks, &slots);
         let complete = complete_through_ms(heat, ask.reductions);
         let last_slot = heat.timeline.len().checked_sub(1);
         let storable = |slot: &SlotSpan| {
@@ -307,8 +322,8 @@ impl HeatBlocks {
             let kept = slot.and_then(|slot| {
                 marks
                     .blocks
-                    .get(&slot.start_ms)
-                    .filter(|block| block.end_ms == slot.end_ms && storable(slot))
+                    .get(&(slot.start_ms, slot.end_ms))
+                    .filter(|_| storable(slot))
                     .cloned()
             });
             if slot.is_some() && kept.is_none() {
@@ -328,8 +343,8 @@ impl HeatBlocks {
                     &storable,
                     (&mut events, &mut settled),
                 );
-                for (open_ms, block) in built {
-                    marks.blocks.insert(open_ms, Arc::new(block));
+                for (span, block) in built {
+                    marks.blocks.insert(span, Arc::new(block));
                     self.stats.mark_blocks_built = self.stats.mark_blocks_built.saturating_add(1);
                 }
                 unsettled.clear();
@@ -379,7 +394,7 @@ fn complete_through_ms(heat: &HeatAsk<'_>, reductions: bool) -> Option<i64> {
 /// over the run and `context` before and after it, cut at the seam, each
 /// output drawn in the bar it falls in. Every output is placed into
 /// `settled`, in time order for the reductions; the bars `keep` accepts are
-/// also returned as blocks, by bar open.
+/// also returned as blocks, by bar span.
 fn settle(
     heat: &HeatAsk<'_>,
     ask: &MarkAsk<'_>,
@@ -387,7 +402,7 @@ fn settle(
     (floor, context): (Option<i64>, i64),
     keep: &dyn Fn(&SlotSpan) -> bool,
     (window_events, settled): (&mut WindowEvents<'_>, &mut SettledMarks),
-) -> Vec<(i64, MarkBlock)> {
+) -> Vec<(BarKey, MarkBlock)> {
     let (Some(first), Some(last)) = (run.first(), run.last()) else {
         return Vec::new();
     };
@@ -522,7 +537,7 @@ fn settle(
     }
     run.iter()
         .zip(blocks)
-        .filter_map(|(slot, block)| Some((slot.start_ms, block?)))
+        .filter_map(|(slot, block)| Some(((slot.start_ms, slot.end_ms), block?)))
         .collect()
 }
 

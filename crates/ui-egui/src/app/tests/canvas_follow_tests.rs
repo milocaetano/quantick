@@ -4,7 +4,7 @@
 use super::*;
 
 use crate::canvas_layout::preset;
-use quantick_control_handlers::canvas::CanvasHost;
+use quantick_control_handlers::canvas::act_on_canvas;
 use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::canvas::{PaneMode, PaneSlot, seat_slot};
 
@@ -26,8 +26,7 @@ fn slot_of(app: &QuantickApp, side: PaneSide) -> PaneSlot {
 }
 
 fn act(app: &mut QuantickApp, act: CanvasCommand) -> Option<PaneSlot> {
-    app.as_window()
-        .act_on_canvas(act)
+    act_on_canvas(app.as_window(), act)
         .expect("the canvas takes the act")
         .slot
 }

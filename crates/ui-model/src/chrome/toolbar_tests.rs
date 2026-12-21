@@ -73,8 +73,9 @@ fn a_history_press_and_a_window_act_are_ui_commands_and_a_row_is_not() {
     let press = UiCommand::History(quantick_session::HistoryAct::Press(reach));
     assert_eq!(ToolbarAction::LoadHistory(reach).ui_command(), Some(press));
     assert_eq!(ToolbarAction::SaveWorkspace.ui_command(), None);
-    let older = UiCommand::Window(WindowAct::LoadOlderCandles);
-    assert_eq!(ToolbarAction::LoadOlderCandles.ui_command(), Some(older));
+    assert_eq!(ToolbarAction::LoadOlderCandles.ui_command(), None);
+    let older = Some(WindowAct::LoadOlderCandles);
+    assert_eq!(ToolbarAction::LoadOlderCandles.window_act(), older);
     let cancel = UiCommand::History(quantick_session::HistoryAct::Cancel);
     assert_eq!(ToolbarAction::CancelHistory.ui_command(), Some(cancel));
 }

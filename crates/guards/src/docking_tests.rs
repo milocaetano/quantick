@@ -74,6 +74,10 @@ fn tree(baseline: &str) -> ScratchDir {
         ("crates/control-handlers/src/deal_recording.rs", ALERTS),
         ("crates/control-handlers/src/orderflow_settings.rs", ALERTS),
         ("crates/control-handlers/src/appearance.rs", ALERTS),
+        ("crates/control-handlers/src/window_act.rs", ALERTS),
+        ("crates/control-handlers/src/window_surface.rs", ALERTS),
+        ("crates/control-handlers/src/canvas.rs", ALERTS),
+        ("crates/control-handlers/src/canvas/owner.rs", ALERTS),
         ("crates/ui-model/src/command.rs", COMMAND),
         ("crates/ui-model/src/late_effects.rs", LATE),
     ];
@@ -197,6 +201,8 @@ fn the_converted_handler_families_refuse_a_hand_registration() {
         "desk",
         "orderflow_settings",
         "appearance",
+        "window_surface",
+        "canvas",
     ] {
         let file = root.join(format!("crates/control-handlers/src/{family}.rs"));
         let relapsed = format!("{ALERTS}registry.register(descriptor(), handler);\n");

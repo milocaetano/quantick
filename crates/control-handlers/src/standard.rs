@@ -32,7 +32,7 @@ use crate::{
     bubble_pane::{BubblePane, BubbleTheme},
     bubble_preset::PaneTheme,
     bubble_scale::BubbleScalePort,
-    canvas::CanvasHost,
+    canvas::Canvas,
     chart::{ChartPort, ChartTab},
     chart_context::ArmedTab,
     chart_settings::ChartStyleHost,
@@ -64,7 +64,7 @@ use crate::{
     strategy_desk::StrategyDeskHost,
     trade::PaperHost,
     widgets::Widgets,
-    window_act::WindowHost,
+    window_act::Surfaces,
     workspace::{WorkspaceScopePort, WorkspaceScopeTab},
 };
 
@@ -102,7 +102,7 @@ standard_host! {
     + AnnotateHost
     + Lend<Appearance>
     + Lend<Notify>
-    + CanvasHost
+    + Lend<Canvas>
     + ChartStyleHost
     + Lend<Desk>
     + DrawingDefaultsHost
@@ -122,7 +122,7 @@ standard_host! {
     + SwitchHost
     + TabDirectory
     + Lend<Widgets>
-    + WindowHost
+    + Lend<Surfaces>
     + WorkspaceScopePort
     + 'static
 }
