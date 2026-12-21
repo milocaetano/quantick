@@ -175,7 +175,7 @@ fn a_failing_script_disarms_alone_and_its_sibling_keeps_ringing() {
         .disarm_reason
         .as_deref()
         .expect("the failure disarmed it");
-    assert!(reason.starts_with("line 6: PINE_LOOP_BUDGET "), "{reason}");
+    assert!(reason.starts_with("PINE_LOOP_BUDGET line 6: "), "{reason}");
     assert_eq!(readings[1].disarm_reason, None, "{:?}", readings[1]);
     assert_eq!(
         sweep(&mut strategies, &[up(3)], true),

@@ -25,7 +25,7 @@ use crate::{
     addressed_pane::AddressedPanePort,
     alerts::Alerts,
     analysis::AnalysisTab,
-    annotate::AnnotateHost,
+    annotate::Annotate,
     appearance::{Appearance, AppearanceRead},
     attention::MarkTab,
     axis_pane::AxisPane,
@@ -45,6 +45,7 @@ use crate::{
     home_tab::Home,
     indicator_host::Indicators,
     interaction::InteractionLens,
+    journal_sessions::Ledger,
     layout::Layouts,
     lend::Lend,
     market_switch::SwitchHost,
@@ -56,7 +57,7 @@ use crate::{
     orderflow::OrderflowPort,
     orderflow_settings::OrderflowSettings,
     pane_marks::PaneMarks,
-    replay::ReplayHost,
+    replay::Replay,
     scene::SceneLens,
     script_strategy::ScriptStrategyHost,
     session::SessionTab,
@@ -99,7 +100,7 @@ standard_host! {
                   + OpeningScalePort
                   + PaneMarks,
     > + Lend<Alerts>
-    + AnnotateHost
+    + Lend<Annotate>
     + Lend<Appearance>
     + Lend<Notify>
     + Lend<Canvas>
@@ -110,12 +111,13 @@ standard_host! {
     + Lend<Home>
     + Lend<Indicators>
     + Lend<Layouts>
+    + Lend<Ledger>
     + MarketTabHost
     + NativeWindowHost
     + Lend<OrderflowSettings>
     + PaperHost
     + Lend<RailMagnet>
-    + ReplayHost
+    + Lend<Replay>
     + ScriptStrategyHost
     + Lend<StrategyDescribe>
     + StrategyDeskHost

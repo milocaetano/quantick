@@ -10,11 +10,11 @@
 //!   other fact, arrives in the hook's input. The same source and the same
 //!   calls in the same order give the same results on every run of the same
 //!   build; floating-point library functions such as `Math.sin` may differ
-//!   between platforms, which is one more reason prices stay strings.
-//! - **Prices are decimal strings.** A price or a quantity crosses as a string
-//!   such as `"125430.5"`, never as a JavaScript number, so no float rounds it.
-//! - **Bounded work.** [`ScriptLimits::fuel`] caps the work one load or one
-//!   call may do and [`ScriptLimits::memory_bytes`] caps the script's heap.
+//!   between platforms, which is one more reason money stays a decimal
+//!   string where it is counted: a position and its fills.
+//! - **Bounded work.** [`ScriptLimits::fuel`] caps the work a load may do,
+//!   the `fuel` argument of [`Script::call`] the work of that call, and
+//!   [`ScriptLimits::memory_bytes`] the script's heap.
 //!   Spent fuel ends the call with [`ScriptFault::OutOfFuel`], and a script
 //!   cannot catch it. A full heap fails the allocation; uncaught, that ends
 //!   the call with [`ScriptFault::OutOfMemory`], and a script that catches it
@@ -27,14 +27,16 @@
 //!   deadline. One that spends most of its fuel, or a call a loaded machine
 //!   stalls, may end out of time instead, and which fault ends a runaway may
 //!   depend on the machine.
+//! - **Faults name their lines.** A syntax error and a throw carry the lines
+//!   of the loaded source the stack ran through, innermost first, so the host
+//!   can point at the line the trader wrote. A runaway names none: the engine
+//!   stops it between steps, where no line is known.
 //! - **The host owns state.** A hook gets what it needs to remember in its
-//!   input and returns the next state in its result. Anything a script keeps
-//!   in its own globals is not part of the contract and is lost when the host
-//!   loads the script again.
+//!   input and returns it in its result. Anything a script keeps only in its
+//!   own globals is lost when the host loads the script again.
 //!
-//! What a script declares, which hooks the host calls, the facts they receive
-//! and the results they may return are [`CONTRACT`], `quantick.d.ts` beside
-//! this file.
+//! What a script may call and read is [`CONTRACT`], `quantick.d.ts` beside
+//! this file; [`crate::javascript`] is the one host that runs it.
 //!
 //! The port names no engine type. `quantick-script-js` implements it with
 //! QuickJS, and the shell runtime injects that implementation; this crate,
@@ -44,7 +46,7 @@
 
 use serde_json::Value;
 
-/// The contract JavaScript alarms, strategies and indicators are written
+/// The contract JavaScript indicators, alarms and strategies are written
 /// against, as a TypeScript declaration file.
 pub const CONTRACT: &str = include_str!("quantick.d.ts");
 
@@ -52,8 +54,8 @@ pub const CONTRACT: &str = include_str!("quantick.d.ts");
 /// enforces them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScriptLimits {
-    /// Work units one load or one hook call may spend. The engine defines a
-    /// unit's size, and counts it the same way on every run.
+    /// Work units the load may spend. The engine defines a unit's size, and
+    /// counts it the same way on every run.
     pub fuel: u64,
     /// The most bytes the script's heap may hold.
     pub memory_bytes: usize,
@@ -62,13 +64,13 @@ pub struct ScriptLimits {
 /// Why a load or a hook call produced no value.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ScriptFault {
-    /// The source does not parse.
+    /// The source does not parse; `lines` holds the line it stopped at.
     #[error("syntax error: {message}")]
-    Syntax { message: String },
+    Syntax { message: String, lines: Vec<usize> },
     /// The script threw, at load or inside a hook.
     #[error("script threw: {message}")]
-    Thrown { message: String },
-    /// The script spent its [`ScriptLimits::fuel`].
+    Thrown { message: String, lines: Vec<usize> },
+    /// The load or the call spent its fuel.
     #[error("the script ran out of fuel")]
     OutOfFuel,
     /// The host's time limit ended the load or the call. The script keeps
@@ -95,6 +97,16 @@ pub fn is_javascript(name: &str) -> bool {
 }
 
 impl ScriptFault {
+    /// The lines of the loaded source the fault's stack ran through,
+    /// innermost first; empty when the engine knows none.
+    #[must_use]
+    pub fn lines(&self) -> &[usize] {
+        match self {
+            Self::Syntax { lines, .. } | Self::Thrown { lines, .. } => lines,
+            _ => &[],
+        }
+    }
+
     /// The stable code the trader reads beside the message.
     #[must_use]
     pub fn code(&self) -> &'static str {
@@ -115,14 +127,14 @@ impl ScriptFault {
 /// [`Script`] stays on the thread that loaded it.
 pub trait ScriptRuntime: Sync {
     /// Runs `source`'s top level under `limits` and keeps the result for
-    /// hook calls.
+    /// hook calls. A line in a fault counts from `source`'s first line.
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault>;
 }
 
 /// A loaded script.
 pub trait Script {
     /// Calls the global function `hook` with `input` as its one argument and
-    /// returns what it returns; `undefined` comes back as `null`. Each call
-    /// gets the full [`ScriptLimits::fuel`] again.
-    fn call(&mut self, hook: &str, input: &Value) -> Result<Value, ScriptFault>;
+    /// returns what it returns; `undefined` comes back as `null`. The call
+    /// may spend `fuel` work units.
+    fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Result<Value, ScriptFault>;
 }

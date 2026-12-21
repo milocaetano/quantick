@@ -1,4 +1,15 @@
 use super::*;
+use serde_json::Value;
+
+/// `session.report.open`, run as the registry runs it.
+fn open<H: Lend<Ledger>>(
+    host: &mut H,
+    access: &mut FakeAccess,
+    actor: &quantick_control::envelope::ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<ReportInput, H, FakeAccess>()(host, access, actor, input)
+}
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
 use quantick_control_host::authority::spec_descriptor;

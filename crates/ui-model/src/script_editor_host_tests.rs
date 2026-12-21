@@ -17,6 +17,7 @@ impl ScriptRuntime for NoEngine {
     fn load(&self, _: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
         Err(ScriptFault::Thrown {
             message: "a Pine document loads no JavaScript".into(),
+            lines: Vec::new(),
         })
     }
 }

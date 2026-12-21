@@ -710,8 +710,8 @@ fn arm_and_duplicate_pass_the_chart_check_a_fresh_arm_passes() {
     );
 }
 
-/// An engine whose every script declares itself a JavaScript alarm with an
-/// `onBar` that returns nothing.
+/// An engine whose every script declares itself a JavaScript indicator: a
+/// script that only rings.
 struct AlarmEngine;
 
 struct AlarmScript;
@@ -734,11 +734,12 @@ impl quantick_strategy::script_runtime::Script for AlarmScript {
         &mut self,
         _hook: &str,
         _input: &serde_json::Value,
+        _fuel: u64,
     ) -> Result<serde_json::Value, quantick_strategy::script_runtime::ScriptFault> {
         Ok(serde_json::json!({
-            "meta": { "kind": "alarm" },
-            "params": null,
-            "hooks": [true, false, false],
+            "declared": { "kind": "indicator", "title": "Ring", "overlay": false },
+            "inputs": [],
+            "plots": [],
         }))
     }
 }

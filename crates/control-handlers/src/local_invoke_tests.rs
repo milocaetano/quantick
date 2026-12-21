@@ -6,7 +6,8 @@ use quantick_control_host::trace::TraceReplay;
 use serde_json::json;
 
 use super::*;
-use crate::attention::{MARK, MARK_CAPABILITY_ID, MarkInput, MarkResult, create_mark, register};
+use crate::attention::{CreateMark, MARK, MARK_CAPABILITY_ID, MarkInput, MarkResult, register};
+use crate::call::handler;
 use crate::scratch::ScratchDir;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
 use quantick_control_wire::trace_replay::{PlayingTab, ReplayPosition};
@@ -33,7 +34,10 @@ impl Door {
         let mut journal_only = spec_descriptor::<MarkInput, MarkResult>(&MARK);
         journal_only.id = CapabilityId::new(JOURNAL_ONLY).expect("a literal id is valid");
         registry
-            .register_outside_replay(journal_only, create_mark::<FakeWindow, FakeAccess>)
+            .register_outside_replay(
+                journal_only,
+                handler::<CreateMark, FakeWindow, FakeAccess>(),
+            )
             .expect("the journal-only mark docks");
         let scratch = ScratchDir::new("local-invoke");
         let session = scratch.join("session.qtr");

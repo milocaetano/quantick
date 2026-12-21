@@ -1,9 +1,9 @@
 //! Exact range operations remain behind the existing admitted control contract.
 
 use super::*;
-use crate::surfaces::drawing_chrome::QuickRangeActionUi as _;
 use quantick_chart_interaction::quick_range::Action;
 use quantick_control::error::codes;
+use quantick_control_handlers::annotate::quick_range_command as command;
 use serde_json::{Value, json};
 
 /// Each quick-range action in one row with the single-drawing capability it
@@ -52,10 +52,10 @@ fn every_action_reaches_the_newest_registered_version_of_its_capability() {
     for action in Action::ALL {
         let newest = registered
             .iter()
-            .filter(|(id, _)| id == action.capability_id())
+            .filter(|(id, _)| id == command(action).id)
             .map(|&(_, version)| version)
             .max();
-        assert_eq!(newest, Some(action.capability_version()), "{action:?}");
+        assert_eq!(newest, Some(command(action).version), "{action:?}");
     }
 }
 

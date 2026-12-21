@@ -96,11 +96,6 @@ pub fn slot_set(
     })
 }
 
-/// Whether the trader's own hand runs the call, not an agent.
-fn by_hand<A: JournalAccess>(cx: &CallCx<'_, A>) -> bool {
-    cx.actor.actor_kind == quantick_control::envelope::ActorKind::HumanUi
-}
-
 /// `indicator.slot.set`: hide, show or remove one saved slot.
 pub struct SlotSet;
 impl<H: Lend<Indicators> + ?Sized> Call<H> for SlotSet {
@@ -112,7 +107,7 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for SlotSet {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<wire::EditResult, ControlError> {
-        Ok(slot_set(&mut *host.lend(), input, by_hand(cx))?)
+        Ok(slot_set(&mut *host.lend(), input, cx.by_hand())?)
     }
     fn entry(_: Value, answer: &Value) -> Value {
         json!({ "indicator_slot": answer })
@@ -130,7 +125,7 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Edit {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<wire::EditResult, ControlError> {
-        Ok(edit(&mut *host.lend(), input, by_hand(cx))?)
+        Ok(edit(&mut *host.lend(), input, cx.by_hand())?)
     }
     fn entry(_: Value, answer: &Value) -> Value {
         json!({ "native_indicator": answer })

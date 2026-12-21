@@ -250,7 +250,7 @@ fn a_script_that_does_not_compile_refuses_with_line_and_code() {
     assert_eq!(fault.line, Some(3));
     assert_eq!(fault.code, "PINE_UNKNOWN_NAME");
     assert!(
-        fault.to_string().starts_with("line 3: PINE_UNKNOWN_NAME "),
+        fault.to_string().starts_with("PINE_UNKNOWN_NAME line 3: "),
         "{fault}"
     );
 }
@@ -303,7 +303,7 @@ fn a_runtime_error_disarms_that_instance_only_with_line_and_code() {
         panic!("the error disarms: {:?}", broken.state());
     };
     assert!(
-        reason.starts_with("line 6: PINE_LOOP_BUDGET "),
+        reason.starts_with("PINE_LOOP_BUDGET line 6: "),
         "the reason names line and code: {reason}"
     );
     for index in 3..5 {
@@ -334,7 +334,7 @@ fn an_error_during_warmup_disarms_at_arm_time() {
         SignalAction::Alarm,
     );
     assert!(
-        matches!(instance.state(), ScriptState::Disarmed { reason } if reason.starts_with("line 6:")),
+        matches!(instance.state(), ScriptState::Disarmed { reason } if reason.starts_with("PINE_LOOP_BUDGET line 6:")),
         "{:?}",
         instance.state()
     );

@@ -136,7 +136,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     }
 
     fn visit_quick_range(&self, visit: &mut dyn FnMut(QuickRangeRow)) {
-        use crate::surfaces::drawing_chrome::QuickRangeActionUi as _;
+        use quantick_control_handlers::annotate::quick_range_command;
         for control in self
             .0
             .chrome_reads()
@@ -146,7 +146,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         {
             visit(QuickRangeRow {
                 action: control.action,
-                capability_id: control.action.capability_id(),
+                capability_id: quick_range_command(control.action).id,
                 unavailable_reason: control.unavailable_reason,
                 rect: screen(control.rect),
             });
