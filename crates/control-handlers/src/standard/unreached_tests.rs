@@ -150,7 +150,7 @@ impl<'a> From<Unreached> for Option<Box<dyn crate::widgets::WidgetOwner + 'a>> {
     }
 }
 
-impl<'a> From<Unreached> for crate::home_tab::HomeTab<'a> {
+impl<'a> From<Unreached> for Option<crate::home_tab::HomeTab<'a>> {
     fn from(never: Unreached) -> Self {
         match never {}
     }

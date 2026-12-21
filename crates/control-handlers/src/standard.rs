@@ -25,7 +25,7 @@ use crate::{
     addressed_pane::AddressedPanePort,
     alerts::Alerts,
     analysis::AnalysisTab,
-    annotate::AnnotateHost,
+    annotate::Annotate,
     appearance::{Appearance, AppearanceRead},
     attention::MarkTab,
     axis_pane::AxisPane,
@@ -38,11 +38,11 @@ use crate::{
     chart_settings::ChartLook,
     desk::Desk,
     drawing_magnet::RailMagnet,
-    drawing_position::DrawingDefaultsHost,
+    drawing_position::DrawingDefaults,
     feed_source::FeedLens,
     flow_door::FlowConfigPane,
     health::{HealthScopePort, HealthTab},
-    home_tab::HomeTabHost,
+    home_tab::Home,
     indicator_host::Indicators,
     interaction::InteractionLens,
     layout::Layouts,
@@ -56,7 +56,7 @@ use crate::{
     orderflow::OrderflowPort,
     orderflow_settings::OrderflowSettings,
     pane_marks::PaneMarks,
-    replay::ReplayHost,
+    replay::Replay,
     scene::SceneLens,
     script_strategy::ScriptStrategyHost,
     session::SessionTab,
@@ -99,15 +99,15 @@ standard_host! {
                   + OpeningScalePort
                   + PaneMarks,
     > + Lend<Alerts>
-    + AnnotateHost
+    + Lend<Annotate>
     + Lend<Appearance>
     + Lend<Notify>
     + Lend<Canvas>
     + Lend<ChartLook>
     + Lend<Desk>
-    + DrawingDefaultsHost
+    + Lend<DrawingDefaults>
     + HealthScopePort
-    + HomeTabHost
+    + Lend<Home>
     + Lend<Indicators>
     + Lend<Layouts>
     + MarketTabHost
@@ -115,7 +115,7 @@ standard_host! {
     + Lend<OrderflowSettings>
     + PaperHost
     + Lend<RailMagnet>
-    + ReplayHost
+    + Lend<Replay>
     + ScriptStrategyHost
     + Lend<StrategyDescribe>
     + StrategyDeskHost

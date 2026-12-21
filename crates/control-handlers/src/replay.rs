@@ -1,9 +1,8 @@
 //! `replay.transport.set` and `replay.library.list`: the replay bar and the
 //! replay folder, as named calls.
 //!
-//! Contract: the window lends a [`ReplayTransportPort`] for one call, through
-//! [`ReplayHost`], a blanket over its one
-//! [`WorkspaceLender`](crate::lend::WorkspaceLender). The port hands out each
+//! Contract: the window lends a [`ReplayTransportPort`] for one call, as the
+//! [`Replay`] family. The port hands out each
 //! tab's [`ReplayTransport`], the sender the transport bar's clicks go
 //! through, and names the folder the replay browser scans. What a call may
 //! send, what it refuses and what it answers is decided here; the app only
@@ -39,9 +38,10 @@ use self::wire::{
 };
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::lend::lent_host;
+use crate::lend::{Family, Lend};
 use crate::spec_text::spec_text;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::session::RATIO_DECIMAL_PLACES;
 
 /// The details code of a transport call on a tab playing no recording.
@@ -61,12 +61,36 @@ pub trait ReplayTransportPort {
     fn replay_folder(&self) -> PathBuf;
 }
 
-lent_host! {
-    /// The window lends its [`ReplayTransportPort`] for one call.
-    pub trait ReplayHost {
-        fn replay(&mut self) -> Box<dyn ReplayTransportPort + '_>;
+/// The replay family: every call borrows the window's
+/// [`ReplayTransportPort`] for its length.
+pub struct Replay;
+
+impl Family for Replay {
+    type Lent<'a> = Box<dyn ReplayTransportPort + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: ReplayTransportPort + 'a> From<T> for Box<dyn ReplayTransportPort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
+}
+
+/// The transport bar's `control` on the active tab as `replay.transport.set`,
+/// run as the trader's hand. A seek is one call per gesture: the track sends
+/// it on release, never per dragged frame.
+#[must_use]
+pub fn by_hand(control: ReplayControl) -> Invoke {
+    let op = match control {
+        ReplayControl::Play => TransportAction::Play,
+        ReplayControl::Pause => TransportAction::Pause,
+        ReplayControl::TogglePlay => TransportAction::Toggle,
+        ReplayControl::Restart => TransportAction::Restart,
+        ReplayControl::SetSpeed(x) => TransportAction::Speed { x: decimal(x) },
+        ReplayControl::SeekToFraction(f) => TransportAction::SeekFraction { f: decimal(f) },
+    };
+    let input = TransportSetInput { tab_id: None, op };
+    Invoke::new(CommandId::new(TRANSPORT_SET_CAPABILITY_ID), &input)
 }
 
 /// `replay.transport.set`: its speed bounds are the clock's own constants.
@@ -129,7 +153,7 @@ pub const LIBRARY_LIST: Spec = Spec {
 /// A capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: ReplayHost + TabDirectory + ?Sized,
+    H: Lend<Replay> + TabDirectory + ?Sized,
     A: JournalAccess,
 {
     dock_call::<SetTransport, H, A>(registry)?;
@@ -140,7 +164,7 @@ where
 /// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct SetTransport;
 
-impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for SetTransport {
+impl<H: Lend<Replay> + TabDirectory + ?Sized> Call<H> for SetTransport {
     type Input = TransportSetInput;
     type Answer = TransportSetResult;
 
@@ -156,7 +180,7 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for SetTransport {
         let control = control(&input.op)?;
         let index = tab_index(host, input.tab_id)?;
         let tab_id = host.tab_id_at(index);
-        let mut port = host.replay();
+        let mut port = Lend::<Replay>::lend(host);
         let transport = port.replay_transport(index).ok_or_else(tab_closed)?;
         if !transport.is_replaying() {
             return Err(not_active(tab_id));
@@ -176,7 +200,7 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for SetTransport {
 /// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ListLibrary;
 
-impl<H: ReplayHost + ?Sized> Call<H> for ListLibrary {
+impl<H: Lend<Replay> + ?Sized> Call<H> for ListLibrary {
     type Input = LibraryListInput;
     type Answer = LibraryListResult;
 
@@ -187,7 +211,7 @@ impl<H: ReplayHost + ?Sized> Call<H> for ListLibrary {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<LibraryListResult, ControlError> {
-        let folder = host.replay().replay_folder();
+        let folder = host.lend().replay_folder();
         Ok(listing(&library::scan(&folder)))
     }
 }

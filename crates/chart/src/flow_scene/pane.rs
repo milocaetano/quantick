@@ -8,12 +8,15 @@
 //! blits the layers.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use quantick_appearance::scene::{ScenePrim, TextMeasure};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
-use quantick_orderflow::projection::{HeldHeat, PastTape, PastTapeMemory, TapeDotMemory};
+use quantick_orderflow::projection::{
+    CarriedTape, HeldHeat, PastTape, PastTapeMemory, TapeDotMemory,
+};
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
 use super::backdrop::HeatBackdrop;
@@ -151,6 +154,7 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
 }
 
 /// The tape's memories the bubbles place prints through, as the pane lends them.
+#[derive(Clone, Copy)]
 pub struct TapeMemory<'a> {
     pub dots: &'a RefCell<TapeDotMemory>,
     pub rebuilds: &'a dyn TapeProjector,
@@ -158,6 +162,7 @@ pub struct TapeMemory<'a> {
 }
 
 /// What the bubble pass draws from.
+#[derive(Clone)]
 pub struct BubblePass<'a> {
     pub frame: &'a VisibleOrderflow,
     /// The frame's layout, turned with the candles.
@@ -178,6 +183,9 @@ pub struct BubblePass<'a> {
     pub tape_live: bool,
     /// The frozen past of a held tape, once the pane has one.
     pub past_tape: Option<&'a PastTape>,
+    /// The tape's last dots, carried onto this frame in place of a
+    /// projection: a held tape moving, or one with no past tape yet.
+    pub carried: Option<Arc<CarriedTape>>,
     /// The native tape's clock.
     pub tape_edge: Option<LiveEdge>,
     /// `(from_ms, to_ms)` of each stretch the feed confirmed it never
@@ -206,10 +214,12 @@ pub fn bubble_layers(
     measure: &dyn TextMeasure,
     fold_glyph: &str,
 ) -> Vec<SceneLayer> {
+    let held = !pass.tape_live && pass.native_tape;
     with_bubble_context(pass, Some(painted), |context, past| {
         let mut layers = aggression_bubbles(context, measure, fold_glyph);
         let edge = context.tape_time.map(|(edge, _)| edge);
-        layers.extend(past_tape_edge(context.heat_frame(), edge, past));
+        let retained = held.then(|| past.and_then(|past| past.retained_from_ms));
+        layers.extend(past_tape_edge(context.heat_frame(), edge, retained));
         layers.extend(feed_gap_marks(context));
         layers
     })
@@ -217,7 +227,7 @@ pub fn bubble_layers(
 }
 
 /// `paint` over the bubble pass's context; `None` for a held native tape
-/// with no frozen past yet, which draws nothing.
+/// with neither a frozen past nor carried dots yet, which draws nothing.
 fn with_bubble_context<R>(
     pass: &BubblePass<'_>,
     painted: Option<&PaintedBubbles>,
@@ -237,9 +247,12 @@ fn with_bubble_context<R>(
         .volume_dots
         .as_ref()
         .and_then(|scale| pass.dot_rungs.sizing(scale, layout.chart_rect.height()));
+    let held = !pass.tape_live && pass.native_tape;
+    let carried = pass.carried.as_deref().filter(|_| held);
     let past = match pass.past_tape {
-        _ if pass.tape_live || !pass.native_tape => None,
+        _ if !held => None,
         Some(past) => Some(past),
+        None if carried.is_some() => None,
         None => return None,
     };
     let projection = past.map_or(&*frame.projection, |past| &*past.projection);
@@ -254,6 +267,7 @@ fn with_bubble_context<R>(
                 .then_some((memory.rebuilds, &frame.projection)),
         )
         .with_past_tape(past.map(|past| (memory.past, past)))
+        .with_carried(carried)
         .with_painted(painted)
         .with_feed_gaps(pass.feed_gaps);
     let context = match (pass.tape_edge, frame.volume_dots.as_ref()) {

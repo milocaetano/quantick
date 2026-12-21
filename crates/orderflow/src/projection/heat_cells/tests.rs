@@ -160,18 +160,34 @@ fn hidden_heat_does_not_report_a_cap_drop() {
     );
 }
 
-/// A book recorded from 0 and kept only from 9,000 under a one-second
-/// retention: the evicted stretch says so, and only the stretch before the
-/// recording began reads as before capture. Never an unexplained hole.
+/// A book recorded from 2,000 whose front was evicted, by a one-second
+/// retention or by the cap on kept runs: the evicted stretch says so, and
+/// only the stretch before the recording began reads as before capture.
+/// Never an unexplained hole, never an empty book.
 #[test]
 fn evicted_history_is_labelled_apart_from_before_capture() {
+    for (case, retention_ms, max_history_runs, retained) in [
+        ("retention", 1_000, 500_000, Some(9_000)),
+        ("run cap", crate::config::DEFAULT_RETENTION_MS, 4, None),
+    ] {
+        evicted_history_is_labelled(case, retention_ms, max_history_runs, retained);
+    }
+}
+
+fn evicted_history_is_labelled(
+    case: &str,
+    retention_ms: i64,
+    max_history_runs: usize,
+    retained: Option<i64>,
+) {
     use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
     let level = |price: i64, quantity: i64| {
         BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
     };
     let mut history = LiquidityHistory::new(HeatmapConfig {
         enabled: true,
-        retention_ms: 1_000,
+        retention_ms,
+        max_history_runs,
         price_grouping: Decimal::ONE,
         ..HeatmapConfig::default()
     });
@@ -189,9 +205,13 @@ fn evicted_history_is_labelled_apart_from_before_capture() {
     }
     let eviction = history
         .book_eviction()
-        .expect("retention evicted the front");
-    assert_eq!(eviction.captured_from_ms, 2_000);
-    assert_eq!(eviction.retained_from_ms, 9_000);
+        .unwrap_or_else(|| panic!("{case}: the front was evicted"));
+    assert_eq!(eviction.captured_from_ms, 2_000, "{case}");
+    let retained_ms = eviction.retained_from_ms;
+    assert!(retained_ms > 2_000, "{case}: {retained_ms}");
+    if let Some(retained) = retained {
+        assert_eq!(retained_ms, retained, "{case}");
+    }
     let locate = |time_ms: i64| Some(time_ms as f64 / 10_000.0);
     let gaps = book_gaps(&history, 0, 10_000, locate);
     let spans: Vec<_> = gaps
@@ -200,7 +220,11 @@ fn evicted_history_is_labelled_apart_from_before_capture() {
         .collect();
     assert_eq!(
         spans,
-        [(BEFORE_CAPTURE, 0.0, 0.2), (HISTORY_EVICTED, 0.2, 0.9),]
+        [
+            (BEFORE_CAPTURE, 0.0, 0.2),
+            (HISTORY_EVICTED, 0.2, retained_ms as f64 / 10_000.0),
+        ],
+        "{case}"
     );
-    assert!(gaps.iter().all(GapPrimitive::precedes_capture));
+    assert!(gaps.iter().all(GapPrimitive::precedes_capture), "{case}");
 }

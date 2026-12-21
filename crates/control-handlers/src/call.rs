@@ -223,6 +223,41 @@ where
     dock_call_with::<C, H, A>(registry, edit)
 }
 
+/// A call whose input is settled against the window before it runs: the
+/// caller writes [`Resolved::Asked`], and what [`Resolved::resolve`] makes of
+/// it is the call's own input, which the control trace records and a replay
+/// hands back as it was.
+pub trait Resolved<H: ?Sized>: Call<H> {
+    type Asked: DeserializeOwned + JsonSchema;
+
+    /// Settle `asked` against `host` as it is now.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, in words a caller can correct.
+    fn resolve(asked: Self::Asked, host: &H) -> Result<Self::Input, ControlError>;
+}
+
+/// Dock `C`, publishing [`Resolved::Asked`] as its input and recording the
+/// settled input in the control trace.
+///
+/// # Errors
+///
+/// The capability is already docked.
+pub fn dock_resolved<C, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    C: Resolved<H, Input: Serialize>,
+    H: ?Sized,
+    A: JournalAccess,
+{
+    registry.register_resolved(
+        spec_descriptor::<C::Asked, C::Answer>(&C::SPEC.spec),
+        erased::<C, H, A>,
+        |host, _actor, input| answer(&C::resolve(parse(&input)?, host)?),
+        quantick_control::schema::generated_schema::<C::Input>(),
+    )
+}
+
 /// The handler [`dock_call`] docks for `C`, for a test that drives one call.
 #[cfg(test)]
 pub(crate) fn handler<C: Call<H>, H: ?Sized, A: JournalAccess>()
