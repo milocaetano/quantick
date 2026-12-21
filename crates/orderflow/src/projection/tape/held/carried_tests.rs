@@ -198,8 +198,15 @@ fn a_held_tape_projects_once_when_still_whatever_ticks() {
         "no past tape yet carries"
     );
     let projected = motion.projections();
+    for gap in 1..TAPE_STILL_FRAMES {
+        motion.open_frame((end, WINDOW_MS + 3_000, 5));
+        assert!(
+            motion.moving(),
+            "a gap of {gap} frames between notches still moves"
+        );
+    }
     motion.open_frame((end, WINDOW_MS + 3_000, 5));
-    assert!(!motion.moving(), "the second frame at rest is still");
+    assert!(!motion.moving(), "the tape at rest is still");
     assert!(
         motion
             .carry(true, ask(end), Some(prices(90, 110)))

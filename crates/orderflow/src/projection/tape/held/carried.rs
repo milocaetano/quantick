@@ -160,6 +160,9 @@ impl PriceShift {
 /// tick while held never counts as a move.
 pub type TapeMotionKey = (i64, i64, usize);
 
+/// Frames in a row a held tape keeps its key before it counts as still.
+pub const TAPE_STILL_FRAMES: u32 = 3;
+
 /// A held tape's past tape, by address, and the market time it asks dots
 /// for: its window cut to the past tape's blocks.
 pub type HeldAsk = (usize, (i64, i64));
@@ -172,7 +175,8 @@ pub type HeldAsk = (usize, (i64, i64));
 #[derive(Debug, Default)]
 pub struct MovingTape {
     key: Option<TapeMotionKey>,
-    moving: bool,
+    /// Frames opened since the key last changed or a gesture was on.
+    still_frames: u32,
     gesture: bool,
     carried: Option<Arc<CarriedTape>>,
     /// The zoom, `(window_ms, slots)`, the carried dots were grouped at.
@@ -183,22 +187,27 @@ pub struct MovingTape {
 }
 
 impl MovingTape {
-    /// The shell's word that a pointer is down or a wheel turned lately.
+    /// The shell's word that a pointer is down.
     pub fn note_gesture(&mut self, active: bool) {
         self.gesture = active;
     }
 
-    /// Open a frame at `key`: it moves when its key differs from the last
-    /// frame's or a gesture is on.
+    /// Open a frame at `key`. It moves until [`TAPE_STILL_FRAMES`] frames
+    /// in a row kept the key with no gesture on, so the gap between two
+    /// wheel notches still counts as moving.
     pub fn open_frame(&mut self, key: TapeMotionKey) {
         let moved = self.key.replace(key) != Some(key);
-        self.moving = moved || self.gesture;
+        self.still_frames = if moved || self.gesture {
+            0
+        } else {
+            self.still_frames.saturating_add(1)
+        };
     }
 
     /// Whether the frame opened last moves.
     #[must_use]
     pub fn moving(&self) -> bool {
-        self.moving
+        self.still_frames < TAPE_STILL_FRAMES
     }
 
     /// The dots a held frame on `prices` paints in place of a projection:
@@ -220,7 +229,7 @@ impl MovingTape {
                 && prices == Some(carried.prices)
                 && (covered_from <= from && until <= covered_until)
         });
-        (self.moving || ask.is_none() || answered).then(|| Arc::clone(carried))
+        (self.moving() || ask.is_none() || answered).then(|| Arc::clone(carried))
     }
 
     /// Keep `frame`, projected over `covered` on `prices`, as the dots to

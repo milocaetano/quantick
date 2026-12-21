@@ -194,8 +194,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.tape_motion.borrow().moving()
     }
 
-    /// The shell's word that a pointer is down or a wheel turned lately,
-    /// which keeps a held tape moving ([`quantick_orderflow::projection::MovingTape::note_gesture`]).
+    /// The shell's word that a pointer is down, which keeps a held tape
+    /// moving ([`quantick_orderflow::projection::MovingTape::note_gesture`]).
     pub fn note_tape_gesture(&self, active: bool) {
         self.tape_motion.borrow_mut().note_gesture(active);
     }

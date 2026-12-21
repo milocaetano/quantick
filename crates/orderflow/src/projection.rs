@@ -46,7 +46,7 @@ pub use candle_dots::{
     CandleDot, CandleDotFrame, CandleDotGrid, CandleDotView, CandleFootprint,
     CandleFootprintSource, CandleGroupMemory, project_candle_dots,
 };
-pub use carried::{CarriedTape, HeldAsk, MovingTape, TapeMotionKey};
+pub use carried::{CarriedTape, HeldAsk, MovingTape, TAPE_STILL_FRAMES, TapeMotionKey};
 pub(crate) use constants::HELD_FOLD_PIECES_PER_PASS;
 pub use constants::{
     CANDLE_GROUP_HOLD_BAND, CANDLE_GROUP_MIN_WIDTH_PX, CANDLE_MARK_MAX_RADIUS_PX,
