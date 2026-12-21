@@ -585,10 +585,7 @@ fn reductions_are_the_exact_book_inside_the_churn_band() {
 
 /// Every fall of a level the full-depth fixture's updates make, as the book
 /// itself shows it: `(instant, side, price, before, after)`.
-fn shadow_reductions(
-    snapshot: &BookSnapshot,
-    updates: &[(i64, BookDelta)],
-) -> Vec<(i64, u8, Decimal, Decimal, Decimal)> {
+fn shadow_reductions(snapshot: &BookSnapshot, updates: &[(i64, BookDelta)]) -> Vec<Fact> {
     let mut book: BTreeMap<(u8, Decimal), Decimal> = BTreeMap::new();
     for (side, levels) in [(0, snapshot.bids()), (1, snapshot.asks())] {
         for level in levels {
@@ -619,7 +616,10 @@ fn shadow_reductions(
     falls
 }
 
-fn reduction_facts(events: &[LiquidityEvent]) -> Vec<(i64, u8, Decimal, Decimal, Decimal)> {
+/// A reduction as (instant, side, bucket, before, after).
+type Fact = (i64, u8, Decimal, Decimal, Decimal);
+
+fn reduction_facts(events: &[LiquidityEvent]) -> Vec<Fact> {
     let mut facts: Vec<_> = events
         .iter()
         .map(|event| {
@@ -704,11 +704,7 @@ fn resynced(
     mut history: LiquidityHistory,
     bids: Vec<BookLevel>,
     delta_bids: Vec<BookLevel>,
-) -> (
-    LiquidityHistory,
-    Vec<(i64, u8, Decimal, Decimal, Decimal)>,
-    FlowReadEnd,
-) {
+) -> (LiquidityHistory, Vec<Fact>, FlowReadEnd) {
     let asks = vec![level("101", "1"), level("102", "5")];
     let snapshot = BookSnapshot::new(20, bids, asks, BookCoverage::Full);
     history.install_snapshot(600, 2, snapshot).unwrap();
