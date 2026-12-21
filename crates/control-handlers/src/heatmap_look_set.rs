@@ -1,43 +1,46 @@
 //! The depth heatmap's look through the pane's order-flow config door: the
 //! values go through `HeatmapConfig`'s own sanitising clamps, so the call adds
 //! no range of its own, and the answer reports what was kept.
+use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::parse;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::flow_door::{self, FlowConfigPane};
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control::wire::canonical_f32;
-use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
+use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::heatmap_look_set::{
     HEATMAP_LOOK_SET, HeatmapLookSetInput, HeatmapLookSetResult,
 };
 use quantick_control_wire::tape_view::SETTING_DECIMAL_PLACES;
-use serde_json::Value;
 
-pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<HeatmapLookSetInput, HeatmapLookSetResult>(&HEATMAP_LOOK_SET),
-        set,
-    )
+    dock_call::<HeatmapLookSet, H, A>(registry)
 }
 
-fn set<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: HeatmapLookSetInput = parse(input)?;
-    answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
+/// `orderflow.heatmap.look.set`: the call, run on the addressed pane.
+pub struct HeatmapLookSet;
+
+impl<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized> Call<H> for HeatmapLookSet {
+    type Input = HeatmapLookSetInput;
+    type Answer = HeatmapLookSetResult;
+    const SPEC: CallSpec = CallSpec::traced(HEATMAP_LOOK_SET);
+
+    fn run<A: JournalAccess>(
+        input: HeatmapLookSetInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<HeatmapLookSetResult, ControlError> {
+        answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
+    }
 }
 
 fn answer<P: FlowConfigPane + ?Sized>(
     pane: &mut P,
     input: HeatmapLookSetInput,
-) -> Result<Value, ControlError> {
+) -> Result<HeatmapLookSetResult, ControlError> {
     let opacity = input.opacity.as_ref().map(number).transpose()?;
     let gamma = input.gamma.as_ref().map(number).transpose()?;
     let mut kept = (0.0, 0.0);
@@ -51,7 +54,7 @@ fn answer<P: FlowConfigPane + ?Sized>(
         config.sanitize();
         kept = (config.opacity, config.gamma);
     })?;
-    crate::call::answer(&HeatmapLookSetResult {
+    Ok(HeatmapLookSetResult {
         tab_id: input.tab_id,
         pane_id: input.pane_id,
         opacity: decimal(kept.0)?,

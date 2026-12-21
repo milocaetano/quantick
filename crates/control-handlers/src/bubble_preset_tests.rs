@@ -6,8 +6,9 @@ use super::*;
 use crate::bubble_pane::TickSpherePane;
 use crate::owner_fault::OwnerFault;
 use crate::test_support::{FakeBubbles, FakePane, FakeTab, FakeWindow};
+use quantick_control::envelope::ActorContext;
 use quantick_control_wire::bubble_preset::ListResult;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// One tab (id 1) whose pane (id 2) has these facts and an order-flow view.
 fn window(facts: TickSpherePane) -> FakeWindow {
@@ -34,29 +35,39 @@ fn look_mut(window: &mut FakeWindow) -> &mut FakeBubbles {
 }
 
 /// A whole look brings its tick spheres by the rule tick.set asks.
+/// Run one call as the registry does, over a JSON input.
+fn run<C: Call<H>, H: ?Sized>(
+    host: &mut H,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    let mut access = crate::test_support::FakeAccess::default();
+    crate::call::handler::<C, H, crate::test_support::FakeAccess>()(host, &mut access, actor, input)
+}
+
 #[test]
 fn a_whole_look_brings_spheres_only_where_the_rule_admits_them() {
     let actor = FakeWindow::assistant();
     let input = json!({"tab_id": "1", "pane_id": "2", "preset": "mini index"});
     for (tick_chart, asset_mode) in [(false, true), (true, false), (true, true)] {
         let mut pane = window(TickSpherePane::new(tick_chart, asset_mode));
-        let answer = apply(&mut pane, &mut (), &actor, &input).unwrap();
+        let answer = run::<Apply, _>(&mut pane, &actor, &input).unwrap();
         assert_eq!(answer["changed"], true);
         let worn = Some(("mini index".to_owned(), tick_chart && asset_mode));
         assert_eq!(look(&pane).preset, worn);
         let address = json!({"tab_id": "1", "pane_id": "2"});
-        let reset = reset(&mut pane, &mut (), &actor, &address).unwrap();
+        let reset = run::<Reset, _>(&mut pane, &actor, &address).unwrap();
         assert_eq!(reset["changed"], true);
         assert_eq!(look(&pane).preset, None);
     }
     let mut no_view = window(TickSpherePane::new(true, true));
     no_view.tabs[0].panes[0].bubbles = None;
-    let error = apply(&mut no_view, &mut (), &actor, &input).unwrap_err();
+    let error = run::<Apply, _>(&mut no_view, &actor, &input).unwrap_err();
     assert!(format!("{error:?}").contains(NO_VIEW), "{error:?}");
     let mut elsewhere = json!({"tab_id": "1", "pane_id": "9", "preset": "mini index"});
-    assert!(apply(&mut no_view, &mut (), &actor, &elsewhere).is_err());
+    assert!(run::<Apply, _>(&mut no_view, &actor, &elsewhere).is_err());
     elsewhere["tab_id"] = json!("7");
-    assert!(apply(&mut no_view, &mut (), &actor, &elsewhere).is_err());
+    assert!(run::<Apply, _>(&mut no_view, &actor, &elsewhere).is_err());
 }
 
 #[test]
@@ -67,9 +78,8 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: false,
         asset_mode: true,
     });
-    let refused = tick(
+    let refused = run::<Tick, _>(
         &mut volume_chart,
-        &mut (),
         &actor,
         &input(json!("Binance BTC Spot spheres")),
     );
@@ -89,9 +99,8 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: true,
         asset_mode: false,
     });
-    let refused = tick(
+    let refused = run::<Tick, _>(
         &mut no_mode,
-        &mut (),
         &actor,
         &input(json!("Binance BTC Spot spheres")),
     );
@@ -104,7 +113,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: true,
         asset_mode: false,
     });
-    let dropped = tick(&mut plain_asset, &mut (), &actor, &input(Value::Null)).unwrap();
+    let dropped = run::<Tick, _>(&mut plain_asset, &actor, &input(Value::Null)).unwrap();
     assert_eq!(
         look(&plain_asset).worn,
         Some(None),
@@ -119,13 +128,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: true,
         asset_mode: true,
     });
-    tick(
-        &mut btc,
-        &mut (),
-        &actor,
-        &input(json!("Binance BTC Spot spheres")),
-    )
-    .unwrap();
+    run::<Tick, _>(&mut btc, &actor, &input(json!("Binance BTC Spot spheres"))).unwrap();
     assert_eq!(
         look(&btc).worn,
         Some(Some("Binance BTC Spot spheres".to_owned()))
@@ -138,9 +141,8 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         }
         request
     };
-    tick(
+    run::<Tick, _>(
         &mut btc,
-        &mut (),
         &actor,
         &tuned(json!({"peak_spheres": false, "opacity": "0.6"})),
     )
@@ -159,12 +161,12 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         json!({"opacity": 0.5}),
         json!({"peak_spheres": "yes"}),
     ] {
-        let error = tick(&mut btc, &mut (), &actor, &tuned(refused.clone()));
+        let error = run::<Tick, _>(&mut btc, &actor, &tuned(refused.clone()));
         assert!(error.is_err(), "{refused}");
     }
     let mut strip = input(Value::Null);
     strip["peak_spheres"] = json!(true);
-    assert!(tick(&mut btc, &mut (), &actor, &strip).is_err());
+    assert!(run::<Tick, _>(&mut btc, &actor, &strip).is_err());
     assert_eq!(look(&btc).worn, None, "every refusal comes before any edit");
 }
 
@@ -243,10 +245,10 @@ fn the_preset_list_answers_the_views_page_or_its_refusal() {
     let mut unknown = query.clone();
     unknown["page"] = json!(1);
     assert!(
-        list(&mut shelf, &mut (), &actor, &unknown).is_err(),
+        run::<Presets, _>(&mut shelf, &actor, &unknown).is_err(),
         "an unknown field is refused while the view would answer"
     );
-    let listed = list(&mut shelf, &mut (), &actor, &query).unwrap();
+    let listed = run::<Presets, _>(&mut shelf, &actor, &query).unwrap();
     assert_eq!(
         (&listed["tab_id"], &listed["pane_id"]),
         (&json!("1"), &json!("2"))
@@ -256,7 +258,7 @@ fn the_preset_list_answers_the_views_page_or_its_refusal() {
     shelf.page = Err(OwnerFault::new(
         "Preset catalog changed; restart at offset zero",
     ));
-    let error = list(&mut shelf, &mut (), &actor, &query).unwrap_err();
+    let error = run::<Presets, _>(&mut shelf, &actor, &query).unwrap_err();
     assert_eq!(
         error.code.as_str(),
         quantick_control::error::codes::INVALID_REQUEST

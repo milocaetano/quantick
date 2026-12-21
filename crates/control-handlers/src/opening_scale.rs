@@ -2,14 +2,14 @@
 //! candle target needs active tick FLOW bubbles, the tape target needs only
 //! an order-flow view — lives here; the port reads that fact and keeps the
 //! preference.
+use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::{register_typed, run_addressed_pane};
-use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::opening_scale::{
     OPENING_SCALE, OpeningScaleInput, OpeningScaleResult, OpeningScaleTarget,
 };
-use serde_json::Value;
 
 /// The opening-scale capability's narrow port on the pane.
 pub trait OpeningScalePort {
@@ -24,24 +24,28 @@ pub trait OpeningScalePort {
     ) -> Result<bool, ControlError>;
 }
 
-pub fn register<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    register_typed::<OpeningScaleInput, OpeningScaleResult, _, _>(registry, &OPENING_SCALE, set)
+    dock_call::<OpeningScale, H, A>(registry)
 }
 
-fn set<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    run_addressed_pane(
-        host,
-        input,
-        |parsed: &OpeningScaleInput| Ok((parsed.tab_id, parsed.pane_id, ())),
-        |pane, input, ()| apply_pane(pane, input),
-    )
+/// `opening_scale`: the call, run on the addressed pane.
+pub struct OpeningScale;
+
+impl<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized> Call<H> for OpeningScale {
+    type Input = OpeningScaleInput;
+    type Answer = OpeningScaleResult;
+    const SPEC: CallSpec = CallSpec::traced(OPENING_SCALE);
+
+    fn run<A: JournalAccess>(
+        input: OpeningScaleInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<OpeningScaleResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        apply_pane(pane, input)
+    }
 }
 
 fn apply_pane<P: OpeningScalePort + ?Sized>(
