@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::{FakeDoor, FlowPane};
+use serde_json::Value;
 use serde_json::json;
 
 /// Repeating a value changes nothing, and a bad input or a pane without

@@ -18,7 +18,9 @@ use quantick_control_wire::indicator_host::{IndicatorRefusal, NumericInputGate, 
 use quantick_control_wire::script_editor::{
     EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
-use quantick_indicators::{InputSpec, InputValue};
+use quantick_indicators::javascript::JsIndicator;
+use quantick_indicators::script_runtime::{ScriptRuntime, is_javascript};
+use quantick_indicators::{Indicator, InputSpec, InputValue};
 use quantick_stores::script_editor::ScriptEditor;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort,
@@ -136,14 +138,26 @@ pub fn tick(host: &mut impl EditorHost, epoch: Instant, frame: Instant) {
     );
 }
 
-/// The validation the host runs off the frame thread.
+/// The validation the host runs off the frame thread: a `.js` document
+/// loads on `runtime`, the engine the shell lends, as its pane would.
 #[must_use]
-pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
-    let (inputs, error) =
-        match quantick_control_wire::script::validate_script(&document.source, &document.title) {
-            Ok(inputs) => (inputs, None),
-            Err(error) => (Vec::new(), Some(error.to_string())),
-        };
+pub fn validation(
+    revision: u64,
+    document: ScriptDocument,
+    runtime: &'static dyn ScriptRuntime,
+) -> CompileResult {
+    let validated = if is_javascript(&document.id) {
+        JsIndicator::load(runtime, &document.id, &document.source)
+            .map(|loaded| loaded.descriptor().inputs.clone())
+            .map_err(|error| error.to_string())
+    } else {
+        quantick_control_wire::script::validate_script(&document.source, &document.title)
+            .map_err(|error| error.to_string())
+    };
+    let (inputs, error) = match validated {
+        Ok(inputs) => (inputs, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
     (revision, document, error, inputs)
 }
 

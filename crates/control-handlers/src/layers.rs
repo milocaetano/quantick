@@ -7,15 +7,13 @@
 //! which are switched on. What the scope bounds, which address a call names
 //! and the refusal when it names nothing, what is refused, what changed and
 //! what the journal keeps are decided here.
-use crate::call::{answer, parse};
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
 use quantick_control::{
-    envelope::ActorContext,
     error::{ControlError, codes},
     id::{ErrorCode, ModuleId, SnapshotScopeId},
     registry::{ModuleDescriptor, RegistryError},
     wire::WireU64,
 };
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{
     journal::NewEvent,
     projection::{CaptureContext, ProjectionRegistryError},
@@ -24,12 +22,13 @@ use quantick_control_wire::layers::{
     EVENT_KIND, LayersSnapshot, MAX_SNAPSHOT_PANES, MODULE_ID, PaneLayersSnapshot, SCOPE_ID,
     SET_VISIBILITY, SetVisibilityInput, VisibilityResult,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::JournalAccess;
 use crate::chart::{ChartPort, ChartTab, MissingPane, visit_chart_pane, visit_chart_panes};
 use crate::chart_layer::LayerRead;
-use crate::chart_settings::ChartStyleHost;
+use crate::chart_settings::ChartLook;
+use crate::lend::Lend;
 use crate::tabs::OpenTabs;
 use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
 
@@ -38,15 +37,12 @@ use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegis
 /// # Errors
 /// A capability already docked.
 pub fn register<
-    H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ChartStyleHost + ?Sized,
+    H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + Lend<ChartLook> + ?Sized,
     A: JournalAccess,
 >(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<SetVisibilityInput, VisibilityResult>(&SET_VISIBILITY),
-        set_visibility,
-    )
+    dock_call::<SetVisibilityInput, _, _>(registry)
 }
 
 /// Dock the layers module and its `layers.visibility` scope.
@@ -133,47 +129,53 @@ pub fn chart_layer<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
     })
 }
 
-fn set_visibility<
-    H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ChartStyleHost + ?Sized,
-    A: JournalAccess,
->(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: SetVisibilityInput = parse(value)?;
-    let (tab_id, pane_id) = (input.tab_id, input.pane_id);
-    let before = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
-    if let Some(blocked) = before.blocked {
-        let code =
-            quantick_control_wire::held::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
-        let mut error = ControlError::new(code, blocked.explanation, false);
-        error.context.details = Some(json!({ "reason": blocked.code }));
-        return Err(error);
+impl<H> Call<H> for SetVisibilityInput
+where
+    H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + Lend<ChartLook> + ?Sized,
+{
+    type Input = Self;
+    type Answer = VisibilityResult;
+    // Journaled below: the row names the request, which the answer does not.
+    const SPEC: CallSpec = CallSpec::traced(SET_VISIBILITY);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<VisibilityResult, ControlError> {
+        let (tab_id, pane_id) = (input.tab_id, input.pane_id);
+        let before = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
+        if let Some(blocked) = before.blocked {
+            let code = quantick_control_wire::held::static_id(ErrorCode::new(
+                codes::CAPABILITY_UNAVAILABLE,
+            ));
+            let mut error = ControlError::new(code, blocked.explanation, false);
+            error.context.details = Some(json!({ "reason": blocked.code }));
+            return Err(error);
+        }
+        Lend::<ChartLook>::lend(host).switch_chart_layer(
+            tab_id.get(),
+            pane_id.get(),
+            &input.layer_id,
+            input.visible,
+        );
+        let after = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
+        let result = VisibilityResult {
+            tab_id,
+            pane_id,
+            changed: before.layer.requested != after.layer.requested,
+            layer: after.layer,
+        };
+        // Every admitted application, including a no-op, has a bounded readback.
+        // The idempotency host replays keyed answers without reaching this point.
+        let payload = json!({
+            "connection_id": cx.actor.connection_id,
+            "request_id": cx.actor.request_id,
+            "result": answer(&result)?,
+        });
+        (cx.access).record_event(NewEvent::by(MODULE_ID, EVENT_KIND, cx.actor, payload));
+        Ok(result)
     }
-    host.style_owner().switch_chart_layer(
-        tab_id.get(),
-        pane_id.get(),
-        &input.layer_id,
-        input.visible,
-    );
-    let after = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
-    let result = answer(&VisibilityResult {
-        tab_id,
-        pane_id,
-        changed: before.layer.requested != after.layer.requested,
-        layer: after.layer,
-    })?;
-    // Every admitted application, including a no-op, has a bounded readback.
-    // The idempotency host replays keyed answers without reaching this point.
-    let payload = json!({
-        "connection_id": actor.connection_id,
-        "request_id": actor.request_id,
-        "result": result,
-    });
-    access.record_event(NewEvent::by(MODULE_ID, EVENT_KIND, actor, payload));
-    Ok(result)
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};

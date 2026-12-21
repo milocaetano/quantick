@@ -1,21 +1,21 @@
 //! Named whole looks and tick spheres over the addressed pane's own bubbles:
 //! the window resolves the pane, the pane and its order-flow view serve it,
 //! and a whole look is dressed in the theme the workspace lends.
+use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::bubble_pane::{BubbleLook, BubblePane, BubbleTheme, SphereRefusal};
-use crate::call::{parse, register_typed, run_addressed_pane};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::orderflow::BubblesStateSnapshot;
 use crate::tabs::OpenTabs;
-use quantick_control::envelope::ActorContext;
 use quantick_control::wire::WireU64;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::bubble_preset::{
-    ApplyInput, ApplyResult, BubbleAssetSnapshot, ListInput, ListResult, ResetInput,
+    ApplyInput, ApplyResult, BUBBLE_PRESET_APPLY, BUBBLE_PRESETS_LIST, BUBBLE_RESET,
+    BubbleAssetSnapshot, ListInput, ListResult, ResetInput,
 };
+use quantick_control_wire::tick_bubbles::{TICK_BUBBLES, TickBubblesInput, TickBubblesResult};
 use quantick_orderflow::TickTuning;
-use serde_json::Value;
 
 const NO_VIEW: &str = "The pane has no order-flow view";
 
@@ -27,73 +27,80 @@ where
     H: AddressedPanePort<Pane: BubblePane>
         + OpenTabs<Workspace: BubbleTheme<PaneTheme<H>>>
         + ?Sized,
+    A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<ApplyInput, ApplyResult>(
-            &quantick_control_wire::bubble_preset::BUBBLE_PRESET_APPLY,
-        ),
-        apply,
-    )?;
-    registry.register(
-        spec_descriptor::<ListInput, ListResult>(
-            &quantick_control_wire::bubble_preset::BUBBLE_PRESETS_LIST,
-        ),
-        list,
-    )?;
-    registry.register(
-        spec_descriptor::<ResetInput, ApplyResult>(
-            &quantick_control_wire::bubble_preset::BUBBLE_RESET,
-        ),
-        reset,
-    )
+    dock_call::<Apply, H, A>(registry)?;
+    dock_call::<Presets, H, A>(registry)?;
+    dock_call::<Reset, H, A>(registry)
 }
 
-fn apply<H, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError>
+/// `orderflow.bubbles.preset.apply`: wear a named whole look.
+pub struct Apply;
+
+impl<H> Call<H> for Apply
 where
     H: AddressedPanePort<Pane: BubblePane>
         + OpenTabs<Workspace: BubbleTheme<PaneTheme<H>>>
         + ?Sized,
 {
-    let input: ApplyInput = parse(input)?;
-    let theme = host.workspace_reads().bubble_theme();
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    // A whole look brings its spheres by the rule tick.set asks.
-    let spheres = pane.tick_sphere_pane().may_choose();
-    let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
-    let changed = owner
-        .wear_preset(&input.preset, spheres, &theme)
-        .map_err(crate::invalid)?;
-    answer(input.tab_id, input.pane_id, changed, owner)
+    type Input = ApplyInput;
+    type Answer = ApplyResult;
+    const SPEC: CallSpec = CallSpec::traced(BUBBLE_PRESET_APPLY);
+
+    fn run<A: JournalAccess>(
+        input: ApplyInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<ApplyResult, ControlError> {
+        let theme = host.workspace_reads().bubble_theme();
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        // A whole look brings its spheres by the rule tick.set asks.
+        let spheres = pane.tick_sphere_pane().may_choose();
+        let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
+        let changed = owner
+            .wear_preset(&input.preset, spheres, &theme)
+            .map_err(crate::invalid)?;
+        Ok(answer(input.tab_id, input.pane_id, changed, owner))
+    }
 }
 
-fn reset<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: ResetInput = parse(input)?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
-    let changed = owner.restore_factory_look();
-    answer(input.tab_id, input.pane_id, changed, owner)
+/// `orderflow.bubbles.reset`: back to the asset's factory look.
+pub struct Reset;
+
+impl<H: AddressedPanePort<Pane: BubblePane> + ?Sized> Call<H> for Reset {
+    type Input = ResetInput;
+    type Answer = ApplyResult;
+    const SPEC: CallSpec = CallSpec::traced(BUBBLE_RESET);
+
+    fn run<A: JournalAccess>(
+        input: ResetInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<ApplyResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
+        let changed = owner.restore_factory_look();
+        Ok(answer(input.tab_id, input.pane_id, changed, owner))
+    }
 }
 
-fn list<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: ListInput = parse(input)?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
-    crate::call::answer(&owner.presets_page(&input).map_err(crate::invalid)?)
+/// `orderflow.bubbles.presets.list`: the looks the pane's asset offers.
+pub struct Presets;
+
+impl<H: AddressedPanePort<Pane: BubblePane> + ?Sized> Call<H> for Presets {
+    type Input = ListInput;
+    type Answer = ListResult;
+    const SPEC: CallSpec = CallSpec::traced(BUBBLE_PRESETS_LIST);
+
+    fn run<A: JournalAccess>(
+        input: ListInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<ListResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
+        owner.presets_page(&input).map_err(crate::invalid)
+    }
 }
 
 /// What a whole look worn on the pane `(tab_id, pane_id)` answers.
@@ -145,65 +152,51 @@ fn answer<T>(
     pane_id: WireU64,
     changed: bool,
     owner: &dyn BubbleLook<T>,
-) -> Result<Value, ControlError> {
+) -> ApplyResult {
     let snapshot = owner.look_snapshot();
-    crate::call::answer(&applied(
-        (tab_id, pane_id),
-        changed,
-        snapshot,
-        owner.look_config(),
-    ))
+    applied((tab_id, pane_id), changed, snapshot, owner.look_config())
 }
 
 /// The chart-only selector: the rule reads the pane's facts, and the pane's
 /// view wears what it admitted. The policy stays here.
-pub fn register_tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
+pub fn register_tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    register_typed::<
-        quantick_control_wire::tick_bubbles::TickBubblesInput,
-        quantick_control_wire::tick_bubbles::TickBubblesResult,
-        _,
-        _,
-    >(
-        registry,
-        &quantick_control_wire::tick_bubbles::TICK_BUBBLES,
-        tick,
-    )
+    dock_call::<Tick, H, A>(registry)
 }
-fn tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    run_addressed_pane(
-        host,
-        input,
-        |input: &quantick_control_wire::tick_bubbles::TickBubblesInput| {
-            Ok((input.tab_id, input.pane_id, tick_tuning(input)?))
-        },
-        |pane, input, tuning| {
-            let preset = input.preset.as_deref();
-            pane.tick_sphere_pane().admit(preset)?;
-            let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
-            let changed = owner.wear_tick(preset, tuning).map_err(crate::invalid)?;
-            let worn = owner.look_config().volume_dots.tick_bubbles;
-            Ok(quantick_control_wire::tick_bubbles::TickBubblesResult {
-                tab_id: input.tab_id,
-                pane_id: input.pane_id,
-                changed,
-                tick_bubbles: worn.map(Into::into),
-            })
-        },
-    )
+
+/// `orderflow.bubbles.tick.set`: choose the tick-sphere preset.
+pub struct Tick;
+
+impl<H: AddressedPanePort<Pane: BubblePane> + ?Sized> Call<H> for Tick {
+    type Input = TickBubblesInput;
+    type Answer = TickBubblesResult;
+    const SPEC: CallSpec = CallSpec::traced(TICK_BUBBLES);
+
+    fn run<A: JournalAccess>(
+        input: TickBubblesInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TickBubblesResult, ControlError> {
+        let tuning = tick_tuning(&input)?;
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        let preset = input.preset.as_deref();
+        pane.tick_sphere_pane().admit(preset)?;
+        let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
+        let changed = owner.wear_tick(preset, tuning).map_err(crate::invalid)?;
+        let worn = owner.look_config().volume_dots.tick_bubbles;
+        Ok(TickBubblesResult {
+            tab_id: input.tab_id,
+            pane_id: input.pane_id,
+            changed,
+            tick_bubbles: worn.map(Into::into),
+        })
+    }
 }
 
 /// The tuning `input` asks of its preset, validated before any edit: an
 /// opacity the panel's slider could set, and none without a preset.
-fn tick_tuning(
-    input: &quantick_control_wire::tick_bubbles::TickBubblesInput,
-) -> Result<TickTuning, ControlError> {
+fn tick_tuning(input: &TickBubblesInput) -> Result<TickTuning, ControlError> {
     use quantick_orderflow::config::controls::OPACITY_RANGE;
     let opacity = input
         .opacity

@@ -1,12 +1,14 @@
 //! `chart.settings.set`, which reaches the same owner the double click, the
 //! toolbar and the menus reach ([`ChartStyleOwner::apply_chart_settings`]).
-use crate::call::{journal_answer, parse};
-use quantick_control::envelope::ActorContext;
+//!
+//! The chart style family: this call, the layer switch (`crate::layers`),
+//! the pane menu's rows (`crate::pane_menu`) and Save drawing
+//! (`crate::drawing_autosave`) are `Call`s bound `H: Lend<ChartLook>`.
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::{Family, Lend};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::wire::WireU64;
 use quantick_control::{id::ErrorCode, registry::RegistryError};
-use quantick_control_host::authority::spec_descriptor;
-use quantick_control_wire::chart::MODULE_ID;
 use quantick_control_wire::chart_settings::{
     CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
 };
@@ -14,7 +16,6 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
-use crate::lend::lent_host;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::candle_presets::PresetError;
 
@@ -62,12 +63,19 @@ pub trait ChartStyleOwner {
     ) -> Result<(), ControlError>;
 }
 
-lent_host! {
-    /// The window lends its [`ChartStyleOwner`] for one call.
-    pub trait ChartStyleHost {
-        fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_>;
+/// The chart style family: every call borrows the window's
+/// [`ChartStyleOwner`] for its length.
+pub struct ChartLook;
+
+impl Family for ChartLook {
+    type Lent<'a> = Box<dyn ChartStyleOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: ChartStyleOwner + 'a> From<T> for Box<dyn ChartStyleOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
 }
 
 /// The refusal a [`ChartStyleOwner`] call gets when its address names
@@ -92,34 +100,30 @@ pub fn require_pane<D: crate::TabDirectory + ?Sized>(
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: ChartStyleHost + ?Sized, A: JournalAccess>(
+pub fn register<H: Lend<ChartLook> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<ChartSettingsInput, ChartSettingsResult>(&CHART_SETTINGS),
-        set,
-    )
+    dock_call::<ChartSettingsInput, _, _>(registry)
 }
 
-fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: ChartSettingsInput = parse(input)?;
-    let result = host
-        .style_owner()
-        .apply_chart_settings(input)
-        .map_err(preset_error)?;
-    journal_answer(
-        access,
-        actor,
-        MODULE_ID,
-        CHART_SETTINGS_EVENT_KIND,
-        Some("chart_settings"),
-        &result,
-    )
+impl<H: Lend<ChartLook> + ?Sized> Call<H> for ChartSettingsInput {
+    type Input = Self;
+    type Answer = ChartSettingsResult;
+    const SPEC: CallSpec = CallSpec::journaled(CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<ChartSettingsResult, ControlError> {
+        Lend::<ChartLook>::lend(host)
+            .apply_chart_settings(input)
+            .map_err(preset_error)
+    }
+
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "chart_settings": answer })
+    }
 }
 
 /// A refusal is the caller's to fix; a failed write is the disk's, nothing

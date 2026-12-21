@@ -21,6 +21,8 @@ pub use source::IndicatorSource;
 pub use worker::LaneProbe;
 pub use worker::{IndicatorWorker, ScriptTitle, WorkerCommand};
 
+use quantick_indicators::script_runtime::ScriptRuntime;
+
 /// Positional rebinding facts, reported before constructing the new script.
 #[derive(Debug)]
 pub struct InputsRebound<'a> {
@@ -36,4 +38,9 @@ pub struct InputsRebound<'a> {
 pub trait SessionEffects {
     fn event(&mut self, event: IndicatorEvent);
     fn inputs_rebound(&mut self, diagnostic: InputsRebound<'_>);
+    /// The engine JavaScript indicators run on, which the shell lends; `None`
+    /// where it lends none, and a `.js` indicator is then an error slot.
+    fn javascript(&self) -> Option<&'static dyn ScriptRuntime> {
+        None
+    }
 }

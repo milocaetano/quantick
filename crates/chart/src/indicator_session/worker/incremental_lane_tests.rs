@@ -54,7 +54,7 @@ fn one_batch(commands: Vec<IndicatorCommand>) -> (IndicatorViews, Vec<LaneSample
         tx.send(command.into()).unwrap();
     }
     drop(tx);
-    run_observed(&rx, &events, observed, str::to_owned);
+    run_observed(&rx, &events, observed, str::to_owned, None);
     drop(events);
     collect(output.try_iter().collect())
 }

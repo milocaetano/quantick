@@ -3367,6 +3367,7 @@ dependencies = [
  "quantick-engine",
  "quantick-indicators",
  "rust_decimal",
+ "serde_json",
  "thiserror 2.0.19",
 ]
 

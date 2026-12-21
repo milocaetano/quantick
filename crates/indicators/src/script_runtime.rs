@@ -38,12 +38,14 @@
 //!
 //! The port names no engine type. `quantick-script-js` implements it with
 //! QuickJS, and the shell runtime injects that implementation; this crate,
-//! like everything else on the wasm32 list, never links an engine.
+//! like everything else on the wasm32 list, never links an engine. It lives
+//! here, the lowest crate that runs scripts, so `strategy` (alarms and
+//! strategies) and `chart` (indicators) dock on the one port.
 
 use serde_json::Value;
 
-/// The contract JavaScript alarms and strategies are written against, as a
-/// TypeScript declaration file.
+/// The contract JavaScript alarms, strategies and indicators are written
+/// against, as a TypeScript declaration file.
 pub const CONTRACT: &str = include_str!("quantick.d.ts");
 
 /// How much a script may spend. The host picks the numbers; an engine
@@ -84,8 +86,34 @@ pub enum ScriptFault {
     BadValue { message: String },
 }
 
-/// A script engine: turns a source into a loaded [`Script`].
-pub trait ScriptRuntime {
+/// Whether `name` is a JavaScript file: its extension is `js`, any case.
+#[must_use]
+pub fn is_javascript(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("js"))
+}
+
+impl ScriptFault {
+    /// The stable code the trader reads beside the message.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Syntax { .. } => "JS_SYNTAX",
+            Self::Thrown { .. } => "JS_THROWN",
+            Self::OutOfFuel => "JS_OUT_OF_FUEL",
+            Self::OutOfTime => "JS_OUT_OF_TIME",
+            Self::OutOfMemory => "JS_OUT_OF_MEMORY",
+            Self::MissingHook { .. } => "JS_MISSING_HOOK",
+            Self::BadValue { .. } => "JS_BAD_VALUE",
+        }
+    }
+}
+
+/// A script engine: turns a source into a loaded [`Script`]. `Sync`, because
+/// the shell lends one engine to every thread that runs scripts; each loaded
+/// [`Script`] stays on the thread that loaded it.
+pub trait ScriptRuntime: Sync {
     /// Runs `source`'s top level under `limits` and keeps the result for
     /// hook calls.
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault>;

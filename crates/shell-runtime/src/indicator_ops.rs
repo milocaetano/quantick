@@ -249,7 +249,11 @@ pub fn spawn_script_validator(
 ) -> Result<(u64, Receiver<CompileResult>), ModelError> {
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     crate::threads::spawn_detached("quantick-script-validator", move || {
-        let _ = sender.send(editor_host::validation(revision, document));
+        let _ = sender.send(editor_host::validation(
+            revision,
+            document,
+            crate::scripts::script_runtime(),
+        ));
     })
     .map_err(|error| ModelError::host(format!("cannot validate source: {error}")))?;
     Ok((revision, receiver))

@@ -11,6 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tracing::{debug, info, warn};
 
+use crate::backfill_frames::backfill_frames;
 use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire, SymbolBook};
 use crate::book_hold::{BookCondition, CrossHold, HoldStep};
 use crate::cedro_client::{CedroConfig, CedroConnection, ConnectError};
@@ -1043,15 +1044,9 @@ async fn handle_cedro_message(
                     .host_through_ms
                     .insert(symbol.clone(), last.timestamp_ms);
             }
-            send_host_msg(
-                host_write,
-                &PluginToHostMsg::TapeBackfill {
-                    symbol: symbol.clone(),
-                    trades,
-                    complete: true,
-                },
-            )
-            .await?;
+            for frame in backfill_frames(&symbol, trades) {
+                send_host_msg(host_write, &frame).await?;
+            }
             for gap in gaps {
                 send_host_msg(
                     host_write,

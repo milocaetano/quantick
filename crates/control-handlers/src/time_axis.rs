@@ -1,13 +1,13 @@
 //! `chart.time_axis.reset`: a time strip's, or open canvas's, double- and
 //! triple-click by name, on the addressed pane
 //! ([`crate::axis_pane::AxisPane`]).
-use crate::call::{register_typed, run_addressed_pane};
-use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_wire::time_axis::{
-    TimeAxis, TimeAxisResetInput, TimeAxisResetResult, TimeAxisTarget,
+    TIME_AXIS_RESET, TimeAxis, TimeAxisResetInput, TimeAxisResetResult, TimeAxisTarget,
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use serde_json::Value;
 
 use crate::addressed_pane::AddressedPanePort;
 use crate::axis_pane::AxisPane;
@@ -18,44 +18,41 @@ use quantick_control_host::actions::ActionRegistry;
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    register_typed::<TimeAxisResetInput, TimeAxisResetResult, _, _>(
-        registry,
-        &quantick_control_wire::time_axis::TIME_AXIS_RESET,
-        reset_time,
-    )
+    dock_call::<TimeAxisReset, H, A>(registry)
 }
 
-/// The gestures' own paths and eligibility, so the call and the clicks
-/// cannot drift.
-fn reset_time<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    run_addressed_pane(
-        host,
-        value,
-        |input: &TimeAxisResetInput| Ok((input.tab_id, input.pane_id, ())),
-        |pane, input, ()| {
-            let tape = input.axis == TimeAxis::Tape;
-            let applied = match input.to {
-                TimeAxisTarget::Opening => pane.reset_time_strip(tape),
-                TimeAxisTarget::LiveOverview => !tape && pane.show_live_overview(),
-                centre => !tape && pane.centre_live(centre == TimeAxisTarget::LiveCentreZoomIn),
-            };
-            input.to.outcome(applied).map_err(invalid)?;
-            Ok(TimeAxisResetResult {
-                tab_id: input.tab_id,
-                pane_id: input.pane_id,
-                viewport: pane.framing(),
-                price_centre_pending: input.to.centres(),
-            })
-        },
-    )
+/// `chart.time_axis.reset`, by the gestures' own paths and eligibility, so
+/// the call and the clicks cannot drift.
+pub struct TimeAxisReset;
+
+impl<H: AddressedPanePort<Pane: AxisPane> + ?Sized> Call<H> for TimeAxisReset {
+    type Input = TimeAxisResetInput;
+    type Answer = TimeAxisResetResult;
+    const SPEC: CallSpec = CallSpec::traced(TIME_AXIS_RESET);
+
+    fn run<A: JournalAccess>(
+        input: TimeAxisResetInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TimeAxisResetResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        let tape = input.axis == TimeAxis::Tape;
+        let applied = match input.to {
+            TimeAxisTarget::Opening => pane.reset_time_strip(tape),
+            TimeAxisTarget::LiveOverview => !tape && pane.show_live_overview(),
+            centre => !tape && pane.centre_live(centre == TimeAxisTarget::LiveCentreZoomIn),
+        };
+        input.to.outcome(applied).map_err(invalid)?;
+        Ok(TimeAxisResetResult {
+            tab_id: input.tab_id,
+            pane_id: input.pane_id,
+            viewport: pane.framing(),
+            price_centre_pending: input.to.centres(),
+        })
+    }
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.

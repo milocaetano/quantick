@@ -4,6 +4,7 @@ use super::*;
 use crate::chart_layer::LayerBlocked;
 use crate::test_support::{FakeAccess, FakePane, FakeTab, FakeWindow};
 use quantick_control_wire::layers::LayerSnapshot;
+use serde_json::Value;
 
 fn layer(id: &str, requested: bool) -> LayerSnapshot {
     LayerSnapshot {
@@ -29,6 +30,16 @@ fn window() -> FakeWindow {
     let mut tab = FakeTab::new(1, "BTCUSDT");
     tab.panes.push(pane);
     FakeWindow::new(vec![tab])
+}
+
+/// The docked `layers.visibility.set` handler.
+fn set_visibility(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &quantick_control::envelope::ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<SetVisibilityInput, _, _>()(window, access, actor, input)
 }
 
 fn input(layer: &str, visible: bool) -> Value {

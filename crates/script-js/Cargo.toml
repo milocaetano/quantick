@@ -1,6 +1,6 @@
 [package]
 name = "quantick-script-js"
-description = "The JavaScript engine behind strategy's ScriptRuntime port: QuickJS-NG, sandboxed, fuelled and memory-capped"
+description = "The JavaScript engine behind the ScriptRuntime port: QuickJS-NG, sandboxed, fuelled and memory-capped"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
