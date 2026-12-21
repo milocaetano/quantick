@@ -55,7 +55,7 @@ use {
 };
 
 pub use crate::constants::{
-    LADDER_LEVELS_PER_SIDE, PAN_INTERVAL, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
+    LADDER_LEVELS_PER_SIDE, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
 };
 
 /// Authoritative book/heatmap state machine. See the module docs.
@@ -177,7 +177,6 @@ impl BookEngine {
         self.settled_cache = SettledCache::default();
         self.rebuilds = crate::rebuild_cause::RebuildRecord::default();
         self.last_frame = None;
-        self.view.pan_held = false;
         self.view.price_window = None;
     }
 

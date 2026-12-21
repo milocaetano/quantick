@@ -321,13 +321,6 @@ pub struct FlowDiagnosisSnapshot {
     /// Live-half rebuilds by cause: `first`, `settled_rebuilt`,
     /// `tape_window`, `new_data`, `config`, `tape_end`, `request.<field>`.
     pub live_rebuild_causes: BTreeMap<String, WireU64>,
-    /// Layout moves the last frame could not answer, so the settled half
-    /// rebuilt, by reason: `newest_bar` (also every move while following
-    /// live), `no_frame`, `rows_or_lane`, `timeline`, `tape_held`, `interval`.
-    /// `tape_held` counts moves refused because the tape is held in the past
-    /// and the price axis moved, so its book had to be read again on the new
-    /// axis; a high count means the user pans the price axis while the tape is held.
-    pub pan_refusals: BTreeMap<String, WireU64>,
     /// Live passes that continued the last publication's sealed native tape,
     /// folding only the prints after its seal.
     pub tape_continued: WireU64,
@@ -439,7 +432,6 @@ impl FlowDiagnosisSnapshot {
                 .map(ToString::to_string)
                 .collect(),
             live_rebuild_causes: counted(&rebuilds.live),
-            pan_refusals: counted(&rebuilds.pan_refused),
             tape_continued: WireU64::new(rebuilds.tape_continued),
             tape_refold_causes: counted(&rebuilds.tape_refolded),
             held_tape_continued: WireU64::new(rebuilds.held_tape_continued),
@@ -489,6 +481,10 @@ pub struct FrameStageSnapshot {
     /// Scene primitives the newest frame drew in this stage; `null` for a
     /// stage that draws none it counts.
     pub primitives: Option<WireU64>,
+    /// Frames since the pane opened that drew under half the primitives of
+    /// both the frame before and the frame after: marks gone for a frame and
+    /// back. Zero is the steady pane.
+    pub blinks: WireU64,
 }
 
 impl From<&StageReading> for FrameStageSnapshot {
@@ -502,6 +498,7 @@ impl From<&StageReading> for FrameStageSnapshot {
             worst_ms: ms(reading.worst),
             frames: wire_usize(reading.frames),
             primitives: reading.primitives.map(wire_usize),
+            blinks: WireU64::new(reading.blinks),
         }
     }
 }

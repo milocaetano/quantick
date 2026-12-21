@@ -143,8 +143,8 @@ impl FrameLaps {
     }
 }
 
-/// A stage's recent frames: its average and worst cost, and the primitives
-/// its newest frame drew.
+/// A stage's recent frames: its average and worst cost, the primitives its
+/// newest frame drew, and its blinks since the pane opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StageReading {
     pub stage: FrameStage,
@@ -153,12 +153,38 @@ pub struct StageReading {
     /// Frames the window holds for this stage, at most [`STAGE_WINDOW_FRAMES`].
     pub frames: usize,
     pub primitives: Option<usize>,
+    /// Frames that drew fewer than half the primitives of both the frame
+    /// before and the frame after: marks gone for one frame and back, which
+    /// a trader sees as a blink.
+    pub blinks: u64,
 }
+
+/// The fewest primitives a frame must draw for a dip below it to count as a
+/// blink: a stage drawing a handful flickers by design as marks come and go.
+const BLINK_FLOOR: usize = 8;
 
 #[derive(Clone, Debug, Default)]
 struct StageWindow {
     elapsed: VecDeque<Duration>,
     primitives: Option<usize>,
+    /// The primitives of the frame before the newest.
+    before: Option<usize>,
+    blinks: u64,
+}
+
+impl StageWindow {
+    /// Take a closed frame's primitives: the newest frame before it was a
+    /// blink when it drew under half of both neighbours.
+    fn count(&mut self, primitives: Option<usize>) {
+        if let (Some(before), Some(dip), Some(after)) = (self.before, self.primitives, primitives) {
+            let under = |side: usize| side >= BLINK_FLOOR && dip.saturating_mul(2) < side;
+            if under(before) && under(after) {
+                self.blinks = self.blinks.saturating_add(1);
+            }
+        }
+        self.before = self.primitives;
+        self.primitives = primitives;
+    }
 }
 
 /// A pane's frame-stage timings: the frame being measured, and a window of
@@ -185,7 +211,7 @@ impl FrameStageTimings {
                 window.elapsed.pop_front();
             }
             window.elapsed.push_back(lap.elapsed);
-            window.primitives = lap.primitives;
+            window.count(lap.primitives);
         }
     }
 
@@ -204,6 +230,7 @@ impl FrameStageTimings {
                     worst: window.elapsed.iter().copied().max()?,
                     frames,
                     primitives: window.primitives,
+                    blinks: window.blinks,
                 })
             })
             .collect()

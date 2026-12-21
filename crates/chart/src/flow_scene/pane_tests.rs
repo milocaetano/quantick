@@ -222,7 +222,13 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
         "the book, the held tape's own, then the marks"
     );
     let marked: usize = marks.iter().filter_map(|(_, primitives)| *primitives).sum();
-    let drawn: usize = layers.iter().map(|layer| layer.prims.len()).sum();
+    // A mesh counts its quads: the heat is one mesh of many.
+    let drawn: usize = (layers.iter().flat_map(|layer| &layer.prims))
+        .map(|prim| match prim {
+            quantick_appearance::scene::ScenePrim::Quads(quads) => quads.0.len(),
+            _ => 1,
+        })
+        .sum();
     assert_eq!(marked, drawn, "every drawn primitive is counted once");
 }
 
