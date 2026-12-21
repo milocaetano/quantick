@@ -80,6 +80,18 @@ fn a_history_press_and_a_window_act_are_ui_commands_and_a_row_is_not() {
     assert_eq!(ToolbarAction::CancelHistory.ui_command(), Some(cancel));
 }
 
+/// The market button invokes the palette's call in switch mode, as an agent
+/// would; it is no UI command.
+#[test]
+fn the_market_button_invokes_the_switch_palette() {
+    use quantick_control_wire::market_palette::show_palette;
+    assert_eq!(
+        ToolbarAction::SwitchMarket.invoke(),
+        Some(show_palette(true))
+    );
+    assert_eq!(ToolbarAction::SwitchMarket.ui_command(), None);
+}
+
 #[test]
 fn the_history_button_names_its_target_and_cancels_a_run() {
     use quantick_sources::history_reach::ReachProgress;

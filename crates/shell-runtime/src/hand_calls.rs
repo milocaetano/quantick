@@ -39,6 +39,18 @@ fn run(host: &mut (impl Hand + ?Sized), call: Invoke) -> Result<(), ControlError
     host.invoke(call.id, call.version, call.input).map(drop)
 }
 
+/// `market.palette.open` with an empty field, as `+`, `Ctrl+T` and Home's
+/// Open a market show the palette.
+///
+/// # Errors
+/// The call's own refusal.
+pub fn show_palette<H: Hand + ?Sized>(host: &mut H) -> Result<(), ControlError> {
+    run(
+        host,
+        quantick_control_wire::market_palette::show_palette(false),
+    )
+}
+
 /// One window act: its call when one is made, else the surfaces' owner.
 ///
 /// # Errors

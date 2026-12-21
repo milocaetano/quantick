@@ -381,10 +381,10 @@ where
         if !close {
             return self.runtime.tabs.plan_close(index).is_ok();
         }
-        let asked = self.arrangement().apply_tab_action(Action::Close(index));
-        let closed = asked.1.is_some();
-        self.chrome.settle_strip(asked, self.runtime.tz);
-        closed
+        let (_, closed) = self.arrangement().apply_tab_action(Action::Close(index));
+        let any = closed.is_some();
+        self.chrome.settle_strip(closed, self.runtime.tz);
+        any
     }
     fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
         let dark = self.runtime.theme().dark;

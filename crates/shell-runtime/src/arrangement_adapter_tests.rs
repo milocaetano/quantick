@@ -34,7 +34,7 @@ use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::WorkspaceId;
 
-use super::{ArrangementAdapter, ArrangementChrome, ChromeCapture, StripAsk, show_home};
+use super::{ArrangementAdapter, ArrangementChrome, ChromeCapture, show_home};
 use crate::layout_adapter::LayoutChrome;
 use crate::workspace_store::WorkspaceStore;
 
@@ -89,7 +89,7 @@ impl ArrangementChrome<TestShell> for Chrome {
     fn flow_band_drawn(&self, _tab: &TestTab) -> bool {
         !self.flow_band_hidden
     }
-    fn settle_strip(&mut self, (_, closed): StripAsk<TestShell>, _tz: TzOffset) {
+    fn settle_strip(&mut self, closed: Option<Tab<TestShell>>, _tz: TzOffset) {
         self.closed.extend(closed.map(|tab| tab.core.symbol));
     }
     fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {

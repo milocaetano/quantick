@@ -118,7 +118,6 @@ lends!(
     quantick_control_wire::drawing_magnet::RailMagnetPort,
     crate::indicator_host::IndicatorOwner,
     crate::layout::LayoutOwner,
-    crate::market_palette::MarketPaletteOwner,
     crate::notify::Attention,
     crate::orderflow_settings::OrderflowSettingsOwner,
     crate::replay::ReplayTransportPort,
@@ -139,6 +138,12 @@ impl<'a> From<Unreached> for Option<Box<dyn crate::canvas::owner::CanvasOwner + 
 }
 
 impl<'a> From<Unreached> for Option<Box<dyn crate::desk::DeskOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::market_palette::MarketPaletteOwner + 'a>> {
     fn from(never: Unreached) -> Self {
         match never {}
     }

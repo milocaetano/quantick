@@ -168,11 +168,11 @@ pub(super) const WINDOW_MENU_SHORTCUT: egui::KeyboardShortcut =
 const SETTINGS_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::CTRL, egui::Key::Comma);
 
-/// A live market a close took goes to Recent with its bar; `+` opens the palette.
+/// A live market a close took goes to Recent with its bar.
 pub(super) fn settle_strip(
     palette: &mut MarketPaletteSurface,
     tz: TzOffset,
-    (open, closed): StripAsk<crate::shell::EguiShell>,
+    closed: Option<crate::shell::Tab>,
 ) {
     if let Some(tab) = closed.filter(|tab| tab.link.replay.is_none()) {
         let now = quantick_shell_runtime::metrics::wall_clock_ms();
@@ -187,9 +187,12 @@ pub(super) fn settle_strip(
         };
         palette.update(PaletteIntent::Remember(closed));
     }
-    if open {
-        palette.update(PaletteIntent::open("", None));
-    }
+}
+
+/// The strip's ask by hand: a close goes to Recent, `+` and `Ctrl+T` call the palette.
+fn settle_hand_strip(app: &mut QuantickApp, (open, closed): StripAsk<crate::shell::EguiShell>) {
+    settle_strip(&mut app.surfaces.market_palette, app.runtime.tz, closed);
+    _ = open.then(|| quantick_shell_runtime::hand_calls::show_palette(app.as_window()));
 }
 
 /// A shortcut as the chrome prints it, with the one key egui spells out.
@@ -228,7 +231,7 @@ impl QuantickApp {
                 self.apply_tab_action(TabAction::Close(self.runtime.tabs.active_index()));
             }
             let asked = self.arrangement_adapter().apply_tab_keys(keys);
-            settle_strip(&mut self.surfaces.market_palette, self.runtime.tz, asked);
+            settle_hand_strip(self, asked);
         }
     }
 
@@ -242,7 +245,7 @@ impl QuantickApp {
             return;
         }
         let asked = self.arrangement_adapter().apply_tab_action(action);
-        settle_strip(&mut self.surfaces.market_palette, self.runtime.tz, asked);
+        settle_hand_strip(self, asked);
     }
 
     /// The title strip and its `⋮` menu (§10): a shallow menu for discoverability
