@@ -41,17 +41,23 @@
 //!   unless it was also truncated; the floor is always readable from
 //!   [`FlowRead::meta`] and is inclusive. A reduction compares the depth before
 //!   its instant with the depth at it, so one exactly at the floor is visited
-//!   when that earlier depth is kept; where retention or a cap evicted it, the
-//!   reductions' floor is one instant later and a read reaching it is clipped
-//!   there, never complete.
+//!   when that earlier depth is kept; where retention or a cap evicted it
+//!   (the exact level log is capped on its own, see below), the reductions'
+//!   floor is one instant later and a read reaching it is clipped there,
+//!   never complete.
 //! - Bump [`FLOW_READ_VERSION`] when a visited type's fields change meaning or
-//!   name.
+//!   name; its doc lists what each version changed.
 //!
 //! Honesty rules:
-//! - A reduction is a fall in displayed depth of more than the 10% churn band
-//!   (`quantity_diverged`): smaller falls never become events, and `before` is the
-//!   opening quantity of the run it ends, so `before`/`removed` are exact only to
-//!   that band.
+//! - Reductions read the history's exact level log, not the display runs that
+//!   absorb churn under 10%: `before` is the range's total just before the
+//!   instant and `after` its total after the instant's last update, so every
+//!   fall, however small, is visited with its true quantities. Updates sharing
+//!   one millisecond fold into one observation: a fall a rise undid within it
+//!   is not seen. The log is bounded by the capture's retention and, apart
+//!   from the display runs, by its run count and byte caps; what they evicted
+//!   raises the reductions' floor. [`FlowRead::resting`] still visits the
+//!   display runs, whose quantity is a run's opening total.
 //! - A reduction is a fall in displayed depth. Its label is
 //!   [`DepthOnly`](interaction::LiquidityEvidence::DepthOnly) or
 //!   [`AggressionAligned`](interaction::LiquidityEvidence::AggressionAligned),
@@ -85,7 +91,11 @@ use crate::history::{Aggression, BboStep, CoverageGap, LiquidityHistory, Liquidi
 use crate::interaction::{self, AggressionCluster, LiquidityEvent, cluster_aggressions};
 
 /// Version of the [`FlowRead`] contract and the shapes it visits.
-pub const FLOW_READ_VERSION: u32 = 2;
+///
+/// 3: a reduction's `before`, `after` and `removed` are the exact book (the
+/// exact level log), and falls under the 10% churn band are visited; in 2
+/// they came from the display runs, exact only to that band.
+pub const FLOW_READ_VERSION: u32 = 3;
 
 /// Most items one read visits before it is truncated.
 pub const MAX_FLOW_ITEMS: usize = 4096;
@@ -441,7 +451,7 @@ fn reduction_floor<C: CaptureSettings>(history: &LiquidityHistory<C>) -> Option<
         history
             .book_eviction()
             .map(|eviction| eviction.retained_from_ms),
-        history.runs_evicted_through_ms(),
+        history.exact_evicted_through_ms(),
     ]
     .into_iter()
     .flatten()
@@ -467,7 +477,7 @@ fn reductions_in<C: CaptureSettings>(
     // it is kept.
     let sweep_from = from_ms.saturating_sub(1);
     let mut prices = history
-        .runs_intersecting(sweep_from, until_ms)
+        .exact_runs_intersecting(sweep_from, until_ms)
         .map(|run| run.price_bucket);
     let Some(first) = prices.next() else {
         return Vec::new();
@@ -477,7 +487,7 @@ fn reductions_in<C: CaptureSettings>(
     });
     let coverage: Vec<_> = history.coverage_segments().cloned().collect();
     let grouped = sweep_grouped_runs(
-        history.runs_intersecting(sweep_from, until_ms),
+        history.exact_runs_intersecting(sweep_from, until_ms),
         coverage.iter(),
         grouping,
         GroupingWindow {

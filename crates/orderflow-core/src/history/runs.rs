@@ -56,6 +56,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             run.end_ms = Some(timestamp_ms);
             self.archive_run(run, timestamp_ms);
         }
+        self.exact.close_all(timestamp_ms);
     }
 
     pub(super) fn archive_run(&mut self, run: LiquidityRun, end_ms: i64) {
@@ -74,18 +75,17 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         debug_assert!(self.active.is_empty());
         self.side_levels = (self.book.bids().len(), self.book.asks().len());
         for (key, quantity) in aggregate_book(&self.book, self.capture.price_grouping) {
-            self.active.insert(
-                key,
-                LiquidityRun {
-                    generation,
-                    side: key.0.public(),
-                    price_bucket: key.1,
-                    quantity,
-                    start_ms: timestamp_ms,
-                    end_ms: None,
-                    left_view: false,
-                },
-            );
+            let run = LiquidityRun {
+                generation,
+                side: key.0.public(),
+                price_bucket: key.1,
+                quantity,
+                start_ms: timestamp_ms,
+                end_ms: None,
+                left_view: false,
+            };
+            self.exact.open(key, run.clone());
+            self.active.insert(key, run);
             self.counters.runs_created += 1;
         }
     }
@@ -98,7 +98,8 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
     /// (`reconcile_tests` proves it) without walking a full-depth ladder per update.
     /// The view edge only labels a vanished run, so a moved edge re-reads nothing
     /// the delta left alone. Touched keys are visited in key order, the order a
-    /// full pass archives them in.
+    /// full pass archives them in. The exact log records every touched total
+    /// that changed, whether or not the display run is cut.
     pub(super) fn reconcile_touched(
         &mut self,
         timestamp_ms: i64,
@@ -122,6 +123,9 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
 
         for key in touched {
             let current = bucket_total(&self.book, key, grouping);
+            let left_view = current.is_none() && view.is_past(key);
+            self.exact
+                .observe(key, current, timestamp_ms, generation, left_view);
             let changed = match (self.active.get(&key), current) {
                 (Some(run), Some((_, quantity))) => quantity_diverged(run.quantity, quantity),
                 (None, None) => false,
@@ -132,7 +136,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             }
             if let Some(mut run) = self.active.remove(&key) {
                 run.end_ms = Some(timestamp_ms);
-                run.left_view = current.is_none() && view.is_past(key);
+                run.left_view = left_view;
                 self.archive_run(run, timestamp_ms);
             }
             if let Some((bucket, quantity)) = current {
@@ -182,6 +186,10 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
                 (None, None) => break,
             }
         }
+        self.exact.cap(
+            self.capture.max_history_runs,
+            self.capture.max_history_bytes,
+        );
     }
 
     fn truncate_before(&mut self, cutoff: i64) {
@@ -216,6 +224,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         for run in self.active.values_mut() {
             run.start_ms = run.start_ms.max(cutoff);
         }
+        self.exact.truncate_before(cutoff);
         // A standing run now begins at the cutoff, while one that ended
         // keeps its start: both must read one scale, the one in force here.
         self.heat_scales.prune(cutoff);

@@ -114,6 +114,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         }
         self.archived.clear();
         self.active.clear();
+        self.exact.clear();
         self.bbo.clear();
         self.heat_scales.clear();
         self.coverage.clear();

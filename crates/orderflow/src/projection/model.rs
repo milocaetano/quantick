@@ -249,7 +249,7 @@ pub struct LiquidityEventPrimitive {
     pub before: Decimal,
     /// Displayed quantity immediately after the reduction.
     pub after: Decimal,
-    /// Exact factual reduction.
+    /// `before - after`, within the same band.
     pub removed: Decimal,
     /// `[0,1]` reduction fraction relative to `before`.
     pub fraction: f32,

@@ -6,10 +6,13 @@ The capture half of the order-flow engine, with nothing of the chart in it:
   book over time, resting-liquidity runs, aggressions, tape age and the heat
   scale each band is coloured on. Generic over `CaptureSettings`, so a view
   keeps one settings value while the core reads only its `CaptureConfig`.
-  Apart from a level appearing, vanishing or leaving the view, a run is cut
-  only when a bucket total moves more than 10%; it keeps its opening
-  quantity, so a reduction's `before`/`removed` are exact to that 10% band
-  and smaller reductions never become events.
+  Apart from a level appearing, vanishing or leaving the view, a display run
+  is cut only when a bucket total moves more than 10% and keeps its opening
+  quantity. Beside the runs, an exact level log keeps every total a bucket
+  held, one record per change, bounded by the same retention and, on its own,
+  the same run and byte caps (about 72 bytes a change). `FlowRead`
+  reductions read it, so their `before`/`after` are the exact book; the
+  chart's reduction marks still read the display runs.
 - `grouping` — price grouping of displayed liquidity into visual runs.
 - `interaction` — liquidity events and aggression clusters correlated with the
   book.

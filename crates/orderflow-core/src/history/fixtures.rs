@@ -142,3 +142,47 @@ pub fn mt5_win_books() -> Vec<[Vec<u32>; 2]> {
         "1",
     )
 }
+
+/// [`btc_books`] replayed as `count` depth updates one millisecond apart,
+/// after its first book as a snapshot at 1,000 ms. Bid `i` rests at
+/// `100_000 - i` and ask `i` at `100_001 + i`, one unit-wide bucket a level;
+/// update `n` moves bid and ask `n % 200` to the next book's sizes, cycling
+/// through the books.
+pub fn btc_depth_updates(count: usize) -> (BookSnapshot, Vec<(i64, BookDelta)>) {
+    const BID_TOUCH: i64 = 100_000;
+    let level = |price: i64, size: u32| {
+        BookLevel::new(Decimal::from(price), Decimal::new(i64::from(size), 3)).unwrap()
+    };
+    let bid = |index: usize| BID_TOUCH - index as i64;
+    let ask = |index: usize| BID_TOUCH + 1 + index as i64;
+    let books = btc_books();
+    let [bids, asks] = &books[0];
+    let snapshot = BookSnapshot::new(
+        1,
+        bids.iter()
+            .enumerate()
+            .map(|(i, size)| level(bid(i), *size))
+            .collect(),
+        asks.iter()
+            .enumerate()
+            .map(|(i, size)| level(ask(i), *size))
+            .collect(),
+        BookCoverage::Full,
+    );
+    let depth = bids.len().min(asks.len());
+    let updates = (0..count)
+        .map(|n| {
+            let [bids, asks] = &books[(n / depth + 1) % books.len()];
+            let index = n % depth;
+            let id = n as u64 + 2;
+            let delta = BookDelta::new(
+                id,
+                id,
+                vec![level(bid(index), bids[index])],
+                vec![level(ask(index), asks[index])],
+            );
+            (1_001 + n as i64, delta)
+        })
+        .collect();
+    (snapshot, updates)
+}

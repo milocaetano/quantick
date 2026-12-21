@@ -14,6 +14,7 @@ use crate::capture::{BubbleSizeReference, CaptureConfig, CaptureSettings, Intens
 use crate::constants::PRESENCE_INTENSITY;
 
 mod bbo;
+mod exact;
 mod heat_scale;
 mod ingest;
 mod openings;
@@ -238,7 +239,9 @@ type LevelKey = (SideKey, Decimal);
 /// A run changes only when the *aggregated bucket total* changes meaningfully
 /// (more than ~10% relative, or a level appearing/vanishing — see
 /// `quantity_diverged`); smaller churn is absorbed into the open run, whose
-/// recorded quantity stays the value observed when it opened.
+/// recorded quantity stays the value observed when it opened. The exact
+/// totals, every change included, are kept beside the runs in an exact level
+/// log (`exact`), which reductions read.
 /// Closed runs are bounded; active levels are retained separately so a
 /// capacity limit can never corrupt the current book view.
 #[derive(Debug, Clone)]
@@ -277,6 +280,8 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     /// Levels the book held on each side (bids, asks) when it was last
     /// reconciled: what tells a ladder that slid from one that thinned.
     side_levels: (usize, usize),
+    /// Every bucket total the book held, beside the display runs (`exact`).
+    exact: exact::ExactLog,
     aggressions: VecDeque<Aggression>,
     /// Index-aligned with `aggressions`: the newest timestamp among that
     /// print and every print recorded before it. Non-decreasing even where
@@ -325,6 +330,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             archived: VecDeque::new(),
             active: BTreeMap::new(),
             side_levels: (0, 0),
+            exact: exact::ExactLog::default(),
             aggressions: VecDeque::new(),
             aggression_max_ms: VecDeque::new(),
             coverage: VecDeque::new(),
