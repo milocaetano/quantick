@@ -433,3 +433,15 @@ fn a_hand_save_toasts_its_file_and_a_refusal_its_reason() {
         Some("the strategy has ended".to_owned())
     );
 }
+
+#[test]
+fn a_hand_resume_is_the_resume_call_and_a_hand_action_change_has_none() {
+    use quantick_session::strategy_desk::InstanceRef;
+    let resume = by_hand((7, StrategyDeskCommand::Resume(InstanceRef::Script(3))));
+    assert_eq!(resume.expect("a call carries it").id, RESUME_CAPABILITY_ID);
+    let change = StrategyDeskCommand::SetAction {
+        id: InstanceRef::Script(3),
+        action: SignalAction::Alarm,
+    };
+    assert!(by_hand((7, change)).is_err());
+}
