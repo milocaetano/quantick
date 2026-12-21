@@ -10,26 +10,55 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::{BarKey, HeatAsk, HeatBlock, HeatBlockStats, HeatTile, Piece, PriceRows, run_draft};
-use crate::VisualLiquidityRun;
 use crate::cache_epoch::CacheEpoch;
 use crate::history::HeatScale;
 use crate::projection::heat_cells::{DraftCell, finish_capped};
 use crate::projection::model::HeatmapCell;
 use crate::timeline::SlotSpan;
+use crate::{LiquidityHistory, VisualLiquidityRun};
 
-/// Everything a tile's bands depend on besides its block, compared by value:
-/// the cap, and the epoch of every setting colour reads (row levels too,
-/// read off the settings and the block's grouping). A scale step is
-/// recorded at a book stamp, and a block is sealed short of the newest
-/// book, so a step added later dates after every band a tile holds; a
-/// prune keeps the step in force at its cutoff, which dates any band from
+/// Everything a sealed span's colours read besides its bands, compared by
+/// value: the epoch of every setting colour reads (row levels too, read off
+/// the settings and the span's grouping), and whether any book was measured.
+/// A scale step is recorded at a book stamp, and a span is sealed short of
+/// the newest book, so a step added later dates after every band it holds;
+/// a prune keeps the step in force at its cutoff, which dates any band from
 /// before it. Only the first measurement colours what read the presence
-/// band before.
+/// band before. Shared by a sealed bar's tile and a sealed lane chunk's
+/// (`lane_heat::chunk_tiles`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::projection) struct ColourKey {
+    measured: bool,
+    epoch: CacheEpoch,
+}
+
+impl ColourKey {
+    pub(in crate::projection) fn of(history: &LiquidityHistory, epoch: CacheEpoch) -> Self {
+        Self {
+            measured: history.heat_scale_at(i64::MIN).is_some(),
+            epoch,
+        }
+    }
+}
+
+/// The scale in force at `restarted`, the cutoff a retention or a cap
+/// restarted every standing run at, when it dates a band of a span whose
+/// oldest band last changed at `oldest_since_ms`: a span keeps its colours
+/// while this stays what it was when the span was built.
+pub(in crate::projection) fn restart_scale(
+    history: &LiquidityHistory,
+    restarted: i64,
+    oldest_since_ms: i64,
+) -> Option<Option<HeatScale>> {
+    (restarted > oldest_since_ms).then(|| history.heat_scale_at(restarted))
+}
+
+/// Everything a tile's bands depend on besides its block: the cap and what
+/// its colours read.
 #[derive(Debug, Clone, PartialEq)]
 struct TileKey {
     cap: usize,
-    measured: bool,
-    epoch: CacheEpoch,
+    colour: ColourKey,
 }
 
 #[derive(Debug)]
@@ -155,14 +184,11 @@ impl Tiles {
         let config = ask.history.config();
         let key = TileKey {
             cap: ask.tile_cap,
-            measured: ask.history.heat_scale_at(i64::MIN).is_some(),
-            epoch: ask.epoch,
+            colour: ColourKey::of(ask.history, ask.epoch),
         };
         let open_ms = slot.start_ms;
         let span = (open_ms, block.end_ms);
-        let restart = |oldest_since_ms: i64| {
-            (restarted > oldest_since_ms).then(|| ask.history.heat_scale_at(restarted))
-        };
+        let restart = |oldest_since_ms: i64| restart_scale(ask.history, restarted, oldest_since_ms);
         let tile = match self.0.get(&span) {
             Some(tile) if tile.key == key && tile.restarted == restart(tile.oldest_since_ms) => {
                 tile
