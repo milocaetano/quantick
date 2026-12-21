@@ -11,6 +11,8 @@ use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChrome
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
+use quantick_session::window_act::WindowAct;
+use quantick_shell_runtime::hand_calls;
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::ui_commands::{
     HandJournal, record_hand_event, settle_auto_rolls, settle_market_palette,
@@ -162,12 +164,21 @@ pub(super) trait FrameCalls: GatewayPort {
     /// at is written down on the frame they pointed it, not at exit: "it
     /// forgot my folder again" must not be one crash away. The same for the
     /// tick that decides whether yesterday is on the chart: the browser owns
-    /// the setting, so there is one place to pick the change up.
+    /// the setting, so there is one place to pick the change up. A transport
+    /// act runs its call as the trader's hand; opening a file has none.
     fn settle_replay_browser(&mut self, action: Option<crate::replay_view::ReplayAction>) {
-        let calls = self.workspace_calls();
-        if let Some(action) = action {
-            let tab = calls.runtime.active_tab_mut();
-            super::replay_and_history::apply_replay_action(tab, calls.config, action);
+        use crate::replay_view::ReplayAction::{Close, Control, Open};
+        match action {
+            Some(Open(request)) => {
+                let calls = self.workspace_calls();
+                calls
+                    .runtime
+                    .active_tab_mut()
+                    .open_replay(calls.config, *request);
+            }
+            Some(Close) => _ = hand_calls::window_act(self.as_window(), WindowAct::CloseReplay),
+            Some(Control(control)) => _ = hand_calls::replay_control(self.as_window(), control),
+            None => {}
         }
         let browser = &mut self.workspace_calls().surfaces.replay_browser;
         if let Some(pick) = browser.take_folder_change() {

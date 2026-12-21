@@ -18,7 +18,6 @@ use quantick_drawings::{
     PresetContext,
 };
 use quantick_strategy::presets::StoredPreset;
-use serde_json::Value;
 use std::time::Instant;
 
 /// The one tab a desk holds.
@@ -38,7 +37,6 @@ pub struct Desk {
     rail: tool_rail::State,
     chrome: drawing_chrome::State,
     presets: PresetStore,
-    calls: Vec<(String, Value)>,
     alerts: Silent,
     now: Instant,
 }
@@ -51,7 +49,6 @@ impl Desk {
             rail: tool_rail::State::default(),
             chrome: drawing_chrome::State::default(),
             presets: PresetStore::load_from(std::path::PathBuf::new()),
-            calls: Vec::new(),
             alerts: Silent,
             now,
         }
@@ -78,16 +75,8 @@ impl Desk {
         let ask = objects_ask(self.marks(), action);
         route::resolve(self, ask, self.now);
     }
-    /// One capability call as the trader's hand; recorded, and always granted.
-    pub fn call(&mut self, capability: &str, input: Value) -> Result<(), ControlError> {
-        self.control_action(capability, 1, input)
-    }
     pub fn marks(&self) -> &Drawings {
         &self.drawings
-    }
-    /// Every capability called, with its input.
-    pub fn calls(&self) -> &[(String, Value)] {
-        &self.calls
     }
     pub fn toasts(&self) -> &[String] {
         &self.toasts
@@ -107,22 +96,12 @@ impl DrawingHost for Desk {
             alerts: &mut self.alerts,
         }
     }
-    fn control_action(
+    /// Every call is granted; the desk holds no registry.
+    fn invoke(
         &mut self,
-        capability: &str,
-        _version: u32,
-        input: Value,
+        _call: quantick_control_wire::command::Invoke,
     ) -> Result<(), ControlError> {
-        self.calls.push((capability.to_owned(), input));
         Ok(())
-    }
-    /// The desk records which pane a range was placed on, not its wire input.
-    fn quick_range_input(
-        request: &quantick_chart_interaction::quick_range::PlaceRequest,
-        side: PaneSide,
-    ) -> Option<Value> {
-        let owner = request.context.owner;
-        Some(serde_json::json!({"tab": owner.tab, "pane": owner.pane, "side": side.index()}))
     }
     fn open_alert_target(&mut self, _selector: quantick_control_wire::alerts::DrawingSelector) {}
     fn dismiss_quick_range(&mut self) {

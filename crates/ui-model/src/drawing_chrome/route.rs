@@ -9,11 +9,11 @@
 use super::execute::{self, DrawingDesk, DrawingOutcome};
 use super::{DrawingChromeAsk, State, quick_range};
 use quantick_alerts::delivery::AlertSink;
-use quantick_chart_interaction::pane::PaneSide;
-use quantick_chart_interaction::quick_range::PlaceRequest;
 use quantick_chart_interaction::quick_range::conversion_plan::PlacementOutcome;
 use quantick_control::error::ControlError;
+use quantick_control_handlers::annotate;
 use quantick_control_wire::alerts::DrawingSelector;
+use quantick_control_wire::command::Invoke;
 use quantick_drawings::{ChartPoint, DrawingId, DrawingTool, presets::PresetStore};
 use std::time::Instant;
 
@@ -64,16 +64,8 @@ pub trait DrawingHost {
     where
         Self: 'a;
     fn parts(&mut self) -> Parts<'_, Self::Desk<'_>>;
-    /// One registered capability, as the trader's own hand.
-    fn control_action(
-        &mut self,
-        capability: &str,
-        version: u32,
-        input: serde_json::Value,
-    ) -> Result<(), ControlError>;
-    /// A quick-range operation as its capability's input, or `None` when its
-    /// coordinates cannot be serialized. The host owns the wire conversion.
-    fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<serde_json::Value>;
+    /// One registered call, as the trader's own hand.
+    fn invoke(&mut self, call: Invoke) -> Result<(), ControlError>;
     /// The context bar's Create alert: open the editor on this drawing.
     fn open_alert_target(&mut self, selector: DrawingSelector);
     /// The temporary range stands down, view geometry included.
@@ -119,7 +111,6 @@ pub fn resolve<H: DrawingHost + ?Sized>(host: &mut H, mut ask: DrawingChromeAsk,
 
 /// A conversion that runs as its registered capability.
 fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChromeAsk, now: Instant) {
-    use quick_range::ActionUi as _;
     if ask.dismiss_quick_range {
         host.dismiss_quick_range();
     }
@@ -131,7 +122,7 @@ fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChrome
     };
     let operation = request.conversion.request();
     let action = operation.action;
-    let Some(input) = H::quick_range_input(operation, request.side) else {
+    let Some(call) = annotate::by_hand(operation, annotate::annotated_side(request.side)) else {
         host.parts()
             .state
             .quick_range
@@ -139,7 +130,7 @@ fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChrome
         tracing::warn!(target:"quantick::control",event_code="QUICK_RANGE_INPUT_INVALID","the quick-range drawing coordinates could not be serialized");
         return;
     };
-    let result = host.control_action(action.capability_id(), action.capability_version(), input);
+    let result = host.invoke(call);
     let outcome = PlacementOutcome::of(result.is_ok());
     let explain = host
         .parts()

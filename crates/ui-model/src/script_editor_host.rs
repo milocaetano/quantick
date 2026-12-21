@@ -147,7 +147,7 @@ pub fn validation(
     runtime: &'static dyn ScriptRuntime,
 ) -> CompileResult {
     let validated = if is_javascript(&document.id) {
-        JsIndicator::load(runtime, &document.id, &document.source)
+        JsIndicator::load(runtime, &document.source)
             .map(|loaded| loaded.descriptor().inputs.clone())
             .map_err(|error| error.to_string())
     } else {
