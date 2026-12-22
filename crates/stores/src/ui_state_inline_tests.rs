@@ -71,7 +71,7 @@ fn complete_workspace_document_keeps_literal_wire_shape() {
 #[test]
 fn a_saved_workspace_comes_back_exactly() {
     let path = temp_path("round-trip");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     assert_eq!(load(&path), sample());
     let _ = std::fs::remove_file(&path);
 }
@@ -120,7 +120,7 @@ fn a_context_pane_with_no_layout_yet_still_saves_the_workspace() {
     let mut workspace = sample();
     workspace.tabs[0].context_layouts = vec![LAYOUT_UNRECORDED, 7, LAYOUT_UNRECORDED];
     assert!(
-        save(&path, &workspace),
+        save(&path, &workspace).is_ok(),
         "a hole in the per-pane layouts must not stop the whole workspace reaching disk"
     );
     let back = load(&path);
@@ -142,7 +142,7 @@ fn a_context_pane_with_no_layout_yet_still_saves_the_workspace() {
 #[test]
 fn the_replay_folder_survives_a_round_trip() {
     let path = temp_path("replay-folder");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     let loaded = load(&path);
     assert_eq!(loaded.replay_folder.as_deref(), Some("D:/tape"));
     // The other standing choice about how a recording opens. A serde field
@@ -159,7 +159,7 @@ fn a_file_from_before_the_field_has_no_pick() {
     let path = temp_path("older-file");
     let mut older = sample();
     older.replay_folder = None;
-    assert!(save(&path, &older));
+    assert!(save(&path, &older).is_ok());
     let body = std::fs::read_to_string(&path).expect("written");
     assert!(
         !body.contains("replay_folder"),
@@ -174,7 +174,7 @@ fn a_file_from_before_the_field_has_no_pick() {
 #[test]
 fn the_starred_tools_survive_a_round_trip() {
     let path = temp_path("favorites");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     assert_eq!(
         load(&path).favorite_tools,
         vec!["parallel-channel".to_owned()]
@@ -186,7 +186,7 @@ fn the_starred_tools_survive_a_round_trip() {
 #[test]
 fn the_recent_workspace_list_survives_a_restart() {
     let path = temp_path("recent");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     assert_eq!(
         load(&path).recent_workspaces,
         vec!["D:/desk/scalp.qws.toml".to_owned()]
@@ -217,7 +217,7 @@ fn the_history_reach_survives_a_save_and_a_reload() {
     let chrome = workspace.chrome.as_mut().expect("the sample has chrome");
     chrome.history_reach = Some("previous-session".to_owned());
     chrome.venue_lead_in = true;
-    save(&path, &workspace);
+    save(&path, &workspace).unwrap();
     let text = std::fs::read_to_string(&path).expect("the file was written");
     assert!(
         text.contains("previous-session"),
@@ -228,7 +228,7 @@ fn the_history_reach_survives_a_save_and_a_reload() {
     assert!(reloaded.venue_lead_in);
 
     // The default is silence.
-    save(&path, &sample());
+    save(&path, &sample()).unwrap();
     let text = std::fs::read_to_string(&path).expect("the file was written");
     assert!(
         !text.contains("history_reach"),
@@ -384,7 +384,7 @@ fn autosave_switched_off_stays_off_across_a_restart() {
     let path = temp_path("autosave-off");
     let mut workspace = sample();
     workspace.save_on_exit = false;
-    assert!(save(&path, &workspace));
+    assert!(save(&path, &workspace).is_ok());
     assert!(
         !load(&path).save_on_exit,
         "the setting lives in the file it governs and must survive it"
@@ -456,9 +456,9 @@ fn a_tab_for_an_absent_feed_waits_in_the_file_and_returns_with_its_feed() {
         "kept verbatim, unclamped"
     );
     assert_eq!(first.active_tab, 1, "the index still names a surviving tab");
-    assert!(save(&path, &first));
+    assert!(save(&path, &first).is_ok());
     let written = std::fs::read(&path).expect("written");
-    assert!(save(&path, &restore(load(&path), &catalogue(), clamp)));
+    assert!(save(&path, &restore(load(&path), &catalogue(), clamp)).is_ok());
     assert_eq!(
         std::fs::read(&path).expect("rewritten"),
         written,
@@ -603,7 +603,7 @@ fn forgetting_a_workspace_that_was_never_saved_succeeds() {
 #[test]
 fn forgetting_removes_the_file() {
     let path = temp_path("forget");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     assert!(forget(&path));
     assert!(load(&path).is_empty());
 }
@@ -623,7 +623,7 @@ fn an_unusable_workspace_is_set_aside_before_the_next_save() {
     versioned_store::fixture::assert_kept_through_a_save(
         &path,
         |path| assert_eq!(load(path), Workspace::default()),
-        |path| assert!(save(path, &Workspace::default())),
+        |path| assert!(save(path, &Workspace::default()).is_ok()),
     );
     let notice = set_aside_notice(&path).expect("a notice");
     assert!(notice.starts_with("Workspace not restored:"), "{notice}");
@@ -637,7 +637,10 @@ fn a_workspace_that_could_not_be_set_aside_is_never_saved_or_forgotten() {
         Err(std::io::Error::other("denied"))
     });
     assert_eq!(opened, versioned_store::Opened::Refused);
-    assert!(!save(&path, &Workspace::default()), "the save is refused");
+    assert!(
+        save(&path, &Workspace::default()).is_err(),
+        "the save is refused"
+    );
     assert!(!forget(&path), "deleting is a write too");
     assert_eq!(
         std::fs::read(&path).unwrap(),

@@ -77,7 +77,7 @@ impl WorkspaceFiles {
     fn save(&mut self, reason: &'static str, live: &dyn LiveDesk) -> DeskWritten {
         let (session, path, book, layouts) = self.commit_parts();
         let workspace = session.document(live, book);
-        let saved = ui_state::save_cockpit(path, &workspace, layouts, reason);
+        let saved = ui_state::save_cockpit(path, &workspace, layouts, reason).is_ok();
         session.note_write(WritePurpose::Full, saved);
         DeskWritten {
             written: saved,
