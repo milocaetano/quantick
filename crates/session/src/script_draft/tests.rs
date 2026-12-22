@@ -49,6 +49,8 @@ fn draft_history_keeps_absolute_slots_time_missing_poc_and_boundaries() {
         source: SOURCE,
         placement: ScriptPlacement::<u64>::Anywhere,
         history,
+        runtime: None,
+        repeat: quantick_strategy::RepeatPolicy::OncePerBar,
     };
     let previewed = preview(input(&history)).unwrap();
     assert_eq!(
@@ -85,6 +87,8 @@ fn draft_rejects_compiler_admission_and_warmup_faults() {
         source,
         placement: ScriptPlacement::<u64>::Anywhere,
         history: &history,
+        runtime: None,
+        repeat: quantick_strategy::RepeatPolicy::OncePerBar,
     };
     let errors = preview(input("indicator(\"bad\")\nx = missing_symbol")).unwrap_err();
     assert!(errors[0].line.is_some() && errors[0].code.starts_with("PINE_"));

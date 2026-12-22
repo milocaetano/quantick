@@ -1,9 +1,14 @@
-//! Compile, preview and prepare alarm-only runtime instances on actual closes.
+//! Compile, check, preview and prepare alarm-only runtime instances on actual
+//! closes. A `.js` draft runs on the engine its input lends; any other is Pine.
 mod contract;
 use crate::script_strategies::{NoAccount, ScriptReading, SignalAction};
 use crate::strategies::TabStrategies;
-pub use contract::{Diagnostic, DraftInput, HistoricalClose, Marker, PreparedAlarm};
+pub use contract::{
+    Checked, Diagnostic, DraftInput, HistoricalClose, Marker, PlotStats, PreparedAlarm,
+};
 use quantick_engine::Side;
+use quantick_indicators::javascript::{JsScript, ScriptKind};
+use quantick_indicators::{FootprintBar, IndicatorBar};
 use quantick_strategy::script::{ArmRefusal, Script, ScriptFault, ScriptInstance, WARMUP_BARS};
 
 fn diagnostic(fault: ScriptFault) -> Diagnostic {
@@ -17,7 +22,7 @@ fn diagnostic(fault: ScriptFault) -> Diagnostic {
 fn instances<D: Copy>(
     input: &DraftInput<'_, D>,
 ) -> Result<(Script, Vec<ScriptInstance<D>>), Vec<Diagnostic>> {
-    let script = Script::load(input.id, input.source).map_err(|error| {
+    let script = Script::open(input.id, input.source, input.runtime).map_err(|error| {
         vec![match error {
             ArmRefusal::Compile(fault) => diagnostic(fault),
             other => Diagnostic {
@@ -32,9 +37,10 @@ fn instances<D: Copy>(
     })?;
     let alarms = [Side::Buy, Side::Sell]
         .into_iter()
-        .filter(|side| script.sides().iter().any(|(_, declared)| declared == side))
+        .filter(|side| script.can_fire(*side))
         .map(|side| {
             ScriptInstance::arm(0, &script, side, input.placement, &[], SignalAction::Alarm)
+                .with_repeat(input.repeat)
         })
         .collect();
     Ok((script, alarms))
@@ -70,6 +76,66 @@ pub fn preview<D: Copy>(input: DraftInput<'_, D>) -> Result<Vec<Marker>, Vec<Dia
         }
     }
     Ok(markers)
+}
+
+/// Check a JavaScript draft over its history: its declaration, each plot's
+/// statistics, and where its alerts would have rung under `input.repeat`.
+///
+/// # Errors
+///
+/// Every problem found, the first fault included: a source that is not
+/// JavaScript, does not load, or faults on a bar.
+pub fn check<D: Copy>(input: DraftInput<'_, D>) -> Result<Checked, Vec<Diagnostic>> {
+    let runtime = input.runtime.ok_or_else(|| {
+        vec![Diagnostic {
+            line: None,
+            code: "JS_ONLY".into(),
+            message:
+                "script.check runs JavaScript; Pine is only for importing TradingView indicators"
+                    .into(),
+        }]
+    })?;
+    let mut script = JsScript::load(runtime, input.source).map_err(|error| vec![error.into()])?;
+    let declared = script.declaration().clone();
+    let bars: Vec<IndicatorBar> = (input.history.iter())
+        .map(|sample| {
+            IndicatorBar::from(&FootprintBar {
+                bar: sample.close.bar.clone(),
+                poc: sample.close.poc,
+            })
+        })
+        .collect();
+    let mut plots: Vec<PlotStats> = (declared.plots.iter())
+        .map(|title| PlotStats {
+            title: title.clone(),
+            drawn: 0,
+            min: None,
+            max: None,
+            last: None,
+        })
+        .collect();
+    (script.run(&bars, &serde_json::Value::Null, |output| {
+        for (stats, value) in plots.iter_mut().zip(output.plots) {
+            stats.last = value.is_finite().then_some(value);
+            if let Some(value) = stats.last {
+                stats.drawn += 1;
+                stats.min = Some(stats.min.map_or(value, |min| min.min(value)));
+                stats.max = Some(stats.max.map_or(value, |max| max.max(value)));
+            }
+        }
+    }))
+    .map_err(|(_, error)| vec![error.into()])?;
+    let markers = preview(input)?;
+    Ok(Checked {
+        title: declared.title,
+        strategy: declared.kind == ScriptKind::Strategy,
+        inputs: (declared.inputs.iter())
+            .map(|spec| spec.name().to_owned())
+            .collect(),
+        bars: bars.len(),
+        plots,
+        markers,
+    })
 }
 
 pub fn prepare<D: Copy>(input: DraftInput<'_, D>) -> Result<PreparedAlarm<D>, Vec<Diagnostic>> {

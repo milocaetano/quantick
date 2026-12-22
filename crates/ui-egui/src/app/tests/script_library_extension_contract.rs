@@ -82,6 +82,9 @@ impl ScriptEditorPort for FakeEditor {
     fn add_library_script(&mut self, _id: &str) -> Result<(), IndicatorRefusal> {
         Err(IndicatorRefusal::NotAttached)
     }
+    fn write_library_script(&mut self, _: &str, _: &str, _: bool) -> Result<(), IndicatorRefusal> {
+        Err(IndicatorRefusal::NotAttached)
+    }
     fn script_library_state(
         &self,
         _offset: usize,

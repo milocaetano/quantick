@@ -15,7 +15,7 @@ use crate::runner::{self, RunnerInstance, StrategyPort};
 use crate::sound::Cue;
 use crate::{
     AlarmParams, ArmedState, ArmedStrategy, BreakPolicy, DisarmReason, Execution, OrderQuantity,
-    PriceBracket, Rearm, SignalAction, SignalAlarm, StrategyParams,
+    PriceBracket, Rearm, RepeatPolicy, SignalAction, SignalAlarm, StrategyParams,
 };
 
 /// Whether an instance is still listening, and if not, why.
@@ -42,6 +42,9 @@ pub struct ScriptInstance<D> {
     armed: ArmedStrategy,
     run: Rc<RefCell<ScriptRun>>,
     alarm: SignalAlarm,
+    /// The close time of the bar being judged: the alarm's cooldown counts
+    /// market time, never the caller's clock.
+    close_ms: u64,
     cue: Cue,
     /// Why the instance was stopped from outside the kernel — its region's
     /// drawing removed — which no [`DisarmReason`] names.
@@ -106,9 +109,26 @@ impl<D: Copy> ScriptInstance<D> {
             armed,
             run,
             alarm: SignalAlarm::new(AlarmParams::default()),
+            close_ms: 0,
             cue: Cue::default(),
             halted: None,
         }
+    }
+
+    /// This instance ringing under `repeat`, closed bars only.
+    #[must_use]
+    pub fn with_repeat(mut self, repeat: RepeatPolicy) -> Self {
+        self.alarm = SignalAlarm::new(AlarmParams {
+            repeat,
+            ..AlarmParams::default()
+        });
+        self
+    }
+
+    /// How often it may ring.
+    #[must_use]
+    pub fn repeat(&self) -> RepeatPolicy {
+        self.alarm.params().repeat
     }
 
     #[must_use]
@@ -247,6 +267,7 @@ impl<D: Copy> ScriptInstance<D> {
             return None;
         }
         self.run.borrow_mut().poc = poc;
+        self.close_ms = u64::try_from(bar.close_time).unwrap_or_default();
         let cues = runner::step_closed_bar(
             std::slice::from_mut(self),
             bar,
@@ -320,15 +341,15 @@ impl<D> RunnerInstance for ScriptInstance<D> {
         commands
     }
 
-    /// The alarm judges the close the kernel just judged; a script that
-    /// failed on it rings nothing.
-    fn alarm_on_closed_bar(&mut self, now_ms: u64) -> Option<Cue> {
+    /// The alarm judges the close the kernel just judged, at that bar's
+    /// close time; a script that failed on it rings nothing.
+    fn alarm_on_closed_bar(&mut self, _now_ms: u64) -> Option<Cue> {
         if self.run.borrow().fault.is_some() {
             self.alarm.reset();
             return None;
         }
         let qualifies = self.armed.last_close_opportunity().is_some();
-        let event = self.alarm.on_closed(qualifies, now_ms)?;
+        let event = self.alarm.on_closed(qualifies, self.close_ms)?;
         event.sounds().then_some(self.cue)
     }
 }
