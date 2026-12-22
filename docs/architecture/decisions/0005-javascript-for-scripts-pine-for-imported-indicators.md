@@ -51,3 +51,7 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 **Series in the heap.** The prelude keeps a 500-bar window of each series inside the engine and each call pushes only its new bars, so depth costs nothing per call and every bar carries `poc`. The host keeps a copy and resends it after a fresh load.
 
 **Fuel per bar, lines in faults.** A call now names its own fuel, 8 per bar it runs, so one bar has the hook budget above whether it is batched or not. A throw or a syntax error carries the lines its stack ran through, and the host reports the trader's: `JS_THROWN line 3: ...`. A runaway names no line: QuickJS saves a frame's place only at calls and throws, so the poll that stops a loop reads the first line of the function around it, and a deadline miss is answered from another thread.
+
+## Addendum, 2026-12-22: a deadline per bar
+
+A call given n bars' fuel now gets n deadlines, at most 200 ms. One 20 ms for a whole call faulted healthy scripts on slow machines: after a fault, the reload call resends the 500-bar window and runs 64 bars, 6.9 ms on a fast idle machine, past 20 ms on a busy laptop. Only indicator warmup batches, on the indicator thread, get more than two; alarms and strategies run one bar a call. `JS_OUT_OF_TIME` now names the CPU time spent and the limit.
