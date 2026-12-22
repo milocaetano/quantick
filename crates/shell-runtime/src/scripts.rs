@@ -5,9 +5,9 @@
 //! Fuel bounds a script's work in engine steps, but a builtin such as
 //! `Array.prototype.join` runs long inside one step. So each loaded script
 //! runs on its own thread, and a load or a hook call that spends
-//! [`DEADLINE`] of that thread's CPU time answers `OutOfTime`, then and on
-//! every later call; the engine is told to stop at its next poll or large
-//! allocation, and the thread ends there.
+//! [`DEADLINE`] of that thread's CPU time per load's fuel it was given
+//! answers `OutOfTime`, then and on every later call; the engine is told to
+//! stop at its next poll or large allocation, and the thread ends there.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
@@ -17,15 +17,23 @@ use std::time::{Duration, Instant};
 
 use quantick_platform::thread_cpu_time;
 use quantick_script_js::QuickJs;
-use quantick_strategy::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
+use quantick_strategy::script_runtime::{
+    Script, ScriptFault, ScriptLimits, ScriptRuntime, TimeSpent,
+};
 use serde_json::Value;
 
-/// The most CPU time a load or a hook call may spend on its thread, so a
-/// busy machine's preemption never counts: a thousand times a typical hook
-/// call, and about the time the slowest interpreted runaway takes to spend
-/// one bar's `BAR_FUEL`, so such a runaway may end either way. Where the OS
+/// The most CPU time a load, or a hook call given the load's fuel, may spend
+/// on its thread, so a busy machine's preemption never counts: a thousand
+/// times a typical hook call, and about the time the slowest interpreted
+/// runaway takes to spend one bar's `BAR_FUEL`, so such a runaway may end
+/// either way. A call given n times the load's fuel, such as a batch of n
+/// bars, may spend n of these, up to [`MAX_CALL_DEADLINE`]. Where the OS
 /// reads no thread CPU time, the wall time since the call counts instead.
 pub const DEADLINE: Duration = Duration::from_millis(20);
+
+/// The most CPU time any one call may spend, so a runaway batch holds the
+/// indicator thread no longer; the batch then reruns one bar a call.
+const MAX_CALL_DEADLINE: Duration = Duration::from_millis(200);
 
 /// The longest the tab waits on a load or a call whatever its CPU time, for
 /// a thread the OS leaves without a core.
@@ -89,8 +97,9 @@ impl ScriptRuntime for Deadlined {
             answers,
             state,
             thread,
+            fuel: limits.fuel.max(1),
         };
-        script.answer(Duration::ZERO)?;
+        script.answer(Duration::ZERO, DEADLINE)?;
         Ok(Box::new(script))
     }
 }
@@ -146,20 +155,22 @@ struct OnItsThread {
     answers: Receiver<Answer>,
     state: Arc<AtomicU8>,
     thread: JoinHandle<()>,
+    /// The load's fuel: a call given n times it gets n [`DEADLINE`]s.
+    fuel: u64,
 }
 
 impl OnItsThread {
     /// The thread's answer to the load or call it was given last;
-    /// `OutOfTime` once that has spent [`DEADLINE`] past `since`, the
+    /// `OutOfTime` once that has spent `deadline` past `since`, the
     /// thread's CPU time when it was asked, or a host fault after
     /// [`STALL_LIMIT`] short of it.
-    fn answer(&mut self, since: Duration) -> Answer {
+    fn answer(&mut self, since: Duration, deadline: Duration) -> Answer {
         let asked = Instant::now();
         let fault = loop {
             let waited = asked.elapsed();
             let spent =
                 thread_cpu_time(&self.thread).map_or(waited, |now| now.saturating_sub(since));
-            let left = DEADLINE
+            let left = deadline
                 .saturating_sub(spent)
                 .min(STALL_LIMIT.saturating_sub(waited));
             let received = if left.is_zero() {
@@ -169,10 +180,15 @@ impl OnItsThread {
                     Ok(answer) => Ok(answer),
                     Err(TryRecvError::Empty) => {
                         self.abandon();
-                        break if spent < DEADLINE {
+                        break if spent < deadline {
                             host(STARVED.to_owned())
                         } else {
-                            ScriptFault::OutOfTime
+                            ScriptFault::OutOfTime {
+                                measured: Some(TimeSpent {
+                                    spent,
+                                    limit: deadline,
+                                }),
+                            }
                         };
                     }
                     Err(TryRecvError::Disconnected) => Err(RecvTimeoutError::Disconnected),
@@ -234,7 +250,9 @@ impl Script for OnItsThread {
         // A thread that ended drops its inbox; the answer then reads it as
         // disconnected.
         let _ = requests.send((hook.to_owned(), input.clone(), fuel));
-        self.answer(since)
+        let loads = u32::try_from(fuel.div_ceil(self.fuel)).unwrap_or(u32::MAX);
+        let deadline = DEADLINE.saturating_mul(loads.max(1));
+        self.answer(since, deadline.min(MAX_CALL_DEADLINE))
     }
 }
 
