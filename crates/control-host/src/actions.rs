@@ -112,29 +112,21 @@ impl<H: ?Sized, A> ActionRegistry<H, A> {
         }
     }
 
-    /// Dock one action whose input is already what it will do.
+    /// Dock one action whose input is already what it will do; `replay_trace`
+    /// says whether a replay's trace records it and may run it.
     pub fn register(
         &mut self,
         descriptor: CapabilityDescriptor,
         handler: ActionHandler<H, A>,
+        replay_trace: ReplayTrace,
     ) -> Result<(), RegistryError> {
         let canonical = descriptor.input_schema.clone();
-        self.register_resolved(descriptor, handler, identity_resolution, canonical)
-    }
-
-    /// Dock one action that acts outside every replay — on the trader's own
-    /// trades journal: a replay's trace never records it and never runs it.
-    pub fn register_outside_replay(
-        &mut self,
-        descriptor: CapabilityDescriptor,
-        handler: ActionHandler<H, A>,
-    ) -> Result<(), RegistryError> {
-        let canonical = descriptor.input_schema.clone();
-        self.dock(
+        self.register_resolved(
             descriptor,
-            (handler, identity_resolution),
+            handler,
+            identity_resolution,
             canonical,
-            ReplayTrace::Excluded,
+            replay_trace,
         )
     }
 
@@ -143,44 +135,13 @@ impl<H: ?Sized, A> ActionRegistry<H, A> {
     /// here and reused for every invocation. `canonical_schema` describes the
     /// resolved input — what the control trace records and what a replay
     /// hands back — and is not published to clients: a caller writes the
-    /// descriptor's `input_schema` and the resolver produces this.
+    /// descriptor's `input_schema` and the resolver produces this. An
+    /// [`ReplayTrace::Excluded`] action's is never handed back.
     pub fn register_resolved(
         &mut self,
         descriptor: CapabilityDescriptor,
         handler: ActionHandler<H, A>,
         resolve: ActionResolver<H>,
-        canonical_schema: Value,
-    ) -> Result<(), RegistryError> {
-        self.dock(
-            descriptor,
-            (handler, resolve),
-            canonical_schema,
-            ReplayTrace::Recorded,
-        )
-    }
-
-    /// [`Self::register_resolved`] for an action that acts outside every
-    /// replay: its trace never records it, so what it resolves is never
-    /// handed back.
-    pub fn register_resolved_outside_replay(
-        &mut self,
-        descriptor: CapabilityDescriptor,
-        handler: ActionHandler<H, A>,
-        resolve: ActionResolver<H>,
-        canonical_schema: Value,
-    ) -> Result<(), RegistryError> {
-        self.dock(
-            descriptor,
-            (handler, resolve),
-            canonical_schema,
-            ReplayTrace::Excluded,
-        )
-    }
-
-    fn dock(
-        &mut self,
-        descriptor: CapabilityDescriptor,
-        (handler, resolve): (ActionHandler<H, A>, ActionResolver<H>),
         canonical_schema: Value,
         replay_trace: ReplayTrace,
     ) -> Result<(), RegistryError> {

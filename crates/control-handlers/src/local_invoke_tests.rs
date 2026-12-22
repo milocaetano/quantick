@@ -34,9 +34,10 @@ impl Door {
         let mut journal_only = spec_descriptor::<MarkInput, MarkResult>(&MARK);
         journal_only.id = CapabilityId::new(JOURNAL_ONLY).expect("a literal id is valid");
         registry
-            .register_outside_replay(
+            .register(
                 journal_only,
                 handler::<CreateMark, FakeWindow, FakeAccess>(),
+                quantick_control_host::actions::ReplayTrace::Excluded,
             )
             .expect("the journal-only mark docks");
         let scratch = ScratchDir::new("local-invoke");

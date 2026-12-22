@@ -5,7 +5,7 @@
 //! differently. Each call is a [`Call`] over a host that lends the
 //! [`MarketPalette`] family; the window lends primitives only.
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_command, write_failed};
+use crate::call::{Call, CallCx, CallSpec, dock_call, write_failed};
 use crate::contract_roll::MarketError;
 use crate::lend::{Family, Lend};
 use crate::market_tab::MarketTabHost;
@@ -19,11 +19,10 @@ use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::market_palette::{
     CATALOG_ADD, CATALOG_ADD_COMMAND, CATALOG_REMOVE, CATALOG_REMOVE_COMMAND,
     CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE, CatalogAddInput, CatalogAddResult,
-    CatalogRemoveInput, CatalogRemoveResult, LIST_COMMAND, MARKET_LIST, MARKET_OPEN,
-    MARKET_PALETTE_OPEN, MAX_LISTED_MARKETS, MarketKind, MarketListGroup, MarketListInput,
-    MarketListResult, MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult,
-    MarketPaletteOpenInput, MarketPaletteOpenResult, OPEN_COMMAND, PALETTE_OPEN_COMMAND,
-    PALETTE_OPENED_EVENT_KIND,
+    CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST, MARKET_OPEN, MARKET_PALETTE_OPEN,
+    MAX_LISTED_MARKETS, MarketKind, MarketListGroup, MarketListInput, MarketListResult,
+    MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
+    MarketPaletteOpenResult, OPEN_COMMAND, PALETTE_OPENED_EVENT_KIND,
 };
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -335,11 +334,11 @@ fn open_by_hand<H: Lend<MarketPalette> + ?Sized>(
 pub fn register<H: MarketTabHost + Lend<MarketPalette> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    dock_command::<MarketOpenInput, H, A>(registry, OPEN_COMMAND, |_| {})?;
-    dock_command::<MarketPaletteOpenInput, H, A>(registry, PALETTE_OPEN_COMMAND, |_| {})?;
-    dock_command::<CatalogRemoveInput, H, A>(registry, CATALOG_REMOVE_COMMAND, |_| {})?;
-    dock_command::<CatalogAddInput, H, A>(registry, CATALOG_ADD_COMMAND, |_| {})?;
-    dock_command::<MarketListInput, H, A>(registry, LIST_COMMAND, |_| {})
+    dock_call::<MarketOpenInput, H, A>(registry)?;
+    dock_call::<MarketPaletteOpenInput, H, A>(registry)?;
+    dock_call::<CatalogRemoveInput, H, A>(registry)?;
+    dock_call::<CatalogAddInput, H, A>(registry)?;
+    dock_call::<MarketListInput, H, A>(registry)
 }
 
 /// The palette's own lend, unavailable when the window has none.

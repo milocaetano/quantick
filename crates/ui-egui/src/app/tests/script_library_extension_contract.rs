@@ -172,7 +172,13 @@ fn script_library_extension_contract() {
     descriptor.id = quantick_control::id::CapabilityId::new("indicator.fake_editor").unwrap();
     descriptor.input_schema = quantick_control::schema::generated_schema::<Value>();
     descriptor.output_schema = quantick_control::schema::generated_schema::<Value>();
-    registry.register(descriptor, control_dispatch).unwrap();
+    registry
+        .register(
+            descriptor,
+            control_dispatch,
+            quantick_control_host::actions::ReplayTrace::Recorded,
+        )
+        .unwrap();
     let registered = registry.lookup("indicator.fake_editor", 1).unwrap();
     let mut editor = FakeEditor {
         library: FakeLibrary::new(),

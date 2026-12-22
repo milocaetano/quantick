@@ -1,13 +1,12 @@
 //! Durable per-indicator price-hover guide, shared by UI and automation.
-use crate::call::{Call, CallCx, CallSpec, dock_command};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::indicator_host::Indicators;
 use crate::lend::Lend;
 use crate::tabs::JournalAccess;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::indicator_guide::{
-    GUIDE_COMMAND, INDICATOR_GUIDE, INDICATOR_GUIDE_EVENT_KIND, IndicatorGuideInput,
-    IndicatorGuideResult,
+    INDICATOR_GUIDE, INDICATOR_GUIDE_EVENT_KIND, IndicatorGuideInput, IndicatorGuideResult,
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
@@ -19,7 +18,7 @@ use serde_json::{Value, json};
 pub fn register<H: Lend<Indicators> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    dock_command::<Set, H, A>(registry, GUIDE_COMMAND, |_| {})
+    dock_call::<Set, H, A>(registry)
 }
 
 /// `indicator.mouse_vertical_line.set`: switch one indicator's guide.
