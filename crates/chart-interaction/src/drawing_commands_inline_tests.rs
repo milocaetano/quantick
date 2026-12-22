@@ -2,7 +2,7 @@ use super::*;
 #[test]
 fn paper_consumption_prevents_every_drawing_cancellation() {
     let mut visited = Vec::new();
-    consume_escape(|layer| {
+    _ = consume_escape(|layer| {
         visited.push(layer);
         layer == EscapeLayer::Paper
     });
@@ -11,7 +11,7 @@ fn paper_consumption_prevents_every_drawing_cancellation() {
 #[test]
 fn absent_gestures_reach_pointer_after_the_inline_editor() {
     let mut visited = Vec::new();
-    consume_escape(|layer| {
+    _ = consume_escape(|layer| {
         visited.push(layer);
         false
     });
@@ -33,7 +33,7 @@ fn absent_gestures_reach_pointer_after_the_inline_editor() {
 #[test]
 fn an_armed_tool_takes_escape_before_a_history_run() {
     let mut visited = Vec::new();
-    consume_escape(|layer| {
+    _ = consume_escape(|layer| {
         visited.push(layer);
         layer == EscapeLayer::Pointer
     });
@@ -58,7 +58,7 @@ fn escape_peels_one_layer_at_a_time() {
         let mut held = held;
         let mut peeled_now = Vec::new();
         for _ in 0..held.len() {
-            consume_escape(|layer| {
+            _ = consume_escape(|layer| {
                 let at = held.iter().position(|held| *held == layer);
                 if let Some(at) = at {
                     held.remove(at);
