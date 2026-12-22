@@ -41,11 +41,14 @@ fn a_short_left_in_two_exits_is_one_trade() {
     assert_eq!(positions.all()[0].exits, [0, 1]);
 }
 
+/// A label, each close with its journal session, and the positions expected.
+type Case = (&'static str, Vec<(&'static str, ClosedTrade)>, usize);
+
 #[test]
 fn what_is_and_is_not_one_position() {
     let long = |opened, closed| exit(Side::Buy, 1, 100, 110, opened, closed);
     let short = |opened, closed| exit(Side::Sell, 1, 100, 90, opened, closed);
-    let cases: [(&str, Vec<(&str, ClosedTrade)>, usize); 5] = [
+    let cases: [Case; 5] = [
         ("scale-in then one exit", vec![("a", long(1, 5))], 1),
         ("reversal", vec![("a", long(1, 5)), ("a", short(5, 9))], 2),
         (

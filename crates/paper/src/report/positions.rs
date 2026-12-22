@@ -24,11 +24,11 @@ pub fn of_rows<'a>(rows: impl IntoIterator<Item = &'a HistoryRow>) -> Positions 
 /// Every exit, among the rows `source` keeps, of the positions `admits`
 /// takes any exit of: a filter never splits a position.
 #[must_use]
-pub fn admitted<'a>(
-    rows: &'a [HistoryRow],
+pub fn admitted(
+    rows: &[HistoryRow],
     source: impl Fn(&HistoryRow) -> bool,
     admits: impl Fn(&HistoryRow) -> bool,
-) -> Vec<&'a HistoryRow> {
+) -> Vec<&HistoryRow> {
     let among: Vec<&HistoryRow> = rows.iter().filter(|row| source(row)).collect();
     let positions = Positions::group(among.iter().map(|row| (journal_of(row), &row.trade)));
     positions
