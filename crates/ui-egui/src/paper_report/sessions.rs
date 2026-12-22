@@ -41,15 +41,12 @@ const PICKER_CELL_PX: egui::Vec2 = egui::vec2(30.0, 24.0);
 pub(super) use quantick_paper::report::ledger_rows::SessionHead;
 
 /// The ledger's and report's source pills: the selection a click asks for.
-pub(super) fn source_pills(
-    ui: &mut egui::Ui,
-    selected: SourceSelection,
-) -> Option<SourceSelection> {
+pub(super) fn source_pills(ui: &mut egui::Ui, lit: SourceSelection) -> Option<SourceSelection> {
     let mut asked = None;
     for source in SourceFilter::PILLS {
-        let on = selected.contains(source);
+        let on = lit.contains(source);
         if pill_toggle(ui, source.label(), on, source.hover()).clicked() {
-            asked = Some(selected.toggled(source));
+            asked = Some(lit.toggled(source));
         }
     }
     asked
