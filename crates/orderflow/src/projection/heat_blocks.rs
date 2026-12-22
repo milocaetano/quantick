@@ -127,6 +127,8 @@ pub struct HeatBlockStats {
     /// instead of reading them from a block.
     pub closed_mark_bars: u64,
     pub mark_blocks_built: u64,
+    /// Prints the builds read to settle closed bars' bubbles.
+    pub settled_prints_walked: u64,
     /// Bands a build placed: the window's swept bands, and those of each
     /// tile it built. A drag over bars whose tiles stand places none.
     pub cells_placed: u64,
@@ -148,6 +150,9 @@ impl HeatBlockStats {
             mark_blocks_built: self
                 .mark_blocks_built
                 .saturating_sub(earlier.mark_blocks_built),
+            settled_prints_walked: self
+                .settled_prints_walked
+                .saturating_sub(earlier.settled_prints_walked),
             cells_placed: self.cells_placed.saturating_sub(earlier.cells_placed),
             tiles_built: self.tiles_built.saturating_sub(earlier.tiles_built),
         }

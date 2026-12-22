@@ -301,19 +301,23 @@ pub fn project_settled_grouped(
     };
     // Bubbles and reductions read the history before the window too, so its
     // left edge settles as its middle does ([`HeatBlocks::assemble_marks`]).
-    let marks = live_from_ms.map_or_else(SettledMarks::default, move |live_from_ms| {
-        blocks.assemble_marks(
-            &heat_ask,
-            &MarkAsk {
-                slots: effective_grouping,
-                dots,
-                summarizing,
-                live_from_ms,
-                reductions: depth_enabled && config.liquidity_events_enabled(),
-            },
-            events,
-        )
-    });
+    // With no bubble and no reduction drawn, no print is settled.
+    let reductions = depth_enabled && config.liquidity_events_enabled();
+    let marks = live_from_ms
+        .filter(|_| reductions || config.aggressions_visible_anywhere())
+        .map_or_else(SettledMarks::default, move |live_from_ms| {
+            blocks.assemble_marks(
+                &heat_ask,
+                &MarkAsk {
+                    slots: effective_grouping,
+                    dots,
+                    summarizing,
+                    live_from_ms,
+                    reductions,
+                },
+                events,
+            )
+        });
     let floored_quantity = marks.floored;
     let mut liquidity_events = marks.events;
     let dropped_liquidity_events =
@@ -391,8 +395,7 @@ pub fn project_settled_grouped(
         dropped_liquidity_events,
         live_from_ms,
         live_events,
-        live_events_through_ms: (depth_enabled && config.liquidity_events_enabled())
-            .then(|| open_run_end_ms.min(time_end.saturating_sub(1))),
+        live_events_through_ms: reductions.then(|| open_run_end_ms.min(time_end.saturating_sub(1))),
     }
 }
 
