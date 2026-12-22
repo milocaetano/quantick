@@ -314,14 +314,16 @@ impl TapeDotMemory {
     }
 
     /// Keep the drawn level's sealed groups with its open ones and take out
-    /// those of `zoom`, returning its open ones.
+    /// those of `zoom`, returning its open ones. Neither keeps which cells it
+    /// read: a live zoom takes some of their groups away.
     fn open_level(
         &mut self,
         zoom: Zoom,
         frontier: Vec<Group>,
         merged_through: Option<i64>,
     ) -> (Vec<Group>, Option<i64>) {
-        let sealed = std::mem::take(&mut self.sealed);
+        let mut sealed = std::mem::take(&mut self.sealed);
+        sealed.read.clear();
         let kept = (self.levels.iter()).position(|level| level.zoom.shares(zoom));
         let kept = kept.map(|index| self.levels.remove(index));
         if let Some(old) = self.zoom.replace(zoom) {

@@ -51,6 +51,8 @@ pub struct TapeRebuilds<R> {
     running: Option<(u64, Arc<AtomicBool>)>,
     /// What the frames draw while a rebuild runs.
     stand_in: Option<Arc<TapeDotMemory>>,
+    /// The stand-in was grouped under other display settings.
+    restyled: bool,
     last_work: Option<TapeWork>,
 }
 
@@ -62,6 +64,7 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
             generation: 0,
             running: None,
             stand_in: None,
+            restyled: false,
             last_work: None,
         }
     }
@@ -84,13 +87,14 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
     }
 
     /// Hand navigation the history the pane actually drew. A running
-    /// rebuild loses its write authority; the drawn stand-in moves instead.
+    /// rebuild loses its write authority; the drawn stand-in moves instead,
+    /// but for one of other display settings.
     pub fn take_displayed(&mut self, memory: &mut TapeDotMemory) -> TapeDotMemory {
         let owned = std::mem::take(memory);
         let displayed = self
             .stand_in
             .as_deref()
-            .filter(|_| self.running.is_some())
+            .filter(|_| self.running.is_some() && !self.restyled)
             .cloned()
             .unwrap_or(owned);
         self.discard();
@@ -169,6 +173,7 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
                 self.running = Some((self.generation, abandoned));
                 if groups > 0 || self.stand_in.is_none() {
                     self.stand_in = Some(held);
+                    self.restyled = false;
                 }
                 tracing::info!(
                     target: "quantick::app",
@@ -215,6 +220,7 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
         if held.retained_group_count() > 0 {
             self.stand_in = Some(Arc::new(held));
         }
+        self.restyled = true;
     }
 
     /// Forget the tape entirely, stand-in included.

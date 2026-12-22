@@ -316,6 +316,38 @@ fn a_live_zoom_keeps_its_groups_and_a_hold_shows_them() {
     );
 }
 
+/// Held, live, zoomed live, held and zoomed back: no level remembers cells
+/// whose groups the live zoom took along, so no print goes missing.
+#[test]
+fn a_hold_on_each_side_of_a_live_zoom_draws_every_print() {
+    let trades = tape();
+    for (window_ms, closer_ms) in [(60_000, 30_000), (90_000, 20_000)] {
+        for delay_ms in [0, 1_000, 5_000, 20_000] {
+            let mut pane = Pane::new(trades.clone(), window_ms);
+            let mut now_ms = 200_000;
+            pane.live(now_ms);
+            for window_ms in [window_ms, closer_ms, window_ms, closer_ms] {
+                pane.zoom(window_ms);
+                let held = pane.held(now_ms);
+                let span = (now_ms - window_ms * 9 / 10, now_ms - window_ms / 10);
+                owns_each_print_once(&held, &trades, span);
+                now_ms += delay_ms;
+                pane.live(now_ms);
+                pane.zoom(if window_ms == closer_ms {
+                    60_000
+                } else {
+                    closer_ms
+                });
+                pane.live(now_ms);
+            }
+            pane.zoom(window_ms);
+            let held = pane.held(now_ms);
+            let span = (now_ms - window_ms * 9 / 10, now_ms - window_ms / 10);
+            owns_each_print_once(&held, &trades, span);
+        }
+    }
+}
+
 /// A pane that let its far chunks go, a group across an edge among them,
 /// draws every print again on return, and looks up only the cells around it.
 #[test]
