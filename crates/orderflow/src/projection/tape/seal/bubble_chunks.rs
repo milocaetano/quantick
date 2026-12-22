@@ -9,10 +9,10 @@
 //! ([`TapeKey`], the level's ticks) and the coverage of its span, without
 //! depth evidence, so a chunk the live tape sealed ([`BubbleChunks::keep_live`])
 //! is, cell for cell, the one a held tape would fold. A read folds only the
-//! chunks no level holds, a few a pass, nearest its anchor first, and the
-//! chunk still open. The last [`MAX_LEVELS`] zoom levels are kept, at most
-//! [`MAX_KEPT_CELLS`] cells over all of them, least recently read out first:
-//! the history's prints stay the store. Owner: the engine's held tape
+//! chunks it does not hold, a few a pass, nearest its anchor first, and the
+//! chunk still open. A pane's zoom changes no cell. At most [`MAX_KEPT_CELLS`]
+//! are kept, least recently read out first: the history's prints stay the
+//! store. Owner: the engine's held tape
 //! (`engine/past_tape.rs`), which lends it to the live pass.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,10 +29,7 @@ use crate::projection::tape_seal::window_run;
 use crate::projection::{NativeCells, TapeFacts, TapeKey, VolumeDots};
 use crate::rebuild_cause::{TapeFold, TapeRefold};
 
-/// The zoom levels kept: the one drawn and the two before it.
-const MAX_LEVELS: usize = 3;
-
-/// The cells kept over every level, about 45 MB an engine.
+/// The cells kept, about 45 MB an engine.
 const MAX_KEPT_CELLS: usize = 150_000;
 
 /// `span_ms` rounded up to whole `unit_ms`.
@@ -66,7 +63,7 @@ struct Chunk {
     read: u64,
 }
 
-/// One zoom level's sealed chunks, by chunk start.
+/// The sealed chunks folded on one key, by chunk start.
 #[derive(Debug)]
 struct Level {
     key: TapeKey,
@@ -111,12 +108,24 @@ pub(crate) struct FoldPass {
     pub(crate) pending: usize,
 }
 
-/// The sealed chunks of the last zoom levels, newest first.
-#[derive(Debug, Default)]
+/// The native tape's sealed chunks.
+#[derive(Debug)]
 pub(crate) struct BubbleChunks {
-    levels: Vec<Level>,
+    level: Option<Level>,
     reads: u64,
     folded: u64,
+    max_cells: usize,
+}
+
+impl Default for BubbleChunks {
+    fn default() -> Self {
+        Self {
+            level: None,
+            reads: 0,
+            folded: 0,
+            max_cells: MAX_KEPT_CELLS,
+        }
+    }
 }
 
 impl BubbleChunks {
@@ -127,39 +136,31 @@ impl BubbleChunks {
         self.folded
     }
 
-    /// Cells kept over every level.
-    #[cfg(test)]
+    /// Cells kept.
     pub(crate) fn kept_cells(&self) -> usize {
-        self.kept()
+        let chunks = self.level.iter().flat_map(|level| level.chunks.values());
+        chunks.map(|chunk| chunk.cells.len()).sum()
     }
 
-    /// Bring the level `source` folds on to the front, without the chunks a
-    /// print reached since; why it starts empty, when none is kept.
+    /// Open the level `source` folds on, without the chunks a print or the
+    /// eviction reached since; why it starts empty, when another was kept.
     fn open_level(&mut self, source: ChunkSource<'_>) -> Option<TapeRefold> {
         let ChunkSource { history, dots, .. } = source;
         let window_ms = dots.tape_window_ms;
-        let found = self.levels.iter().position(|level| {
-            level.ticks == dots.tape_level_ticks && level.key.refold(history, window_ms).is_none()
-        });
-        let cause = found.is_none().then(|| {
-            self.levels.first().map_or(TapeRefold::Unsealed, |level| {
-                (level.key.refold(history, window_ms)).unwrap_or(TapeRefold::Level)
-            })
-        });
-        // A chunk folded in another epoch of the history is never read again.
-        self.levels
-            .retain(|level| level.key.history == history.epoch());
-        let recorded = history.counters().aggressions_recorded;
-        let mut level = match found {
-            Some(index) => self.levels.remove(index),
-            None => Level {
-                key: TapeKey::of(history, window_ms),
-                ticks: dots.tape_level_ticks,
-                chunks: BTreeMap::new(),
-                recorded,
-                late: BTreeSet::new(),
-            },
+        let cause = match &self.level {
+            None => Some(TapeRefold::Unsealed),
+            Some(level) => (level.key.refold(history, window_ms))
+                .or_else(|| (level.ticks != dots.tape_level_ticks).then_some(TapeRefold::Level)),
         };
+        let recorded = history.counters().aggressions_recorded;
+        let kept = self.level.take().filter(|_| cause.is_none());
+        let mut level = kept.unwrap_or_else(|| Level {
+            key: TapeKey::of(history, window_ms),
+            ticks: dots.tape_level_ticks,
+            chunks: BTreeMap::new(),
+            recorded,
+            late: BTreeSet::new(),
+        });
         let retained = history.aggression_count();
         let fresh = (recorded.checked_sub(level.recorded))
             .and_then(|fresh| usize::try_from(fresh).ok())
@@ -176,8 +177,11 @@ impl BubbleChunks {
             level.chunks.clear();
         }
         level.recorded = recorded;
-        self.levels.insert(0, level);
-        self.levels.truncate(MAX_LEVELS);
+        if let Some(horizon) = history.evicted_through_ms() {
+            level.chunks.retain(|from_ms, _| *from_ms > horizon);
+            level.late.retain(|from_ms| *from_ms > horizon);
+        }
+        self.level = Some(level);
         cause
     }
 
@@ -208,13 +212,18 @@ impl BubbleChunks {
             return;
         }
         self.open_level(source);
+        self.reads += 1;
         let read = self.reads;
-        let Some(level) = self.levels.first_mut() else {
+        let Some(level) = &mut self.level else {
             return;
         };
         for from_ms in (first..until).step_by(chunk_ms.unsigned_abs() as usize) {
             let until_ms = from_ms + chunk_ms;
-            if level.chunks.contains_key(&from_ms) || !source.seals(from_ms, until_ms) {
+            if let Some(chunk) = level.chunks.get_mut(&from_ms) {
+                chunk.read = read;
+                continue;
+            }
+            if !source.seals(from_ms, until_ms) {
                 continue;
             }
             let run = window_run(facts, from_ms, until_ms, window_ms);
@@ -226,12 +235,12 @@ impl BubbleChunks {
             };
             level.chunks.insert(from_ms, chunk);
         }
-        self.evict(MAX_KEPT_CELLS);
+        self.evict();
     }
 
     /// The cells of the whole chunks `[from_ms, until_ms)`, folding with
     /// `fold` (a span and how far its walk of the prints reaches) at most
-    /// `pieces` sealed chunks no level holds, nearest `anchor_ms` first and
+    /// `pieces` sealed chunks not held, nearest `anchor_ms` first and
     /// those before it before those after; what is left is pending.
     pub(in crate::projection) fn read(
         &mut self,
@@ -246,11 +255,12 @@ impl BubbleChunks {
         let read = self.reads;
         let chunk_ms = bubble_chunk_ms(source.dots.tape_window_ms);
         let printed = source.history.latest_print_ms();
+        let evicted = source.history.evicted_through_ms();
         let mut chunks = BTreeMap::new();
         let mut missing = Vec::new();
         let mut reused = false;
         let mut pass = FoldPass::default();
-        let Some(level) = self.levels.first_mut() else {
+        let Some(level) = &mut self.level else {
             return (NativeCells::default(), TapeFold::Continued, pass);
         };
         for from_ms in (from_ms..until_ms).step_by(chunk_ms.unsigned_abs() as usize) {
@@ -259,9 +269,12 @@ impl BubbleChunks {
                 break;
             }
             let span = (from_ms, from_ms + chunk_ms);
+            // Nothing is left of an evicted chunk.
+            if evicted.is_some_and(|at| at >= span.1 - 1) {
+                continue;
+            }
             if !source.seals(span.0, span.1) {
-                level.chunks.remove(&from_ms);
-                chunks.insert(from_ms, Arc::from(fold(span, None)));
+                chunks.insert(from_ms, Arc::from(fold(span, Some(reach_of(span.1)))));
                 continue;
             }
             match level.chunks.get_mut(&from_ms) {
@@ -280,8 +293,7 @@ impl BubbleChunks {
         self.folded += missing.len() as u64;
         for from_ms in missing {
             let until_ms = from_ms + chunk_ms;
-            let reach = (!level.late.contains(&from_ms))
-                .then(|| until_ms.saturating_add(LATE_PRINT_REACH_MS));
+            let reach = (!level.late.contains(&from_ms)).then(|| reach_of(until_ms));
             let cells: Arc<[_]> = Arc::from(fold((from_ms, until_ms), reach));
             chunks.insert(from_ms, Arc::clone(&cells));
             let chunk = Chunk {
@@ -291,7 +303,7 @@ impl BubbleChunks {
             };
             level.chunks.insert(from_ms, chunk);
         }
-        self.evict(MAX_KEPT_CELLS);
+        self.evict();
         let outcome = match cause {
             Some(cause) => TapeFold::Refolded(cause),
             None if !reused && pass.folded > 0 => TapeFold::Refolded(TapeRefold::Moved),
@@ -300,34 +312,32 @@ impl BubbleChunks {
         (NativeCells::of_chunks(chunks.into_values()), outcome, pass)
     }
 
-    fn kept(&self) -> usize {
-        let chunks = self.levels.iter().flat_map(|level| level.chunks.values());
-        chunks.map(|chunk| chunk.cells.len()).sum()
-    }
-
-    /// Drop the chunks least recently read until at most `max_cells` cells
-    /// are kept; never one of the newest read.
-    fn evict(&mut self, max_cells: usize) {
-        let mut kept = self.kept();
-        if kept <= max_cells {
+    /// Drop the chunks least recently read until at most `max_cells` are
+    /// kept; never one of the newest read.
+    fn evict(&mut self) {
+        let mut kept = self.kept_cells();
+        let Some(level) = self.level.as_mut().filter(|_| kept > self.max_cells) else {
             return;
-        }
-        let mut ages: Vec<(u64, usize, i64)> = (self.levels.iter().enumerate())
-            .flat_map(|(at, level)| {
-                (level.chunks.iter()).map(move |(&from_ms, chunk)| (chunk.read, at, from_ms))
-            })
-            .filter(|&(read, ..)| read < self.reads)
+        };
+        let mut ages: Vec<(u64, i64)> = (level.chunks.iter())
+            .map(|(&from_ms, chunk)| (chunk.read, from_ms))
+            .filter(|&(read, _)| read < self.reads)
             .collect();
         ages.sort_unstable();
-        for (_, at, from_ms) in ages {
-            if kept <= max_cells {
+        for (_, from_ms) in ages {
+            if kept <= self.max_cells {
                 break;
             }
-            if let Some(chunk) = self.levels[at].chunks.remove(&from_ms) {
+            if let Some(chunk) = level.chunks.remove(&from_ms) {
                 kept -= chunk.cells.len();
             }
         }
     }
+}
+
+/// How far the walk of the prints for a chunk ending at `until_ms` reaches.
+fn reach_of(until_ms: i64) -> i64 {
+    until_ms.saturating_add(LATE_PRINT_REACH_MS)
 }
 
 /// The first chunk starting at or after `from_ms`.

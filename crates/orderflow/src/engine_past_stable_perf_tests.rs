@@ -23,6 +23,7 @@ fn stable_held_cache_cost_after_sixty_four_visits() {
     let current = view(end, &source);
     let held = stable_frame(&mut visited, &source, current);
     let visited_buckets = visited.sealed_chunk_count();
+    assert!(visited_buckets > 1, "the visits filled the cache");
 
     let mut fresh = TapeDotMemory::default();
     let cold = stable_frame(&mut fresh, &source, current);

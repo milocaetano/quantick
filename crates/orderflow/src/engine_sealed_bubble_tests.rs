@@ -70,6 +70,14 @@ impl Pane {
         }
     }
 
+    /// Zoom the tape as the wheel does: another window at the same width.
+    fn zoom(&mut self, window_ms: i64) {
+        let mut config = self.engine.config.clone();
+        config.live_lane.window = crate::LaneWindow::Fixed { ms: window_ms };
+        self.engine.apply_visual_config(config);
+        self.window_ms = window_ms;
+    }
+
     fn view(&self, now_ms: i64) -> TapeDotView {
         TapeDotView {
             now_ms,
@@ -219,17 +227,16 @@ fn a_held_window_draws_the_bubbles_the_live_tape_drew() {
     }
 }
 
-/// Time no live tape grouped is grouped once a zoom level: a drag over it
-/// and back, and a zoom away and back, group and fold nothing again. A third
-/// level away the first is let go.
+/// Time no live tape grouped is grouped once a zoom level, as a pane opened
+/// at that zoom groups it: a drag over it and back, and a zoom away and back,
+/// group nothing again and never fold a cell twice. A third level away the
+/// first is let go.
 #[test]
 fn only_a_new_zoom_level_groups_time_again() {
     let trades = tape();
-    let mut pane = Pane::new(trades.clone(), WINDOW_MS);
-    pane.live(latest(&trades));
     let ends = [250_000, 200_000, 150_000];
-    let visit = |pane: &mut Pane, dot_ms: i64| {
-        pane.dot_ms = dot_ms;
+    let visit = |pane: &mut Pane, window_ms: i64| {
+        pane.zoom(window_ms);
         let frames = ends.map(|end| pane.held(end).marks);
         let counts = (
             pane.memory.grouped_windows(),
@@ -237,17 +244,121 @@ fn only_a_new_zoom_level_groups_time_again() {
         );
         (frames, counts)
     };
-    let (first, once) = visit(&mut pane, 100);
-    assert_eq!(visit(&mut pane, 100), (first.clone(), once), "a drag back");
-    let (other, twice) = visit(&mut pane, 500);
-    assert!(twice.0 > once.0 && twice.1 > once.1, "another level groups");
-    assert_eq!(visit(&mut pane, 100), (first.clone(), twice), "zoomed back");
-    assert_eq!(visit(&mut pane, 500), (other, twice), "and forth");
-    visit(&mut pane, 1_000);
-    let (_, thrice) = visit(&mut pane, 2_000);
-    let (again, back) = visit(&mut pane, 100);
-    assert_eq!(again, first, "a level let go is grouped as it was");
+    let opened = |window_ms: i64| {
+        let mut pane = Pane::new(trades.clone(), window_ms);
+        pane.live(latest(&trades));
+        pane
+    };
+    let mut pane = opened(120_000);
+    let (first, once) = visit(&mut pane, 120_000);
+    assert_eq!(visit(&mut pane, 120_000), (first.clone(), once), "a drag");
+    assert_eq!(
+        visit(&mut pane, 110_000).1,
+        once,
+        "a notch within the level"
+    );
+    let (closer, twice) = visit(&mut pane, 30_000);
+    assert!(twice.0 > once.0, "another level groups");
+    assert_eq!(twice.1, once.1, "and folds nothing");
+    assert_eq!(closer, visit(&mut opened(30_000), 30_000).0, "as if opened");
+    let shared = |marks: &[AggressionPrimitive]| {
+        let marks = marks.iter();
+        (marks.filter(|mark| mark.first_timestamp_ms >= ends[0] - 30_000)).count()
+    };
+    assert!(shared(&closer[0]) > shared(&first[0]), "finer up close");
+    assert_eq!(visit(&mut pane, 120_000), (first.clone(), twice), "back");
+    assert_eq!(visit(&mut pane, 30_000), (closer, twice), "and forth");
+    visit(&mut pane, 9_000);
+    let (_, thrice) = visit(&mut pane, 4_000);
+    let (again, back) = visit(&mut pane, 120_000);
+    let mut cold = opened(120_000);
+    cold.memory = TapeDotMemory::default();
+    let cold = visit(&mut cold, 120_000).0;
+    assert!(again == cold, "a level let go is grouped afresh");
     assert!(back.0 > thrice.0, "and is grouped again");
+}
+
+/// A zoom of the live tape regroups nothing, and a hold there shows the
+/// bubbles the live tape showed; time the zoomed window no longer reached is
+/// grouped at the new zoom once held.
+#[test]
+fn a_live_zoom_keeps_its_groups_and_a_hold_shows_them() {
+    let trades = recording();
+    let (first, last) = (trades[0].timestamp_ms, latest(&trades));
+    let zoomed_at = first + (last - first) / 2;
+    let mut pane = Pane::new(trades.clone(), 15_000);
+    let mut still = Pane::new(trades.clone(), 15_000);
+    let mut drawn = Vec::new();
+    let reach_ms = 5_000 * 2 * 32 / 640 + 2 * DOT_MS;
+    for now_ms in (first..=last).step_by(500) {
+        still.live(now_ms);
+        if now_ms >= zoomed_at {
+            pane.zoom(5_000);
+        }
+        let frame = pane.live(now_ms);
+        if now_ms >= zoomed_at + 10_000 {
+            drawn.push((now_ms, members(&frame, now_ms - reach_ms)));
+        }
+    }
+    let live = pane.memory.grouped_windows();
+    assert_eq!(live, still.memory.grouped_windows(), "the zoom regrouped");
+    assert!(!drawn.is_empty(), "the recording is too short");
+    for (end_ms, live) in drawn.iter().rev() {
+        let held = pane.held(*end_ms);
+        assert_eq!(&members(&held, end_ms - reach_ms), live, "at {end_ms}");
+    }
+    let before = zoomed_at - 3_000;
+    let held = pane.held(before);
+    owns_each_print_once(&held, &trades, (before - 4_000, before - 1_000));
+    assert!(
+        pane.memory.grouped_windows() > live,
+        "the old zoom's groups"
+    );
+}
+
+/// A pane that let its far chunks go, a group across an edge among them,
+/// draws every print again on return, and looks up only the cells around it.
+#[test]
+fn a_past_let_go_comes_back_whole() {
+    let trades = recording();
+    let (first, last) = (trades[0].timestamp_ms, latest(&trades));
+    let window_ms = 10_000;
+    let mut pane = Pane::new(trades.clone(), window_ms);
+    pane.live(last);
+    pane.memory = TapeDotMemory::default();
+    let ends: Vec<i64> = (first + window_ms..last).step_by(3_000).collect();
+    let seen: Vec<_> = ends.iter().map(|end| pane.held(*end).marks).collect();
+    assert!(pane.memory.looked_up_chunks() <= 3, "three windows' chunks");
+    for (keep, _) in ends.iter().zip(&seen).step_by(4) {
+        let view = pane.view(*keep);
+        pane.held(*keep);
+        pane.memory.trim_to(view, 0);
+        for (end, seen) in ends.iter().zip(&seen).rev() {
+            let back = pane.held(*end);
+            let span = (end - window_ms * 3 / 4, end - window_ms / 4);
+            owns_each_print_once(&back, &trades, span);
+            let quantity = |marks: &[AggressionPrimitive]| -> Decimal {
+                marks.iter().map(|mark| mark.quantity).sum()
+            };
+            let near = (quantity(seen) - quantity(&back.marks)).abs();
+            assert!(near * Decimal::from(10) < quantity(seen), "at {end}");
+        }
+    }
+}
+
+/// The cells the live tape hands over stay within the bound however long it
+/// runs, and none the eviction reached is kept.
+#[test]
+fn a_long_live_session_keeps_a_bounded_past() {
+    let trades = tape();
+    let mut pane = Pane::new(trades.clone(), 60_000);
+    pane.engine.view.bubbles = crate::projection::BubbleChunks::bounded(400);
+    let mut most = 0;
+    for now_ms in (1_000..=latest(&trades)).step_by(1_000) {
+        pane.live(now_ms);
+        most = most.max(pane.engine.view.bubbles.kept_cells());
+    }
+    assert!((200..=400).contains(&most), "{most} cells");
 }
 
 /// However the held window reached a stretch, each print there is in one

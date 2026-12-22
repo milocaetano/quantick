@@ -97,7 +97,8 @@ pub(crate) const HELD_FOLD_PIECES_PER_PASS: usize = 2;
 
 /// How far past a chunk's end, in the order prints were recorded, its fold
 /// looks for prints delivered late. One that arrives later still is found
-/// when it arrives, and folds its chunk again.
+/// when it arrives, if its chunk is held then, and missed by a later first
+/// fold.
 pub(crate) const LATE_PRINT_REACH_MS: i64 = 300_000;
 
 /// Native cells a pane keeps in the sealed groups of one zoom level, besides

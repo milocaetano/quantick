@@ -4,6 +4,19 @@ use quantick_engine::Side;
 
 const DOT_MS: i64 = 100;
 
+impl TapeDotMemory {
+    /// Let go of the sealed groups outside three windows around `view`, down
+    /// to `max_cells`.
+    pub(crate) fn trim_to(&mut self, view: TapeDotView, max_cells: usize) {
+        self.sealed.trim(around(view), max_cells);
+    }
+
+    /// The chunks whose cells it remembers grouping.
+    pub(crate) fn looked_up_chunks(&self) -> usize {
+        self.sealed.read.len()
+    }
+}
+
 fn fact(id: u64, at_ms: i64) -> Group {
     let price = Decimal::from(100);
     let mark = AggressionPrimitive {
@@ -53,10 +66,17 @@ fn a_group_across_an_edge_is_kept_whole_in_one_chunk() {
     assert_eq!(ids(&sealed, 30_000, 60_000), [1, 2]);
     assert_eq!(ids(&sealed, 0, 29_999), [1, 2]);
     assert!(ids(&sealed, 30_100, 60_000).is_empty());
+    sealed.insert(fact(3, 45_000), DOT_MS);
+    sealed.read = [0, 30_000, 60_000].map(|at| (at, Arc::from([]))).into();
+    let mut trimmed = sealed.clone();
+    assert!(trimmed.trim((200_000, 230_000), 1));
+    assert_eq!(ids(&trimmed, 0, 60_000), [3]);
+    let read: Vec<i64> = trimmed.read.into_keys().collect();
+    assert_eq!(read, [60_000], "the next chunk's cells are looked up again");
     sealed.evict_through(29_900, DOT_MS);
     assert_eq!(
         ids(&sealed, 0, 60_000),
-        [2],
+        [3, 2],
         "eviction takes its prints only"
     );
 }

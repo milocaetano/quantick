@@ -114,7 +114,7 @@ pub fn project_past_tape_frame(
     prices: Option<PriceWindow>,
 ) -> Option<TapeDotFrame> {
     let time = time?;
-    // Cells of another zoom level are not this one's to group.
+    // Cells of another native window are not this one's to group.
     let facts = tape
         .filter(|tape| tape.rungs.0 == time.1)
         .and_then(|tape| tape.projection.tape_facts.as_deref());

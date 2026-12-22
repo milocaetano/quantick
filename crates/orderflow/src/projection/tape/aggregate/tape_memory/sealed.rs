@@ -7,9 +7,11 @@
 //! for a print that arrives late in one of its cells and for eviction. A
 //! chunk no live tape grouped is grouped once, when its cells arrive
 //! ([`TapeDotMemory::project_held`]): then a group on either
-//! side of its edges may join one across, and no two of one side join. Each of the last
-//! [`KEPT_LEVELS`] zoom levels keeps its own, at most [`MAX_SEALED_CELLS`]
-//! cells each, the farthest from the window out first.
+//! side of its edges may join one across, and no two of one side join. The
+//! drawn zoom level ([`Zoom`]) and the last [`KEPT_LEVELS`] keep their own,
+//! at most [`MAX_SEALED_CELLS`] cells each, the farthest from the window out
+//! first. A zoom of the live tape regroups nothing: it carries the groups on
+//! screen along, and those leave with it instead of being sealed.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -30,6 +32,37 @@ use crate::projection::{AggressionPrimitive, DotSizing, TapeDotGeometry, draws_b
 /// The zoom levels a pane keeps beside the one drawn.
 const KEPT_LEVELS: usize = 2;
 
+/// How much wider or narrower a millisecond may be drawn within one level.
+const ZOOM_BAND: f32 = 1.25;
+
+/// What time is grouped once under: the native window, and the pixels a
+/// millisecond it was first drawn at. A stable size at a typed full quantity
+/// groups alike at any width.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Zoom {
+    dot_window_ms: i64,
+    px_per_ms: Option<f32>,
+}
+
+impl Zoom {
+    pub(super) fn of(view: TapeDotView, sizing: DotSizing, lane: &LiveLaneStyle) -> Self {
+        let stable = lane.stable_size && sizing.typed_full.is_some();
+        Self {
+            dot_window_ms: view.dot_window_ms,
+            px_per_ms: (!stable).then(|| view.geometry.width_px / view.window_ms as f32),
+        }
+    }
+
+    /// Whether `other` draws the groups of this level.
+    pub(super) fn shares(self, other: Self) -> bool {
+        self.dot_window_ms == other.dot_window_ms
+            && match (self.px_per_ms, other.px_per_ms) {
+                (Some(a), Some(b)) => (1.0 / ZOOM_BAND..=ZOOM_BAND).contains(&(a / b)),
+                (a, b) => a.is_none() && b.is_none(),
+            }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 struct SealedChunk {
     groups: Vec<Group>,
@@ -47,7 +80,7 @@ impl SealedChunk {
 #[derive(Debug, Clone, Default)]
 pub(super) struct SealedGroups {
     chunks: BTreeMap<i64, Arc<SealedChunk>>,
-    /// The cells a held tape last grouped each chunk from.
+    /// The cells a held tape last grouped each chunk around it from.
     read: BTreeMap<i64, Arc<[AggressionCluster]>>,
 }
 
@@ -55,7 +88,7 @@ pub(super) struct SealedGroups {
 /// tape left it.
 #[derive(Debug, Clone)]
 pub(super) struct KeptLevel {
-    dot_window_ms: i64,
+    zoom: Zoom,
     sealed: SealedGroups,
     frontier: Vec<Group>,
     merged_through: Option<i64>,
@@ -146,14 +179,27 @@ impl SealedGroups {
     /// Drop the cells at or before `horizon`.
     pub(super) fn evict_through(&mut self, horizon: i64, dot_window_ms: i64) {
         self.read.retain(|chunk, _| *chunk > horizon);
-        let evicted = |group: &Group| group.first_key().0 <= horizon;
-        for mut group in self.take((i64::MIN, horizon), evicted) {
-            group.sources.retain(|key, _| key.0 > horizon);
+        self.strip((i64::MIN, horizon), dot_window_ms, |key| key.0 <= horizon);
+    }
+
+    /// Take the cells `gone` names out of the groups in `span`.
+    fn strip(&mut self, span: (i64, i64), dot_window_ms: i64, gone: impl Fn(&NativeKey) -> bool) {
+        for mut group in self.take(span, |group| group.sources.keys().any(&gone)) {
+            group.sources.retain(|key, _| !gone(key));
             if !group.sources.is_empty() {
                 group.refresh();
                 self.insert(group, dot_window_ms);
             }
         }
+    }
+
+    /// Have the cells of `[from_ms, until_ms]` looked up again: some of
+    /// their groups are gone.
+    fn forget(&mut self, from_ms: i64, until_ms: i64) {
+        // The chunk that holds `from_ms` starts at or before it.
+        let first = (self.read.range(..=from_ms).next_back()).map_or(from_ms, |(at, _)| *at);
+        self.read
+            .retain(|chunk, _| !(first..=until_ms).contains(chunk));
     }
 
     /// Drop the chunks farthest from `[from_ms, until_ms]`, none that
@@ -171,10 +217,10 @@ impl SealedGroups {
             let Some((_, far)) = far.filter(|(away, _)| *away > 0) else {
                 break;
             };
-            kept -= self.chunks.remove(&far).map_or(0, |chunk| chunk.cells());
-            // A group may reach into the next chunk, whose cells are then
-            // looked up again.
-            self.read.retain(|chunk, _| self.chunks.contains_key(chunk));
+            if let Some(chunk) = self.chunks.remove(&far) {
+                kept -= chunk.cells();
+                self.forget(far, chunk.until_ms);
+            }
             trimmed = true;
         }
         trimmed
@@ -206,6 +252,11 @@ impl TapeDotMemory {
         };
         let mut sealed = false;
         for group in groups.extract_if(.., |group| !group.retained_at(now_ms, retained_ms)) {
+            let (first, last) = (group.first_key().0, group.last_key().0);
+            if self.carried_through.is_some_and(|through| first <= through) {
+                self.sealed.forget(first, last);
+                continue;
+            }
             self.sealed.insert(group, view.dot_window_ms);
             sealed = true;
         }
@@ -232,30 +283,79 @@ impl TapeDotMemory {
         }
     }
 
-    /// Set the drawn zoom level aside and go on from the one `dot_window_ms`
-    /// names, empty when it is not kept.
-    pub(super) fn switch_level(&mut self, dot_window_ms: i64) {
-        if let Some(old) = self.epoch.map(|epoch| epoch.dot_window_ms) {
-            self.seal_all(old, false);
-            self.levels.insert(
-                0,
-                KeptLevel {
-                    dot_window_ms: old,
-                    sealed: std::mem::take(&mut self.sealed),
-                    frontier: std::mem::take(&mut self.frontier),
-                    merged_through: self.merged_through.take(),
-                },
-            );
+    /// Set the drawn zoom level aside and go on from the one `zoom` shares,
+    /// empty when it is not kept.
+    pub(super) fn switch_level(&mut self, zoom: Zoom) {
+        if let Some(old) = self.zoom {
+            self.seal_all(old.dot_window_ms, false);
         }
         self.ingested = None;
         self.retained_ms = 0;
-        let kept = (self.levels.iter()).position(|level| level.dot_window_ms == dot_window_ms);
-        if let Some(level) = kept.map(|index| self.levels.remove(index)) {
-            self.sealed = level.sealed;
-            self.frontier = level.frontier;
-            self.merged_through = level.merged_through;
+        let frontier = std::mem::take(&mut self.frontier);
+        let merged_through = self.merged_through.take();
+        (self.frontier, self.merged_through) = self.open_level(zoom, frontier, merged_through);
+    }
+
+    /// Go on at the level of `zoom` with the live groups as they are drawn.
+    pub(super) fn carry_live(&mut self, zoom: Zoom) {
+        let live = || self.settled.iter().chain(&self.frontier);
+        let drawn: BTreeSet<NativeKey> = live()
+            .flat_map(|group| group.sources.keys().copied())
+            .collect();
+        let dot_ms = zoom.dot_window_ms;
+        for group in self.open_level(zoom, Vec::new(), None).0 {
+            self.sealed.insert(group, dot_ms);
         }
-        self.levels.truncate(KEPT_LEVELS);
+        if let (Some(first), Some(last)) = (drawn.first(), drawn.last()) {
+            let span = (first.0, last.0);
+            (self.sealed).strip(span, dot_ms, |key| drawn.contains(key));
+            self.carried_through = Some(last.0);
+        }
+    }
+
+    /// Keep the drawn level's sealed groups with its open ones and take out
+    /// those of `zoom`, returning its open ones.
+    fn open_level(
+        &mut self,
+        zoom: Zoom,
+        frontier: Vec<Group>,
+        merged_through: Option<i64>,
+    ) -> (Vec<Group>, Option<i64>) {
+        let sealed = std::mem::take(&mut self.sealed);
+        let kept = (self.levels.iter()).position(|level| level.zoom.shares(zoom));
+        let kept = kept.map(|index| self.levels.remove(index));
+        if let Some(old) = self.zoom.replace(zoom) {
+            let level = KeptLevel {
+                zoom: old,
+                sealed,
+                frontier,
+                merged_through,
+            };
+            self.levels.insert(0, level);
+            self.levels.truncate(KEPT_LEVELS);
+        }
+        let Some(level) = kept else {
+            return (Vec::new(), None);
+        };
+        self.zoom = Some(level.zoom);
+        self.sealed = level.sealed;
+        (level.frontier, level.merged_through)
+    }
+
+    /// Drop the groups a live zoom carried here that the live window no
+    /// longer showed: a held tape groups their time on this level.
+    fn drop_carried(&mut self) {
+        let (Some(through), Some(live)) = (self.carried_through.take(), self.epoch) else {
+            return;
+        };
+        let left = |group: &mut Group| {
+            group.first_key().0 <= through && !group.visible_at(live.now_ms, live.window_ms)
+        };
+        let settled = self.settled.extract_if(.., left);
+        for group in settled.chain(self.frontier.extract_if(.., left)) {
+            (self.sealed).forget(group.first_key().0, group.last_key().0);
+            self.ingested = None;
+        }
     }
 
     /// Seal the settled groups, and those still `open` when asked.
@@ -283,7 +383,8 @@ impl TapeDotMemory {
         opening_bursts: &[i64],
     ) -> TapeDotFrame {
         if super::keys_native_cells(sizing, view) {
-            self.prepare_epoch(view);
+            self.drop_carried();
+            self.prepare_epoch(view, Zoom::of(view, sizing, lane), false);
             if let Some(horizon) = view.evicted_through_ms {
                 self.replace_facts(&mut BTreeMap::new(), Some(horizon), Some(i64::MAX), true);
                 self.sealed.evict_through(horizon, view.dot_window_ms);
@@ -309,11 +410,13 @@ impl TapeDotMemory {
         let dot_ms = view.dot_window_ms;
         let (floor, _) = source.reading();
         let (from_ms, until_ms) = around(view);
+        let near = |chunk: i64| chunk <= until_ms && chunk + bubble_chunk_ms(dot_ms) > from_ms;
+        self.sealed.read.retain(|chunk, _| near(*chunk));
         let mut facts = Vec::new();
         for cells in source.facts.clusters.shared() {
             let Some(first) = cells.first() else { continue };
             let chunk = chunk_of(first.first_timestamp_ms, dot_ms);
-            if chunk > until_ms || chunk + bubble_chunk_ms(dot_ms) <= from_ms {
+            if !near(chunk) {
                 continue;
             }
             if (self.sealed.read.get(&chunk)).is_some_and(|read| Arc::ptr_eq(read, cells)) {
