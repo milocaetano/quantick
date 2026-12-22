@@ -45,7 +45,7 @@ impl<T: WorkerThreads> PaneFlow for OrderflowPane<T> {
 
 impl<T: WorkerThreads, F> PaneCore<T, F>
 where
-    F: PaneFlow + FlowLayers + std::ops::DerefMut<Target = OrderflowPane<T>>,
+    F: PaneFlow + FlowLayers + std::ops::Deref<Target = OrderflowPane<T>>,
 {
     /// Whether the pane shows live: the newest bar in the candles' window and
     /// the tape, if any, at now. `false` while either is held in the past.
@@ -99,7 +99,12 @@ where
             history,
         }
     }
+}
 
+impl<T: WorkerThreads, F> PaneCore<T, F>
+where
+    F: PaneFlow + std::ops::DerefMut<Target = OrderflowPane<T>>,
+{
     /// Move the pane's own view as the trader's gesture asks: the candles'
     /// time, the price axis, the tape's window and time, an indicator's scale.
     #[expect(clippy::unreachable, reason = "only gesture intents arrive here")]

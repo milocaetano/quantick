@@ -297,7 +297,8 @@ fn a_price_left_in_the_strip_stays_where_he_left_it() {
 /// framing that shows it.
 #[test]
 fn a_price_left_off_screen_is_respected_until_a_return() {
-    let returns: [(&str, fn(&mut Pane)); 5] = [
+    type Return = fn(&mut Pane);
+    let returns: [(&str, Return); 5] = [
         ("double click", |p| {
             let centred = LiveFrame {
                 centre: true,
