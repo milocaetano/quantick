@@ -48,6 +48,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::lex;
 use crate::ratchet;
 use crate::walk::{self, Links, Missed};
 
@@ -177,17 +178,13 @@ pub fn production_flags(source: &str) -> Vec<bool> {
 /// A `tests.rs` or `*_tests.rs` file is a test module moved out of its parent
 /// (`#[cfg(test)] mod tests;`). Inline, those lines were never counted; moved
 /// to a sibling file they would have been, so moving tests out of a
-/// production file raised the ratchet it was meant to relieve. The headless
-/// guard and the cycle guard already read the `*_tests.rs` half of this.
+/// production file raised the ratchet it was meant to relieve.
+/// [`lex::is_test_file`] is that rule, for every guard.
 pub fn tracked(relative: &str) -> bool {
-    let file = relative.rsplit('/').next().unwrap_or(relative);
     relative.starts_with("crates/")
         && relative.ends_with(".rs")
-        && file != "tests.rs"
-        && !file.ends_with("_tests.rs")
-        && !relative
-            .split('/')
-            .any(|part| part == "tests" || part == "target")
+        && !lex::is_test_file(relative)
+        && !relative.split('/').any(|part| part == "target")
 }
 
 /// What a walk of `crates/` found.

@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::Finding;
+use crate::lex;
 use crate::walk::{self, Links, Missed};
 
 mod links;
@@ -157,60 +158,21 @@ fn hook_sources(root: &Path) -> (Vec<(String, String)>, Vec<Missed>) {
 /// a `const FOO_ENV: &str = "QUANTICK_X"` that several modules prefer. A name
 /// appearing only in a comment is not a read and is not collected.
 ///
-/// `#[cfg(test)] mod` blocks are skipped whole. Three variables live in them
-/// and are not launch hooks; without this they would demand harness rows
+/// Test files and `#[cfg(test)]` items are skipped whole. The variables in them
+/// are fixtures, not launch hooks; without this they would demand harness rows
 /// describing hooks a release build never reads.
 fn read_hooks(sources: &[(String, String)]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for (relative, source) in sources {
-        if is_test_source(relative) {
+        if lex::is_test_file(relative) {
             continue;
         }
-        for (line_number, line) in production_lines(source) {
+        for (line_number, line) in lex::production_lines(source) {
             for name in literal_hook_names(line) {
                 out.entry(name)
                     .or_insert_with(|| format!("{relative}:{line_number}"));
             }
         }
-    }
-    out
-}
-
-/// The lines of a source file that a release build compiles, numbered from 1.
-///
-/// Brace-counted rather than parsed: a `#[cfg(test)]` attribute opens a region
-/// that ends when the braces it opened close again. Crude, and right for the
-/// shape this repository actually writes — one `#[cfg(test)] mod tests` per
-/// file, at the end.
-fn production_lines(source: &str) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut depth: i32 = 0;
-    let mut skipping = false;
-    let mut opened = false;
-    for (index, line) in source.lines().enumerate() {
-        if !skipping && line.trim_start().starts_with("#[cfg(test)]") {
-            skipping = true;
-            opened = false;
-            depth = 0;
-            continue;
-        }
-        if skipping {
-            depth += line.matches('{').count() as i32;
-            depth -= line.matches('}').count() as i32;
-            if line.contains('{') {
-                opened = true;
-            }
-            // A braced item ends when its braces balance. A brace-less one --
-            // `#[cfg(test)] mod tests;`, `#[cfg(test)] use ...;` -- ends at its
-            // own semicolon, and treating it as if it opened a block would
-            // swallow the whole rest of the file, which is how a read below it
-            // would escape the scan entirely.
-            if (opened && depth <= 0) || (!opened && line.trim_end().ends_with(';')) {
-                skipping = false;
-            }
-            continue;
-        }
-        out.push((index + 1, line));
     }
     out
 }
@@ -267,19 +229,6 @@ fn not_hooks(root: &Path) -> BTreeSet<String> {
         }
     }
     out
-}
-
-/// Whether a source file holds tests rather than shipped code.
-///
-/// `crates/ui-egui` keeps whole modules of tests in `src/**/tests/`, in `tests.rs`
-/// files and in files suffixed `_tests.rs`, none of which a release build
-/// compiles. A `QUANTICK_*` named in one is a fixture, not a hook, and
-/// demanding a harness row for it would document something that does not
-/// exist.
-fn is_test_source(relative: &str) -> bool {
-    relative.contains("/tests/")
-        || relative.ends_with("/tests.rs")
-        || relative.ends_with("_tests.rs")
 }
 
 /// Every hook name a `declare_hooks!` or `MAIN_HOOKS` declaration carries,

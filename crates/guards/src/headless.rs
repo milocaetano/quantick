@@ -82,7 +82,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::walk::{self, Links, Listing};
-use crate::{Finding, size};
+use crate::{Finding, lex, size};
 
 /// The crates `CLAUDE.md`'s headless sentence names, in the order it names
 /// them.
@@ -421,13 +421,10 @@ pub(crate) fn rust_sources(
 /// code -- a finding against a file compiled out of the binary entirely.
 ///
 /// Both spellings, because both are this repository's: `app/tests/` holds
-/// twelve `*_tests.rs` files beside its `mod.rs`. [`crate::cycle::module_of`]
-/// is the existing owner of that pair and the rule copied here; excluding
-/// only the directory would leave the guard blind to the other half the day
-/// a headless crate splits a suite the way `ui-egui` did.
+/// `*_tests.rs` files beside its `mod.rs`. [`lex::is_test_file`] owns the pair.
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
-        && !is_test_path(relative)
+        && !lex::is_test_file(relative)
         && (HEADLESS_CRATES.iter())
             .chain(TOOLKIT_FREE_CRATES)
             .chain(TOLD_TIME_CRATES)
@@ -490,16 +487,6 @@ fn toolkit_dependencies(root: &Path, relative: &str) -> Vec<Finding> {
             )
         })
         .collect()
-}
-
-/// Whether a crate-relative path holds test code rather than shipping source.
-///
-/// The same pair [`crate::cycle::module_of`] excludes. Stated once here so
-/// the two arms of `in_scope` read as one rule.
-pub(crate) fn is_test_path(relative: &str) -> bool {
-    relative.split('/').any(|part| part == "tests")
-        || relative.ends_with("/tests.rs")
-        || relative.ends_with("_tests.rs")
 }
 
 /// Every hit in one file's production source.

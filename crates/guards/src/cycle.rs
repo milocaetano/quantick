@@ -50,6 +50,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::lex;
 use crate::size::production_source;
 use crate::walk::{self, Links, Missed};
 
@@ -103,14 +104,8 @@ pub fn module_of(relative: &str) -> Option<String> {
     }
     let mut segments = relative.split('/');
     let head = segments.next()?;
-    // A `tests/` directory anywhere below `src/`, and the `tests.rs` and
-    // `*_tests.rs` files a test module moved out of its host lands in. All
-    // are `#[cfg(test)]` modules; none ships.
-    let file = relative.rsplit('/').next().unwrap_or(relative);
-    if relative.split('/').any(|segment| segment == "tests")
-        || file == "tests.rs"
-        || file.ends_with("_tests.rs")
-    {
+    // Test modules are `#[cfg(test)]`; none ships.
+    if lex::is_test_file(relative) {
         return None;
     }
     Some(head.strip_suffix(".rs").unwrap_or(head).to_owned())

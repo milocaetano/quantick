@@ -97,7 +97,6 @@ fn scanned(relative: &str) -> bool {
         (parts.next(), parts.next(), parts.next()),
         (Some("crates"), Some(_), Some("src"))
     ) && size::tracked(relative)
-        && !lex::is_test_file(relative)
 }
 
 /// Whether a scanned file's string errors count: outside the exempt crates

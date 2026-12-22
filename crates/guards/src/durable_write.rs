@@ -25,7 +25,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::{Finding, headless};
+use crate::{Finding, headless, lex};
 
 /// The crates whose production source writes the trader's state: the store
 /// owners, `strategy`, whose presets the trader keeps, and every
@@ -176,7 +176,7 @@ fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
 /// Whether a workspace-relative path is production source this guard reads.
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
-        && !headless::is_test_path(relative)
+        && !lex::is_test_file(relative)
         && SCANNED_CRATES
             .iter()
             .any(|name| relative.starts_with(&format!("crates/{name}/src/")))
