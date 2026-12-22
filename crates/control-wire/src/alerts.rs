@@ -176,7 +176,7 @@ const REMOVAL: Posture = Posture {
 };
 
 pub const OPEN_SPEC: Spec = Spec {
-    id: OPEN,
+    id: OPEN_COMMAND.id,
     module: MODULE_ID,
     title: "Open Alerts",
     description: "Open the local Alerts manager beside the chart.",

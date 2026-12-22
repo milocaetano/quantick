@@ -63,7 +63,8 @@ fn a_second_registration_of_the_same_action_is_refused() {
     assert!(matches!(
         registry.register(
             spec_descriptor::<MarkInput, MarkResult>(&MARK),
-            handler::<CreateMark, _, FakeAccess>()
+            handler::<CreateMark, _, FakeAccess>(),
+            quantick_control_host::actions::ReplayTrace::Recorded
         ),
         Err(RegistryError::Duplicate { .. })
     ));

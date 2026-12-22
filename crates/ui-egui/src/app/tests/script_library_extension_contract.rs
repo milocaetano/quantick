@@ -6,7 +6,7 @@ use std::time::Instant;
 use eframe::egui;
 use quantick_control::{envelope::ActorContext, error::ControlError};
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
-use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort, ScriptOrigin,
@@ -147,15 +147,12 @@ fn control_dispatch(
 }
 fn actor() -> ActorContext {
     use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
+    use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES as ID_BYTES;
     ActorContext {
         actor_kind: quantick_control::envelope::ActorKind::Agent,
-        principal_id: PrincipalId::from_bytes(
-            [1; quantick_control::limits::CONTROL_RUNTIME_ID_BYTES],
-        ),
+        principal_id: PrincipalId::from_bytes([1; ID_BYTES]),
         client_name: "extension contract".into(),
-        connection_id: ConnectionId::from_bytes(
-            [2; quantick_control::limits::CONTROL_RUNTIME_ID_BYTES],
-        ),
+        connection_id: ConnectionId::from_bytes([2; ID_BYTES]),
         request_id: RequestId::new("extension-contract").unwrap(),
         reason: None,
         requested_at_unix_ms: 0,
@@ -172,7 +169,9 @@ fn script_library_extension_contract() {
     descriptor.id = quantick_control::id::CapabilityId::new("indicator.fake_editor").unwrap();
     descriptor.input_schema = quantick_control::schema::generated_schema::<Value>();
     descriptor.output_schema = quantick_control::schema::generated_schema::<Value>();
-    registry.register(descriptor, control_dispatch).unwrap();
+    registry
+        .register(descriptor, control_dispatch, ReplayTrace::Recorded)
+        .unwrap();
     let registered = registry.lookup("indicator.fake_editor", 1).unwrap();
     let mut editor = FakeEditor {
         library: FakeLibrary::new(),
