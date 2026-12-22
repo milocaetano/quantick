@@ -22,6 +22,11 @@ impl State {
     pub fn offers_undo(&self) -> bool {
         self.pending.as_ref().is_some_and(|p| !p.undo.is_empty())
     }
+    /// Whether the toast may take the pointer: only one with something to
+    /// press. A plain notice leaves the chart under it usable.
+    pub fn takes_pointer(&self) -> bool {
+        self.offers_undo()
+    }
 }
 #[derive(Debug, PartialEq)]
 pub enum Intent {
