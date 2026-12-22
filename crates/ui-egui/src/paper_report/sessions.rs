@@ -40,8 +40,7 @@ const PICKER_CELL_PX: egui::Vec2 = egui::vec2(30.0, 24.0);
 
 pub(super) use quantick_paper::report::ledger_rows::SessionHead;
 
-/// The source pills of the ledger and the report. Answers the selection a
-/// click asks for.
+/// The ledger's and report's source pills: the selection a click asks for.
 pub(super) fn source_pills(
     ui: &mut egui::Ui,
     selected: SourceSelection,
@@ -69,8 +68,7 @@ impl Paint<'_, '_> {
         });
     }
 
-    /// The date picker and the search box. The cut follows the filter by
-    /// itself.
+    /// The date picker and the search box; the cut follows by itself.
     pub(super) fn draw_filter_row(&mut self, ui: &mut egui::Ui, tz: TzOffset) {
         ui.horizontal_wrapped(|ui| {
             self.draw_date_button(ui, tz);
@@ -94,10 +92,8 @@ impl Paint<'_, '_> {
     }
 
     fn draw_date_button(&mut self, ui: &mut egui::Ui, tz: TzOffset) {
-        let label = match self.sessions().view.filter.range {
-            Some(range) => format!("{} {}", icons::CALENDAR_BLANK, range.label()),
-            None => format!("{} any date", icons::CALENDAR_BLANK),
-        };
+        let dates = self.sessions().view.filter.dates_label();
+        let label = format!("{} {dates}", icons::CALENDAR_BLANK);
         let button = pill_toggle(
             ui,
             &label,
@@ -135,13 +131,7 @@ impl Paint<'_, '_> {
                 }
             },
         );
-        if (calendar.month, calendar.selection, calendar.open)
-            != (
-                self.ledger_calendar().month,
-                self.ledger_calendar().selection,
-                self.ledger_calendar().open,
-            )
-        {
+        if calendar != self.ledger_calendar() {
             self.ledger(LedgerIntent::Calendar(calendar));
         }
     }

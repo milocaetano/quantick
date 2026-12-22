@@ -379,13 +379,18 @@ impl Default for LedgerFilter {
 }
 
 impl LedgerFilter {
+    /// The date span in words, on the date button and the folded row.
+    #[must_use]
+    pub fn dates_label(&self) -> String {
+        self.range
+            .map_or_else(|| "any date".to_owned(), DateRange::label)
+    }
+
     /// The one line the folded filter row reads: dates and search. The
     /// source pills stay in sight above it.
     #[must_use]
     pub fn summary(&self) -> String {
-        let dates = self
-            .range
-            .map_or_else(|| "any date".to_owned(), DateRange::label);
+        let dates = self.dates_label();
         let search = self.search.trim();
         let search = if search.is_empty() {
             String::new()

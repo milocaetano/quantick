@@ -63,7 +63,7 @@ pub struct LedgerView {
 /// One change to a [`LedgerView`]; what it leaves `None` stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LedgerViewChange {
-    /// Drop every filter first: both sources, any date, no search.
+    /// Drop every filter first: every source, any date, no search.
     pub clear: bool,
     pub source: Option<SourceSelection>,
     /// `Some(None)` drops the date span.
