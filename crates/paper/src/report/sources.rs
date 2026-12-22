@@ -35,14 +35,26 @@ impl SourceSelection {
         }
     }
 
-    pub fn admits(self, source: Option<SessionSource>) -> bool {
+    /// The execution origins selected, one filter each.
+    pub fn parts(self) -> impl Iterator<Item = SourceFilter> {
         [
             SourceFilter::Broker,
             SourceFilter::Real,
             SourceFilter::Replay,
         ]
         .into_iter()
-        .any(|filter| self.contains(filter) && filter.admits(source))
+        .filter(move |filter| self.contains(*filter))
+    }
+
+    /// The one filter that names this selection, where one does.
+    pub fn single(self) -> Option<SourceFilter> {
+        SourceFilter::PILLS
+            .into_iter()
+            .find(|filter| Self::from(*filter) == self)
+    }
+
+    pub fn admits(self, source: Option<SessionSource>) -> bool {
+        self.parts().any(|filter| filter.admits(source))
     }
 
     pub fn label(self) -> &'static str {
