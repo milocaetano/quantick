@@ -86,6 +86,17 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     Some(layer(clip, prims))
 }
 
+/// The coverage gaps alone, for bars whose bands another layer paints.
+#[must_use]
+pub(super) fn gap_layer(
+    frame: FlowFrame<'_>,
+    pointer: Option<[f32; 2]>,
+) -> Option<SceneLayer> {
+    let mut prims = vec![];
+    gaps(&mut prims, frame, &frame.style.sanitized(), pointer);
+    (!prims.is_empty()).then(|| layer(frame.layout.history_rect(), prims))
+}
+
 /// The bands alone of a book fading out: its caption and gaps are the
 /// replacing book's.
 #[must_use]

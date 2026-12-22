@@ -153,8 +153,8 @@ macro_rules! orderflow_pane {
             /// The price axis the last depth pass painted the book on, so the
             /// pointer reads its rows where they were painted.
             pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,
-            /// Sealed bars' heat from the frames painted, for the bars a
-            /// frame on screen was not built over.
+            /// The frames painted, for the bars a frame on screen was not
+            /// built over: kept through every setting, gone with the market.
             pub(crate) heat_backdrop: quantick_chart::flow_scene::backdrop::HeatBackdrop,
             /// Whether each side showed depth-only marks last frame.
             pub(crate) depth_only_zoom: quantick_chart::flow_scene::liquidity_events::DepthOnlyZoom,
@@ -857,10 +857,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;
         };
-        // The candles' heat holds through a tape's zoom or width alone.
-        if !self.config.same_but_tape_navigation(&before) {
-            self.heat_backdrop.clear();
-        }
         // Carried dots stay through a change of the lane's window alone.
         let mut windowed = before.clone();
         windowed.live_lane.window = self.config.live_lane.window;

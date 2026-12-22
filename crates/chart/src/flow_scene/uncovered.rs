@@ -6,12 +6,13 @@
 //! None of them is ever bare canvas, which a trader reads as an empty book:
 //! past the frame's newest book, while that book is current, the book is
 //! carried as it stands (a book is state that persists until it changes);
-//! recorded bars the worker has not projected yet read as loading; and where
-//! no book exists — venue bars before capture, a gap open at the edge, a book
-//! no longer current — the band says why. A bar not projected yet whose
-//! sealed heat an earlier frame drew shows that heat ([`super::backdrop`]).
+//! a recorded bar the worker has not projected yet shows the heat an earlier
+//! frame drew for it, or its neighbour's book carried ([`super::backdrop`]);
+//! and where no book exists — venue bars before capture, a gap open at the
+//! edge, a book no longer current — the band says why.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use quantick_appearance::color::with_opacity;
 use quantick_appearance::scene::{Align, Quads, ScenePrim};
@@ -44,7 +45,8 @@ pub enum Uncovered {
     /// The frame's newest book, carried as it stands: the book there is the
     /// book the frame last saw, which is still current.
     CarriedBook,
-    /// Recorded bars the worker has not projected yet.
+    /// Recorded bars the worker has not projected yet: the nearest bar's book
+    /// carried, a light veil before any bar has one.
     Pending,
     /// Sealed bars the worker has not projected for this view, whose heat
     /// an earlier frame drew: that heat, kept ([`HeatBackdrop`]).
@@ -93,11 +95,7 @@ pub fn uncovered_bands(
     kept: Option<&HeatBackdrop>,
 ) -> Vec<UncoveredBand> {
     let history = layout.history_rect();
-    let first = frame.first_bar_index;
-    let bar_slots = frame
-        .slot_count
-        .saturating_sub(usize::from(frame.live_edge.is_some()));
-    let end = first + bar_slots;
+    let Range { start: first, end } = framed_slots(frame);
     let newest_bar = layout.total_bars.max(end);
     let prefix = layout.prefix_len.min(first);
     // The newest book stands at the live edge when the frame was built on
@@ -108,10 +106,12 @@ pub fn uncovered_bands(
     } else {
         Uncovered::Pending
     };
-    let newer_bars = if frame.on_newest_bar {
-        newest
-    } else {
-        Uncovered::Pending
+    // A book read as of an older frame says nothing about the bars since: a
+    // pane shown again after a while owes them, it does not lack them.
+    let newer_bars = match newest {
+        Uncovered::NoBook(why) if why == gap_label(BOOK_NOT_CURRENT) => Uncovered::Pending,
+        newest if frame.on_newest_bar => newest,
+        _ => Uncovered::Pending,
     };
     let edge = |slot: usize| layout.slot_edge_x(slot);
     let mut stretches = vec![(
@@ -164,6 +164,48 @@ pub fn uncovered_bands(
             })
         })
         .collect()
+}
+
+/// Over the frame's own heat: the price rows it was not built over, and the
+/// heat it replaced as that fades out ([`HeatBackdrop::hand_over`]). `None`
+/// when the candles draw no depth or nothing is being replaced.
+#[must_use]
+pub(super) fn replaced_heat(
+    layout: ProjectedLayout<'_>,
+    frame: &VisibleOrderflow,
+    style: &OrderflowRenderStyle,
+    KeptHeat { backdrop, axis }: KeptHeat<'_>,
+) -> Option<SceneLayer> {
+    if !style.depth_layer {
+        return None;
+    }
+    let history = layout.history_rect();
+    let slots = (
+        layout.slots_within(framed_slots(frame), history),
+        layout.slots_within(layout.prefix_len..layout.total_bars, history),
+    );
+    let mut mesh = Quads::default();
+    backdrop.hand_over(&mut mesh, slots, (layout, axis), &style.sanitized());
+    (!mesh.0.is_empty()).then(|| layer(history, vec![ScenePrim::Quads(mesh)]))
+}
+
+/// The bars on screen the frame has no slot for, older then newer.
+pub(super) fn uncovered_slots(
+    layout: ProjectedLayout<'_>,
+    frame: &VisibleOrderflow,
+) -> [Range<usize>; 2] {
+    let framed = framed_slots(frame);
+    let shown = |slots| layout.slots_within(slots, layout.history_rect());
+    [
+        shown(layout.prefix_len.min(framed.start)..framed.start),
+        shown(framed.end..layout.total_bars.max(framed.end)),
+    ]
+}
+
+/// The bars `frame` was built over, as global slots.
+pub(super) fn framed_slots(frame: &VisibleOrderflow) -> Range<usize> {
+    let lane = usize::from(frame.live_edge.is_some());
+    frame.first_bar_index..frame.first_bar_index + frame.slot_count.saturating_sub(lane)
 }
 
 /// What the frame's newest book says past its edge: carried while it is
@@ -231,12 +273,11 @@ pub fn uncovered_depth(
     for band in &bands {
         let rect = band.rect;
         match band.kind {
-            Uncovered::Remembered => {
-                if let Some(KeptHeat { backdrop, axis }) = kept {
+            Uncovered::Remembered | Uncovered::Pending
+                if kept.is_some_and(|KeptHeat { backdrop, axis }| {
                     let slots = layout.slots_within(0..layout.total_bars, rect);
-                    backdrop.paint(&mut mesh, slots, (layout, axis), &style);
-                }
-            }
+                    backdrop.paint(&mut mesh, slots, (layout, axis), &style)
+                }) => {}
             Uncovered::CarriedBook if previewed => {}
             Uncovered::CarriedBook => {
                 for cell in newest_book_cells(frame) {

@@ -77,9 +77,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let opens = request.closed.iter().chain(&request.partial);
         self.heat_backdrop
             .note_bars(request.first_bar_index, opens.map(|bar| bar.open_time));
-        if let Some(frame) = &self.published.frame {
-            self.heat_backdrop.keep(frame);
+        match &self.published.frame {
+            Some(frame) => self.heat_backdrop.keep(frame),
+            // The worker owes this pane a frame: what is on screen stays.
+            None => self.published.frame = self.heat_backdrop.stand_in(),
         }
+        self.heat_backdrop.advance(price_range);
         marks.ended(FrameStage::Request, None);
         let frame = self.complete_pending_frame(&request);
         let key = (
@@ -169,6 +172,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             native_tape: self.config.native_tape(),
             tape_live: self.tape_end.is_live(),
             past_tape: self.published.past_tape.as_deref(),
+            backdrop: Some(&self.heat_backdrop),
             carried: self.carried_dots(self.tape_edge(frame), price_range),
             tape_edge: self.tape_edge(frame),
             feed_gaps: &self.feed_gaps,
@@ -195,11 +199,14 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// Whether the frame opened last moves the held tape
     /// ([`quantick_orderflow::projection::MovingTape::open_frame`]), or its
-    /// book still crossfades in ([`quantick_orderflow::projection::PlacedPastHeat::fading`]):
+    /// book still crossfades in ([`quantick_orderflow::projection::PlacedPastHeat::fading`]),
+    /// or the candles' does ([`HeatBackdrop::fading`]):
     /// the shell paints again soon after one.
     #[must_use]
     pub fn tape_moving(&self) -> bool {
-        self.tape_motion.borrow().moving() || self.past_heat.borrow().fading()
+        self.tape_motion.borrow().moving()
+            || self.past_heat.borrow().fading()
+            || self.heat_backdrop.fading()
     }
 
     /// The shell's word that a pointer is down, which keeps a held tape

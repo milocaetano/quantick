@@ -19,15 +19,15 @@ use quantick_orderflow::projection::{
 };
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
-use super::backdrop::HeatBackdrop;
+use super::backdrop::{HeatBackdrop, KeptMarks};
 use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
-use super::heatmap::{arriving_veil, fading_bands, heatmap_background, pending_depth};
+use super::heatmap::{arriving_veil, fading_bands, gap_layer, heatmap_background, pending_depth};
 use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
-use super::uncovered::{KeptHeat, uncovered_depth};
+use super::uncovered::{KeptHeat, replaced_heat, uncovered_depth, uncovered_slots};
 use crate::flow_execution::FlowRegionVisual;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -99,6 +99,8 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
     });
     let uncovered = uncovered_depth(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FrameStage::Coverage, uncovered, depth);
+    let replaced = kept.and_then(|kept| replaced_heat(layout, pass.frame, pass.style, kept));
+    layers.mark(marks, FrameStage::Coverage, replaced, depth);
     let bar_slots = pass
         .frame
         .slot_count
@@ -172,7 +174,28 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
     };
     let events = Some(liquidity_events(book, cuts, depth_only));
     layers.mark(marks, FrameStage::LiquidityEvents, events, depth);
+    for run in kept_marks(pass.kept.backdrop, layout, pass.frame) {
+        let layout = run.layout(layout, pass.price_range);
+        let frame = RenderContext::new(&run.projection, layout, pass.style).heat_frame();
+        let band = run.band(layout);
+        let gaps = gap_layer(frame, pass.pointer);
+        layers.mark(marks, FrameStage::LiquidityEvents, gaps, Some(band));
+        let events = Some(liquidity_events(frame, &[], depth_only));
+        layers.mark(marks, FrameStage::LiquidityEvents, events, Some(band));
+    }
     layers.0
+}
+
+/// The marks kept for the bars on screen `frame` was not built over.
+fn kept_marks(
+    backdrop: Option<&HeatBackdrop>,
+    layout: ProjectedLayout<'_>,
+    frame: &VisibleOrderflow,
+) -> Vec<KeptMarks> {
+    let sides = uncovered_slots(layout, frame).into_iter();
+    (backdrop.into_iter())
+        .flat_map(|backdrop| sides.clone().flat_map(|slots| backdrop.marks(slots)))
+        .collect()
 }
 
 /// The tape's memories the bubbles place prints through, as the pane lends them.
@@ -204,6 +227,9 @@ pub struct BubblePass<'a> {
     pub tape_live: bool,
     /// What the worker read of a held tape, once the pane has it.
     pub past_tape: Option<&'a PastTape>,
+    /// The frames kept, whose bubbles stay on the bars this one was not
+    /// built over.
+    pub backdrop: Option<&'a HeatBackdrop>,
     /// The tape's last dots, carried onto this frame in place of a
     /// projection: a held tape moving, or one with no past tape yet, and any
     /// tape whose projection landed none of the dots it drew.
@@ -239,6 +265,16 @@ pub fn bubble_layers(
     let held = !pass.tape_live && pass.native_tape;
     with_bubble_context(pass, Some(painted), |context, past| {
         let mut layers = aggression_bubbles(context, measure, fold_glyph);
+        // Over the bars this frame was not built over, the bubbles earlier
+        // frames drew there stay until one replaces them.
+        let sizes = painted.sizes_only();
+        for run in kept_marks(pass.backdrop, pass.layout, pass.frame) {
+            let layout = run.layout(pass.layout, pass.price_range);
+            let kept = RenderContext::new(&run.projection, layout, context.style)
+                .with_tape_price_range(pass.price_range)
+                .with_painted(Some(&sizes));
+            layers.extend(aggression_bubbles(&kept, measure, fold_glyph));
+        }
         let edge = context.tape_time.map(|(edge, _)| edge);
         let retained = held.then(|| past.and_then(|past| past.retained_from_ms));
         layers.extend(past_tape_edge(context.heat_frame(), edge, retained));
