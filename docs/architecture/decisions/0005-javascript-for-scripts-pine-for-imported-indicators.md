@@ -54,4 +54,4 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 
 ## Addendum, 2026-12-22: a deadline per bar
 
-A call given n bars' fuel now gets n deadlines, as it gets n bars' fuel. One 20 ms for a whole call faulted healthy scripts on slow machines: after a fault, the reload call resends the 500-bar window and runs 64 bars, 6.9 ms on a fast idle machine, past 20 ms on a busy laptop. A runaway batch now ends after up to 1.3 s of CPU time instead of 20 ms, then reruns one bar a call as before.
+A call given n bars' fuel now gets n deadlines, at most 200 ms. One 20 ms for a whole call faulted healthy scripts on slow machines: after a fault, the reload call resends the 500-bar window and runs 64 bars, 6.9 ms on a fast idle machine, past 20 ms on a busy laptop. Only indicator warmup batches, on the indicator thread, get more than two; alarms and strategies run one bar a call. `JS_OUT_OF_TIME` now names the CPU time spent and the limit.

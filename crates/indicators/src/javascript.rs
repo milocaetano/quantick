@@ -53,7 +53,8 @@ pub const LIMITS: ScriptLimits = ScriptLimits {
 };
 
 /// The most bars one call commits. Each bar of a batch, and a resent window,
-/// gets one bar's fuel and the shell's deadline.
+/// gets one bar's fuel and one bar's
+/// share of the shell's deadline.
 pub const BATCH_BARS: usize = 64;
 
 /// How many bars back a series reaches: `close[499]` is the oldest.

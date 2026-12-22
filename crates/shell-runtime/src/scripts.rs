@@ -6,8 +6,8 @@
 //! `Array.prototype.join` runs long inside one step. So each loaded script
 //! runs on its own thread, and a load or a hook call that spends
 //! [`DEADLINE`] of that thread's CPU time per load's fuel it was given
-//! answers `OutOfTime`, then and on every later call; the engine is told to stop at its next poll or large
-//! allocation, and the thread ends there.
+//! answers `OutOfTime`, then and on every later call; the engine is told to
+//! stop at its next poll or large allocation, and the thread ends there.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use quantick_platform::thread_cpu_time;
 use quantick_script_js::QuickJs;
-use quantick_strategy::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
+use quantick_strategy::script_runtime::{
+    Script, ScriptFault, ScriptLimits, ScriptRuntime, TimeSpent,
+};
 use serde_json::Value;
 
 /// The most CPU time a load, or a hook call given the load's fuel, may spend
@@ -25,9 +27,13 @@ use serde_json::Value;
 /// times a typical hook call, and about the time the slowest interpreted
 /// runaway takes to spend one bar's `BAR_FUEL`, so such a runaway may end
 /// either way. A call given n times the load's fuel, such as a batch of n
-/// bars, may spend n of these. Where the OS reads no thread CPU time, the wall
-/// time since the call counts instead.
+/// bars, may spend n of these, up to [`MAX_CALL_DEADLINE`]. Where the OS
+/// reads no thread CPU time, the wall time since the call counts instead.
 pub const DEADLINE: Duration = Duration::from_millis(20);
+
+/// The most CPU time any one call may spend, so a runaway batch holds the
+/// indicator thread no longer; the batch then reruns one bar a call.
+const MAX_CALL_DEADLINE: Duration = Duration::from_millis(200);
 
 /// The longest the tab waits on a load or a call whatever its CPU time, for
 /// a thread the OS leaves without a core.
@@ -177,7 +183,12 @@ impl OnItsThread {
                         break if spent < deadline {
                             host(STARVED.to_owned())
                         } else {
-                            ScriptFault::OutOfTime
+                            ScriptFault::OutOfTime {
+                                measured: Some(TimeSpent {
+                                    spent,
+                                    limit: deadline,
+                                }),
+                            }
                         };
                     }
                     Err(TryRecvError::Disconnected) => Err(RecvTimeoutError::Disconnected),
@@ -240,7 +251,8 @@ impl Script for OnItsThread {
         // disconnected.
         let _ = requests.send((hook.to_owned(), input.clone(), fuel));
         let loads = u32::try_from(fuel.div_ceil(self.fuel)).unwrap_or(u32::MAX);
-        self.answer(since, DEADLINE.saturating_mul(loads.max(1)))
+        let deadline = DEADLINE.saturating_mul(loads.max(1));
+        self.answer(since, deadline.min(MAX_CALL_DEADLINE))
     }
 }
 

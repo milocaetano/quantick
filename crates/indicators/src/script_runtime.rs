@@ -45,6 +45,8 @@
 //! here, the lowest crate that runs scripts, so `strategy` (alarms and
 //! strategies) and `chart` (indicators) dock on the one port.
 
+use std::fmt;
+
 use serde_json::Value;
 
 /// The contract JavaScript indicators, alarms and strategies are written
@@ -74,10 +76,11 @@ pub enum ScriptFault {
     /// The load or the call spent its fuel.
     #[error("the script ran out of fuel")]
     OutOfFuel,
-    /// The host's time limit ended the load or the call. The script keeps
-    /// answering this fault to every later call.
-    #[error("the script ran out of time")]
-    OutOfTime,
+    /// The host's time limit ended the load or the call, `measured` when the
+    /// host timed it. The script keeps answering this fault to every later
+    /// call.
+    #[error("the script ran out of time{}", .measured.map_or(String::new(), |time| format!(": {time}")))]
+    OutOfTime { measured: Option<TimeSpent> },
     /// The script reached its [`ScriptLimits::memory_bytes`].
     #[error("the script ran out of memory")]
     OutOfMemory,
@@ -134,6 +137,25 @@ impl ScriptLanguage {
     }
 }
 
+/// What a call that ran out of time spent against its limit: its thread's
+/// CPU time, or the wall time where the OS reads none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeSpent {
+    pub spent: std::time::Duration,
+    pub limit: std::time::Duration,
+}
+
+impl fmt::Display for TimeSpent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{:.1} ms of CPU, limit {} ms",
+            self.spent.as_secs_f64() * 1e3,
+            self.limit.as_millis()
+        )
+    }
+}
+
 /// Whether `name` is a JavaScript file: its extension is `js`, any case.
 #[must_use]
 pub fn is_javascript(name: &str) -> bool {
@@ -158,7 +180,7 @@ impl ScriptFault {
             Self::Syntax { .. } => "JS_SYNTAX",
             Self::Thrown { .. } => "JS_THROWN",
             Self::OutOfFuel => "JS_OUT_OF_FUEL",
-            Self::OutOfTime => "JS_OUT_OF_TIME",
+            Self::OutOfTime { .. } => "JS_OUT_OF_TIME",
             Self::OutOfMemory => "JS_OUT_OF_MEMORY",
             Self::MissingHook { .. } => "JS_MISSING_HOOK",
             Self::BadValue { .. } => "JS_BAD_VALUE",
