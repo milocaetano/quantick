@@ -31,10 +31,17 @@ impl Pane {
     }
 }
 
-struct Window {
+pub(crate) struct Window {
     dir: Option<String>,
     strategies: TabStrategies<DrawingId>,
     panes: Vec<Pane>,
+    pub(crate) indicators: crate::test_support::FakeIndicators,
+}
+
+impl crate::lend::Lend<crate::indicator_host::Indicators> for Window {
+    fn lend(&mut self) -> Box<dyn crate::indicator_host::IndicatorOwner + '_> {
+        Box::new(&mut self.indicators)
+    }
 }
 
 impl TabDirectory for Window {
@@ -70,15 +77,16 @@ impl ScriptStrategyHost for Window {
     }
 }
 
-fn window() -> Window {
+pub(crate) fn window() -> Window {
     Window {
         dir: Some(BUNDLED.to_owned()),
         strategies: TabStrategies::default(),
         panes: vec![Pane::new(FLOW), Pane::new(CONTEXT)],
+        indicators: crate::test_support::FakeIndicators::default(),
     }
 }
 
-fn call(
+pub(crate) fn call(
     handler: Handler<Window>,
     window: &mut Window,
     access: &mut FakeAccess,

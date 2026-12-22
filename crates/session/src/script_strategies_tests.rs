@@ -70,6 +70,7 @@ fn arm_side(
         side,
         place,
         action: SignalAction::Alarm,
+        repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
     };
     strategies.arm_script(request, |_| warmup)
 }
@@ -346,6 +347,7 @@ fn script_order_quantity_follows_its_setting() {
             side: Side::Buy,
             place: ScriptPlacement::Anywhere,
             action: SignalAction::Order(order),
+            repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
         };
         let reading = strategies.arm_script(request, |_| Vec::new());
         assert_eq!(
@@ -401,6 +403,7 @@ fn a_ticket_order_holds_while_the_ticket_says_nothing() {
         side: Side::Buy,
         place: ScriptPlacement::Anywhere,
         action: SignalAction::Order(order),
+        repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
     };
     strategies
         .arm_script(request, |_| Vec::new())
@@ -488,6 +491,7 @@ fn every_way_an_order_script_ends_sweeps_its_pending_entry() {
             side: Side::Buy,
             place,
             action: order,
+            repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
         };
         strategies
             .arm_script(request, |_| Vec::new())
@@ -556,6 +560,7 @@ fn an_order_with_no_size_or_a_negative_distance_is_refused() {
                 stop,
                 gain: Decimal::ONE,
             }),
+            repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
         };
         let refused = strategies.arm_script(request, |_| Vec::new());
         assert!(refused.is_err(), "{quantity} / {stop}");

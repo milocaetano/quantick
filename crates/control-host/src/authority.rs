@@ -166,6 +166,8 @@ pub const USER_INTERRUPT_RISK_FLAG: &str = "user_interrupt";
 
 /// Indicator scripts: code an operator puts on the chart.
 pub const SCRIPT_MODULE_ID: &str = "indicator";
+/// JavaScript authoring: the contract, a check, a save and an arm.
+pub const SCRIPT_TOOLS_MODULE_ID: &str = "script";
 pub const SCRIPT_PERMISSION_ID: &str = "annotate.script";
 
 /// The canvas: which charts are on screen, where and how wide.
@@ -776,6 +778,11 @@ pub fn modules() -> Vec<ModuleDescriptor> {
             title: "Indicators".to_owned(),
             description: "Indicator slots, and the Quantick Pine scripts attached to them."
                 .to_owned(),
+        },
+        ModuleDescriptor {
+            id: module(SCRIPT_TOOLS_MODULE_ID),
+            title: "Scripts".to_owned(),
+            description: "Writing JavaScript indicators, alarms and strategies: the contract and templates, a check over the chart's bars, a save to the library, and arming.".to_owned(),
         },
         ModuleDescriptor {
             id: module(ATTENTION_MODULE_ID),

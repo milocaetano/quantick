@@ -166,6 +166,17 @@ where
         }
         Ok(())
     }
+    fn write_library_script(
+        &mut self,
+        id: &str,
+        source: &str,
+        replace: bool,
+    ) -> Result<(), IndicatorRefusal> {
+        (self.runtime.indicators.script_library)
+            .write(id, source, replace)
+            .map(drop)
+            .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))
+    }
     fn script_editor(
         &mut self,
         action: ScriptEditorAction,

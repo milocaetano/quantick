@@ -1,4 +1,4 @@
-//! Pine source window and its app-owned background compiler handle.
+//! Script source window and its app-owned background compiler handle.
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
 use quantick_stores::script_library::ScriptEditorAction;
@@ -76,14 +76,17 @@ impl super::View<Model> for View {
         let mut actions = Vec::new();
         let mut add_to_chart = None;
         let screen = ctx.content_rect().size();
-        egui::Window::new(format!("{} - Pine source", document.title))
+        egui::Window::new(format!("{} - {}", document.title, document.id))
             .id(egui::Id::unique(self.id()))
             .order(egui::Order::Foreground)
             .open(&mut open)
-            .default_size(crate::popup::window_size(ctx, egui::vec2(
-                680.0_f32.min(screen.x - 32.0),
-                420.0_f32.min(screen.y - 80.0),
-            )))
+            .default_size(crate::popup::window_size(
+                ctx,
+                egui::vec2(
+                    680.0_f32.min(screen.x - 32.0),
+                    420.0_f32.min(screen.y - 80.0),
+                ),
+            ))
             .min_size(crate::popup::window_size(ctx, egui::vec2(240.0, 180.0)))
             .max_size(egui::vec2(screen.x - 32.0, screen.y - 64.0))
             .show(ctx, |ui| {
@@ -109,7 +112,7 @@ impl super::View<Model> for View {
                     ui.label("Copy name");
                     ui.add(
                         egui::TextEdit::singleline(&mut copy_name)
-                            .hint_text("my-indicator.pine")
+                            .hint_text("my-indicator.js")
                             .desired_width(180.0),
                     );
                     if ui.button("Create editable copy").clicked() {
@@ -173,7 +176,9 @@ impl super::View<Model> for View {
             actions.push(ScriptEditorAction::Close);
         }
         ctx.input_mut(|input| {
-            input.events.retain(|event| !crate::widgets::keyboard_event(event));
+            input
+                .events
+                .retain(|event| !crate::widgets::keyboard_event(event));
             input.keys_down.clear();
         });
         if editor.dirty || editor.validation_pending() {
