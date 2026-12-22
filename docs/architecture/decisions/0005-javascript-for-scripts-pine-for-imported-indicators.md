@@ -28,7 +28,7 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 
 ## Addendum, 2026-12-21: a deadline on every load and hook call
 
-**Choice.** Each loaded script runs on its own thread, owned by `shell-runtime`, and a load or hook call that spends 20 ms of its thread's CPU time answers `OutOfTime` (`JS_OUT_OF_TIME`) and disarms the script. The engine's interrupt handler also asks a stop check from the host, and the engine's allocator refuses every allocation once it says yes, so an abandoned thread ends at its next poll or allocation: the join loop ends within one join, not 4.5 s of joins later in a debug build.
+**Choice.** Each loaded script runs on its own thread, owned by `shell-runtime`, and a load or hook call that spends 20 ms of its thread's CPU time answers `OutOfTime` (`JS_OUT_OF_TIME`) and disarms the script. The engine's interrupt handler also asks a stop check from the host, and the engine's allocator refuses every allocation larger than one arena chunk once it says yes, so an abandoned thread ends at its next poll or large allocation: the join loop ends within one join, not 4.5 s of joins later in a debug build.
 
 **Why not a shorter poll interval.** Fuel counts polls. The join loop polls about once per join, so stopping it in 20 ms by fuel would leave a hook about 40 branches, far below the 80,000 a hook walking 500 bars needs. And no poll interval reaches inside one builtin: `'a'.repeat(1 << 20).indexOf('a'.repeat(1 << 19) + 'b')` fits the 4 MiB heap and runs for minutes in one call. Patching QuickJS would also be a lasting fork. A deadline bounds every case with no change to the engine.
 

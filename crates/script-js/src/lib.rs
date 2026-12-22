@@ -16,9 +16,9 @@
 //!   [`QuickJs::load_until`]: the engine asks the host's stop check at every
 //!   poll and every allocation larger than one arena chunk, and a yes ends
 //!   the call with `OutOfTime`. A builtin does not poll, so one that
-//!   allocates as it runs, such as `join`, ends at its next large allocation; one that does not, such as a long search,
-//!   runs to its end, so the shell runtime pairs the check with a thread and
-//!   a deadline.
+//!   allocates as it runs, such as `join`, ends at its next large
+//!   allocation; one that does not, such as a long search, runs to its end,
+//!   so the shell runtime pairs the check with a thread and a deadline.
 //! - Values cross as JSON text, through `JSON.parse` and `JSON.stringify`.
 //! - A thrown or syntax error's lines are read off the exception's stack:
 //!   the frames in the loaded source, whose file QuickJS names `eval_script`.
@@ -290,7 +290,8 @@ impl Fuel {
 /// between interrupt polls.
 struct Stoppable(Fuel);
 
-/// The most QuickJS takes for one chunk of its small-object arenas. Never
+/// The most QuickJS takes for one chunk of its small-object arenas:
+/// `JS_ARENA_SIZE` in rquickjs-sys's `quickjs.c`, to re-read on upgrade. Never
 /// refused: a catchable `null` replaces the uncatchable error a stop throws
 /// when there is no room to build that error, so a script catching it in a
 /// loop could run on.

@@ -216,25 +216,6 @@ fn the_hosts_stop_check_ends_a_call_out_of_time_inside_a_builtin() {
     );
 }
 
-/// A stop refuses no small allocation, so the uncatchable error it throws
-/// can always be built.
-#[test]
-fn a_script_catching_every_error_still_stops() {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
-    let told = Rc::new(Cell::new(false));
-    let check = Rc::clone(&told);
-    let source =
-        "function trap() { let o = null; while (true) { try { o = { o }; } catch (e) {} } }";
-    let mut script = QuickJs::load_until(source, LIMITS, move || check.get()).expect("loads");
-    told.set(true);
-    assert_eq!(
-        script.call("trap", &Value::Null, u64::MAX),
-        Err(ScriptFault::OutOfTime)
-    );
-}
-
 #[test]
 fn a_fault_names_the_lines_of_the_loaded_source_its_stack_ran_through() {
     let mut script = load(

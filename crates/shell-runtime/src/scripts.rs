@@ -6,7 +6,7 @@
 //! `Array.prototype.join` runs long inside one step. So each loaded script
 //! runs on its own thread, and a load or a hook call that spends
 //! [`DEADLINE`] of that thread's CPU time answers `OutOfTime`, then and on
-//! every later call; the engine is told to stop at its next poll or
+//! every later call; the engine is told to stop at its next poll or large
 //! allocation, and the thread ends there.
 
 use std::sync::Arc;
@@ -207,8 +207,8 @@ impl OnItsThread {
         }
     }
 
-    /// Tells the thread's engine to stop at its next poll or allocation, and
-    /// counts the thread until it ends.
+    /// Tells the thread's engine to stop at its next poll or large
+    /// allocation, and counts the thread until it ends.
     fn abandon(&self) {
         // Counted before the thread can see the flag, so its count down never
         // comes first.
