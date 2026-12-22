@@ -214,3 +214,14 @@ fn an_unknown_file_version_starts_empty_instead_of_guessing() {
     assert!(store.custom_preset_names("fib-retracement").is_empty());
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn a_file_this_build_cannot_read_is_never_written_over() {
+    for (label, text) in [("unreadable", "not = [toml"), ("newer", "version = 9\n")] {
+        let path = crate::scratch::thread_dir(label).join(PRESETS_FILE);
+        std::fs::write(&path, text).unwrap();
+        let mut store = PresetStore::load_from(&path);
+        assert!(store.save_custom_preset("trend-line", "mine", toml::Value::Boolean(true), false));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "{label}");
+    }
+}
