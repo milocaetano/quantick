@@ -236,6 +236,7 @@ impl Desk {
     /// The source rebuilt its timeline: nothing armed, nothing in the hand.
     pub fn reset_timeline(&mut self) {
         self.armed = None;
+        self.gesture.aim_hold = None;
         self.gesture.drop_drag();
     }
 
@@ -320,28 +321,41 @@ impl Desk {
     /// Carry the held key's aim to this frame's pointer. The axis is read
     /// afresh only when the aim starts: a key newly held, or a pointer newly
     /// over this pane.
+    ///
+    /// A docked pane and a floating chart each run a pass in one frame, so a
+    /// pass starts an aim only where one may show, and a pane that does not
+    /// hold it never touches it.
     fn hold_aim(
         &mut self,
         account: &PaperAccount,
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) {
-        let area = frame.aim_area;
-        let aiming = self.cmd_trading.enabled && self.cmd_trading.aimed_side(frame.keys).is_some();
-        let tick = account.tick();
-        self.gesture.aim_hold = frame
+        let held = self.gesture.aim_hold.filter(|held| held.pane == frame.pane);
+        let aiming = self.cmd_trading.enabled
+            && self.cmd_trading.aimed_side(frame.keys).is_some()
+            && !frame.on_chrome
+            && (held.is_some()
+                || frame.layer_visible && !frame.canvas_claimed && self.armed.is_none());
+        let hand = frame
             .pointer
-            .filter(|pointer| aiming && area.contains(*pointer))
-            .zip(axis)
-            .map(|(hand, axis)| AimHold {
-                hand,
-                price: match self.gesture.aim_hold {
-                    Some(held) if area.contains(held.hand) => {
-                        carried(held.price, [held.hand.y, hand.y], area, tick, axis)
-                    }
-                    _ => axis.price_at(hand.y),
+            .filter(|pointer| aiming && frame.aim_area.contains(*pointer));
+        if let (Some(hand), Some(axis)) = (hand, axis) {
+            let price = held.map_or_else(
+                || axis.price_at(hand.y),
+                |held| {
+                    let rows = [held.hand.y, hand.y];
+                    carried(held.price, rows, frame.aim_area, account.tick(), axis)
                 },
+            );
+            self.gesture.aim_hold = Some(AimHold {
+                pane: frame.pane,
+                hand,
+                price,
             });
+        } else if held.is_some() {
+            self.gesture.aim_hold = None;
+        }
     }
 
     /// The aim the frame's pointer and held keys describe, or `None` where
@@ -404,7 +418,7 @@ impl Desk {
         }
         let mark = account.venue().mark_price()?;
         let raw_price = match self.gesture.aim_hold {
-            Some(held) if !forced => held.price,
+            Some(held) if !forced && held.pane == frame.pane => held.price,
             _ => axis.price_at(pointer.y),
         };
         let price = account.snap(raw_price);
@@ -662,6 +676,10 @@ impl Desk {
             }
             self.gesture.press_y = None;
             from = pressed + CREATE_DECIDE_THRESHOLD_PX.copysign(travel);
+            // The level it showed until now, if the venue moved it since the press.
+            if let Some(level) = resting_level(account, self.gesture.drag) {
+                self.gesture.drag_price = level.to_f64();
+            }
         }
         let Some(price) = self.gesture.drag_price else {
             return;

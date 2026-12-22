@@ -106,6 +106,8 @@ pub enum CursorHint {
 /// Everything the input pass needs from the frame, gathered by the host.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChartFrame {
+    /// The pane this pass runs for, stable for its life.
+    pub pane: u64,
     /// The candles' band, left of any tape lane. The tags, their ✕ and the
     /// bracket handles anchor in it while it has room ([`Self::tag_band`]);
     /// presses, grabs and the aim test against `aim_area`.
@@ -205,7 +207,7 @@ impl InputOutcome {
 /// One line as this frame paints it: where it sits and the price it says.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShownLevel {
-    /// The hand holds this line, so it follows the pointer.
+    /// The hand holds this line.
     pub held: bool,
     /// Where it paints: always [`Self::level`], so line and label never part.
     pub price: f64,
@@ -219,6 +221,8 @@ pub struct ShownLevel {
 /// it there. Only that pointer's travel moves it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AimHold {
+    /// The pane it stands over ([`ChartFrame::pane`]).
+    pub pane: u64,
     pub hand: Point,
     pub price: f64,
 }

@@ -60,6 +60,7 @@ pub enum TradingTabAction {
 /// `ChartFrame` in the window's types, whose fields document each value,
 /// plus the price scale the desk reads through.
 pub struct ChartInput<'a> {
+    pub pane: u64,
     pub chart: egui::Rect,
     pub aim_area: egui::Rect,
     pub scale: Option<&'a PriceScale>,

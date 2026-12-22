@@ -90,6 +90,7 @@ pub(super) fn chart() -> Bounds {
 /// One frame with the pointer at `pointer`, Shift held when `aiming`.
 pub(super) fn frame(pointer: Point, aiming: bool, pressed: bool) -> ChartFrame {
     ChartFrame {
+        pane: 0,
         chart: chart(),
         aim_area: chart(),
         pointer: Some(pointer),

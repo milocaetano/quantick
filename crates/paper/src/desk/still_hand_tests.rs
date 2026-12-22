@@ -443,3 +443,106 @@ fn an_orders_handle_holds_its_price_too() {
     line.drive(held(hand), MOVED[2]);
     assert_eq!(sent(line.drive(released(hand), MOVED[0])), Some(said));
 }
+
+/// A floating chart over a docked one: the docked pass answers first in every
+/// frame, on chrome or with no pointer, and neither lends the float its axis
+/// nor lets its aim move under a still hand.
+#[test]
+fn another_panes_pass_leaves_the_aim_alone() {
+    let dir = ScratchDir::new("still-hand-panes");
+    let account = account(&dir, false);
+    let hand = Point::new(400.0, 600.0);
+    let docked = |pointer, on_chrome| ChartFrame {
+        pointer,
+        on_chrome,
+        ..aimed(hand, false)
+    };
+    let float = ChartFrame {
+        pane: 7,
+        ..aimed(hand, false)
+    };
+    for pass in [
+        docked(Some(hand), true),
+        docked(None, false),
+        // Another OS window's pass sees no key.
+        on_pane(frame(hand, false, false)),
+    ] {
+        let mut desk = Desk::default();
+        for axis in [MOVED[2], MOVED[1], MOVED[0]] {
+            desk.handle_input(&account, &pass, Some(&PRESSED));
+            assert_eq!(
+                desk.gesture.cmd_preview, None,
+                "the docked pane aims nothing"
+            );
+            desk.handle_input(&account, &float, Some(&axis));
+            let preview = desk.gesture.cmd_preview.expect("the float aims");
+            let under_the_hand = MOVED[2].price_at(hand.y);
+            assert_eq!(preview.raw_price.to_bits(), under_the_hand.to_bits());
+        }
+    }
+}
+
+/// A frame with no pointer or no axis leaves the price as it was, and a
+/// release there sends it; an order filled in the hand is not amended.
+#[test]
+fn a_blind_frame_keeps_the_price() {
+    let dir = ScratchDir::new("still-hand-blind");
+    let mut line = line(&dir, false, "pending order");
+    let hand = line.pull();
+    let said = line.said();
+    let blind = |frame| ChartFrame {
+        pointer: None,
+        ..frame
+    };
+    line.drive(blind(held(hand)), MOVED[1]);
+    let no_axis = line.desk.handle_input(&line.account, &held(hand), None);
+    assert!(no_axis.owned);
+    assert_eq!(line.said(), said);
+    line.account.on_trade(&print(1, 187_590));
+    assert!(line.account.working_orders().is_empty(), "it filled");
+    let command = line.drive(blind(released(hand)), MOVED[1]);
+    assert_eq!(sent(command), Some(said));
+    line.desk
+        .carry_out(&mut line.account, command.expect("a price"))
+        .expect("the venue answers");
+    assert!(line.account.working_orders().is_empty(), "nothing to amend");
+}
+
+/// On a tick many pixels tall the line stops at the last tick inside the
+/// pane, still painted, and an entry off the tick births its leg on the side
+/// it was pulled to.
+#[test]
+fn a_coarse_tick_keeps_the_line_painted_and_the_leg_on_its_side() {
+    let coarse = Axis::new(187_598.4, 187_601.3);
+    let dir = ScratchDir::new("still-hand-coarse");
+    let mut order = line(&dir, false, "pending order");
+    order.press = Point::new(400.0, coarse.y(187_600.0));
+    order.drive(pressed(order.press), coarse);
+    order.drive(held(Point::new(400.0, 2_000.0)), coarse);
+    assert_eq!(order.said(), Decimal::from(187_599));
+
+    let dir = ScratchDir::new("still-hand-off-tick");
+    let mut entry = line(&dir, false, "target pulled from the entry");
+    let mark = Decimal::from(MARK + 1);
+    let env = entry.desk.account_env(&entry.account, Side::Buy, mark);
+    let bare = quantick_trading::Bracket::whole(None, None);
+    entry.account.on_trade(&print(2, MARK + 1));
+    assert!(entry.account.market(Side::Buy, mark, bare, &env));
+    entry.account.on_trade(&print(3, MARK + 1));
+    let average = entry.account.venue().position().expect("long").avg_price;
+    assert!(!average.fract().is_zero(), "{average} is off the tick");
+    entry.press.y = PRESSED.y(average.to_f64().expect("a price"));
+    entry.drive(pressed(entry.press), PRESSED);
+    for step in 1_u8..=8 {
+        let hand = Point::new(400.0, entry.press.y - f32::from(step));
+        entry.drive(held(hand), PRESSED);
+        if let PaperDrag::CreateLeg { leg, .. } = entry.desk.gesture.drag {
+            assert_eq!(leg, Leg::TakeProfit);
+            assert!(entry.said() > average, "above the entry");
+        }
+    }
+    assert!(matches!(
+        entry.desk.gesture.drag,
+        PaperDrag::CreateLeg { .. }
+    ));
+}

@@ -670,7 +670,7 @@ fn the_entry_line_births_legs_and_a_legs_line_reprices_it() {
 }
 
 /// egui reports the last stretch of a pull only with its release, so a quick
-/// flick has no held frame at all: the leg still lands where it was let go.
+/// flick has no held frame at all: the leg still takes the whole pull.
 #[test]
 fn a_pull_reported_only_with_its_release_still_moves_the_leg() {
     let dir = ScratchDir::new("flow-flick");
@@ -692,7 +692,7 @@ fn a_pull_reported_only_with_its_release_still_moves_the_leg() {
     assert_eq!(
         account.venue().position().expect("long").take_profit,
         Some(Decimal::from(110)),
-        "the take profit moves to where the flick let go"
+        "the take profit moves by the whole flick"
     );
     assert_eq!(
         desk.gesture.drag,

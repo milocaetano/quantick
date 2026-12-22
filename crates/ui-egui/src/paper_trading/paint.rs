@@ -284,7 +284,7 @@ impl PaperTrading {
             ] {
                 let Some(level) = level else { continue };
                 let color = role_color(ctx, leg.role());
-                // The rung being hauled follows the pointer, exactly as a
+                // The rung being hauled moves with the hand, exactly as a
                 // whole bracket's leg does.
                 let line = order.map_or(PaperDrag::None, |order| PaperDrag::Rung {
                     order,
@@ -440,7 +440,7 @@ impl PaperTrading {
         scene.chip_tag(y, color, &text, close, paint.pending || outlined);
     }
 
-    /// The cmd-trading preview: a dashed line at the pointer's price
+    /// The cmd-trading preview: a dashed line at the aimed price
     /// running out to the right edge, the label riding beside the cursor,
     /// and the exact price on the gutter — the trader reads what this
     /// click will place *before* it commits, which is the safety the

@@ -75,6 +75,7 @@ fn ruler_frame<'a>(
     scroll_y: f32,
 ) -> ChartInput<'a> {
     ChartInput {
+        pane: 0,
         chart,
         aim_area: chart,
         scale: Some(scale),
@@ -122,6 +123,7 @@ fn frame_at<'a>(
     released: bool,
 ) -> ChartInput<'a> {
     ChartInput {
+        pane: 0,
         chart,
         aim_area: chart,
         scale: Some(scale),
@@ -148,6 +150,7 @@ fn cmd_frame<'a>(
     pressed: bool,
 ) -> ChartInput<'a> {
     ChartInput {
+        pane: 0,
         chart,
         aim_area: chart,
         scale: Some(scale),
