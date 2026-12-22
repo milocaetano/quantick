@@ -4,9 +4,7 @@ Read [CLAUDE.md](CLAUDE.md) and the [Codex workflow](.agents/references/codex-co
 Load only relevant `.agents/skills/` adapters.
 [Checks](CONTRIBUTING.md); [rationale](docs/agentic-development.md); [index](docs/README.md).
 
-**App access:** build `quantick-mcp`, run `quantick-mcp setup --client codex`
-(or `claude`), enable **Tools → Local agent access**, call `quantick_describe` first.
-[Authority](crates/mcp/README.md); capabilities and schemas come from the live describe.
+**App access:** connect over MCP as [crates/mcp/README.md](crates/mcp/README.md#running) says.
 
 ## The map
 
@@ -15,8 +13,10 @@ Load only relevant `.agents/skills/` adapters.
 | Crate | What it owns |
 | --- | --- |
 | `ui-egui` | egui painting and input. |
+| `shell-runtime` | The shell's non-egui runtime: workers, sound, wall clock, file dialogs, file homes; runs UI commands. |
 | `backtest` | Recorded sessions to performance. |
 | `mcp` | The MCP adapter; stdout carries MCP frames only. |
+| `cli` | Headless command line over the core: bars, replay, control reads. |
 | `guards` | Ratchets and scans. |
 | `control-handlers` | Port handlers; `control-wire`: schemas, UI rows. |
 | `stores` | Cockpit documents; alert observer cache. |
@@ -41,7 +41,8 @@ Load only relevant `.agents/skills/` adapters.
 | `feed` | `FeedEvent`/`FeedCommand`, adapters. |
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `sources` | Feed config vocabulary and history reach. |
-| `orderflow` | Heatmaps over `orderflow-core` (history, grouping, timeline); told the time. |
+| `orderflow` | Heatmaps over `orderflow-core`; told the time. |
+| `orderflow-core` | Liquidity history, grouping, flow read and bar timeline from L2 and prints; told the time. |
 | `engine` | Trades in, bars out; civil dates. |
 | `orderbook` | L2 book core. |
 | `control` | Control-plane contracts and `fake` ports. |
