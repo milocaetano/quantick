@@ -12,8 +12,8 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::lend::{Family, Lend};
-use crate::trade::PaperOwner;
+use crate::lend::Lend;
+use crate::trade::{Paper, PaperOwner};
 use quantick_control::{
     error::{ControlError, codes},
     registry::RegistryError,
@@ -44,14 +44,6 @@ use quantick_paper::report::{SourceFilter, SourceSelection};
 
 use serde_json::json;
 
-/// The Trades ledger family: these calls and `session.report.open` borrow
-/// the window's [`PaperOwner`] for their length.
-pub struct Ledger;
-
-impl Family for Ledger {
-    type Lent<'a> = Box<dyn PaperOwner + 'a>;
-}
-
 /// Dock the five calls. They act on the trader's trades journal, which no
 /// tape owns: a replay's control trace never records them, and a replay
 /// never renames, tags, deletes or picks by itself.
@@ -60,7 +52,7 @@ impl Family for Ledger {
 /// A capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: Lend<Ledger> + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<JournalSessionsInput, H, A>(registry)?;
@@ -72,7 +64,7 @@ where
 
 /// `session.journal.pick`: a ledger row picked through the transition a row
 /// click takes.
-impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalPickInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for JournalPickInput {
     type Input = Self;
     type Answer = JournalPickResult;
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_PICK);
@@ -144,7 +136,7 @@ fn pick_refusal(refusal: PickRefusal) -> ControlError {
 
 /// `session.journal.set`: list through the ledger's filter, set its view,
 /// rename or tag.
-impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for JournalSessionsInput {
     type Input = Self;
     type Answer = JournalSessionsResult;
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_SESSIONS);
@@ -217,7 +209,7 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
 }
 
 /// `session.journal.expand`: a grouped row's click.
-impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalExpandInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for JournalExpandInput {
     type Input = Self;
     type Answer = JournalSessionsResult;
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_EXPAND);
@@ -241,7 +233,7 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalExpandInput {
 }
 
 /// `session.journal.sources`: the source pills.
-impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSourcesInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for JournalSourcesInput {
     type Input = Self;
     type Answer = JournalSessionsResult;
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_SOURCES);
@@ -265,7 +257,7 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSourcesInput {
 }
 
 /// `session.journal.delete`: move a saved session out of the journal.
-impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalDeleteInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for JournalDeleteInput {
     type Input = Self;
     type Answer = JournalSessionsResult;
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_DELETE);

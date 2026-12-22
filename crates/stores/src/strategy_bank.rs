@@ -3,6 +3,8 @@
 //! unknown-version file is set aside or kept (see [`crate::versioned_store`]).
 //! The preset and its vintage-floor migration are `quantick_strategy::presets`'.
 
+use crate::StoreError;
+use crate::error::report_unsaved;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -60,35 +62,34 @@ impl StrategyBank {
     }
 
     /// Save (or overwrite) a named preset and write the file back.
-    pub fn save(&mut self, name: &str, preset: StoredPreset) {
+    pub fn save(&mut self, name: &str, preset: StoredPreset) -> Result<(), StoreError> {
         self.presets.insert(name.trim().to_owned(), preset);
-        self.write_back();
+        self.write_back()
     }
 
-    pub fn remove(&mut self, name: &str) {
-        if self.presets.remove(name).is_some() {
-            self.write_back();
+    pub fn remove(&mut self, name: &str) -> Result<(), StoreError> {
+        match self.presets.remove(name) {
+            Some(_) => self.write_back(),
+            None => Ok(()),
         }
     }
 
-    fn write_back(&self) {
+    fn write_back(&self) -> Result<(), StoreError> {
         let file = StoreFile {
             version: FORMAT.current,
             presets: self.presets.clone(),
         };
-        let Ok(text) = toml::to_string_pretty(&file) else {
-            return;
-        };
-        if let Err(error) = crate::atomic_write::atomic_write(&self.path, text) {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "STRATEGY_BANK_WRITE_FAILED",
-                error = %error,
-                path = %self.path.display(),
-                "strategy bank not saved"
-            );
-        }
+        let written = toml::to_string_pretty(&file)
+            .map_err(StoreError::parse)
+            .and_then(|text| {
+                crate::atomic_write::atomic_write(&self.path, text).map_err(StoreError::Io)
+            });
+        report_unsaved(
+            written,
+            &self.path,
+            "STRATEGY_BANK_WRITE_FAILED",
+            "bank_not_saved",
+        )
     }
 }
 

@@ -128,8 +128,8 @@ fn the_report_is_never_recorded_into_or_replayed_from_a_control_trace() {
     register(&mut registry).unwrap();
     let id = quantick_control_wire::session_reports::REPORT_OPEN.id;
     let action = registry.lookup(id, 1).expect("the call is docked");
-    assert!(!action.traced(false).unwrap());
-    let error = action.traced(true).unwrap_err();
+    assert!(!action.traced(false, false).unwrap());
+    let error = action.traced(true, false).unwrap_err();
     assert_eq!(
         error.code.as_str(),
         quantick_control::error::codes::CAPABILITY_UNAVAILABLE

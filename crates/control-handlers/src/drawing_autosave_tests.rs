@@ -73,7 +73,7 @@ fn drawing_autosave_call_inspects_sets_and_retries() {
     let action = registry
         .lookup(wire::DRAWING_AUTOSAVE_CAPABILITY_ID, 1)
         .unwrap();
-    assert!(action.traced(true).is_err());
+    assert!(action.traced(true, false).is_err());
     let mut host = Host::default();
     let mut access = FakeAccess::with_budget(0);
     let actor = FakeWindow::assistant();

@@ -259,9 +259,10 @@ pub fn persist(state: &mut State, requests: Vec<Persistence>, path: fn(&str) -> 
                 let result = on_candles(state, |candles| candles.delete(&name));
                 Model::update(state, Intent::CandleDeleted(result));
             }
-            Persistence::SaveFootprint => state
-                .footprint_presets
-                .save(&path(quantick_stores::footprint_presets::PRESETS_FILE)),
+            Persistence::SaveFootprint => {
+                let file = path(quantick_stores::footprint_presets::PRESETS_FILE);
+                let _ = state.footprint_presets.save(&file);
+            }
         }
     }
 }

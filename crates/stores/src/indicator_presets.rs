@@ -7,6 +7,7 @@
 //! is not stored, it is the script's declared defaults.
 
 use crate::StoreError;
+use crate::error::report_unsaved;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -115,25 +116,20 @@ impl PresetStore {
         self.presets.len() != before
     }
 
-    pub fn save(&self, path: &Path) {
+    pub fn save(&self, path: &Path) -> Result<(), StoreError> {
         let file = PresetsFile {
             version: FORMAT_VERSION,
             presets: self.presets.clone(),
         };
-        let Ok(text) = toml::to_string_pretty(&file) else {
-            return;
-        };
-        if let Err(error) = crate::atomic_write::atomic_write(path, text) {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "INDICATOR_PRESETS_WRITE_FAILED",
-                path = %path.display(),
-                %error,
-                action = "presets_not_saved",
-                "could not save the indicator presets"
-            );
-        }
+        let written = toml::to_string_pretty(&file)
+            .map_err(StoreError::parse)
+            .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
+        report_unsaved(
+            written,
+            path,
+            "INDICATOR_PRESETS_WRITE_FAILED",
+            "presets_not_saved",
+        )
     }
 
     /// By kind's TOML form (`SavedKind` has no `Ord`), then name.
