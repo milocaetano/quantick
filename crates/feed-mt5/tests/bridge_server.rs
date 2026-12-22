@@ -1546,3 +1546,26 @@ async fn an_immediate_redial_is_the_next_session_not_a_second_bridge() {
         socket = dial();
     }
 }
+
+/// The same redial while the old session still has a backlog to deliver, so
+/// its end cannot be read in the same instant.
+#[tokio::test]
+async fn a_redial_behind_a_backlog_is_still_the_next_session() {
+    let (addr, mut rx) = start_server("WIN$N").await;
+    let mut socket = TcpStream::connect(&addr).await.unwrap();
+    socket.write_all(hello("WIN$N").as_bytes()).await.unwrap();
+    // More prints than the event channel holds, none of them read yet.
+    let backlog: String = (1..=1_500).map(|seq| tick(seq, "130000", 1)).collect();
+    socket.write_all(backlog.as_bytes()).await.unwrap();
+    drop(socket);
+    let mut socket = TcpStream::connect(&addr).await.unwrap();
+    socket.write_all(hello("WIN$N").as_bytes()).await.unwrap();
+    let mut sessions = 0;
+    while sessions < 2 {
+        match next_event(&mut rx).await {
+            Mt5Event::Status(Mt5Status::Connected { .. }) => sessions += 1,
+            Mt5Event::SessionBusy { .. } => panic!("refused as busy"),
+            _ => {}
+        }
+    }
+}
