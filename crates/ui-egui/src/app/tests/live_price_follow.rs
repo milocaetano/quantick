@@ -50,9 +50,9 @@ fn run_price(h: &mut AppHarness, from: i64, step: Decimal, mut each: impl FnMut(
 
 /// Past the pause that follows the trader's last act.
 fn rest(h: &mut AppHarness) {
-    h.input_mut().predicted_dt = 3.1;
+    let now = h.ctx.input(|input| input.time);
+    h.input_mut().time = Some(now + 3.1);
     h.step();
-    h.input_mut().predicted_dt = 1.0 / 60.0;
 }
 
 #[test]

@@ -199,7 +199,7 @@ fn a_slide_is_soft_and_stops_at_the_strip() {
         assert!((25..=60).contains(&steps.len()), "{} frames", steps.len());
         let largest = steps.iter().copied().fold(0.0, f64::max);
         assert!(largest < 0.006, "under 2 pt a frame: {largest}");
-        assert!(steps[0] < largest / 2.0 && *steps.last().unwrap() < largest / 10.0);
+        assert!(steps[0] < largest / 2.0 && *steps.last().unwrap() < largest / 5.0);
         assert!(!pane.live(price - side * 300.0), "never back to the middle");
     }
 }
@@ -332,6 +332,21 @@ fn a_price_left_off_screen_is_respected_until_a_return() {
         pane.settle(1_000.0);
         assert!(pane.place(1_000.0).abs() < 1.0, "{name}");
     }
+}
+
+/// A fit leaves the price at the extreme of its bars inside the strip: that
+/// alone slides nothing.
+#[test]
+fn a_fresh_fit_moves_nothing_by_itself() {
+    let mut pane = Pane {
+        view: PriceView::new(),
+        now: 0.0,
+    };
+    for _ in 0..600 {
+        pane.frame(1_480.0, FRAME, LIVE);
+        assert_eq!(pane.range(), FRAME);
+    }
+    assert!(pane.live(1_490.0), "farther out");
 }
 
 /// The auto-fit is made again when he moves the time view, and only then.

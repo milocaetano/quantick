@@ -156,7 +156,7 @@ impl PriceView {
             return true;
         }
         if self.manual.is_none() {
-            self.hold_fit(auto, frame, dt);
+            self.hold_fit(auto, price, frame, dt);
         }
         if frame.live {
             let shift = (self.follow).step(self.resolve(auto), price, frame.height, dt);
@@ -176,7 +176,7 @@ impl PriceView {
     /// Keep the fit the trader's last act made; the market never remakes it.
     /// A chart still opening, or history filling a view held in the past,
     /// eases it out to the bars that came, never in.
-    fn hold_fit(&mut self, auto: (f64, f64), frame: LiveFrame, dt: f64) {
+    fn hold_fit(&mut self, auto: (f64, f64), price: f64, frame: LiveFrame, dt: f64) {
         let opening = frame.bars < FIT_OPENING_BARS;
         let Some(fit) = self.fit.as_mut().filter(|fit| fit.view == frame.view) else {
             if self.fit.is_some() {
@@ -188,6 +188,7 @@ impl PriceView {
                 history: frame.history,
                 growing: opening,
             });
+            self.follow.left(auto, price);
             return;
         };
         fit.growing |= !frame.live && fit.history != frame.history;
@@ -205,6 +206,7 @@ impl PriceView {
             fit.range = target;
             fit.growing = opening;
         }
+        self.follow.left(fit.range, price);
     }
 
     /// Whether a live view keeps the last price on screen: always, unless the

@@ -26,13 +26,14 @@ impl ChartPane {
     /// Tell the pane what the trader's hand does on it.
     pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect, aiming: bool) {
         let ctx = ui.ctx();
+        let hovered = ui.rect_contains_pointer(area);
         let mut hand = ui.input(|i| {
             // Any release clears the press origin, even with another button down.
             let here = i.pointer.press_origin().is_none_or(|at| area.contains(at));
             let wheel = crate::widgets::raw_scroll_delta(i) != egui::Vec2::ZERO;
             PaneHand {
                 held: aiming || (i.pointer.any_down() && here),
-                busy: (wheel || i.zoom_delta() != 1.0) && ui.rect_contains_pointer(area),
+                busy: (wheel || i.zoom_delta() != 1.0) && hovered,
                 now: i.time,
             }
         });

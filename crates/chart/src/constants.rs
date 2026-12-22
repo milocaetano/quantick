@@ -126,13 +126,17 @@ pub(crate) const FOLLOW_EDGE_MAX: f64 = 0.5;
 pub(crate) const FOLLOW_START: f64 = 0.01;
 
 /// The speed, in half spans a second, at which a slide is over.
-pub(crate) const FOLLOW_SETTLED: f64 = 0.01;
+pub(crate) const FOLLOW_SETTLED: f64 = 0.02;
 
 /// The slide's pull, per second: soft at both ends, 90% of the way in 0.55 s.
 pub(crate) const FOLLOW_PULL: f64 = 7.0;
 
 /// How many times harder it pulls as the price reaches the pane's edge.
-pub(crate) const FOLLOW_URGENCY: f64 = 75.0;
+pub(crate) const FOLLOW_URGENCY: f64 = 10.0;
+
+/// Share of the strip, along the edge itself, a burst never takes the price
+/// into.
+pub(crate) const FOLLOW_GUARD: f64 = 0.15;
 
 /// How long after the trader's last act the view keeps still.
 pub const FOLLOW_QUIET_SECONDS: f64 = 3.0;

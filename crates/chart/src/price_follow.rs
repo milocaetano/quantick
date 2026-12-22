@@ -8,8 +8,8 @@
 //! mid-height, `±1` the pane's edges.
 
 use crate::constants::{
-    FOLLOW_EDGE, FOLLOW_EDGE_MAX, FOLLOW_EDGE_MIN_PT, FOLLOW_MAX_STEP_SECONDS, FOLLOW_PULL,
-    FOLLOW_QUIET_SECONDS, FOLLOW_SETTLED, FOLLOW_START, FOLLOW_URGENCY,
+    FOLLOW_EDGE, FOLLOW_EDGE_MAX, FOLLOW_EDGE_MIN_PT, FOLLOW_GUARD, FOLLOW_MAX_STEP_SECONDS,
+    FOLLOW_PULL, FOLLOW_QUIET_SECONDS, FOLLOW_SETTLED, FOLLOW_START, FOLLOW_URGENCY,
 };
 
 /// Whose the range is now.
@@ -29,8 +29,8 @@ enum Hand {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct PriceFollow {
     hand: Hand,
-    /// Where the trader left the price when that is inside an edge strip: it
-    /// may stay there, but go no farther.
+    /// Where the trader, or a fit of his, left the price: inside an edge
+    /// strip it may stay there, but go no farther.
     left_at: f64,
     /// The slide's speed, in half spans a second.
     speed: f64,
@@ -62,6 +62,13 @@ impl PriceFollow {
             quiet_until: self.quiet_until,
             ..Self::default()
         };
+    }
+
+    /// A fit put `price` where it stands on the range: at the extreme of its
+    /// bars it may stay in the edge strip, as where the trader puts it.
+    pub(crate) fn left(&mut self, range: (f64, f64), price: f64) {
+        let at = place(range, price);
+        self.left_at = if at.abs() <= 1.0 { at } else { 0.0 };
     }
 
     /// The trader did something to the view just now.
@@ -103,8 +110,7 @@ impl PriceFollow {
     /// points tall, after `dt` seconds.
     pub(crate) fn step(&mut self, (lo, hi): (f64, f64), price: f64, height: f32, dt: f64) -> f64 {
         self.moves_in = None;
-        let half = (hi - lo) / 2.0;
-        let at = (price - f64::midpoint(lo, hi)) / half;
+        let at = place((lo, hi), price);
         if !at.is_finite() {
             return 0.0;
         }
@@ -138,9 +144,9 @@ impl PriceFollow {
         if self.speed == 0.0 && over <= FOLLOW_START {
             return 0.0;
         }
-        // Past the middle of what is left to the edge the price goes no
-        // farther, unless it was already gone when the slide could start.
-        let guard = f64::midpoint(limit, 1.0);
+        // The last of the strip the price never enters, unless it was already
+        // gone when the slide could start.
+        let guard = 1.0 - FOLLOW_GUARD * (1.0 - limit);
         self.late &= at.abs() > guard;
         let near = if self.late {
             0.0
@@ -148,15 +154,13 @@ impl PriceFollow {
             (over / (1.0 - limit)).min(1.0)
         };
         let pull = FOLLOW_PULL * (1.0 + FOLLOW_URGENCY * near.powi(4));
-        // A critically damped spring toward the limit, solved implicitly. It
-        // only ever pulls out of the strip: once out, the speed dies away.
-        let pulled = if self.speed * at < 0.0 {
-            0.0
-        } else {
-            over.copysign(at)
-        };
+        // A critically damped spring toward the limit, solved implicitly, and
+        // never so fast that it would carry the price past it.
+        let pulled = over.copysign(at);
         let step = pull * dt;
-        self.speed = (self.speed + pull * step * pulled) / (1.0 + 2.0 * step + step * step);
+        let sprung = (self.speed + pull * step * pulled) / (1.0 + 2.0 * step + step * step);
+        let most = pull * over / (1.0 + step);
+        self.speed = sprung.clamp(-most, most);
         let mut slid = self.speed * dt;
         if !self.late && (at - slid).abs() > guard {
             slid = at - guard.copysign(at);
@@ -167,8 +171,13 @@ impl PriceFollow {
         } else {
             self.moves_in = Some(0.0);
         }
-        slid * half
+        slid * (hi - lo) / 2.0
     }
+}
+
+/// Where `price` stands on the range `(lo, hi)`.
+fn place((lo, hi): (f64, f64), price: f64) -> f64 {
+    (price - f64::midpoint(lo, hi)) / ((hi - lo) / 2.0)
 }
 
 #[cfg(test)]
