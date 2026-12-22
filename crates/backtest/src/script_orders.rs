@@ -10,7 +10,7 @@
 
 use quantick_engine::{Bar, Side};
 use quantick_strategy::runner;
-use quantick_strategy::script::{Script, ScriptInstance, ScriptPlacement};
+use quantick_strategy::script::{ArmSpec, Script, ScriptInstance, ScriptPlacement};
 use quantick_strategy::{OrderQuantity, PriceBracket, SignalAction, SignalOrder};
 use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
@@ -49,8 +49,11 @@ impl ScriptOrders {
 }
 
 fn arm(script: &Script, side: Side, order: SignalOrder) -> ScriptInstance<()> {
-    let action = SignalAction::Order(order);
-    ScriptInstance::arm(0, script, side, ScriptPlacement::Anywhere, &[], action)
+    let spec = ArmSpec {
+        action: SignalAction::Order(order),
+        ..ArmSpec::alarm(side)
+    };
+    ScriptInstance::arm(0, script, spec, &[])
 }
 
 impl Strategy for ScriptOrders {

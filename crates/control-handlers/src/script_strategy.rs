@@ -29,8 +29,8 @@ use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
 use quantick_session::script_strategies::{
-    OrderQuantity, RepeatPolicy, ScriptArm, ScriptPlacement, ScriptReading, ScriptRuntime,
-    SignalAction, SignalOrder,
+    ArmSpec, OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, ScriptRuntime, SignalAction,
+    SignalOrder,
 };
 use quantick_session::strategies::TabStrategies;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary};
@@ -324,15 +324,17 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
         if input.action == Some(FireAction::Order) {
             return Err(invalid(ORDER_ARM));
         }
+        let spec = ArmSpec {
+            placement: place_of(&input.placement)?,
+            ..ArmSpec::alarm(input.side.into_engine())
+        };
         let (tab_id, readings) = arm_on(
             host,
             &Arming {
                 tab_id: input.tab_id,
                 pane_id: input.pane_id,
                 script: &input.script,
-                sides: &[input.side.into_engine()],
-                placement: &input.placement,
-                repeat: RepeatPolicy::OncePerBar,
+                specs: &[spec],
             },
         )?;
         let reading = readings
@@ -346,18 +348,15 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
 }
 
 /// One arm as `strategy.script.arm` and `script.enable` ask it: a library
-/// script on one chart, once per side, ringing under `repeat`.
+/// script on one chart, one instance per spec.
 pub(crate) struct Arming<'a> {
     pub(crate) tab_id: Option<WireU64>,
     pub(crate) pane_id: Option<WireU64>,
     pub(crate) script: &'a str,
-    pub(crate) sides: &'a [Side],
-    pub(crate) placement: &'a Placement,
-    pub(crate) repeat: RepeatPolicy,
+    pub(crate) specs: &'a [ArmSpec<DrawingId>],
 }
 
-/// Arm `arming` as an alarm on its tab: the tab's id and one reading per
-/// side, in order.
+/// Arm `arming` on its tab: the tab's id and one reading per spec, in order.
 ///
 /// # Errors
 /// The tab, chart, placement drawing or script is not there, or the session
@@ -368,7 +367,6 @@ pub(crate) fn arm_on<H: ScriptStrategyHost + ?Sized>(
 ) -> Result<(u64, Vec<ScriptReading<DrawingId>>), ControlError> {
     let index = tab_index(host, arming.tab_id)?;
     let tab_id = host.tab_id_at(index);
-    let place = place_of(arming.placement)?;
     let ScriptTab {
         strategies,
         panes,
@@ -380,23 +378,22 @@ pub(crate) fn arm_on<H: ScriptStrategyHost + ?Sized>(
         Some(id) => panes.iter().find(|pane| pane.id == id.get()),
     }
     .ok_or_else(|| invalid("the tab has no such chart; omit pane_id for the flow chart"))?;
-    if let ScriptPlacement::Region(drawing) = place {
-        let closed = pane.series.closed_slots();
-        quantick_drawings::alert_geometry::check_arm(pane.drawings, drawing, closed)
-            .map_err(|refusal| invalid(format!("drawing {}: {refusal}", drawing.0)))?;
+    for spec in arming.specs {
+        if let ScriptPlacement::Region(drawing) = spec.placement {
+            let closed = pane.series.closed_slots();
+            quantick_drawings::alert_geometry::check_arm(pane.drawings, drawing, closed)
+                .map_err(|refusal| invalid(format!("drawing {}: {refusal}", drawing.0)))?;
+        }
     }
     let source = load_source(library, arming.script)?;
     let mut readings = Vec::new();
-    for side in arming.sides {
+    for spec in arming.specs {
         let request = ScriptArm {
             pane_id: pane.id,
             script: arming.script,
             source: &source,
             runtime,
-            side: *side,
-            place,
-            action: SignalAction::Alarm,
-            repeat: arming.repeat,
+            spec: *spec,
         };
         let reading = strategies
             .arm_script(request, |depth| footprint_warmup(&pane.series, depth))
@@ -608,7 +605,7 @@ fn price(field: &'static str, text: &str) -> Result<Decimal, ControlError> {
     SignalOrder::parse_price(field, text).map_err(invalid)
 }
 
-fn place_of(placement: &Placement) -> Result<ScriptPlacement<DrawingId>, ControlError> {
+pub(crate) fn place_of(placement: &Placement) -> Result<ScriptPlacement<DrawingId>, ControlError> {
     Ok(match placement {
         Placement::Region { drawing_id } => ScriptPlacement::Region(DrawingId(drawing_id.get())),
         Placement::Range { low, high } => ScriptPlacement::Range {

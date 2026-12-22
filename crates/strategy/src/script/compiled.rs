@@ -11,7 +11,7 @@ use quantick_indicators::InputSpec;
 use quantick_indicators::javascript::{Declaration, JsScript, ScriptKind};
 
 use super::js::fault_of;
-use crate::script_runtime::{ScriptRuntime, is_javascript};
+use crate::script_runtime::{ScriptLanguage, ScriptRuntime};
 
 /// The words a title may open with to name a side, any case.
 const BUY_WORDS: [&str; 3] = ["bull", "buy", "long"];
@@ -209,10 +209,12 @@ impl Script {
         source: &str,
         runtime: Option<&'static dyn ScriptRuntime>,
     ) -> Result<Self, ArmRefusal> {
-        if !is_javascript(name) {
-            return Self::load(name, source);
+        match ScriptLanguage::of(name) {
+            Some(ScriptLanguage::JavaScript) => {
+                Self::load_js(name, source, runtime.ok_or(ArmRefusal::NoRuntime)?)
+            }
+            Some(ScriptLanguage::Pine) | None => Self::load(name, source),
         }
-        Self::load_js(name, source, runtime.ok_or(ArmRefusal::NoRuntime)?)
     }
 
     /// The name it was loaded under: its library file name.

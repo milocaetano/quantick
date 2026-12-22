@@ -7,19 +7,20 @@
 //! shortcuts are re-exported to `super` for the tests that name them.
 
 use super::GatewayPort;
-use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
 use quantick_control::error::ControlError;
-use quantick_control_wire::local_invoke::ActionOrigin::Human;
+use quantick_control_wire::market_palette::show_palette;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
-use quantick_shell_runtime::hand_calls::{set_layer, window_act};
-use quantick_shell_runtime::{metrics::instant_now, ui_commands::execute};
+use quantick_shell_runtime::hand_calls::{
+    Hand as _, desk_act, layer_call, toast_refusal, window_act,
+};
+use quantick_shell_runtime::ui_commands::execute;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
 
@@ -192,7 +193,7 @@ pub(super) fn settle_strip(
 /// The strip's ask by hand: a close goes to Recent, `+` and `Ctrl+T` call the palette.
 fn settle_hand_strip(app: &mut QuantickApp, (open, closed): StripAsk<crate::shell::EguiShell>) {
     settle_strip(&mut app.surfaces.market_palette, app.runtime.tz, closed);
-    _ = open.then(|| quantick_shell_runtime::hand_calls::show_palette(app.as_window()));
+    _ = open.then(|| app.as_window().invoke(show_palette(false)));
 }
 
 /// A shortcut as the chrome prints it, with the one key egui spells out.
@@ -404,7 +405,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     let refused = match ask {
         MenuCommand::Ui(command) => execute(window, command).err(),
         MenuCommand::Window(act) => window_act(window, act).err(),
-        MenuCommand::Invoke(c) => window.control_action(c.id, c.version, Human, c.input).err(),
+        MenuCommand::Invoke(c) => window.invoke(c).err(),
         MenuCommand::Workspace(row) => {
             app.workspace_calls().owners().workspace_row(row);
             None
@@ -416,29 +417,28 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             let blocked = pane.layer_blocked(layer, tab.capabilities(reads.config()));
             let visible = !pane.layer_visible(layer, style);
             let at = blocked.is_none().then_some((tabs.id_at(index), pane.id));
-            at.and_then(|at| set_layer(window, at, layer, visible).err())
+            at.and_then(|at| window.invoke(layer_call(at, layer, visible)).err())
         }
         MenuCommand::SwitchLayoutIndex(index) => {
             let call = window.workspace_calls().layout().switch_call_at(index);
             let call = call.map_err(|error| ControlError::invalid_request(error.to_string()));
-            call.and_then(|c| window.control_action(c.id, c.version, Human, c.input))
-                .err()
+            call.and_then(|c| window.invoke(c)).err()
         }
         MenuCommand::Strip(action) => {
             let call = window.workspace_calls().layout().apply_strip_action(action);
-            call.and_then(|c| window.control_action(c.id, c.version, Human, c.input).err())
+            call.and_then(|c| window.invoke(c).err())
         }
         MenuCommand::TakeMark => {
             window.take_mark(None);
             None
         }
-        MenuCommand::Desk(act) => quantick_shell_runtime::hand_calls::desk_act(window, act).err(),
+        MenuCommand::Desk(act) => desk_act(window, act).err(),
         MenuCommand::ToggleWindowMenu => {
             app.chrome.window_menu.toggle(viewport, true);
             None
         }
     };
     if let Some(error) = refused {
-        toast::note(&mut app.surfaces.toast, error.message, instant_now());
+        _ = toast_refusal::<_, ()>(app.as_window(), Err(error));
     }
 }

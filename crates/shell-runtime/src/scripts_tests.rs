@@ -160,8 +160,8 @@ mod on_a_tape {
         self, Checked, Diagnostic, DraftInput, HistoricalClose, Marker,
     };
     use quantick_session::script_strategies::{
-        OrderQuantity, RepeatPolicy, ScriptArm, ScriptPlacement, ScriptReading, SignalAction,
-        SignalOrder,
+        ArmSpec, OrderQuantity, RepeatPolicy, ScriptArm, ScriptPlacement, ScriptReading,
+        SignalAction, SignalOrder,
     };
     use quantick_session::strategies::{LiveClose, Print, TabStrategies};
     use quantick_strategy::runner::StrategyPort;
@@ -224,10 +224,10 @@ mod on_a_tape {
             script,
             source,
             runtime: Some(script_runtime()),
-            side,
-            place: ScriptPlacement::Anywhere,
-            action,
-            repeat: RepeatPolicy::OncePerBar,
+            spec: ArmSpec {
+                action,
+                ..ArmSpec::alarm(side)
+            },
         };
         strategies.arm_script(request, |_| Vec::new())
     }
@@ -394,10 +394,7 @@ mod on_a_tape {
                 script: "renko_poc_flip.js",
                 source: POC_FLIP,
                 runtime: Some(script_runtime()),
-                side,
-                place: ScriptPlacement::Anywhere,
-                action: SignalAction::Alarm,
-                repeat: RepeatPolicy::OncePerBar,
+                spec: ArmSpec::alarm(side),
             };
             let warmup = bricks[..split].to_vec();
             (strategies.arm_script(request, |_| warmup)).expect("the example arms");

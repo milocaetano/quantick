@@ -17,10 +17,10 @@ impl TabsPort for QuantickApp {
 /// A pane's close button closes it through `widget.close`, so the journal
 /// hears the trader's close as it hears an agent's.
 pub(crate) fn close_widget(app: &mut QuantickApp, id: &str) {
-    use quantick_control_wire::{command::Invoke, local_invoke::ActionOrigin};
+    use quantick_control_wire::command::Invoke;
+    use quantick_shell_runtime::hand_calls::Hand as _;
     let input = WidgetInput { id: id.to_owned() };
-    let call = Invoke::new(WIDGET_CLOSE_COMMAND, &input);
-    _ = app.control_action(call.id, call.version, ActionOrigin::Human, call.input);
+    _ = (app.as_window()).invoke(Invoke::new(WIDGET_CLOSE_COMMAND, &input));
 }
 
 impl ChromePort for QuantickApp {

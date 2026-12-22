@@ -7,7 +7,7 @@ use quantick_strategy::{ArmedState, Region};
 use rust_decimal::Decimal;
 
 use crate::script_strategies::{
-    OrderQuantity, ScriptArm, ScriptPlacement, SignalAction, SignalOrder,
+    ArmSpec, OrderQuantity, ScriptArm, ScriptPlacement, SignalAction, SignalOrder,
 };
 use crate::strategies::{Print, TabStrategies};
 use crate::strategies_tests::{DrawingId, RecordingPort, instance};
@@ -78,10 +78,10 @@ fn arm_script(
         script: "steady.pine",
         source,
         runtime: None,
-        side: Side::Buy,
-        place,
-        action: SignalAction::Alarm,
-        repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
+        spec: ArmSpec {
+            placement: place,
+            ..ArmSpec::alarm(Side::Buy)
+        },
     };
     let armed = strategies.arm_script(request, |_| Vec::new());
     armed.expect("the fixture arms").id
@@ -755,10 +755,7 @@ fn the_desk_never_turns_a_javascript_alarm_into_orders() {
         script: "ring.js",
         source: "",
         runtime: Some(&AlarmEngine),
-        side: Side::Buy,
-        place: ScriptPlacement::Anywhere,
-        action: SignalAction::Alarm,
-        repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
+        spec: ArmSpec::alarm(Side::Buy),
     };
     let id = strategies
         .arm_script(request, |_| Vec::new())
