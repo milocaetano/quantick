@@ -8,6 +8,7 @@ Every capability is one named call. An agent reaches it through the gateway and 
 2. **Write the call** in `crates/control-handlers/src/<family>.rs`: `impl<H: Lend<MyFamily> + ?Sized> Call<H> for MyInput`, with a `CallSpec` and `run`. `CallSpec::traced` puts the call in a replay's control trace, `journaled` does that and leaves one journal row for each success, and `untraced` does neither. A call that journals only when something moved records its own row inside `run`.
 3. **Dock it** in the family's free `register` fn with `dock_call`. Use `dock_command` when it has a `CommandId`, so the two cannot name different calls.
 4. **Send it by hand** as an `Invoke`: a surface returns `HostEffect::Hand(invoke)`, a menu row or shortcut records `MenuCommand::Invoke`, and window code calls `shell_runtime::hand_calls::run` or `run_all`, which toasts a refusal. If the hand may do what an agent may not, check `cx.by_hand()` in the call and test both.
+   Every one of these is the same path; see [One path from the hand](#one-path-from-the-hand).
 5. **List what an agent reads**: `READBACKS` and `BEHAVIOURS` beside the call.
 
 A new family also needs:
@@ -18,6 +19,17 @@ A new family also needs:
 - one row in `control_families!` (`crates/control-wire/src/manifest.rs`).
 
 It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs` lends every family from any window that lends its calls. `alerts.rs` is a whole family to copy; `script_alarms.rs` is one call.
+
+## One path from the hand
+
+A hand write that has a call takes one path: the `Invoke` goes through `hand_calls` to the window's `control_action`, which runs the registered handler as `Human`. The other names a reader meets are parts of that path or not on it:
+
+- `HostEffect::Hand` only carries an `Invoke` from a surface that is still painting; the frame hands it to `hand_calls::run_all` once painting ends. It is not a second path.
+- `hand_calls` is the thin layer in front of `control_action`, which its `Hand::invoke` runs. Its helpers pick the call for an act, or the owner when no call expresses the act, and `run_all` toasts a refusal.
+- Some window code calls `control_action` itself with the same `Invoke`: `MenuCommand::Invoke`, the layout rows, and callers that need the answer, such as the alert editor. That skips the helper and nothing else: the admission, handler and journal are the same.
+- `UiCommand::Trade` is the one leftover. It goes through `ui_commands::execute` to the paper desk and reaches no call; [Trade](#what-stays-and-why) says why it stays.
+
+A write with no call goes straight to its owner. Those are listed under [What stays, and why](#what-stays-and-why).
 
 ## Why it has this shape
 
