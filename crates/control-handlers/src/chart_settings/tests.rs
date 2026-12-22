@@ -1,18 +1,9 @@
 //! Descriptor, journaling, refusal, and pane-addressing tests for `chart.settings.set`.
 use super::*;
+use crate::test_support::run_call;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use serde_json::json;
-
-/// The docked `chart.settings.set` handler.
-fn set(
-    window: &mut crate::test_support::FakeWindow,
-    access: &mut crate::test_support::FakeAccess,
-    actor: &quantick_control::envelope::ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    crate::call::handler::<ChartSettingsInput, _, _>()(window, access, actor, input)
-}
 
 #[test]
 fn chart_settings_descriptor_fits_budget_and_is_canonical() {
@@ -36,10 +27,12 @@ fn the_call_journals_the_owners_answer_and_types_its_refusals() {
     let (mut window, actor) = (FakeWindow::new(Vec::new()), FakeWindow::assistant());
     let mut access = FakeAccess::with_budget(0);
     let input = json!({"action": "close"});
-    let refused = set(&mut window, &mut access, &actor, &input).unwrap_err();
+    let refused =
+        run_call::<ChartSettingsInput, _>(&mut window, &mut access, &actor, &input).unwrap_err();
     assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST);
     window.chart_settings = Err(PresetError::NotWritten("disk full".to_owned()));
-    let unwritten = set(&mut window, &mut access, &actor, &input).unwrap_err();
+    let unwritten =
+        run_call::<ChartSettingsInput, _>(&mut window, &mut access, &actor, &input).unwrap_err();
     assert_eq!(unwritten.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
     assert!(unwritten.retryable);
     assert_eq!(
@@ -58,7 +51,8 @@ fn the_call_journals_the_owners_answer_and_types_its_refusals() {
         changed: true,
     };
     window.chart_settings = Ok(result.clone());
-    let answer = set(&mut window, &mut access, &actor, &input).unwrap();
+    let answer =
+        run_call::<ChartSettingsInput, _>(&mut window, &mut access, &actor, &input).unwrap();
     assert_eq!(answer, serde_json::to_value(&result).unwrap());
     assert_eq!(access.events[0].kind.as_str(), CHART_SETTINGS_EVENT_KIND);
     assert_eq!(access.events[0].payload, json!({"chart_settings": answer}));
@@ -75,7 +69,8 @@ fn malformed_input_is_refused_before_the_owner_is_asked() {
         json!({"action": "open"}),
         json!({"action": "open", "tab": "drawings"}),
     ] {
-        let refused = set(&mut window, &mut access, &actor, &invalid).unwrap_err();
+        let refused = run_call::<ChartSettingsInput, _>(&mut window, &mut access, &actor, &invalid)
+            .unwrap_err();
         assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST, "{invalid}");
     }
     assert!(window.settings_asked.is_empty());
