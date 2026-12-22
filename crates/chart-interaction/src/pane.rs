@@ -412,6 +412,14 @@ impl DoubleClickGate {
     }
 }
 
+/// Whether a pointer at `x` is over the lane past the divider, whichever
+/// look fills it, or anywhere in tape only: where the wheel, the drags and
+/// the double click act on the tape rather than the candles.
+#[must_use]
+pub fn over_lane(tape_only: bool, divider: Option<f32>, x: f32) -> bool {
+    tape_only || divider.is_some_and(|divider| x > divider)
+}
+
 #[derive(Debug, Clone)]
 pub enum Intent {
     PriceAxisMode {
@@ -488,6 +496,10 @@ pub enum Effect {
         delta_px: f64,
         height: f64,
         auto: (f64, f64),
+        /// The drag set off up or down ([`crate::tape_drag::TapeDrag::moves_price`]):
+        /// a price choice that stops the live follow. Otherwise its wobble is
+        /// part of a time pan, and the last price stays followed.
+        price: bool,
     },
     PanTape {
         delta_px: f32,
@@ -589,6 +601,7 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
                     delta_px: f64::from(delta[1]),
                     height: f64::from(height),
                     auto,
+                    price: model.tape_drag.moves_price(),
                 });
             }
         }
