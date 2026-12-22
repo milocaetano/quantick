@@ -167,6 +167,10 @@ fn pane_menu_pick_is_consumed_once_in_its_tab() {
     Model::update(&mut state, Intent::ToggleMenu(0));
     Model::update(&mut state, Intent::ToggleMenu(1));
     assert_eq!(state.menu_open(), Some(1), "only one slot owns the menu");
+    Model::update(&mut state, Intent::ToggleFolds(1));
+    assert_eq!((state.menu_open(), state.folds_open()), (None, Some(1)), "a list is no menu");
+    Model::update(&mut state, Intent::ToggleMenu(1));
+    assert_eq!((state.menu_open(), state.folds_open()), (Some(1), None));
     Model::update(&mut state, Intent::DismissMenu);
     assert_eq!(state.menu_open(), None);
     Model::update(&mut state, Intent::Pick(0, PaneMenuItem::Minimize));

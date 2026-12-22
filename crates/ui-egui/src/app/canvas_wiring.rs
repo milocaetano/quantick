@@ -2,6 +2,7 @@
 use super::workspace_calls::WorkspaceCalls;
 use super::{GatewayPort, QuantickApp};
 use crate::indicator_legend::LegendAction;
+use crate::shell::canvas::CanvasLines;
 use eframe::egui;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
@@ -11,8 +12,21 @@ use quantick_shell_runtime::hand_calls as hand;
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::of_pane_ask;
-use quantick_workspace::canvas::{WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act};
+use quantick_workspace::canvas::{
+    CanvasCommand, WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act,
+};
 use quantick_workspace::canvas_layout::recipe_canvas;
+
+/// Over the panes and their layout strips: the canvas's `lines`, then what
+/// this frame's hand asked for.
+pub(super) fn finish_canvas(app: &mut QuantickApp, ui: &egui::Ui, lines: Option<CanvasLines>) {
+    if let Some(lines) = lines {
+        let id = app.runtime.tabs.active_id();
+        let tab = (app.runtime.bound_mut(&app.presentation.binding)).active_tab_mut();
+        crate::shell::canvas::draw_canvas_lines(tab, id, ui, &lines, &mut app.surfaces);
+    }
+    settle_canvas(app, ui.ctx());
+}
 
 /// After the canvas drew: carry out what its panes asked the window for, a
 /// ⋯ row or a strip's restore, Esc on a maximized chart, and the remove
@@ -78,9 +92,12 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         .filter_map(|(slot, events)| window_act(slot, (events.moved, events.closed)))
         .collect();
     acts.extend(dropped.map(|(slot, outcome)| drop_act(slot, outcome, origin, monitor)));
+    let opens = std::mem::take(&mut app.active_tab_mut().ui.menus.opens);
+    let restore = |slot| CanvasCommand::Restore { slot };
+    acts.extend(opens.into_iter().map(restore));
     for act in acts.into_iter().chain(hooked) {
         if let Err(error) = hand::canvas_command(app.as_window(), act) {
-            tracing::warn!(error = %error.message, "the floating chart's act was refused");
+            tracing::warn!(error = %error.message, "the canvas act was refused");
         }
     }
     #[cfg(any(feature = "scenario-harness", test))]

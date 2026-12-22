@@ -1,197 +1,207 @@
-//! A rail's marks, light and words, as the trader picked them ("Option 2 ·
-//! Band"): the band, the edges the window's chrome does not already line, a
-//! 5 x 7 chevron centred on the band's middle column toward the side the pane
-//! opens to, and a dash per pane behind it; all inside the rail, however
-//! narrow. The neighbouring pane comes up to the rail, no gutter between.
+//! The handle that stands for folded charts, as the trader picked it (option 2
+//! of the mock): its sizes, where it stands and is pressed, the folds it
+//! gathers, what it costs the canvas, its light and its words.
 
 use super::*;
 
 const CANVAS: CanvasRect = CanvasRect::new(44.0, 80.0, 1320.0, 722.0);
-/// A rail standing between panes: neither long side on the canvas's edge.
-const INNER: CanvasRect = CanvasRect::new(600.0, 80.0, COLLAPSED_PANE_WIDTH_PX, 722.0);
-const LEFT: CanvasRect = CanvasRect::new(44.0, 80.0, COLLAPSED_PANE_WIDTH_PX, 722.0);
 
-fn look(flat: bool, forward: bool, dashes: usize, on_chrome: [bool; 2]) -> RailLook {
-    RailLook {
+/// One chart folded on the line at `at`: `reach` says which sides stand.
+fn rail(charts: usize, flat: bool, at: f32, reach: [bool; 2]) -> Rail {
+    let half = CANVAS_DIVIDER_PX / 2.0;
+    let line = if flat {
+        CanvasRect::new(CANVAS.x, at - half, CANVAS.w, CANVAS_DIVIDER_PX)
+    } else {
+        CanvasRect::new(at - half, CANVAS.y, CANVAS_DIVIDER_PX, CANVAS.h)
+    };
+    Rail {
+        slots: (0..charts as PaneSlot).collect(),
+        holds: RailHolds::of(vec![PaneKind::Time; charts]),
+        line,
         flat,
-        opens_forward: forward,
-        dashes,
-        on_chrome,
+        reach,
     }
 }
 
-fn inked(marks: &[(CanvasRect, RailInk)], ink: RailInk) -> Vec<CanvasRect> {
-    (marks.iter())
-        .filter(|(_, worn)| *worn == ink)
-        .map(|(at, _)| *at)
-        .collect()
-}
-
-fn inside(rect: CanvasRect, rail: CanvasRect) -> bool {
-    rect.x >= rail.x
-        && rect.y >= rail.y
-        && rect.right() <= rail.right()
-        && rect.bottom() <= rail.bottom()
-}
-
-/// The chevron's rows across the rail, less the rail's own start.
-fn across(grip: &[CanvasRect], flat: bool, from: f32) -> Vec<f32> {
-    let rows = &grip[..RAIL_CHEVRON_ROWS];
-    rows.iter()
-        .map(|row| if flat { row.y } else { row.x } - from)
-        .collect()
-}
-
-/// At the left window edge: the band, one edge on the inner side, a chevron
-/// of seven two-pixel rows pointing right whose 5 px box is centred on the
-/// band's middle column (the rail less its edge), and one dash, 3 px across
-/// and 1 px along, 4 px past the chevron's last row.
-#[test]
-fn a_rail_at_the_window_edge_paints_its_band_inner_edge_chevron_and_dash() {
-    let marks = rail_marks(LEFT, look(false, true, 1, [true, false]));
-    assert_eq!(marks[0], (LEFT, RailInk::Band));
-    assert_eq!(
-        inked(&marks, RailInk::Edge),
-        [CanvasRect::new(51.0, 80.0, 1.0, 722.0)]
-    );
-    let grip = inked(&marks, RailInk::Grip);
-    assert_eq!(grip.len(), RAIL_CHEVRON_ROWS + 1);
-    // The band less its edge is x 44..=50, middle column 47: box 45..=49.
-    assert_eq!(
-        across(&grip, false, 44.0),
-        [1.0, 2.0, 3.0, 4.0, 3.0, 2.0, 1.0]
-    );
-    let start = 80.0 + ((722.0 - RAIL_CHEVRON_ROWS as f32) / 2.0).floor();
-    for (row, at) in grip[..RAIL_CHEVRON_ROWS].iter().enumerate() {
-        assert_eq!((at.y, at.w, at.h), (start + row as f32, 2.0, 1.0));
+/// Every fold of a row of `open + folded + open` charts, or of those folded
+/// against its left edge (`edge`).
+fn row(folds: usize, edge: bool) -> CanvasState {
+    let mut state = CanvasState::from_preset(preset("charts-2").unwrap());
+    for _ in 0..folds + usize::from(!edge) - 1 {
+        let slot = state.add(PaneKind::Time, CANVAS).unwrap();
+        assert!(state.dock(slot, DockTarget::Canvas(Edge::Right)).unwrap());
     }
-    let last = start + RAIL_CHEVRON_ROWS as f32 - 1.0;
-    assert_eq!(
-        grip[RAIL_CHEVRON_ROWS],
-        CanvasRect::new(46.0, last + 4.0, 3.0, 1.0)
-    );
+    let slots: Vec<_> = state.tree().panes().iter().map(|(slot, _)| *slot).collect();
+    let first = usize::from(!edge);
+    assert!(state.set_railed(&slots[first..first + folds], true));
+    state
 }
 
-/// At the right window edge it points left, its box centred on the band
-/// less the inner edge on its left; folded flat under the toolbar it points
-/// down, the same glyph turned, with dashes 1 px along and 3 px across at a
-/// 3 px pitch, one per chart of the grid.
 #[test]
-fn the_chevron_points_the_way_the_pane_opens_and_turns_with_the_rail() {
-    let right = CanvasRect::new(1356.0, 80.0, COLLAPSED_PANE_WIDTH_PX, 722.0);
-    let marks = rail_marks(right, look(false, false, 0, [false, true]));
-    assert_eq!(
-        inked(&marks, RailInk::Edge),
-        [CanvasRect::new(1356.0, 80.0, 1.0, 722.0)]
-    );
-    // The band less its edge is x 1357..=1363, middle 1360: box 1358..=1362.
-    let grip = inked(&marks, RailInk::Grip);
-    assert_eq!(
-        across(&grip, false, 1356.0),
-        [5.0, 4.0, 3.0, 2.0, 3.0, 4.0, 5.0]
-    );
-
-    let top = CanvasRect::new(44.0, 80.0, 1320.0, COLLAPSED_PANE_WIDTH_PX);
-    let marks = rail_marks(top, look(true, true, 4, [true, false]));
-    assert_eq!(
-        inked(&marks, RailInk::Edge),
-        [CanvasRect::new(44.0, 87.0, 1320.0, 1.0)]
-    );
-    let grip = inked(&marks, RailInk::Grip);
-    assert_eq!(
-        across(&grip, true, 80.0),
-        [1.0, 2.0, 3.0, 4.0, 3.0, 2.0, 1.0]
-    );
-    assert!(
-        grip[..RAIL_CHEVRON_ROWS]
-            .iter()
-            .all(|row| row.w == 1.0 && row.h == 2.0)
-    );
-    let dashes = &grip[RAIL_CHEVRON_ROWS..];
-    assert_eq!(dashes.len(), 4, "one per chart of the grid");
-    assert_eq!(RAIL_DASH_PITCH_PX, 4.0, "a 1 px dash and a 3 px gap");
-    for pair in dashes.windows(2) {
-        assert_eq!(pair[1].x - pair[0].x, RAIL_DASH_PITCH_PX);
+fn the_handle_wears_the_mocks_sizes_centred_on_its_line() {
+    let both = [true, true];
+    for (name, charts, flat, lit, size, radius) in [
+        ("rest", 1, false, false, (4.0, 36.0), 2.0),
+        ("hovered", 1, false, true, (6.0, 52.0), 3.0),
+        ("counted", 3, false, false, (14.0, 36.0), 4.0),
+        ("counted, hovered", 3, false, true, (14.0, 36.0), 4.0),
+        ("flat", 1, true, false, (36.0, 4.0), 2.0),
+        ("flat, counted", 2, true, false, (36.0, 14.0), 4.0),
+    ] {
+        let rail = rail(charts, flat, 400.0, both);
+        let handle = rail.handle(CANVAS, lit);
+        assert_eq!((handle.rect.w, handle.rect.h), size, "{name}");
+        assert_eq!((handle.corners, handle.lit), ([radius; 4], lit), "{name}");
+        assert_eq!(handle.count, (charts > 1).then_some(charts), "{name}");
+        let (at, line) = (handle.rect, rail.line);
+        assert_eq!(at.x + at.w / 2.0, line.x + line.w / 2.0, "{name}");
+        assert_eq!(at.y + at.h / 2.0, line.y + line.h / 2.0, "{name}");
     }
-    assert!(
-        dashes
-            .iter()
-            .all(|dash| (dash.y, dash.w, dash.h) == (82.0, 1.0, 3.0))
-    );
 }
 
-/// A long side on the canvas's own edge shares the chrome's line there; a
-/// rail between two panes keeps both edges.
+/// At each edge, on a canvas shorter or narrower than it, the handle and its
+/// outline stay inside.
 #[test]
-fn a_side_on_the_canvas_edge_leaves_its_line_to_the_chrome() {
-    assert_eq!(
-        RailLook::on(LEFT, CANVAS, (false, true), 1).on_chrome,
-        [true, false]
-    );
-    let right = CanvasRect::new(1356.0, 80.0, COLLAPSED_PANE_WIDTH_PX, 722.0);
-    assert_eq!(
-        RailLook::on(right, CANVAS, (false, false), 1).on_chrome,
-        [false, true]
-    );
-    let top = CanvasRect::new(44.0, 80.0, 1320.0, COLLAPSED_PANE_WIDTH_PX);
-    assert_eq!(
-        RailLook::on(top, CANVAS, (true, true), 1).on_chrome,
-        [true, false]
-    );
-    let between = RailLook::on(INNER, CANVAS, (false, true), 1);
-    assert_eq!(between.on_chrome, [false, false]);
-    let edges = inked(&rail_marks(INNER, between), RailInk::Edge);
-    assert_eq!(
-        edges,
-        [
-            CanvasRect::new(600.0, 80.0, 1.0, 722.0),
-            CanvasRect::new(607.0, 80.0, 1.0, 722.0)
-        ]
-    );
-}
-
-/// Dashes stop at the cap; a rail too short for the chevron and its dashes
-/// drops the dashes, then keeps the chevron rows that fit; nothing ever
-/// lands outside the rail, however narrow.
-#[test]
-fn a_short_or_narrow_rail_keeps_every_mark_inside() {
-    let many = rail_marks(INNER, look(false, true, 12, [false, false]));
-    let grip = inked(&many, RailInk::Grip);
-    assert_eq!(grip.len(), RAIL_CHEVRON_ROWS + RAIL_MAX_DASHES);
-
-    let short = CanvasRect::new(0.0, 0.0, COLLAPSED_PANE_WIDTH_PX, 14.0);
-    let marks = rail_marks(short, look(false, true, 4, [false, false]));
-    assert_eq!(
-        inked(&marks, RailInk::Grip).len(),
-        RAIL_CHEVRON_ROWS,
-        "no dashes"
-    );
-
-    let tiny = CanvasRect::new(0.0, 0.0, COLLAPSED_PANE_WIDTH_PX, 3.0);
-    let marks = rail_marks(tiny, look(false, true, 4, [false, false]));
-    assert_eq!(inked(&marks, RailInk::Grip).len(), 3, "the rows that fit");
-    for across in [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0] {
-        for along in [3.0, 14.0, 722.0] {
-            for dashes in [0, 1, 4, 12] {
-                for flat in [false, true] {
-                    let rail = if flat {
-                        CanvasRect::new(10.0, 20.0, along, across)
-                    } else {
-                        CanvasRect::new(10.0, 20.0, across, along)
-                    };
-                    let chrome = [dashes % 2 == 0, dashes % 3 == 0];
-                    let look = look(flat, dashes % 2 == 0, dashes, chrome);
-                    for (at, _) in rail_marks(rail, look) {
-                        assert!(inside(at, rail), "{at:?} outside {rail:?}");
-                    }
-                }
+fn the_handle_never_leaves_the_canvas() {
+    let tiny = CanvasRect::new(44.0, 80.0, 10.0, 20.0);
+    for area in [CANVAS, tiny] {
+        for (flat, at, reach) in [
+            (false, area.x, [false, true]),
+            (false, area.right(), [true, false]),
+            (true, area.y, [false, true]),
+            (true, area.bottom(), [true, false]),
+        ] {
+            for (charts, lit) in [(1, false), (1, true), (3, false)] {
+                let mut rail = rail(charts, flat, at, reach);
+                (rail.line.w, rail.line.h) = (rail.line.w.min(area.w), rail.line.h.min(area.h));
+                let RailHandle { rect, outline, .. } = rail.handle(area, lit);
+                let [left, top, right, bottom] = outline;
+                assert!(rect.x - left >= area.x && rect.right() + right <= area.right());
+                assert!(rect.y - top >= area.y && rect.bottom() + bottom <= area.bottom());
             }
         }
     }
 }
 
-/// One rule for every painter: a rail lights while the pointer is on its
-/// hit area, stays lit while a drag it began is held, and stays at rest
+/// The press is 24 px across the line whatever stands beside it, all along an
+/// upright handle's stretch and the handle's own length on a flat one.
+#[test]
+fn a_press_is_24_px_across() {
+    for flat in [false, true] {
+        let (low, high) = if flat {
+            (CANVAS.y, CANVAS.bottom())
+        } else {
+            (CANVAS.x, CANVAS.right())
+        };
+        for (reach, line, from) in [
+            ([true, true], 400.0, 400.0 - COLLAPSED_HIT_PX / 2.0),
+            ([false, true], low, low),
+            ([true, false], high, high - COLLAPSED_HIT_PX),
+        ] {
+            let press = rail(1, flat, line, reach).press(CANVAS);
+            let (at, across, along) = if flat {
+                (press.y, press.h, press.w)
+            } else {
+                (press.x, press.w, press.h)
+            };
+            assert_eq!((at, across), (from, COLLAPSED_HIT_PX), "{reach:?} {flat}");
+            assert_eq!(along, if flat { HANDLE_LIT_PX.1 } else { CANVAS.h });
+        }
+    }
+}
+
+/// An upright handle stands clear of what is drawn beside its line, as near
+/// the middle as that leaves it, and lights without moving; what is out of
+/// its reach moves nothing.
+#[test]
+fn a_handle_stands_clear_of_the_chrome_beside_its_line() {
+    let right = CANVAS.right();
+    let rail = rail(1, false, right, [true, false]);
+    let middle = CANVAS.y + CANVAS.h / 2.0;
+    let band = |y: f32, h: f32| CanvasRect::new(CANVAS.x, y, CANVAS.w, h);
+    let (head, foot) = (band(CANVAS.y, 28.0), band(CANVAS.bottom() - 28.0, 28.0));
+    for (name, inner, centred) in [
+        ("one chart", vec![], true),
+        ("two stacked", vec![band(middle - 28.0, 56.0)], false),
+        ("off the middle", vec![band(middle + 90.0, 56.0)], true),
+        (
+            "far from the line",
+            vec![CanvasRect::new(CANVAS.x, middle - 28.0, 200.0, 56.0)],
+            true,
+        ),
+    ] {
+        let taken: Vec<_> = [head, foot].into_iter().chain(inner).collect();
+        let beside = Beside {
+            taken: taken.clone(),
+            ..Beside::default()
+        };
+        let RailStand { rail, area, .. } = rail.stand(CANVAS, &beside);
+        let press = rail.press(area);
+        let clear = |at: &CanvasRect| {
+            at.right() <= press.x || at.bottom() <= press.y || at.y >= press.bottom()
+        };
+        assert!(taken.iter().all(clear), "{name}: {press:?}");
+        let [rest, lit] = [false, true].map(|lit| rail.handle(area, lit).rect);
+        let centre = |at: CanvasRect| at.y + at.h / 2.0;
+        assert!((centre(rest) - centre(lit)).abs() < 1e-3, "{name}");
+        assert_eq!((rest.h, lit.h), (36.0, 52.0), "{name}: whole");
+        assert!(lit.y >= press.y && lit.bottom() <= press.bottom(), "{name}");
+        let off = (centre(rest) - middle).abs();
+        assert_eq!(off < 1e-3, centred, "{name}: {off} off the middle");
+        assert!(off < 60.0, "{name}: {off} off the middle");
+    }
+}
+
+/// One, two and three charts folded side by side: one line, one handle that
+/// names them all, 1 px between the open neighbours, and nothing at all when
+/// they folded against the canvas's edge.
+#[test]
+fn adjacent_folds_share_one_handle_and_one_divider() {
+    for folds in 1..=3 {
+        for edge in [false, true] {
+            let state = row(folds, edge);
+            let name = format!("{folds} folded, edge {edge}");
+            let rails = tree_rails(&state, CANVAS, CANVAS_DIVIDER_PX);
+            assert_eq!(rails.len(), 1, "{name}");
+            let rail = &rails[0].rail;
+            assert_eq!(rail.holds.panes(), folds, "{name}");
+            assert_eq!(rail.slots.len(), folds, "{name}");
+            assert_eq!(rail.divides(), !edge, "{name}");
+            let mut seats = Seats::default();
+            let bands = tree_bands(&state, &mut seats, CANVAS, CANVAS_DIVIDER_PX);
+            let open: Vec<_> = bands.iter().filter(|band| !band.railed).collect();
+            let spent: f32 = open.iter().map(|band| band.rect.w).sum();
+            let cost = if edge { 0.0 } else { CANVAS_DIVIDER_PX };
+            assert!((spent + cost - CANVAS.w).abs() < 1e-3, "{name}: {spent}");
+        }
+    }
+}
+
+/// Folds apart keep a handle each; one between two open charts is dragged by
+/// the seam after it, whichever a hand already holds on that line first.
+#[test]
+fn folds_apart_keep_their_own_handle_and_a_held_seam_keeps_its_drag() {
+    let mut state = row(1, false);
+    let slot = state.add(PaneKind::Time, CANVAS).unwrap();
+    state.dock(slot, DockTarget::Canvas(Edge::Right)).unwrap();
+    state.set_railed(&[slot], true);
+    let rails = tree_rails(&state, CANVAS, CANVAS_DIVIDER_PX);
+    assert_eq!(rails.len(), 2);
+    let at = |index| SeamAddress {
+        path: Vec::new(),
+        index,
+    };
+    assert_eq!(rails[0].address(None), Some(at(1)));
+    assert_eq!(rails[0].address(Some(&at(0))), Some(at(0)));
+    assert_eq!(
+        rails[0].address(Some(&at(2))),
+        Some(at(1)),
+        "another line's"
+    );
+    assert_eq!(rails[1].address(None), Some(at(2)), "at the edge");
+}
+
+/// The rail lights under the pointer and while its own drag is held, never
 /// while a drag that began anywhere else passes over it.
 #[test]
 fn a_rail_lights_on_hover_and_its_own_drag_never_on_another() {
@@ -203,114 +213,231 @@ fn a_rail_lights_on_hover_and_its_own_drag_never_on_another() {
     assert!(!rail_lit(false, false, true), "another drag elsewhere");
 }
 
-/// The words a rail says on hover and in the scene: a lone pane by its
-/// name, otherwise by count, then how to open it.
+/// The words a handle says on hover and in the scene: its panes by name while
+/// all are known, otherwise by count, then how to open them.
 #[test]
 fn a_rail_says_what_it_holds_and_how_to_open_it() {
-    let chart = RailHolds::of([PaneKind::Time]);
-    assert_eq!(
-        chart.words(|| Some("Time · 1m · WINQ26".to_owned())),
-        "Time · 1m · WINQ26 · drag to open"
-    );
-    assert_eq!(chart.words(|| None), "1 chart · drag to open");
-    let flow = RailHolds::of([PaneKind::Flow]);
-    assert_eq!(flow.words(|| None), "Order flow · drag to open");
-    let grid = RailHolds::of([PaneKind::Time; 4]);
-    assert_eq!(
-        (
-            grid.panes(),
-            grid.words(|| panic!("a grid is no lone pane"))
-        ),
-        (4, "4 charts · drag to open".to_owned())
-    );
-    let both = RailHolds::of([PaneKind::Time, PaneKind::Flow]);
-    assert_eq!(both.words(|| None), "2 panes · drag to open");
+    let (time, flow) = (PaneKind::Time, PaneKind::Flow);
+    let name = |name: &str| name.to_owned();
+    for (kinds, names, what) in [
+        (vec![time], vec![name("Time · 1m")], "Time · 1m"),
+        (vec![time], vec![], "1 chart"),
+        (vec![flow], vec![], "Order flow"),
+        (vec![time; 2], vec![name("1m"), name("5m")], "1m, 5m"),
+        (vec![time; 4], vec![name("1m")], "4 charts"),
+        (vec![time, flow], vec![], "2 panes"),
+    ] {
+        let words = RailHolds::of(kinds).words(&names);
+        assert_eq!(words, format!("{what} · click or drag to open"));
+    }
 }
 
-/// The grid's context side folded behind one rail: it holds four charts,
-/// points right, leaves its left line to the window's chrome, the seam
-/// beside it is no line, and the flow pane comes up to the rail's edge.
-#[test]
-fn the_grid_folded_behind_one_rail_holds_four_charts_and_its_neighbour_meets_it() {
-    let mut state = CanvasState::from_preset(preset("grid4+flow").unwrap());
-    assert!(state.fold_flow_side(false, true));
-    let rails = tree_rails(&state, CANVAS, CANVAS_DIVIDER_PX);
-    assert_eq!(rails.len(), 1);
-    assert_eq!(rails[0].holds, RailHolds::of([PaneKind::Time; 4]));
-    assert_eq!(state.side_rail_holds(false), rails[0].holds);
-    assert_eq!(state.side_rail_holds(true), RailHolds::of([PaneKind::Flow]));
-    assert_eq!(rails[0].look(CANVAS), look(false, true, 4, [true, false]));
-    let seams = tree_seams(&state, CANVAS, CANVAS_DIVIDER_PX);
-    let beside = (seams.iter())
-        .find(|seam| seam.rail.is_some())
-        .expect("the rail's seam");
-    assert!(!beside.is_line());
-    let open = CanvasState::from_preset(preset("grid4+flow").unwrap());
-    assert!((tree_seams(&open, CANVAS, CANVAS_DIVIDER_PX).iter()).all(TreeSeam::is_line));
-
-    let mut seats = Seats::default();
-    let bands = tree_bands(&state, &mut seats, CANVAS, CANVAS_DIVIDER_PX);
-    let flow = (bands.iter())
-        .find(|band| band.seat.is_none())
-        .expect("the flow band");
-    assert_eq!(flow.rect.x, rails[0].rect.right(), "no gutter");
-    assert_eq!(flow.rect.right(), CANVAS.right());
-}
-
-/// Flat under the toolbar: the chart below comes up to the rail's edge.
-#[test]
-fn a_flat_rails_neighbour_meets_it() {
-    let mut state = CanvasState::from_preset(preset("flow-over-time").unwrap());
-    assert!(state.fold_flow_side(true, true));
-    let rails = tree_rails(&state, CANVAS, CANVAS_DIVIDER_PX);
-    let mut seats = Seats::default();
-    let bands = tree_bands(&state, &mut seats, CANVAS, CANVAS_DIVIDER_PX);
-    let chart = (bands.iter()).find(|band| !band.railed).expect("the chart");
-    assert_eq!(chart.rect.y, rails[0].rect.bottom(), "no gutter");
-    assert_eq!(chart.rect.bottom(), CANVAS.bottom());
-}
-
-/// The charts beside the flow pane in its split are what its context rail
-/// holds: a chart docked beyond that split is not behind the rail.
+/// The charts beside the flow pane in its split are what its context handle
+/// holds: a chart docked beyond that split is not behind it.
 #[test]
 fn the_context_rail_holds_only_the_charts_in_the_flow_panes_split() {
     let mut state = CanvasState::from_preset(preset("time+flow").unwrap());
     let beyond = state.add(PaneKind::Time, CANVAS).unwrap();
-    assert!(
-        state
-            .dock(beyond, DockTarget::Canvas(Edge::Bottom))
-            .unwrap()
-    );
-    assert_eq!(
-        state.side_rail_holds(false),
-        RailHolds::of([PaneKind::Time])
-    );
-    assert!(state.fold_flow_side(false, true));
-    assert_eq!(
-        state.side_rail_holds(false),
-        RailHolds::of([PaneKind::Time])
-    );
+    let target = DockTarget::Canvas(Edge::Bottom);
+    assert!(state.dock(beyond, target).unwrap());
+    let chart = RailHolds::of([PaneKind::Time]);
+    for fold in [false, true] {
+        assert!(!fold || state.fold_flow_side(false, true));
+        let rail = state.side_rail(false, CANVAS);
+        assert_eq!((rail.holds, rail.reach), (chart, [false, true]));
+        assert!(!rail.slots.contains(&beyond));
+    }
+    let flow = state.side_rail(true, CANVAS);
+    assert_eq!(flow.holds, RailHolds::of([PaneKind::Flow]));
+    assert_eq!(flow.reach, [true, false]);
 }
 
-/// Three charts side by side, the middle one folded: both seams beside it
-/// name its rail, so a grab on either side lights it.
+/// On each edge the line is the canvas's outermost pixels, the handle flush
+/// against it with only its inner corners rounded and no outline on the line's
+/// side, at rest, lit and counted; the press reaches the edge.
 #[test]
-fn a_rail_between_two_seams_is_named_by_both() {
-    let mut state = CanvasState::from_preset(preset("charts-3").unwrap());
-    let seam = SeamAddress {
-        path: Vec::new(),
-        index: 0,
-    };
-    let mut held = None;
-    for _ in 0..16 {
-        state
-            .step_seam_drag(&mut held, (&seam, CANVAS.w / 16.0, false), CANVAS)
-            .unwrap();
+fn on_an_edge_the_handle_is_flush_with_a_line_along_it() {
+    let (left, top, right, bottom) = (CANVAS.x, CANVAS.y, CANVAS.right(), CANVAS.bottom());
+    let upright = |x| CanvasRect::new(x, top, 1.0, CANVAS.h);
+    let level = |y| CanvasRect::new(left, y, CANVAS.w, 1.0);
+    for (flat, at, reach, line, round, bare) in [
+        (false, left, [false, true], upright(left), [0, 1, 0, 1], 0),
+        (
+            false,
+            right,
+            [true, false],
+            upright(right - 1.0),
+            [1, 0, 1, 0],
+            2,
+        ),
+        (true, top, [false, true], level(top), [0, 0, 1, 1], 1),
+        (
+            true,
+            bottom,
+            [true, false],
+            level(bottom - 1.0),
+            [1, 1, 0, 0],
+            3,
+        ),
+    ] {
+        for (charts, lit) in [(1, false), (1, true), (3, false)] {
+            let stand = rail(charts, flat, at, reach).stand(CANVAS, &Beside::default());
+            assert_eq!(stand.line, Some(line));
+            let handle = stand.rail.handle(stand.area, lit);
+            let rect = handle.rect;
+            let touches = [
+                rect.x == line.right(),
+                rect.y == line.bottom(),
+                rect.right() == line.x,
+                rect.bottom() == line.y,
+            ];
+            assert!(touches[bare], "{rect:?} on {line:?}");
+            assert_eq!(handle.outline[bare], 0.0);
+            assert_eq!(handle.outline.iter().filter(|rim| **rim == 1.0).count(), 3);
+            assert_eq!(handle.corners.map(|r| i32::from(r > 0.0)), round);
+            let press = stand.rail.press(stand.area);
+            let deep = if flat { press.h } else { press.w };
+            assert_eq!(deep, COLLAPSED_HIT_PX);
+            let reached = [press.x, press.y, press.right(), press.bottom()][bare];
+            assert_eq!(reached, [left, top, right, bottom][bare]);
+        }
     }
-    let rails = tree_rails(&state, CANVAS, CANVAS_DIVIDER_PX);
-    assert_eq!(rails.len(), 1);
-    let seams = tree_seams(&state, CANVAS, CANVAS_DIVIDER_PX);
-    let beside: Vec<_> = seams.iter().filter_map(|seam| seam.rail).collect();
-    assert_eq!(beside.len(), 2, "a seam on each side");
-    assert!(beside.iter().all(|rail| rail.slot == rails[0].slot));
+    let focus = Some((CANVAS, 2.0));
+    let beside = Beside {
+        focus,
+        ..Beside::default()
+    };
+    let stand = rail(1, false, left, [false, true]).stand(CANVAS, &beside);
+    assert_eq!(stand.line, None, "the focus outline is the line there");
+    assert!(!stand.on_flow);
+    for (flat, at, reach, on) in [
+        (true, top, [false, true], true),
+        (true, bottom, [true, false], false),
+        (false, left, [false, true], false),
+    ] {
+        let beside = Beside {
+            flow: Some(CANVAS),
+            ..Beside::default()
+        };
+        let stand = rail(1, flat, at, reach).stand(CANVAS, &beside);
+        assert_eq!(stand.on_flow, on, "only the top lies on its header");
+    }
+}
+
+/// On the right edge one chart's handle keeps off the price labels, 9 px in
+/// from it; a count stands in the corner under the axis, off every price.
+#[test]
+fn a_handle_on_the_right_covers_no_price() {
+    let right = CANVAS.right();
+    let axis = CanvasRect::new(right - 70.0, CANVAS.y, 70.0, CANVAS.h - 54.0);
+    let strip = CanvasRect::new(CANVAS.x, CANVAS.bottom() - 28.0, CANVAS.w, 28.0);
+    let beside = Beside {
+        prices: vec![axis],
+        strips: vec![(strip, strip.x + 100.0)],
+        ..Beside::default()
+    };
+    let rail = |charts| rail(charts, false, right, [true, false]).stand(CANVAS, &beside);
+    let one = rail(1);
+    let lit = one.rail.handle(one.area, true);
+    assert!(right - (lit.rect.x - lit.outline[0]) <= 9.0);
+    let many = rail(3);
+    let RailHandle { rect, outline, .. } = many.rail.handle(many.area, false);
+    assert_eq!((rect.w, rect.h), HANDLE_SHORT_PX);
+    assert!(rect.y - outline[1] >= axis.bottom());
+    assert!(rect.bottom() + outline[3] <= strip.y);
+    let press = many.rail.press(many.area);
+    assert!(press.y >= axis.bottom() && press.bottom() <= strip.y);
+}
+
+/// At the bottom the handle is centred on the top of the row of layout tabs,
+/// beside them; with tabs all along, it stands above the row.
+#[test]
+fn a_handle_at_the_bottom_stands_on_the_tabs_row_and_never_on_a_tab() {
+    let strip = CanvasRect::new(CANVAS.x, CANVAS.bottom() - 28.0, CANVAS.w, 28.0);
+    let middle = CANVAS.x + CANVAS.w / 2.0;
+    for (name, end) in [
+        ("one tab", CANVAS.x + 120.0),
+        ("tabs past the middle", middle + 200.0),
+        ("tabs all along", CANVAS.right() - 20.0),
+    ] {
+        for charts in [1, 3] {
+            let beside = Beside {
+                strips: vec![(strip, end)],
+                ..Beside::default()
+            };
+            let rail = rail(charts, true, CANVAS.bottom(), [true, false]);
+            let stand = rail.stand(CANVAS, &beside);
+            let rect = stand.rail.handle(stand.area, false).rect;
+            let press = stand.rail.press(stand.area);
+            assert_eq!(stand.line, None, "{name}: the row draws its own");
+            for at in [rect, press] {
+                assert!(at.x >= end || at.bottom() <= strip.y, "{name}: {at:?}");
+            }
+            if name != "tabs all along" {
+                assert_eq!(rect.y + rect.h / 2.0, strip.y, "{name}");
+            }
+            if name == "one tab" {
+                assert_eq!(rect.x + rect.w / 2.0, middle, "{name}");
+            }
+        }
+    }
+}
+
+/// Beside the focused pane the handle is centred on its outline and the
+/// divider together and covers both, and cuts the line at each end.
+#[test]
+fn between_panes_the_handle_covers_the_focus_outline_too() {
+    let line = rail(1, false, 400.0, [true, true]).line;
+    let before = CanvasRect::new(CANVAS.x, CANVAS.y, line.x - CANVAS.x, CANVAS.h);
+    let after = CanvasRect::new(line.right(), CANVAS.y, 300.0, CANVAS.h);
+    for (focus, from, to) in [
+        (None, line.x, line.right()),
+        (Some(before), line.x - 2.0, line.right()),
+        (Some(after), line.x, line.right() + 2.0),
+    ] {
+        let beside = Beside {
+            focus: focus.map(|band| (band, 2.0)),
+            ..Beside::default()
+        };
+        let stand = rail(1, false, 400.0, [true, true]).stand(CANVAS, &beside);
+        let RailHandle { rect, outline, .. } = stand.rail.handle(stand.area, false);
+        assert_eq!(rect.x + rect.w / 2.0, (from + to) / 2.0, "{focus:?}");
+        assert!(rect.x <= from && rect.right() >= to, "{focus:?}");
+        assert_eq!((rect.w, rect.h), HANDLE_PX);
+        assert_eq!(outline, [1.0, 2.0, 1.0, 2.0]);
+        assert_eq!(stand.line, None);
+    }
+}
+
+/// Charts of one name are told apart by their place, or by number where no
+/// place says it; a name of its own stays as it is.
+#[test]
+fn folded_charts_of_one_name_say_where_each_stands() {
+    let tell = |state: &CanvasState, slots: &[PaneSlot], names: &[&str]| {
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        state.told_apart(slots, names).join(", ")
+    };
+    let slots = |state: &CanvasState| -> Vec<_> {
+        let panes = state.tree().panes().into_iter();
+        let charts = panes.filter(|(_, kind)| *kind == PaneKind::Time);
+        charts.map(|(slot, _)| slot).collect()
+    };
+    let stack = CanvasState::from_preset(preset("stack3+flow").unwrap());
+    let charts = slots(&stack);
+    let said = tell(&stack, &charts, &["1m", "1m", "1m"]);
+    assert_eq!(said, "1m · upper, 1m · middle, 1m · lower");
+    assert_eq!(
+        tell(&stack, &charts, &["1m", "5m", "1m"]),
+        "1m · upper, 5m, 1m · lower"
+    );
+    let row = row(2, true);
+    let charts = slots(&row);
+    assert_eq!(
+        tell(&row, &charts[..2], &["1m", "1m"]),
+        "1m · left, 1m · right"
+    );
+    let grid = CanvasState::from_preset(preset("grid4+flow").unwrap());
+    let charts = slots(&grid);
+    let said = tell(&grid, &charts, &["1m"; 4]);
+    assert_eq!(said, "1m · 1, 1m · 2, 1m · 3, 1m · 4");
 }

@@ -482,7 +482,7 @@ fn a_quick_range_profile_released_past_the_newest_tick_bar_is_placed() {
         .chart_area
         .expect("the chart was laid out")
         .egui();
-    let history_right = pane.frame.candles_right.expect("the candles were laid out");
+    let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     let x_at = |bar: f32| {
         pane.model
             .viewport

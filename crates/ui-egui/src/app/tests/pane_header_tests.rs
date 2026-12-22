@@ -311,3 +311,41 @@ fn key_look(shapes: &[egui::Shape], key: egui::Rect) -> KeyLook {
 
 #[path = "flow_lights_tests.rs"]
 mod flow_lights_tests;
+
+/// The time chart folded at the left edge, and the Trail closed on that same
+/// edge: two handles, each opening its own.
+#[test]
+fn a_fold_and_a_closed_trail_on_one_edge_each_open() {
+    for trail in [true, false] {
+        let (mut h, _events, _commands) = context_harness();
+        let tab = h.state_mut().active_tab_mut();
+        tab.tape_mut()
+            .set_lane_fold(quantick_orderflow::LaneFold::Candles);
+        assert!(tab.canvas.fold(false, true));
+        h.run_steps(3);
+        let rest = crate::theme::get(&h.ctx).color(quantick_appearance::Token::FoldHandle);
+        let mut handles: Vec<_> = (painted_rects(h.output()).into_iter())
+            .filter(|shape| shape.fill == rest)
+            .map(|shape| shape.rect)
+            .collect();
+        handles.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        assert_eq!(handles.len(), 2, "{handles:?}");
+        assert!(handles[0].bottom() < handles[1].top(), "{handles:?}");
+        let lane = crate::pane::lane_rail::painted_rail(&h.state().active_tab().flow_pane);
+        let lane = lane.expect("the Trail's handle").1;
+        let find = |at: &&egui::Rect| at.intersects(lane) == trail;
+        let at = handles.iter().find(find).expect("each its own").center();
+        let moved = vec![egui::Event::PointerMoved(at)];
+        step_with(&mut h, [moved.clone(), moved]);
+        let lit = crate::theme::get(&h.ctx).color(quantick_appearance::Token::FoldHandleHover);
+        let mut shapes = painted_rects(h.output()).into_iter();
+        let on = shapes.any(|shape| shape.fill == lit && shape.rect.contains(at));
+        assert!(on, "lit under the pointer");
+        click(&mut h, at);
+        h.step();
+        let tab = h.state_mut().active_tab_mut();
+        assert_eq!(tab.canvas.folds().0, trail, "the chart");
+        let lane = &tab.tape_mut().cached_config().live_lane;
+        assert_eq!(lane.fold_rail(900.0).is_none(), trail, "the Trail");
+    }
+}

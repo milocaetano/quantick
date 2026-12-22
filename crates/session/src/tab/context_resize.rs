@@ -72,7 +72,7 @@ impl TabCanvas {
         let (column, heights) = self
             .context_column(time_panes)
             .ok_or(ContextResizeError::NotDrawn)?;
-        let dividers = split::split_column(column.y, column.h, heights)
+        let dividers = split::split(column.y, column.h, heights)
             .dividers()
             .to_vec();
         let index = self.context_stack.pair_index(&request)?;

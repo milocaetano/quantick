@@ -360,11 +360,7 @@ fn a_folded_stacked_chart_survives_a_workspace_switch() {
     );
     let (_, bands) =
         crate::shell::canvas::context_stack_geometry(canvas, &tab.time_panes).expect("the stack");
-    let painted = bands.panes[1].height();
-    assert!(
-        (painted - crate::canvas_layout::COLLAPSED_PANE_WIDTH_PX).abs() < 0.5,
-        "{painted}"
-    );
+    assert_eq!(bands.panes[1].height(), 0.0);
     let live = live_recipe(&app.runtime, first).expect("an open tab");
     assert_eq!(live.context_panes_collapsed, [false, true], "the capture");
     assert_eq!(

@@ -2,9 +2,7 @@
 //! carve, which only turns these spans into rectangles.
 
 use super::*;
-use crate::canvas_layout::{
-    COLLAPSE_AT_PX, COLLAPSED_HIT_PX, COLLAPSED_PANE_WIDTH_PX, MIN_PANE_WIDTH_PX,
-};
+use crate::canvas_layout::{COLLAPSE_AT_PX, MIN_PANE_WIDTH_PX};
 
 /// The canvas the row tests carve: 1000 px from the left edge.
 const CANVAS: Span = (0.0, 1000.0);
@@ -13,13 +11,13 @@ fn extent((from, to): Span) -> f32 {
     to - from
 }
 
-/// The row as the app carves it: the plain split, no rails met.
+/// The row as the app carves it: the plain split.
 fn split_row(area: Span, widths: &[PaneWidth]) -> Split {
     split(area.0, extent(area), widths)
 }
 
 fn column(area: Span, heights: &[PaneWidth]) -> Split {
-    split_column(area.0, extent(area), heights)
+    split(area.0, extent(area), heights)
 }
 
 /// The row spends the canvas exactly once, whatever it holds. A sliver of
@@ -118,25 +116,6 @@ fn a_three_pane_row_carves_two_seams_in_order() {
 }
 
 #[test]
-fn a_collapsed_pane_takes_its_rail_and_no_more() {
-    let area = CANVAS;
-    let areas = split_row(
-        area,
-        &[PaneWidth::Collapsed { restore: 0.35 }, PaneWidth::Auto],
-    );
-    let rail = extent(areas.panes()[0]);
-    assert!(
-        (rail - COLLAPSED_PANE_WIDTH_PX).abs() < 1.0,
-        "a collapsed pane is a rail, got {rail} px"
-    );
-    assert!(
-        rail > 0.0,
-        "a collapsed pane is never zero — there would be nothing left to click"
-    );
-    assert_spends_the_canvas(area, &areas);
-}
-
-#[test]
 fn every_pane_collapsed_still_spends_the_canvas() {
     let area = CANVAS;
     let widths = vec![PaneWidth::Collapsed { restore: 0.25 }; 3];
@@ -175,47 +154,6 @@ fn an_empty_row_draws_nothing() {
     let areas = split_row(CANVAS, &[]);
     assert!(areas.panes().is_empty());
     assert!(areas.dividers().is_empty());
-}
-
-/// The rail is near-zero without being zero, and that gap is the whole
-/// design: a pane with no width has no handle, and a pane with no handle
-/// cannot be brought back from the canvas it left.
-#[test]
-fn a_collapsed_pane_is_a_sliver_of_the_canvas_but_never_none_of_it() {
-    let area = (0.0, 1920.0);
-    let areas = split_row(
-        area,
-        &[PaneWidth::Collapsed { restore: 0.35 }, PaneWidth::Auto],
-    );
-    let share = extent(areas.panes()[0]) / extent(area);
-    assert!(
-        share < 0.01,
-        "a rail taking {share} of the canvas is not a rail"
-    );
-    assert!(
-        extent(areas.panes()[0]) > 0.0,
-        "a rail with no width is the bug this exists to prevent"
-    );
-}
-
-/// The hit area is bigger than the paint, and by enough to clear the floor
-/// a pointer target is held to.
-#[test]
-fn the_rail_can_be_hit_even_though_it_is_thin() {
-    // Read off a rail the splitter actually produced, rather than
-    // comparing two literals: what matters is how far the hit area has to
-    // reach past the paint that exists.
-    let painted = extent(
-        split_row(
-            (0.0, 1920.0),
-            &[PaneWidth::Collapsed { restore: 0.35 }, PaneWidth::Auto],
-        )
-        .panes()[0],
-    );
-    assert!(
-        COLLAPSED_HIT_PX > painted,
-        "the hit area must reach past the {painted}px it paints"
-    );
 }
 
 /// The gesture that dismisses a pane has to be reachable before the pane's
@@ -276,17 +214,4 @@ fn a_column_splits_where_a_row_of_the_same_shares_would() {
         extent(column.panes()[0])
     );
     assert!((extent(row.dividers()[0]) - extent(column.dividers()[0])).abs() < 1e-3);
-}
-
-#[test]
-fn a_collapsed_pane_in_a_column_is_the_same_rail_a_row_gives() {
-    let areas = column(
-        (0.0, 900.0),
-        &[PaneWidth::Collapsed { restore: 0.5 }, PaneWidth::Auto],
-    );
-    assert!(
-        (extent(areas.panes()[0]) - COLLAPSED_PANE_WIDTH_PX).abs() < 1e-3,
-        "a stacked rail came out {} px",
-        extent(areas.panes()[0])
-    );
 }

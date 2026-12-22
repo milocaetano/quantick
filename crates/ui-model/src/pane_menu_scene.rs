@@ -3,6 +3,7 @@
 //! points. Icon glyph strings come from the caller's icon font.
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
 use quantick_appearance::{FontFamily, FontRole, Token};
+use quantick_workspace::canvas::{PaneMenuItem, PaneSlot};
 
 /// Hover patch corner radius shared by the ⋯ door, menu rows and strip restore.
 const HOVER_ROUNDING_PX: f32 = 4.0;
@@ -115,6 +116,84 @@ pub fn menu_row(
         wrap: None,
     }));
     prims
+}
+
+/// A row of the list a handle of folded charts hangs, and the list's least
+/// width.
+pub const FOLD_ROW_PX: f32 = 30.0;
+const FOLD_LIST_PX: f32 = 120.0;
+const FOLD_LIST_GAP_PX: f32 = 8.0;
+const FOLD_LABEL_INSET_PX: f32 = 8.0;
+
+/// The list's rows for the folded charts `rows`, in their handle's order: each
+/// opens its own chart, then the last opens them all in `order`, the one that
+/// gives each its size back. A row is what it opens, its words and its control id.
+pub fn fold_rows<'a>(
+    rows: &'a [(PaneSlot, String)],
+    order: &'a [PaneSlot],
+) -> impl Iterator<Item = (&'a [PaneSlot], &'a str, String)> {
+    let each = rows.iter().map(|(slot, name)| {
+        let id = format!("pane_menu.{slot}.{}", PaneMenuItem::Restore.id());
+        (std::slice::from_ref(slot), name.as_str(), id)
+    });
+    let all = rows.first();
+    let all = all.map(|(key, _)| (order, "Open all", format!("pane_menu.{key}.open_all")));
+    each.chain(all)
+}
+
+/// How wide the list stands for these `names`.
+#[must_use]
+pub fn fold_list_width<'a>(names: impl Iterator<Item = &'a str>, measure: &dyn TextMeasure) -> f32 {
+    let width = |name| measure.measure(name, FontRole::Body, ROW_GLYPH_PX)[0];
+    let widest = names.map(width).fold(0.0, f32::max);
+    (widest + 2.0 * FOLD_LABEL_INSET_PX)
+        .max(FOLD_LIST_PX)
+        .ceil()
+}
+
+/// Where that list hangs, `width` wide, from the `handle` it names, into the
+/// `canvas`: beside an upright handle, after it where there is room, and under
+/// or over a flat one. A point and what of the list stands there.
+#[must_use]
+pub fn fold_list_at(handle: [f32; 4], canvas: [f32; 4], width: f32) -> ([f32; 2], Align) {
+    let [left, top, right, bottom] = handle;
+    let middle = [(left + right) / 2.0, (top + bottom) / 2.0];
+    let gap = FOLD_LIST_GAP_PX;
+    if right - left > bottom - top {
+        if middle[1] < (canvas[1] + canvas[3]) / 2.0 {
+            ([middle[0], bottom + gap], Align::TopCentre)
+        } else {
+            ([middle[0], top - gap], Align::BottomCentre)
+        }
+    } else if right + width + 2.0 * gap < canvas[2] {
+        ([right + gap, middle[1]], Align::Left)
+    } else {
+        ([left - gap, middle[1]], Align::Right)
+    }
+}
+
+/// One row of that list: hover patch and label, under a rule where it opens
+/// them `all`.
+#[must_use]
+pub fn fold_row(rect: [f32; 4], hovered: bool, label: &str, all: bool) -> Vec<ScenePrim> {
+    let rule = ScenePrim::Rect(
+        [rect[0], rect[1], rect[2], rect[1] + 1.0],
+        0.0,
+        Token::Border.into(),
+    );
+    let hover = ScenePrim::Rect(rect, HOVER_ROUNDING_PX, Token::HoverFill.into());
+    let words = ScenePrim::FixedText(FixedRun {
+        at: [rect[0] + FOLD_LABEL_INSET_PX, (rect[1] + rect[3]) / 2.0],
+        text: label.to_owned(),
+        ink: Token::TextPrimary.into(),
+        align: Align::Left,
+        font: fixed_proportional(ROW_GLYPH_PX),
+        wrap: None,
+    });
+    (hovered.then_some(hover).into_iter())
+        .chain(all.then_some(rule))
+        .chain([words])
+        .collect()
 }
 
 /// A minimized chart's strip: backdrop, edge rule, restore chevron (with hover

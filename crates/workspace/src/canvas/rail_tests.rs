@@ -90,7 +90,7 @@ fn a_click_on_a_column_rail_changes_nothing() {
         let edge = if flow { WIDTH } else { 0.0 };
         column_drag_to(&mut state, &mut split, (0.3 * WIDTH, edge));
         let (before, was) = (state.clone(), split);
-        let rail = if flow { WIDTH - 8.0 } else { 4.0 };
+        let rail = if flow { WIDTH } else { 0.0 };
         let mut hold = None;
         let pressed = state.column_hand((&mut hold, &mut split), held(0.0, true), (rail, WIDTH));
         let released = state.column_hand((&mut hold, &mut split), let_go(), (rail, WIDTH));
@@ -152,7 +152,7 @@ fn a_column_drag_fold_reopens_by_call_at_the_split_before_the_fold() {
         assert_eq!(state.flow_side_folds(), (false, false), "{name}: open");
         assert!((split - 0.3).abs() < EPS, "{name}: at the split, {split}");
         column_drag_to(&mut state, &mut split, (0.3 * WIDTH, edge));
-        let rail = if flow { WIDTH - 8.0 } else { 4.0 };
+        let rail = if flow { WIDTH } else { 0.0 };
         column_drag_to(&mut state, &mut split, (rail, 0.5 * WIDTH));
         assert_eq!(
             state.flow_side_folds(),
@@ -521,4 +521,203 @@ fn a_context_expand_without_a_flow_pane_opens_every_rail() {
     assert_eq!(flow.flow_side_folds(), (true, false));
     assert!(flow.fold_context(false));
     assert_eq!(flow, canvas("time+time+flow"));
+}
+
+/// Each open chart's share of the root split, as the canvas lays it out.
+fn part(state: &CanvasState, slot: PaneSlot) -> f32 {
+    let rects = state.rects(AREA);
+    rects.iter().find(|(held, _)| *held == slot).unwrap().1.w / AREA.w
+}
+
+/// Four charts in a row at 20, 30, 20 and 30 % of it.
+fn four() -> CanvasState {
+    let mut state = canvas("charts-2");
+    for _ in 0..2 {
+        let slot = state.add(PaneKind::Time, AREA).unwrap();
+        state.dock(slot, DockTarget::Canvas(Edge::Right)).unwrap();
+    }
+    if let PaneTree::Split { shares, .. } = state.tree_mut() {
+        *shares.to_mut() = vec![0.2, 0.3, 0.2, 0.3];
+    }
+    state
+}
+
+fn click(state: &mut CanvasState, slot: PaneSlot) {
+    let drawn = Drawn {
+        area: AREA,
+        columns: false,
+    };
+    let done = state.execute(None, drawn, CanvasCommand::Restore { slot });
+    assert_eq!(done, Ok((true, Some(slot))));
+}
+
+/// One, two and three neighbours dragged shut one after another: a click on
+/// any one gives it the part of the row it had, the others staying folded, and
+/// all of them opened last folded first are the row as it was.
+#[test]
+fn a_click_opens_a_fold_at_the_size_it_had() {
+    for folds in 1..=3 {
+        let whole = four();
+        let slots: Vec<_> = whole.tree().panes().iter().map(|(slot, _)| *slot).collect();
+        let mut shut = whole.clone();
+        let mut was = Vec::new();
+        for (seam, slot) in slots[..folds].iter().enumerate() {
+            was.push(part(&shut, *slot));
+            drag(&mut shut, &root(seam), -AREA.w);
+        }
+        assert_eq!(shut.railed().len(), folds);
+        for (at, slot) in slots[..folds].iter().enumerate() {
+            let mut one = shut.clone();
+            click(&mut one, *slot);
+            assert_eq!(one.railed().len(), folds - 1, "only the one clicked");
+            let now = part(&one, *slot);
+            assert!(
+                (now - was[at]).abs() < 1e-3,
+                "{folds}, {at}: {now} was {was:?}"
+            );
+        }
+        let order = shut.reopening(&slots[..folds]);
+        assert_eq!(order.len(), folds);
+        order.iter().for_each(|slot| click(&mut shut, *slot));
+        for slot in slots {
+            let now = (part(&shut, slot) - part(&whole, slot)).abs();
+            assert!(now < 1e-3, "{folds}: all open");
+        }
+    }
+}
+
+/// So does a click in a split whose shares do not sum to one, the presets',
+/// with the neighbour it traded with folded since.
+#[test]
+fn a_click_opens_at_its_size_whatever_the_shares_sum_to() {
+    for first in [1.0, 0.8] {
+        let mut state = canvas("charts-3");
+        if let PaneTree::Split { shares, .. } = state.tree_mut() {
+            *shares.to_mut() = vec![first, 2.0 - first, 1.0];
+        }
+        let slot = state.tree().panes()[0].0;
+        let was = part(&state, slot);
+        drag(&mut state, &root(0), -AREA.w);
+        drag(&mut state, &root(1), -AREA.w);
+        assert_eq!(state.railed().len(), 2);
+        click(&mut state, slot);
+        let now = part(&state, slot);
+        assert!((now - was).abs() < 1e-3, "{now} was {was}");
+    }
+}
+
+/// A fold with nothing left of its size opens at an even part of its split,
+/// and one whose size is under a pane's least opens at that least.
+#[test]
+fn a_click_with_no_size_remembered_opens_at_the_default_and_never_under_the_floor() {
+    for (left, opened) in [(0.0, 0.5), (0.01, MIN_TREE_PANE_PX / AREA.w)] {
+        let mut state = canvas("charts-2");
+        if let PaneTree::Split { shares, .. } = state.tree_mut() {
+            *shares.to_mut() = vec![1.0 - left, left];
+        }
+        state.set_railed(&[1], true);
+        click(&mut state, 1);
+        let now = part(&state, 1);
+        assert!((now - opened).abs() < 1e-3, "{left}: {now}");
+    }
+}
+
+/// Charts folded behind one handle by one drag open one at a time by name, in
+/// the part their side had; opening the rest gives the layout back.
+#[test]
+fn a_click_opens_one_chart_of_a_folded_group() {
+    let whole = canvas("grid4+flow");
+    let mut state = whole.clone();
+    drag(&mut state, &root(0), -AREA.w);
+    let side = |state: &CanvasState| 1.0 - part(state, 4);
+    click(&mut state, 2);
+    assert_eq!(
+        state.railed().iter().copied().collect::<Vec<_>>(),
+        [0, 1, 3]
+    );
+    assert!(
+        (side(&state) - side(&whole)).abs() < 1e-3,
+        "the side's width"
+    );
+    for slot in [0, 1, 3] {
+        click(&mut state, slot);
+    }
+    for (slot, rect) in whole.rects(AREA) {
+        let now = state.rects(AREA)[slot as usize].1;
+        assert!((now.w - rect.w).abs() < 0.5 && (now.h - rect.h).abs() < 0.5);
+    }
+}
+
+/// A drag from the handle opens the fold beside the side it is pulled over,
+/// its boundary exactly under the pointer wherever the press landed, the other
+/// folds staying; carried back before letting go, it folds again.
+#[test]
+fn a_drag_ends_with_the_boundary_under_the_pointer() {
+    // A row of open, folded.., open or folded.., open; the way pulled; the
+    // fold that opens.
+    for (folded, way, opens) in [
+        (1..2, 300.0, 1),
+        (1..2, -300.0, 1),
+        (1..3, 300.0, 2),
+        (1..3, -300.0, 1),
+        (0..3, 500.0, 2),
+        (1..4, -500.0, 1),
+    ] {
+        let mut state = four();
+        let slots: Vec<_> = state.tree().panes().iter().map(|(slot, _)| *slot).collect();
+        state.set_railed(&slots[folded.clone()], true);
+        let shut = state.clone();
+        let rail = tree_rails(&state, AREA, CANVAS_DIVIDER_PX)[0].clone();
+        let (line, seam) = (rail.rail.at(), rail.address(None).unwrap());
+        for grab in [-9.0, 0.0, 9.0] {
+            let name = format!("{folded:?} by {way}, pressed {grab} off");
+            let press = Hand {
+                grab,
+                ..held(0.0, true)
+            };
+            let mut hold = None;
+            state.seam_hand(&mut hold, (&seam, press), AREA);
+            for _ in 0..16 {
+                state.seam_hand(&mut hold, (&seam, held(way / 16.0, false)), AREA);
+            }
+            assert!(!state.railed().contains(&slots[opens]), "{name}: open");
+            assert_eq!(state.railed().len(), folded.len() - 1, "{name}");
+            let rects = state.rects(AREA);
+            let opened = rects
+                .iter()
+                .find(|(slot, _)| *slot == slots[opens])
+                .unwrap();
+            let edge = if way > 0.0 {
+                opened.1.right()
+            } else {
+                opened.1.x
+            };
+            assert!((edge - (line + grab + way)).abs() < 0.5, "{name}: {edge}");
+            for _ in 0..16 {
+                state.seam_hand(&mut hold, (&seam, held(-way / 16.0, false)), AREA);
+            }
+            state.seam_hand(&mut hold, (&seam, let_go()), AREA);
+            assert_eq!(state.railed(), shut.railed(), "{name}: folded again");
+            state = shut.clone();
+        }
+    }
+}
+
+/// The column painter's side opens under the pointer too, from the canvas's
+/// edge.
+#[test]
+fn a_column_side_opens_under_the_pointer() {
+    for (flow, edge, grab, by) in [(false, 0.0, 14.0, 500.0), (true, WIDTH, -14.0, -500.0)] {
+        let mut state = canvas("time+flow");
+        assert!(state.fold_flow_side(flow, true));
+        let (mut hold, mut split) = (None, 0.3);
+        let press = Hand {
+            grab,
+            ..held(0.0, true)
+        };
+        state.column_hand((&mut hold, &mut split), press, (edge, WIDTH));
+        state.column_hand((&mut hold, &mut split), held(by, false), (edge, WIDTH));
+        assert_eq!(state.flow_side_folds(), (false, false));
+        assert!((split * WIDTH - (edge + grab + by)).abs() < 0.5, "{split}");
+    }
 }

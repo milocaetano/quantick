@@ -51,20 +51,9 @@ pub(crate) struct CanvasUi {
     pub(crate) canvas_divider: Option<egui::Rect>,
     #[cfg(test)]
     pub(crate) context_dividers: SmallVec<[egui::Rect; crate::canvas_layout::MAX_CONTEXT_PANES]>,
-    #[cfg(test)]
-    pub(crate) collapsed_rail: Option<egui::Rect>,
 }
 
 impl CanvasUi {
-    /// The flow column's rail, while that column is the folded one.
-    #[cfg(test)]
-    pub(crate) fn flow_rail(
-        &self,
-        canvas: &quantick_session::tab::layout::TabCanvas,
-    ) -> Option<egui::Rect> {
-        canvas.folds().1.then_some(self.collapsed_rail).flatten()
-    }
-
     /// Hold a floating chart as the `QUANTICK_CANVAS_HOLD` hook asks.
     #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) fn hold_from_hook(&mut self, canvas: &quantick_session::tab::layout::TabCanvas) {
