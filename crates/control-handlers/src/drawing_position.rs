@@ -18,8 +18,9 @@ use quantick_drawings::position_edit::{
 use quantick_drawings::position_text::ratio_button;
 use quantick_drawings::{
     Drawing, DrawingId, DrawingTool, Drawings, PositionPayload, PositionSide, PresetContext,
-    PresetHost, parse_rgb_hex, position_plan, rgb_hex,
+    PresetHost, position_plan,
 };
+use quantick_workspace::workspace_colour::{hex, parse_hex};
 
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
@@ -133,7 +134,7 @@ fn number(value: &CanonicalDecimal) -> Result<f64, ControlError> {
 }
 
 fn colour(text: &str) -> Result<[u8; 3], ControlError> {
-    parse_rgb_hex(text).ok_or_else(|| invalid("a colour is #RRGGBB"))
+    parse_hex(text).ok_or_else(|| invalid("a colour is #RRGGBB"))
 }
 
 /// The edits `input` asks for, in a fixed order, or why one is malformed.
@@ -195,8 +196,8 @@ pub fn set(
 fn look(payload: &PositionPayload, ratio: f64) -> Result<PositionLook, ControlError> {
     let custom = quantick_drawings::position_preset_of(ratio).is_none();
     Ok(PositionLook {
-        target_color: rgb_hex(payload.target_rgb),
-        stop_color: rgb_hex(payload.stop_rgb),
+        target_color: hex(payload.target_rgb),
+        stop_color: hex(payload.stop_rgb),
         zone_opacity_pct: payload.zone_opacity_pct,
         ratio: measure(ratio)?,
         custom,

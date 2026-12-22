@@ -123,6 +123,20 @@ fn a_colour_word_is_a_preset_name_or_a_hex_code() {
     }
 }
 
+/// The one `#RRGGBB` rule: the hash, then six hex digits in either case.
+#[test]
+fn a_hex_colour_is_a_hash_and_six_hex_digits() {
+    for good in ["#D63031", "#d63031", "#d6303A", "#000000", "#FFFFFF"] {
+        assert_eq!(parse_hex(good).map(hex), Some(good.to_uppercase()));
+    }
+    for bad in [
+        "", "#", "#-1-2-3", "# 1 2 3", "#d6303é", "#+1+2+3", "#zz3031", "#d6303", "#d630311",
+        "d63031", "#d63é1",
+    ] {
+        assert_eq!(parse_hex(bad), None, "{bad:?}");
+    }
+}
+
 /// #978's eight words, each to its nearest preset one to one.
 #[test]
 fn the_eight_old_words_map_through_the_fixed_table() {

@@ -137,3 +137,30 @@ fn a_defined_profile_with_falling_cuts_or_a_bad_colour_is_refused() {
         assert!(error.contains(refusal), "{error}");
     }
 }
+
+/// Every malformed ramp colour is refused by name; a good one reads the same
+/// in either case.
+#[test]
+fn a_ramp_colour_is_a_hash_and_six_hex_digits() {
+    let ramp_ending = |colour: &str| {
+        config(&format!(
+            r##"symbol_heat_profiles = {{ "AAAUSDT" = "quiet" }}
+
+[heat_profiles.quiet]
+band_cuts = [0.5, 0.8, 0.9, 0.93, 0.95, 0.96, 0.97, 0.975, 0.98, 0.985, 0.99, 0.992, 0.994, 0.996, 0.998]
+ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#606060", "#707070", "{colour}"]
+"##
+        ))
+    };
+    for bad in [
+        "#+1+2+3", "#zz3031", "#d6303", "#d630311", "d63031", "#d63é1",
+    ] {
+        let error = ramp_ending(bad).unwrap_err().to_string();
+        let refusal = format!("the ramp colour '{bad}', which is not #RRGGBB");
+        assert!(error.contains(&refusal), "{error}");
+    }
+    for good in ["#AB12EF", "#ab12ef"] {
+        let quiet = ramp_ending(good).unwrap().heat_profile("spot", "AAAUSDT");
+        assert_eq!(quiet.ramp_rgb(1.0), Some([0xAB, 0x12, 0xEF]), "{good}");
+    }
+}
