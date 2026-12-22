@@ -14,7 +14,6 @@ use quantick_chart::indicator_views::MIN_PANE_HEIGHT_PX;
 use quantick_chart_interaction::pane_menu::Entry;
 use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
 
-use super::canvas_gestures::navigate;
 use super::{ChartPane, PaneChrome};
 use quantick_chart_interaction::pane::Intent;
 use quantick_chart_interaction::pane_axis::{AxisGesture, IndicatorGesture, ScaleTarget};
@@ -202,7 +201,7 @@ fn live_chip(pane: &mut ChartPane, ui: &egui::Ui, chip: Option<egui::Rect>, tape
             canvas,
             repeat,
         };
-        navigate(pane, back);
+        pane.core.navigate(back);
     }
 }
 
@@ -243,7 +242,8 @@ fn time_strip(
     if strip.double_clicked() {
         pane.reset_time_axis(tape);
     }
-    navigate(pane, Intent::Axis(AxisGesture::Time { drag, scroll, tape }));
+    pane.core
+        .navigate(Intent::Axis(AxisGesture::Time { drag, scroll, tape }));
     strip
 }
 
@@ -303,7 +303,7 @@ pub(super) fn handle_axis_gestures(
         pane.price_view.is_inverted(),
         pane.price_view.drag_flip_span(auto, pane.frame.flip_span),
     );
-    navigate(pane, intent);
+    pane.core.navigate(intent);
     // The axis's own menu: about the scale and what is written on it, not the canvas (the layer
     // menu stays the canvas's right-click). The compass's price half is offered here because
     // this is where a trader looks for something about *this* axis, and where the mark it
@@ -463,6 +463,6 @@ pub(super) fn handle_indicator_pane_gestures(
         intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, plot));
     }
     for intent in intents {
-        navigate(pane, intent);
+        pane.core.navigate(intent);
     }
 }

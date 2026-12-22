@@ -390,7 +390,7 @@ impl crate::axis_pane::AxisPane for Unreached {
     fn show_live_overview(&mut self) -> bool {
         match *self {}
     }
-    fn centre_live(&mut self, _: bool) -> bool {
+    fn centre_live(&mut self, _: bool, _: bool) -> bool {
         match *self {}
     }
     fn framing(&self) -> ViewportSnapshot {
