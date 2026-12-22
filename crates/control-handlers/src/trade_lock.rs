@@ -44,7 +44,9 @@ use serde_json::{Value, json};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
-use crate::trade::{PaperHost, TRADE, TradeDesk, no_chart_open};
+use crate::lend::Lend;
+use crate::trade::{Paper, TRADE, TradeDesk, no_chart_open};
+use quantick_control_wire::command::CommandId;
 use quantick_control_wire::trade_lock::{
     CHANGED_EVENT_KIND, LOCK_NOW_CAPABILITY_ID, LOCKED_EVENT_KIND, MARK_EVENT_KIND,
     MARK_READ_CAPABILITY_ID, MARK_SET_CAPABILITY_ID, READ_CAPABILITY_ID, RESTORE_CAPABILITY_ID,
@@ -92,8 +94,8 @@ pub struct LockSetInput {
 }
 
 /// The lock the active desk's account answers to.
-fn active_lock<H: PaperHost + ?Sized>(host: &mut H) -> Result<LockHandle, ControlError> {
-    let owner = host.paper();
+fn active_lock<H: Lend<Paper> + ?Sized>(host: &mut H) -> Result<LockHandle, ControlError> {
+    let owner = host.lend();
     let desk = owner.active_desk().ok_or_else(no_chart_open)?;
     desk.account().trading_lock().cloned().ok_or_else(|| {
         known_error(
@@ -104,7 +106,7 @@ fn active_lock<H: PaperHost + ?Sized>(host: &mut H) -> Result<LockHandle, Contro
     })
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for LockReadInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
     type Input = Self;
     type Answer = LockReport;
 
@@ -132,7 +134,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockReadInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for LockSetInput {
     type Input = Self;
     type Answer = LockReport;
 
@@ -197,7 +199,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
 #[serde(deny_unknown_fields)]
 pub struct LockRestoreInput {}
 
-impl<H: PaperHost + ?Sized> Call<H> for LockRestoreInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for LockRestoreInput {
     type Input = Self;
     type Answer = LockReport;
 
@@ -234,6 +236,9 @@ impl<H: PaperHost + ?Sized> Call<H> for LockRestoreInput {
     }
 }
 
+/// The toolbar's Lock now: the active chart's route and asset.
+pub const LOCK_NOW_COMMAND: CommandId<LockNowInput> = CommandId::new(LOCK_NOW_CAPABILITY_ID);
+
 /// Lock entries on a route and asset for the rest of the session date.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -247,7 +252,7 @@ pub struct LockNowInput {
     pub asset: Option<String>,
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for LockNowInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for LockNowInput {
     type Input = Self;
     type Answer = LockReport;
 
@@ -265,7 +270,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockNowInput {
             pagination: None,
         },
         event: Some(LOCKED_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
+        replay: ReplayTrace::AgentsOnly,
     };
 
     fn run<A: JournalAccess>(
@@ -273,7 +278,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockNowInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<LockReport, ControlError> {
-        let owner = host.paper();
+        let owner = host.lend();
         let account = owner.active_desk().ok_or_else(no_chart_open)?.account();
         let lock = account.trading_lock().cloned().ok_or_else(|| {
             known_error(
@@ -338,7 +343,7 @@ fn mark_view(desk: &dyn TradeDesk) -> LockMarkView {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for LockMarkRead {
+impl<H: Lend<Paper> + ?Sized> Call<H> for LockMarkRead {
     type Input = LockReadInput;
     type Answer = LockMarkView;
 
@@ -362,12 +367,12 @@ impl<H: PaperHost + ?Sized> Call<H> for LockMarkRead {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<LockMarkView, ControlError> {
-        let owner = host.paper();
+        let owner = host.lend();
         Ok(mark_view(owner.active_desk().ok_or_else(no_chart_open)?))
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SetLockMarkInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetLockMarkInput {
     type Input = Self;
     type Answer = LockMarkView;
 
@@ -393,7 +398,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetLockMarkInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<LockMarkView, ControlError> {
-        let mut owner = host.paper();
+        let mut owner = host.lend();
         let paper = &mut *owner;
         let account = paper
             .active_desk_mut()
@@ -429,7 +434,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetLockMarkInput {
 /// The capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<LockReadInput, _, _>(registry)?;

@@ -28,7 +28,8 @@ use serde_json::json;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::trade::{PaperHost, PaperOwner, RETRYABLE, TRADE_PERMISSION_ID};
+use crate::lend::Lend;
+use crate::trade::{Paper, PaperOwner, RETRYABLE, TRADE_PERMISSION_ID};
 use IdempotencyPolicy::Optional;
 use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal};
 
@@ -135,6 +136,22 @@ pub fn actor_of(actor: &ActorContext) -> Actor {
     }
 }
 
+/// Refuse an order from `actor` that the route in force refuses. The
+/// trader's hand is never asked: a click reached the desk before it was a
+/// call, a reconnect included, and the call keeps what the click did.
+///
+/// # Errors
+///
+/// The route's refusal, for any caller but the trader's hand.
+pub fn write_allowed(paper: &mut dyn PaperOwner, actor: &ActorContext) -> Result<(), ControlError> {
+    if actor.actor_kind == ActorKind::HumanUi {
+        return Ok(());
+    }
+    paper
+        .broker_write_block(actor_of(actor))
+        .map_or(Ok(()), |refusal| Err(refusal_error(refusal)))
+}
+
 /// Whose order a caller places: the trader's own hand, or the agent its
 /// client name says it is.
 #[must_use]
@@ -231,13 +248,13 @@ fn current(paper: &mut dyn PaperOwner) -> Result<AccountRouteResult, ControlErro
 /// reply with the route now in force. `asked` is the decoded input encoded
 /// again: the adapter journals only successes, so a refusal is journaled
 /// here, where the caller's raw JSON is no longer at hand.
-fn route_to<H: PaperHost + ?Sized, A: JournalAccess>(
+fn route_to<H: Lend<Paper> + ?Sized, A: JournalAccess>(
     host: &mut H,
     cx: &mut CallCx<'_, A>,
     request: RouteRequest,
     asked: &impl Serialize,
 ) -> Result<AccountRouteResult, ControlError> {
-    let mut owner = host.paper();
+    let mut owner = host.lend();
     let paper = &mut *owner;
     let answer = paper.request_route(request);
     cx.access.record_event(NewEvent::by(
@@ -255,7 +272,7 @@ fn route_to<H: PaperHost + ?Sized, A: JournalAccess>(
     current(paper)
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for AccountReadInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for AccountReadInput {
     type Input = Self;
     type Answer = AccountRouteResult;
 
@@ -279,11 +296,11 @@ impl<H: PaperHost + ?Sized> Call<H> for AccountReadInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<AccountRouteResult, ControlError> {
-        current(&mut *host.paper())
+        current(&mut *host.lend())
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for AccountSelectInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for AccountSelectInput {
     type Input = Self;
     type Answer = AccountRouteResult;
 
@@ -319,7 +336,7 @@ impl<H: PaperHost + ?Sized> Call<H> for AccountSelectInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for AccountDisarmInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for AccountDisarmInput {
     type Input = Self;
     type Answer = AccountRouteResult;
 
@@ -361,7 +378,7 @@ impl<H: PaperHost + ?Sized> Call<H> for AccountDisarmInput {
 /// A capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<AccountReadInput, _, _>(registry)?;
