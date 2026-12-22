@@ -3,9 +3,11 @@
 //! A new callable tool is its own file in `crates/drawings/src/tools/`, its
 //! name in `register_drawing_tools!` there, and one row in the table below.
 //! A row gives the tool its call, its line in the UI behaviour matrix and the
-//! readback that settles a lost answer.
+//! readback that settles a lost answer. A row with `proof: LATER` also needs a
+//! line in `LATER_SHAPES` (`annotate_tests.rs`), the test it cites; no check
+//! notices when that line is missing.
 //!
-//! A tool one row cannot describe writes those three out itself, after the
+//! A tool one row cannot describe writes what it has of those three after the
 //! table, and `separate` keeps its place in the matrix.
 
 use quantick_control::annotation::{
