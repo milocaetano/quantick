@@ -184,32 +184,54 @@ fn errors_become_typed_faults() {
 /// QuickJS polls once every ten thousand calls, so a stop that waited for a
 /// poll would let thousands of joins run first.
 #[test]
-fn the_hosts_stop_check_ends_a_call_out_of_time_inside_its_first_builtin() {
+fn the_hosts_stop_check_ends_a_call_out_of_time_inside_a_builtin() {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    let told = Rc::new(Cell::new(false));
-    let check = Rc::clone(&told);
+    // Asked at each large allocation once armed; yes from the hundredth ask,
+    // about ten joins in. Every join asks, so fewer joins than asks run.
+    let asks = Rc::new(Cell::new(None::<u32>));
+    let check = Rc::clone(&asks);
+    let stop = move || {
+        let asked = check.get().map(|n| n + 1);
+        check.set(asked);
+        asked.is_some_and(|n| n >= 100)
+    };
     let source = "let joins = 0;
                   function count() { return joins; }
                   function spin() { const a = Array(1 << 16).fill('ab'); while (true) { a.join(''); joins += 1; } }";
-    let mut script = QuickJs::load_until(source, LIMITS, move || check.get()).expect("loads");
-    assert_eq!(
-        script.call("count", &Value::Null, LIMITS.fuel),
-        Ok(json!(0)),
-        "not told"
-    );
-    told.set(true);
+    let mut script = QuickJs::load_until(source, LIMITS, stop).expect("loads");
+    asks.set(Some(0));
     assert_eq!(
         script.call("spin", &Value::Null, LIMITS.fuel),
         Err(ScriptFault::OutOfTime),
         "told while inside builtins"
     );
-    told.set(false);
+    asks.set(None);
+    let joins = script.call("count", &Value::Null, LIMITS.fuel);
+    let joins = joins.expect("counts").as_u64().expect("a count");
+    assert!(
+        (1..100).contains(&joins),
+        "{joins} joins ran before the stop"
+    );
+}
+
+/// A stop refuses no small allocation, so the uncatchable error it throws
+/// can always be built.
+#[test]
+fn a_script_catching_every_error_still_stops() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    let told = Rc::new(Cell::new(false));
+    let check = Rc::clone(&told);
+    let source =
+        "function trap() { let o = null; while (true) { try { o = { o }; } catch (e) {} } }";
+    let mut script = QuickJs::load_until(source, LIMITS, move || check.get()).expect("loads");
+    told.set(true);
     assert_eq!(
-        script.call("count", &Value::Null, LIMITS.fuel),
-        Ok(json!(0)),
-        "the first join ended the call"
+        script.call("trap", &Value::Null, u64::MAX),
+        Err(ScriptFault::OutOfTime)
     );
 }
 

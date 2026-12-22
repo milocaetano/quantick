@@ -14,9 +14,9 @@
 //!   catch.
 //! - A host that also bounds a call in time loads through
 //!   [`QuickJs::load_until`]: the engine asks the host's stop check at every
-//!   poll and every allocation, and a yes ends the call with `OutOfTime`. A
-//!   builtin does not poll, so one that allocates as it runs, such as `join`,
-//!   ends at its next allocation; one that does not, such as a long search,
+//!   poll and every allocation larger than one arena chunk, and a yes ends
+//!   the call with `OutOfTime`. A builtin does not poll, so one that
+//!   allocates as it runs, such as `join`, ends at its next large allocation; one that does not, such as a long search,
 //!   runs to its end, so the shell runtime pairs the check with a thread and
 //!   a deadline.
 //! - Values cross as JSON text, through `JSON.parse` and `JSON.stringify`.
@@ -64,7 +64,8 @@ impl ScriptRuntime for QuickJs {
 impl QuickJs {
     /// Loads like [`ScriptRuntime::load`], and also ends the load or any
     /// later call with [`ScriptFault::OutOfTime`] at the first interrupt poll
-    /// where `stop` answers yes. `stop` runs on the thread that loads.
+    /// or large allocation where `stop` answers yes. `stop` runs on the
+    /// thread that loads.
     ///
     /// # Errors
     ///
@@ -284,9 +285,22 @@ impl Fuel {
     }
 }
 
-/// The engine's allocator, refusing every allocation once the host's stop
-/// check says yes: builtins allocate between interrupt polls.
+/// The engine's allocator, refusing an allocation larger than
+/// [`ARENA_CHUNK`] once the host's stop check says yes: builtins allocate
+/// between interrupt polls.
 struct Stoppable(Fuel);
+
+/// The most QuickJS takes for one chunk of its small-object arenas. Never
+/// refused: a catchable `null` replaces the uncatchable error a stop throws
+/// when there is no room to build that error, so a script catching it in a
+/// loop could run on.
+const ARENA_CHUNK: usize = 4096;
+
+impl Stoppable {
+    fn refuses(&self, size: usize) -> bool {
+        size > ARENA_CHUNK && self.0.halted()
+    }
+}
 
 // The trait is unsafe to implement: every allocation it does not refuse
 // comes from `RustAllocator`, and a refusal is a null pointer, which the
@@ -294,14 +308,14 @@ struct Stoppable(Fuel);
 #[allow(unsafe_code)]
 unsafe impl Allocator for Stoppable {
     fn alloc(&mut self, size: usize) -> *mut u8 {
-        if self.0.halted() {
+        if self.refuses(size) {
             return ptr::null_mut();
         }
         RustAllocator.alloc(size)
     }
 
     fn calloc(&mut self, count: usize, size: usize) -> *mut u8 {
-        if self.0.halted() {
+        if self.refuses(count.saturating_mul(size)) {
             return ptr::null_mut();
         }
         RustAllocator.calloc(count, size)
@@ -317,7 +331,7 @@ unsafe impl Allocator for Stoppable {
         // A shrink is never refused: the memory cap never refuses one either,
         // so the engine may count on it.
         // SAFETY: as in `dealloc`.
-        if new_size > unsafe { RustAllocator::usable_size(ptr) } && self.0.halted() {
+        if new_size > unsafe { RustAllocator::usable_size(ptr) } && self.refuses(new_size) {
             return ptr::null_mut();
         }
         // SAFETY: as in `dealloc`.
