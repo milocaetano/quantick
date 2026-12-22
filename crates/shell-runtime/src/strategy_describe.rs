@@ -335,13 +335,16 @@ impl<S: TabShell> Chart for Focused<'_, S> {
         let pane = self.pinned(context)?;
         Ok(history::<S>(pane, context.placement, true))
     }
+    fn runtime(&self) -> Option<&'static dyn quantick_strategy::script_runtime::ScriptRuntime> {
+        Some(crate::scripts::script_runtime())
+    }
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
         let paths = crate::operator_home::operator_paths();
         let folder = self
             .library
             .unwrap_or_else(|| Path::new(paths.strategies_dir.as_deref().unwrap_or("strategies")));
         quantick_stores::script_library::ScriptLibrary::open(folder)
-            .create_source(id, source)
+            .write(id, source, false)
             .map(drop)
             .map_err(ModelError::from)
     }

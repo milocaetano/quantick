@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 type Tabs = Arrangement<TestTab>;
 
 const SENTENCE: &str = "On this Renko chart, alert at brick close when the brick reverses color and its point of control moves in the same direction. For an up brick after a down brick, the POC must be higher. For a down brick after an up brick, the POC must be lower.";
-const ORACLE: &str = include_str!("../../../pine/tests/fixtures/alarms/renko_poc_flip.pine");
+const ORACLE: &str = include_str!("../../../ui-egui/scripts/renko_poc_flip.js");
 
 /// One window holding one `binance`/`TESTUSDT` tab on 50-tick bars.
 fn tabs() -> Tabs {
@@ -139,7 +139,7 @@ fn seed_renko(tab: &mut TestTab) {
 fn renko_poc_flip_chat_to_alarm() {
     let (endpoint, server) = endpoint(vec![
         json!({"question":"Both directions?"}),
-        json!({"source":"indicator(\"incomplete\")\nx = missing_variable","summary":"Draft"}),
+        json!({"source":"indicator(\"incomplete\");\nplot(missing_variable, \"x\");","summary":"Draft"}),
         json!({"source":ORACLE,"summary":"Ring on a POC-confirmed brick reversal."}),
     ]);
     let mut tabs = tabs();
@@ -174,7 +174,7 @@ fn renko_poc_flip_chat_to_alarm() {
     assert_eq!(session.command(Command::Read), status);
     let cmd = Command::Save {
         revision: status.revision,
-        id: "confirmed.pine".into(),
+        id: "confirmed.js".into(),
     };
     let saved = session.command(cmd.clone());
     assert_eq!(saved.phase, Phase::Saved, "{saved:?}");
@@ -188,10 +188,10 @@ fn renko_poc_flip_chat_to_alarm() {
     assert!(
         alarms
             .iter()
-            .all(|a| a.script == "confirmed.pine" && a.disarm_reason.is_none())
+            .all(|a| a.script == "confirmed.js" && a.disarm_reason.is_none())
     );
     assert_eq!(
-        std::fs::read_to_string(library.join("confirmed.pine")).unwrap(),
+        std::fs::read_to_string(library.join("confirmed.js")).unwrap(),
         ORACLE
     );
     let requests = server.join().unwrap();
@@ -204,7 +204,7 @@ fn renko_poc_flip_chat_to_alarm() {
         .as_str()
         .unwrap();
     assert!(
-        correction.contains("PINE_")
+        correction.contains("JS_")
             && correction.contains("line")
             && correction.contains("missing_variable")
     );
@@ -218,7 +218,7 @@ fn save_failure_does_not_register_alarms_or_retry_a_file_write() {
         let reply: Value = json!({"source":ORACLE,"summary":"Confirmed reversal"});
         let (endpoint, server) = endpoint(vec![reply]);
         let dir = crate::scratch::ScratchDir::new("describe-failed-save");
-        let file = dir.write("occupied.pine", "original source");
+        let file = dir.write("occupied.js", "original source");
         let mut tabs = tabs();
         let mut session = Session {
             state: State::default(),
@@ -231,7 +231,7 @@ fn save_failure_does_not_register_alarms_or_retry_a_file_write() {
         session.wait(Phase::Preview);
         let cmd = Command::Save {
             revision: session.state.status.revision,
-            id: "occupied.pine".into(),
+            id: "occupied.js".into(),
         };
         let result = session.command(cmd.clone());
         assert_eq!(result.phase, Phase::Failed);
