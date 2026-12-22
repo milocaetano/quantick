@@ -63,8 +63,7 @@ crate::define_capability! {
 pub enum PriceAxisMode {
     /// Resume the pane's own automatic price fit.
     Auto,
-    /// Hold this span until the operator changes or resets it: the range
-    /// slides with the last price if it holds it while the pane shows live.
+    /// Hold this range until the operator changes or resets it.
     Manual {
         low: CanonicalDecimal,
         high: CanonicalDecimal,

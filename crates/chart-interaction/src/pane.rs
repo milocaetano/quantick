@@ -441,7 +441,7 @@ pub enum Intent {
     },
     ReturnToLive {
         tape: bool,
-        /// The tape already shows live: its double click zooms in instead.
+        /// The tape already shows live: its double click also zooms in.
         tape_live: bool,
         overlay: Option<u64>,
         /// What a double click in the candles' price band landed on; `None`

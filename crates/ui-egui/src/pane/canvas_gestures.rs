@@ -94,12 +94,8 @@ impl ChartPane {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         // Not with a tool armed: two placement clicks are two anchors. Only a pair of canvas clicks
-        // counts (`DoubleClickGate`): over the tape it returns the tape to live, the last price
-        // centred; on an overlay's line it opens that line; on a candle the Candles settings, the
-        // view kept; on open canvas, the divider or a drawing live at the candles' zoom with the
-        // last price centred, and the third click there zooms in too; already live, the double
-        // click zooms in itself (`Model::live_centre`). The tape follows the same rule on its own
-        // side.
+        // counts (`DoubleClickGate`); what each means, on the candles' side or the tape's, is
+        // `Intent::ReturnToLive`'s.
         let on_canvas = chart.clicked() && primary_free;
         let repeat = CanvasRepeat::of(chart.double_clicked(), chart.triple_clicked());
         let click = WindowClick::of(any_click, on_canvas, repeat);

@@ -126,14 +126,8 @@ impl ChartPane {
             return;
         };
         let chart_rect = frame.chart_rect;
-        let live = self.core.shows_live();
         let (held, dt) = (painter.ctx()).input(|i| (i.pointer.any_down(), i.stable_dt));
-        let edge = quantick_chart::price_view::LiveFrame {
-            centre,
-            live,
-            held,
-            dt,
-        };
+        let edge = self.core.live_frame(centre, held, dt);
         let view = &mut self.core.price_view;
         if view.follow(newest, auto_range, edge) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());

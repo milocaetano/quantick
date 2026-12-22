@@ -71,13 +71,15 @@ pub enum TimeAxisTarget {
     /// the recent move and its context across the candles' width, never a
     /// zoom-in.
     LiveOverview,
-    /// Back to the live edge at the zoom the axis has, the last price framed
-    /// at mid-height once the next frame fits the live view — what a
-    /// double-click on open canvas, or on the tape, does.
+    // The released v1 schema freezes this text; the tape's axis takes both
+    // live centres too, as the capability's description says.
+    /// The candles only: back to the live edge at the spacing they have,
+    /// the last price framed at mid-height once the next frame fits the
+    /// live view — what a double-click on open canvas does.
     LiveCentre,
-    /// `live_centre` with that axis zoomed in twice, up to its limit — what a
-    /// triple-click there does. Each call zooms again: retry it under an
-    /// idempotency key.
+    /// `live_centre` with the candles twice as wide, up to the widest
+    /// a candle may be — what a triple-click on open canvas does. Each call
+    /// zooms again: retry it under an idempotency key.
     LiveCentreZoomIn,
 }
 

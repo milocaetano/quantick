@@ -57,8 +57,9 @@ fn a_live_price_never_leaves_the_pane_at_any_layout() {
                 let pane = &mut h.state_mut().active_tab_mut().flow_pane;
                 if manual {
                     assert!(pane.price_view.set_manual_range(95.0, 107.0));
-                    // Pushed into the empty canvas, the newest bar still shows.
-                    pane.core.model.viewport.pan_pixels(-40.0, pane.slots());
+                    // Pushed 50 bars into the empty canvas, more than print
+                    // here, the newest bar shows throughout.
+                    pane.core.model.viewport.pan_pixels(-400.0, pane.slots());
                 }
                 h.step();
                 for tick in 1..=40 {
