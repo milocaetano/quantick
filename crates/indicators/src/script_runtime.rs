@@ -26,7 +26,8 @@
 //!   finishes well inside its fuel gives the same results as without a
 //!   deadline. One that spends most of its fuel, or a call a loaded machine
 //!   stalls, may end out of time instead, and which fault ends a runaway may
-//!   depend on the machine.
+//!   depend on the machine. A host that cannot run the script at all answers
+//!   [`ScriptFault::Host`].
 //! - **Faults name their lines.** A syntax error and a throw carry the lines
 //!   of the loaded source the stack ran through, innermost first, so the host
 //!   can point at the line the trader wrote. A runaway names none: the engine

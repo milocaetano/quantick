@@ -8,7 +8,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// The CPU time `thread` has run since it started, or `None` where the OS
-/// reads none. Once the thread has ended the reading means nothing.
+/// reads none. Once the thread has ended, Linux may read the caller's own
+/// clock instead.
 #[must_use]
 pub fn thread_cpu_time<T>(thread: &JoinHandle<T>) -> Option<Duration> {
     read(thread)
@@ -58,13 +59,18 @@ fn read<T>(thread: &JoinHandle<T>) -> Option<Duration> {
 }
 
 /// The time-stamp counter's rate, timed once against the monotonic clock:
-/// Windows counts a thread's cycles in that counter's ticks.
+/// Windows counts a thread's cycles in that counter's ticks. The first read
+/// sleeps 10 ms for it.
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn cycles_per_second() -> Option<f64> {
     use std::sync::OnceLock;
     use std::time::Instant;
-    static RATE: OnceLock<Option<f64>> = OnceLock::new();
-    *RATE.get_or_init(|| {
+    // Only a rate is kept: a failed timing is tried again on the next read.
+    static RATE: OnceLock<f64> = OnceLock::new();
+    if let Some(rate) = RATE.get() {
+        return Some(*rate);
+    }
+    let rate = (|| {
         // A reading taken between two close clock readings, so a preemption
         // never skews the pair.
         let mark = || {
@@ -80,7 +86,8 @@ fn cycles_per_second() -> Option<f64> {
         #[allow(clippy::cast_precision_loss)]
         let rate = last.checked_sub(first)? as f64 / (end - start).as_secs_f64();
         (rate > 0.0).then_some(rate)
-    })
+    })()?;
+    Some(*RATE.get_or_init(|| rate))
 }
 
 // The x86-64 RDTSC instruction.

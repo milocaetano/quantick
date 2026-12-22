@@ -49,6 +49,7 @@ const ABANDONED_BY_TAB: u8 = 1;
 const ENDED: u8 = 2;
 
 const THREAD_ENDED: &str = "the script's thread ended without an answer";
+const STARVED: &str = "the script's thread got no core for 5 s";
 
 type Request = (String, Value, u64);
 type Answer = Result<Value, ScriptFault>;
@@ -148,9 +149,10 @@ struct OnItsThread {
 }
 
 impl OnItsThread {
-    /// The thread's answer to the load or call it was given last, or
+    /// The thread's answer to the load or call it was given last;
     /// `OutOfTime` once that has spent [`DEADLINE`] past `since`, the
-    /// thread's CPU time when it was asked.
+    /// thread's CPU time when it was asked, or a host fault after
+    /// [`STALL_LIMIT`] short of it.
     fn answer(&mut self, since: Duration) -> Answer {
         let asked = Instant::now();
         let fault = loop {
@@ -165,7 +167,14 @@ impl OnItsThread {
                 // counts.
                 match self.answers.try_recv() {
                     Ok(answer) => Ok(answer),
-                    Err(TryRecvError::Empty) => break self.abandon(),
+                    Err(TryRecvError::Empty) => {
+                        self.abandon();
+                        break if spent < DEADLINE {
+                            host(STARVED.to_owned())
+                        } else {
+                            ScriptFault::OutOfTime
+                        };
+                    }
                     Err(TryRecvError::Disconnected) => Err(RecvTimeoutError::Disconnected),
                 }
             } else {
@@ -200,7 +209,7 @@ impl OnItsThread {
 
     /// Tells the thread's engine to stop at its next poll, and counts the
     /// thread until it ends.
-    fn abandon(&self) -> ScriptFault {
+    fn abandon(&self) {
         // Counted before the thread can see the flag, so its count down never
         // comes first.
         ABANDONED.fetch_add(1, Ordering::SeqCst);
@@ -213,7 +222,6 @@ impl OnItsThread {
         if flagged.is_err() {
             ABANDONED.fetch_sub(1, Ordering::SeqCst);
         }
-        ScriptFault::OutOfTime
     }
 }
 
