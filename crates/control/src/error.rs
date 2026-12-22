@@ -92,7 +92,16 @@ impl ControlError {
         }
     }
 
-    pub(crate) fn known(code: &'static str, message: impl Into<String>, retryable: bool) -> Self {
+    /// The one way to answer with a fixed code, so every surface refuses in
+    /// the same shape.
+    ///
+    /// # Panics
+    ///
+    /// When `code` is not a valid [`ErrorCode`]. A code read from data goes
+    /// through [`ErrorCode::new`] and [`ControlError::new`] instead.
+    #[must_use]
+    #[track_caller]
+    pub fn known(code: &str, message: impl Into<String>, retryable: bool) -> Self {
         Self::new(static_id(ErrorCode::new(code)), message, retryable)
     }
 

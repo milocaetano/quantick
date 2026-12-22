@@ -30,7 +30,6 @@ use serde_json::json;
 
 use crate::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
-use quantick_control_host::admission::known_error;
 
 // The module both script capabilities belong to — the same module the
 // indicator scopes will register under, because a capability belongs to the
@@ -204,7 +203,7 @@ pub fn compile_error(errors: &[quantick_pine::PineError], source: &str) -> Contr
         })
         .collect::<Vec<_>>();
     let mut control_error =
-        known_error(codes::INVALID_REQUEST, "the script does not compile", false);
+        ControlError::known(codes::INVALID_REQUEST, "the script does not compile", false);
     control_error.context.details = Some(json!({ "diagnostics": diagnostics }));
     control_error.context.next_steps = vec!["Fix the reported spans and attach again.".to_owned()];
     control_error

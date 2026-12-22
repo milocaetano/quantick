@@ -20,13 +20,12 @@
 //! table feeds, so the order of the checks is written once and cannot drift
 //! between hosts.
 
-use quantick_control::id::static_id;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::{
     envelope::RequestEnvelope,
     error::{ControlError, codes, unregistered_capability},
-    id::{CapabilityId, ErrorCode, PermissionId},
+    id::{CapabilityId, PermissionId},
     registry::{CapabilityDescriptor, ControlRegistry, RegistryError, RevisionPolicy},
     schema::CompiledSchema,
 };
@@ -35,11 +34,11 @@ use serde_json::json;
 /// Compiled schemas by capability ID and version.
 pub type CompiledCapabilitySchemas = BTreeMap<CapabilityId, BTreeMap<u32, CompiledSchema>>;
 
-/// One `control.*` failure, built from a code the contract declares. Every
-/// host surface answers with the same shape, so a client never has to guess
-/// which one refused it.
-pub fn known_error(code: &str, message: impl AsRef<str>, retryable: bool) -> ControlError {
-    ControlError::new(static_id(ErrorCode::new(code)), message.as_ref(), retryable)
+/// [`ControlError::known`] under the name the trade and paper handlers still
+/// call; new code calls that directly.
+#[track_caller]
+pub fn known_error(code: &str, message: impl Into<String>, retryable: bool) -> ControlError {
+    ControlError::known(code, message, retryable)
 }
 
 /// Register one capability, its handler and its compiled schemas together, so
@@ -137,7 +136,7 @@ pub fn admit_capability<'a>(
         .capability(&envelope.capability_id, envelope.capability_version)
         .ok_or_else(|| unregistered_capability(envelope.capability_id.as_str()))?;
     if !descriptor.required_permissions.is_subset(effective_scopes) {
-        return Err(known_error(
+        return Err(ControlError::known(
             codes::PERMISSION_DENIED,
             "connection lacks a required capability permission",
             false,
@@ -174,7 +173,7 @@ impl<'a> CapabilityAdmitted<'a> {
                 .get(&descriptor.id)
                 .and_then(|versions| versions.get(&descriptor.version))
                 .ok_or_else(|| {
-                    known_error(
+                    ControlError::known(
                         codes::CAPABILITY_UNAVAILABLE,
                         "registered observer capability has no input validator",
                         false,
@@ -237,7 +236,7 @@ impl<'a, A> PayloadAdmitted<'a, A> {
             .difference(effective_scopes)
             .map(ToString::to_string)
             .collect::<Vec<_>>();
-        let mut error = known_error(
+        let mut error = ControlError::known(
             codes::SCOPE_DENIED,
             "one or more requested snapshot scopes are outside the connection grant",
             false,

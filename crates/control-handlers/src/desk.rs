@@ -22,7 +22,6 @@ use crate::settings::{
 use quantick_control::{
     envelope::ActorContext,
     error::{ControlError, codes},
-    id::ErrorCode,
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
 };
 use quantick_control_host::actions::ActionRegistry;
@@ -238,8 +237,8 @@ fn event(kind: &'static str, actor: &ActorContext, payload: Value) -> NewEvent {
 /// The refusal a caller branches on: this section holds the switch that widens
 /// a connection's own authority, which `control.access.open` is excluded for.
 fn agent_access_refused() -> ControlError {
-    let mut refusal = ControlError::new(
-        quantick_control_wire::held::static_id(ErrorCode::new(codes::PERMISSION_DENIED)),
+    let mut refusal = ControlError::known(
+        codes::PERMISSION_DENIED,
         "the Agent access section is the trader's: a connection cannot open it",
         false,
     );

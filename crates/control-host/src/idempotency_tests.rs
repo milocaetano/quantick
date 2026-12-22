@@ -276,8 +276,8 @@ fn an_answer_recorded_after_a_timeout_is_what_the_retry_replays() {
         &request,
         Vec::new(),
         ResponseOutcome::Failure {
-            error: ControlError::new(
-                ErrorCode::new(codes::TIMEOUT).expect("static error code is valid"),
+            error: ControlError::known(
+                codes::TIMEOUT,
                 "request did not complete before its deadline",
                 true,
             ),
@@ -495,8 +495,8 @@ fn a_retryable_failure_is_never_recorded() {
         &request,
         Vec::new(),
         ResponseOutcome::Failure {
-            error: ControlError::new(
-                ErrorCode::new(codes::BACKPRESSURE).expect("static error code is valid"),
+            error: ControlError::known(
+                codes::BACKPRESSURE,
                 "application request queue is full",
                 true,
             ),

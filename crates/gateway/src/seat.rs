@@ -19,7 +19,6 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::id::{ConnectionId, InstanceId, PermissionId, ProfileId};
 use quantick_control::limits::CONTROL_UI_BUDGET_US;
 use quantick_control::system::BuildIdentity;
-use quantick_control_host::admission::known_error;
 use quantick_control_host::grant;
 use quantick_control_host::journal::JournalSignal;
 use quantick_control_host::rate::TokenBucket;
@@ -219,21 +218,21 @@ impl AccessSeat {
         if request.grant_generation != self.grant_generation
             || self.revoked_connections.contains(&request.connection_id)
         {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::PERMISSION_DENIED,
                 "connection authority was revoked before dispatch",
                 false,
             ));
         }
         let Some(identity) = &self.identity else {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::INSTANCE_GONE,
                 "the running instance has no control identity",
                 false,
             ));
         };
         if request.prepared.envelope.instance_id != identity.instance_id {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::INSTANCE_GONE,
                 "request names a different running instance",
                 false,
@@ -244,7 +243,7 @@ impl AccessSeat {
             .required_permissions
             .is_subset(&self.configured_scopes)
         {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::SCOPE_DENIED,
                 "a required scope was removed before dispatch",
                 false,

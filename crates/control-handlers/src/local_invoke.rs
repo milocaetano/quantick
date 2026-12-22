@@ -258,7 +258,7 @@ pub fn finish<H: ?Sized, A>(
             .map_err(|error| ControlError::invalid_request(error.to_string()))
     });
     entry.result_code = Some(match &outcome {
-        Ok(_) => quantick_control_wire::held::static_id(ErrorCode::new("control.ok")),
+        Ok(_) => quantick_control::id::static_id(ErrorCode::new("control.ok")),
         Err(error) => error.code.clone(),
     });
     entry.result_digest = outcome.as_ref().ok().and_then(result_digest);

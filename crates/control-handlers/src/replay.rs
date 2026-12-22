@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 use quantick_control::wire::canonical_f32;
 use quantick_control::{
     error::{ControlError, codes},
-    id::ErrorCode,
     registry::RegistryError,
     wire::{CanonicalDecimal, WireU64},
 };
@@ -275,9 +274,8 @@ fn not_active(tab_id: u64) -> ControlError {
 }
 
 fn busy(tab_id: u64) -> ControlError {
-    let mut refusal = ControlError::new(
-        ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)
-            .invariant("the control error code is registered"),
+    let mut refusal = ControlError::known(
+        codes::CAPABILITY_UNAVAILABLE,
         format!("tab {tab_id}'s replay queue is full; nothing was sent, retry in a moment"),
         true,
     );

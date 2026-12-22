@@ -174,7 +174,7 @@ const STEP: auth::Posture = auth::Posture {
 
 fn unavailable(desc: &mut CapabilityDescriptor) {
     desc.availability.status = AvailabilityStatus::Unavailable;
-    desc.availability.reason_code = Some(quantick_control_wire::held::static_id(
+    desc.availability.reason_code = Some(quantick_control::id::static_id(
         AvailabilityReasonId::new(UNAVAILABLE_REASON),
     ));
     desc.availability.next_step = Some(UNAVAILABLE_NEXT_STEP.into());
