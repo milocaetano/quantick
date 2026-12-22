@@ -1,14 +1,24 @@
 use std::time::{Duration, Instant};
 
 use quantick_indicators::javascript::LIMITS;
-use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits};
+use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, TimeSpent};
 use serde_json::{Value, json};
 
-use super::script_runtime;
+use super::{DEADLINE, MAX_CALL_DEADLINE, script_runtime};
 
 /// A runaway every branch of which is a long builtin: fuel alone let it run
 /// 39 s.
 const JOINS: &str = "const a = Array(1 << 16).fill('ab'); while (true) { a.join(''); }";
+
+/// The time a call that ran out of time measured; panics on any other answer.
+fn measured(answer: Result<Value, ScriptFault>) -> TimeSpent {
+    match answer {
+        Err(ScriptFault::OutOfTime {
+            measured: Some(time),
+        }) => time,
+        other => panic!("not a measured time out: {other:?}"),
+    }
+}
 
 #[test]
 fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
@@ -17,20 +27,37 @@ fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
         .load(&source, LIMITS)
         .expect("the source loads");
     let start = Instant::now();
-    assert_eq!(
-        script.call("spin", &Value::Null, LIMITS.fuel),
-        Err(ScriptFault::OutOfTime)
-    );
+    let time = measured(script.call("spin", &Value::Null, LIMITS.fuel));
     assert!(
         start.elapsed() < Duration::from_secs(5),
         "the tab waited {:?}",
         start.elapsed()
     );
     assert_eq!(
-        script.call("ok", &Value::Null, LIMITS.fuel),
-        Err(ScriptFault::OutOfTime),
+        measured(script.call("ok", &Value::Null, LIMITS.fuel)),
+        time,
         "a script that missed stays out of time"
     );
+}
+
+/// A call given n loads' fuel, such as a batch of n bars, gets n deadlines
+/// of CPU time, up to the cap; CPU time never outruns the wall clock.
+#[test]
+fn a_call_gets_one_deadline_per_loads_fuel_up_to_the_cap() {
+    let rows = [(1, DEADLINE), (5, 5 * DEADLINE), (65, MAX_CALL_DEADLINE)];
+    for (loads, limit) in rows {
+        let mut script = script_runtime()
+            .load(&format!("function spin() {{ {JOINS} }}"), LIMITS)
+            .expect("the source loads");
+        let start = Instant::now();
+        let time = measured(script.call("spin", &Value::Null, loads * LIMITS.fuel));
+        assert_eq!(time.limit, limit, "{loads} loads' fuel");
+        assert!(
+            start.elapsed() >= limit,
+            "{loads} loads' fuel: {:?}",
+            start.elapsed()
+        );
+    }
 }
 
 /// The worst stop of a runaway under the hook limits, as the tab sees it,
