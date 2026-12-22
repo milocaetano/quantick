@@ -8,9 +8,12 @@ fn decoded<C: DescribeCommand>(call: &Invoke) -> Command {
     C::command(serde_json::from_value(call.input.clone()).unwrap())
 }
 
+/// Decodes a call's input back to the command it carries.
+type Decode = fn(&Invoke) -> Command;
+
 #[test]
 fn every_command_sent_as_its_call_decodes_back_to_itself() {
-    let rows: [(Command, fn(&Invoke) -> Command); 5] = [
+    let rows: [(Command, Decode); 5] = [
         (Command::Open, decoded::<Empty>),
         (Command::Read, decoded::<Read>),
         (
