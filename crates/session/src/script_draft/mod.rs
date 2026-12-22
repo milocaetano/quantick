@@ -1,5 +1,6 @@
 //! Compile, check, preview and prepare alarm-only runtime instances on actual
-//! closes. A `.js` draft runs on the engine its input lends; any other is Pine.
+//! closes. A `.js` draft runs on the engine its input lends; any other is
+//! refused.
 mod contract;
 use crate::script_strategies::{NoAccount, ScriptReading};
 use crate::strategies::TabStrategies;
@@ -28,18 +29,14 @@ fn instances<D: Copy>(
         vec![match error {
             ArmRefusal::Compile(fault) => diagnostic(fault),
             other => Diagnostic {
-                line: match other {
-                    ArmRefusal::ComputedTitle { line } => Some(line),
-                    _ => None,
-                },
-                code: "ALARM_TITLE".into(),
+                line: None,
+                code: "JS_ONLY".into(),
                 message: other.to_string(),
             },
         }]
     })?;
     let alarms = [Side::Buy, Side::Sell]
         .into_iter()
-        .filter(|side| script.can_fire(*side))
         .map(|side| {
             let spec = ArmSpec {
                 placement: input.placement,

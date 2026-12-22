@@ -52,7 +52,7 @@ pub const DRAWING_REMOVED: &str = "its region drawing was removed";
 pub struct PaneStrategies<D> {
     /// Armed strategy instances riding this pane's drawings.
     pub anchors: StrategyAnchors<D>,
-    /// Pine scripts armed on this pane's bars, in arming order
+    /// Scripts armed on this pane's bars, in arming order
     /// (`crate::script_strategies`).
     pub scripts: Vec<ScriptInstance<D>>,
     /// Closed bars awaiting evaluation, each with the slot it closed at.

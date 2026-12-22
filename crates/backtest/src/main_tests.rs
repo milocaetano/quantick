@@ -47,33 +47,16 @@ fn a_rate_over_no_elapsed_time_is_zero_not_a_division_by_zero() {
 
 #[test]
 fn strategy_selection_refuses_contradictions_instead_of_picking_one() {
+    assert_eq!(resolve_strategy(None, false), Ok(StrategyKind::EmaCross));
     assert_eq!(
-        resolve_strategy(None, false, false),
-        Ok(StrategyKind::EmaCross)
-    );
-    assert_eq!(
-        resolve_strategy(None, true, false),
-        Ok(StrategyKind::Script),
-        "a bare --script means the script strategy"
-    );
-    assert_eq!(
-        resolve_strategy(None, false, true),
+        resolve_strategy(None, true),
         Ok(StrategyKind::ForceRegion),
         "a bare --region means the force-region strategy"
     );
-    assert_eq!(
-        resolve_strategy(Some(StrategyKind::Script), true, false),
-        Ok(StrategyKind::Script)
-    );
-    // Every one of these would otherwise run a rule the operator did not
-    // ask for, and the report would look perfectly ordinary doing it.
-    assert!(resolve_strategy(Some(StrategyKind::Script), false, false).is_err());
-    assert!(resolve_strategy(Some(StrategyKind::EmaCross), true, false).is_err());
-    assert!(resolve_strategy(Some(StrategyKind::ForceRegion), false, false).is_err());
-    assert!(resolve_strategy(None, true, true).is_err());
-    assert!(resolve_strategy(Some(StrategyKind::EmaCross), false, true).is_err());
-    assert!(resolve_strategy(Some(StrategyKind::Script), true, true).is_err());
-    assert!(resolve_strategy(Some(StrategyKind::ForceRegion), true, true).is_err());
+    // Either would otherwise run a rule the operator did not ask for, and
+    // the report would look perfectly ordinary doing it.
+    assert!(resolve_strategy(Some(StrategyKind::ForceRegion), false).is_err());
+    assert!(resolve_strategy(Some(StrategyKind::EmaCross), true).is_err());
 }
 
 #[test]

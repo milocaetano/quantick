@@ -61,6 +61,8 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+# The fake script engine (`javascript::fake`).
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # The simulated venue's trade history the session-report tests read.
 quantick-sim = { path = "../sim" }
 # Scratch directories the tests own and remove.

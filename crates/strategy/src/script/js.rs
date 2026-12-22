@@ -2,8 +2,8 @@
 //! [`quantick_indicators::javascript`], runs its body on each closed bar, and
 //! each `alert` it raised becomes an [`Intent`]. An intent becomes the
 //! [`Signal`](crate::Signal) the kernel judges on the closed bar, so a
-//! JavaScript order goes through the same gates, runner, trading lock and
-//! simulator-only rule as a Pine one.
+//! JavaScript order goes through the kernel's gates, runner, trading lock
+//! and simulator-only rule.
 //!
 //! The loaded engine script is `!Send`: a run stays on the thread that owns
 //! the instance it belongs to.
@@ -45,7 +45,7 @@ struct Position {
 
 /// One script running for one instance.
 pub(crate) struct JsRun {
-    /// Boxed: the window and the engine handle dwarf a Pine run.
+    /// Boxed: the window and the engine handle are large.
     script: Box<JsScript>,
     position: Position,
     /// The fills heard since the last closed bar, as the body reads them.
