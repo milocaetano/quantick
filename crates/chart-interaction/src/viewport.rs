@@ -80,6 +80,11 @@ pub const OVERVIEW_MIN_PX_PER_BAR: f32 = 3.0;
 /// narrow zoom can only be hit by luck without it.
 pub const CANDLE_PICK_TOLERANCE_PX: f32 = 4.0;
 
+/// Time constant of the live edge's way back once the trader lets go, and how
+/// near the newest bar it arrives.
+const LIVE_EDGE_EASE_SECONDS: f32 = 0.2;
+const LIVE_EDGE_BACK_PX: f32 = 0.5;
+
 /// The visible window over a bar series.
 #[derive(Debug, Clone, Copy)]
 pub struct Viewport {
@@ -103,6 +108,9 @@ pub struct Viewport {
     /// The spacing the pane opened on — the default, or a launch hook's —
     /// and the one [`Self::reset_zoom`] returns to.
     opening_px_per_bar: f32,
+    /// Bars the live edge stands behind the newest one: those that opened
+    /// while the trader's hand held the chart ([`Self::hold_live_edge`]).
+    behind: f32,
 }
 
 impl Default for Viewport {
@@ -111,6 +119,7 @@ impl Default for Viewport {
             px_per_bar: DEFAULT_PX_PER_BAR,
             right_bar: None,
             opening_px_per_bar: DEFAULT_PX_PER_BAR,
+            behind: 0.0,
         }
     }
 }
@@ -149,7 +158,25 @@ impl Viewport {
     /// it into empty canvas. `false` once the view is held in the past.
     #[must_use]
     pub fn shows_newest(&self, total: usize) -> bool {
-        self.right_edge_bar(total) >= total.saturating_sub(1) as f32
+        (self.right_bar).is_none_or(|edge| edge >= total.saturating_sub(1) as f32)
+    }
+
+    /// The live edge under the trader's hand: `opened` bars since the last
+    /// call stay out of the window while he is `held` to what is drawn, so
+    /// nothing moves under him; let go, the edge eases back to the newest bar
+    /// over `dt` seconds. Answers whether it is still on its way.
+    pub fn hold_live_edge(&mut self, opened: usize, held: bool, dt: f32) -> bool {
+        if self.right_bar.is_some() {
+            self.behind = 0.0;
+        } else if held {
+            self.behind += opened as f32;
+        } else if self.behind > 0.0 {
+            self.behind *= (-dt / LIVE_EDGE_EASE_SECONDS).exp();
+            if self.behind * self.px_per_bar < LIVE_EDGE_BACK_PX {
+                self.behind = 0.0;
+            }
+        }
+        !held && self.behind > 0.0
     }
 
     /// One number that changes when the trader moves the view and stays put
@@ -194,7 +221,7 @@ impl Viewport {
     #[must_use]
     pub fn right_edge_bar(&self, total: usize) -> f32 {
         self.right_bar
-            .unwrap_or_else(|| total.saturating_sub(1) as f32)
+            .unwrap_or_else(|| (total.saturating_sub(1) as f32 - self.behind).max(0.0))
     }
 
     /// Pan by `dx` pixels (a drag delta). Positive `dx` (drag right) reveals
@@ -265,6 +292,7 @@ impl Viewport {
     /// Pin the right edge back to the newest bar.
     pub fn snap_to_live(&mut self) {
         self.right_bar = None;
+        self.behind = 0.0;
     }
 
     /// The spacing the live overview leaves this view at, for a candle area

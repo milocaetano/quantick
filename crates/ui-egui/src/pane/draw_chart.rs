@@ -126,19 +126,14 @@ impl ChartPane {
             return;
         };
         let chart_rect = frame.chart_rect;
-        // Any release clears the press origin, even with another button down.
-        let (held, dt) = painter.ctx().input(|i| {
-            let press = i.pointer.press_origin();
-            let here = press.is_none_or(|at| area.contains(at));
-            (i.pointer.any_down() && here, i.stable_dt)
-        });
-        let edge = self.core.live_frame(centre, held, dt);
+        let edge = self.core.live_frame(centre, chart_rect.height());
         let view = &mut self.core.price_view;
         if view.follow(newest, auto_range, edge) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
         }
-        if view.is_sliding() && !held {
-            painter.ctx().request_repaint();
+        if let Some(wait) = view.moves_in() {
+            let wait = std::time::Duration::from_secs_f64(wait);
+            painter.ctx().request_repaint_after(wait);
         }
 
         // Resting liquidity is the bottom visual layer. Projection is pure with

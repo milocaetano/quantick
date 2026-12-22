@@ -23,11 +23,16 @@ fn framed((native, only): (bool, bool), (lo, hi): (f64, f64)) -> (AppHarness, Po
     (h, tape, candles)
 }
 
+fn range(h: &AppHarness) -> (f64, f64) {
+    let pane = &h.state().active_tab().flow_pane;
+    (pane.price_view).resolve(pane.frame.auto_range.expect("fitted"))
+}
+
 fn assert_shown(h: &AppHarness, name: &str) {
     let pane = &h.state().active_tab().flow_pane;
     let state = &pane.series.state;
     let newest = state.partial().or(state.bars().last()).unwrap();
-    let (lo, hi) = (pane.price_view).resolve(pane.frame.auto_range.expect("fitted"));
+    let (lo, hi) = range(h);
     let shown = (lo..=hi).contains(&newest.close.to_f64().unwrap());
     assert!(shown, "{name}: {} off {lo}..{hi}", newest.close);
 }
@@ -43,8 +48,15 @@ fn run_price(h: &mut AppHarness, from: i64, step: Decimal, mut each: impl FnMut(
     }
 }
 
+/// Past the pause that follows the trader's last act.
+fn rest(h: &mut AppHarness) {
+    h.input_mut().predicted_dt = 3.1;
+    h.step();
+    h.input_mut().predicted_dt = 1.0 / 60.0;
+}
+
 #[test]
-fn a_live_price_never_leaves_the_pane_at_any_layout() {
+fn a_live_price_never_leaves_the_pane_nor_changes_its_span_at_any_layout() {
     for layout in LAYOUTS {
         for auto in [false, true] {
             for step in [Decimal::new(2, 1), Decimal::from(-3)] {
@@ -53,38 +65,53 @@ fn a_live_price_never_leaves_the_pane_at_any_layout() {
                 if auto {
                     pane.price_view.reset();
                 }
-                // Pushed 50 bars into the empty canvas, more than print here,
-                // the newest bar shows throughout.
-                pane.core.model.viewport.pan_pixels(-400.0, pane.slots());
+                h.step();
+                rest(&mut h);
+                let (lo, hi) = range(&h);
                 let name = format!("{layout:?}, auto {auto}, step {step}");
-                run_price(&mut h, 500, step, |h| assert_shown(h, &name));
+                run_price(&mut h, 101, step, |h| {
+                    assert_shown(h, &name);
+                    let (low, high) = range(h);
+                    assert!((high - low - (hi - lo)).abs() < 1e-6, "{name}");
+                });
             }
         }
     }
 }
 
-/// A real vertical drag on the candles wobbles a few pixels sideways: the
-/// pane is still live after it, and every print stays shown.
+/// Whatever his hand is on, neither axis moves under it nor for a while
+/// after, though the price has left the pane; then it is fetched.
 #[test]
-fn a_vertical_drag_that_wobbles_leaves_the_candles_following_the_price() {
-    let (mut h, _, candles) = tape_split();
-    drag_on(&mut h, candles, candles + egui::vec2(-3.0, -90.0));
-    h.step();
-    assert!(!h.state().active_tab().flow_pane.price_view.is_auto());
-    run_price(&mut h, 105, Decimal::ONE, |h| assert_shown(h, "wobbled"));
-}
-
-/// While a button is down on the pane the axis stands still under it, so an
-/// order line in the hand keeps its price; let go, the price comes back.
-#[test]
-fn the_axis_stands_still_under_a_held_button() {
-    let (mut h, _, at) = framed(LAYOUTS[0], (95.0, 107.0));
-    step_with(&mut h, [press_at(at, true)]);
-    run_price(&mut h, 105, Decimal::ONE, |_| {});
-    let pane = &h.state().active_tab().flow_pane;
-    assert_eq!(pane.price_view.manual_range(), Some((95.0, 107.0)));
-    step_with(&mut h, [press_at(at, false), vec![]]);
-    assert_shown(&h, "let go");
+fn nothing_moves_under_the_traders_hand() {
+    type Act = fn(&mut AppHarness, egui::Pos2);
+    let acts: [(&str, Act); 4] = [
+        ("button", |h, at| step_with(h, [press_at(at, true)])),
+        ("wheel", wheel),
+        ("drawing", |h, at| {
+            h.state_mut()
+                .surfaces
+                .toolrail
+                .arm(crate::toolrail::Tool::TrendLine);
+            click_at(h, at);
+        }),
+        ("menu", |h, at| {
+            let press = |down| vec![secondary_button(at, down)];
+            step_with(h, [press(true), press(false), vec![]]);
+            assert!(egui::Popup::is_any_open(&h.ctx));
+        }),
+    ];
+    for (name, act) in acts {
+        let (mut h, _, at) = framed(LAYOUTS[0], (95.0, 107.0));
+        rest(&mut h);
+        act(&mut h, at);
+        let (held, view) = (range(&h), candles_view(h.state()));
+        run_price(&mut h, 105, Decimal::ONE, |h| {
+            assert_eq!(range(h), held, "{name}")
+        });
+        if matches!(name, "button" | "drawing") {
+            assert_eq!(candles_view(h.state()), view, "{name}: the bars");
+        }
+    }
 }
 
 /// Live, centred or not: the tape's double click ends with the last price at

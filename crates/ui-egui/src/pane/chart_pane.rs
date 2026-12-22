@@ -357,6 +357,8 @@ impl ChartPane {
         chrome: &mut PaneChrome<'_>,
     ) {
         self.sync_price_axis_mode();
+        let aiming = chrome.paper_takes_input && chrome.paper.aiming();
+        self.take_the_hand(ui, area, aiming);
         let tool = chrome.toolrail.tool();
         (self.layer_write()).unhide_for_tool(tool, chrome.style, chrome.layers);
         // The magnet applies to every anchor gesture, placement and re-drag

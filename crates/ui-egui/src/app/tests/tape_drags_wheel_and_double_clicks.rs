@@ -153,55 +153,19 @@ fn a_drag_far_into_the_past_stops_at_the_retained_tape() {
     );
 }
 
-/// Tape only is the tape across the whole canvas, so it drags like the tape
-/// beside the candles: up and down pans the price axis, sideways its time,
-/// primary or middle button (trader 2026-09-30: in tape only a click and
-/// drag moved nothing).
+/// Tape only is the tape across the whole canvas, so a sideways drag there
+/// pans its time as beside the candles (trader 2026-09-30: it moved nothing).
+/// Up and down is `double_click_then_vertical_pan_works_on_both_sides_and_orientations`'s.
 #[test]
-fn a_drag_in_tape_only_pans_the_price_axis_and_the_tapes_time() {
-    let (mut h, _, _) = tape_split();
+fn a_sideways_drag_in_tape_only_pans_the_tapes_time() {
+    let (mut h, tape, _) = tape_split();
     (h.state_mut().active_tab_mut().tape_mut())
         .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    h.step();
-    h.step();
+    h.run_steps(2);
     assert!(h.state().active_tab().tape().cached_config().tape_only());
-    let chart = (h.state().active_tab().flow_pane.frame.chart_rect)
-        .expect("the canvas laid out")
-        .egui();
-    let at = chart.center();
-    let range = |app: &QuantickApp| {
-        let pane = &app.active_tab().flow_pane;
-        pane.price_view
-            .resolve(pane.frame.auto_range.expect("fitted"))
-    };
-    let before = range(h.state());
-
-    drag_on(&mut h, at, at + egui::vec2(0.0, 90.0));
+    drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
     h.step();
-    assert!(
-        !h.state().active_tab().flow_pane.price_view.is_auto(),
-        "the vertical drag took manual Y"
-    );
-    let after = range(h.state());
-    assert!(
-        after.0 > before.0 && after.1 > before.1,
-        "dragging down pans to higher prices: {before:?} -> {after:?}"
-    );
-    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
-
-    middle_drag(&mut h, at, at + egui::vec2(0.0, -90.0));
-    h.step();
-    assert!(
-        range(h.state()).1 < after.1,
-        "the middle button pans back down"
-    );
-
-    drag_on(&mut h, at, at + egui::vec2(120.0, 0.0));
-    h.step();
-    assert!(
-        !h.state().active_tab().tape().tape_end().is_live(),
-        "the sideways drag took the tape into the past"
-    );
+    assert!(!h.state().active_tab().tape().tape_end().is_live());
 }
 
 /// Up and down over the tape pans the price axis, and the few pixels a hand

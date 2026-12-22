@@ -1,14 +1,16 @@
 //! Manual price-axis control (vertical pan, zoom and orientation).
 //!
-//! By default the price axis auto-fits the visible bars. A vertical drag (pan)
-//! or a gutter drag (zoom) switches it to an explicit `(lo, hi)` range that
-//! holds its span as new bars arrive until reset, sliding only to keep the
-//! last price on screen while the pane follows live. The view also owns which way up the
+//! By default the price axis auto-fits the visible bars, once: at the opening
+//! and at each act of the trader's on the time view. A vertical drag (pan) or
+//! a gutter drag (zoom) switches it to an explicit `(lo, hi)` range. The
+//! market changes neither span: it only slides the range, to keep the last
+//! price on screen while the pane follows live. The view also owns which way up the
 //! chart is: an expanding drag past [`FLIP_SPAN_FACTOR`] or the axis menu's
 //! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
 //! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
-pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
+use crate::constants::{FIT_GROW_SECONDS, FIT_GROWN, FIT_OPENING_BARS};
+pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, FOLLOW_QUIET_SECONDS};
 use crate::geometry::PriceScale;
 use crate::price_follow::PriceFollow;
 use quantick_chart_interaction::pane_axis::ScaleAction;
@@ -23,11 +25,31 @@ pub struct LiveFrame {
     pub centre: bool,
     /// The pane shows live, not a time held in the past.
     pub live: bool,
-    /// A button pressed on the pane is still down, on whatever it holds: the
-    /// frame, an order line, a drawing. The axis stands still under it.
-    pub held: bool,
-    /// Seconds since the frame before.
-    pub dt: f32,
+    /// The trader is working on the pane: a button down, a wheel turning, a
+    /// drawing half placed, a menu or a text field open. The axis stands
+    /// still under him, and for [`FOLLOW_QUIET_SECONDS`] after.
+    pub busy: bool,
+    /// The host's monotonic clock, in seconds.
+    pub now: f64,
+    /// The plot's height, in points.
+    pub height: f32,
+    /// Changes when the trader moves the time view, never when the market does.
+    pub view: u64,
+    /// The bars the series holds.
+    pub bars: usize,
+    /// The bars of it that came as history before the pane's own.
+    pub history: usize,
+}
+
+/// The auto-fit as it was last made, and where it slid since.
+#[derive(Debug, Clone, Copy)]
+struct Fit {
+    range: (f64, f64),
+    view: u64,
+    history: usize,
+    /// Still growing to its bars: the chart opened on few, or history came
+    /// to a view held in the past.
+    growing: bool,
 }
 
 /// The vertical price view: auto-fit or a manual price range, either way up.
@@ -46,6 +68,7 @@ pub struct PriceView {
     flip_on_drag: bool,
     /// Which closed trades the pane paints; persisted as pane settings.
     trades: TradeDisplay,
+    fit: Option<Fit>,
     follow: PriceFollow,
 }
 
@@ -57,6 +80,7 @@ impl Default for PriceView {
             flip_parked: false,
             flip_on_drag: true,
             trades: TradeDisplay::default(),
+            fit: None,
             follow: PriceFollow::default(),
         }
     }
@@ -111,33 +135,76 @@ impl PriceView {
         let half = (price - auto.0).abs().max((auto.1 - price).abs());
         let framed = finite && half > 0.0 && self.set_manual_range(price - half, price + half);
         if framed {
-            self.follow = PriceFollow::default();
+            self.follow.forget();
         }
         framed
     }
 
     /// The frame's live framing of `newest`'s close, the series' last price:
-    /// centred when a return to live asked, else kept on screen while the
-    /// pane shows live, span unchanged. Auto-fit already holds every visible
-    /// bar and stays auto. Answers whether the range moved.
+    /// centred when a return to live asked, else slid just enough to stay on
+    /// screen while the pane shows live. `auto` is the fit of the bars on
+    /// screen now; an auto view takes it up only when the trader moved the
+    /// view. Answers whether the range moved.
     pub fn follow(&mut self, newest: Option<&Bar>, auto: (f64, f64), frame: LiveFrame) -> bool {
         let Some(price) = newest.and_then(|bar| bar.close.to_f64()) else {
             return false;
         };
+        let before = self.resolve(auto);
+        let dt = self.follow.tick(frame.now, frame.busy);
         if frame.centre && self.centre_on(price, auto) {
+            self.follow.acted(frame.now);
             return true;
         }
-        if !frame.live {
-            // A return to live follows again, whatever was left before it.
-            self.follow = PriceFollow::default();
-            return false;
+        if self.manual.is_none() {
+            self.hold_fit(auto, frame, dt);
         }
-        let Some((lo, hi)) = self.manual else {
-            return false;
+        if frame.live {
+            let shift = (self.follow).step(self.resolve(auto), price, frame.height, dt);
+            let range = self.manual.as_mut();
+            if let Some((lo, hi)) = range.or(self.fit.as_mut().map(|fit| &mut fit.range))
+                && shift != 0.0
+            {
+                (*lo, *hi) = (*lo + shift, *hi + shift);
+            }
+        } else {
+            // A return to live follows again, whatever was left before it.
+            self.follow.forget();
+        }
+        self.resolve(auto) != before
+    }
+
+    /// Keep the fit the trader's last act made; the market never remakes it.
+    /// A chart still opening, or history filling a view held in the past,
+    /// eases it out to the bars that came, never in.
+    fn hold_fit(&mut self, auto: (f64, f64), frame: LiveFrame, dt: f64) {
+        let opening = frame.bars < FIT_OPENING_BARS;
+        let Some(fit) = self.fit.as_mut().filter(|fit| fit.view == frame.view) else {
+            if self.fit.is_some() {
+                self.follow.acted(frame.now);
+            }
+            self.fit = Some(Fit {
+                range: auto,
+                view: frame.view,
+                history: frame.history,
+                growing: opening,
+            });
+            return;
         };
-        let shift = self.follow.step((lo, hi), price, frame.held, frame.dt);
-        self.manual = Some((lo + shift, hi + shift));
-        shift != 0.0
+        fit.growing |= !frame.live && fit.history != frame.history;
+        fit.history = frame.history;
+        if !fit.growing || frame.busy || (frame.live && self.follow.is_waiting()) {
+            return;
+        }
+        let target = (fit.range.0.min(auto.0), fit.range.1.max(auto.1));
+        let part = 1.0 - (-dt / FIT_GROW_SECONDS).exp();
+        let (low, high) = (target.0 - fit.range.0, target.1 - fit.range.1);
+        if (high - low) * (1.0 - part) > (target.1 - target.0) * FIT_GROWN {
+            fit.range.0 += low * part;
+            fit.range.1 += high * part;
+        } else {
+            fit.range = target;
+            fit.growing = opening;
+        }
     }
 
     /// Whether a live view keeps the last price on screen: always, unless the
@@ -147,10 +214,12 @@ impl PriceView {
         !self.follow.is_away()
     }
 
-    /// The frame is part way through a slide and needs its next one now.
+    /// Seconds until the view next moves by itself: `0` part way through a
+    /// slide, `None` while nothing is due.
     #[must_use]
-    pub fn is_sliding(&self) -> bool {
-        self.follow.is_sliding()
+    pub fn moves_in(&self) -> Option<f64> {
+        let growing = self.manual.is_none() && self.fit.is_some_and(|fit| fit.growing);
+        self.follow.moves_in().or(growing.then_some(0.0))
     }
 
     #[must_use]
@@ -201,10 +270,11 @@ impl PriceView {
         auto.map(|(lo, hi)| fitted.unwrap_or(hi - lo))
     }
 
-    /// The `(lo, hi)` range to display: the manual range if set, else `auto`.
+    /// The `(lo, hi)` range to display: the manual range if set, else the
+    /// auto-fit held since the trader last moved the view, else `auto`.
     #[must_use]
     pub fn resolve(&self, auto: (f64, f64)) -> (f64, f64) {
-        self.manual.unwrap_or(auto)
+        (self.manual.or(self.fit.map(|fit| fit.range))).unwrap_or(auto)
     }
 
     /// The frame's price→pixel mapping in one call: the resolved range over
@@ -221,7 +291,8 @@ impl PriceView {
     /// chart over would make the panic gesture mean two things at once.
     pub fn reset(&mut self) {
         self.manual = None;
-        self.follow = PriceFollow::default();
+        self.fit = None;
+        self.follow.forget();
     }
 
     /// Forget everything measured against the bars on screen (the manual

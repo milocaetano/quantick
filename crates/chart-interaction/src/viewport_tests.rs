@@ -651,3 +651,32 @@ fn the_newest_bar_shows_until_the_view_is_held_in_the_past() {
     v.pan_pixels(2.0 * v.px_per_bar(), 50);
     assert!(!v.shows_newest(50), "into history");
 }
+
+/// Bars that open while the trader holds what is drawn stay out of the
+/// window; let go, the edge comes back to the newest bar in small steps.
+#[test]
+fn the_live_edge_stands_still_under_a_hand_then_eases_back() {
+    let mut view = Viewport::new();
+    let held = view.right_edge_bar(100);
+    for total in 101..=105 {
+        assert!(!view.hold_live_edge(1, true, 0.016));
+        assert_eq!(view.right_edge_bar(total), held, "{total} bars");
+    }
+    assert!(view.follows_live() && view.shows_newest(105));
+    let mut before = held;
+    let mut frames = 0;
+    while view.hold_live_edge(0, false, 0.016) {
+        let now = view.right_edge_bar(105);
+        assert!(now > before && now - before < 0.5, "{before} to {now}");
+        before = now;
+        frames += 1;
+    }
+    assert_eq!(view.right_edge_bar(105), 104.0);
+    assert!((20..=120).contains(&frames), "{frames} frames");
+    // A pan takes the edge from where it stood, and holds it as any other.
+    view.hold_live_edge(3, true, 0.016);
+    view.pan_pixels(view.px_per_bar(), 108);
+    assert_eq!(view.right_edge_bar(108), 103.0);
+    assert!(!view.hold_live_edge(1, true, 0.016));
+    assert_eq!(view.right_edge_bar(109), 103.0);
+}

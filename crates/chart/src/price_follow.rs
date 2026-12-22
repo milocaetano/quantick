@@ -1,21 +1,21 @@
-//! Keeping the last price on screen while a pane follows live: how far a
-//! manual price frame slides each frame, never its span. A price in the
-//! frame's dead zone moves nothing; past it the frame eases until the price
-//! rests again. A hand on the frame wins until it lets go. The caller
-//! supplies the elapsed time; nothing here reads a clock.
+//! Keeping the last price on screen while a pane follows live: how far the
+//! price range slides each frame, never its span. A price anywhere but in the
+//! strip along the top or bottom edge moves nothing; there the range slides
+//! just enough to bring it out. While the trader works on the pane, and for a
+//! while after, nothing moves. The caller supplies the clock.
 //!
-//! Positions are fractions of the half span from the frame's middle: `0` is
+//! Positions are fractions of the half span from the range's middle: `0` is
 //! mid-height, `±1` the pane's edges.
 
 use crate::constants::{
-    FOLLOW_DEAD_ZONE, FOLLOW_EASE_SECONDS, FOLLOW_MAX_STEP_SECONDS, FOLLOW_REST_LIMIT,
-    FOLLOW_SETTLED,
+    FOLLOW_EDGE, FOLLOW_EDGE_MAX, FOLLOW_EDGE_MIN_PT, FOLLOW_MAX_STEP_SECONDS, FOLLOW_PULL,
+    FOLLOW_QUIET_SECONDS, FOLLOW_SETTLED, FOLLOW_START, FOLLOW_URGENCY,
 };
 
-/// Whose the frame is now.
+/// Whose the range is now.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 enum Hand {
-    /// Nobody holds it: it follows the price.
+    /// Nobody moved it: it follows the price.
     #[default]
     Off,
     /// Moved by hand or by a named call and not judged yet. `price` when the
@@ -25,18 +25,26 @@ enum Hand {
     Away,
 }
 
-/// What a manual price frame remembers about following the last price.
+/// What a price range remembers about following the last price.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct PriceFollow {
     hand: Hand,
-    /// Where the trader left the price when that is outside the dead zone:
-    /// its rest on that side instead of mid-height.
-    rest: f64,
-    sliding: bool,
+    /// Where the trader left the price when that is inside an edge strip: it
+    /// may stay there, but go no farther.
+    left_at: f64,
+    /// The slide's speed, in half spans a second.
+    speed: f64,
+    /// The price passed the pane's edge while the view kept still: it comes
+    /// back softly, not at once.
+    late: bool,
+    now: f64,
+    /// The view keeps still until then.
+    quiet_until: f64,
+    moves_in: Option<f64>,
 }
 
 impl PriceFollow {
-    /// The frame moved by a hand or a call; `price` as in [`Hand::Moving`].
+    /// The range moved by a hand or a call; `price` as in [`Hand::Moving`].
     pub(crate) fn framed(&mut self, price: bool) {
         self.hand = match self.hand {
             Hand::Away if !price => return,
@@ -45,7 +53,40 @@ impl PriceFollow {
             },
             _ => Hand::Moving { price },
         };
-        self.sliding = false;
+    }
+
+    /// Follow from here on, whatever was left before; the clock goes on.
+    pub(crate) fn forget(&mut self) {
+        *self = Self {
+            now: self.now,
+            quiet_until: self.quiet_until,
+            ..Self::default()
+        };
+    }
+
+    /// The trader did something to the view just now.
+    pub(crate) fn acted(&mut self, now: f64) {
+        self.speed = 0.0;
+        self.quiet_until = now + FOLLOW_QUIET_SECONDS;
+    }
+
+    /// Take the host's clock, and whether the trader is `busy` on the pane;
+    /// answers the seconds this frame may move by.
+    pub(crate) fn tick(&mut self, now: f64, busy: bool) -> f64 {
+        let dt = now - self.now;
+        self.now = now;
+        if busy || matches!(self.hand, Hand::Moving { .. }) {
+            self.acted(now);
+        }
+        if dt > 0.0 {
+            dt.min(FOLLOW_MAX_STEP_SECONDS)
+        } else {
+            0.0
+        }
+    }
+
+    pub(crate) fn is_waiting(self) -> bool {
+        self.now < self.quiet_until
     }
 
     /// Whether the trader left the price off screen, so nothing slides.
@@ -53,57 +94,80 @@ impl PriceFollow {
         self.hand == Hand::Away
     }
 
-    pub(crate) fn is_sliding(self) -> bool {
-        self.sliding
+    /// Seconds until the range next slides, `None` while no slide is due.
+    pub(crate) fn moves_in(self) -> Option<f64> {
+        self.moves_in
     }
 
-    /// The price shift that keeps `price` on the frame `(lo, hi)` after `dt`
-    /// seconds; `0` when nothing moves, as while a hand is `held` on the pane:
-    /// an order line under it must keep its price.
-    pub(crate) fn step(&mut self, (lo, hi): (f64, f64), price: f64, held: bool, dt: f32) -> f64 {
+    /// The shift that keeps `price` on the range `(lo, hi)`, drawn `height`
+    /// points tall, after `dt` seconds.
+    pub(crate) fn step(&mut self, (lo, hi): (f64, f64), price: f64, height: f32, dt: f64) -> f64 {
+        self.moves_in = None;
         let half = (hi - lo) / 2.0;
         let at = (price - f64::midpoint(lo, hi)) / half;
-        if held || !at.is_finite() {
+        if !at.is_finite() {
             return 0.0;
         }
+        let floor = 2.0 * FOLLOW_EDGE_MIN_PT / f64::from(height.max(1.0));
+        let band = 1.0 - floor.clamp(FOLLOW_EDGE, FOLLOW_EDGE_MAX);
         if let Hand::Moving { price: chose } = self.hand {
-            if chose && at.abs() > 1.0 {
-                self.hand = Hand::Away;
+            let shown = at.abs() <= 1.0;
+            self.hand = if chose && !shown {
+                Hand::Away
             } else {
-                self.hand = Hand::Off;
-                let outside = at.abs() > FOLLOW_DEAD_ZONE;
-                self.rest = if outside {
-                    at.clamp(-FOLLOW_REST_LIMIT, FOLLOW_REST_LIMIT)
-                } else {
-                    0.0
-                };
-            }
+                Hand::Off
+            };
+            self.left_at = if shown { at } else { 0.0 };
         }
         if self.is_away() {
             return 0.0;
         }
-        let same_side = self.rest * at > 0.0;
-        if !self.sliding {
-            let limit = if same_side {
-                f64::midpoint(self.rest.abs(), 1.0)
-            } else {
-                FOLLOW_DEAD_ZONE
-            };
-            if at.abs() <= limit {
-                return 0.0;
-            }
+        if self.left_at * at <= 0.0 {
+            self.left_at = 0.0;
+        } else if at.abs() < self.left_at.abs() {
+            self.left_at = at;
         }
-        if !same_side {
-            self.rest = 0.0;
+        let limit = band.max(self.left_at.abs().min(1.0 - FOLLOW_START));
+        let over = (at.abs() - limit).max(0.0);
+        if self.is_waiting() {
+            self.late |= at.abs() > 1.0;
+            self.speed = 0.0;
+            self.moves_in = (over > FOLLOW_START).then_some(self.quiet_until - self.now);
+            return 0.0;
         }
-        let dt = if dt.is_nan() { 0.0 } else { f64::from(dt) };
-        let dt = dt.clamp(0.0, FOLLOW_MAX_STEP_SECONDS);
-        let mut next = self.rest + (at - self.rest) * (-dt / FOLLOW_EASE_SECONDS).exp();
-        if next.abs() > 1.0 {
-            next = FOLLOW_REST_LIMIT.copysign(at);
+        if self.speed == 0.0 && over <= FOLLOW_START {
+            return 0.0;
         }
-        self.sliding = (next - self.rest).abs() > FOLLOW_SETTLED;
-        (at - next) * half
+        // Past the middle of what is left to the edge the price goes no
+        // farther, unless it was already gone when the slide could start.
+        let guard = f64::midpoint(limit, 1.0);
+        self.late &= at.abs() > guard;
+        let near = if self.late {
+            0.0
+        } else {
+            (over / (1.0 - limit)).min(1.0)
+        };
+        let pull = FOLLOW_PULL * (1.0 + FOLLOW_URGENCY * near.powi(4));
+        // A critically damped spring toward the limit, solved implicitly. It
+        // only ever pulls out of the strip: once out, the speed dies away.
+        let pulled = if self.speed * at < 0.0 {
+            0.0
+        } else {
+            over.copysign(at)
+        };
+        let step = pull * dt;
+        self.speed = (self.speed + pull * step * pulled) / (1.0 + 2.0 * step + step * step);
+        let mut slid = self.speed * dt;
+        if !self.late && (at - slid).abs() > guard {
+            slid = at - guard.copysign(at);
+        }
+        let settled = (at - slid).abs() - limit <= FOLLOW_START;
+        if settled && self.speed.abs() < FOLLOW_SETTLED {
+            self.speed = 0.0;
+        } else {
+            self.moves_in = Some(0.0);
+        }
+        slid * half
     }
 }
 

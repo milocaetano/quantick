@@ -7,7 +7,7 @@
 use eframe::egui;
 use quantick_chart_interaction::pane::{CanvasRepeat, WindowClick};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
-use quantick_orderflow::tape_view::TapeEnd;
+use quantick_session::pane_core::PaneHand;
 
 use super::ChartPane;
 
@@ -23,6 +23,38 @@ pub(super) struct CanvasInput<'r> {
 }
 
 impl ChartPane {
+    /// Tell the pane what the trader's hand does on it.
+    pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect, aiming: bool) {
+        let ctx = ui.ctx();
+        let mut hand = ui.input(|i| {
+            // Any release clears the press origin, even with another button down.
+            let here = i.pointer.press_origin().is_none_or(|at| area.contains(at));
+            let wheel = crate::widgets::raw_scroll_delta(i) != egui::Vec2::ZERO;
+            PaneHand {
+                held: aiming || (i.pointer.any_down() && here),
+                busy: (wheel || i.zoom_delta() != 1.0) && ui.rect_contains_pointer(area),
+                now: i.time,
+                ..Default::default()
+            }
+        });
+        let at = ctx.pointer_latest_pos().filter(|at| area.contains(*at));
+        // Cards the pane itself lays over its canvas; any other layer there is a dialog.
+        let legend = egui::Id::unique(("indicator_legend", self.id));
+        let own = [
+            ui.layer_id().id,
+            legend,
+            egui::Id::unique("paper_position_hud"),
+        ];
+        let over = at.and_then(|at| ctx.layer_id_at(at));
+        hand.busy |= over.is_some_and(|layer| !own.contains(&layer.id));
+        let focus = ctx.memory(egui::Memory::focused);
+        hand.busy |= focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
+        hand.busy |= egui::Popup::is_any_open(ctx);
+        if self.core.take_hand(hand) {
+            ctx.request_repaint();
+        }
+    }
+
     /// Pan, zoom and the double click; a double click on a candle asks the
     /// window for the chart settings through the pane model.
     pub(super) fn handle_canvas_gestures(&mut self, ui: &egui::Ui, input: CanvasInput<'_>) {
@@ -110,9 +142,8 @@ impl ChartPane {
             let canvas = at
                 .filter(|at| !tape && overlay.is_none() && !on_divider(*at))
                 .and_then(|at| self.hit_test().canvas_hit(at));
-            navigate(
-                self,
-                quantick_chart_interaction::pane::Intent::ReturnToLive {
+            self.core
+                .navigate(quantick_chart_interaction::pane::Intent::ReturnToLive {
                     tape,
                     tape_live: self
                         .orderflow
@@ -121,20 +152,17 @@ impl ChartPane {
                     overlay,
                     canvas,
                     repeat: Some(repeat),
-                },
-            );
+                });
         }
         if chart.hovered() && !scroll_taken && scroll.abs() > 0.0 {
             // Scroll up (positive) zooms in.
             let factor = quantick_chart_interaction::pane_axis::wheel_zoom(scroll);
             let tape = chart.hover_pos().is_some_and(over_lane);
-            navigate(
-                self,
-                quantick_chart_interaction::pane::Intent::Zoom {
+            self.core
+                .navigate(quantick_chart_interaction::pane::Intent::Zoom {
                     factor,
                     tape: tape && self.orderflow.is_some(),
-                },
-            );
+                });
         }
     }
 
@@ -162,72 +190,14 @@ impl ChartPane {
                 )
                 .span_px
             });
-        navigate(
-            self,
-            quantick_chart_interaction::pane::Intent::Pan {
+        self.core
+            .navigate(quantick_chart_interaction::pane::Intent::Pan {
                 delta: [delta.x, delta.y],
                 total,
                 tape,
                 span_px,
                 height,
                 auto: self.frame.auto_range,
-            },
-        );
-    }
-}
-
-/// Execute the navigation effects on the established feature owners.
-#[expect(clippy::unreachable, reason = "only gesture intents arrive here")]
-pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction::pane::Intent) {
-    use quantick_chart::indicator_session::SlotId;
-    use quantick_chart_interaction::pane::{Effect, update};
-    use quantick_chart_interaction::pane_axis::ScaleTarget;
-    for effect in update(&mut pane.model, intent) {
-        match effect {
-            Effect::PanPrice {
-                delta_px,
-                height,
-                auto,
-                price,
-            } => pane.price_view.pan_drag(delta_px, height, auto, price),
-            Effect::PanTape { delta_px, span_px } => {
-                if let Some(tape) = pane.orderflow.as_mut() {
-                    tape.pan_tape(delta_px, span_px);
-                }
-            }
-            Effect::ZoomTape(factor) => {
-                if let Some(tape) = pane.orderflow.as_mut() {
-                    tape.zoom_live_lane(factor);
-                }
-            }
-            Effect::TapeLive => {
-                if let Some(tape) = pane.orderflow.as_mut() {
-                    tape.set_tape_end(TapeEnd::Live);
-                }
-            }
-            Effect::Scale {
-                target: ScaleTarget::Price,
-                action,
-            } => pane.price_view.apply_scale(action),
-            Effect::Scale {
-                target: ScaleTarget::Indicator(slot),
-                action,
-            } => {
-                if let Some(view) = pane.indicators.view_mut(SlotId(slot)) {
-                    view.scale.apply_scale(action);
-                }
-            }
-            Effect::ResizeTape { delta, width } => {
-                if let Some(tape) = pane.orderflow.as_mut() {
-                    tape.resize_live_lane(delta, width);
-                }
-            }
-            Effect::IndicatorSizing { slot, sizing } => {
-                if let Some(view) = pane.indicators.view_mut(SlotId(slot)) {
-                    view.sizing = sizing.into();
-                }
-            }
-            Effect::Menu(_) => unreachable!("navigation adapter receives only gesture intents"),
-        }
+            });
     }
 }

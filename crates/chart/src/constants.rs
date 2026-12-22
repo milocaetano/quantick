@@ -110,23 +110,44 @@ pub const FLIP_REARM_FRACTION: f64 = 0.95;
 
 // Live price follow (`price_follow.rs`). Fractions are of the half span.
 
-/// The middle of the pane, 60% of its height, where the last price moves
-/// nothing.
-pub(crate) const FOLLOW_DEAD_ZONE: f64 = 0.6;
+/// The strip along the top and bottom edge, 5% of the height, the last price
+/// is slid out of; anywhere else it moves nothing.
+pub(crate) const FOLLOW_EDGE: f64 = 0.1;
 
-/// The farthest from mid-height the price rests, and where it lands when a
-/// jump put it off the pane: 5% of the height inside the edge.
-pub(crate) const FOLLOW_REST_LIMIT: f64 = 0.9;
+/// The strip's least height in points: the price tag and the newest bubble
+/// fit in it uncut.
+pub(crate) const FOLLOW_EDGE_MIN_PT: f64 = 24.0;
 
-/// How close to its rest the price ends a slide.
+/// The strip's most, on a pane too short for [`FOLLOW_EDGE_MIN_PT`].
+pub(crate) const FOLLOW_EDGE_MAX: f64 = 0.5;
+
+/// How deep in the strip the price starts a slide: a price that trembles on
+/// the strip's own edge does not.
+pub(crate) const FOLLOW_START: f64 = 0.01;
+
+/// The speed, in half spans a second, at which a slide is over.
 pub(crate) const FOLLOW_SETTLED: f64 = 0.01;
 
-/// Time constant of the slide: 63% of the way in this many seconds, so a
-/// recentring from the dead zone's edge settles in about 0.8 s.
-pub(crate) const FOLLOW_EASE_SECONDS: f64 = 0.2;
+/// The slide's pull, per second: soft at both ends, 90% of the way in 0.55 s.
+pub(crate) const FOLLOW_PULL: f64 = 7.0;
 
-/// The most time one frame may ease by, so a stalled frame does not leap.
+/// How many times harder it pulls as the price reaches the pane's edge.
+pub(crate) const FOLLOW_URGENCY: f64 = 75.0;
+
+/// How long after the trader's last act the view keeps still.
+pub const FOLLOW_QUIET_SECONDS: f64 = 3.0;
+
+/// The most time one frame may move by, so a stalled frame does not leap.
 pub(crate) const FOLLOW_MAX_STEP_SECONDS: f64 = 0.05;
+
+// The held auto-fit (`price_view.rs`).
+
+/// A chart with fewer bars is still opening: its fit grows with them.
+pub(crate) const FIT_OPENING_BARS: usize = 30;
+
+/// Time constant of that growth, and the share of the span that ends it.
+pub(crate) const FIT_GROW_SECONDS: f64 = 0.2;
+pub(crate) const FIT_GROWN: f64 = 0.001;
 
 // Footprint projection (`footprint_projection.rs`).
 
