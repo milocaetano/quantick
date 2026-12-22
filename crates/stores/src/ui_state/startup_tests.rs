@@ -1,7 +1,7 @@
 use super::*;
 
 fn config() -> AppConfig {
-    let mut config: AppConfig = toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap();
+    let mut config: AppConfig = crate::config::embedded();
     config.default_feed = "binance-futures".to_owned();
     config.default_symbol = "BTCUSDT.p".to_owned();
     config
