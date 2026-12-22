@@ -51,14 +51,6 @@ pub const SELECTION_SCOPE_ID: &str = "interaction.selection";
 const MODULE_ID: &str = "interaction";
 const SCHEMA_VERSION: u32 = 1;
 
-/// What the window reads the interaction scopes through.
-pub trait InteractionLens<H: ?Sized> {
-    /// What is under the pointer on the active tab.
-    fn cursor(host: &H) -> CursorSnapshot;
-    /// The selected drawing and paper-trade row.
-    fn selection(host: &H) -> SelectionSnapshot;
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct InteractionRevision {
     cursor: CursorSnapshot,
@@ -66,9 +58,11 @@ struct InteractionRevision {
 }
 
 /// Dock the `interaction` module and its cursor and selection scopes, read
-/// through `L`.
-pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
+/// through `cursor` and `selection`.
+pub fn register<H: ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
+    cursor: fn(&H) -> CursorSnapshot,
+    selection: fn(&H) -> SelectionSnapshot,
 ) -> Result<(), ProjectionRegistryError> {
     let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
@@ -77,9 +71,9 @@ pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
             title: "Interaction".to_owned(),
             description: "Semantic pointer resolution and current UI selections.".to_owned(),
         },
-        |host: &H| InteractionRevision {
-            cursor: L::cursor(host),
-            selection: L::selection(host),
+        move |host: &H| InteractionRevision {
+            cursor: cursor(host),
+            selection: selection(host),
         },
     )?;
     registry.register_scope(
@@ -96,7 +90,7 @@ pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
             "observe.drawings",
             "observe.orderflow",
         ],
-        |host: &H, _context: CaptureContext| L::cursor(host),
+        move |host: &H, _context: CaptureContext| cursor(host),
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(SELECTION_SCOPE_ID))?,
@@ -110,7 +104,7 @@ pub fn register<H: ?Sized + 'static, L: InteractionLens<H>>(
             "observe.drawings",
             "observe.paper",
         ],
-        |host: &H, _context: CaptureContext| L::selection(host),
+        move |host: &H, _context: CaptureContext| selection(host),
     )
 }
 

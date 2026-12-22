@@ -376,7 +376,7 @@ fn the_scene_reads_the_header_rows_filter_and_footer() {
     book.observe(1, &recipe(DeclaredLayout::TimeAndFlow, 2))
         .unwrap();
     let menu = menu_of(&book, 1);
-    let current = menu.current.scene_control("toolbar", None);
+    let current = menu.current.scene_parts().control("toolbar", None);
     assert_eq!(current.control_id, "toolbar.workspace_menu.current");
     assert_eq!(current.label, "Pair");
     let said = current.description.expect("the summary");
@@ -385,28 +385,30 @@ fn the_scene_reads_the_header_rows_filter_and_footer() {
         "{said}"
     );
     let pair = menu.list.iter().find(|row| row.on).unwrap();
-    let pair = pair.scene_control("toolbar", None);
+    let pair = pair.scene_parts().control("toolbar", None);
     assert_eq!(pair.control_id, "toolbar.workspace_menu.workspace.Pair");
     assert!(pair.selected, "the current one");
     assert!(pair.description.unwrap().starts_with("Time"));
-    let switch = menu.foot[0].scene_control("toolbar", None);
+    let switch = menu.foot[0].scene_parts().control("toolbar", None);
     assert_eq!(
         switch.description.as_deref(),
         Some("Off \u{b7} Ctrl+S saves")
     );
-    let menu_row = CellRow::menu(menu.list.len()).scene_control("toolbar", None);
+    let menu_row = CellRow::menu(menu.list.len())
+        .scene_parts()
+        .control("toolbar", None);
     assert_eq!(menu_row.description.as_deref(), Some("3 workspaces"));
 }
 
 #[test]
 fn a_greyed_row_is_listed_unavailable_with_its_reason() {
     let menu = menu_of(&desk(false), 1);
-    let save = menu.head[0].scene_control("toolbar", None);
+    let save = menu.head[0].scene_parts().control("toolbar", None);
     assert_eq!(save.control_id, "toolbar.workspace_menu.save");
     assert!(!save.availability.available);
     assert_eq!(save.availability.reason.as_deref(), Some(NO_EDITS_REASON));
     assert!(!save.bounds_availability.available, "no rectangle given");
-    let new = menu.foot[1].scene_control("toolbar", None);
+    let new = menu.foot[1].scene_parts().control("toolbar", None);
     assert!(new.availability.available);
     assert_eq!(
         new.capability_id.as_deref(),
@@ -525,11 +527,23 @@ fn every_row_carries_its_colour_and_the_scene_names_it() {
     assert_eq!(colour(&dark.current).rgb, sky.rgb(true), "tab 1 is on Pair");
     let solo = dark.list.iter().find(|row| row.label == "Solo").unwrap();
     assert_eq!(colour(solo).rgb, [0x3A, 0x7B, 0xD5]);
-    let said = pair.scene_control("toolbar", None).description.unwrap();
+    let said = pair
+        .scene_parts()
+        .control("toolbar", None)
+        .description
+        .unwrap();
     assert!(said.ends_with(" \u{b7} Sky #5DBDEB"), "{said}");
-    let said = solo.scene_control("toolbar", None).description.unwrap();
+    let said = solo
+        .scene_parts()
+        .control("toolbar", None)
+        .description
+        .unwrap();
     assert!(said.ends_with(" \u{b7} Custom #3A7BD5"), "{said}");
-    let said = dark.current.scene_control("toolbar", None).description;
+    let said = dark
+        .current
+        .scene_parts()
+        .control("toolbar", None)
+        .description;
     assert!(said.unwrap().ends_with("Sky #5DBDEB"));
     assert!(dark.head.iter().all(|row| row.colour.is_none()), "buttons");
     let light = cell_menu(&book, 1, "Ctrl+S", &live(), false, label);
@@ -547,13 +561,17 @@ fn a_row_without_a_summary_still_names_its_colour() {
     let menu = menu_of(&desk(false), 1);
     let mut row = menu.list[0].clone();
     row.summary.clear();
-    let said = row.scene_control("toolbar", None).description;
+    let said = row.scene_parts().control("toolbar", None).description;
     let colour = row.colour.clone().expect("a colour");
     assert_eq!(said, Some(colour.words));
     let mut header = menu.current.clone();
     header.summary.clear();
     header.dot = true;
-    let said = header.scene_control("toolbar", None).description.unwrap();
+    let said = header
+        .scene_parts()
+        .control("toolbar", None)
+        .description
+        .unwrap();
     assert!(
         said.starts_with(UNSAVED) && said.contains(" \u{b7} "),
         "{said}"

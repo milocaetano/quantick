@@ -9,17 +9,13 @@
 use std::path::PathBuf;
 
 use quantick_appearance::Appearance;
-use quantick_chart::pane_style::StyleTarget;
-use quantick_chart::style::{CandlePreset, ChartStyle};
+use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_layers::{ChartLayer, LayerRegistry};
 use quantick_orderflow::ConfigDoor;
 use quantick_session::tab::Tab;
 use quantick_session::tab_layers::TabLayers;
 use quantick_session::tab_shell::TabShell;
-use quantick_stores::candle_presets::PresetError;
-use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_ui_model::chart_settings::{FootprintChange, State};
 use quantick_ui_model::tab_layout::market_of;
@@ -131,7 +127,8 @@ where
         self.owner().restore(registry);
     }
 
-    fn settings_host(&mut self) -> ChartSettingsHost<'_, S> {
+    /// The chart settings owner over these ports ([`ChartSettingsHost`]).
+    pub fn settings_host(&mut self) -> ChartSettingsHost<'_, S> {
         ChartSettingsHost {
             tabs: self.tabs,
             style: self.style,
@@ -140,31 +137,5 @@ where
             state: self.chart_settings,
             path: self.path,
         }
-    }
-    /// [`ChartSettingsHost::apply_editor_style`].
-    ///
-    /// # Errors
-    /// A preset the store refuses.
-    pub fn apply_editor_style(&mut self, style: ChartStyle) -> Result<(), PresetError> {
-        self.settings_host().apply_editor_style(style)
-    }
-    /// [`ChartSettingsHost::chart_settings`].
-    ///
-    /// # Errors
-    /// A preset the store refuses.
-    pub fn chart_settings(
-        &mut self,
-        input: ChartSettingsInput,
-    ) -> Result<ChartSettingsResult, PresetError> {
-        self.settings_host().chart_settings(input)
-    }
-    pub fn log_editor_style(&mut self, preset: Option<CandlePreset>) {
-        self.settings_host().log_editor_style(preset);
-    }
-    pub fn open_target_settings(&mut self, tab: ChartSettingsTab, requested: Option<StyleTarget>) {
-        self.settings_host().open_target_settings(tab, requested);
-    }
-    pub fn open_settings(&mut self, tab: ChartSettingsTab) {
-        self.open_target_settings(tab, None);
     }
 }

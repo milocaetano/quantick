@@ -99,7 +99,7 @@ impl DrawingControllerAccess<'_> {
                 KeyAct::Copy => self.copy_selected(host, &mut effects),
                 KeyAct::Paste => {
                     if host.paste_ready()
-                        && let Some((drawing, count)) = self.chrome.next_drawing_paste()
+                        && let Some((drawing, count)) = self.chrome.edit().next_drawing_paste()
                     {
                         host.paste(&drawing, DUPLICATE_OFFSET_BARS * count as f32);
                     }
@@ -119,7 +119,7 @@ impl DrawingControllerAccess<'_> {
             EscapeLayer::Confirmation => {
                 let pending = self.chrome.delete_confirm();
                 if pending {
-                    self.chrome.set_delete_confirm(false);
+                    self.chrome.edit().set_delete_confirm(false);
                 }
                 pending
             }
@@ -156,7 +156,7 @@ impl DrawingControllerAccess<'_> {
             .selected()
             .and_then(|index| host.drawings().items().get(index))
         {
-            self.chrome.copy_drawing(drawing);
+            self.chrome.edit().copy_drawing(drawing);
             effects.note("Drawing copied. Press Ctrl+V to paste.", instant_now());
         }
     }

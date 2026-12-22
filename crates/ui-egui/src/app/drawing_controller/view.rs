@@ -268,6 +268,7 @@ impl DrawingControllerAccess<'_> {
         };
         if !self
             .chrome
+            .edit()
             .begin_inline_text_edit(tab, side, index, drawing)
         {
             return false;

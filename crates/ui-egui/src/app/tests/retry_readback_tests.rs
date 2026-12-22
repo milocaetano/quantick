@@ -173,12 +173,12 @@ fn keyed_call_at(
     key: &str,
 ) -> (ResponseEnvelope, Vec<ServedRequest>) {
     let sent = client
-        .send_with_idempotency_key(
+        .send_with_request_id(
             RequestId::new(request_id).unwrap(),
             capability,
             version,
             payload,
-            IdempotencyKey::new(key.to_owned()).unwrap(),
+            Some(IdempotencyKey::new(key.to_owned()).unwrap()),
         )
         .expect("the request is sent");
     let mut served = Vec::new();
@@ -214,7 +214,7 @@ fn unkeyed_call_at(
     payload: Value,
 ) -> (ResponseEnvelope, Vec<ServedRequest>) {
     let sent = client
-        .send_versioned(capability, version, payload)
+        .send_versioned_with_key(capability, version, payload, None)
         .expect("the request is sent");
     let mut served = Vec::new();
     let deadline = Instant::now() + GATEWAY_TEST_WAIT;
@@ -1174,12 +1174,12 @@ fn a_keyed_action_held_past_its_deadline_is_refused_as_unknown_and_reconciled_by
     let before = readback(&mut app, &ctx, &mut client, "layout.tab.create").len();
 
     client
-        .send_with_idempotency_key(
+        .send_with_request_id(
             RequestId::new("first").unwrap(),
             "layout.tab.create",
             1,
             json!({}),
-            IdempotencyKey::new("held-key".to_owned()).unwrap(),
+            Some(IdempotencyKey::new("held-key".to_owned()).unwrap()),
         )
         .expect("the request is sent");
     wait_for_queued_gateway_requests(&app, 1);

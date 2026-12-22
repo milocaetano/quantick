@@ -203,10 +203,10 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
             PaneAsk::IndicatorGuide { slot, enabled } => {
                 invokes.push(indicator_guide::set(tab_id, pane_id, slot, enabled));
             }
-            PaneAsk::FootprintSettings => {
-                layers(&mut calls).open_settings(ChartSettingsTab::Footprint)
-            }
-            PaneAsk::ChartSettings => layers(&mut calls).open_target_settings(
+            PaneAsk::FootprintSettings => layers(&mut calls)
+                .settings_host()
+                .open_target_settings(ChartSettingsTab::Footprint, None),
+            PaneAsk::ChartSettings => layers(&mut calls).settings_host().open_target_settings(
                 ChartSettingsTab::Candles,
                 Some(StyleTarget { tab_id, pane_id }),
             ),

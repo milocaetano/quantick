@@ -44,14 +44,15 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
     }
     fn sync_inline(&mut self) {
         let owners = self.0.workspace_calls().bound();
-        DrawingAccess::new(&mut owners.runtime.tabs).sync_inline(&owners.surfaces.drawing_chrome);
+        DrawingAccess::new(&mut owners.runtime.tabs)
+            .sync_inline(&mut owners.surfaces.drawing_chrome);
     }
     #[cfg(any(feature = "drawing-harness", test))]
     fn place_text_note(&mut self) {
         let owners = self.0.workspace_calls().bound();
         let mut drawings = owners.drawings.with(&mut owners.surfaces.drawing_chrome);
         if drawings.place_text_note(&mut DrawingAccess::new(&mut owners.runtime.tabs)) {
-            drawings.chrome.note_text_note_placed();
+            drawings.chrome.edit().note_text_note_placed();
         }
     }
     fn settle(&mut self, effects: DrawingEffects) {

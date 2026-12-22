@@ -470,6 +470,7 @@ fn gateway_rejects_a_duplicate_request_id_while_the_first_is_in_flight() {
             SNAPSHOT_CAPABILITY_ID,
             1,
             system_info(),
+            None,
         )
         .unwrap();
     gateway.wait_for_queued(1);
@@ -479,6 +480,7 @@ fn gateway_rejects_a_duplicate_request_id_while_the_first_is_in_flight() {
             SNAPSHOT_CAPABILITY_ID,
             1,
             system_info(),
+            None,
         )
         .unwrap();
     // The duplicate is refused at once, before the first has been served.
@@ -582,11 +584,17 @@ fn gateway_rejects_a_duplicate_request_id_while_a_wait_is_parked() {
     let mut client = gateway.connect();
     let request_id = RequestId::new("parked-1").unwrap();
     client
-        .send_with_request_id(request_id.clone(), "events.wait", 1, parked_wait(300))
+        .send_with_request_id(request_id.clone(), "events.wait", 1, parked_wait(300), None)
         .unwrap();
     // The same ID while the wait is parked: refused, never answered twice.
     client
-        .send_with_request_id(request_id.clone(), DESCRIBE_CAPABILITY_ID, 1, json!({}))
+        .send_with_request_id(
+            request_id.clone(),
+            DESCRIBE_CAPABILITY_ID,
+            1,
+            json!({}),
+            None,
+        )
         .unwrap();
     let refused = client.read().unwrap();
     assert_eq!(refused.request_id, request_id);
@@ -604,7 +612,13 @@ fn gateway_rejects_a_duplicate_request_id_while_a_wait_is_parked() {
     // the ID before it was written (#425), so this reuse is sent once, with
     // no wait, and an ID the gateway had not released fails here (#411).
     client
-        .send_with_request_id(request_id.clone(), DESCRIBE_CAPABILITY_ID, 1, json!({}))
+        .send_with_request_id(
+            request_id.clone(),
+            DESCRIBE_CAPABILITY_ID,
+            1,
+            json!({}),
+            None,
+        )
         .unwrap();
     let reused = client.read().unwrap();
     assert_eq!(reused.request_id, request_id);
@@ -651,7 +665,13 @@ fn a_client_that_reads_its_answer_can_reuse_the_request_id_at_once() {
     // A read the application thread serves: its response worker writes the
     // answer, then is held.
     client
-        .send_with_request_id(request_id.clone(), SNAPSHOT_CAPABILITY_ID, 1, system_info())
+        .send_with_request_id(
+            request_id.clone(),
+            SNAPSHOT_CAPABILITY_ID,
+            1,
+            system_info(),
+            None,
+        )
         .unwrap();
     gateway.wait_for_queued(1);
     gateway.drain();
@@ -673,7 +693,13 @@ fn a_client_that_reads_its_answer_can_reuse_the_request_id_at_once() {
     // The reuse, sent the moment the answer is read, while that thread is
     // still held.
     client
-        .send_with_request_id(request_id.clone(), DESCRIBE_CAPABILITY_ID, 1, json!({}))
+        .send_with_request_id(
+            request_id.clone(),
+            DESCRIBE_CAPABILITY_ID,
+            1,
+            json!({}),
+            None,
+        )
         .unwrap();
     let reused = client.read().unwrap();
     assert_eq!(reused.request_id, request_id);
@@ -734,12 +760,12 @@ fn a_parked_wait_holds_no_ui_slot_and_wakes_on_an_append() {
 fn send_count(client: &mut LocalClient, request_id: &str) -> RequestId {
     let key = IdempotencyKey::new("count-key-1".to_owned()).unwrap();
     client
-        .send_with_idempotency_key(
+        .send_with_request_id(
             RequestId::new(request_id).unwrap(),
             COUNT_CAPABILITY_ID,
             1,
             json!({}),
-            key,
+            Some(key),
         )
         .unwrap()
 }
