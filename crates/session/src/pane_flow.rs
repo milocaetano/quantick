@@ -155,9 +155,8 @@ macro_rules! orderflow_pane {
             /// The price axis the last depth pass painted the book on, so the
             /// pointer reads its rows where they were painted.
             pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,
-            /// Sealed bars' heat from the frames painted, for the bars a
-            /// frame on screen was not built over.
-            pub(crate) heat_backdrop: quantick_chart::flow_scene::backdrop::HeatBackdrop,
+            /// What the pane keeps on screen until its replacement is there.
+            pub(crate) kept: quantick_orderflow::kept_screen::KeptScreen,
             /// Whether each side showed depth-only marks last frame.
             pub(crate) depth_only_zoom: quantick_chart::flow_scene::liquidity_events::DepthOnlyZoom,
             /// How far the best bid and ask lines have faded in.
@@ -213,7 +212,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_motion: Default::default(),
             placed: Default::default(),
             painted_axis: Default::default(),
-            heat_backdrop: Default::default(),
+            kept: Default::default(),
             depth_only_zoom: Default::default(),
             bbo_fade: Default::default(),
             lane_drag: None,
@@ -241,7 +240,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The frame the chart most recently painted ([`PaneTape::drawn`]).
     #[must_use]
     pub fn drawn_frame(&self) -> Option<&std::sync::Arc<VisibleOrderflow>> {
-        self.pane_tape.drawn(self.published.frame.as_ref())
+        let published = self.published.frame.as_ref();
+        (self.pane_tape).drawn(published.or_else(|| self.kept.standing_in()))
     }
 
     /// The tape's memories the bubble painter places prints through: its
@@ -344,7 +344,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let before = self.config.clone();
         let changed = edit(&mut self.config.live_lane);
         if changed {
-            self.commit_lane_switch(before);
+            self.commit_config_changes(before);
         }
         changed
     }
@@ -381,15 +381,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             self.published.live_end_ms,
             book,
         )
-    }
-
-    fn commit_lane_switch(&mut self, before: HeatmapConfig) {
-        if !self.config.depth_visible_anywhere() {
-            // Drop the local frame immediately; the worker clears its own.
-            self.published.frame = None;
-            self.published.past_tape = None;
-        }
-        self.commit_config_changes(before);
     }
 
     /// The band's width on a canvas this wide, zero when the tape is off. The number the tape
@@ -474,7 +465,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             .drag_lane_divider(&mut self.lane_drag, delta_px, chart_width);
         // The width is navigation; a view is a setting.
         if moved {
-            self.commit_lane_switch(before);
+            self.commit_config_changes(before);
         } else {
             self.apply_config(before);
         }
@@ -611,7 +602,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// provider task only after the new feed handle is installed.
     pub fn reset_for_symbol(&mut self, symbol: impl Into<String>) {
         self.reset_flow_executions();
-        self.heat_backdrop.clear();
+        self.kept
+            .clear(quantick_orderflow::kept_screen::Cleared::AnotherMarket);
         self.tape_motion.get_mut().clear();
         self.symbol = symbol.into();
         self.pane_tape.reset_clock();
@@ -643,11 +635,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             return;
         }
         self.config.enabled = enabled;
-        if !enabled {
-            // Drop the local frame immediately; the worker clears its own.
-            self.published.frame = None;
-            self.published.past_tape = None;
-        }
         self.worker.send(BookCommand::SetEnabled {
             enabled,
             generation_floor,
@@ -820,11 +807,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// A setting changed: the asset on screen files it at the next frame.
     pub fn commit_config_changes(&mut self, before: HeatmapConfig) -> bool {
         self.config.heat_profile = before.heat_profile;
-        if quantick_chart::orderflow_layers::drops_frame(&before, &self.config) {
-            // Drop the local frame immediately; the worker clears its own.
-            self.published.frame = None;
-            self.published.past_tape = None;
-        }
         self.look.note_config_change(&before, &self.config);
         self.apply_config(before)
     }
@@ -863,10 +845,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;
         };
-        // The candles' heat holds through a tape's zoom or width alone.
-        if !self.config.same_but_tape_navigation(&before) {
-            self.heat_backdrop.clear();
-        }
         // Carried dots stay through a change of the lane's window alone.
         let mut windowed = before.clone();
         windowed.live_lane.window = self.config.live_lane.window;

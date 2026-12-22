@@ -1,11 +1,17 @@
 //! The projection request a chart frame sends, its cache layout key and the visible frame it gets back.
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use quantick_engine::Bar;
 
 use super::price_rows::PriceRows;
+use crate::projection::GapPrimitive;
 use crate::rebuild_cause::{LayoutPart, RequestPart};
-use crate::{DotScale, DotZoom, HeatmapProjection, LiveEdge, reserved_span_ms};
+use crate::{DotScale, DotZoom, HeatmapCell, HeatmapProjection, LiveEdge, reserved_span_ms};
+
+/// How close to the newest instant, in normalized x, a cell must end to be
+/// part of the newest book.
+const NEWEST_EPSILON: f64 = 1e-6;
 
 /// One visible, already-projected order-flow frame.
 #[derive(Clone)]
@@ -13,6 +19,8 @@ pub struct VisibleOrderflow {
     pub projection: Arc<HeatmapProjection>,
     pub first_bar_index: usize,
     pub slot_count: usize,
+    /// Each bar's open, in slot order: what names it once the slots moved.
+    pub opens: Arc<[i64]>,
     /// The market-time edge used to project this frame.
     pub live_edge: Option<LiveEdge>,
     /// Whether the frame was built over the newest bar of the series, so its
@@ -39,6 +47,7 @@ impl VisibleOrderflow {
             projection,
             first_bar_index: 0,
             slot_count,
+            opens: Arc::default(),
             live_edge: None,
             on_newest_bar: true,
             volume_dots: None,
@@ -49,6 +58,40 @@ impl VisibleOrderflow {
 }
 
 impl VisibleOrderflow {
+    /// How many of its regions are bars; the lane is the one that is not.
+    #[must_use]
+    pub fn bar_slots(&self) -> usize {
+        (self.slot_count).saturating_sub(usize::from(self.live_edge.is_some()))
+    }
+
+    /// The gap still open at the frame's newest instant: no book stands there.
+    #[must_use]
+    pub fn gap_at_newest(&self) -> Option<&GapPrimitive> {
+        let edge = self.projection.live_now_x.unwrap_or(1.0) - NEWEST_EPSILON;
+        let mut gaps = self.projection.gaps.iter();
+        gaps.find(|gap| gap.lead_span.is_none() && gap.x1 >= edge)
+    }
+
+    /// The frame's newest book image: its exact current rows when it read
+    /// them, otherwise every row standing at the newest instant any cell
+    /// reaches.
+    pub fn newest_book_cells(&self) -> impl Iterator<Item = Cow<'_, HeatmapCell>> {
+        let cells = &self.projection;
+        let current = cells.cells.iter().any(|cell| cell.current_book);
+        let latest = cells
+            .heat_cells()
+            .filter(|cell| cell.lead_span.is_none())
+            .map(|cell| cell.x1)
+            .fold(f64::NEG_INFINITY, f64::max);
+        cells.heat_cells().filter(move |cell| {
+            if current {
+                cell.current_book
+            } else {
+                cell.lead_span.is_none() && cell.x1 >= latest - NEWEST_EPSILON
+            }
+        })
+    }
+
     /// This frame on the tape's clock `edge`, where its dots are placed, so
     /// the painter moves the lane's book there too
     /// ([`MarketTransform`](crate::projection::MarketTransform)); itself when the frame
@@ -166,6 +209,12 @@ pub struct ProjectionRequest {
 }
 
 impl ProjectionRequest {
+    /// Each requested bar's open, in slot order.
+    pub(super) fn opens(&self) -> Arc<[i64]> {
+        let bars = self.closed.iter().chain(&self.partial);
+        bars.map(|bar| bar.open_time).collect()
+    }
+
     /// This request's layout over `rows`, the price rows it is built on.
     #[must_use]
     pub(super) fn layout(&self, rows: &PriceRows) -> ProjectionLayout {

@@ -4,6 +4,7 @@
 use super::bubble::BubbleColors;
 use super::bubbles::aggression_bubbles;
 use super::context::RenderContext;
+use super::pane::KeptFlow;
 use crate::flow_geometry::FlowRect;
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
@@ -11,10 +12,21 @@ use quantick_appearance::scene::{ScenePrim, TextMeasure};
 use quantick_engine::Side;
 use quantick_orderbook::BookSide;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette};
+use quantick_orderflow::kept_screen::KeptScreen;
 use quantick_orderflow::{
     AggressionPrimitive, BubbleStyle, DotSizing, HeatmapConfig, HeatmapProjection, HeatmapTheme,
 };
 use rust_decimal::Decimal;
+
+/// A pane that keeps `screen` and nothing else beside its frame.
+pub(super) fn kept_only(screen: &KeptScreen) -> KeptFlow<'_> {
+    KeptFlow {
+        held: None,
+        screen,
+        depth_only_zoom: None,
+        bbo_fade: None,
+    }
+}
 
 /// Text too wide for any bubble, so a pass draws no label.
 struct NoRoom;

@@ -27,6 +27,7 @@ pub mod engine;
 pub mod frame_stages;
 pub use heat_profile::{BandRanks, BandRanksError, HeatProfile};
 pub mod heat_ramp;
+pub mod kept_screen;
 mod mailbox;
 pub use heat_ramp::HeatRamp;
 pub mod pane_tape;

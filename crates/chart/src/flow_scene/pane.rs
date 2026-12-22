@@ -8,26 +8,28 @@
 //! blits the layers.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use quantick_appearance::scene::{ScenePrim, TextMeasure};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
+use quantick_orderflow::kept_screen::{KeptMarks, KeptScreen, MarksFade, retain_marks};
 use quantick_orderflow::projection::{
     CarriedTape, HeldHeat, PastTape, TapeDotMemory, held_marks_at,
 };
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
-use super::backdrop::HeatBackdrop;
 use super::bbo_lines::{BboFade, bbo_lines};
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
-use super::heatmap::{arriving_veil, fading_bands, heatmap_background, pending_depth};
+use super::heatmap::{arriving_veil, fading_bands, gap_layer, heatmap_background};
+use super::kept_bars::{marks_band, marks_layout};
 use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
-use super::uncovered::{KeptHeat, uncovered_depth};
+use super::uncovered::{KeptHeat, replaced_heat, uncovered_depth, uncovered_slots};
 use crate::flow_execution::FlowRegionVisual;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -57,13 +59,13 @@ pub struct DepthPass<'a> {
 }
 
 /// What the pane keeps beside the frame it paints.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct KeptFlow<'a> {
     /// The book beside a tape held in the past, on the tape's clock.
     pub held: Option<&'a HeldHeat>,
-    /// Sealed bars' heat earlier frames drew, painted on the bars this
-    /// frame was not built over.
-    pub backdrop: Option<&'a HeatBackdrop>,
+    /// What earlier frames drew on the bars this one was not built over, and
+    /// what it replaced. Not optional: a pane that kept nothing would clear.
+    pub screen: &'a KeptScreen,
     /// Whether each side showed depth-only marks last frame; `None`
     /// decides from this frame's zoom alone.
     pub depth_only_zoom: Option<&'a DepthOnlyZoom>,
@@ -78,6 +80,15 @@ pub struct KeptFlow<'a> {
 /// each layer's stage ends.
 #[must_use]
 pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<SceneLayer> {
+    let layers = named_depth_layers(pass, marks).into_iter();
+    layers.map(|(_, layer)| layer).collect()
+}
+
+/// [`depth_layers`], each with the stage it is timed under.
+pub(super) fn named_depth_layers(
+    pass: &DepthPass<'_>,
+    marks: &mut dyn StageMarks,
+) -> Vec<(FrameStage, SceneLayer)> {
     let layout = pass.layout;
     let chart = layout.chart_rect;
     let held_lane = layout.lane_width_px * f32::from(!pass.tape_live);
@@ -100,19 +111,14 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
         heatmap_background(book, pass.pointer),
         depth,
     );
-    let kept = pass.kept.backdrop.map(|backdrop| KeptHeat {
-        backdrop,
+    let kept = KeptHeat {
+        screen: pass.kept.screen,
         axis: pass.price_range,
-    });
+    };
     let uncovered = uncovered_depth(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FrameStage::Coverage, uncovered, depth);
-    let bar_slots = pass
-        .frame
-        .slot_count
-        .saturating_sub(usize::from(pass.frame.live_edge.is_some()));
-    let catching_up = pass.frame.on_newest_bar;
-    let pending = pending_depth(layout, bar_slots, pass.style).filter(|_| catching_up);
-    layers.mark(marks, FrameStage::Coverage, pending, depth);
+    let replaced = replaced_heat(layout, pass.frame, pass.style, kept);
+    layers.mark(marks, FrameStage::Coverage, replaced, depth);
     if let Some(heat) = pass.kept.held {
         let tape = OrderflowRenderStyle {
             depth_layer: false,
@@ -179,7 +185,26 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
     };
     let events = Some(liquidity_events(book, cuts, depth_only));
     layers.mark(marks, FrameStage::LiquidityEvents, events, depth);
+    for run in kept_marks(pass.kept.screen, layout, pass.frame) {
+        let layout = marks_layout(&run, (layout, pass.price_range));
+        let frame = RenderContext::new(&run.projection, layout, pass.style).heat_frame();
+        let band = marks_band(&run, layout);
+        let gaps = gap_layer(frame, pass.pointer);
+        layers.mark(marks, FrameStage::LiquidityEvents, gaps, Some(band));
+        let events = Some(liquidity_events(frame, &[], depth_only));
+        layers.mark(marks, FrameStage::LiquidityEvents, events, Some(band));
+    }
     layers.0
+}
+
+/// The marks kept for the bars on screen `frame` was not built over.
+fn kept_marks(
+    screen: &KeptScreen,
+    layout: ProjectedLayout<'_>,
+    frame: &VisibleOrderflow,
+) -> Vec<KeptMarks> {
+    let sides = uncovered_slots(layout, frame).into_iter();
+    sides.flat_map(|slots| screen.marks(slots)).collect()
 }
 
 /// The tape's memories the bubbles place prints through, as the pane lends them.
@@ -211,6 +236,9 @@ pub struct BubblePass<'a> {
     pub tape_live: bool,
     /// What the worker read of a held tape, once the pane has it.
     pub past_tape: Option<&'a PastTape>,
+    /// What the pane keeps on screen: its bubbles stay on the bars this frame
+    /// was not built over.
+    pub screen: &'a KeptScreen,
     /// The tape's last dots, carried onto this frame in place of a
     /// projection: a held tape moving, or one with no past tape yet, and any
     /// tape whose projection landed none of the dots it drew.
@@ -245,7 +273,50 @@ pub fn bubble_layers(
 ) -> Vec<SceneLayer> {
     let held = !pass.tape_live && pass.native_tape;
     with_bubble_context(pass, Some(painted), |context, past| {
-        let mut layers = aggression_bubbles(context, measure, fold_glyph);
+        // The bubbles that changed: those gone fade out, those new fade in,
+        // and nothing else paints the new ones meanwhile.
+        let shown =
+            (pass.layout).slots_within(0..pass.layout.total_bars, pass.layout.history_rect());
+        let fades = pass.screen.fading_marks(shown);
+        let arriving: BTreeSet<u64> = fades.iter().flat_map(MarksFade::arriving).collect();
+        let settled = (!arriving.is_empty()).then(|| {
+            let mut projection = context.projection.clone();
+            retain_marks(&mut projection, |name| !arriving.contains(&name));
+            projection
+        });
+        let now = RenderContext {
+            projection: settled.as_ref().unwrap_or(context.projection),
+            ..*context
+        };
+        let mut layers = aggression_bubbles(&now, measure, fold_glyph);
+        let sizes = painted.sizes_only();
+        let drawn_before = |run: &KeptMarks| {
+            let layout = marks_layout(run, (pass.layout, pass.price_range));
+            let mut style = context.style.clone();
+            // Dots a look without them replaced keep the scale they had.
+            style.dot_sizing = (style.dot_sizing).or_else(|| {
+                let scale = run.volume_dots.as_ref()?;
+                pass.dot_rungs.sizing(scale, layout.chart_rect.height())
+            });
+            let kept = RenderContext::new(&run.projection, layout, &style)
+                .with_tape_price_range(pass.price_range)
+                .with_painted(Some(&sizes));
+            aggression_bubbles(&kept, measure, fold_glyph)
+        };
+        // Over the bars this frame was not built over, the bubbles earlier
+        // frames drew there stay until one replaces them.
+        for mut run in kept_marks(pass.screen, pass.layout, pass.frame) {
+            retain_marks(&mut run.projection, |name| !arriving.contains(&name));
+            layers.extend(drawn_before(&run));
+        }
+        for fade in &fades {
+            for (run, opacity) in [(&fade.gone, fade.weight), (&fade.came, 1.0 - fade.weight)] {
+                let mut part = run.as_ref().map_or_else(Vec::new, &drawn_before);
+                let prims = part.iter_mut().flat_map(|layer| &mut layer.prims);
+                prims.for_each(|prim| prim.fade(opacity));
+                layers.extend(part);
+            }
+        }
         let edge = context.tape_time.map(|(edge, _)| edge);
         let retained = held.then(|| past.and_then(|past| past.retained_from_ms));
         layers.extend(past_tape_edge(context.heat_frame(), edge, retained));
@@ -352,17 +423,17 @@ pub fn flow_key(pass: KeyPass<'_>, measure: &dyn TextMeasure) -> Option<(SceneLa
 
 /// A pass's layers, each cut to the pass's clip as well as its own.
 #[derive(Default)]
-struct Layers(Vec<SceneLayer>);
+struct Layers(Vec<(FrameStage, SceneLayer)>);
 
 impl Layers {
-    fn push(&mut self, layer: Option<SceneLayer>, clip: Option<FlowRect>) {
+    fn push(&mut self, stage: FrameStage, layer: Option<SceneLayer>, clip: Option<FlowRect>) {
         let Some(mut layer) = layer else {
             return;
         };
         if let Some(clip) = clip {
             layer.clip = Some(layer.clip.map_or(clip, |own| clip.intersect(own)));
         }
-        self.0.push(layer);
+        self.0.push((stage, layer));
     }
 
     /// [`Self::push`], then mark `stage` ended with the layer's primitives.
@@ -382,7 +453,7 @@ impl Layers {
                 })
                 .sum()
         });
-        self.push(layer, clip);
+        self.push(stage, layer, clip);
         marks.ended(stage, Some(primitives));
     }
 }

@@ -358,6 +358,23 @@ impl<'a> ProjectedLayout<'a> {
         self.with_lane_only().with_transform(transform)
     }
 
+    /// The candles' pane alone, its regions the `count` bars from global slot
+    /// `first`, each on the slot it has now, painted where it was placed.
+    #[must_use]
+    pub fn bars_only(self, first: usize, count: usize) -> Self {
+        Self {
+            chart_rect: self.history_rect(),
+            first_bar_index: first,
+            slot_count: count,
+            lane_width_px: 0.0,
+            trail_strip_px: 0.0,
+            lane_only: false,
+            tape_geometry: None,
+            transform: MarketTransform::IDENTITY,
+            ..self
+        }
+    }
+
     /// The same layout upside down when `inverted` — see the field's note.
     #[must_use]
     pub fn with_inverted(mut self, inverted: bool) -> Self {
