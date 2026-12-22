@@ -6,7 +6,7 @@ use std::time::Instant;
 use eframe::egui;
 use quantick_control::{envelope::ActorContext, error::ControlError};
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
-use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort, ScriptOrigin,
@@ -173,11 +173,7 @@ fn script_library_extension_contract() {
     descriptor.input_schema = quantick_control::schema::generated_schema::<Value>();
     descriptor.output_schema = quantick_control::schema::generated_schema::<Value>();
     registry
-        .register(
-            descriptor,
-            control_dispatch,
-            quantick_control_host::actions::ReplayTrace::Recorded,
-        )
+        .register(descriptor, control_dispatch, ReplayTrace::Recorded)
         .unwrap();
     let registered = registry.lookup("indicator.fake_editor", 1).unwrap();
     let mut editor = FakeEditor {
