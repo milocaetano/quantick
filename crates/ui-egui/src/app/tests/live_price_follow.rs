@@ -91,12 +91,12 @@ fn nothing_moves_under_the_traders_hand() {
             step_with(h, [vec![egui::Event::PointerMoved(at), shift]]);
         }),
         ("armed", |h, at| {
-            step_with(h, [vec![egui::Event::PointerMoved(at)]]);
             let (side, kind) = (
                 quantick_engine::Side::Buy,
                 quantick_trading::EntryKind::Limit,
             );
             (h.state_mut().active_tab_mut().paper).arm_for_tests(side, kind);
+            step_with(h, [vec![egui::Event::PointerMoved(at)]]);
         }),
         ("drawing", |h, at| {
             let tool = crate::toolrail::Tool::Drawing(drawing_tool("trend-line"));
