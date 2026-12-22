@@ -12,7 +12,7 @@ use quantick_orderflow::{
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
-use super::bbo_lines::bbo_lines;
+use super::bbo_lines::{BboFade, BboView, bbo_lines};
 use super::context::RenderContext;
 use super::heatmap::FlowFrame;
 use super::lane::{FEED_GAP_LABEL, feed_gap_marks, live_lane_marks, tape_path};
@@ -180,6 +180,12 @@ fn a_feed_gap_is_marked_only_where_the_tape_draws_it() {
     }
 }
 
+/// Zoomed in far past the lines' threshold.
+fn close_up() -> BboView {
+    let edge = Some(LiveEdge::new(6_000, 6_000));
+    BboFade::default().step(400.0, edge).expect("a tape")
+}
+
 fn bbo_frame() -> HeatmapProjection {
     let mut projection = projection();
     projection.bbo_lines = Arc::new(vec![
@@ -198,7 +204,7 @@ fn bbo_frame() -> HeatmapProjection {
 }
 
 #[test]
-fn the_tape_draws_bold_bbo_lines_only_while_their_switch_is_on() {
+fn the_tape_draws_its_bbo_lines_as_uncased_hairlines_in_the_side_colours() {
     let viewport = Viewport::new();
     let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 3, 0, 4, 600.0);
     let projection = bbo_frame();
@@ -209,18 +215,16 @@ fn the_tape_draws_bold_bbo_lines_only_while_their_switch_is_on() {
         style: &style,
         current_book_live: true,
     };
-    let scene = bbo_lines(frame, true).expect("shown");
-    let widths: Vec<f32> = scene
-        .prims
-        .iter()
+    let scene = bbo_lines(frame, close_up());
+    let strokes: Vec<_> = (scene.prims.iter())
         .map(|prim| match prim {
-            ScenePrim::Line(_, stroke) => stroke.width,
+            ScenePrim::Line(_, stroke) => *stroke,
             other => panic!("a line: {other:?}"),
         })
         .collect();
-    assert_eq!(widths.len(), 4, "a halo under each line: {widths:?}");
-    assert!(widths.contains(&quantick_orderflow::config::painting::BBO_LINE_WIDTH_PX));
-    assert!(bbo_lines(frame, false).is_none(), "off, nothing is drawn");
+    assert_eq!(strokes.len(), 2, "one stroke a line, no casing");
+    assert!(strokes.iter().all(|stroke| stroke.width == 1.0));
+    assert_ne!(strokes[0].ink, strokes[1].ink, "bid and ask");
 }
 
 #[test]
@@ -242,7 +246,7 @@ fn a_line_from_the_tape_opening_stays_on_the_tape_with_the_candles_panned() {
         style: &style,
         current_book_live: true,
     };
-    let scene = bbo_lines(frame, true).expect("shown");
+    let scene = bbo_lines(frame, close_up());
     let xs: Vec<f32> = scene
         .prims
         .iter()
@@ -290,7 +294,7 @@ fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
         style: &style,
         current_book_live: true,
     };
-    let scene = bbo_lines(frame, true).expect("shown");
+    let scene = bbo_lines(frame, close_up());
     let Some(ScenePrim::Line(points, _)) = scene.prims.last() else {
         panic!("a line: {:?}", scene.prims);
     };
@@ -304,49 +308,4 @@ fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
     let [x, y] = points[0];
     assert!((x - 300.0).abs() < 0.5, "time: {x}");
     assert!((y - (300.0 + lift)).abs() < 0.5, "price: {y}");
-}
-
-/// 600 one-tick steps of the best bid across a 600 px tape: a pixel a held
-/// price, too dense to read as steps.
-#[test]
-fn a_tape_zoomed_out_past_its_bbo_steps_captions_them_clear_of_the_depth_caption() {
-    let viewport = Viewport::new();
-    let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 3, 0, 4, 600.0);
-    let mut points = vec![[0.0, 0.5]];
-    let tick = |step: i32| 0.5 + f64::from(step % 2) * 0.01;
-    for step in 1..=600 {
-        let x = f64::from(step) / 600.0;
-        points.extend([[x, tick(step - 1)], [x, tick(step)]]);
-    }
-    let mut projection = projection();
-    projection.bbo_lines = Arc::new(vec![BboPath {
-        side: RestingSide::Bid,
-        carried: false,
-        points,
-    }]);
-    let style = OrderflowRenderStyle::default();
-    let frame = FlowFrame {
-        projection: &projection,
-        layout,
-        style: &style,
-        current_book_live: true,
-    };
-    let scene = bbo_lines(frame, true).expect("shown");
-    let lane = layout.lane_rect();
-    let anchors: Vec<[f32; 2]> = scene
-        .prims
-        .iter()
-        .map(|prim| match prim {
-            ScenePrim::Text(run) => run.at,
-            other => panic!("no line drawn: {other:?}"),
-        })
-        .collect();
-    // In the bottom half, clear of the depth caption's rows at the top left.
-    assert!(
-        anchors.len() == 2
-            && anchors
-                .iter()
-                .all(|[x, y]| *x > lane.left && *y > lane.top + lane.height() / 2.0),
-        "the caption and its shadow, low on the tape: {anchors:?}"
-    );
 }

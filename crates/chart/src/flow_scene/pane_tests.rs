@@ -155,7 +155,6 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
         [
             "clip 0,0 400,200 [quads x1]",
             "clip 0,0 300,200 [rect x1, segment x23, text x2]",
-            "clip 300,0 400,200 []",
             "clip 0,0 400,200 [segment x24]",
             "clip 0,0 400,200 []",
         ]
@@ -166,8 +165,6 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
             "clip 0,0 300,200 [quads x1]",
             "clip 0,0 300,200 [rect x1, segment x23, text x2]",
             "clip 300,0 400,200 [quads x1]",
-            "clip 300,0 400,200 []",
-            "clip 300,0 300,200 []",
             "clip 0,0 400,200 [segment x24]",
             "clip 0,0 300,200 []",
         ]
