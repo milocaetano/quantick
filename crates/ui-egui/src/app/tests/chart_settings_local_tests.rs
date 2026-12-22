@@ -9,6 +9,7 @@ fn dispatch(
 ) -> Result<Value, quantick_stores::candle_presets::PresetError> {
     let input = serde_json::from_value::<ChartSettingsInput>(input).unwrap();
     app.layers()
+        .settings_host()
         .chart_settings(input)
         .map(|result| serde_json::to_value(result).unwrap())
 }

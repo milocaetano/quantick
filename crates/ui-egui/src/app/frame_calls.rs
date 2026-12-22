@@ -118,12 +118,14 @@ pub(super) trait FrameCalls: GatewayPort {
             self.toolbar_action(action);
         }
         if let Some(style) = late.style {
-            let _ = self.layers().apply_editor_style(style);
+            let _ = self.layers().settings_host().apply_editor_style(style);
         }
         // After the assignment, never before: the log line reports the
         // appearance that is now in force, and the revision it landed on.
         if let Some(request) = late.log_style_change {
-            self.layers().log_editor_style(request.applied_preset);
+            self.layers()
+                .settings_host()
+                .log_editor_style(request.applied_preset);
         }
         // The audition goes through the one speaker every armed instance
         // shares, and reports a sound that could not be heard exactly as a

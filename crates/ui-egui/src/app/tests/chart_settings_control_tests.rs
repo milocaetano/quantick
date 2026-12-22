@@ -20,6 +20,7 @@ fn addressed_style(app: &mut QuantickApp) -> ChartStyle {
     use quantick_control_wire::chart_settings::ChartSettingsInput;
     let inspected = app
         .layers()
+        .settings_host()
         .chart_settings(ChartSettingsInput::Inspect { target: None })
         .unwrap();
     quantick_control_wire::chart_settings::style_wire::decode(
@@ -74,6 +75,7 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
     );
     let inspected = app
         .layers()
+        .settings_host()
         .chart_settings(
             quantick_control_wire::chart_settings::ChartSettingsInput::Inspect { target: None },
         )
@@ -95,7 +97,9 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
 #[test]
 fn the_footprint_entry_points_open_the_footprint_tab() {
     let (mut app, _commands) = app_with_history(20);
-    app.layers().open_settings(ChartSettingsTab::Candles);
+    app.layers()
+        .settings_host()
+        .open_target_settings(ChartSettingsTab::Candles, None);
     // The pane's layer menu, drained by the window.
     let footprint = quantick_chart_interaction::pane_ask::PaneAsk::FootprintSettings;
     app.active_tab_mut().flow_pane.model.ask(footprint);
@@ -152,7 +156,10 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
         let (mut app, _commands) = app_with_history(20);
         let original = addressed_style(&mut app);
         let call = |app: &mut QuantickApp, input| {
-            app.layers().chart_settings(input).expect("the call lands")
+            app.layers()
+                .settings_host()
+                .chart_settings(input)
+                .expect("the call lands")
         };
         call(
             &mut app,
