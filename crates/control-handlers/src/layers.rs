@@ -244,7 +244,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     },
     UiBehaviour {
         id: "layer.tape_bbo_lines.toggle",
-        title: "Draw the best bid and best ask as bold stepped lines on the tape",
+        title: "Draw the best bid and best ask as thin stepped lines on the tape",
         reach: "pane right-click layer menu; Bubbles settings, Best bid/ask lines",
         keys: &[(
             Source::Authored,

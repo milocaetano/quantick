@@ -86,7 +86,7 @@ pub struct LiveLaneStyle {
     /// book, read exactly from the synchronized book while it is current. A
     /// look that never set it follows [`depth_time_averaging`](Self::depth_time_averaging).
     pub forward_book_preview: bool,
-    /// The tape draws the best ask and bid as bold stepped lines from the
+    /// The tape draws the best ask and bid as thin stepped lines from the
     /// history's recorded top of the book ([`BboTrail`](crate::history::BboTrail)).
     pub bbo_lines: bool,
     /// Keep the configured native radius instead of resizing settled marks
