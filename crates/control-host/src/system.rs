@@ -69,7 +69,7 @@ pub fn snapshot(build: BuildIdentity) -> SystemSnapshot {
 ///
 /// # Errors
 /// A module or scope already docked.
-pub fn register<H: ?Sized + 'static, B: BuiltBy>(
+pub fn register<H: ?Sized + 'static, B: BuiltBy + 'static>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
     let module_id = static_id(ModuleId::new(MODULE_ID));

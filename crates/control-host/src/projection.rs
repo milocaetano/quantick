@@ -124,7 +124,7 @@ impl<H: ?Sized + 'static> ProjectionRegistry<H> {
     pub fn register_module<K>(
         &mut self,
         descriptor: ModuleDescriptor,
-        revision: fn(&H) -> K,
+        revision: impl Fn(&H) -> K + Send + 'static,
     ) -> Result<(), ProjectionRegistryError>
     where
         K: Eq + Send + 'static,
@@ -159,7 +159,7 @@ impl<H: ?Sized + 'static> ProjectionRegistry<H> {
         title: impl Into<String>,
         description: impl Into<String>,
         required_permission_ids: &[&str],
-        project: fn(&H, CaptureContext) -> T,
+        project: impl Fn(&H, CaptureContext) -> T + Send + 'static,
     ) -> Result<(), ProjectionRegistryError>
     where
         T: JsonSchema + Serialize + Send + 'static,

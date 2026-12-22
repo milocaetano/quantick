@@ -188,18 +188,11 @@ pub trait SceneSource {
     fn visit_strip(&self, visit: &mut dyn FnMut(StripRow<'_>) -> bool);
 }
 
-/// How the host a registry is keyed on lends its scene for one capture.
-///
-/// A type rather than a method on the host, so the window docks the scope
-/// without growing an impl of its own: the lens wraps the host in whatever
-/// [`SceneSource`] reads it and hands it to [`scene_snapshot`].
-pub trait SceneLens<H: ?Sized> {
-    fn scene(host: &H) -> SceneSnapshot;
-}
-
-/// Dock the `scene` module and its `scene.controls` scope, read through `L`.
-pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
+/// Dock the `scene` module and its `scene.controls` scope, read through
+/// `scene`.
+pub fn register<H: ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
+    scene: fn(&H) -> SceneSnapshot,
 ) -> Result<(), ProjectionRegistryError> {
     let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
@@ -208,7 +201,7 @@ pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
             title: "Scene".to_owned(),
             description: "What is on screen, as named controls rather than pixels.".to_owned(),
         },
-        L::scene,
+        scene,
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(CONTROLS_SCOPE_ID))?,
@@ -228,7 +221,7 @@ pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
             "observe.workspace",
             "observe.market",
         ],
-        |host, _| L::scene(host),
+        move |host, _| scene(host),
     )
 }
 
