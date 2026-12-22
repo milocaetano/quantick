@@ -43,8 +43,8 @@ pub const JOURNAL_PICK_CAPABILITY_ID: &str = "session.journal.pick";
 pub const JOURNAL_SESSIONS_EVENT_KIND: &str = "session.journal.changed";
 
 /// What every pick and clear of a ledger row journals.
-pub const JOURNAL_EXPAND_CAPABILITY_ID: &str = "session.journal.expand";
 pub const JOURNAL_PICK_EVENT_KIND: &str = "session.journal.picked";
+pub const JOURNAL_EXPAND_CAPABILITY_ID: &str = "session.journal.expand";
 
 /// Most sessions one listing returns; the count says how many matched.
 pub const MAX_LISTED_SESSIONS: usize = 200;

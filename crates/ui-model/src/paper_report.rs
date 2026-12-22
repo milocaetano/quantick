@@ -14,7 +14,7 @@ use quantick_paper::report::ledger_rows::LedgerScope;
 use quantick_paper::report::ledger_state::{
     LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, PositionRef, SessionPress,
 };
-use quantick_paper::report::positions::{journal_of, of_rows};
+use quantick_paper::report::positions::{admitted, journal_of, of_rows};
 use quantick_paper::report::readout::LedgerTotals;
 use quantick_paper::report::scope::{PreparedReport, ReportReceipt, ReportRequest};
 use quantick_paper::report::session_edit::JournalEdit;
@@ -709,12 +709,13 @@ impl State {
         let index = (self.report_days_key != Some(key)).then(|| {
             (
                 DayIndex::build(
-                    history
-                        .rows
-                        .iter()
-                        .filter(|row| self.filter.source.admits(row.source))
-                        .filter(|row| admits(grid_by_journal, row))
-                        .map(|row| (journal_of(row), &row.trade)),
+                    admitted(
+                        &history.rows,
+                        |row| self.filter.source.admits(row.source),
+                        |row| admits(grid_by_journal, row),
+                    )
+                    .into_iter()
+                    .map(|row| (journal_of(row), &row.trade)),
                     tz,
                 ),
                 Some(key),

@@ -21,6 +21,24 @@ pub fn of_rows<'a>(rows: impl IntoIterator<Item = &'a HistoryRow>) -> Positions 
     Positions::group(rows.into_iter().map(|row| (journal_of(row), &row.trade)))
 }
 
+/// Every exit, among the rows `source` keeps, of the positions `admits`
+/// takes any exit of: a filter never splits a position.
+#[must_use]
+pub fn admitted<'a>(
+    rows: &'a [HistoryRow],
+    source: impl Fn(&HistoryRow) -> bool,
+    admits: impl Fn(&HistoryRow) -> bool,
+) -> Vec<&'a HistoryRow> {
+    let among: Vec<&HistoryRow> = rows.iter().filter(|row| source(row)).collect();
+    let positions = Positions::group(among.iter().map(|row| (journal_of(row), &row.trade)));
+    positions
+        .all()
+        .iter()
+        .filter(|position| position.exits.iter().any(|&exit| admits(among[exit])))
+        .flat_map(|position| position.exits.iter().map(|&exit| among[exit]))
+        .collect()
+}
+
 /// How many positions one journal's closes are.
 #[must_use]
 pub fn count(trades: &[quantick_trading::ClosedTrade]) -> usize {

@@ -102,7 +102,7 @@ pub(super) fn draw_trade_list(
     ui.horizontal(|ui| {
         ui.label(caption(&palette, "TRADES BEHIND THIS CURVE"));
         ui.label(
-            egui::RichText::new(format!("{}", view.rows.len()))
+            egui::RichText::new(format!("{}", view.report.trades))
                 .color(palette.text_muted())
                 .small(),
         );

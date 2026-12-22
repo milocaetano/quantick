@@ -6,6 +6,7 @@
 //! of the session ([`ReportEnv`]) is gathered here too, from the same getters.
 
 use quantick_trading::ClosedTrade;
+use quantick_trading::Positions;
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
@@ -70,11 +71,14 @@ impl PaperAccount {
 
     fn realized_total(&self) -> PnlTotal {
         let symbol = self.symbol.as_str();
+        // One figure a position, as the ledger sums them.
+        let closed = self.venue.closed_trades();
+        let positions = Positions::group(closed.iter().map(|trade| ((), trade)));
         self.pnl_reader().sum(
-            self.venue
-                .closed_trades()
+            positions
+                .all()
                 .iter()
-                .map(|trade| (symbol, trade)),
+                .map(|position| (symbol, &position.total)),
         )
     }
 

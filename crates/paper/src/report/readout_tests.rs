@@ -597,3 +597,18 @@ fn partial_exits_are_one_trade_to_the_strip_and_the_calendar() {
     );
     assert_eq!(index.stat(day_of(2_000)).map(|stat| stat.trades), Some(1));
 }
+
+/// A position tagged on one exit is kept whole by a filter, never split.
+#[test]
+fn a_filter_keeps_every_exit_of_a_position_it_admits_one_of() {
+    let exit = |closed_ms: i64| {
+        let mut row = row("WINZ26", closed_ms, "5", "1");
+        row.trade.opened_ms = 500;
+        row
+    };
+    let mut rows = vec![exit(1_000), exit(2_000), row("WINZ26", 3_000, "5", "1")];
+    rows[0].tags = vec!["msc".to_owned()];
+    let kept = crate::report::positions::admitted(&rows, |_| true, |row| !row.tags.is_empty());
+    let closed: Vec<i64> = kept.iter().map(|row| row.trade.closed_ms).collect();
+    assert_eq!(closed, [1_000, 2_000]);
+}
