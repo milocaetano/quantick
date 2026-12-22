@@ -34,7 +34,7 @@ Quantick is a desktop program for reading order flow: who traded, at what price,
 - **Bars that measure activity, not the clock.** A 1-minute bar at the open and one at lunch can hold fifty times different trading. Tick, deal, volume, dollar, imbalance and Renko bars close on activity, so delta stays comparable bar to bar (Ané & Geman, 2000; López de Prado, *Advances in Financial Machine Learning*). Time bars from seconds to monthly are there too.
 - **Order flow in the book.** The [L2 liquidity heatmap](docs/liquidity-map.md) shows resting depth over time. Aggression bubbles mark the prints that hit it, sized by volume, and the footprint splits each bar by price into buy and sell volume. A tape lists the prints as they arrive.
 - **Replay.** [Market replay](docs/market-replay.md) plays a recorded session back print by print at up to 50x. Replay is a data source like a live venue, so the chart does not know the difference.
-- **Indicators in Pine.** Scripts in a [Pine v5 dialect](docs/pine-dialect.md) run on the activity bars; 31 ship with the app and you can drop in your own `.pine` files. Drawings, workspaces and themes round out the chart.
+- **Scripted indicators.** Scripts run on the activity bars, written in JavaScript or, as a fallback, a [Pine v5 dialect](docs/pine-dialect.md) ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)). The bundled ones are in [`crates/ui-egui/scripts`](crates/ui-egui/scripts); your own go in your indicators folder. Drawings, workspaces and themes round out the chart.
 - **Paper trading and backtest.** A simulated account places, brackets and cancels orders against the live or replayed tape and journals every close. The backtest harness reads recorded sessions and reports performance from the same fill logic.
 - **MetaTrader 5.** A bridge expert advisor feeds B3 and other MT5 instruments in; routing real orders exists but stays off until you enable it.
 - **Drivable by an agent.** A local MCP server lets Claude Code, Codex or any MCP client read the chart, and act on it only at the permission level you grant: [crates/mcp/README.md](crates/mcp/README.md).
@@ -53,7 +53,7 @@ Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.tom
 
 1. Run the app (below). It opens on the public Binance `BTCUSDT` feed.
 2. The heatmap and bubbles are off by default; turn them on from the chart toolbar. The heatmap needs a source that streams depth.
-3. Add an indicator from the **INDICATORS** toolbar menu. The shipped scripts are adx, atr, bollinger_bands, cci, cmf, copilot, cvd, delta_histogram, donchian_channels, ema, exhaustion_reversal, force_bar, hma, keltner_channels, macd, mfi, momentum, obv, range_box, renko_poc_flip, rma, roc, rsi, sma, stochastic, stochastic_rsi, vwap_cumulative, vwma, williams_r, wma and zigzag, all in [`crates/ui-egui/scripts`](crates/ui-egui/scripts).
+3. Add an indicator from the **INDICATORS** toolbar menu.
 4. Open **File → Market Replay…** (`Ctrl+R`), pick a folder of recorded sessions and press **Play session** to watch one build print by print.
 5. The Trading panel places simulated orders. Every close is journaled to a local folder, and the report window reads that journal back.
 
@@ -87,17 +87,7 @@ To connect an agent: `cargo build --release -p quantick-mcp`, then `target/relea
 
 ## How it is built
 
-Quantick is a Cargo workspace of 43 small crates in [`crates/`](crates/). The rule that shapes everything: **higher crates use lower ones, never the reverse**, and every crate sits at a rank. The one-page [architecture](docs/architecture.md) has the full rank diagram; in short:
-
-```text
-ui-egui          the desktop window: egui painting and input
-shell-runtime    what the window needs that is not painting: worker threads, sound, file dialogs, the wall clock
-gateway, ui-model, cli
-control-handlers what each control-plane call does, over ports the window implements
-session, backtest, control-wire, stores, drawings, chart, feed, paper, strategy
-sim, pine, mcp, alerts, feed-binance, feed-hyperliquid, broker-mt5 ...
-engine, orderbook, orderflow, indicators, trading, replay, sources, workspace ...
-```
+Quantick is a Cargo workspace of small crates in [`crates/`](crates/). The rule that shapes everything: **higher crates use lower ones, never the reverse**. Each crate's rank is `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs); [AGENTS.md](AGENTS.md) says what each crate owns, and `cargo run -q -p quantick-guards -- --report` prints their sizes.
 
 - **A headless core.** Most crates below `ui-egui` are headless: no window, network, async or wall clock. The feed crates, `broker-mt5`, `gateway`, `platform` and `shell-runtime` are the exceptions that own threads, sockets and the OS. The [`engine`](crates/engine) crate takes raw trades in and gives alternative bars out; the same trades always give the same bars, which is what the golden tests check. [`session`](crates/session) holds one tab's decisions, and [`paper`](crates/paper) and [`sim`](crates/sim) hold the simulated money path.
 - **One shell layer.** `ui-egui` paints and reads input. Thread spawns, file dialogs, sound and the folders your files live in sit in [`shell-runtime`](crates/shell-runtime), so the painting crate stays the thin part. [ADR 0001](docs/architecture/decisions/0001-shell-layer-and-painter-extraction.md) says why.
@@ -118,25 +108,11 @@ Outside `crates/`: [`bridge/mt5`](bridge/mt5) is the MetaTrader 5 expert advisor
 
 The backtest builds its bars with the same engine builders, which is why a backtest bar and a chart bar are the same bar. The step-by-step version, with file names, is in [docs/architecture.md](docs/architecture.md#how-a-trade-flows).
 
-## The crates
-
-| Group | Crates | What they own |
-| --- | --- | --- |
-| Bars and order flow | [`engine`](crates/engine), [`orderbook`](crates/orderbook), [`orderflow`](crates/orderflow), [`indicators`](crates/indicators) | Raw trades in, alternative bars out; local book state; liquidity history and the heatmap projections; the indicator runtime |
-| Scripting | [`pine`](crates/pine) | The Pine v5 subset frontend |
-| Chart | [`chart`](crates/chart), [`chart-interaction`](crates/chart-interaction), [`drawings`](crates/drawings), [`layers`](crates/layers), [`alerts`](crates/alerts), [`appearance`](crates/appearance) | Bar state and geometry; interaction state; drawings; layer visibility; price alerts; themes |
-| Trading | [`trading`](crates/trading), [`sim`](crates/sim), [`paper`](crates/paper), [`strategy`](crates/strategy), [`backtest`](crates/backtest), [`broker-mt5`](crates/broker-mt5) | The order vocabulary and venue port; the deterministic simulator; the paper account; the strategy kernel; the backtest harness; MetaTrader 5 execution |
-| Data sources | [`feed`](crates/feed), [`feed-binance`](crates/feed-binance), [`feed-hyperliquid`](crates/feed-hyperliquid), [`feed-mt5`](crates/feed-mt5), [`feed-plugin`](crates/feed-plugin), [`sources`](crates/sources), [`replay`](crates/replay) | The feed host and venue adapters; provider plugins; what a source can do; recorded sessions |
-| State | [`session`](crates/session), [`workspace`](crates/workspace), [`stores`](crates/stores) | One tab's decisions; workspace documents; versioned local stores |
-| Control plane | [`control`](crates/control), [`control-wire`](crates/control-wire), [`control-host`](crates/control-host), [`control-handlers`](crates/control-handlers), [`control-local`](crates/control-local), [`gateway`](crates/gateway), [`mcp`](crates/mcp), [`operability`](crates/operability) | Contracts, wire shapes, admission and journal, handlers, local transport, the loopback listener, the MCP adapter, and the list of every supported behaviour |
-| Shell | [`ui-model`](crates/ui-model), [`ui-egui`](crates/ui-egui), [`shell-runtime`](crates/shell-runtime), [`platform`](crates/platform), [`cli`](crates/cli), [`backpressure`](crates/backpressure) | Headless UI models; the window; its runtime; OS calls; the command line; bounded worker queues |
-| Repository | [`guards`](crates/guards), [`test-support`](crates/test-support) | Structural checks; shared test helpers |
-
 ## Configuration
 
 - `QUANTICK_CONFIG` points at a TOML file that replaces the built-in feed catalogue; without it the app reads `quantick.toml` in the working directory, then the built-in [`feeds.toml`](crates/ui-egui/config/feeds.toml).
 - `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` choose where the window opens.
-- `QUANTICK_INDICATORS_DIR` is where your own `.pine` scripts live (default `./indicators`).
+- `QUANTICK_INDICATORS_DIR` is where your own `.js` and `.pine` scripts live (default `./indicators`).
 - Presets for bubbles and the footprint are in [`config/`](config/README.md). Stores are versioned local files; the app never writes your hand-edited `quantick.toml`.
 - A second family of `QUANTICK_*` variables exists only in harness builds, for scripted captures. A harness build's `quantick-app --dump-hook-registry` lists them, and a default build reads only the documented operator settings.
 
@@ -154,23 +130,9 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## What an agent can and cannot do
 
-An agent connects through `quantick-mcp --profile <profile>`. The profile is a ceiling: the window intersects it with the scopes the trader ticked under **Tools → Local agent access**, and a tick is never implied. Each tier holds everything below it.
+An agent connects through `quantick-mcp --profile <profile>`, from read-only `observer` (the default) up to `cockpit`. The profile is a ceiling: the window grants only the scopes the trader ticks under **Tools → Local agent access**. An agent cannot place an order, start Quantick or arm a drawing tool ([issue 401](https://github.com/milocaetano/quantick/issues/401)).
 
-| Profile | Adds | MCP tools |
-| --- | --- | --- |
-| `observer` (default) | Reads bars, layout, scene, health and the event journal | `quantick_describe`, `quantick_get_snapshot`, `quantick_get_chart_window`, `quantick_get_scene`, `quantick_get_diagnostics`, `quantick_read_events`, `quantick_wait_for_change`, `quantick_search_capabilities`, `quantick_invoke` |
-| `analyst` | Private reads: paper account, the trader's own labels, notes and scripts, logs, evidence bundles, screenshots. Still read-only | + `quantick_capture_evidence`, `quantick_capture_chart` |
-| `annotator` | Labels, arrows, zones and the other drawings; notifications; Pine scripts | + `quantick_annotate`, `quantick_remove_annotation`, `quantick_notify`, `quantick_attach_script`, `quantick_detach_script` |
-| `cockpit` | Layout, alerts, feed reconnect; recovery, alert deletion and indicators only with their own flag and tick | same tools; the rest through `quantick_invoke` |
-| `trader` | `trade.*`: place, bracket and cancel orders | none: no connection can hold it |
-
-An agent cannot:
-
-- place an order. Nothing grants `trader`: the access panel does not offer it, its `trade` permission is denied by default, and `quantick-mcp` never asks for it.
-- start Quantick. `quantick_describe` lists the running instances, or none with a next step.
-- arm a drawing tool, the brush included, so its next click is the trader's ([issue 401](https://github.com/milocaetano/quantick/issues/401)).
-
-Every capability the app registers, 240 of them with 20 that need `trade`, is listed by `quantick_describe` with its input and output schema. The UI behaviour matrix maps each of the 223 behaviours a trader can reach to its capability; 20 have none, each with a recorded reason (4 `authority`, 6 `ui_only_by_decision`, 10 pending in issue 401). Both are rendered on demand ([how](docs/control-plane/README.md#on-demand-outputs)), and tests fail when the registry and the table disagree. The contract is [docs/control-plane/control-contract.md](docs/control-plane/control-contract.md).
+Profiles, tools and setup are in [crates/mcp/README.md](crates/mcp/README.md). `quantick_describe` lists every capability with its schemas, and the [control plane](docs/control-plane/README.md#on-demand-outputs) renders the capability registry and behaviour matrix on demand.
 
 ## Contributing
 

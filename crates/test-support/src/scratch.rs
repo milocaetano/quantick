@@ -27,7 +27,7 @@
 //! **Removed by an owner.** A test that can hold a value holds a
 //! [`ScratchDir`] or [`ScratchFile`], which removes its tree on `Drop` —
 //! including on a panic, which unwinds. A path a test build injects into
-//! production code (`app`'s `store_home::SCRATCH`) has no such value: it is
+//! production code (`ui-egui`'s `store_home::SCRATCH`) has no such value: it is
 //! re-resolved on every call and must answer the same twice. Those take
 //! [`thread_dir`], which hands the directory to the test's own thread and
 //! removes it when that thread ends. `libtest` runs each test on a thread it

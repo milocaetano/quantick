@@ -1,8 +1,8 @@
 //! The loopback control gateway: the listener, its threads and its clock.
 //!
 //! `CLAUDE.md` keeps sockets, threads and the wall clock out of every crate
-//! below `app`; this crate is the one place the local control plane binds
-//! them, for `app` alone, the way `feed` is for the venues. It listens on
+//! below the shell layer; this crate is the one place the local control plane binds
+//! them, for the shell layer alone, the way `feed` is for the venues. It listens on
 //! literal IPv4 loopback only, authenticates each connection against the
 //! private descriptor it publishes, rate-limits it, answers worker-side reads
 //! itself, and hands every other request to the application thread as a
@@ -13,8 +13,8 @@
 //! [`ServedContract`] the application built, never a window. Owner: the
 //! control plane. [`AccessSeat`] owns the access lifecycle and the one
 //! authority check a [`UiRequest`] passes when it runs; the UI-thread host
-//! that holds the seat and drains requests is `app`'s
-//! `control::gateway::ControlAccess`.
+//! that holds the seat and drains requests is `shell-runtime`'s
+//! `control_hosting::gateway::ControlAccess`.
 
 mod invariant;
 

@@ -5,7 +5,7 @@
 //! system scope, over a host that holds only a counter, with one action that
 //! counts ([`COUNT_CAPABILITY_ID`]). The test thread plays the application
 //! thread: [`TestGateway::frame`] drains the request queue with only the
-//! deadline and start arbitration of `app`'s frame drain — not its grant,
+//! deadline and start arbitration of `shell-runtime`'s frame drain — not its grant,
 //! scope, revocation or instance re-checks, which are the application's to
 //! prove — then runs the counting action, or [`PreparedDispatch::execute_ui`]
 //! against a port that reads only the system scope and the event journal.

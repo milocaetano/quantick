@@ -2,11 +2,11 @@
 //! `CANDLE_STYLE_CHANGED`; the live envelope observed over the window's
 //! panes, and the `APP_WORKER_PROGRESS` line each worker writes.
 //!
-//! Contract: `app` reads the window into a [`HealthReading`] at summary
+//! Contract: `ui-egui` reads the window into a [`HealthReading`] at summary
 //! cadence; this module decides what the line says and which thresholds are
 //! breached. The field names, their order and the `quantick::app` target are
 //! read by name by `tools/live_envelope/frame_timing.py`,
-//! `tools/stress/replay_stress.py` and app's layer_control and
+//! `tools/stress/replay_stress.py` and `ui-egui`'s layer_control and
 //! worker_progress tests; `tests/health_summary_fields.rs` pins them.
 //! Thresholds arrive as figures, so the chart never depends on the feed.
 
