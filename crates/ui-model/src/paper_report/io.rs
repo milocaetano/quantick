@@ -47,7 +47,7 @@ pub fn report(
             state.picked_days().label()
         },
         scope: state.report_scope_label().map(str::to_owned),
-        trade_count: view.map_or(0, |view| view.rows.len()),
+        trade_count: view.map_or(0, |view| view.positions.len()),
         unreadable_files: state
             .report()
             .as_ref()

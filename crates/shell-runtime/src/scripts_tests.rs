@@ -136,14 +136,19 @@ mod on_a_tape {
     use quantick_engine::bar_registry::BUILTIN_BARS;
     use quantick_engine::civil::CivilDate;
     use quantick_indicators::FootprintBar;
+    use quantick_indicators::javascript::TEMPLATES;
     use quantick_paper::PaperAccount;
     use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
     use quantick_session::error::SessionError;
     use quantick_session::paper::TabPaper;
-    use quantick_session::script_strategies::{
-        OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
+    use quantick_session::script_draft::{
+        self, Checked, Diagnostic, DraftInput, HistoricalClose, Marker,
     };
-    use quantick_session::strategies::{Print, TabStrategies};
+    use quantick_session::script_strategies::{
+        OrderQuantity, RepeatPolicy, ScriptArm, ScriptPlacement, ScriptReading, SignalAction,
+        SignalOrder,
+    };
+    use quantick_session::strategies::{LiveClose, Print, TabStrategies};
     use quantick_strategy::runner::StrategyPort;
     use rust_decimal::Decimal;
 
@@ -206,6 +211,7 @@ mod on_a_tape {
             side,
             place: ScriptPlacement::Anywhere,
             action,
+            repeat: RepeatPolicy::OncePerBar,
         };
         strategies.arm_script(request, |_| Vec::new())
     }
@@ -336,6 +342,105 @@ mod on_a_tape {
         }
     }
 
+    /// The tape's bricks as a check reads the chart's closed bars.
+    fn history() -> Vec<HistoricalClose> {
+        (bricks_with_poc().into_iter().enumerate())
+            .map(|(slot, (bar, poc))| HistoricalClose {
+                close: LiveClose { bar, poc, slot },
+                region: None,
+            })
+            .collect()
+    }
+
+    fn check(
+        history: &[HistoricalClose],
+        source: &str,
+        repeat: RepeatPolicy,
+    ) -> Result<Checked, Vec<Diagnostic>> {
+        script_draft::check(DraftInput {
+            id: "check.js",
+            source,
+            placement: ScriptPlacement::<u32>::Anywhere,
+            history,
+            runtime: Some(script_runtime()),
+            repeat,
+        })
+    }
+
+    /// Every template checks clean on the tape; the alarm's rings thin out
+    /// under each repeat rule, side by side.
+    #[test]
+    fn a_check_runs_each_template_and_counts_rings_under_each_repeat_rule() {
+        let history = history();
+        for (role, source) in TEMPLATES {
+            let checked = check(&history, source, RepeatPolicy::OncePerBar)
+                .unwrap_or_else(|errors| panic!("{role}: {errors:?}"));
+            assert_eq!(checked.bars, history.len(), "{role}");
+        }
+        let sma = check(&history, TEMPLATES[0].1, RepeatPolicy::OncePerBar).expect("checks");
+        assert_eq!(sma.plots[0].title, "SMA");
+        let drawn = history.len().saturating_sub(19);
+        assert_eq!(
+            sma.plots[0].drawn,
+            drawn,
+            "drawn from the 20th of {} bricks",
+            history.len()
+        );
+        let alarm = TEMPLATES[1].1;
+        let every = check(&history, alarm, RepeatPolicy::OncePerBar)
+            .expect("checks")
+            .markers;
+        assert!(every.len() > 4, "the tape flips often: {}", every.len());
+        let slots = |markers: &[Marker], side: Side| -> Vec<usize> {
+            (markers.iter())
+                .filter(|marker| marker.side == side)
+                .map(|marker| marker.slot)
+                .collect()
+        };
+        let once = check(&history, alarm, RepeatPolicy::Once)
+            .expect("checks")
+            .markers;
+        let quiet = (check(&history, alarm, RepeatPolicy::QuietBars { bars: 5 }))
+            .expect("checks")
+            .markers;
+        let mut thinned = 0;
+        for side in [Side::Buy, Side::Sell] {
+            let all = slots(&every, side);
+            assert_eq!(slots(&once, side), all[..1], "{side:?}: only the first");
+            let mut expected: Vec<usize> = Vec::new();
+            for slot in &all {
+                if expected.last().is_none_or(|last| slot - last > 5) {
+                    expected.push(*slot);
+                }
+            }
+            assert_eq!(
+                slots(&quiet, side),
+                expected,
+                "{side:?}: five quiet bars after each ring"
+            );
+            thinned += all.len() - expected.len();
+        }
+        assert!(thinned > 0, "the tape rings inside five bars at least once");
+    }
+
+    /// A syntax error and a throw read `CODE line N: what. Fix: how.`
+    #[test]
+    fn a_check_names_the_code_the_line_and_the_fix() {
+        let history = history();
+        let rows = [
+            ("syntax", "indicator('x');\nconst = ;", "JS_SYNTAX line 2: "),
+            ("throw", "indicator('x');\nnull.f();", "JS_THROWN line 2: "),
+        ];
+        for (name, source, start) in rows {
+            let errors = check(&history, source, RepeatPolicy::OncePerBar).expect_err(name);
+            let text = errors[0].to_string();
+            assert!(
+                text.starts_with(start) && text.contains(". Fix: "),
+                "{name}: {text}"
+            );
+        }
+    }
+
     #[test]
     fn a_javascript_strategy_order_reaches_the_paper_account_through_the_lock() {
         let dir = ScratchDir::new("js-strategy");
@@ -388,7 +493,8 @@ mod on_a_tape {
             (
                 "a runaway on the declaring run",
                 "strategy('x');\nlet n = 0;\nwhile (true) {\n  n += 1;\n}",
-                "JS_OUT_OF_FUEL: the script ran out of fuel",
+                // Fuel stops it, or on a loaded machine the wall-clock deadline first (#2105).
+                "JS_OUT_OF_",
             ),
             (
                 "a throw before the declaration",

@@ -34,13 +34,9 @@ impl SurfaceResponse {
             |effect| matches!(effect, HostEffect::Toast(toast) if !toast.undo_drawing.is_empty()),
         )
     }
-    pub(crate) fn bar_switch(self) -> Option<BarSwitchRequest> {
-        self.model_effects
-            .into_iter()
-            .find_map(|effect| match effect {
-                HostEffect::BarSwitch(request) => request,
-                _ => None,
-            })
+    /// The first call the trader's hand made, if any.
+    pub(crate) fn hand(self) -> Option<quantick_control_wire::command::Invoke> {
+        self.late().hand.into_iter().next()
     }
     pub(crate) fn market(self) -> Option<PaletteIntent> {
         self.model_effects

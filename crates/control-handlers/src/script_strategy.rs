@@ -29,8 +29,8 @@ use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
 use quantick_session::script_strategies::{
-    OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, ScriptRuntime, SignalAction,
-    SignalOrder,
+    OrderQuantity, RepeatPolicy, ScriptArm, ScriptPlacement, ScriptReading, ScriptRuntime,
+    SignalAction, SignalOrder,
 };
 use quantick_session::strategies::TabStrategies;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary};
@@ -324,52 +324,101 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
         if input.action == Some(FireAction::Order) {
             return Err(invalid(ORDER_ARM));
         }
-        let index = tab_index(host, input.tab_id)?;
-        let tab_id = host.tab_id_at(index);
-        let place = place_of(&input.placement)?;
-        let ScriptTab {
-            strategies,
-            panes,
-            library,
-            runtime,
-        } = host.script_tab(index).ok_or_else(tab_closed)?;
-        let pane = match input.pane_id {
-            None => panes.first(),
-            Some(id) => panes.iter().find(|pane| pane.id == id.get()),
-        }
-        .ok_or_else(|| invalid("the tab has no such chart; omit pane_id for the flow chart"))?;
-        if let ScriptPlacement::Region(drawing) = place {
-            let closed = pane.series.closed_slots();
-            quantick_drawings::alert_geometry::check_arm(pane.drawings, drawing, closed)
-                .map_err(|refusal| invalid(format!("drawing {}: {refusal}", drawing.0)))?;
-        }
-        let (scripts, read) = library_of(library);
-        let source = match scripts.load(&input.script) {
-            LoadedScript::Read { text, .. } => text,
-            LoadedScript::Unreadable { message, .. } => return Err(invalid(message)),
-            LoadedScript::Missing { message } => {
-                return Err(invalid(match read {
-                    Err(folder) => format!("{message}; {folder}"),
-                    Ok(_) => message,
-                }));
-            }
-        };
+        let (tab_id, readings) = arm_on(
+            host,
+            &Arming {
+                tab_id: input.tab_id,
+                pane_id: input.pane_id,
+                script: &input.script,
+                sides: &[input.side.into_engine()],
+                placement: &input.placement,
+                repeat: RepeatPolicy::OncePerBar,
+            },
+        )?;
+        let reading = readings
+            .first()
+            .ok_or_else(|| invalid("nothing was armed"))?;
+        Ok(ArmResult {
+            tab_id: WireU64::new(tab_id),
+            strategy: strategy(reading),
+        })
+    }
+}
+
+/// One arm as `strategy.script.arm` and `script.enable` ask it: a library
+/// script on one chart, once per side, ringing under `repeat`.
+pub(crate) struct Arming<'a> {
+    pub(crate) tab_id: Option<WireU64>,
+    pub(crate) pane_id: Option<WireU64>,
+    pub(crate) script: &'a str,
+    pub(crate) sides: &'a [Side],
+    pub(crate) placement: &'a Placement,
+    pub(crate) repeat: RepeatPolicy,
+}
+
+/// Arm `arming` as an alarm on its tab: the tab's id and one reading per
+/// side, in order.
+///
+/// # Errors
+/// The tab, chart, placement drawing or script is not there, or the session
+/// refuses the script.
+pub(crate) fn arm_on<H: ScriptStrategyHost + ?Sized>(
+    host: &mut H,
+    arming: &Arming<'_>,
+) -> Result<(u64, Vec<ScriptReading<DrawingId>>), ControlError> {
+    let index = tab_index(host, arming.tab_id)?;
+    let tab_id = host.tab_id_at(index);
+    let place = place_of(arming.placement)?;
+    let ScriptTab {
+        strategies,
+        panes,
+        library,
+        runtime,
+    } = host.script_tab(index).ok_or_else(tab_closed)?;
+    let pane = match arming.pane_id {
+        None => panes.first(),
+        Some(id) => panes.iter().find(|pane| pane.id == id.get()),
+    }
+    .ok_or_else(|| invalid("the tab has no such chart; omit pane_id for the flow chart"))?;
+    if let ScriptPlacement::Region(drawing) = place {
+        let closed = pane.series.closed_slots();
+        quantick_drawings::alert_geometry::check_arm(pane.drawings, drawing, closed)
+            .map_err(|refusal| invalid(format!("drawing {}: {refusal}", drawing.0)))?;
+    }
+    let source = load_source(library, arming.script)?;
+    let mut readings = Vec::new();
+    for side in arming.sides {
         let request = ScriptArm {
             pane_id: pane.id,
-            script: &input.script,
+            script: arming.script,
             source: &source,
             runtime,
-            side: input.side.into_engine(),
+            side: *side,
             place,
             action: SignalAction::Alarm,
+            repeat: arming.repeat,
         };
         let reading = strategies
             .arm_script(request, |depth| footprint_warmup(&pane.series, depth))
             .map_err(invalid)?;
-        Ok(ArmResult {
-            tab_id: WireU64::new(tab_id),
-            strategy: strategy(&reading),
-        })
+        readings.push(reading);
+    }
+    Ok((tab_id, readings))
+}
+
+/// The text of library script `name` in the folder the launch named.
+///
+/// # Errors
+/// The library does not have it, or its file cannot be read.
+pub(crate) fn load_source(folder: Option<&str>, name: &str) -> Result<String, ControlError> {
+    let (scripts, read) = library_of(folder);
+    match scripts.load(name) {
+        LoadedScript::Read { text, .. } => Ok(text),
+        LoadedScript::Unreadable { message, .. } => Err(invalid(message)),
+        LoadedScript::Missing { message } => Err(invalid(match read {
+            Err(folder) => format!("{message}; {folder}"),
+            Ok(_) => message,
+        })),
     }
 }
 
@@ -463,7 +512,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
 /// How the folder read is labelled rather than lost: `Ok(false)` for the
 /// default folder that does not exist (no folder, not a fault), `Err` for one
 /// that cannot be read — the bundled scripts stand in for both.
-fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnreadable>) {
+pub(crate) fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnreadable>) {
     let path = Path::new(folder.unwrap_or(DEFAULT_LIBRARY));
     let (library, read) = ScriptLibrary::scan_reporting(path, folder.is_none());
     let read = read.map_err(|error| FolderUnreadable {
@@ -476,7 +525,7 @@ fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnread
 /// The strategy library folder exists but could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the strategy library folder {folder} cannot be read: {cause}")]
-struct FolderUnreadable {
+pub(crate) struct FolderUnreadable {
     folder: String,
     cause: String,
 }
@@ -595,7 +644,7 @@ pub(crate) fn placement(place: ScriptPlacement<DrawingId>) -> Placement {
     }
 }
 
-fn strategy(reading: &ScriptReading<DrawingId>) -> ScriptStrategy {
+pub(crate) fn strategy(reading: &ScriptReading<DrawingId>) -> ScriptStrategy {
     let (action, quantity, stop, gain) = action_words(reading.action);
     ScriptStrategy {
         id: WireU64::new(reading.id),
@@ -643,4 +692,4 @@ pub const READBACKS: &[Readback] = &[
 
 #[cfg(test)]
 #[path = "script_strategy_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -232,8 +232,8 @@ fn annotate_tools() -> Vec<Tool> {
         },
         Tool {
             name: ATTACH_SCRIPT.to_owned(),
-            title: "Compile and attach a Quantick Pine indicator".to_owned(),
-            description: "Compile Quantick Pine source and attach the indicator it produces to the focused pane. A script that does not compile is refused with its diagnostics as structured data — stable code, byte span, line, column, message and notes — so the next attempt can fix the exact span. Returns the slot id to detach with.".to_owned(),
+            title: "Import a TradingView indicator in Quantick Pine".to_owned(),
+            description: "Import a TradingView indicator: compile Quantick Pine and attach it to the focused pane. Our own scripts are JavaScript: see script.api. Compile errors come back as data (code, byte span, line, column, message, notes) to fix the exact span. Returns the slot id to detach with.".to_owned(),
             input_schema: with_instance_routing(parse_schema(ATTACH_INPUT_SCHEMA)),
             output_schema: Some(capability_output_schema(parse_schema(ATTACH_RESULT_SCHEMA))),
             annotations: annotate_write("Attach a script"),

@@ -10,4 +10,5 @@ fn every_popular_indicator_is_a_distinct_embedded_script() {
         assert_eq!(script_title(metadata.id), metadata.title);
     }
     assert_eq!(script_title("my-indicator.pine"), "my indicator");
+    assert_eq!(script_title("poc_flip.js"), "poc flip");
 }

@@ -3,12 +3,16 @@
 //! Pure aggregation: the same trades always produce the same report, and a
 //! ratio whose denominator does not exist (`profit_factor` with no losses,
 //! `win_rate_pct` with no trades) is `None`, never a made-up number.
+//!
+//! A trade is one position ([`Positions`]), however many exits closed it:
+//! counts, ratios, streaks and durations read positions. The equity curve,
+//! drawdown, run-up and the exit-reason split read the exits.
 
 use quantick_engine::Side;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 
-use quantick_trading::{ClosedTrade, ExitReason};
+use quantick_trading::{ClosedTrade, ExitReason, Positions};
 
 /// Every exit reason, in the fixed order the report presents them.
 const EXIT_REASONS: [ExitReason; 6] = [
@@ -126,11 +130,12 @@ pub struct SideReport {
     pub expectancy_points: Option<Decimal>,
 }
 
-/// How trades that left one way performed.
+/// How the exits that left one way performed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReasonReport {
     pub reason: ExitReason,
-    pub trades: u64,
+    /// Exits, partial ones included.
+    pub exits: u64,
     pub net_points: Decimal,
 }
 
@@ -193,10 +198,18 @@ impl PerformanceReport {
         self.net_points.saturating_add(self.fees_points)
     }
 
-    /// Aggregate `trades` in the order given — drawdown, run-up and streaks
-    /// depend on it, and the caller keeps history in closing order.
+    /// Aggregate one journal's closes, in the order given — drawdown and
+    /// run-up depend on it, and the caller keeps history in closing order.
     #[must_use]
     pub fn from_trades(trades: &[ClosedTrade]) -> Self {
+        let positions = Positions::group(trades.iter().map(|trade| ((), trade)));
+        Self::from_positions(trades, &positions)
+    }
+
+    /// [`Self::from_trades`] over closes of several journals: `positions`
+    /// is their grouping, made over `trades` in the same order.
+    #[must_use]
+    pub fn from_positions(trades: &[ClosedTrade], positions: &Positions) -> Self {
         let mut all = Tally::default();
         let mut long = Tally::default();
         let mut short = Tally::default();
@@ -217,7 +230,7 @@ impl PerformanceReport {
         let mut max_consecutive_wins = 0u64;
         let mut max_consecutive_losses = 0u64;
 
-        let mut durations: Vec<i64> = Vec::with_capacity(trades.len());
+        let mut durations: Vec<i64> = Vec::with_capacity(positions.len());
         let mut duration_sum = 0i128;
         let mut win_duration_sum = 0i128;
         let mut loss_duration_sum = 0i128;
@@ -230,7 +243,8 @@ impl PerformanceReport {
         let mut reason_tallies: [(u64, Decimal); EXIT_REASONS.len()] = Default::default();
         let mut fees_points = Decimal::ZERO;
 
-        for (index, trade) in trades.iter().enumerate() {
+        for position in positions.all() {
+            let trade = &position.total;
             let points = trade.net_points();
             fees_points = fees_points.saturating_add(trade.fees_points);
             all.add(points);
@@ -269,8 +283,11 @@ impl PerformanceReport {
                 consecutive_wins = 0;
                 consecutive_losses = 0;
             }
+        }
 
-            // The equity curve E_0..E_n, where this trade lands at k.
+        for (index, trade) in trades.iter().enumerate() {
+            let points = trade.net_points();
+            // The equity curve E_0..E_n, where this exit lands at k.
             let k = u64::try_from(index).unwrap_or(u64::MAX).saturating_add(1);
             equity = equity.saturating_add(points);
             if equity > peak {
@@ -311,7 +328,7 @@ impl PerformanceReport {
             .filter(|(_, (count, _))| *count > 0)
             .map(|(reason, (count, net))| ReasonReport {
                 reason: *reason,
-                trades: count,
+                exits: count,
                 net_points: net,
             })
             .collect();
@@ -347,7 +364,7 @@ impl PerformanceReport {
             recovery_factor: ratio(all.net, max_drawdown),
             max_consecutive_wins,
             max_consecutive_losses,
-            stddev_points: stddev(trades, all.net, total),
+            stddev_points: stddev(positions, all.net, total),
             largest_win,
             largest_loss,
             avg_win,
@@ -369,17 +386,17 @@ impl PerformanceReport {
 
 /// Sample standard deviation of trade points; see the field doc for the
 /// determinism note on the `f64` square root.
-fn stddev(trades: &[ClosedTrade], net: Decimal, total: Decimal) -> Option<Decimal> {
-    if trades.len() < 2 {
+fn stddev(positions: &Positions, net: Decimal, total: Decimal) -> Option<Decimal> {
+    if positions.len() < 2 {
         return None;
     }
     let mean = net / total;
     let mut sum_squares = Decimal::ZERO;
-    for trade in trades {
-        let deviation = trade.net_points().saturating_sub(mean);
+    for position in positions.all() {
+        let deviation = position.total.net_points().saturating_sub(mean);
         sum_squares = sum_squares.saturating_add(deviation.saturating_mul(deviation));
     }
-    let variance = sum_squares / Decimal::from(trades.len() - 1);
+    let variance = sum_squares / Decimal::from(positions.len() - 1);
     let root = variance.to_f64()?.sqrt();
     Decimal::from_f64(root).map(|value| value.round_dp(4))
 }

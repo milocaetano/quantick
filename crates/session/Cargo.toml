@@ -19,6 +19,8 @@ quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-backpressure = { path = "../backpressure" }
 quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
+# The JavaScript host a script check runs a draft on (`script_draft`).
+quantick-indicators = { path = "../indicators" }
 # The order-flow pane (`pane_flow`): its book worker, the depth events it
 # hands that worker and the layer switches its panel flips.
 quantick-layers = { path = "../layers" }
@@ -43,6 +45,8 @@ rust_decimal = { workspace = true }
 # The trade calls' inputs and result are the wire (`paper_wire`).
 schemars = { workspace = true }
 serde = { workspace = true }
+# The empty account a script check runs with (`script_draft`).
+serde_json = { workspace = true }
 # The pane stack's per-pane lists, bounded by the canvas (`pane_stack`).
 smallvec = { workspace = true }
 thiserror = { workspace = true }

@@ -3505,6 +3505,7 @@ dependencies = [
  "quantick-chart-interaction",
  "quantick-drawings",
  "quantick-engine",
+ "quantick-indicators",
  "quantick-layers",
  "quantick-operability",
  "quantick-orderbook",

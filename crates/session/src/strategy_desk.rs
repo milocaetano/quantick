@@ -593,10 +593,11 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
             Located::Script { pane_id, index } => {
                 let held = &self.located_pane(pane_id).scripts[index];
                 let (script, side, placement) = (held.id, held.side(), held.placement);
-                let action = held.action();
+                let (action, repeat) = (held.action(), held.repeat());
                 let source = self.desk.scripts.get(&script).ok_or(NO_SUCH)?;
                 let warm = warmup(pane_id, WARMUP_BARS);
-                let armed = ScriptInstance::arm(script, source, side, placement, &warm, action);
+                let armed = ScriptInstance::arm(script, source, side, placement, &warm, action)
+                    .with_repeat(repeat);
                 self.pane_at(pane_id).scripts[index] = armed;
                 self.desk.paused_scripts.remove(&script);
             }
@@ -623,11 +624,13 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
             Located::Script { pane_id, index } => {
                 let held = &self.located_pane(pane_id).scripts[index];
                 let (side, placement, action) = (held.side(), held.placement, held.action());
+                let repeat = held.repeat();
                 let source = self.desk.scripts.get(&held.id).ok_or(NO_SUCH)?.clone();
                 let copy = self.next_script_id;
                 self.next_script_id += 1;
                 let warm = warmup(pane_id, WARMUP_BARS);
-                let armed = ScriptInstance::arm(copy, &source, side, placement, &warm, action);
+                let armed = ScriptInstance::arm(copy, &source, side, placement, &warm, action)
+                    .with_repeat(repeat);
                 self.pane_at(pane_id).scripts.push(armed);
                 self.desk.record_script(copy, source);
                 self.desk.paused_scripts.insert(copy);
@@ -726,7 +729,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 // the signal fired, and a replay places nothing.
                 let (side, placement) = (held.side(), held.placement);
                 let mut copy =
-                    ScriptInstance::arm(0, script, side, placement, &[], SignalAction::Alarm);
+                    ScriptInstance::arm(0, script, side, placement, &[], SignalAction::Alarm)
+                        .with_repeat(held.repeat());
                 for (slot, (bar, poc)) in bars.iter().enumerate() {
                     let resolved = held.placement.resolve(|drawing| band(drawing, slot));
                     let now_ms = u64::try_from(bar.close_time).unwrap_or_default();

@@ -22,11 +22,12 @@ use quantick_control::{
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::{admission::known_error, journal::NewEvent};
 use quantick_control_wire::journal_sessions::{
-    JOURNAL_DELETE, JOURNAL_DELETE_CAPABILITY_ID, JOURNAL_PICK, JOURNAL_PICK_CAPABILITY_ID,
-    JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS, JOURNAL_SESSIONS_CAPABILITY_ID,
-    JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput, JournalLedgerView, JournalPickInput,
-    JournalPickResult, JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult,
-    JournalSourceFilter, JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
+    JOURNAL_DELETE, JOURNAL_DELETE_CAPABILITY_ID, JOURNAL_EXPAND, JOURNAL_EXPAND_CAPABILITY_ID,
+    JOURNAL_PICK, JOURNAL_PICK_CAPABILITY_ID, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
+    JOURNAL_SESSIONS_CAPABILITY_ID, JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput,
+    JournalExpandInput, JournalLedgerView, JournalOpenedTrade, JournalPickInput, JournalPickResult,
+    JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult, JournalSourceFilter,
+    JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
 };
 use quantick_control_wire::session::MODULE_ID;
 use quantick_engine::civil::{DateRange, parse_iso_date};
@@ -34,7 +35,7 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::report::SourceFilter;
 use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::journals::load as load_history;
-use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
+use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange, PositionRef};
 use quantick_paper::report::session_edit::{JournalEdit, JournalEditOutcome, SessionEditError};
 use quantick_paper::report::sessions::{
     LedgerFilter, SessionInfo, SessionKey, TradeRef, live_keys, source_word, summarize_sessions,
@@ -50,7 +51,7 @@ impl Family for Ledger {
     type Lent<'a> = Box<dyn PaperOwner + 'a>;
 }
 
-/// Dock the three calls. They act on the trader's trades journal, which no
+/// Dock the four calls. They act on the trader's trades journal, which no
 /// tape owns: a replay's control trace never records them, and a replay
 /// never renames, tags, deletes or picks by itself.
 ///
@@ -63,6 +64,7 @@ where
 {
     dock_call::<JournalSessionsInput, H, A>(registry)?;
     dock_call::<JournalDeleteInput, H, A>(registry)?;
+    dock_call::<JournalExpandInput, H, A>(registry)?;
     dock_call::<JournalPickInput, H, A>(registry)
 }
 
@@ -184,6 +186,7 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
                         .iter()
                         .map(|fold| Ok((key(&fold.session)?, fold.folded)))
                         .collect::<Result<_, ControlError>>()?,
+                    ..LedgerViewChange::default()
                 };
                 return view(paper, cx, &change);
             }
@@ -208,6 +211,30 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
             },
         };
         run_edit(paper, cx, &edit)
+    }
+}
+
+/// `session.journal.expand`: a grouped row's click.
+impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalExpandInput {
+    type Input = Self;
+    type Answer = JournalSessionsResult;
+    const SPEC: CallSpec = CallSpec::untraced(JOURNAL_EXPAND);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<JournalSessionsResult, ControlError> {
+        let position = PositionRef {
+            session: Some(key(&input.session)?),
+            opened_ms: input.opened_unix_ms,
+            long: input.long,
+        };
+        let change = LedgerViewChange {
+            expand: vec![(position, input.expanded)],
+            ..LedgerViewChange::default()
+        };
+        view(&mut *host.lend(), cx, &change)
     }
 }
 
@@ -406,6 +433,17 @@ fn ledger_view(view: &LedgerView) -> JournalLedgerView {
         to: view.filter.range.map(|range| range.end.iso()),
         search: view.filter.search.clone(),
         folded_sessions: view.folded.iter().map(SessionKey::to_string).collect(),
+        expanded_trades: view
+            .expanded
+            .iter()
+            .filter_map(|position| {
+                Some(JournalOpenedTrade {
+                    session: position.session.as_ref()?.to_string(),
+                    opened_unix_ms: position.opened_ms,
+                    long: position.long,
+                })
+            })
+            .collect(),
     }
 }
 
@@ -519,6 +557,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         reach: "a session row's caret in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab session row caret")],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
+    },
+    UiBehaviour {
+        id: "trade.journal.trade.expand",
+        title: "Open a trade with several exits to one line per exit, or close it",
+        reach: "a grouped trade row's click in the Trades tab",
+        keys: &[(Source::Authored, "the Trades tab grouped trade row click")],
+        mapping: Mapping::Capabilities(&[JOURNAL_EXPAND_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.rename",

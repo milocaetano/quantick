@@ -290,10 +290,13 @@ pub fn script_title(id: &str) -> String {
                 {
                     return title.to_owned();
                 }
-                if id.to_ascii_lowercase().ends_with(".pine") {
-                    id[..id.len() - 5].replace(['_', '-'], " ")
-                } else {
-                    id.to_owned()
+                let lower = id.to_ascii_lowercase();
+                match [".pine", ".js"]
+                    .into_iter()
+                    .find(|ext| lower.ends_with(ext))
+                {
+                    Some(ext) => id[..id.len() - ext.len()].replace(['_', '-'], " "),
+                    None => id.to_owned(),
                 }
             },
             |entry| entry.title.to_owned(),

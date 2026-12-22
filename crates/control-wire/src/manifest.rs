@@ -92,6 +92,7 @@ macro_rules! control_families {
             script_alarms { wire: [catalog], handlers: [pub script_alarms], actions: [register] }
             script_editor { wire: [catalog, readbacks], handlers: [pub script_editor], actions: [register], ui: BEHAVIOURS }
             script_strategy { wire: [handler_readbacks: script_strategy], handlers: [pub script_strategy], actions: [register] }
+            script_tools { wire: [handler_readbacks: script_tools], handlers: [pub script_tools], actions: [register] }
             semantic { wire: none, handlers: [pub semantic], actions: [] }
             session { wire: [catalog], handlers: [pub session], actions: [] }
             session_reports { wire: [catalog, readbacks], handlers: [pub session_reports], actions: [register] }

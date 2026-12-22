@@ -1,4 +1,4 @@
-//! Pine source window and its app-owned background compiler handle.
+//! Script source window and its app-owned background compiler handle.
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
 use quantick_stores::script_library::ScriptEditorAction;
@@ -76,7 +76,7 @@ impl super::View<Model> for View {
         let mut actions = Vec::new();
         let mut add_to_chart = None;
         let screen = ctx.content_rect().size();
-        egui::Window::new(format!("{} - Pine source", document.title))
+        egui::Window::new(format!("{} - {}", document.title, document.id))
             .id(egui::Id::unique(self.id()))
             .order(egui::Order::Foreground)
             .open(&mut open)
@@ -109,7 +109,7 @@ impl super::View<Model> for View {
                     ui.label("Copy name");
                     ui.add(
                         egui::TextEdit::singleline(&mut copy_name)
-                            .hint_text("my-indicator.pine")
+                            .hint_text("my-indicator.js")
                             .desired_width(180.0),
                     );
                     if ui.button("Create editable copy").clicked() {

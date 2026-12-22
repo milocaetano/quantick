@@ -244,3 +244,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
         "strategy.describe.save",
     ]),
 }];
+
+#[cfg(test)]
+#[path = "strategy_describe_tests.rs"]
+mod tests;
