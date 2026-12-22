@@ -196,7 +196,10 @@ fn opening_drawing_ownership_defers_native_paste_without_advancing_its_offset() 
         drawing_tool("horizontal-line"),
         ChartPoint::at_time(1.5, 100.5, Some(1200)),
     );
-    app.surfaces.drawing_chrome.copy_drawing(&source.items()[0]);
+    app.surfaces
+        .drawing_chrome
+        .edit()
+        .copy_drawing(&source.items()[0]);
     // With a non-text clipboard Windows delivers only the V release.
     run_frame_with_modifiers(
         &mut app,

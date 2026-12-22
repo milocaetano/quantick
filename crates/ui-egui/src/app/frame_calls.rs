@@ -215,7 +215,7 @@ pub(super) trait FrameCalls: GatewayPort {
                     match effect {
                         Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
                         Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
-                        Effect::SetManagerOpen(open) => chrome.set_manager_open(open),
+                        Effect::SetManagerOpen(open) => chrome.edit().set_manager_open(open),
                         Effect::UnknownFavorites(_) => {}
                     }
                 }
@@ -283,7 +283,10 @@ pub(super) trait FrameCalls: GatewayPort {
         let calls = self.workspace_calls();
         let surfaces = calls.surfaces;
         let open = surfaces.alerts.is_editing();
-        surfaces.drawing_chrome.frame_facts(begin_text_edit, open);
+        surfaces
+            .drawing_chrome
+            .edit()
+            .frame_facts(begin_text_edit, open);
         let mut drawings = calls.drawings.with(&mut surfaces.drawing_chrome);
         let ask = drawings.draw_drawing_chrome(
             ctx,

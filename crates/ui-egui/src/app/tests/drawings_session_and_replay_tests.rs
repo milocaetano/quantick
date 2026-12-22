@@ -400,7 +400,10 @@ fn the_same_handler_places_the_traders_object_and_the_agents() {
     let (mut app, _commands) = app_with_history(8);
     run_frame(&mut app, &ctx);
     // The trader's own: the note hook takes the click path's own door.
-    app.surfaces.drawing_chrome.set_pending_text_note(true);
+    app.surfaces
+        .drawing_chrome
+        .edit()
+        .set_pending_text_note(true);
     run_frame(&mut app, &ctx);
     let after_trader = app.active_tab().drawing_pane().drawings.items().len();
     assert_eq!(after_trader, 1, "the trader placed one object");

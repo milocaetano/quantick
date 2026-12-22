@@ -7,7 +7,9 @@ use super::*;
 /// trader does. `the_gear_on_the_context_bar_opens_the_inspector` is the
 /// test that proves this shortcut matches the real button.
 pub(super) fn open_inspector(h: &mut AppHarness) {
-    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(true);
+    (h.state_mut().surfaces.drawing_chrome)
+        .edit()
+        .set_inspector_open(true);
     // Two frames: the first opens the window, the second lets it settle
     // its size and automatic placement before anything reads its rect.
     h.run_steps(2);
