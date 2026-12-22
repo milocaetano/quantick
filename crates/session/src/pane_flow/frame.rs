@@ -86,10 +86,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             frame.as_ref().map_or(0, |frame| frame.slot_count),
         );
         self.tape_motion.get_mut().open_frame(key);
-        marks.ended(
-            FrameStage::PendingTape,
-            Some(self.pane_tape.pending().len()),
-        );
+        marks.ended(FrameStage::PendingTape, None);
         self.worker.send(BookCommand::Project(request));
         let live = self.tape_end.is_live();
         frame.map(|frame| {

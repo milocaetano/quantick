@@ -438,6 +438,71 @@ fn a_pan_with_no_book_yet_carries_the_last_bands() {
     );
 }
 
+/// The held lane's pending stretches as the painter places them now.
+fn pending_on_lane(held: &crate::projection::HeldHeat, lane: f64) -> Vec<(f64, f64)> {
+    (held.projection.gaps.iter())
+        .filter(|gap| gap.reason == BOOK_PENDING)
+        .filter_map(|gap| held.transform.gap(std::borrow::Cow::Borrowed(gap)))
+        .map(|gap| (gap.x0.max(lane), gap.x1.min(1.0)))
+        .filter(|(x0, x1)| x1 - x0 > EPSILON)
+        .collect()
+}
+
+/// Trader 2026-12-21, BTCUSDT: a drag flashed the held lane grey. The
+/// worker re-reads the book on every move and replies for the end it heard
+/// last, behind or ahead of the one painted: the bands the last book drew
+/// there stay drawn, never "L2 loading", and the reply's own stay its own.
+#[test]
+fn a_reply_read_for_another_stretch_keeps_the_bands_drawn_beside_it() {
+    let trades = tape();
+    let end_ms = latest(&trades) - 4 * WINDOW_MS;
+    for (row, reply_ms) in [
+        ("behind", end_ms - WINDOW_MS / 2),
+        ("ahead", end_ms + 2 * WINDOW_MS),
+    ] {
+        let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+        let (drawn, slots) = panned(&mut engine, &trades, end_ms);
+        let (reply, _) = panned(&mut engine, &trades, reply_ms);
+        let (grouping, lane) = (drawn.heat.effective_grouping, lane_from(slots));
+        let clock = (end_ms, drawn.window_ms, slots);
+        assert!(
+            !pending_on_lane(
+                &PlacedPastHeat::default().place(Some(&reply.heat), clock, grouping),
+                lane
+            )
+            .is_empty(),
+            "{row}: the reply alone leaves part of the window unread"
+        );
+        let mut placed = PlacedPastHeat::default();
+        let before = placed.place(Some(&drawn.heat), clock, grouping);
+        assert!(
+            pending_on_lane(&before, lane).is_empty(),
+            "{row}: drawn whole"
+        );
+        let after = placed.place(Some(&reply.heat), clock, grouping);
+        assert_eq!(
+            pending_on_lane(&after, lane),
+            vec![],
+            "{row}: nothing turns pending"
+        );
+        assert!(
+            after.projection.cells.len() > reply.heat.cells.len(),
+            "{row}: the last book's bands stay beside the reply's"
+        );
+        let regrouped = crate::grouping::EffectiveGrouping {
+            multiple: grouping.multiple * 2,
+            ..grouping
+        };
+        let mut other = (*reply.heat).clone();
+        other.effective_grouping = regrouped;
+        let alone = placed.place(Some(&Arc::new(other)), clock, regrouped);
+        assert!(
+            !pending_on_lane(&alone, lane).is_empty(),
+            "{row}: another grouping never wears the last book's bands"
+        );
+    }
+}
+
 /// The tape held at the live edge draws the same bands the live lane does:
 /// one rule cuts both, so the two cannot drift apart.
 #[test]

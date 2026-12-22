@@ -58,10 +58,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
     command: UiCommand,
 ) -> Result<bool, ControlError> {
     match command {
-        UiCommand::ShowMarketPalette(input) => {
-            market_palette::show(host, &input.query, input.switch)?;
-            Ok(true)
-        }
         UiCommand::Trade(command) => {
             let mut paper = host.paper();
             // The trader's hand, fanned out to every venue rather than one desk.
@@ -83,7 +79,7 @@ pub fn execute<H: UiCommandHost + ?Sized>(
 
 /// Read the listed markets snapshot for the market palette surface.
 pub fn listed_markets<H: UiCommandHost + ?Sized>(host: &mut H) -> MarketSnapshot {
-    host.listed_markets()
+    market_palette::listed_markets(host)
 }
 
 /// Settle one market-palette intent against `host`, translating any refusal
