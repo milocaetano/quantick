@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::StoreError;
 use quantick_orderflow::HeatProfile;
-use quantick_orderflow::heat_profile::{BUILT_IN_HEAT_PROFILES, BandRanks};
+use quantick_orderflow::heat_profile::{BandRanks, HeatColours};
 use quantick_workspace::workspace_colour::parse_hex;
 use serde::{Deserialize, Deserializer};
 
@@ -101,9 +101,9 @@ impl AppConfig {
     /// Every profile name an asset may pick, built-ins first.
     #[must_use]
     pub fn heat_profile_names(&self) -> Vec<&str> {
-        BUILT_IN_HEAT_PROFILES
+        HeatColours::ALL
             .iter()
-            .map(|(name, _)| *name)
+            .map(|colours| colours.config_name())
             .chain(self.heat_profiles.keys().map(String::as_str))
             .collect()
     }
@@ -125,7 +125,8 @@ impl AppConfig {
             .unwrap_or_default()
     }
 
-    /// Each of `feed`'s picks names an offered symbol and a known profile.
+    /// Each of `feed`'s picks names an offered symbol. A name no profile
+    /// holds, a removed look's or a typo, is logged and reads as the default.
     pub(super) fn validate_heat_profiles(&self, feed: &FeedConfig) -> Result<(), StoreError> {
         for (symbol, name) in &feed.symbol_heat_profiles {
             let id = &feed.id;
@@ -140,11 +141,10 @@ impl AppConfig {
                 )));
             }
             if self.named_heat_profile(name).is_none() {
-                return Err(StoreError::invalid(format!(
-                    "feed '{id}' picks the heat profile '{name}' for '{symbol}'; the profiles \
-                     are {}",
-                    self.heat_profile_names().join(", ")
-                )));
+                tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+                    event_code = "HEAT_PROFILE_UNKNOWN", feed = %id, %symbol, %name,
+                    known = %self.heat_profile_names().join(", "),
+                    "no heat profile has this name; the asset reads in the default colours");
             }
         }
         Ok(())

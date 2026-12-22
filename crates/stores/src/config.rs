@@ -225,7 +225,7 @@ pub struct AppConfig {
     pub history: HistorySettings,
     /// Heat profiles this config defines (`[heat_profiles.<name>]`), beside
     /// the built-in ones an asset may also name
-    /// ([`quantick_orderflow::heat_profile::BUILT_IN_HEAT_PROFILES`]).
+    /// ([`quantick_orderflow::HeatColours`]).
     #[serde(default, deserialize_with = "heat_profiles::read_defined")]
     pub heat_profiles: BTreeMap<String, quantick_orderflow::HeatProfile>,
 }

@@ -27,7 +27,7 @@ impl LiquidityRangesSection<'_> {
             egui::ComboBox::from_id_salt("heat_colours")
                 .selected_text(config.heat_colours_label())
                 .show_ui(ui, |ui| {
-                    for colours in HeatColours::ALL {
+                    for colours in HeatColours::ALL.iter().copied() {
                         ui.selectable_value(
                             &mut config.heat_colours,
                             Some(colours),

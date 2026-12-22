@@ -46,15 +46,25 @@ fn an_asset_reads_the_profile_its_config_picks() {
     assert_eq!(config.heat_profile("replay", "CCC"), HeatProfile::default());
 }
 
-/// A profile no one ships, or a key matching no offered symbol, is refused
-/// at load.
+/// A name no profile holds, as a removed look leaves behind, reads bluish and
+/// refuses nothing else in the file.
 #[test]
-fn an_unknown_profile_or_a_key_matching_nothing_is_refused() {
+fn an_unknown_profile_reads_bluish_and_keeps_the_rest_of_the_config() {
+    let config =
+        config(r#"symbol_heat_profiles = { "AAAUSDT" = "removed", "BBBUSDT" = "default" }"#)
+            .unwrap();
+    assert_eq!(config.heat_profile("spot", "AAAUSDT"), BLUISH_HEAT_PROFILE);
+    assert_eq!(
+        config.heat_profile("spot", "BBBUSDT"),
+        COLOURFUL_HEAT_PROFILE
+    );
+}
+
+/// A built-in name defined again, or a key matching no offered symbol, is
+/// refused at load.
+#[test]
+fn a_taken_name_or_a_key_matching_nothing_is_refused() {
     for (profiles, refusal) in [
-        (
-            r#"symbol_heat_profiles = { "AAAUSDT" = "quiet" }"#,
-            "default, calm",
-        ),
         (
             "[heat_profiles.default]\nband_cuts = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.92, 0.94, 0.96, 0.98, 0.99]",
             "built in",

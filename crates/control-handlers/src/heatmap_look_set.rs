@@ -10,7 +10,7 @@ use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::heatmap_look_set::{
-    HEATMAP_LOOK_SET, HeatColoursChoice, HeatModelChoice, HeatmapLookSetInput, HeatmapLookSetResult,
+    HEATMAP_LOOK_SET, HeatModelChoice, HeatmapLookSetInput, HeatmapLookSetResult, NO_COLOURS_CHOICE,
 };
 use quantick_control_wire::tape_view::SETTING_DECIMAL_PLACES;
 use quantick_orderflow::{HeatColours, HeatModel, HeatmapConfig};
@@ -44,6 +44,7 @@ fn answer<P: FlowConfigPane + ?Sized>(
 ) -> Result<HeatmapLookSetResult, ControlError> {
     let opacity = input.opacity.as_ref().map(number).transpose()?;
     let gamma = input.gamma.as_ref().map(number).transpose()?;
+    let colours = input.colours.as_deref().map(chosen).transpose()?;
     let mut kept = HeatmapConfig::default();
     let changed = flow_door::edit(pane, |config| {
         if let Some(opacity) = opacity {
@@ -52,8 +53,8 @@ fn answer<P: FlowConfigPane + ?Sized>(
         if let Some(gamma) = gamma {
             config.gamma = gamma;
         }
-        if let Some(colours) = input.colours {
-            config.heat_colours = chosen(colours);
+        if let Some(colours) = colours {
+            config.heat_colours = colours;
         }
         if let Some(model) = input.model {
             config.set_heat_model(match model {
@@ -75,20 +76,23 @@ fn answer<P: FlowConfigPane + ?Sized>(
     })
 }
 
-const fn chosen(colours: HeatColoursChoice) -> Option<HeatColours> {
-    match colours {
-        HeatColoursChoice::Bluish => Some(HeatColours::Bluish),
-        HeatColoursChoice::Colourful => Some(HeatColours::Colourful),
-        HeatColoursChoice::Config => None,
+fn chosen(name: &str) -> Result<Option<HeatColours>, ControlError> {
+    if name == NO_COLOURS_CHOICE {
+        return Ok(None);
     }
+    HeatColours::named(name).map(Some).ok_or_else(|| {
+        let known: Vec<_> = HeatColours::ALL.iter().map(|look| look.name()).collect();
+        crate::invalid(format!(
+            "no heat colours are called '{name}'; they are {}, or {NO_COLOURS_CHOICE}",
+            known.join(", ")
+        ))
+    })
 }
 
-pub(crate) const fn colours_choice(colours: Option<HeatColours>) -> HeatColoursChoice {
-    match colours {
-        Some(HeatColours::Bluish) => HeatColoursChoice::Bluish,
-        Some(HeatColours::Colourful) => HeatColoursChoice::Colourful,
-        None => HeatColoursChoice::Config,
-    }
+pub(crate) fn colours_choice(colours: Option<HeatColours>) -> String {
+    colours
+        .map_or(NO_COLOURS_CHOICE, HeatColours::name)
+        .to_owned()
 }
 
 pub(crate) fn model_choice(config: &HeatmapConfig) -> HeatModelChoice {

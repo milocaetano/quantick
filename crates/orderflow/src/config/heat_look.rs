@@ -2,44 +2,7 @@
 //! ([`HeatColours`]) and how much the tape averages ([`HeatModel`]).
 
 use super::HeatmapConfig;
-use crate::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE, HeatProfile};
-use serde::{Deserialize, Serialize};
-
-/// The heat's colours, each a built-in [`HeatProfile`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HeatColours {
-    Bluish,
-    Colourful,
-}
-
-impl HeatColours {
-    pub const ALL: [Self; 2] = [Self::Bluish, Self::Colourful];
-
-    #[must_use]
-    pub const fn profile(self) -> HeatProfile {
-        match self {
-            Self::Bluish => BLUISH_HEAT_PROFILE,
-            Self::Colourful => COLOURFUL_HEAT_PROFILE,
-        }
-    }
-
-    /// The colours `profile` paints; `None` for one the app config defines.
-    #[must_use]
-    pub fn of(profile: HeatProfile) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|colours| colours.profile() == profile)
-    }
-
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Bluish => "Bluish",
-            Self::Colourful => "Colourful",
-        }
-    }
-}
+use crate::heat_profile::HeatColours;
 
 /// How the live tape shows its book. The held tape and the trail always read
 /// exact levels.

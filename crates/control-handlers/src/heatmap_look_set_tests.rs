@@ -111,8 +111,8 @@ fn the_look_is_set_clamped_read_back_and_refused_without_a_view() {
 fn the_colours_and_the_model_are_set_kept_and_dropped() {
     let mut pane = FlowPane::with(FakeDoor::default());
     let opened = read_back(&mut pane);
-    assert_eq!(opened.colours, Some(HeatColoursChoice::Bluish));
-    assert_eq!(opened.colours_choice, Some(HeatColoursChoice::Config));
+    assert_eq!(opened.colours.as_deref(), Some("bluish"));
+    assert_eq!(opened.colours_choice.as_deref(), Some("config"));
     assert_eq!(opened.model, Some(HeatModelChoice::Detailed));
 
     let set = call(&mut pane, json!({"colours": "colourful"})).unwrap();
@@ -126,13 +126,14 @@ fn the_colours_and_the_model_are_set_kept_and_dropped() {
         (&json!("colourful"), &json!("smoothed"))
     );
     let kept = read_back(&mut pane);
-    assert_eq!(kept.colours_choice, Some(HeatColoursChoice::Colourful));
+    assert_eq!(kept.colours_choice.as_deref(), Some("colourful"));
     assert_eq!(kept.model, Some(HeatModelChoice::Smoothed));
 
     let dropped = call(&mut pane, json!({"colours": "config"})).unwrap();
     assert_eq!(dropped["colours"], "config");
     assert_eq!(pane.door_mut().config.heat_colours, None);
-    assert!(call(&mut pane, json!({"colours": "infrared"})).is_err());
+    let refused = call(&mut pane, json!({"colours": "infrared"})).unwrap_err();
+    assert!(format!("{refused:?}").contains("bluish"), "{refused:?}");
 }
 
 #[test]

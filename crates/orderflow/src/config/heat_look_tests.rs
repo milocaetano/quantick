@@ -7,7 +7,7 @@ use quantick_orderbook::BookSide;
 
 #[test]
 fn each_colours_name_its_own_profile_and_a_defined_one_has_none() {
-    for colours in HeatColours::ALL {
+    for colours in HeatColours::ALL.iter().copied() {
         assert_eq!(HeatColours::of(colours.profile()), Some(colours));
     }
     let mut defined = HeatColours::Bluish.profile();
@@ -47,7 +47,7 @@ fn both_colours_read_on_every_ground_with_their_walls_apart() {
     ];
     for (ground, theme) in grounds {
         let canvas = theme.color(quantick_appearance::Token::Canvas);
-        for colours in HeatColours::ALL {
+        for colours in HeatColours::ALL.iter().copied() {
             let config = HeatmapConfig {
                 heat_profile: colours.profile(),
                 palette: PaletteChoice::Inherited,

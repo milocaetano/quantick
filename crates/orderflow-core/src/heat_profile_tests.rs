@@ -3,7 +3,10 @@ use super::*;
 /// Each built-in profile is found by its name, and nothing else is.
 #[test]
 fn a_built_in_profile_is_found_by_its_name() {
-    for (name, profile) in BUILT_IN_HEAT_PROFILES {
+    for (name, profile) in HeatColours::ALL
+        .iter()
+        .map(|look| (look.name(), look.profile()))
+    {
         assert_eq!(HeatProfile::built_in(name), Some(profile));
     }
     // A file that names `default` keeps the look it was written for.
@@ -41,7 +44,10 @@ fn band_cuts_must_rise_inside_the_book() {
 /// Every profile's cuts rise, each a share of the book.
 #[test]
 fn every_profile_cuts_the_book_in_rising_shares() {
-    for (name, profile) in BUILT_IN_HEAT_PROFILES {
+    for (name, profile) in HeatColours::ALL
+        .iter()
+        .map(|look| (look.name(), look.profile()))
+    {
         let shares: Vec<f64> = profile.band_ranks.shares().collect();
         assert!(shares.windows(2).all(|pair| pair[0] < pair[1]), "{name}");
         assert!(shares.iter().all(|share| (0.0..1.0).contains(share)));
