@@ -10,6 +10,7 @@
 //! bars detached from the prints that made them, and the simulator must see
 //! every print, in order, interleaved with the bars.
 
+use quantick_trading::Positions;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -448,6 +449,9 @@ impl RunOutcome {
     ) -> Self {
         let spec = spec.into();
         let mut all_trades = Vec::new();
+        // Each session is a journal of its own: the positions never merge
+        // across two, whatever their opening times.
+        let mut journals = Vec::new();
         let mut anomalies = Anomalies::default();
         let mut distribution = Distribution {
             sessions: sessions.len(),
@@ -455,8 +459,9 @@ impl RunOutcome {
         };
         let mut nets: Vec<Decimal> = Vec::new();
 
-        for session in &sessions {
+        for (journal, session) in sessions.iter().enumerate() {
             all_trades.extend(session.trades.iter().cloned());
+            journals.resize(all_trades.len(), journal);
             anomalies.absorb(&session.anomalies);
             if session.open_at_end.is_some() {
                 distribution.open_at_end += 1;
@@ -493,7 +498,10 @@ impl RunOutcome {
             strategy: strategy.to_owned(),
             spec,
             limit_fills,
-            aggregate: PerformanceReport::from_trades(&all_trades),
+            aggregate: PerformanceReport::from_positions(
+                &all_trades,
+                &Positions::group(journals.into_iter().zip(&all_trades)),
+            ),
             sessions,
             distribution,
             anomalies,

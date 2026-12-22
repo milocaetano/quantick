@@ -49,6 +49,7 @@ pub fn curve_scene(
             bottom - 14.0,
         ],
         n: view.rows.len(),
+        trades: view.report.trades as usize,
         low: walk.low,
         span: (walk.high - walk.low).max(f32::EPSILON),
         walk,
@@ -66,6 +67,8 @@ struct CurveFrame<'a> {
     plot: [f32; 4],
     /// Trades plotted; the walk holds `n + 1` points.
     n: usize,
+    /// Positions behind the curve; `n` counts its exits.
+    trades: usize,
     low: f32,
     span: f32,
     walk: &'a EquityWalk,
@@ -237,7 +240,7 @@ impl CurveFrame<'_> {
             mono,
             faint,
         );
-        let last = self.n.to_string();
+        let last = self.trades.to_string();
         self.word([right, bottom], Align::BottomRight, last, mono, faint);
         let centre = (left + right) / 2.0;
         let unit = "trades".to_owned();
@@ -267,7 +270,8 @@ impl CurveFrame<'_> {
         } else {
             let row = &view.rows[k - 1];
             format!(
-                "#{k} · {} · {} {} · {}",
+                "#{} · {} · {} {} · {}",
+                view.positions.ordinal(k - 1) + 1,
                 row.symbol,
                 position_word(row.trade.side),
                 fmt_decimal(row.trade.quantity),

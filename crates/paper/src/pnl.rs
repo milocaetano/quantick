@@ -141,6 +141,26 @@ impl PnlReader<'_> {
         PnlPrimary::ALL.map(|primary| (primary, primary.label(currency)))
     }
 
+    /// The result column's heading on `chart`'s chart: the unit in force, its
+    /// label, and the switch's choices. `named` is the one symbol the list
+    /// shows; a list of every symbol has none and names no currency.
+    #[must_use]
+    pub fn heading(
+        &self,
+        chart: &str,
+        named: Option<&str>,
+    ) -> (PnlPrimary, String, [(PnlPrimary, String); 3]) {
+        let current = self.primary(chart);
+        let modes = named.map_or_else(
+            || PnlPrimary::ALL.map(|primary| (primary, primary.label(None))),
+            |symbol| self.modes(symbol),
+        );
+        let label = (modes.iter())
+            .find(|(primary, _)| *primary == current)
+            .map_or_else(|| "P&L".to_owned(), |(_, label)| label.clone());
+        (current, label, modes)
+    }
+
     /// One stored figure of `symbol` (move × quantity) as a row reads it:
     /// the primary figure, then the one that keeps it honest.
     #[must_use]
@@ -228,7 +248,7 @@ impl PnlReader<'_> {
             .chosen
             .or_else(|| self.settings.catalog.default_primary())
             .map_or_else(
-                || "money where a point value is known, else pts/ct".to_owned(),
+                || "money where a point value is known, else Avg pts".to_owned(),
                 |primary| format!("{} first, as the P&L switch reads", primary.label(None)),
             );
         format!(
@@ -590,9 +610,8 @@ pub fn split_trade(
 }
 
 /// One figure as a trade row inside the ledger writes it: money without
-/// its currency, which the day and session totals above it carry, and the
-/// quantity tight against its sign - `-70.40`, `-58.67 pts ×6`. An unset
-/// point value still says so.
+/// its currency, which the day and session totals above it carry -
+/// `-70.40`, `-58.67 pts`. An unset point value still says so.
 #[must_use]
 pub fn fmt_row_figure(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary) -> String {
     match primary {
@@ -600,11 +619,11 @@ pub fn fmt_row_figure(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary)
             .money
             .as_ref()
             .map_or_else(|| UNSET_MONEY.to_owned(), |money| cents(money.amount)),
+        // The row already heads with the quantity.
         PnlPrimary::PointsPerContract => format!(
-            "{} {} ×{}",
+            "{} {}",
             signed(pnl.per_unit, fmt_decimal(pnl.per_unit)),
-            units.unit_suffix(),
-            fmt_decimal(pnl.quantity)
+            units.unit_suffix()
         ),
         PnlPrimary::PointsTimesQty => fmt_grouped(pnl, units),
     }

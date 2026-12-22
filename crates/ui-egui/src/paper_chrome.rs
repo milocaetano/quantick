@@ -59,9 +59,7 @@ pub(crate) fn pnl_mode_switch(
     let mut picked = None;
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         for (primary, label) in modes.into_iter().rev() {
-            let hover = format!(
-                "lead P&L with {label} - the other figure stays beside it (session.pnl_display.set)"
-            );
+            let hover = primary.explain();
             if ui
                 .selectable_label(primary == current, egui::RichText::new(label).small())
                 .on_hover_text(hover)
