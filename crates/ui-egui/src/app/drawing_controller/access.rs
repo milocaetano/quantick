@@ -118,11 +118,10 @@ impl<'a> DrawingAccess<'a> {
         let active = self.tabs.active_index();
         self.tabs.runtime_mut(active)
     }
-    /// Esc on a loading History button: cancel the active tab's run.
-    pub(super) fn cancel_history(&mut self) -> bool {
-        let active = self.tabs.active_index();
-        let cancelled = self.tabs.runtime_mut(active).cancel_history();
-        !matches!(cancelled, quantick_sources::history_run::Cancelled::Nothing)
+    /// Whether the active tab has a history run for Esc to cancel.
+    pub(super) fn history_running(&self) -> bool {
+        let tab = &self.tabs[self.tabs.active_index()];
+        tab.core.session.history_status().running()
     }
     pub(super) fn cancel_paper(&mut self) -> bool {
         let active = self.tabs.active_index();

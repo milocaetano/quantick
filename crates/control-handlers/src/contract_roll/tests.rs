@@ -5,6 +5,7 @@ use crate::TabDirectory;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
+use crate::test_support::run_call;
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
@@ -163,7 +164,7 @@ impl MarketTabHost for Window {
 }
 
 fn call(window: &mut Window, from: &str) -> Result<Value, ControlError> {
-    roll(
+    run_call::<ContractRollInput, _>(
         window,
         &mut FakeAccess::with_budget(0),
         &FakeWindow::assistant(),
@@ -571,7 +572,7 @@ fn a_pressed_roll_runs_on_the_next_settle_once_and_is_journaled() {
 
 fn call_journaled(window: &mut Window, from: &str) -> (Result<Value, ControlError>, FakeAccess) {
     let mut access = FakeAccess::with_budget(0);
-    let result = roll(
+    let result = run_call::<ContractRollInput, _>(
         window,
         &mut access,
         &FakeWindow::assistant(),

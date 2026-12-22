@@ -18,9 +18,10 @@ pub enum EscapeLayer {
     HistoryRun,
 }
 
-pub fn consume_escape(mut attempt: impl FnMut(EscapeLayer) -> bool) {
+/// Offer Escape to each layer in turn; the one that took it, if any did.
+pub fn consume_escape(mut attempt: impl FnMut(EscapeLayer) -> bool) -> Option<EscapeLayer> {
     use EscapeLayer::*;
-    for layer in [
+    let layers = [
         Rail,
         Paper,
         Confirmation,
@@ -30,11 +31,8 @@ pub fn consume_escape(mut attempt: impl FnMut(EscapeLayer) -> bool) {
         Selection,
         Pointer,
         HistoryRun,
-    ] {
-        if attempt(layer) {
-            return;
-        }
-    }
+    ];
+    layers.into_iter().find(|layer| attempt(*layer))
 }
 
 /// One frame's raw drawing keys: presses, held modifiers and whether the

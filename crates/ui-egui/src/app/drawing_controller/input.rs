@@ -84,7 +84,7 @@ impl DrawingControllerAccess<'_> {
             quantick_chart_interaction::drawing_commands::plan(&keys, drafting, pointer_on_dock)
         {
             match act {
-                KeyAct::CancelLayer => self.cancel_one_layer(host, tools),
+                KeyAct::CancelLayer => effects.cancel_history |= self.cancel_one_layer(host, tools),
                 KeyAct::StepBackDraft => drop(host.update(DrawingIntent::StepBackDraft)),
                 KeyAct::DeleteSelected => self.request_delete_selected(host, &mut effects, now),
                 // Undoing a rectangle's placement takes its drawing away from
@@ -110,7 +110,8 @@ impl DrawingControllerAccess<'_> {
         effects
     }
 
-    fn cancel_one_layer(&mut self, host: &mut DrawingAccess<'_>, tools: &mut ToolRail) {
+    /// Cancel one layer; whether it was the history run, which the caller cancels.
+    fn cancel_one_layer(&mut self, host: &mut DrawingAccess<'_>, tools: &mut ToolRail) -> bool {
         use quantick_chart_interaction::drawing_commands::{EscapeLayer, consume_escape};
         consume_escape(|layer| match layer {
             EscapeLayer::Rail => tools.drag_active(),
@@ -146,8 +147,8 @@ impl DrawingControllerAccess<'_> {
                 selected
             }
             EscapeLayer::Pointer => tools.put_down(),
-            EscapeLayer::HistoryRun => host.cancel_history(),
-        });
+            EscapeLayer::HistoryRun => host.history_running(),
+        }) == Some(EscapeLayer::HistoryRun)
     }
     fn copy_selected(&mut self, host: &mut DrawingAccess<'_>, effects: &mut DrawingEffects) {
         if let Some(drawing) = host

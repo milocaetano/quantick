@@ -16,7 +16,7 @@ use quantick_sources::history_reach::{HistoryReach, Outage, ReachBounds};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::contract_roll::AutoRoll;
@@ -24,7 +24,7 @@ use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
 use crate::tabs::TabDirectory;
-use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
+use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config, run_call};
 
 const MINUTE: i64 = 60 * 1_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -222,23 +222,9 @@ impl MarketTabHost for SessionTab {
     }
 }
 
-fn call(
-    handler: fn(
-        &mut SessionTab,
-        &mut FakeAccess,
-        &ActorContext,
-        &Value,
-    ) -> Result<Value, ControlError>,
-    tab: &mut SessionTab,
-    input: Value,
-) -> Value {
-    handler(
-        tab,
-        &mut FakeAccess::with_budget(0),
-        &FakeWindow::assistant(),
-        &input,
-    )
-    .expect("answered")
+fn call<C: Call<SessionTab>>(tab: &mut SessionTab, input: Value) -> Value {
+    let mut access = FakeAccess::with_budget(0);
+    run_call::<C, _>(tab, &mut access, &FakeWindow::assistant(), &input).expect("answered")
 }
 
 #[test]
@@ -247,7 +233,7 @@ fn press_page_and_cancel_through_the_handlers_match_the_session_bus() {
     let page = older_page();
 
     let mut tab = SessionTab::new(now);
-    let pressed = call(load, &mut tab, json!({ "reach": YESTERDAY.token() }));
+    let pressed = call::<Load>(&mut tab, json!({ "reach": YESTERDAY.token() }));
     assert_eq!(pressed["press"], "started");
     assert_eq!(pressed["status"]["state"], "loading");
     assert_eq!(tab.window_default, YESTERDAY);
@@ -257,7 +243,7 @@ fn press_page_and_cancel_through_the_handlers_match_the_session_bus() {
         Act::HistoryPage(&page),
         now,
     );
-    let cancelled = call(cancel, &mut tab, json!({}));
+    let cancelled = call::<Cancel>(&mut tab, json!({}));
     assert_eq!(cancelled["cancelled"], "run");
     assert_eq!(cancelled["status"]["state"], "idle");
 
@@ -274,9 +260,9 @@ fn press_page_and_cancel_through_the_handlers_match_the_session_bus() {
 #[test]
 fn a_press_refused_while_a_run_pages_leaves_the_window_default_alone() {
     let mut tab = SessionTab::new(Instant::now());
-    call(load, &mut tab, json!({ "reach": YESTERDAY.token() }));
+    call::<Load>(&mut tab, json!({ "reach": YESTERDAY.token() }));
     tab.window_default = FAKE_DEFAULT_REACH;
-    let again = call(load, &mut tab, json!({ "reach": "hours:1" }));
+    let again = call::<Load>(&mut tab, json!({ "reach": "hours:1" }));
     assert_eq!(again["press"], "already_running");
     assert_eq!(again["status"]["main_reach"], YESTERDAY.token());
     assert_eq!(tab.window_default, FAKE_DEFAULT_REACH);

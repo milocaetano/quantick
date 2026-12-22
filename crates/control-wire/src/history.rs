@@ -6,6 +6,7 @@
 //! becomes. Progress and the honest end are read in `feed.status`, under
 //! `tabs[].history_load`, from the same run the button draws.
 
+use crate::command::{CommandId, Invoke};
 use crate::recovery::RECOVERY_MODULE_ID;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, Spec, TRANSIENT};
@@ -18,6 +19,27 @@ use quantick_control::registry::IdempotencyPolicy::Optional;
 pub const LOAD_CAPABILITY_ID: &str = "feed.history.load";
 
 pub const CANCEL_CAPABILITY_ID: &str = "feed.history.cancel";
+
+/// The two calls the History button and Esc run as the trader's hand, by name
+/// with the input each decodes.
+pub const LOAD_COMMAND: CommandId<HistoryLoadInput> = CommandId::new(LOAD_CAPABILITY_ID);
+pub const CANCEL_COMMAND: CommandId<HistoryCancelInput> = CommandId::new(CANCEL_CAPABILITY_ID);
+
+/// `feed.history.load` of the active tab back to `reach`, a target's token.
+#[must_use]
+pub fn load(reach: String) -> Invoke {
+    let input = HistoryLoadInput {
+        tab_id: None,
+        reach,
+    };
+    Invoke::new(LOAD_COMMAND, &input)
+}
+
+/// `feed.history.cancel` on the active tab.
+#[must_use]
+pub fn cancel() -> Invoke {
+    Invoke::new(CANCEL_COMMAND, &HistoryCancelInput::default())
+}
 
 /// Which tab, and how far back.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
