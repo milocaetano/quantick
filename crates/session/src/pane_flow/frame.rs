@@ -86,6 +86,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             frame.as_ref().map_or(0, |frame| frame.slot_count),
         );
         self.tape_motion.get_mut().open_frame(key);
+        self.past_heat.get_mut().advance_frame();
         marks.ended(FrameStage::PendingTape, None);
         self.worker.send(BookCommand::Project(request));
         let live = self.tape_end.is_live();
@@ -185,10 +186,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// Whether the frame opened last moves the held tape
-    /// ([`quantick_orderflow::projection::MovingTape::open_frame`]): the shell paints again soon after one.
+    /// ([`quantick_orderflow::projection::MovingTape::open_frame`]), or its
+    /// book still crossfades in ([`quantick_orderflow::projection::PlacedPastHeat::fading`]):
+    /// the shell paints again soon after one.
     #[must_use]
     pub fn tape_moving(&self) -> bool {
-        self.tape_motion.borrow().moving()
+        self.tape_motion.borrow().moving() || self.past_heat.borrow().fading()
     }
 
     /// The shell's word that a pointer is down, which keeps a held tape
@@ -205,8 +208,29 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// `pass`'s bubbles, and the tape's dots kept to carry when they were
     /// projected: a held tape paints them with the dots it carried beside.
+    /// A projection that lands no dot while the dots carried still show on
+    /// this clock, a regroup or a read still running, paints those instead
+    /// and keeps them: the tape never drops the dots it drew.
     fn project_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
         let painted = pane::painted_bubbles(pass);
+        let landed = |painted: &PaintedBubbles| {
+            painted
+                .tape()
+                .is_some_and(|tape| tape.marks.iter().any(|mark| mark.live))
+        };
+        if pass.carried.is_none()
+            && pass.tape_edge.is_some()
+            && !landed(&painted)
+            && let Some(carried) = self.tape_motion.borrow().last_carried()
+        {
+            let kept = pane::painted_bubbles(&BubblePass {
+                carried: Some(carried),
+                ..pass.clone()
+            });
+            if landed(&kept) {
+                return kept;
+            }
+        }
         let (Some(tape), Some(edge), None) = (painted.tape(), pass.tape_edge, &pass.carried) else {
             return painted;
         };

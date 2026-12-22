@@ -130,6 +130,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
     let held = HeldHeat {
         projection: frame.projection.clone(),
         transform: quantick_orderflow::projection::MarketTransform::IDENTITY,
+        fading: None,
     };
     let pass = |held: Option<&HeldHeat>, tape_live| {
         describe(&depth_layers(
@@ -194,6 +195,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
                 held: Some(&HeldHeat {
                     projection: frame.projection.clone(),
                     transform: quantick_orderflow::projection::MarketTransform::IDENTITY,
+                    fading: None,
                 }),
                 ..KeptFlow::default()
             },

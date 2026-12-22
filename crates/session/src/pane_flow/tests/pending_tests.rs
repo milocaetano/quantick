@@ -888,8 +888,9 @@ fn dots_painted(view: &OrderflowPane<TestThreads>, frame: &VisibleOrderflow) -> 
 }
 
 /// The tape as the pane paints `frame` now, on the clock it holds: its
-/// dots, the bands drawn on the lane, and the lane's share no band covers
-/// that is not captioned pending.
+/// dots, the bands drawn on the lane, and the lane's share that shows
+/// nothing: neither a band nor a gap that says no book is there. A stretch
+/// captioned pending is grey, so it counts as showing nothing.
 fn painted_tape(
     view: &OrderflowPane<TestThreads>,
     frame: &VisibleOrderflow,
@@ -905,7 +906,7 @@ fn painted_tape(
     spans.extend(cells.iter().map(|cell| (cell.x0, cell.x1)));
     spans.extend(
         (held.projection.gaps.iter())
-            .filter(|gap| gap.reason == quantick_orderflow::projection::BOOK_PENDING)
+            .filter(|gap| gap.reason != quantick_orderflow::projection::BOOK_PENDING)
             .filter_map(|gap| held.transform.gap(std::borrow::Cow::Borrowed(gap)))
             .map(|gap| (gap.x0, gap.x1)),
     );
@@ -923,7 +924,7 @@ fn painted_tape(
 /// or zoom showed prints without their book. With the worker replying
 /// nothing, the tape held five minutes back and dragged and zoomed forty
 /// frames keeps the dots and the bands it drew, every stretch of the lane
-/// drawn or captioned pending, and projects its dots only once still.
+/// drawn, never pending, and projects its dots only once still.
 #[test]
 fn leaving_live_and_dragging_never_paints_the_tape_bare() {
     let (mut view, _, hold) = held_view(true);
@@ -986,4 +987,84 @@ fn leaving_live_and_dragging_never_paints_the_tape_bare() {
         "a held tape with no past projects nothing"
     );
     hold.release();
+}
+
+/// A held tape of `prints` five minutes back from `now`, its lane's book and
+/// dots drawn as the live tape left them.
+fn held_tape(prints: &[Trade]) -> (OrderflowPane<TestThreads>, Hold, i64) {
+    let (mut view, _, hold) = held_view(true);
+    view.set_live_lane_window(LaneWindow::Fixed { ms: TAPE_MS });
+    for trade in prints {
+        view.record_trade(trade);
+    }
+    let now = prints.last().unwrap().timestamp_ms;
+    let live = tape_frame(&mut view, prints, now);
+    let landed = (0..500).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        dots_painted(&view, &live) > 0
+    });
+    assert!(landed, "the live tape draws dots");
+    view.published.frame = Some(with_lane_book(&live, now));
+    view.set_tape_end(TapeEnd::Past {
+        end_ms: now - 300_000,
+    });
+    assert!(!view.tape_end().is_live(), "the tape is held");
+    (view, hold, now)
+}
+
+/// Trader 2026-12-21, BTCUSDT: every wheel notch, a zoom dragged on the
+/// time axis and a fast drag flashed the held tape grey and dropped its
+/// dots. Move now, load after: forty frames of each, the worker stalled and
+/// replying mid-gesture, show the bands and dots already drawn on every
+/// frame's clock: no stretch pending or bare, and dots wherever the window
+/// holds prints. A fling outruns every book read; the edges it read carry.
+#[test]
+fn zooming_and_flinging_a_held_tape_never_paints_it_grey_nor_drops_its_dots() {
+    let prints: Vec<_> = (0..180_i64)
+        .map(|step| {
+            let id = u64::try_from(step).unwrap() + 1;
+            print(id, 1_000 + step * 5_000, 100 + step % 7, 1 + step % 3, Side::Buy)
+        })
+        .collect();
+    let gestures: [(&str, fn(&mut OrderflowPane<TestThreads>, i64)); 3] = [
+        ("wheel", |view, step| {
+            view.zoom_live_lane(if step % 10 < 5 { 1.25 } else { 0.8 });
+        }),
+        ("axis drag zoom", |view, step| {
+            view.zoom_live_lane(if step % 20 < 10 { 0.97 } else { 1.03 });
+        }),
+        ("fling", |view, step| {
+            view.pan_tape(if step % 20 < 10 { 80.0 } else { -80.0 }, 640.0);
+        }),
+    ];
+    for (name, gesture) in gestures {
+        for replying in [false, true] {
+            let row = format!("{name}, replying {replying}");
+            let (mut view, hold, now) = held_tape(&prints);
+            let mut hold = Some(hold);
+            for step in 0..40 {
+                gesture(&mut view, step);
+                if replying && step == 20 {
+                    hold.take().unwrap().release();
+                    let replied = (0..500).any(|_| {
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                        view.sync_published();
+                        view.published.past_tape.is_some()
+                    });
+                    assert!(replied, "{row}: the worker replies mid-gesture");
+                }
+                let frame = tape_frame(&mut view, &prints, now);
+                let edge = view.tape_edge(&frame).expect("the tape's clock");
+                let inner = (edge.now_ms - edge.window_ms * 9 / 10, edge.now_ms - edge.window_ms / 10);
+                let holds_prints = (prints.iter()).any(|print| (inner.0..=inner.1).contains(&print.timestamp_ms));
+                let (dots, bands, bare) = painted_tape(&view, &frame);
+                assert!(dots > 0 || !holds_prints, "{row}: frame {step} drops its dots");
+                assert!(bands > 0, "{row}: frame {step} draws bands");
+                assert!(bare < 1e-6, "{row}: frame {step} leaves {bare} of the lane grey or bare");
+            }
+            if let Some(hold) = hold {
+                hold.release();
+            }
+        }
+    }
 }

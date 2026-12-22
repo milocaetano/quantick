@@ -232,6 +232,13 @@ impl MovingTape {
         (self.moving() || ask.is_none() || answered).then(|| Arc::clone(carried))
     }
 
+    /// The dots carried last, whatever the zoom or prices they were drawn
+    /// on: a projection that lands none paints these in its place.
+    #[must_use]
+    pub fn last_carried(&self) -> Option<Arc<CarriedTape>> {
+        self.carried.clone()
+    }
+
     /// Keep `frame`, projected over `covered` on `prices`, as the dots to
     /// carry. A held tape (`past` its past tape's address) keeps the dots it
     /// carried outside `covered` too ([`CarriedTape::new`]); a live one only

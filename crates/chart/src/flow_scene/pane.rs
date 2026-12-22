@@ -111,14 +111,29 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
             depth_layer: false,
             ..pass.style.clone()
         };
-        let layout = layout.on_held(heat, Some(pass.price_range));
-        let held = RenderContext::new(&heat.projection, layout, &tape).heat_frame();
+        let held_layout = layout.on_held(heat, Some(pass.price_range));
+        let held = RenderContext::new(&heat.projection, held_layout, &tape).heat_frame();
         layers.mark(
             marks,
             FrameStage::HeatCells,
             heatmap_background(held, pass.pointer),
             None,
         );
+        // The bands a new read replaced, over it while they fade out.
+        if let Some(fading) = &heat.fading {
+            let faded = OrderflowRenderStyle {
+                heat_opacity: tape.heat_opacity * fading.weight,
+                ..tape.clone()
+            };
+            let on = layout.on_held(&fading.heat, Some(pass.price_range));
+            let frame = RenderContext::new(&fading.heat.projection, on, &faded).heat_frame();
+            layers.mark(
+                marks,
+                FrameStage::HeatCells,
+                heatmap_background(frame, None),
+                None,
+            );
+        }
         layers.mark(
             marks,
             FrameStage::BboLines,
@@ -184,7 +199,8 @@ pub struct BubblePass<'a> {
     /// The frozen past of a held tape, once the pane has one.
     pub past_tape: Option<&'a PastTape>,
     /// The tape's last dots, carried onto this frame in place of a
-    /// projection: a held tape moving, or one with no past tape yet.
+    /// projection: a held tape moving, or one with no past tape yet, and any
+    /// tape whose projection landed none of the dots it drew.
     pub carried: Option<Arc<CarriedTape>>,
     /// The native tape's clock.
     pub tape_edge: Option<LiveEdge>,
@@ -248,7 +264,8 @@ fn with_bubble_context<R>(
         .as_ref()
         .and_then(|scale| pass.dot_rungs.sizing(scale, layout.chart_rect.height()));
     let held = !pass.tape_live && pass.native_tape;
-    let carried = pass.carried.as_deref().filter(|_| held);
+    // A held tape moving, or a live one whose projection landed no dot.
+    let carried = pass.carried.as_deref();
     let past = match pass.past_tape {
         _ if !held => None,
         Some(past) => Some(past),
