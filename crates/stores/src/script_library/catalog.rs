@@ -1,6 +1,6 @@
-//! Embedded Pine assets and their stable file identities.
+//! Embedded Pine and JavaScript assets and their stable file identities.
 
-/// Embedded starter scripts: (menu name, source). Each doubles as a
+/// Embedded starter scripts: (menu name, source). Each Pine one doubles as a
 /// conformance fixture in the pine crate's corpus.
 pub const EMBEDDED_SCRIPTS: &[(&str, &str)] = &[
     (
@@ -40,8 +40,8 @@ pub const EMBEDDED_SCRIPTS: &[(&str, &str)] = &[
         include_str!("../../../ui-egui/scripts/exhaustion_reversal.pine"),
     ),
     (
-        "renko_poc_flip.pine",
-        include_str!("../../../ui-egui/scripts/renko_poc_flip.pine"),
+        "renko_poc_flip.js",
+        include_str!("../../../ui-egui/scripts/renko_poc_flip.js"),
     ),
     (
         "sma.pine",

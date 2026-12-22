@@ -16,7 +16,7 @@ use crate::strategies_tests::{DrawingId, RecordingPort};
 
 const PANE: u64 = 4;
 
-const RENKO_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.pine");
+const RENKO_POC_FLIP: &str = include_str!("../../pine/tests/fixtures/alarms/renko_poc_flip.pine");
 
 const BREAKS_ON_THE_THIRD_BAR: &str = "//@version=5\n\
     indicator(\"breaks\")\n\

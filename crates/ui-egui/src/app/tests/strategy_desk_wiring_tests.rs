@@ -39,7 +39,7 @@ fn rail_pause_sends_the_desk_command() {
     let (mut app, _commands) = app_with_history(4);
     for _ in 0..2 {
         let input = json!({
-            "script": "renko_poc_flip.pine",
+            "script": "renko_poc_flip.js",
             "side": "buy",
             "placement": { "kind": "anywhere" },
         });

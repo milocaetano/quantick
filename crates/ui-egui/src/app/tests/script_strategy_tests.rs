@@ -12,7 +12,7 @@ fn the_script_strategy_calls_reach_the_tab_s_strategies() {
     let flow = app.active_tab().flow_pane.id;
     let origin = || quantick_control_wire::local_invoke::ActionOrigin::Human;
     let input = json!({
-        "script": "renko_poc_flip.pine",
+        "script": "renko_poc_flip.js",
         "side": "buy",
         "placement": { "kind": "anywhere" },
     });
