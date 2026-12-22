@@ -113,17 +113,14 @@ fn a_press_on_the_header_stays_in_the_header() {
         .surfaces
         .toolrail
         .arm(crate::toolrail::Tool::Pointer);
-    let right = |at, pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
     let to = bubbles + egui::vec2(-60.0, 60.0);
     let frames = [
-        vec![egui::Event::PointerMoved(bubbles), right(bubbles, true)],
+        vec![
+            egui::Event::PointerMoved(bubbles),
+            secondary_button(bubbles, true),
+        ],
         vec![egui::Event::PointerMoved(to)],
-        vec![egui::Event::PointerMoved(to), right(to, false)],
+        vec![egui::Event::PointerMoved(to), secondary_button(to, false)],
     ];
     step_with(&mut h, frames);
     let ruler = h.state().chrome_reads().quick_range_actions();

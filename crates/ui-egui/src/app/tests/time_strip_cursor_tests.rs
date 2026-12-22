@@ -137,13 +137,7 @@ fn a_secondary_press_on_the_strip_keeps_the_resize_arrow() {
     let (mut h, history, _) = strip_app();
     let at = history.center();
     hover(&mut h, at);
-    let press = egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed: true,
-        modifiers: egui::Modifiers::NONE,
-    };
-    step_with(&mut h, [vec![press], vec![]]);
+    step_with(&mut h, [vec![secondary_button(at, true)], vec![]]);
     assert_eq!(
         h.output().platform_output.cursor_icon,
         egui::CursorIcon::ResizeHorizontal,

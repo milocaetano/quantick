@@ -112,14 +112,8 @@ fn the_footprint_entry_opens_the_footprint_window() {
 
 /// A secondary click at `at`, a frame for the press and one for the release.
 fn right_click(h: &mut AppHarness, at: egui::Pos2) {
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let down = vec![egui::Event::PointerMoved(at), secondary(true)];
-    step_with(h, [down, vec![secondary(false)], vec![]]);
+    let down = vec![egui::Event::PointerMoved(at), secondary_button(at, true)];
+    step_with(h, [down, vec![secondary_button(at, false)], vec![]]);
 }
 
 const DOOR: &str = "configure footprint\u{2026}";

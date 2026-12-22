@@ -126,14 +126,8 @@ fn click_flow(h: &mut AppHarness, control: HeaderControl) {
 }
 
 fn secondary_click(h: &mut AppHarness, at: egui::Pos2) {
-    let button = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let frames = [vec![egui::Event::PointerMoved(at)], vec![button(true)]];
-    step_with(h, frames.into_iter().chain([vec![button(false)], vec![]]));
+    let [down, up] = [true, false].map(|pressed| vec![secondary_button(at, pressed)]);
+    step_with(h, [vec![egui::Event::PointerMoved(at)], down, up, vec![]]);
 }
 
 /// A press held across frames, moved, and let go: a hand's drag.

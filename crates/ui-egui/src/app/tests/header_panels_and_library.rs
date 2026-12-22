@@ -1,4 +1,5 @@
 use super::*;
+use quantick_workspace::canvas::{PaneKind, PaneMode};
 
 /// `ƒx` opens the library on its own pane whichever pane had focus, and what it
 /// adds lands there. The library is modal, and a click off it hands the app
@@ -162,6 +163,64 @@ fn the_gear_opens_the_panel_the_chart_shrinks_for() {
         !panel_open(h.state()),
         "nor does the key open what cannot show"
     );
+}
+
+/// The flow pane popped out to its own OS window by its menu.
+fn popped_out() -> (AppHarness, impl Sized) {
+    let (mut h, ends) = flow_harness();
+    let panes = h.state().active_tab().canvas.state.panes();
+    let slot = (panes.iter().find(|pane| pane.1 != PaneKind::Time))
+        .unwrap()
+        .0;
+    let menu = format!("pane_menu.{slot}");
+    for id in [&menu, &format!("{menu}.open_in_new_window")] {
+        let at = drawn(h.state(), id).expect(id).center();
+        click(&mut h, at);
+        h.run_steps(3);
+    }
+    let mode = h.state().active_tab().canvas.state.mode(slot);
+    assert_eq!(mode, Some(PaneMode::OsWindow));
+    (h, ends)
+}
+
+/// In its own OS window the flow pane's gear opens and closes the panel.
+#[test]
+fn a_popped_out_flow_panes_gear_opens_and_closes_the_panel() {
+    let (mut h, _ends) = popped_out();
+    click_flow(&mut h, GEAR);
+    assert!(panel_open(h.state()), "the gear opens it");
+    click_flow(&mut h, GEAR);
+    assert!(!panel_open(h.state()), "and closes it");
+}
+
+/// There a right click on a glyph opens the panel.
+#[test]
+fn a_popped_out_flow_panes_glyph_opens_the_panel() {
+    let (mut h, _ends) = popped_out();
+    let glyph = flow_control(h.state(), layer(LayerToggle::Bubbles)).center();
+    secondary_click(&mut h, glyph);
+    assert!(panel_open(h.state()));
+}
+
+/// There the chart menu's settings door opens the panel.
+#[test]
+fn a_popped_out_flow_panes_menu_door_opens_the_panel() {
+    let (mut h, _ends) = popped_out();
+    let chart = h.state().active_tab().flow_pane.frame.chart_area;
+    secondary_click(&mut h, chart.unwrap().egui().center());
+    let door = painted_text_center(h.output(), "configure L2\u{2026}").expect("the door");
+    click(&mut h, door);
+    assert!(panel_open(h.state()));
+}
+
+/// The panel's key stays silent there: no panel, and no refusal told.
+#[test]
+fn a_popped_out_flow_pane_leaves_the_panels_key_silent() {
+    let (mut h, _ends) = popped_out();
+    chord(&mut h, egui::Key::O, VIEW_KEYS);
+    assert!(!panel_open(h.state()));
+    let told = painted_text(h.output());
+    assert!(!told.iter().any(|text| text.contains("order-flow panel")));
 }
 
 /// The open panel's sections: a click on a header folds the state the call

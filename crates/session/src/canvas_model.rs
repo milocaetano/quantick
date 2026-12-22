@@ -202,6 +202,13 @@ impl CanvasModel {
         }
     }
 
+    /// Whether the flow pane stands in an OS window of its own, where the
+    /// canvas draws no band for it.
+    #[must_use]
+    pub fn flow_in_own_window(&self) -> bool {
+        seat_mode(&self.state, &self.seats, None) == Some(PaneMode::OsWindow)
+    }
+
     /// `op` on the stack as the canvas model folds it: `canvas_layout::on_stack`.
     pub fn on_stack<R>(&mut self, op: impl FnOnce(&mut ContextStack) -> R) -> R {
         let model = (&mut self.state, &mut self.seats, self.layout.is_column());

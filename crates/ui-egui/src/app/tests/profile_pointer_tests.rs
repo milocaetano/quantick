@@ -254,18 +254,15 @@ fn a_secondary_drag_through_a_profile_gap_measures_without_panning_or_moving_it(
     let start = target(h.state(), 100.0, 106.0);
     let end = target(h.state(), 140.0, 104.0);
     let reference = target(h.state(), 120.0, 106.0);
-    let secondary = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
     step_with(
         &mut h,
         [
-            vec![egui::Event::PointerMoved(start), secondary(start, true)],
+            vec![
+                egui::Event::PointerMoved(start),
+                secondary_button(start, true),
+            ],
             vec![egui::Event::PointerMoved(end)],
-            vec![egui::Event::PointerMoved(end), secondary(end, false)],
+            vec![egui::Event::PointerMoved(end), secondary_button(end, false)],
         ],
     );
 
