@@ -25,7 +25,6 @@ use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_shell_runtime::ui_commands::listed_markets;
 use quantick_sources::recovery::Stall;
 use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
-use quantick_ui_model::market_palette::Intent as PaletteUiIntent;
 use std::time::Instant;
 
 use eframe::egui;
@@ -126,9 +125,7 @@ fn draw_home_canvas_stage(app: &mut QuantickApp, ui: &mut egui::Ui, scratch: &mu
         background,
         &mut app.surfaces,
     ) {
-        app.surfaces
-            .market_palette
-            .update(PaletteUiIntent::open("", None));
+        _ = quantick_shell_runtime::hand_calls::show_palette(app.as_window());
     }
 }
 

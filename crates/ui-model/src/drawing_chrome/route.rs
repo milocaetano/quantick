@@ -33,6 +33,9 @@ pub struct DrawingEffects {
     pub arm: Option<DrawingTool>,
     /// The selection's own magnet, when the bar's applied edit moved it.
     pub own_magnet: Option<(DrawingId, bool)>,
+    /// Esc reached the active tab's running history: the keys' caller invokes
+    /// its cancel. Only the keys set it.
+    pub cancel_history: bool,
 }
 
 impl DrawingEffects {

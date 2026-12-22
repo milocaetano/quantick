@@ -349,6 +349,32 @@ pub const CONVERTED: &[Converted] = &[
         retired: &[],
     },
     Converted {
+        family: "history",
+        files: &["crates/control-handlers/src/history.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "journal_answer",
+            "spec_descriptor",
+        ],
+        retired: &["UiCommand::History"],
+    },
+    Converted {
+        family: "feed_source",
+        files: &["crates/control-handlers/src/feed_source.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "journal_answer",
+            "spec_descriptor",
+        ],
+        retired: &[],
+    },
+    Converted {
         family: "strategy_describe",
         files: &["crates/control-handlers/src/strategy_describe.rs"],
         refused: &["lent_host!", ".register(", "register_outside_replay"],
@@ -506,6 +532,49 @@ pub const CONVERTED: &[Converted] = &[
     Converted {
         family: "native_window",
         files: &["crates/control-handlers/src/native_window.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "market_palette",
+        files: &["crates/control-handlers/src/market_palette.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "journal_answer",
+            "spec_descriptor",
+        ],
+        retired: &[
+            "MarketPaletteHost",
+            "UiCommand::ShowMarketPalette",
+            "settle_market_palette",
+        ],
+    },
+    Converted {
+        family: "contract_roll",
+        files: &[
+            "crates/control-handlers/src/contract_roll.rs",
+            "crates/control-handlers/src/contract_roll/unlisted.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "recovery",
+        files: &["crates/control-handlers/src/recovery.rs"],
         refused: &[
             "lent_host!",
             ".register(",

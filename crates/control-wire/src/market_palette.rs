@@ -12,6 +12,7 @@ use quantick_engine::bar_registry::BUILTIN_BARS;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::command::{CommandId, Invoke};
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 
 const RESULT_MAX_BYTES: usize = 1024;
@@ -274,6 +275,28 @@ pub const MARKET_LIST: Spec = Spec {
     posture: READ,
     pagination: None,
 };
+
+/// The palette's calls, each named with the input it decodes.
+pub const OPEN_COMMAND: CommandId<MarketOpenInput> = CommandId::new(MARKET_OPEN_CAPABILITY_ID);
+pub const PALETTE_OPEN_COMMAND: CommandId<MarketPaletteOpenInput> =
+    CommandId::new(MARKET_PALETTE_OPEN_CAPABILITY_ID);
+pub const CATALOG_REMOVE_COMMAND: CommandId<CatalogRemoveInput> =
+    CommandId::new(CATALOG_REMOVE_CAPABILITY_ID);
+pub const CATALOG_ADD_COMMAND: CommandId<CatalogAddInput> =
+    CommandId::new(CATALOG_ADD_CAPABILITY_ID);
+pub const LIST_COMMAND: CommandId<MarketListInput> = CommandId::new(MARKET_LIST_CAPABILITY_ID);
+
+/// `market.palette.open` with an empty field, as `+`, Ctrl+T and Home's Open
+/// a market show it; with `switch`, in switch mode, as the toolbar's market
+/// button does.
+#[must_use]
+pub fn show_palette(switch: bool) -> Invoke {
+    let input = MarketPaletteOpenInput {
+        query: String::new(),
+        switch,
+    };
+    Invoke::new(PALETTE_OPEN_COMMAND, &input)
+}
 
 pub const READBACKS: &[Readback] = &[
     snapshot(

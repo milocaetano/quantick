@@ -1,8 +1,6 @@
 //! Toolbar state and availability, independent of painting and host effects.
-use crate::command::UiCommand;
-use quantick_control_wire::{command::Invoke, workspace};
+use quantick_control_wire::{command::Invoke, history, market_palette, workspace};
 use quantick_engine::Side;
-use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
@@ -125,22 +123,14 @@ impl ToolbarAction {
         }
     }
 
-    /// The UI command a button stands for, sent as every surface sends it.
-    #[must_use]
-    pub fn ui_command(self) -> Option<UiCommand> {
-        match self {
-            Self::LoadHistory(reach) => Some(UiCommand::History(HistoryAct::Press(reach))),
-            Self::CancelHistory => Some(UiCommand::History(HistoryAct::Cancel)),
-            Self::SwitchMarket => Some(UiCommand::switch_market()),
-            _ => None,
-        }
-    }
-
     /// The named call a button stands for, run as the trader's hand.
     #[must_use]
     pub fn invoke(self) -> Option<Invoke> {
         match self {
             Self::SetLayout(preset) => Some(workspace::apply_preset(preset.id)),
+            Self::LoadHistory(reach) => Some(history::load(reach.token())),
+            Self::CancelHistory => Some(history::cancel()),
+            Self::SwitchMarket => Some(market_palette::show_palette(true)),
             _ => None,
         }
     }

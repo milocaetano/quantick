@@ -8,7 +8,7 @@ use quantick_control_handlers::{
     deal_recorder::{DealRecorder, DealRecordingPort},
     desk::{Desk, DeskOwner},
     lend::Lend,
-    market_palette::{MarketPaletteHost, MarketPaletteOwner, MarketTabs, TabOpening},
+    market_palette::{MarketPalette, MarketPaletteOwner, MarketTabs, TabOpening},
     market_tab::{FeedSelection, LentTab, MarketTab, MarketTabHost, RecoveredFeed, SourceOutcome},
     notify::{Attention, Notify},
     owner_fault::OwnerFault,
@@ -17,7 +17,6 @@ use quantick_control_handlers::{
     trade::{PaperHost, PaperOwner, TradeDesk},
     workspace_book::{WorkspaceOwner, Workspaces},
 };
-use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_control_wire::notify::AgentPopup;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsReadings};
 use quantick_engine::bar_registry::BarConfiguration;
@@ -29,8 +28,6 @@ use quantick_paper::{
 use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
 use quantick_session::tab::test_support::test_config;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
-use quantick_sources::history_reach::HistoryReach;
-use quantick_sources::history_run::Press;
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_stores::{
     config::AppConfig,
@@ -47,7 +44,6 @@ struct FakeHost {
     added: AddedSymbols,
     symbols_path: PathBuf,
     palette_present: bool,
-    palette_shown: Vec<(String, Option<SwitchTarget>)>,
     toasts: Vec<String>,
     desk_present: bool,
     desk_acts: Vec<DeskAct>,
@@ -55,8 +51,6 @@ struct FakeHost {
     settings_settled: Vec<SettingsAct>,
     settings_refusal: Option<SettleError>,
     trade_desk: Option<FakeTradeDesk>,
-    history_tab: Option<PressTab>,
-    history_default: HistoryReach,
 }
 
 impl Default for FakeHost {
@@ -66,7 +60,6 @@ impl Default for FakeHost {
             added: AddedSymbols::default(),
             symbols_path: PathBuf::new(),
             palette_present: false,
-            palette_shown: Vec::new(),
             toasts: Vec::new(),
             desk_present: true,
             desk_acts: Vec::new(),
@@ -74,8 +67,6 @@ impl Default for FakeHost {
             settings_settled: Vec::new(),
             settings_refusal: None,
             trade_desk: None,
-            history_tab: None,
-            history_default: HistoryReach::Sessions(1),
         }
     }
 }
@@ -201,13 +192,11 @@ impl MarketPaletteOwner for FakePalette<'_> {
             path: &self.0.symbols_path,
         }
     }
-    fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>) {
-        self.0.palette_shown.push((query.to_owned(), target));
-    }
+    fn show_market_palette(&mut self, _: &str, _: Option<SwitchTarget>) {}
 }
 
-impl MarketPaletteHost for FakeHost {
-    fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
+impl Lend<MarketPalette> for FakeHost {
+    fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
         self.palette_present
             .then(|| Box::new(FakePalette(self)) as Box<dyn MarketPaletteOwner + '_>)
     }
@@ -279,11 +268,7 @@ impl OpenTabs for FakeHost {
 
 impl MarketTabHost for FakeHost {
     fn market_tab_mut(&mut self, _: usize) -> Option<LentTab<'_>> {
-        Some(LentTab {
-            tab: self.history_tab.as_mut()?,
-            config: &self.config,
-            history_default: &mut self.history_default,
-        })
+        None
     }
     fn drawing_gesture_on(&self, _: &str, _: &str, _: &str) -> bool {
         false
@@ -327,101 +312,6 @@ impl Lend<Workspaces> for FakeHost {
     fn lend(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
         None
     }
-}
-
-/// A tab that answers History acts and nothing else.
-#[derive(Default)]
-struct PressTab(Vec<HistoryAct>);
-
-impl MarketTab for PressTab {
-    fn market(&self) -> FeedSelection {
-        unreachable!("history reads no market")
-    }
-    fn switch_market(&mut self, _: &AppConfig, _: &str, _: &str) -> SourceOutcome {
-        unreachable!("history switches no market")
-    }
-    fn paper_open(&self) -> bool {
-        false
-    }
-    fn unlisted(&self) -> Option<String> {
-        None
-    }
-    fn roll_memory(&mut self) -> &mut AutoRoll {
-        unreachable!("history rolls nothing")
-    }
-    fn recover(&mut self, _: &AppConfig, _: Recovery) -> RecoveredFeed {
-        unreachable!("history recovers no feed")
-    }
-    fn pages_history(&self, _: &AppConfig) -> bool {
-        true
-    }
-    fn history(&mut self, _: &AppConfig, act: HistoryAct) -> HistoryOutcome {
-        self.0.push(act);
-        HistoryOutcome::Pressed(Press::Start)
-    }
-    fn session(&self) -> SessionSnapshot {
-        unreachable!("the press reads no session")
-    }
-}
-
-#[test]
-fn history_press_runs_on_the_active_tab_and_moves_the_window_default() {
-    let reach = HistoryReach::Hours(4);
-    let press = HistoryAct::Press(reach);
-    let mut host = FakeHost {
-        history_tab: Some(PressTab::default()),
-        ..Default::default()
-    };
-    assert!(execute(&mut host, UiCommand::History(press)).expect("press runs"));
-    assert_eq!(host.history_tab.expect("tab").0, vec![press]);
-    assert_eq!(host.history_default, reach);
-}
-
-#[test]
-fn history_press_without_a_tab_to_lend_changes_nothing() {
-    let mut host = FakeHost::default();
-    let press = UiCommand::History(HistoryAct::Press(HistoryReach::Hours(1)));
-    assert!(!execute(&mut host, press).expect("no tab is no refusal"));
-}
-
-#[test]
-fn show_market_palette_forwards_query_when_available() {
-    let mut host = FakeHost {
-        palette_present: true,
-        ..Default::default()
-    };
-    let changed = execute(
-        &mut host,
-        UiCommand::ShowMarketPalette(MarketPaletteOpenInput {
-            query: "BTC".to_owned(),
-            switch: false,
-        }),
-    )
-    .expect("palette opens");
-    assert!(changed);
-    assert_eq!(host.palette_shown, vec![("BTC".to_owned(), None)]);
-}
-
-#[test]
-fn show_market_palette_refuses_when_host_has_no_palette() {
-    let mut host = FakeHost::default();
-    let error = execute(
-        &mut host,
-        UiCommand::ShowMarketPalette(MarketPaletteOpenInput::default()),
-    )
-    .expect_err("missing palette must be refused");
-    assert!(!error.message.is_empty());
-}
-
-#[test]
-fn switch_market_refuses_when_active_tab_has_no_market() {
-    let mut host = FakeHost {
-        palette_present: true,
-        ..Default::default()
-    };
-    let error = execute(&mut host, UiCommand::switch_market())
-        .expect_err("switch mode without a listed live tab must be refused");
-    assert!(!error.message.is_empty());
 }
 
 #[test]

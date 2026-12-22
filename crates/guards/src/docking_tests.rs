@@ -239,6 +239,8 @@ fn the_converted_handler_families_refuse_a_hand_registration() {
         "drawing_position",
         "native_window",
         "drawing_object",
+        "contract_roll",
+        "recovery",
     ] {
         let file = root.join(format!("crates/control-handlers/src/{family}.rs"));
         let relapsed = format!("{ALERTS}registry.register(descriptor(), handler);\n");
