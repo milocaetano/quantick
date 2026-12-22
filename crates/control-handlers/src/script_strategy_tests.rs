@@ -6,9 +6,9 @@ use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, Ne
 use quantick_engine::BarSpec;
 use serde_json::{Value, json};
 
-/// A library folder holding the Pine `renko_poc_flip.pine`; every library
-/// also lists the bundled scripts.
-const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../pine/tests/fixtures/alarms");
+/// A library folder holding the shipped scripts, `.js` and `.pine`; every
+/// library also lists the bundled scripts.
+const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui-egui/scripts");
 
 const TAB: u64 = 31;
 const FLOW: u64 = 5;
@@ -89,6 +89,14 @@ pub(crate) fn window() -> Window {
     }
 }
 
+/// [`window`] lending the fake engine, so the shipped flip arms.
+fn flip_window() -> Window {
+    Window {
+        runtime: Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
+        ..window()
+    }
+}
+
 pub(crate) fn call(
     handler: Handler<Window>,
     window: &mut Window,
@@ -104,7 +112,7 @@ fn arm_renko(
     extra: Value,
 ) -> Result<Value, ControlError> {
     let mut input = json!({
-        "script": "renko_poc_flip.pine",
+        "script": "renko_poc_flip.js",
         "side": "buy",
         "placement": {"kind": "anywhere"},
     });
@@ -116,7 +124,7 @@ fn arm_renko(
 
 #[test]
 fn arm_list_and_disarm_a_script_strategy() {
-    let mut window = window();
+    let mut window = flip_window();
     let mut access = FakeAccess::default();
     let armed = arm_renko(&mut window, &mut access, json!({})).expect("arms");
     assert_eq!(armed["tab_id"], "31");
@@ -125,7 +133,7 @@ fn arm_list_and_disarm_a_script_strategy() {
         armed["strategy"]["pane_id"], "5",
         "the flow chart by default"
     );
-    assert_eq!(armed["strategy"]["script"], "renko_poc_flip.pine");
+    assert_eq!(armed["strategy"]["script"], "renko_poc_flip.js");
     assert_eq!(armed["strategy"]["side"], "buy");
     assert_eq!(armed["strategy"]["placement"], json!({"kind": "anywhere"}));
     assert_eq!(armed["strategy"]["state"], "watching");
@@ -150,10 +158,7 @@ fn arm_list_and_disarm_a_script_strategy() {
     .expect("lists");
     assert_eq!(listed["library"]["folder"], BUNDLED);
     let scripts = listed["library"]["scripts"].as_array().expect("names");
-    assert!(
-        scripts.contains(&json!("renko_poc_flip.pine")),
-        "{scripts:?}"
-    );
+    assert!(scripts.contains(&json!("renko_poc_flip.js")), "{scripts:?}");
     let ids: Vec<_> = (listed["armed"].as_array().expect("armed").iter())
         .map(|strategy| strategy["id"].clone())
         .collect();
@@ -206,21 +211,18 @@ fn arm_list_and_disarm_a_script_strategy() {
 
 #[test]
 fn a_refused_arm_names_why_and_arms_nothing() {
-    let mut window = window();
+    let mut window = flip_window();
     let mut access = FakeAccess::default();
-    let missing = arm_renko(&mut window, &mut access, json!({"script": "absent.pine"}))
+    let missing = arm_renko(&mut window, &mut access, json!({"script": "absent.js"}))
         .expect_err("no such file");
+    assert!(missing.message.contains("absent.js"), "{}", missing.message);
+    let pine = arm_renko(&mut window, &mut access, json!({"script": "rsi.pine"}))
+        .expect_err("Pine arms nothing");
     assert!(
-        missing.message.contains("absent.pine"),
+        pine.message
+            .contains(quantick_session::script_strategies::NOT_JAVASCRIPT),
         "{}",
-        missing.message
-    );
-    let silent = arm_renko(&mut window, &mut access, json!({"script": "rsi.pine"}))
-        .expect_err("no alertcondition");
-    assert!(
-        silent.message.contains("no alertcondition"),
-        "{}",
-        silent.message
+        pine.message
     );
     let price = json!({"placement": {"kind": "range", "low": "cheap", "high": "101"}});
     let bad = arm_renko(&mut window, &mut access, price).expect_err("not a price");
@@ -238,7 +240,7 @@ fn a_refused_arm_names_why_and_arms_nothing() {
 
 #[test]
 fn a_region_placement_must_name_a_rectangle_on_that_chart() {
-    let mut window = window();
+    let mut window = flip_window();
     let mut access = FakeAccess::default();
     let gone = json!({"placement": {"kind": "region", "drawing_id": "40"}});
     let error = arm_renko(&mut window, &mut access, gone).expect_err("no such drawing");
@@ -272,7 +274,7 @@ fn a_region_placement_must_name_a_rectangle_on_that_chart() {
 
 #[test]
 fn an_unreadable_folder_lists_its_reason_and_a_missing_script_names_it() {
-    let mut window = window();
+    let mut window = flip_window();
     window.dir = Some(format!("{BUNDLED}/no-such-folder"));
     let mut access = FakeAccess::default();
     let listed = call(
@@ -286,9 +288,9 @@ fn an_unreadable_folder_lists_its_reason_and_a_missing_script_names_it() {
     let reason = listed["library"]["error"].as_str().expect("labelled");
     assert!(reason.contains("strategy library folder"), "{reason}");
     assert!(reason.contains("no-such-folder"), "{reason}");
-    let missing = arm_renko(&mut window, &mut access, json!({"script": "mine.pine"}))
+    let missing = arm_renko(&mut window, &mut access, json!({"script": "mine.js"}))
         .expect_err("not bundled, and the folder is unreadable");
-    assert!(missing.message.contains("mine.pine"), "{}", missing.message);
+    assert!(missing.message.contains("mine.js"), "{}", missing.message);
     assert!(
         missing.message.contains("no-such-folder"),
         "{}",
@@ -298,7 +300,7 @@ fn an_unreadable_folder_lists_its_reason_and_a_missing_script_names_it() {
 
 #[test]
 fn the_default_folder_absent_reads_as_no_folder() {
-    let mut window = window();
+    let mut window = flip_window();
     window.dir = None;
     let listed = call(
         docked::<ListInput, _>(),
@@ -314,7 +316,7 @@ fn the_default_folder_absent_reads_as_no_folder() {
 
 #[test]
 fn an_unreadable_folder_still_lists_and_arms_the_bundled_scripts() {
-    let mut window = window();
+    let mut window = flip_window();
     window.dir = Some(format!("{BUNDLED}/no-such-folder"));
     window.runtime = Some(&crate::script_tools::tests::ENGINE);
     let mut access = FakeAccess::default();
@@ -329,23 +331,6 @@ fn an_unreadable_folder_still_lists_and_arms_the_bundled_scripts() {
     assert!(scripts.contains(&json!("renko_poc_flip.js")), "{scripts:?}");
     let bundled = json!({"script": "renko_poc_flip.js"});
     arm_renko(&mut window, &mut access, bundled).expect("the bundled flip arms");
-}
-
-#[test]
-fn a_side_no_title_names_is_refused_with_the_titles() {
-    let mut window = window();
-    let mut access = FakeAccess::default();
-    let source = "//@version=5\nindicator(\"t\")\nalertcondition(close > open, title=\"Long up\")\nplot(close)\n";
-    let folder = crate::scratch::thread_dir("script-strategy-side");
-    std::fs::write(folder.join("long_only.pine"), source).expect("writable");
-    window.dir = Some(folder.to_str().expect("unicode").to_owned());
-    let error = arm_renko(
-        &mut window,
-        &mut access,
-        json!({"script": "long_only.pine", "side": "sell"}),
-    )
-    .expect_err("no title names sell");
-    assert!(error.message.contains("`Long up`"), "{}", error.message);
 }
 
 #[test]
@@ -382,7 +367,7 @@ fn the_warmup_carries_each_closed_bar_s_footprint_poc() {
 
 #[test]
 fn arm_takes_an_alarm_and_leaves_orders_to_the_trade_tier() {
-    let mut window = window();
+    let mut window = flip_window();
     let mut access = FakeAccess::default();
     let alarm = arm_renko(&mut window, &mut access, json!({"action": "alarm"})).expect("arms");
     assert_eq!(alarm["strategy"]["action"], "alarm");

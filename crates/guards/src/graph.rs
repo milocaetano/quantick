@@ -196,14 +196,7 @@ const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
 /// trading locks are JavaScript (ADR 0005). The list only shrinks: a crate
 /// named here that no longer links `pine` is a finding too, so its line is
 /// deleted with the last edge.
-const PINE_CONSUMERS: &[&str] = &[
-    "chart",
-    "control-wire",
-    // Until the Pine alarm and strategy runtime is removed.
-    "strategy",
-    // Until the Pine alarm and strategy runtime is removed.
-    "backtest",
-];
+const PINE_CONSUMERS: &[&str] = &["chart", "control-wire"];
 
 /// A crate's rank, if [`RANK`] names it.
 fn rank_of(krate: &str) -> Option<u8> {

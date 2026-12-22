@@ -36,6 +36,9 @@ use crate::indicator::{Ctx, EvalError, Indicator, IndicatorDescriptor};
 use crate::input::{InputSpec, InputValue};
 use crate::native::{AVWAP_COLOR, CVD_COLOR, EMA_COLOR, PLOT_WIDTH_PT};
 use crate::output::{PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame, Rgba8};
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake;
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
 /// The work one bar may spend. QuickJS polls its fuel once every ten

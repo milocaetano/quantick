@@ -1,18 +1,16 @@
-//! `strategy.script.arm`, `.list` and `.disarm`: a Pine or JavaScript script
-//! from the strategy library armed on one chart's bars, read and removed by
+//! `strategy.script.arm`, `.list` and `.disarm`: a JavaScript script from
+//! the strategy library armed on one chart's bars, read and removed by
 //! id, as named calls. `strategy.script.action.set` runs through the desk
 //! (`crate::strategy_desk`) and parses here.
 //!
-//! A Pine script fires when one of its `alertcondition`s holds on a closed bar
-//! whose body meets the placement; the title's first word is the side. A
-//! `.js` script fires when a hook returns a ring or an order intent naming
-//! its side, and runs on the engine the shell lends ([`ScriptTab::runtime`]). It
+//! A `.js` script fires when its body raises an alert naming its side on a
+//! closed bar whose body meets the placement, and runs on the engine the shell lends ([`ScriptTab::runtime`]). It
 //! rings, or — once `strategy.script.action.set` says so — places a paper
 //! order of a set quantity and protection. Instances live for the session
 //! only.
 //!
 //! The tab's strategies decide (`quantick_session::script_strategies`):
-//! whether a script's titles name sides, what each instance is doing. What
+//! whether a script arms, what each instance is doing. What
 //! is here is parsing, reading the source through the script library the
 //! indicators use, the drawing check a region placement needs, the
 //! footprint warmup, and the journal. The tab lends itself through
@@ -95,7 +93,7 @@ pub struct ArmInput {
     /// chart.
     #[serde(default)]
     pub pane_id: Option<WireU64>,
-    /// A `.pine` or `.js` file name in the strategy library, as
+    /// A `.js` file name in the strategy library, as
     /// `strategy.script.list` reports it.
     #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
     pub script: String,
@@ -189,7 +187,7 @@ pub struct LibraryListing {
     /// Why the folder could not be read; its scripts are then missing here.
     pub error: Option<String>,
     /// The scripts `strategy.script.arm` can name: the bundled ones, then
-    /// the folder's `.pine` and `.js` files, sorted.
+    /// the folder's `.js` files, sorted.
     pub scripts: Vec<String>,
 }
 
@@ -307,7 +305,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
             id: ARM_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,
             title: "Arm a script strategy",
-            description: "Loads a .pine or .js file from the strategy library and arms it as an alarm on one chart's closed bars: an alertcondition that holds, or a JavaScript hook's ring or order intent, rings the alarm when the bar's body meets the placement (a drawn rectangle, a fixed range, a line crossed one way, or anywhere). A Pine title's first word is the side (bull, buy or long; bear, sell or short; any case); a script with a title naming no side, a computed title, no alertcondition, no title naming the side asked for, or a compile error is refused with the reason, compile errors as `line N: <CODE> <message>`. A JavaScript script that does not load or declares what its contract does not allow is refused with the reason; a JavaScript alarm can never be switched to orders. Places no order: an `action` of `order` is refused, and strategy.script.action.set, in the trade tier, switches an armed instance to orders. A runtime error later disarms that instance alone; strategy.script.list shows the reason. Journaled as strategy.script.armed. Lives for the session.",
+            description: "Loads a .js file from the strategy library and arms it as an alarm on one chart's closed bars: an alert its body raises for the side asked rings the alarm when the bar's body meets the placement (a drawn rectangle, a fixed range, a line crossed one way, or anywhere). A .pine or other file is refused: Pine is for indicators. A script that does not load or declares what its contract does not allow is refused with the reason, as `<CODE> line N: <message>`; an indicator() alarm can never be switched to orders. Places no order: an `action` of `order` is refused, and strategy.script.action.set, in the trade tier, switches an armed instance to orders. A runtime error later disarms that instance alone; strategy.script.list shows the reason. Journaled as strategy.script.armed. Lives for the session.",
             permissions: SCRIPT_PERMISSIONS,
             stale_input_safety: Some(ARMED_TWICE),
             posture: SCRIPT_ACTION,
@@ -430,7 +428,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
         id: LIST_CAPABILITY_ID,
         module: STRATEGY_MODULE_ID,
         title: "List script strategies",
-        description: "Reads the strategy library (the bundled scripts, then the folder's .pine and .js files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
+        description: "Reads the strategy library (the bundled scripts, then the folder's .js files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -534,6 +532,7 @@ fn listing(folder: Option<&str>) -> LibraryListing {
         found: read == Ok(true),
         error: read.err().map(|error| error.to_string()),
         scripts: (library.entries().iter())
+            .filter(|entry| quantick_indicators::script_runtime::is_javascript(&entry.name))
             .map(|entry| entry.name.clone())
             .collect(),
     }
@@ -676,7 +675,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.strategy.id",
         "an event after the pre-call cursor names the armed instance, its script and placement as the call asked",
         &[ARM_LIST_DISARM_TEST, EVERY_FORBIDDEN_TEST],
-    ).replays(1, Expect::Stays, r#"{"script": "keyed.pine", "side": "buy", "placement": {"kind": "anywhere"}}"#),
+    ).replays(1, Expect::Stays, r#"{"script": "keyed.js", "side": "buy", "placement": {"kind": "anywhere"}}"#),
     journal(
         DISARM_CAPABILITY_ID,
         IdempotencyPolicy::Forbidden,

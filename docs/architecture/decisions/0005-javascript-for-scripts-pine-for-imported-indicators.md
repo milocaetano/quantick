@@ -6,9 +6,9 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 
 **Why this is written down.** JavaScript was decided on 2026-11-19, but the decision was never written into the repository. Without it, the script alarms and strategies were built on Pine: Pine was the scripting language the code already had, and nothing in the repository said otherwise. This ADR is that missing record.
 
-**What holds it.** The `graph` guard allowlists the crates that may link `pine` (`PINE_CONSUMERS` in `crates/guards/src/graph.rs`): `chart` and `control-wire`, which run imported indicators, and `strategy` and `backtest` until the Pine alarm and strategy runtime is removed. The list only shrinks: a new consumer fails, and so does an entry whose crate no longer links `pine`.
+**What holds it.** The `graph` guard allowlists the crates that may link `pine` (`PINE_CONSUMERS` in `crates/guards/src/graph.rs`): `chart` and `control-wire`, which run imported indicators. The list only shrinks: a new consumer fails, and so does an entry whose crate no longer links `pine`.
 
-**Until the JavaScript runtime lands.** The Pine alarm and strategy paths keep working; nothing new is built on them.
+**Pine alarms and strategies are gone (2026-12-22).** Arming a `.pine` file, or any file not `.js`, is refused. Pine stays a fallback for indicators: importing, writing, editing and running them, and their `alertcondition` alarms. The backtest's Pine modes (`--script`, `--alerts`) went with it; a JavaScript backtest is a follow-up.
 
 ## Addendum, 2026-12-21: the runtime
 
@@ -20,7 +20,7 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 
 ## Addendum, 2026-12-21: alarms and strategies run on it
 
-**Shape.** A `.js` file in the strategy library is armed like a `.pine` one, on the same trigger, runner, alarm and order path, so a JavaScript order meets the trading lock and the simulator-only rule. A script is `meta`, `params` and the hooks `onBar`, `onTimer` and `onFill`; a hook returns data (the next state, a ring or an order intent) and the host acts on it. The contract is `crates/strategy/src/quantick.d.ts`; it reserves `onOrder` and `status` for the trading locks.
+**Shape.** A `.js` file in the strategy library is armed on the kernel's trigger, runner, alarm and order path, so a JavaScript order meets the trading lock and the simulator-only rule. A script is `meta`, `params` and the hooks `onBar`, `onTimer` and `onFill`; a hook returns data (the next state, a ring or an order intent) and the host acts on it. The contract is `crates/strategy/src/quantick.d.ts`; it reserves `onOrder` and `status` for the trading locks.
 
 **Hook limits.** Fuel 8 and a 4 MiB heap per load and per hook call (`HOOK_LIMITS`). Release build, Windows, worst of 3 runs per runaway: an empty loop stops in 0.2 ms, a counter in 1.5 ms, function calls in 1.8 ms, a sort in 4.8 ms, a growing array in 7.9 ms (memory cap), one-megabyte string copies in 11 ms, and a growing string, the slowest, in 20 ms. Fuel 1,000 had let the same loops run 18 to 190 ms; at fuel 10 the growing string took 30 ms.
 

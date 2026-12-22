@@ -130,7 +130,7 @@ pub struct SaveAsInput {
     pub tab_id: WireU64,
     /// A script instance.
     pub instance: InstanceId,
-    /// The new library file: letters, digits, `_` or `-`, then `.pine`.
+    /// The new library file: letters, digits, `_` or `-`, then `.js`.
     #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
     pub name: String,
 }
@@ -657,7 +657,7 @@ impl DeskCommand for SaveAsInput {
     const SPEC: CallSpec = command(
         SAVE_AS_CAPABILITY_ID,
         "Save a script strategy as",
-        "Writes the source a script strategy was armed with to the strategy library as a new .pine file; the name must be free. The instance is unchanged. A drawn strategy has no script and is refused. Journaled as strategy.desk.changed.",
+        "Writes the source a script strategy was armed with to the strategy library as a new .js file; the name must be free. The instance is unchanged. A drawn strategy has no script and is refused. Journaled as strategy.desk.changed.",
         SAVED_ONCE,
     );
     const SEND: fn(Self) -> Sent = |input| {
@@ -873,6 +873,9 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
             result.created = Some(instance_id(copy));
         }
         DeskOutcome::Save { name, source } => {
+            if !quantick_indicators::script_runtime::is_javascript(&name) {
+                return Err(invalid(quantick_session::script_strategies::NOT_JAVASCRIPT));
+            }
             let folder = Path::new(library.unwrap_or(DEFAULT_LIBRARY));
             let saved = ScriptLibrary::open(folder).save_as(&name, &source);
             result.saved_as = Some(saved.map_err(invalid)?.id);
@@ -1011,7 +1014,7 @@ pub const READBACKS: &[Readback] = &[
     changed(SAVE_AS_CAPABILITY_ID).replays(
         1,
         Expect::Stays,
-        r#"{"tab_id": {tab_id}, "instance": {"kind": "script", "id": "1"}, "name": "keyed.pine"}"#,
+        r#"{"tab_id": {tab_id}, "instance": {"kind": "script", "id": "1"}, "name": "keyed.js"}"#,
     ),
     changed(DUPLICATE_CAPABILITY_ID).replays(1, Expect::Stays, INSTANCE_SAMPLE),
     journal(
