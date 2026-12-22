@@ -11,6 +11,8 @@ Every capability is one named call. An agent reaches it through the gateway and 
    Every one of these is the same path; see [One path from the hand](#one-path-from-the-hand).
 5. **List what an agent reads**: `READBACKS` and `BEHAVIOURS` beside the call.
 
+A drawing tool an agent can place needs none of these steps: add one row to the table in `crates/control-handlers/src/annotate/tools.rs`, which gives it the id, the call, the matrix row and the readback. The tool itself is still its own file in `crates/drawings/src/tools/`, named in `register_drawing_tools!`.
+
 A new family also needs:
 
 - an owner port, the trait its calls act through;

@@ -30,26 +30,14 @@ use quantick_chart_interaction::{
 use quantick_control::registry::CapabilityDescriptor;
 use quantick_control::{
     annotation::{
-        ANCHORED_VWAP_CAPABILITY_ID, ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_MODULE_ID,
-        ANNOTATION_CREATED_EVENT_KIND, ANNOTATION_PRICE_DECIMALS, ANNOTATION_REMOVED_EVENT_KIND,
-        ARROW_CAPABILITY_ID, ARROW_MARK_DOWN_CAPABILITY_ID, ARROW_MARK_UP_CAPABILITY_ID,
-        ARROW_TOOL_ID, AnnotationBand, AnnotationInput, AnnotationResult, AnnotationTarget,
-        ChartAnnotationAnchor, ChartAnnotationInput, ChartAnnotationResult,
-        ChartAnnotationSetResult, ChartReference, DATE_RANGE_CAPABILITY_ID, ELLIPSE_CAPABILITY_ID,
-        EXTENDED_LINE_CAPABILITY_ID, FIB_CAPABILITY_VERSION, FIB_PROJECTION_CAPABILITY_ID,
-        FIB_RETRACEMENT_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_ID,
-        HORIZONTAL_LEVELS_CAPABILITY_VERSION, HORIZONTAL_LINE_TOOL_ID,
-        HORIZONTAL_RAY_CAPABILITY_ID, LABEL_CAPABILITY_ID, LABEL_TOOL_ID,
-        LONG_POSITION_CAPABILITY_ID, LONG_POSITION_TOOL_ID, MEASURE_CAPABILITY_ID,
-        PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_VERSION,
-        PARALLEL_CHANNEL_TOOL_ID, POSITION_CAPABILITY_VERSION, PRICE_RANGE_CAPABILITY_ID,
-        PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION, PaneSideDto, PositionLeg,
-        PositionPlanResult, RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID,
-        RECTANGLE_CAPABILITY_VERSION, REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult,
-        ResolvedAnchor, SHAPE_CAPABILITY_VERSION, SHORT_POSITION_CAPABILITY_ID,
-        SHORT_POSITION_TOOL_ID, TREND_LINE_CAPABILITY_ID, TREND_LINE_CAPABILITY_VERSION,
-        TREND_LINE_TOOL_ID, TRIANGLE_CAPABILITY_ID, VERTICAL_LINE_CAPABILITY_ID,
-        ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position, parse_price,
+        ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_MODULE_ID, ANNOTATION_CREATED_EVENT_KIND,
+        ANNOTATION_PRICE_DECIMALS, ANNOTATION_REMOVED_EVENT_KIND, AnnotationBand, AnnotationInput,
+        AnnotationResult, AnnotationTarget, CAPABILITY_VERSION, ChartAnnotationAnchor,
+        ChartAnnotationInput, ChartAnnotationResult, ChartAnnotationSetResult, ChartReference,
+        HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_LINE_TOOL_ID, PROFILE_CAPABILITY_ID,
+        PROFILE_CAPABILITY_VERSION, PaneSideDto, PositionLeg, PositionPlanResult,
+        RECTANGLE_CAPABILITY_ID, REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult, ResolvedAnchor,
+        canonical_bar_position, parse_price,
     },
     envelope::{ActorContext, ActorKind},
     error::{ControlError, codes},
@@ -74,6 +62,7 @@ use quantick_drawings::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::marker::PhantomData;
 
 use crate::tabs::{TabDirectory, pane_side_dto, tab_index};
 
@@ -173,227 +162,11 @@ const fn placing(id: &'static str, title: &'static str, description: &'static st
     })
 }
 
-/// The v1 placements on market-time anchors, by index into [`PLACE`].
-pub struct Place<const N: usize>;
+/// A placement on market-time anchors, the v1 shape.
+pub struct Place<T>(PhantomData<T>);
 
-/// Each v1 placement's spec and drawing tool.
-const PLACE: [(CallSpec, &str); 9] = [
-    (
-        placing(
-            LABEL_CAPABILITY_ID,
-            "Place a label",
-            "Places an anchored note at one chart coordinate, attributed to its author and removable in one action.",
-        ),
-        LABEL_TOOL_ID,
-    ),
-    (
-        placing(
-            ARROW_CAPABILITY_ID,
-            "Place an arrow",
-            "Draws an arrow between two chart coordinates, attributed to its author and removable in one action.",
-        ),
-        ARROW_TOOL_ID,
-    ),
-    (
-        placing(
-            ZONE_CAPABILITY_ID,
-            "Place a zone",
-            "Draws a rectangular region between two chart coordinates, attributed to its author and removable in one action.",
-        ),
-        ZONE_TOOL_ID,
-    ),
-    (
-        placing(
-            PROFILE_CAPABILITY_ID,
-            "Place a fixed-range volume profile",
-            "Folds traded volume over the market-time range between two chart coordinates and places the result as an attributed drawing.",
-        ),
-        PROFILE_TOOL_ID,
-    ),
-    (
-        placing(
-            HORIZONTAL_RAY_CAPABILITY_ID,
-            "Place a horizontal ray",
-            "Draws a horizontal ray from one chart coordinate to the right edge.",
-        ),
-        "horizontal-ray",
-    ),
-    (
-        placing(
-            VERTICAL_LINE_CAPABILITY_ID,
-            "Place a vertical line",
-            "Draws a vertical line at one chart coordinate's bar, across every band.",
-        ),
-        "vertical-line",
-    ),
-    (
-        placing(
-            ARROW_MARK_UP_CAPABILITY_ID,
-            "Place an up arrow mark",
-            "Places an up arrow mark at one chart coordinate.",
-        ),
-        "arrow-mark-up",
-    ),
-    (
-        placing(
-            ARROW_MARK_DOWN_CAPABILITY_ID,
-            "Place a down arrow mark",
-            "Places a down arrow mark at one chart coordinate.",
-        ),
-        "arrow-mark-down",
-    ),
-    (
-        placing(
-            ANCHORED_VWAP_CAPABILITY_ID,
-            "Place an anchored VWAP",
-            "Anchors a volume-weighted average price at one chart coordinate's bar and draws it to the live edge.",
-        ),
-        "anchored-vwap",
-    ),
-];
-
-/// The placements on chart anchors, future space included, by index into
-/// [`CHART`].
-pub struct Chart<const N: usize>;
-
-/// Each chart-anchor placement's spec, drawing tool and version.
-const CHART: [(CallSpec, &str, u32); 15] = [
-    (
-        placing(
-            PROFILE_CAPABILITY_ID,
-            "Place a fixed-range volume profile",
-            "Folds traded volume over a chart range, including projected space beyond the latest bar.",
-        ),
-        PROFILE_TOOL_ID,
-        PROFILE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            FIB_RETRACEMENT_CAPABILITY_ID,
-            "Place a Fibonacci retracement",
-            "Draws retracement levels over one move between two chart coordinates.",
-        ),
-        "fib-retracement",
-        FIB_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            FIB_PROJECTION_CAPABILITY_ID,
-            "Place a Fibonacci projection",
-            "Projects one measured move forward from its second chart coordinate; a legacy third coordinate is the projection origin.",
-        ),
-        "fib-extension",
-        FIB_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            RECTANGLE_CAPABILITY_ID,
-            "Place a rectangle",
-            "Draws a rectangle on two chart coordinates, including projected space beyond the latest bar.",
-        ),
-        ZONE_TOOL_ID,
-        RECTANGLE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            TREND_LINE_CAPABILITY_ID,
-            "Place a trend line",
-            "Draws a trend line between two chart coordinates.",
-        ),
-        TREND_LINE_TOOL_ID,
-        TREND_LINE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            PARALLEL_CHANNEL_CAPABILITY_ID,
-            "Place a parallel channel",
-            "Draws a channel whose base joins the first two chart coordinates and whose width reaches the third.",
-        ),
-        PARALLEL_CHANNEL_TOOL_ID,
-        PARALLEL_CHANNEL_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            LONG_POSITION_CAPABILITY_ID,
-            "Place a long position plan",
-            "Draws a long plan: the first chart coordinate is the entry, the second the stop below it or the target above it; the other leg is projected by the default risk/reward (risk 1 : reward N, 1:1 out of the box). A drawing, never an order.",
-        ),
-        LONG_POSITION_TOOL_ID,
-        POSITION_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            SHORT_POSITION_CAPABILITY_ID,
-            "Place a short position plan",
-            "Draws a short plan: the first chart coordinate is the entry, the second the stop above it or the target below it; the other leg is projected by the default risk/reward (risk 1 : reward N, 1:1 out of the box). A drawing, never an order.",
-        ),
-        SHORT_POSITION_TOOL_ID,
-        POSITION_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            RAY_CAPABILITY_ID,
-            "Place a ray",
-            "Draws a ray from the first chart coordinate through the second, extended past it.",
-        ),
-        "ray",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            EXTENDED_LINE_CAPABILITY_ID,
-            "Place an extended line",
-            "Draws a line through two chart coordinates, extended both ways.",
-        ),
-        "extended-line",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            ELLIPSE_CAPABILITY_ID,
-            "Place an ellipse",
-            "Draws an ellipse inside the box two chart coordinates span.",
-        ),
-        "ellipse",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            MEASURE_CAPABILITY_ID,
-            "Place a ruler",
-            "Measures the leg between two chart coordinates in points, percent, bars and time.",
-        ),
-        "measure",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            DATE_RANGE_CAPABILITY_ID,
-            "Place a date range",
-            "Marks the bars and time between two chart coordinates, across every band.",
-        ),
-        "date-range",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            PRICE_RANGE_CAPABILITY_ID,
-            "Place a price range",
-            "Marks the price distance between two chart coordinates.",
-        ),
-        "price-range",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            TRIANGLE_CAPABILITY_ID,
-            "Place a triangle",
-            "Draws a triangle on three chart coordinates.",
-        ),
-        "triangle",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-];
+/// A placement on chart anchors, future space included.
+pub struct Chart<T>(PhantomData<T>);
 
 /// Two chart anchors in, one horizontal line per distinct price out.
 pub struct HorizontalLevels;
@@ -404,69 +177,41 @@ where
     H: Lend<Annotate> + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<Place<0>, _, _>(registry)?;
-    dock_call::<Place<1>, _, _>(registry)?;
-    dock_call::<Place<2>, _, _>(registry)?;
-    dock_call::<Place<3>, _, _>(registry)?;
-    dock_call::<Place<4>, _, _>(registry)?;
-    dock_call::<Place<5>, _, _>(registry)?;
-    dock_call::<Place<6>, _, _>(registry)?;
-    dock_call::<Place<7>, _, _>(registry)?;
-    dock_call::<Place<8>, _, _>(registry)?;
-    chart::<0, H, A>(registry)?;
-    chart::<1, H, A>(registry)?;
-    chart::<2, H, A>(registry)?;
-    chart::<3, H, A>(registry)?;
-    chart::<4, H, A>(registry)?;
-    chart::<5, H, A>(registry)?;
-    chart::<6, H, A>(registry)?;
-    chart::<7, H, A>(registry)?;
-    chart::<8, H, A>(registry)?;
-    chart::<9, H, A>(registry)?;
-    chart::<10, H, A>(registry)?;
-    chart::<11, H, A>(registry)?;
-    chart::<12, H, A>(registry)?;
-    chart::<13, H, A>(registry)?;
-    chart::<14, H, A>(registry)?;
+    tools::dock_tools(registry)?;
+    dock_call::<Place<tools::MarketProfile>, _, _>(registry)?;
+    dock_call::<Chart<tools::ChartProfile>, _, _>(registry)?;
+    dock_call::<Place<tools::Zone>, _, _>(registry)?;
+    dock_call::<Chart<tools::Rectangle>, _, _>(registry)?;
     dock_call::<HorizontalLevels, _, _>(registry)?;
     dock_call::<RemoveAnnotation, _, _>(registry)
 }
 
-/// Dock [`Chart<N>`] at the version its shape publishes.
-fn chart<const N: usize, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
-where
-    H: Lend<Annotate> + ?Sized,
-    A: JournalAccess,
-{
-    dock_call::<Chart<N>, H, A>(registry)
-}
-
-impl<H: Lend<Annotate> + ?Sized, const N: usize> Call<H> for Place<N> {
+impl<H: Lend<Annotate> + ?Sized, T: ToolCall> Call<H> for Place<T> {
     type Input = AnnotationInput;
     type Answer = AnnotationResult;
-    const SPEC: CallSpec = PLACE[N].0;
+    const SPEC: CallSpec = T::SPEC;
 
     fn run<A: JournalAccess>(
         input: AnnotationInput,
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<AnnotationResult, ControlError> {
-        place(&mut *app.lend(), cx.access, cx.actor, input, PLACE[N].1)
+        place(&mut *app.lend(), cx.access, cx.actor, input, T::TOOL)
     }
 }
 
-impl<H: Lend<Annotate> + ?Sized, const N: usize> Call<H> for Chart<N> {
+impl<H: Lend<Annotate> + ?Sized, T: ToolCall> Call<H> for Chart<T> {
     type Input = ChartAnnotationInput;
     type Answer = ChartAnnotationResult;
-    const SPEC: CallSpec = CHART[N].0;
-    const PUBLISH: fn(&mut CapabilityDescriptor) = |descriptor| descriptor.version = CHART[N].2;
+    const SPEC: CallSpec = T::SPEC;
+    const PUBLISH: fn(&mut CapabilityDescriptor) = |descriptor| descriptor.version = T::VERSION;
 
     fn run<A: JournalAccess>(
         input: ChartAnnotationInput,
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ChartAnnotationResult, ControlError> {
-        place_chart(&mut *app.lend(), cx.access, cx.actor, input, CHART[N].1)
+        place_chart(&mut *app.lend(), cx.access, cx.actor, input, T::TOOL)
     }
 }
 
@@ -478,9 +223,6 @@ impl<H: Lend<Annotate> + ?Sized> Call<H> for HorizontalLevels {
         "Place horizontal levels",
         "Draws a horizontal line at the top and at the bottom price of two chart coordinates; one line when both prices are equal.",
     );
-    const PUBLISH: fn(&mut CapabilityDescriptor) = |descriptor| {
-        descriptor.version = HORIZONTAL_LEVELS_CAPABILITY_VERSION;
-    };
 
     fn run<A: JournalAccess>(
         input: ChartAnnotationInput,
@@ -519,9 +261,6 @@ impl<H: Lend<Annotate> + ?Sized> Call<H> for RemoveAnnotation {
         remove(&mut *app.lend(), cx.access, cx.actor, input)
     }
 }
-
-/// The fixed-range volume profile's tool id.
-const PROFILE_TOOL_ID: &str = quantick_drawings::frvp::TOOL_ID;
 
 /// The v1 placement path: resolve the target pane, resolve every anchor's
 /// market time against that pane's series, then fold the placement through
@@ -767,20 +506,14 @@ fn remove<H: AnnotateOwner + ?Sized, A: JournalAccess>(
 pub const fn quick_range_command(action: Action) -> CommandId<ChartAnnotationInput> {
     let (id, version) = match action {
         Action::Profile => (PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION),
-        Action::Retracement => (FIB_RETRACEMENT_CAPABILITY_ID, FIB_CAPABILITY_VERSION),
-        Action::Projection => (FIB_PROJECTION_CAPABILITY_ID, FIB_CAPABILITY_VERSION),
-        Action::Rectangle => (RECTANGLE_CAPABILITY_ID, RECTANGLE_CAPABILITY_VERSION),
-        Action::TrendLine => (TREND_LINE_CAPABILITY_ID, TREND_LINE_CAPABILITY_VERSION),
-        Action::Horizontal => (
-            HORIZONTAL_LEVELS_CAPABILITY_ID,
-            HORIZONTAL_LEVELS_CAPABILITY_VERSION,
-        ),
-        Action::Channel => (
-            PARALLEL_CHANNEL_CAPABILITY_ID,
-            PARALLEL_CHANNEL_CAPABILITY_VERSION,
-        ),
-        Action::LongPosition => (LONG_POSITION_CAPABILITY_ID, POSITION_CAPABILITY_VERSION),
-        Action::ShortPosition => (SHORT_POSITION_CAPABILITY_ID, POSITION_CAPABILITY_VERSION),
+        Action::Retracement => (tools::FIB_RETRACEMENT_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::Projection => (tools::FIB_PROJECTION_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::Rectangle => (RECTANGLE_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::TrendLine => (tools::TREND_LINE_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::Horizontal => (HORIZONTAL_LEVELS_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::Channel => (tools::PARALLEL_CHANNEL_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::LongPosition => (tools::LONG_POSITION_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::ShortPosition => (tools::SHORT_POSITION_CAPABILITY_ID, CAPABILITY_VERSION),
     };
     CommandId::versioned(id, version)
 }
@@ -1206,7 +939,10 @@ fn permission_denied(message: impl AsRef<str>) -> ControlError {
 }
 
 mod behaviours;
+pub mod tools;
 pub use behaviours::BEHAVIOURS;
+pub use tools::READBACKS;
+use tools::ToolCall;
 #[cfg(test)]
 #[path = "annotate_tests.rs"]
 mod annotate_tests;

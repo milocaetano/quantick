@@ -22,8 +22,8 @@ macro_rules! control_families {
             [$($argument),*]
             addressed_pane { wire: none, handlers: [pub addressed_pane], actions: [] }
             alerts { wire: [catalog, readbacks], handlers: [pub alerts], actions: [register], ui: BEHAVIOURS }
-            analysis { wire: [readbacks], handlers: [pub analysis], actions: [] }
-            annotate { wire: none, handlers: [pub annotate], actions: [register], ui: BEHAVIOURS }
+            analysis { wire: [], handlers: [pub analysis], actions: [] }
+            annotate { wire: [handler_readbacks: annotate], handlers: [pub annotate], actions: [register], ui: BEHAVIOURS }
             appearance { wire: [catalog, readbacks], handlers: [pub appearance], actions: [register_actions], ui: BEHAVIOURS }
             attention { wire: [readbacks], handlers: [pub attention], actions: [register], ui: BEHAVIOURS }
             axis_pane { wire: none, handlers: [pub axis_pane], actions: [] }
