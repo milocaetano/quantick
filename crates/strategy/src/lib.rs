@@ -76,9 +76,6 @@ mod placement_tests;
 pub mod presets;
 mod region;
 pub mod runner;
-#[cfg(test)]
-#[path = "lib_tests.rs"]
-mod scratch;
 pub mod script;
 pub use quantick_indicators::script_runtime;
 mod signal_action;

@@ -2,8 +2,9 @@
 use crate::error::ModelError;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
+use quantick_stores::strategy_bank::StrategyBank;
 use quantick_strategy::{
-    presets::{PresetField, StoredPreset, StrategyBank},
+    presets::{PresetField, StoredPreset},
     sound::{AlertSound, Cue},
 };
 
