@@ -158,7 +158,7 @@ fn a_kept_lane_draws_what_a_cut_from_scratch_draws() {
                 !cells.is_empty(),
                 "{case} {now_ms}: the lane shows the book"
             );
-            sealed_any |= kept.tiles_built() > 0;
+            sealed_any |= kept.tiles.built() > 0;
             dropped_any |= dropped > 0;
         }
         assert!(sealed_any, "{case}: the lane sealed chunks");
@@ -175,7 +175,7 @@ fn a_sealed_chunk_is_the_chunk_cut_from_the_history() {
     let mut fold = LaneFold::default();
     let (cells, _) = lane(&history, &mut fold, now_ms, prices(0), grouping(1));
     // The lane opens at 60 s: its chunks are 60-90 s and 90-120 s.
-    assert_eq!(fold.tiles_built(), 2);
+    assert_eq!(fold.tiles.built(), 2);
     let config = history.config();
     let key = crate::projection::heat_cells::HeatKey {
         scales: &history,
@@ -230,10 +230,10 @@ fn a_sealed_chunk_is_the_chunk_cut_from_the_history() {
 fn a_pan_builds_only_the_chunks_it_brings_in() {
     let history = book(12_000);
     let mut fold = LaneFold::default();
-    let built = |fold: &LaneFold| fold.tiles_built();
+    let built = |fold: &LaneFold| fold.tiles.built();
     lane(&history, &mut fold, 100_000, prices(0), grouping(1));
-    // 40-100 s: the chunks 30-60 s and 60-90 s are sealed.
-    assert_eq!(built(&fold), 2);
+    // 40-100 s of a book recorded to 240 s: 30-60 s, 60-90 s and 90-120 s.
+    assert_eq!(built(&fold), 3);
     for (case, now_ms, shift, more) in [
         ("the same view", 100_000, 0, 0),
         ("a vertical pan", 100_000, 50, 0),
@@ -298,4 +298,87 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
         before = Some((now_ms, cells));
     }
     assert_eq!(seals, 3, "{case}");
+}
+
+/// The same window reads byte-equal bands, colours included, whether the
+/// live lane drew it when it was now or a tape held there reads it later,
+/// from one store: native or grouped rows, and past the cap where the
+/// window ends with a chunk.
+#[test]
+fn a_past_window_is_the_same_live_and_held() {
+    use crate::projection::past_book::read_book;
+    let end_all_ms = 240_000;
+    for (case, cap, multiple, step_ms) in [
+        ("native", 12_000, 1, 7_750),
+        ("two levels", 12_000, 2, 7_750),
+        ("capped", 400, 1, CHUNK_MS),
+        ("capped, two levels", 200, 2, CHUNK_MS),
+    ] {
+        let mut history = snapshot(cap);
+        let mut fold = LaneFold::default();
+        let on = (prices(0), grouping(multiple));
+        let mut live = Vec::new();
+        for now_ms in (250..=end_all_ms).step_by(250) {
+            feed(&mut history, now_ms, now_ms);
+            if now_ms > LANE_MS && now_ms % step_ms == 0 {
+                live.push((now_ms, lane(&history, &mut fold, now_ms, on.0, on.1).0));
+            }
+        }
+        assert!(live.len() > 3, "{case}: {} windows", live.len());
+        let slots = timeline(end_all_ms).region_count();
+        for (end_ms, drawn) in live.into_iter().rev() {
+            let blocks = (end_ms - LANE_MS - 13_000, end_ms + 19_000);
+            let mut tiles = [std::mem::take(&mut fold.tiles), Default::default()];
+            for (store, tiles) in ["shared", "fresh"].iter().zip(&mut tiles) {
+                let heat = read_book(&history, tiles, blocks, (0, false), LANE_MS, on);
+                let held = heat.placed(end_ms, LANE_MS, slots);
+                let sorted = |cells: &[HeatmapCell]| {
+                    let mut cells = bits(cells);
+                    cells.sort_by_key(|(cell, ..)| {
+                        let x = |x: f64| x.to_bits();
+                        (x(cell.x0), x(cell.x1), cell.price_bucket)
+                    });
+                    cells
+                };
+                assert!(!drawn.is_empty());
+                assert_eq!(
+                    sorted(&held.cells),
+                    sorted(&drawn),
+                    "{case}, {store} store, window ending {end_ms}"
+                );
+            }
+            [fold.tiles, _] = tiles;
+        }
+    }
+}
+
+/// The store keeps what was read last: past its size the tile read longest
+/// ago goes first, a zoom left behind before a chunk still read, and never
+/// one the newest read placed.
+#[test]
+fn the_store_drops_the_tile_read_longest_ago() {
+    let history = book(12_000);
+    let mut fold = LaneFold::default();
+    let opens = |fold: &LaneFold| fold.tiles.chunks.keys().copied().collect::<Vec<_>>();
+    let read = |fold: &mut LaneFold, now_ms, multiple| {
+        lane(&history, fold, now_ms, prices(0), grouping(multiple));
+    };
+    // Two chunks under another grouping, then six under one, the first again.
+    read(&mut fold, 90_000, 2);
+    for now_ms in [90_000, 150_000, 210_000, 90_000] {
+        read(&mut fold, now_ms, 1);
+    }
+    let all = opens(&fold);
+    assert_eq!((all.len(), fold.tiles.held().0), (6, 8));
+    let bands = |fold: &LaneFold| -> usize {
+        (fold.tiles.chunks.values().flatten())
+            .map(|tile| tile.bands.len())
+            .sum()
+    };
+    let kept = bands(&fold);
+    fold.tiles.evict(kept - 1);
+    assert_eq!((opens(&fold), fold.tiles.held().0), (all.clone(), 7));
+    fold.tiles.evict(0);
+    assert_eq!(opens(&fold), all[..2], "only the newest read's tiles stay");
+    assert_eq!(fold.tiles.held().0, 2);
 }

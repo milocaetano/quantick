@@ -512,3 +512,86 @@ fn a_held_tape_without_volume_dots_moves_its_marks_with_the_held_end() {
     }
     assert!(met > 10, "{met} marks met");
 }
+
+/// The engine alone keeps a held tape on screen: a setting its marks do not
+/// answer to or a rewritten history leaves the tape drawn published until the
+/// next fold replaces it, even past a request that draws none. Live drops it.
+#[test]
+fn a_held_tape_stays_published_until_another_replaces_it() {
+    let trades = tape();
+    let end_ms = latest(&trades) - 90_000;
+    let mut laneless = request(&trades);
+    laneless.lane = false;
+    type Change = fn(&mut BookEngine);
+    let rows: [(&str, Change); 2] = [
+        ("a setting", |engine| {
+            let mut config = engine.config.clone();
+            config.live_lane.fold_market_closed ^= true;
+            engine.apply_visual_config(config);
+        }),
+        ("a rewritten history", |engine| {
+            let next = engine.history.epoch();
+            let history = std::mem::replace(
+                &mut engine.history,
+                LiquidityHistory::new(HeatmapConfig::default()),
+            );
+            engine.history = history.succeeding(next);
+        }),
+    ];
+    for (row, change) in rows {
+        let mut engine = engine(&trades);
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&request(&trades), SettledAge::Due);
+        let drawn = engine.published().past_tape.expect("held");
+        change(&mut engine);
+        let shows_it = |engine: &BookEngine| {
+            let past = engine.published().past_tape;
+            past.is_some_and(|past| Arc::ptr_eq(&past, &drawn))
+        };
+        assert!(shows_it(&engine), "{row}: published before the next fold");
+        engine.project(&laneless, SettledAge::Due);
+        assert!(
+            shows_it(&engine),
+            "{row}: published past a request without it"
+        );
+        engine.project(&request(&trades), SettledAge::Due);
+        let next = engine.published().past_tape.expect("folded again");
+        assert!(!Arc::ptr_eq(&next, &drawn), "{row}: never reused as whole");
+        engine.set_tape_end(None);
+        assert!(
+            engine.published().past_tape.is_none(),
+            "{row}: live drops it"
+        );
+    }
+}
+
+/// A setting the marks answer to, and a new symbol, drop the tape folded
+/// before them at once: no pass, however short, publishes its marks again.
+#[test]
+fn a_regroup_or_a_new_symbol_drops_the_held_tape() {
+    let trades = tape();
+    let end_ms = latest(&trades) - 90_000;
+    let held = || {
+        let mut engine = engine(&trades);
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&request(&trades), SettledAge::Due);
+        engine
+    };
+    let mut regrouped = held();
+    let mut config = regrouped.config.clone();
+    config.bubbles.min_quantity = 4.0;
+    regrouped.apply_visual_config(config.clone());
+    assert!(regrouped.published().past_tape.is_none(), "a regroup");
+    let mut fresh = engine(&trades);
+    fresh.apply_visual_config(config);
+    fresh.set_tape_end(Some(end_ms));
+    for engine in [&mut regrouped, &mut fresh] {
+        engine.project(&request(&trades), SettledAge::Due);
+    }
+    assert!(fresh.published().past_tape.is_some());
+    assert_eq!(regrouped.published().past_tape, fresh.published().past_tape);
+
+    let mut moved = held();
+    moved.reset_for_symbol("WDOF26");
+    assert!(moved.published().past_tape.is_none(), "a new symbol");
+}

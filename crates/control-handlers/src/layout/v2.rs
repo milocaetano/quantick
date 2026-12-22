@@ -101,6 +101,7 @@ where
     type Input = C::Input;
     type Answer = LayoutResultV2;
     const SPEC: CallSpec = C::SPEC;
+    const PUBLISH: fn(&mut CapabilityDescriptor) = versioned;
 
     fn run<A: JournalAccess>(
         input: C::Input,
@@ -117,6 +118,7 @@ impl<H: Lend<Layouts> + ?Sized> Call<H> for ResizeInputV2 {
     type Input = Self;
     type Answer = LayoutResultV2;
     const SPEC: CallSpec = <ResizeInput as Call<H>>::SPEC;
+    const PUBLISH: fn(&mut CapabilityDescriptor) = versioned;
 
     fn run<A: JournalAccess>(
         input: Self,

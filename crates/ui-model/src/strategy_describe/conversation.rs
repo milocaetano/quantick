@@ -9,8 +9,10 @@ use crate::error::ModelError;
 use crate::invariant::Invariant;
 use quantick_chart_interaction::drawing_model::DrawingId;
 use quantick_control::error::ControlError;
+use quantick_control_handlers::script_tools::PINE_IS_FOR_IMPORT;
+use quantick_indicators::script_runtime::{ScriptRuntime, is_javascript};
 use quantick_session::{
-    script_draft::{self, DraftInput},
+    script_draft::{self, Diagnostic, DraftInput},
     strategies::TabStrategies,
 };
 
@@ -47,6 +49,8 @@ pub trait Chart {
     ///
     /// The pinned tab is no longer open.
     fn warm_history(&self, context: &Context) -> Result<Vec<HistoricalClose>, ModelError>;
+    /// The engine the pinned tab runs JavaScript on; `None` refuses a draft.
+    fn runtime(&self) -> Option<&'static dyn ScriptRuntime>;
     /// Publish the source to the script library under `id`.
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError>;
     /// The pinned tab's strategies, which a save arms.
@@ -135,18 +139,27 @@ pub fn dispatch(
                 source,
                 summary,
             } => {
-                let result = script_draft::preview(DraftInput {
-                    id: "preview.pine",
+                let result = script_draft::check(DraftInput {
+                    id: "preview.js",
                     source: &source,
                     placement: context.placement,
                     history: &context.history,
-                    runtime: None,
+                    runtime: chart.runtime(),
                     repeat: quantick_session::script_strategies::RepeatPolicy::OncePerBar,
                 })
-                .map(|markers| Draft {
-                    source,
-                    summary,
-                    markers,
+                .and_then(|checked| {
+                    if checked.strategy {
+                        return Err(vec![Diagnostic {
+                            line: None,
+                            code: "JS_DECLARATION".into(),
+                            message: "an alarm opens with indicator(), not strategy()".into(),
+                        }]);
+                    }
+                    Ok(Draft {
+                        source,
+                        summary,
+                        markers: checked.markers,
+                    })
                 });
                 Intent::Previewed { revision, result }
             }
@@ -171,6 +184,9 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
         .as_ref()
         .invariant("save requires preview")
         .source;
+    if !is_javascript(&id) {
+        return Err(ModelError::invalid(PINE_IS_FOR_IMPORT));
+    }
     if let Some(drawing) = context.placement.drawing() {
         chart.check_region(context, drawing)?;
     }
@@ -180,7 +196,7 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
         source,
         placement: context.placement,
         history: &warm,
-        runtime: None,
+        runtime: chart.runtime(),
         repeat: quantick_session::script_strategies::RepeatPolicy::OncePerBar,
     })
     .map_err(|errors| {

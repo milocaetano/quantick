@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use std::marker::PhantomData;
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use quantick_control_wire::script::{SCRIPT, STRATEGY_NAME_MAX_BYTES};
 use quantick_control_wire::strategy_describe::{
@@ -54,12 +54,45 @@ where
     H: Lend<StrategyDescribe> + ?Sized,
     A: JournalAccess,
 {
-    let edit: fn(&mut CapabilityDescriptor) = if available { |_| {} } else { unavailable };
     dock_call::<Describe<Read>, _, _>(registry)?;
-    dock_call_with::<Describe<Empty>, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Submit>, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Revision>, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Save>, _, _>(registry, edit)
+    mutation::<Empty, H, A>(registry, available)?;
+    mutation::<Submit, H, A>(registry, available)?;
+    mutation::<Revision, H, A>(registry, available)?;
+    mutation::<Save, H, A>(registry, available)
+}
+
+/// Dock one mutation, published as unavailable without a provider.
+fn mutation<C, H, A>(
+    registry: &mut ActionRegistry<H, A>,
+    available: bool,
+) -> Result<(), RegistryError>
+where
+    C: DescribeCommand,
+    H: Lend<StrategyDescribe> + ?Sized,
+    A: JournalAccess,
+{
+    if available {
+        dock_call::<Describe<C>, _, _>(registry)
+    } else {
+        dock_call::<Unprovided<C>, _, _>(registry)
+    }
+}
+
+/// [`Describe<C>`] as a window without a provider publishes it.
+struct Unprovided<C>(PhantomData<C>);
+
+impl<H: Lend<StrategyDescribe> + ?Sized, C: DescribeCommand> Call<H> for Unprovided<C> {
+    type Input = C::Input;
+    type Answer = Status;
+    const SPEC: CallSpec = C::SPEC;
+    const PUBLISH: fn(&mut CapabilityDescriptor) = unavailable;
+    fn run<A: JournalAccess>(
+        input: C::Input,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Status, ControlError> {
+        <Describe<C> as Call<H>>::run(input, host, cx)
+    }
 }
 
 trait DescribeCommand {

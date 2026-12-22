@@ -195,48 +195,6 @@ struct Group {
     began_before_ms: Option<i64>,
     /// `(at, begins, size, the run's start)`.
     sizes: Vec<(i64, bool, Decimal, i64)>,
-    /// Where a resumed sweep found this range ([`SweepCut`]); `None` sweeps
-    /// it from the window's start.
-    resumed: Option<Standing>,
-}
-
-/// One visual range as a sweep left it before a change: what a sweep
-/// resumed there starts from.
-#[derive(Debug, Clone)]
-struct Standing {
-    quantity: Decimal,
-    peak: Decimal,
-    sizes: Sizes,
-    interval_start: i64,
-    interval_since: i64,
-}
-
-impl Standing {
-    fn at_start(window: GroupingWindow) -> Self {
-        Self {
-            quantity: Decimal::ZERO,
-            peak: Decimal::ZERO,
-            sizes: Sizes::default(),
-            interval_start: window.start_ms,
-            interval_since: window.start_ms,
-        }
-    }
-
-    /// Whether a range left so differs from one that never held depth: an
-    /// empty range's next change opens its interval anew.
-    fn holds_depth(&self) -> bool {
-        self.quantity > Decimal::ZERO || !self.sizes.0.is_empty()
-    }
-}
-
-/// Where a [`sweep_resumable`] stopped: every visual range still holding
-/// depth just before `cut_ms`, the instant from which the next sweep of the
-/// same window and grouping goes on.
-#[derive(Debug, Clone)]
-pub struct SweepCut {
-    /// Every change before it is swept; changes at it are swept again.
-    pub cut_ms: i64,
-    standing: BTreeMap<GroupKey, Standing>,
 }
 
 /// The base-bucket sizes standing in one visual range, each with when its
@@ -272,19 +230,6 @@ impl Sizes {
     pub fn peak_began_ms(&self) -> Option<i64> {
         self.0.last_key_value().map(|((_, began_ms), _)| *began_ms)
     }
-
-    /// Date every size that began before `floor_ms` from it, as a truncation
-    /// of the history dates the runs still standing there.
-    fn date_from(&mut self, floor_ms: i64) {
-        let early: Vec<((Decimal, i64), u32)> = (self.0.iter())
-            .filter(|((_, began_ms), _)| *began_ms < floor_ms)
-            .map(|(size, count)| (*size, *count))
-            .collect();
-        for ((quantity, began_ms), count) in early {
-            self.0.remove(&(quantity, began_ms));
-            *self.0.entry((quantity, floor_ms)).or_default() += count;
-        }
-    }
 }
 
 /// Return the visual-range lower edge containing `price`.
@@ -312,105 +257,19 @@ pub fn sweep_grouped_runs<'a>(
         .into_iter()
         .map(|segment| (segment.generation, (segment.start_ms, segment.end_ms)))
         .collect();
-    let groups = collect_groups(
-        runs,
-        grouping,
-        window,
-        render_end,
-        BTreeMap::new(),
-        (None, None),
-    );
+    let groups = collect_groups(runs, grouping, window, render_end);
     let mut output = GroupedLiquidity::default();
     for (key, group) in groups {
         sweep_group(
             key,
             group,
             (window, render_end, grouping.multiple > 1),
-            Some(&coverage),
-            None,
+            &coverage,
             &mut output,
         );
     }
     sort_output(&mut output);
     output
-}
-
-/// [`sweep_grouped_runs`]'s runs, without transitions, swept so a later
-/// sweep of the same grouping and window can go on from where this one
-/// stopped: the window's render end, the returned [`SweepCut`].
-///
-/// With `resume`, a cut an earlier sweep of this grouping and window left,
-/// no later than this one's render end and after its start, `runs` need only
-/// hold the base runs ending at or after its cut or still open, and only the
-/// runs ending at or after it are returned: the ones ending before it are
-/// those the earlier sweeps returned, unchanged, so long as no base run they
-/// read changed since: no reset, and no truncation after the window's start.
-///
-/// `dated_from_ms` is the history's
-/// [`truncated_through_ms`](crate::history::LiquidityHistory::truncated_through_ms):
-/// a base size that began before it is dated from it, as the truncation
-/// dated the runs still standing there, so a sweep resumed across a
-/// truncation pairs each run's end with its start. Every instant up to it
-/// reads one heat scale, so the dating colours nothing differently.
-#[must_use]
-pub fn sweep_resumable<'a>(
-    runs: impl IntoIterator<Item = &'a LiquidityRun>,
-    grouping: EffectiveGrouping,
-    window: GroupingWindow,
-    resume: Option<&SweepCut>,
-    dated_from_ms: Option<i64>,
-) -> (Vec<VisualLiquidityRun>, Option<SweepCut>) {
-    let Some(render_end) = render_end(grouping, window) else {
-        return (Vec::new(), None);
-    };
-    debug_assert!(
-        resume.is_none_or(|cut| cut.cut_ms > window.start_ms && cut.cut_ms <= render_end),
-        "a sweep resumes only inside its window, at or before its render end"
-    );
-    let resumed = resume.map_or_else(BTreeMap::new, |cut| {
-        (cut.standing.iter())
-            .map(|(key, standing)| {
-                let mut standing = standing.clone();
-                if let Some(floor_ms) = dated_from_ms {
-                    standing.sizes.date_from(floor_ms);
-                }
-                let group = Group {
-                    resumed: Some(standing),
-                    ..Group::default()
-                };
-                (*key, group)
-            })
-            .collect()
-    });
-    let groups = collect_groups(
-        runs,
-        grouping,
-        window,
-        render_end,
-        resumed,
-        (resume.map(|cut| cut.cut_ms), dated_from_ms),
-    );
-    let mut output = GroupedLiquidity::default();
-    let mut standing = BTreeMap::new();
-    for (key, group) in groups {
-        let left = sweep_group(
-            key,
-            group,
-            (window, render_end, grouping.multiple > 1),
-            None,
-            Some(render_end),
-            &mut output,
-        );
-        if let Some(left) = left.filter(Standing::holds_depth) {
-            standing.insert(key, left);
-        }
-    }
-    sort_output(&mut output);
-    let cut = SweepCut {
-        cut_ms: render_end,
-        standing,
-    };
-    (output.runs, Some(cut))
 }
 
 /// Where a sweep of `window` stops drawing: its end, or the newest book
@@ -426,18 +285,14 @@ fn render_end(grouping: EffectiveGrouping, window: GroupingWindow) -> Option<i64
     (render_end >= window.start_ms).then_some(render_end)
 }
 
-/// The visual ranges `runs` change, into `groups`. After `resumed_at`, a cut
-/// whose ranges `groups` holds, a run that began before the cut is already
-/// standing there and one that ended before it was swept. A size is dated
-/// no earlier than `dated_from_ms` ([`sweep_resumable`]).
+/// The visual ranges `runs` change.
 fn collect_groups<'a>(
     runs: impl IntoIterator<Item = &'a LiquidityRun>,
     grouping: EffectiveGrouping,
     window: GroupingWindow,
     render_end: i64,
-    mut groups: BTreeMap<GroupKey, Group>,
-    (resumed_at, dated_from_ms): (Option<i64>, Option<i64>),
 ) -> BTreeMap<GroupKey, Group> {
+    let mut groups: BTreeMap<GroupKey, Group> = BTreeMap::new();
     let track_sizes = grouping.multiple > 1;
     // A visual range starts within one width at or below its base bucket, so
     // a base bucket a full width outside the window cannot reach it; only the
@@ -450,8 +305,7 @@ fn collect_groups<'a>(
         if run.start_ms > render_end || run.end_ms.is_some_and(|end_ms| end_ms <= window.start_ms) {
             continue;
         }
-        let swept = resumed_at.filter(|cut| run.end_ms.is_some_and(|end_ms| end_ms < *cut));
-        if swept.is_some() || run.price_bucket <= reach_low || run.price_bucket >= reach_high {
+        if run.price_bucket <= reach_low || run.price_bucket >= reach_high {
             continue;
         }
         let Some(price_bucket) = *visual.entry(run.price_bucket).or_insert_with(|| {
@@ -462,20 +316,20 @@ fn collect_groups<'a>(
         }) else {
             continue;
         };
-        let began_ms = dated_from_ms.map_or(run.start_ms, |floor| run.start_ms.max(floor));
         let key = GroupKey::new(run.generation, run.side, price_bucket);
         let group = groups.entry(key).or_default();
-        let standing = resumed_at.is_some_and(|cut| run.start_ms < cut);
         let start_ms = run.start_ms.max(window.start_ms);
-        if run.start_ms < window.start_ms && !standing {
+        if run.start_ms < window.start_ms {
             group.began_before_ms = group.began_before_ms.max(Some(run.start_ms));
         }
-        if start_ms <= render_end && !standing {
+        if start_ms <= render_end {
             let start = group.changes.entry(start_ms).or_default();
             start.starts += run.quantity;
             start.observed |= run.start_ms >= window.start_ms;
             if track_sizes {
-                group.sizes.push((start_ms, true, run.quantity, began_ms));
+                group
+                    .sizes
+                    .push((start_ms, true, run.quantity, run.start_ms));
             }
         }
 
@@ -485,7 +339,9 @@ fn collect_groups<'a>(
         {
             let end = group.changes.entry(end_ms).or_default();
             if track_sizes {
-                group.sizes.push((end_ms, false, run.quantity, began_ms));
+                group
+                    .sizes
+                    .push((end_ms, false, run.quantity, run.start_ms));
             }
             if run.left_view {
                 end.left_view += run.quantity;
@@ -498,29 +354,19 @@ fn collect_groups<'a>(
     groups
 }
 
-/// Sweep one visual range's changes into `output`: its runs, and with
-/// `coverage` its transitions. With `cut_at`, returns the range as it stood
-/// just before its first change at or after that instant.
+/// Sweep one visual range's changes into `output`: its runs, and its
+/// transitions inside `coverage`.
 fn sweep_group(
     key: GroupKey,
     mut group: Group,
     (window, render_end, track_sizes): (GroupingWindow, i64, bool),
-    coverage: Option<&BTreeMap<u64, (i64, Option<i64>)>>,
-    cut_at: Option<i64>,
+    coverage: &BTreeMap<u64, (i64, Option<i64>)>,
     output: &mut GroupedLiquidity,
-) -> Option<Standing> {
+) {
     let side = key.public_side();
-    let Standing {
-        mut quantity,
-        mut peak,
-        sizes: mut standing,
-        mut interval_start,
-        mut interval_since,
-    } = group
-        .resumed
-        .take()
-        .unwrap_or_else(|| Standing::at_start(window));
-    let mut cut = None;
+    let (mut quantity, mut peak) = (Decimal::ZERO, Decimal::ZERO);
+    let mut standing = Sizes::default();
+    let (mut interval_start, mut interval_since) = (window.start_ms, window.start_ms);
     // Added first at an instant: a run that starts and ends at one
     // instant leaves nothing standing.
     group
@@ -529,15 +375,6 @@ fn sweep_group(
     let mut sizes = group.sizes.into_iter().peekable();
 
     for (timestamp_ms, change) in group.changes {
-        if cut.is_none() && cut_at.is_some_and(|cut_ms| timestamp_ms >= cut_ms) {
-            cut = Some(Standing {
-                quantity,
-                peak,
-                sizes: standing.clone(),
-                interval_start,
-                interval_since,
-            });
-        }
         let before = quantity;
         let after = before - change.ends - change.left_view + change.starts;
         debug_assert!(after >= Decimal::ZERO, "grouped liquidity became negative");
@@ -567,8 +404,7 @@ fn sweep_group(
             });
         }
 
-        if let Some(coverage) = coverage
-            && change.observed
+        if change.observed
             && after != before
             && timestamp_ms > window.start_ms
             && timestamp_ms < window.end_ms
@@ -608,15 +444,6 @@ fn sweep_group(
             since_ms: interval_since,
         });
     }
-    cut.or_else(|| {
-        cut_at.map(|_| Standing {
-            quantity,
-            peak,
-            sizes: standing,
-            interval_start,
-            interval_since,
-        })
-    })
 }
 
 /// Unstable is exact here: a group's intervals and observations are

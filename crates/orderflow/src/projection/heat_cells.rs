@@ -195,20 +195,7 @@ pub(super) fn coloured(draft: DraftCell, key: HeatKey<'_>, config: &HeatmapConfi
         current_book: draft.current_book,
         lead_span: draft.lead_span,
     };
-    recolour(&mut cell, draft.at_ms, draft.peak, key, config);
-    cell
-}
-
-/// Colour `cell` against `key` as [`coloured`] does its draft: a band dated
-/// `at_ms` whose largest base level holds `peak`.
-pub(super) fn recolour(
-    cell: &mut HeatmapCell,
-    at_ms: i64,
-    peak: Decimal,
-    key: HeatKey<'_>,
-    config: &HeatmapConfig,
-) {
-    cell.intensity = key.intensity(at_ms, cell.quantity, peak);
+    cell.intensity = key.intensity(draft.at_ms, draft.quantity, draft.peak);
     cell.alpha = cell.intensity
         * config.opacity
         * if cell.carried {
@@ -216,6 +203,7 @@ pub(super) fn recolour(
         } else {
             1.0
         };
+    cell
 }
 
 /// [`finish_capped`] of bands already [`coloured`]: the cap ranks a band by
@@ -230,57 +218,24 @@ pub(super) fn finish_coloured(cells: &mut Vec<HeatmapCell>, config: &HeatmapConf
     }
 }
 
-/// The cell cap's order wherever bands compete for it: biggest quantity
-/// first, then generation, bucket and start (where the band begins), then
-/// `tie`. `Q` is the decimal or its [`super::model::DecimalKey`] key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct CapKey<Q, T> {
-    pub(super) quantity: Reverse<Q>,
-    pub(super) generation: u64,
-    pub(super) bucket: Q,
-    pub(super) start: i64,
-    pub(super) tie: T,
-}
-
-impl<Q, T> CapKey<Q, T> {
-    pub(super) fn new(quantity: Q, generation: u64, bucket: Q, start: i64, tie: T) -> Self {
-        Self {
-            quantity: Reverse(quantity),
-            generation,
-            bucket,
-            start,
-            tie,
-        }
-    }
-}
-
 /// Keep the `limit` drafts the cap ranks first, in its order. The original
 /// position breaks equal ranks, so ties at the cap preserve side, geometry
 /// and carried/observed provenance. With `current_first` the current book's
 /// rows lead, then the newest bands; exact rows lead averaged ones.
 fn keep_strongest<T: Ranked>(drafts: &mut Vec<T>, limit: usize, current_first: bool) {
-    keep_by_rank(drafts, limit, current_first, T::ranked);
-}
-
-/// [`keep_strongest`] of `items`, each ranked as `rank` reads it: the one
-/// owner of the cap's order, each key computed once.
-fn keep_by_rank<T>(
-    items: &mut Vec<T>,
-    limit: usize,
-    current_first: bool,
-    rank: impl Fn(&T) -> Rank,
-) {
-    let rank = &rank;
-    let quantities = exact_keys(items.iter().map(|item| rank(item).quantity));
-    let buckets = exact_keys(items.iter().map(|item| rank(item).price_bucket));
-    keep_ranked(items, limit, |index, item| {
-        let band = rank(item);
-        let lead = (
+    let quantities = exact_keys(drafts.iter().map(|band| band.ranked().quantity));
+    let buckets = exact_keys(drafts.iter().map(|band| band.ranked().price_bucket));
+    keep_ranked(drafts, limit, |index, band| {
+        let band = band.ranked();
+        (
             current_first && !band.current_book,
             band.time_averaged,
             Reverse(if current_first { total_key(band.x1) } else { 0 }),
-        );
-        (lead, band.cap_key(quantities[index], buckets[index], ()))
+            Reverse(quantities[index]),
+            band.generation,
+            buckets[index],
+            total_key(band.x0),
+        )
     });
 }
 
@@ -293,14 +248,6 @@ struct Rank {
     quantity: Decimal,
     generation: u64,
     price_bucket: Decimal,
-}
-
-impl Rank {
-    /// The cap's order after the current book and averaging: `quantity` and
-    /// `bucket` are the band's, as decimals or their exact keys.
-    fn cap_key<Q, T>(&self, quantity: Q, bucket: Q, tie: T) -> CapKey<Q, T> {
-        CapKey::new(quantity, self.generation, bucket, total_key(self.x0), tie)
-    }
 }
 
 trait Ranked {
@@ -326,21 +273,6 @@ macro_rules! ranked {
     )*};
 }
 ranked!(DraftCell, HeatmapCell);
-
-/// Where [`finish_coloured`] ranks `cell` among bands with no current book
-/// and no averaging, as a held tape's are: the cap's order, `tie` ordering
-/// equal ranks as the cell's place among the drafts does.
-pub(super) fn held_cap_key<T>(cell: &HeatmapCell, tie: T) -> CapKey<Decimal, T> {
-    debug_assert!(!cell.current_book && !cell.time_averaged);
-    cell.ranked().cap_key(cell.quantity, cell.price_bucket, tie)
-}
-
-/// Sort `items`, in their order among the drafts, by [`held_cap_key`] of
-/// their `cell`s, that order breaking equal ranks: the cap's order.
-pub(super) fn rank_held<T>(items: &mut Vec<T>, cell: impl Fn(&T) -> &HeatmapCell) {
-    let limit = items.len();
-    keep_by_rank(items, limit, false, |item| cell(item).ranked());
-}
 
 /// `value` as an integer ordered as [`f64::total_cmp`] orders it.
 fn total_key(value: f64) -> i64 {

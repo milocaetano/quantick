@@ -342,18 +342,9 @@ pub struct FlowDiagnosisSnapshot {
     /// before one.
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub held_tape_fold_ms: Option<CanonicalDecimal>,
-    /// Reads of a held tape's book that went on from the last read, cutting
-    /// only the runs that changed since. A held tape near now reads its book
-    /// again whenever new book arrives.
-    pub held_book_continued: WireU64,
-    /// Reads of a held tape's whole book, by cause: `unsealed` (the first
-    /// read since the hold), `moved` (other blocks, lead, price rows or
-    /// grouping), `fold_settings`, `coverage` (a snapshot or a gap),
-    /// `history_cut` (a reset, retention moving the window's start or a
-    /// truncation after it) and `unscaled` (coloured with no heat scale). A
-    /// change of outcome or cause also writes `HEATMAP_TAPE_FOLD_CHANGED`
-    /// with `tape` `held_book`.
-    pub held_book_reread_causes: BTreeMap<String, WireU64>,
+    /// Thirty-second chunks of the recorded book sealed for the tape, live or
+    /// held. A tick, or a drag over time already read, adds none.
+    pub tape_tiles_built: WireU64,
     /// What the newest read of a held tape's book cost; absent before one.
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub held_book_read_ms: Option<CanonicalDecimal>,
@@ -361,8 +352,7 @@ pub struct FlowDiagnosisSnapshot {
     /// hold, a pan to other blocks or a tape setting folds
     /// a few pieces a worker pass, so the app never freezes on it; until
     /// whole, the last whole tape stays drawn while it reaches the edge,
-    /// else the marks and book nearest the edge, and a stretch neither
-    /// reaches reads as book still loading. Zero once whole; a fold in pieces
+    /// else the marks nearest the edge beside the whole book. Zero once whole; a fold in pieces
     /// also writes `HEATMAP_TAPE_FOLD_CHANGED` with `tape` `held` and
     /// `outcome` `folding` where it starts, and `folded` where it ends or
     /// `dropped` where the hold let it go.
@@ -446,8 +436,7 @@ impl FlowDiagnosisSnapshot {
             held_tape_continued: WireU64::new(rebuilds.held_tape_continued),
             held_tape_refold_causes: counted(&rebuilds.held_tape_refolded),
             held_tape_fold_ms: milliseconds(rebuilds.held_tape_fold_us),
-            held_book_continued: WireU64::new(rebuilds.held_book_continued),
-            held_book_reread_causes: counted(&rebuilds.held_book_reread),
+            tape_tiles_built: WireU64::new(rebuilds.tape_tiles_built),
             held_book_read_ms: milliseconds(rebuilds.held_book_read_us),
             held_fold_pending_pieces: WireU64::new(rebuilds.held_fold_pending_pieces),
             held_tape_dropped: WireU64::new(rebuilds.held_dropped),

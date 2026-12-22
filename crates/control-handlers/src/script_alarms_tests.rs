@@ -8,7 +8,7 @@ use quantick_stores::script_alarms::{FiredAlert, Raised, ScriptAlarm};
 use serde_json::{Value, json};
 
 struct Host(AlertRuntime);
-impl AlertDefinitionsPort for Host {
+impl AlertDefinitionsPort for &mut Host {
     fn alert_runtime(&mut self) -> &mut AlertRuntime {
         &mut self.0
     }

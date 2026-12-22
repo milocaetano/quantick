@@ -4,9 +4,10 @@
 //! family, so the trader's hand, invoked from the window, and an agent reach
 //! the same handler and journal the same `alerts.changed` row.
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call_with, dock_command, parse};
+use crate::call::{Call, CallCx, CallSpec, dock_call, parse};
 use crate::lend::{Family, Lend};
 use quantick_alerts::{AlertCommand, AlertError, AlertId, AlertSpec, AlertView, CommandResult};
+use quantick_control::registry::CapabilityDescriptor;
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::EmptyInput;
@@ -47,47 +48,24 @@ impl<'a, T: AlertDefinitionsPort + 'a> From<T> for Box<dyn AlertDefinitionsPort 
     }
 }
 
-/// A test window lends itself by reference.
-impl<T: AlertDefinitionsPort + ?Sized> AlertDefinitionsPort for &mut T {
-    fn alert_open(&mut self) -> Result<(), AlertError> {
-        (**self).alert_open()
-    }
-    fn alert_resolve_target(
-        &mut self,
-        selector: schema::DrawingSelector,
-    ) -> Result<quantick_alerts::DurableDrawingRef, schema::TargetResolveError> {
-        (**self).alert_resolve_target(selector)
-    }
-    fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
-        (**self).alert_runtime()
-    }
-}
-
 /// # Errors
 /// A capability is already docked.
 pub fn register<H: Lend<Alerts> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    dock_command::<Open, H, A>(registry, schema::OPEN_COMMAND, schema::publish)?;
-    dock::<List, H, A>(registry)?;
-    dock::<Read, H, A>(registry)?;
-    dock::<Validate, H, A>(registry)?;
-    dock_command::<Create, H, A>(registry, schema::CREATE_COMMAND, schema::publish)?;
-    dock_command::<Edit, H, A>(registry, schema::EDIT_COMMAND, schema::publish)?;
-    dock_command::<Pause, H, A>(registry, schema::PAUSE_COMMAND, schema::publish)?;
-    dock_command::<Resume, H, A>(registry, schema::RESUME_COMMAND, schema::publish)?;
-    dock_command::<Rearm, H, A>(registry, schema::REARM_COMMAND, schema::publish)?;
-    dock_command::<Delete, H, A>(registry, schema::DELETE_COMMAND, schema::publish)?;
-    dock::<History, H, A>(registry)?;
-    dock_command::<ClearHistory, H, A>(registry, schema::CLEAR_HISTORY_COMMAND, schema::publish)?;
-    dock::<ResolveTarget, H, A>(registry)
-}
-
-/// Dock `C` under the schemas the alert contract publishes.
-fn dock<C: Call<H>, H: ?Sized, A: JournalAccess>(
-    registry: &mut ActionRegistry<H, A>,
-) -> Result<(), RegistryError> {
-    dock_call_with::<C, H, A>(registry, schema::publish)
+    dock_call::<Open, H, A>(registry)?;
+    dock_call::<List, H, A>(registry)?;
+    dock_call::<Read, H, A>(registry)?;
+    dock_call::<Validate, H, A>(registry)?;
+    dock_call::<Create, H, A>(registry)?;
+    dock_call::<Edit, H, A>(registry)?;
+    dock_call::<Pause, H, A>(registry)?;
+    dock_call::<Resume, H, A>(registry)?;
+    dock_call::<Rearm, H, A>(registry)?;
+    dock_call::<Delete, H, A>(registry)?;
+    dock_call::<History, H, A>(registry)?;
+    dock_call::<ClearHistory, H, A>(registry)?;
+    dock_call::<ResolveTarget, H, A>(registry)
 }
 
 /// The call one alert definition change runs as, its spec in wire prices.
@@ -142,6 +120,7 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Open {
     type Input = EmptyInput;
     type Answer = Value;
     const SPEC: CallSpec = CallSpec::untraced(schema::OPEN_SPEC);
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         _: EmptyInput,
         host: &mut H,
@@ -200,7 +179,8 @@ pub struct Create;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Create {
     type Input = schema::SpecInput;
     type Answer = Value;
-    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::CREATE));
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::CREATE_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::SpecInput,
         host: &mut H,
@@ -215,7 +195,8 @@ pub struct Edit;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Edit {
     type Input = schema::EditInput;
     type Answer = Value;
-    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::EDIT));
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::EDIT_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::EditInput,
         host: &mut H,
@@ -233,7 +214,8 @@ pub struct Pause;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Pause {
     type Input = schema::RevisionInput;
     type Answer = Value;
-    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::PAUSE));
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::PAUSE_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::RevisionInput,
         host: &mut H,
@@ -252,7 +234,8 @@ pub struct Resume;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Resume {
     type Input = schema::RevisionInput;
     type Answer = Value;
-    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::RESUME));
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::RESUME_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::RevisionInput,
         host: &mut H,
@@ -271,7 +254,8 @@ pub struct Rearm;
 impl<H: Lend<Alerts> + ?Sized> Call<H> for Rearm {
     type Input = schema::RevisionInput;
     type Answer = Value;
-    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::REARM));
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::REARM_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::RevisionInput,
         host: &mut H,
@@ -291,9 +275,10 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Delete {
     type Input = schema::RevisionInput;
     type Answer = Value;
     const SPEC: CallSpec = CallSpec::untraced(schema::removal_spec(
-        schema::DELETE,
+        schema::DELETE_COMMAND.id,
         schema::DELETE_DESCRIPTION,
     ));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::RevisionInput,
         host: &mut H,
@@ -313,9 +298,10 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for ClearHistory {
     type Input = EmptyInput;
     type Answer = Value;
     const SPEC: CallSpec = CallSpec::untraced(schema::removal_spec(
-        schema::CLEAR_HISTORY,
+        schema::CLEAR_HISTORY_COMMAND.id,
         schema::CLEAR_HISTORY_DESCRIPTION,
     ));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         _: EmptyInput,
         host: &mut H,
@@ -355,6 +341,7 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for List {
     type Input = schema::PageInput;
     type Answer = Value;
     const SPEC: CallSpec = CallSpec::untraced(schema::read_spec(schema::LIST));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::PageInput,
         host: &mut H,
@@ -382,6 +369,7 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Read {
     type Input = schema::ReadInput;
     type Answer = Value;
     const SPEC: CallSpec = CallSpec::untraced(schema::read_spec(schema::READ));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::ReadInput,
         host: &mut H,
@@ -404,6 +392,7 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Validate {
     type Input = schema::SpecInput;
     type Answer = Value;
     const SPEC: CallSpec = CallSpec::untraced(schema::read_spec(schema::VALIDATE));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::SpecInput,
         host: &mut H,
@@ -424,6 +413,7 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for History {
     type Input = schema::PageInput;
     type Answer = Value;
     const SPEC: CallSpec = CallSpec::untraced(schema::read_spec(schema::HISTORY));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         input: schema::PageInput,
         host: &mut H,
@@ -454,6 +444,7 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for ResolveTarget {
     type Input = schema::DrawingSelector;
     type Answer = Value;
     const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::TARGET_RESOLVE));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
     fn run<A: JournalAccess>(
         selector: schema::DrawingSelector,
         host: &mut H,

@@ -166,6 +166,7 @@ impl BookEngine {
         self.projection_cache_hits = 0;
         self.settled_revision = 0;
         self.settled_cache = SettledCache::default();
+        self.release_held();
         self.rebuilds = crate::rebuild_cause::RebuildRecord::default();
         self.last_frame = None;
         self.view.price_window = None;

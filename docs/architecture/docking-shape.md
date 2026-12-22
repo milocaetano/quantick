@@ -4,9 +4,9 @@ Every capability is one named call. An agent reaches it through the gateway and 
 
 ## Dock one
 
-1. **Name it** in `crates/control-wire/src/<family>.rs`: the input type, the id, and a `CommandId<Input>` const if a surface will send it. The const ties the id to the input its call decodes, so a surface cannot send the wrong one.
+1. **Name it** in `crates/control-wire/src/<family>.rs`: the input type, the id, and a `CommandId<Input>` const if a surface will send it. The const ties the id to the input its call decodes, so a surface cannot send the wrong one. Build the spec's id from it (`id: MY_COMMAND.id`), so the two cannot name different calls.
 2. **Write the call** in `crates/control-handlers/src/<family>.rs`: `impl<H: Lend<MyFamily> + ?Sized> Call<H> for MyInput`, with a `CallSpec` and `run`. `CallSpec::traced` puts the call in a replay's control trace, `journaled` does that and leaves one journal row for each success, and `untraced` does neither. A call that journals only when something moved records its own row inside `run`.
-3. **Dock it** in the family's free `register` fn with `dock_call`. Use `dock_command` when it has a `CommandId`, so the two cannot name different calls.
+3. **Dock it** in the family's free `register` fn with `dock_call`. What the spec cannot say (a version, a schema, a posture) goes in the call's `PUBLISH`.
 4. **Send it by hand** as an `Invoke`: a surface returns `HostEffect::Hand(invoke)`, a menu row or shortcut records `MenuCommand::Invoke`, and window code calls `shell_runtime::hand_calls::run` or `run_all`, which toasts a refusal. If the hand may do what an agent may not, check `cx.by_hand()` in the call and test both.
    Every one of these is the same path; see [One path from the hand](#one-path-from-the-hand).
 5. **List what an agent reads**: `READBACKS` and `BEHAVIOURS` beside the call.

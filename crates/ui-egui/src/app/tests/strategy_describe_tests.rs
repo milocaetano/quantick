@@ -22,7 +22,7 @@ impl Dispatch for QuantickApp {
     }
 }
 
-const ORACLE: &str = include_str!("../../../../pine/tests/fixtures/alarms/renko_poc_flip.pine");
+const ORACLE: &str = include_str!("../../../scripts/renko_poc_flip.js");
 fn configured(endpoint: &str, key: &str) -> Worker {
     let dir = crate::scratch::ScratchDir::new("strategy-config");
     let path = dir.join("feeds.toml");
@@ -382,7 +382,7 @@ fn named_calls_share_ui_state_and_retry_safely() {
         ("read", json!({})),
         ("submit", json!({"revision":"0","text":"alarm"})),
         ("cancel", json!({"revision":"0"})),
-        ("save", json!({"revision":"0","id":"my.pine"})),
+        ("save", json!({"revision":"0","id":"my.js"})),
     ] {
         let result = denied.call(&mut app, &ctx, op, payload, op);
         assert_eq!(
@@ -438,7 +438,7 @@ fn named_calls_share_ui_state_and_retry_safely() {
             .unwrap()
             .summary
     );
-    let sensitive = json!({"revision":read["result"]["revision"],"id":"fixture-credential.pine"});
+    let sensitive = json!({"revision":read["result"]["revision"],"id":"fixture-credential.js"});
     let refused = client.call(&mut app, &ctx, "save", sensitive, "rejected-save");
     assert_eq!(
         refused["error"]["message"],
@@ -457,10 +457,10 @@ fn named_calls_share_ui_state_and_retry_safely() {
             .script_readings()
             .is_empty()
     );
-    assert!(!dir.join("fixture-credential.pine").exists());
-    let input = json!({"revision":read["result"]["revision"],"id":"mcp.pine"});
+    assert!(!dir.join("fixture-credential.js").exists());
+    let input = json!({"revision":read["result"]["revision"],"id":"mcp.js"});
     let saved = client.call(&mut app, &ctx, "save", input.clone(), "save");
-    assert_eq!(saved["result"]["saved_id"], "mcp.pine", "{saved}");
+    assert_eq!(saved["result"]["saved_id"], "mcp.js", "{saved}");
     assert_eq!(
         client.call(&mut app, &ctx, "save", input, "save")["result"],
         saved["result"]
