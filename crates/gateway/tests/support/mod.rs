@@ -94,7 +94,11 @@ fn counting_actions() -> ActionRegistry<TestHost, TestAccess> {
         pagination: None,
     });
     actions
-        .register(descriptor, count)
+        .register(
+            descriptor,
+            count,
+            quantick_control_host::actions::ReplayTrace::Recorded,
+        )
         .expect("the action docks");
     actions
 }

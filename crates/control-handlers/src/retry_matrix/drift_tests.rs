@@ -148,7 +148,11 @@ fn contract() -> ObserverContract<(), ()> {
         settings,
     ] {
         actions
-            .register(descriptor, acts)
+            .register(
+                descriptor,
+                acts,
+                quantick_control_host::actions::ReplayTrace::Recorded,
+            )
             .expect("the action docks");
     }
     ObserverContract::new(

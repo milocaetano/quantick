@@ -23,7 +23,7 @@
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::axis_pane::AxisPane;
-use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::chart::ChartPort;
 use crate::chart_settings::ChartLook;
 use crate::lend::Lend;
@@ -75,8 +75,8 @@ pub fn trade_display_snapshot(display: TradeDisplay) -> TradeDisplaySnapshot {
 pub fn register<H: Aliased + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    dock_call_with::<PaneMenuV1, _, _>(registry, v1_edit)?;
-    dock_call_with::<PaneMenuChoice, _, _>(registry, v2_edit)?;
+    dock_call::<PaneMenuV1, _, _>(registry)?;
+    dock_call::<PaneMenuChoice, _, _>(registry)?;
     dock_call::<PriceTagProgressInput, _, _>(registry)?;
     dock_call::<PriceAxisFlipInput, _, _>(registry)
 }
@@ -99,6 +99,7 @@ impl<H: Lend<ChartLook> + ?Sized> Call<H> for PaneMenuChoice {
     type Input = Self;
     type Answer = Self;
     const SPEC: CallSpec = CallSpec::untraced(PANE_MENU_INVOKE);
+    const PUBLISH: fn(&mut CapabilityDescriptor) = v2_edit;
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -118,6 +119,7 @@ impl<H: Lend<ChartLook> + ?Sized> Call<H> for PaneMenuV1 {
     type Input = PaneMenuChoice;
     type Answer = PaneMenuChoice;
     const SPEC: CallSpec = CallSpec::untraced(PANE_MENU_INVOKE);
+    const PUBLISH: fn(&mut CapabilityDescriptor) = v1_edit;
 
     fn run<A: JournalAccess>(
         input: PaneMenuChoice,

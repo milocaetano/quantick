@@ -16,7 +16,7 @@
 //! layout book through the [`Layouts`] family's [`LayoutOwner`] and each tab through [`LayoutTab`],
 //! whose every act is the one the window's own gesture makes.
 
-use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use crate::owner_fault::OwnerFault;
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
@@ -304,7 +304,7 @@ pub fn register<H: Lend<Layouts> + ?Sized, A: JournalAccess>(
     both::<ApplyPresetInput, H, A>(registry)?;
     both::<MovePaneInput, H, A>(registry)?;
     dock_call::<ResizeInput, _, _>(registry)?;
-    dock_call_with::<v2::ResizeInputV2, _, _>(registry, v2::versioned)?;
+    dock_call::<v2::ResizeInputV2, _, _>(registry)?;
     both::<Fold<false, true>, H, A>(registry)?;
     both::<Fold<false, false>, H, A>(registry)?;
     both::<Fold<true, true>, H, A>(registry)?;
@@ -331,7 +331,7 @@ where
     A: JournalAccess,
 {
     dock_call::<C, H, A>(registry)?;
-    dock_call_with::<v2::V2<C>, H, A>(registry, v2::versioned)
+    dock_call::<v2::V2<C>, H, A>(registry)
 }
 
 /// The tab a call resolved, or the refusal every tab-scoped action gives

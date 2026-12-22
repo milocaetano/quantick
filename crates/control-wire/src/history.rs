@@ -117,7 +117,7 @@ pub struct HistoryLoadSnapshot {
 }
 
 pub const LOAD: Spec = Spec {
-    id: LOAD_CAPABILITY_ID,
+    id: LOAD_COMMAND.id,
     module: RECOVERY_MODULE_ID,
     title: "Load a chart's history back to a target",
     description: "The History button's press: `hours:N` loads N more hours of traded time before the oldest print (nights and weekends crossed, not counted); `sessions:N` loads back to the open of the Nth previous session, found from the tape's overnight gaps and counted from the live edge (24 h of tape per day on a market that never closes). Pages are fetched one at a time and the chart is rebuilt once when the run ends, so the visible bars hold still while it loads. A press while the session is still loading is queued; a press while a run pages starts nothing new. Budgets scale with the target and the run ends partial, with the reason, rather than claiming a target it did not reach. Progress and the outcome read in feed.status as tabs[].history_load and tabs[].history_reach_note.",
@@ -130,7 +130,7 @@ pub const LOAD: Spec = Spec {
 };
 
 pub const CANCEL: Spec = Spec {
-    id: CANCEL_CAPABILITY_ID,
+    id: CANCEL_COMMAND.id,
     module: RECOVERY_MODULE_ID,
     title: "Stop loading a chart's history",
     description: "The loading History button's click (or Esc): stops the run where it stands and keeps every page that arrived; the chart is rebuilt once with them and the note says where it stopped and how far it got. A queued press is dropped. Cancelling when nothing runs changes nothing.",

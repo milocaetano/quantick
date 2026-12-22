@@ -6,7 +6,7 @@
 //! and disarms its strategies, so the switch is journaled with who made it and
 //! the pair it left: an assistant's switch never reads as the trader's own.
 
-use crate::call::{Call, CallCx, CallSpec, answer, dock_call, dock_command};
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
 use quantick_control::id::{ModuleId, SnapshotScopeId};
 use quantick_control::registry::ModuleDescriptor;
 use quantick_control_host::actions::ActionRegistry;
@@ -848,7 +848,7 @@ impl<H: MarketTabHost + ?Sized> Call<H> for TabMarketSetInput {
     type Answer = TabMarketSetResult;
 
     const SPEC: CallSpec = CallSpec::traced(Spec {
-        id: TAB_MARKET_SET_CAPABILITY_ID,
+        id: TAB_MARKET_SET_COMMAND.id,
         module: TAB_MODULE_ID,
         title: "Switch a tab to another market",
         description: "Puts the tab on a configured feed and symbol, as the toolbar's market button and the Open a market palette's switch mode do. It is feed.source.set under the tab's market names: the same checks, the same switch and the same `feed.source.changed` journal row naming the caller. The tab keeps its workspace and pane layout; each market keeps its own drawings, so switching back shows the first market's again. Refuses while replay owns the tab and for a pair feed.status.sources does not list. Repeating the market the tab shows is a no-op; a switch the tab's source owner does not apply answers `changed: false` with its `refusal`. Requires cockpit.recover like feed.source.set.",
@@ -874,7 +874,7 @@ where
     A: JournalAccess,
 {
     dock_call::<FeedSourceInput, _, _>(registry)?;
-    dock_command::<TabMarketSetInput, _, _>(registry, TAB_MARKET_SET_COMMAND, |_| {})
+    dock_call::<TabMarketSetInput, _, _>(registry)
 }
 
 /// What the window reads the `feed.status` scope through: its tabs' feeds,

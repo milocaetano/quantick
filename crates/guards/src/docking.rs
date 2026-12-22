@@ -171,7 +171,7 @@ pub const CONVERTED: &[Converted] = &[
         files: &["crates/control-handlers/src/alerts.rs"],
         refused: &[
             "lent_host!",
-            "register_outside_replay",
+            ".register(",
             "register_typed",
             "register_typed_outside_replay",
             "action!",
@@ -191,7 +191,7 @@ pub const CONVERTED: &[Converted] = &[
         ],
         refused: &[
             "lent_host!",
-            "register_outside_replay",
+            ".register(",
             "register_typed",
             "register_typed_outside_replay",
             "action!",
@@ -214,7 +214,7 @@ pub const CONVERTED: &[Converted] = &[
         ],
         refused: &[
             "lent_host!",
-            "register_outside_replay",
+            ".register(",
             "register_typed",
             "register_typed_outside_replay",
             "action!",
@@ -230,19 +230,19 @@ pub const CONVERTED: &[Converted] = &[
     Converted {
         family: "notify",
         files: &["crates/control-handlers/src/notify.rs"],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["AttentionHost", "UiCommand::ShowToast"],
     },
     Converted {
         family: "widgets",
         files: &["crates/control-handlers/src/widgets.rs"],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["WidgetHost", "WindowAct::CloseWidget"],
     },
     Converted {
         family: "drawing_magnet",
         files: &["crates/control-handlers/src/drawing_magnet.rs"],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["RailMagnetHost", "WindowAct::SetRailMagnet"],
     },
     Converted {
@@ -259,7 +259,6 @@ pub const CONVERTED: &[Converted] = &[
         refused: &[
             "lent_host!",
             ".register(",
-            "register_outside_replay",
             "register_typed",
             "register_typed_outside_replay",
             "journal_answer",
@@ -273,13 +272,13 @@ pub const CONVERTED: &[Converted] = &[
             "crates/control-handlers/src/desk.rs",
             "crates/control-handlers/src/deal_recording.rs",
         ],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["DeskHost", "UiCommand::Desk", "UiCommand::Settings"],
     },
     Converted {
         family: "orderflow_settings",
         files: &["crates/control-handlers/src/orderflow_settings.rs"],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["OrderflowSettingsHost", "UiCommand::OpenOrderFlowPanel"],
     },
     Converted {
@@ -294,7 +293,7 @@ pub const CONVERTED: &[Converted] = &[
             "crates/control-handlers/src/window_act.rs",
             "crates/control-handlers/src/window_surface.rs",
         ],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["WindowHost", "UiCommand::Window"],
     },
     Converted {
@@ -303,7 +302,7 @@ pub const CONVERTED: &[Converted] = &[
             "crates/control-handlers/src/canvas.rs",
             "crates/control-handlers/src/canvas/owner.rs",
         ],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["CanvasHost", "UiCommand::Canvas"],
     },
     Converted {
@@ -317,7 +316,6 @@ pub const CONVERTED: &[Converted] = &[
         refused: &[
             "lent_host!",
             ".register(",
-            "register_outside_replay",
             "register_typed",
             "register_typed_outside_replay",
             "journal_answer",
@@ -333,7 +331,6 @@ pub const CONVERTED: &[Converted] = &[
         refused: &[
             "lent_host!",
             ".register(",
-            "register_outside_replay",
             "register_typed",
             "register_typed_outside_replay",
             "journal_answer",
@@ -346,7 +343,6 @@ pub const CONVERTED: &[Converted] = &[
         refused: &[
             "lent_host!",
             ".register(",
-            "register_outside_replay",
             "register_resolved",
             "register_typed",
         ],
@@ -355,12 +351,7 @@ pub const CONVERTED: &[Converted] = &[
     Converted {
         family: "replay",
         files: &["crates/control-handlers/src/replay.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &["ReplayHost"],
     },
     Converted {
@@ -369,13 +360,7 @@ pub const CONVERTED: &[Converted] = &[
             "crates/control-handlers/src/journal_sessions.rs",
             "crates/control-handlers/src/session_reports.rs",
         ],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "spec_descriptor",
-            "PaperHost",
-        ],
+        refused: &["lent_host!", ".register(", "spec_descriptor", "PaperHost"],
         retired: &[],
     },
     Converted {
@@ -384,7 +369,6 @@ pub const CONVERTED: &[Converted] = &[
         refused: &[
             "lent_host!",
             ".register(",
-            "register_outside_replay",
             "register_typed",
             "journal_answer",
             "spec_descriptor",
@@ -397,7 +381,6 @@ pub const CONVERTED: &[Converted] = &[
         refused: &[
             "lent_host!",
             ".register(",
-            "register_outside_replay",
             "register_typed",
             "journal_answer",
             "spec_descriptor",
@@ -407,167 +390,97 @@ pub const CONVERTED: &[Converted] = &[
     Converted {
         family: "strategy_describe",
         files: &["crates/control-handlers/src/strategy_describe.rs"],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["StrategyDescribeHost", "UiCommand::DescribeStrategy"],
     },
     Converted {
         family: "strategy_desk",
         files: &["crates/control-handlers/src/strategy_desk.rs"],
-        refused: &["lent_host!", ".register(", "register_outside_replay"],
+        refused: &["lent_host!", ".register("],
         retired: &["UiCommand::StrategyDesk"],
     },
     Converted {
         family: "bubble_preset",
         files: &["crates/control-handlers/src/bubble_preset.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "bubble_save",
         files: &["crates/control-handlers/src/bubble_save.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "bubble_scale",
         files: &["crates/control-handlers/src/bubble_scale.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "heatmap_look_set",
         files: &["crates/control-handlers/src/heatmap_look_set.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "opening_scale",
         files: &["crates/control-handlers/src/opening_scale.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "price_axis",
         files: &["crates/control-handlers/src/price_axis.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "time_axis",
         files: &["crates/control-handlers/src/time_axis.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "tape_fold",
         files: &["crates/control-handlers/src/tape_fold.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "tape_market_fold",
         files: &["crates/control-handlers/src/tape_market_fold.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "tape_view_set",
         files: &["crates/control-handlers/src/tape_view_set.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "drawing_object",
         files: &["crates/control-handlers/src/drawing_object.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "home_tab",
         files: &["crates/control-handlers/src/home_tab.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &["HomeTabHost"],
     },
     Converted {
         family: "drawing_position",
         files: &["crates/control-handlers/src/drawing_position.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &["DrawingDefaultsHost"],
     },
     Converted {
         family: "native_window",
         files: &["crates/control-handlers/src/native_window.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
@@ -576,7 +489,6 @@ pub const CONVERTED: &[Converted] = &[
         refused: &[
             "lent_host!",
             ".register(",
-            "register_outside_replay",
             "register_typed",
             "register_typed_outside_replay",
             "journal_answer",
@@ -591,12 +503,7 @@ pub const CONVERTED: &[Converted] = &[
     Converted {
         family: "market_switch",
         files: &["crates/control-handlers/src/market_switch.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &["SwitchHost"],
     },
     Converted {
@@ -605,23 +512,13 @@ pub const CONVERTED: &[Converted] = &[
             "crates/control-handlers/src/contract_roll.rs",
             "crates/control-handlers/src/contract_roll/unlisted.rs",
         ],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
         family: "recovery",
         files: &["crates/control-handlers/src/recovery.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_outside_replay",
-            "register_typed",
-        ],
+        refused: &["lent_host!", ".register(", "register_typed"],
         retired: &[],
     },
     Converted {
@@ -751,11 +648,9 @@ fn registrations(text: &[u8]) -> usize {
     };
     occurrences(text, ".register(").count()
         + [
-            "register_outside_replay",
             "register_typed",
             "register_typed_outside_replay",
             "register_resolved",
-            "register_resolved_outside_replay",
         ]
         .into_iter()
         .map(called)

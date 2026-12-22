@@ -10,6 +10,7 @@ use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::PersistError;
 use quantick_control::envelope::ActorContext;
 use quantick_control::error::codes;
+use quantick_control_wire::market_palette::LIST_COMMAND;
 use quantick_control_wire::market_palette::default_bar_size;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;

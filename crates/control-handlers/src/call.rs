@@ -20,7 +20,6 @@ use quantick_control::{
 use quantick_control_host::actions::{ActionRegistry, ActionResolver, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
-use quantick_control_wire::command::CommandId;
 use quantick_control_wire::held::Invariant as _;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
@@ -97,6 +96,10 @@ pub trait Call<H: ?Sized> {
 
     const SPEC: CallSpec;
 
+    /// What [`dock_call`] edits into the descriptor before it docks it: a
+    /// version, a schema or a posture the spec cannot say.
+    const PUBLISH: fn(&mut CapabilityDescriptor) = |_| {};
+
     /// Run the call on `host`.
     ///
     /// # Errors
@@ -164,56 +167,9 @@ where
     H: ?Sized,
     A: JournalAccess,
 {
-    dock_call_with::<C, H, A>(registry, |_| {})
-}
-
-/// [`dock_call`], with `edit` applied to the descriptor first: the posture
-/// only the host knows when it docks, such as whether a provider is set up.
-///
-/// # Errors
-///
-/// The capability is already docked.
-pub fn dock_call_with<C, H, A>(
-    registry: &mut ActionRegistry<H, A>,
-    edit: fn(&mut CapabilityDescriptor),
-) -> Result<(), RegistryError>
-where
-    C: Call<H>,
-    H: ?Sized,
-    A: JournalAccess,
-{
     let mut descriptor = spec_descriptor::<C::Input, C::Answer>(&C::SPEC.spec);
-    edit(&mut descriptor);
-    match C::SPEC.replay {
-        ReplayTrace::Recorded => registry.register(descriptor, erased::<C, H, A>),
-        ReplayTrace::Excluded => registry.register_outside_replay(descriptor, erased::<C, H, A>),
-    }
-}
-
-/// [`dock_call_with`], for the call a surface invokes by `command`: the id's
-/// input type is the call's own, and an id naming another call docks nothing.
-///
-/// # Errors
-///
-/// The capability is already docked, or `command` names another call.
-pub fn dock_command<C, H, A>(
-    registry: &mut ActionRegistry<H, A>,
-    command: CommandId<C::Input>,
-    edit: fn(&mut CapabilityDescriptor),
-) -> Result<(), RegistryError>
-where
-    C: Call<H>,
-    H: ?Sized,
-    A: JournalAccess,
-{
-    if command.id != C::SPEC.spec.id {
-        let id = command.id.to_owned();
-        return Err(RegistryError::Unknown {
-            kind: "command",
-            id,
-        });
-    }
-    dock_call_with::<C, H, A>(registry, edit)
+    (C::PUBLISH)(&mut descriptor);
+    registry.register(descriptor, erased::<C, H, A>, C::SPEC.replay)
 }
 
 /// A call whose input is settled against the window before it runs: the
@@ -247,17 +203,13 @@ where
     let resolve: ActionResolver<H> =
         |host, _actor, input| answer(&C::resolve(parse(&input)?, host)?);
     let schema = quantick_control::schema::generated_schema::<C::Input>();
-    match C::SPEC.replay {
-        ReplayTrace::Recorded => {
-            registry.register_resolved(descriptor, erased::<C, H, A>, resolve, schema)
-        }
-        ReplayTrace::Excluded => registry.register_resolved_outside_replay(
-            descriptor,
-            erased::<C, H, A>,
-            resolve,
-            schema,
-        ),
-    }
+    registry.register_resolved(
+        descriptor,
+        erased::<C, H, A>,
+        resolve,
+        schema,
+        C::SPEC.replay,
+    )
 }
 
 /// The handler [`dock_call`] docks for `C`, for a test that drives one call.

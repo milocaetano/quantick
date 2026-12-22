@@ -20,12 +20,13 @@
 //! per frame.
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
     quick_range::{Action, Owner, PlaceRequest, RangeContext},
 };
+use quantick_control::registry::CapabilityDescriptor;
 use quantick_control::{
     annotation::{
         ANCHORED_VWAP_CAPABILITY_ID, ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_MODULE_ID,
@@ -457,9 +458,7 @@ where
     chart::<12, H, A>(registry)?;
     chart::<13, H, A>(registry)?;
     chart::<14, H, A>(registry)?;
-    dock_call_with::<HorizontalLevels, _, _>(registry, |descriptor| {
-        descriptor.version = HORIZONTAL_LEVELS_CAPABILITY_VERSION;
-    })?;
+    dock_call::<HorizontalLevels, _, _>(registry)?;
     dock_call::<RemoveAnnotation, _, _>(registry)
 }
 
@@ -469,7 +468,7 @@ where
     H: Lend<Annotate> + ?Sized,
     A: JournalAccess,
 {
-    dock_call_with::<Chart<N>, H, A>(registry, |descriptor| descriptor.version = CHART[N].2)
+    dock_call::<Chart<N>, H, A>(registry)
 }
 
 impl<H: Lend<Annotate> + ?Sized, const N: usize> Call<H> for Place<N> {
@@ -490,6 +489,7 @@ impl<H: Lend<Annotate> + ?Sized, const N: usize> Call<H> for Chart<N> {
     type Input = ChartAnnotationInput;
     type Answer = ChartAnnotationResult;
     const SPEC: CallSpec = CHART[N].0;
+    const PUBLISH: fn(&mut CapabilityDescriptor) = |descriptor| descriptor.version = CHART[N].2;
 
     fn run<A: JournalAccess>(
         input: ChartAnnotationInput,
@@ -508,6 +508,9 @@ impl<H: Lend<Annotate> + ?Sized> Call<H> for HorizontalLevels {
         "Place horizontal levels",
         "Draws a horizontal line at the top and at the bottom price of two chart coordinates; one line when both prices are equal.",
     );
+    const PUBLISH: fn(&mut CapabilityDescriptor) = |descriptor| {
+        descriptor.version = HORIZONTAL_LEVELS_CAPABILITY_VERSION;
+    };
 
     fn run<A: JournalAccess>(
         input: ChartAnnotationInput,

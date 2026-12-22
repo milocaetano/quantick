@@ -4,11 +4,11 @@
 //! judges its outcome; the act runs on the tab through [`run_history`].
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_command};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_wire::history::{
-    CANCEL, CANCEL_COMMAND, HistoryCancelInput, HistoryCancelResult, HistoryLoadInput,
-    HistoryLoadResult, HistoryLoadSnapshot, LOAD, LOAD_COMMAND,
+    CANCEL, HistoryCancelInput, HistoryCancelResult, HistoryLoadInput, HistoryLoadResult,
+    HistoryLoadSnapshot, LOAD,
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::{HistoryAct, HistoryOutcome, HistoryReply};
@@ -37,8 +37,8 @@ where
     H: MarketTabHost + ?Sized,
     A: JournalAccess,
 {
-    dock_command::<Load, H, A>(registry, LOAD_COMMAND, |_| {})?;
-    dock_command::<Cancel, H, A>(registry, CANCEL_COMMAND, |_| {})
+    dock_call::<Load, H, A>(registry)?;
+    dock_call::<Cancel, H, A>(registry)
 }
 
 /// A refusal that names the field, what was sent and what is accepted.

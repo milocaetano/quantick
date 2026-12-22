@@ -23,7 +23,7 @@ struct Host {
     runtime: quantick_stores::alerts::AlertRuntime,
     resolutions: usize,
 }
-impl AlertDefinitionsPort for Host {
+impl AlertDefinitionsPort for &mut Host {
     fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
         &mut self.runtime
     }
