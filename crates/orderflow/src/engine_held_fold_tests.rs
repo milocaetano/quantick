@@ -110,13 +110,12 @@ struct Passes {
 /// Project `ask` until the held tape is whole, as the worker comes back for
 /// it, checking each pass against its bound: at most
 /// [`HELD_FOLD_PIECES_PER_PASS`] pieces of marks, and the pieces left
-/// shrinking by at most what the book reads a pass.
+/// shrinking by at most as many.
 fn until_whole(
     session: &mut Session,
     ask: impl Fn(&Session) -> ProjectionRequest,
     row: &str,
 ) -> Passes {
-    let book_pieces = FoldStep::book_pieces(HELD_FOLD_PIECES_PER_PASS) as u64;
     let mut passes = Passes {
         count: 0,
         folded: 0,
@@ -138,7 +137,7 @@ fn until_whole(
         if let Some(before) = pending {
             let read = before - rebuilds.held_fold_pending_pieces.min(before);
             assert!(
-                read <= book_pieces,
+                read <= HELD_FOLD_PIECES_PER_PASS as u64,
                 "row {row}: pass {} read {read} pieces",
                 passes.count
             );
@@ -193,15 +192,6 @@ fn draws_its_edge(tape: &PastTape, row: &str) {
             .any(|mark| mark.last_timestamp_ms >= from && mark.first_timestamp_ms <= until),
         "row {row}: no mark in the last minute"
     );
-    // Wherever the book is drawn, its prints are too: every five seconds
-    // of it up to the edge holds a mark on this dense tape.
-    for at in (heat.from_ms..heat.until_ms.min(tape.end_ms)).step_by(5_000) {
-        assert!(
-            (tape.projection.aggressions.iter())
-                .any(|mark| mark.last_timestamp_ms >= at && mark.first_timestamp_ms < at + 5_000),
-            "row {row}: book without prints at {at}"
-        );
-    }
 }
 
 /// Every mark and band of `partial` in the minute its fold started with is
@@ -394,11 +384,10 @@ fn a_pan_across_a_block_boundary_folds_only_the_new_block() {
     }
 }
 
-/// A lead the divider moved and a tape window a wheel notch moved, each
-/// while the tape is held whole: the held tape is folded and read again in
-/// bounded passes, never in one, while the whole tape before stays drawn,
-/// and ends on the tape a fold at once draws. A price-axis move or zoom
-/// alone is read in one pass: a book read on other rows may not stand in.
+/// A tape window a wheel notch moved while the tape is held whole folds its
+/// marks again in bounded passes, never in one, while the whole tape before
+/// stays drawn, and ends on the tape a fold at once draws. A lead the divider
+/// moved, a price-axis move or a zoom reads only the book, in one pass.
 #[test]
 fn a_held_change_folds_again_in_pieces() {
     let shifted = |session: &Session| {
@@ -444,7 +433,7 @@ fn a_held_change_folds_again_in_pieces() {
         let again = until_whole(&mut session, ask, row);
         assert_eq!(
             again.count > 1,
-            !matches!(row, "axis" | "zoom"),
+            row == "window",
             "row {row}: folded again in {} passes",
             again.count
         );

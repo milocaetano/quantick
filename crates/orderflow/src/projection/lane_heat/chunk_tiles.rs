@@ -1,21 +1,25 @@
-//! The exact lane's past book, sealed in fixed market-time chunks.
+//! The recorded book, sealed in fixed market-time chunks: the one reader of
+//! the exact live lane and of a tape held in the past.
 //!
 //! Contract: market time is cut into [`CHUNK_MS`] chunks aligned to zero. A
 //! chunk is sealed once the book has passed its end: its runs are final
 //! there. It is swept once into a tile over a price band around the window,
 //! each band coloured on the scale in force when it began, never on what
 //! the window shows, and kept under the chunk's span, the grouping, the
-//! band and what colour reads ([`ColourKey`]). A frame places the sealed
-//! chunks it shows from their tiles; only the open chunk, and a stretch the
-//! history's floor cuts, are swept fresh. Every chunk, sealed or fresh,
-//! draws at most [`ChunkCut::tile_cap`] of the bands the window shows of
-//! it, strongest first in one order ([`rank`]), so sealing a chunk changes
-//! nothing drawn: a band can leave only while its chunk is open, for a
-//! stronger one there. So a pan along the lane builds
-//! only the chunk it brings in, and a vertical pan inside the band builds
-//! none. Tiles are a cache: the history's runs stay the store, and only
-//! the chunks within a window of the lane's are kept. Owner: the live lane
-//! (`lane_heat`).
+//! band and what colour reads ([`ColourKey`]). Retention truncating the
+//! history behind a sealed chunk never recolours it. A read places the sealed
+//! chunks its window touches from their tiles; only the open chunk, and a
+//! stretch the history's floor cuts, are swept fresh. Every chunk, sealed or
+//! fresh, draws at most [`ChunkCut::tile_cap`] of its bands on the window's
+//! rows, strongest first in one order ([`rank`]), whatever part of it the
+//! window shows: sealing a chunk or sliding the window changes nothing
+//! drawn, and a band can leave only while its chunk is open, for a stronger
+//! one there. So the same window reads the same bands live or held, a pan
+//! builds only the chunks no read built before, and a vertical pan inside
+//! the band builds none. Tiles are a cache of at most [`MAX_KEPT_BANDS`],
+//! least recently read out first: the history's runs stay the store. Owner:
+//! the live lane (`lane_heat`), which lends it to the held book
+//! (`tape/held/past_book.rs`).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -23,17 +27,29 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 
 use crate::LiquidityHistory;
+use crate::cache_epoch::CacheEpoch;
 use crate::config::HeatmapConfig;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
-use crate::history::{CoverageSegment, HeatScale, RestingSide};
-use crate::projection::heat_blocks::{ColourKey, restart_scale};
-use crate::projection::heat_cells::{DraftCell, HeatKey, PriceRows, coloured};
+use crate::history::{CoverageSegment, RestingSide};
+use crate::projection::heat_blocks::{ColourKey, settled_settings};
+use crate::projection::heat_cells::{DraftCell, HeatKey, PriceRows, coloured, row_levels};
 use crate::projection::model::{HeatmapCell, PriceWindow};
-use crate::timeline::BarTimeline;
 
 /// A band's place in the order one sweep of the window lists its run in:
 /// start (clipped to the window), end, generation, ask side, bucket.
-pub(super) type Order = (i64, i64, u64, bool, Decimal);
+pub(in crate::projection) type Order = (i64, i64, u64, bool, Decimal);
+
+/// `run`'s [`Order`].
+pub(in crate::projection) fn order_of(run: &VisualLiquidityRun) -> Order {
+    let ask = run.side == RestingSide::Ask;
+    (
+        run.start_ms,
+        run.end_ms,
+        run.generation,
+        ask,
+        run.price_bucket,
+    )
+}
 
 /// The span of one sealed chunk of market time.
 pub(crate) const CHUNK_MS: i64 = 30_000;
@@ -41,6 +57,10 @@ pub(crate) const CHUNK_MS: i64 = 30_000;
 /// The tiles one chunk keeps at once, one per grouping or band, so a zoom
 /// back finds them.
 const TILES_PER_CHUNK: usize = 3;
+
+/// The bands kept over all tiles, about 24 MB: hours of a book drawn at the
+/// default cap, so a held tape dragged back over what was read reads tiles.
+const MAX_KEPT_BANDS: usize = 400_000;
 
 /// One band of a sealed chunk: a run cut at the chunk's edges, coloured.
 /// Its times are milliseconds after the chunk's start, which a
@@ -65,10 +85,6 @@ struct Tile {
     /// The prices swept: a window inside them reads every row it shows.
     band: (Decimal, Decimal),
     colour: ColourKey,
-    /// When the chunk's oldest band last changed size.
-    oldest_since_ms: i64,
-    /// [`restart_scale`] when the tile was built.
-    restarted: Option<Option<HeatScale>>,
     bands: Vec<Band>,
     ranked: Vec<u32>,
 }
@@ -83,145 +99,244 @@ impl Tile {
     }
 }
 
-/// What a frame places its sealed chunks against.
-pub(super) struct ChunkCut<'a> {
-    pub(super) history: &'a LiquidityHistory,
-    pub(super) config: &'a HeatmapConfig,
-    pub(super) timeline: &'a BarTimeline,
-    pub(super) grouping: EffectiveGrouping,
-    pub(super) prices: PriceWindow,
-    pub(super) key: HeatKey<'a>,
-    pub(super) colour: ColourKey,
-    /// The lane's window, its start raised to the retention floor.
-    pub(super) start_ms: i64,
-    pub(super) end_ms: i64,
+/// The window a read places the book's chunks on.
+pub(in crate::projection) struct ChunkCut<'a> {
+    history: &'a LiquidityHistory,
+    grouping: EffectiveGrouping,
+    prices: PriceWindow,
+    /// The market time the tape shows, which shares the cell cap out.
+    window_ms: i64,
+    /// What is read, its start raised to the retention floor.
+    start_ms: i64,
+    end_ms: i64,
+    /// Where a run still open is drawn to.
+    open_run_end_ms: i64,
 }
 
-impl ChunkCut<'_> {
+impl<'a> ChunkCut<'a> {
+    pub(in crate::projection) fn new(
+        history: &'a LiquidityHistory,
+        (grouping, prices): (EffectiveGrouping, PriceWindow),
+        window_ms: i64,
+        (start_ms, end_ms): (i64, i64),
+        open_run_end_ms: i64,
+    ) -> Self {
+        let start_ms = history
+            .retention_start_ms()
+            .map_or(start_ms, |retained| retained.max(start_ms));
+        Self {
+            history,
+            grouping,
+            prices,
+            window_ms,
+            start_ms,
+            end_ms,
+            open_run_end_ms,
+        }
+    }
+
+    fn config(&self) -> &'a HeatmapConfig {
+        self.history.config()
+    }
+
+    pub(in crate::projection) fn heat_key(&self) -> HeatKey<'a> {
+        HeatKey {
+            scales: self.history,
+            row_levels: row_levels(self.config(), self.grouping),
+        }
+    }
+
     /// The most bands one chunk places: the window's cap over the chunks a
-    /// lane of this span can show and one share for the current book,
+    /// tape of this span can show and one share for the current book,
     /// rounded up to a power of two, so the chunks never take the whole cap
     /// and a pan keeps the share. At least one: a cap below one band a
     /// chunk is then cut across the window (`lane_heat`).
-    pub(super) fn tile_cap(&self) -> usize {
-        let Some((lane_start_ms, lane_end_ms)) = self.timeline.lane_bounds_ms() else {
-            return self.config.max_visible_cells;
-        };
-        let span = (lane_end_ms - lane_start_ms).max(0);
+    fn tile_cap(&self) -> usize {
+        let span = self.window_ms.max(0);
         let shown = usize::try_from((span + CHUNK_MS - 1) / CHUNK_MS + 2).unwrap_or(usize::MAX);
-        (self.config.max_visible_cells / shown.next_power_of_two()).max(1)
+        (self.config().max_visible_cells / shown.next_power_of_two()).max(1)
+    }
+
+    /// The runs of `stretches`, each inside one chunk, swept fresh and
+    /// capped as their chunk's tile is, then cut at the window's start; adds
+    /// what the cap left out to `dropped`.
+    fn sweep_fresh(
+        &self,
+        stretches: impl IntoIterator<Item = (i64, i64)>,
+        rows: &mut PriceRows,
+        dropped: &mut usize,
+    ) -> Vec<VisualLiquidityRun> {
+        let mut fresh = Vec::new();
+        for (from_ms, to_ms) in stretches {
+            let window = GroupingWindow {
+                start_ms: from_ms,
+                end_ms: to_ms,
+                open_run_end_ms: self.open_run_end_ms,
+                price_low: self.prices.low,
+                price_high: self.prices.high,
+            };
+            let mut runs = sweep(self.history, self.grouping, window);
+            runs.retain(|run| run.end_ms > run.start_ms && rows.get(run.price_bucket).is_some());
+            let ranked = |&at: &usize| {
+                let run: &VisualLiquidityRun = &runs[at];
+                rank(
+                    run.quantity,
+                    run.generation,
+                    run.price_bucket,
+                    run.start_ms,
+                    run.side,
+                )
+            };
+            let cap = self.tile_cap();
+            let mut kept: Vec<usize> = (0..runs.len()).collect();
+            if kept.len() > cap {
+                *dropped += kept.len() - cap;
+                kept.sort_unstable_by_key(ranked);
+                kept.truncate(cap);
+                kept.sort_unstable();
+            }
+            fresh.extend(kept.into_iter().filter_map(|at| {
+                let mut run = runs[at].clone();
+                run.start_ms = run.start_ms.max(self.start_ms);
+                (run.end_ms > run.start_ms).then_some(run)
+            }));
+        }
+        // The cut at the window's start moved runs in the order.
+        fresh.sort_by_key(order_of);
+        fresh
     }
 }
 
-/// The sealed chunks a frame placed, and the stretches it left to a fresh
-/// sweep, in time order, each inside one chunk: a run is cut and counted
-/// fresh as a tile cuts and counts it.
+/// What a read placed: the sealed chunks' bands, and the rest of the
+/// window's runs, swept fresh.
 #[derive(Debug, Default)]
-pub(super) struct Sealed {
+pub(in crate::projection) struct ChunkRead {
     /// The placed bands, each with its run's place in the sweep's order.
-    pub(super) cells: Vec<(Order, HeatmapCell)>,
+    pub(in crate::projection) cells: Vec<(Order, HeatmapCell)>,
+    pub(in crate::projection) fresh: Vec<VisualLiquidityRun>,
     /// Bands the chunks' cap left out.
-    pub(super) dropped: usize,
-    pub(super) fresh: Vec<(i64, i64)>,
+    pub(in crate::projection) dropped: usize,
 }
 
-/// The lane's sealed chunks, by chunk start, newest tile first.
+/// One chunk's tiles, newest first, and the read that last placed one.
+#[derive(Debug, Default)]
+struct Chunk {
+    tiles: Vec<Tile>,
+    read: u64,
+}
+
+/// The sealed chunks, by chunk start.
 #[derive(Debug, Default)]
 pub(crate) struct ChunkTiles {
     /// The grouping and prices new tiles are swept over: the window's, and
     /// as much again above and below, kept while the window stays inside.
     band: Option<(EffectiveGrouping, Decimal, Decimal)>,
-    tiles: BTreeMap<i64, Vec<Tile>>,
+    chunks: BTreeMap<i64, Chunk>,
+    /// Reads made, which orders the chunks by when they were last placed.
+    reads: u64,
     /// Tiles built, ever.
     built: u64,
 }
 
 impl ChunkTiles {
     /// How many tiles were ever built.
-    #[cfg(test)]
-    pub(super) fn built(&self) -> u64 {
+    pub(crate) fn built(&self) -> u64 {
         self.built
     }
 
     /// How many tiles are kept, and their approximate bytes.
     #[cfg(test)]
     pub(super) fn held(&self) -> (usize, usize) {
-        let tiles = self.tiles.values().flatten();
+        let tiles = self.chunks.values().flat_map(|chunk| &chunk.tiles);
         (tiles.clone().count(), tiles.map(Tile::bytes).sum())
     }
 
-    /// Place the chunks of `cut`'s window the book has passed, building the
-    /// tiles none holds, and say which stretches are left to sweep.
-    pub(super) fn place(&mut self, cut: &ChunkCut<'_>, rows: &mut PriceRows) -> Sealed {
+    /// Place the chunks of `cut`'s window the book has passed at `x`,
+    /// building the tiles none holds, and sweep the rest of the window.
+    pub(in crate::projection) fn read(
+        &mut self,
+        cut: &ChunkCut<'_>,
+        rows: &mut PriceRows,
+        x: impl Fn(i64) -> f64,
+    ) -> ChunkRead {
         let history = cut.history;
-        let whole = Sealed {
-            fresh: split(cut.start_ms, cut.end_ms),
-            ..Sealed::default()
-        };
-        // A stretch at or before the floor is evicted, or soon will be, and
-        // retention or a cap restarted every standing run at its cutoff
-        // (`restarted`): no tile is kept there.
-        let restarted = history
-            .book_eviction()
-            .map(|eviction| eviction.retained_from_ms);
+        let mut read = ChunkRead::default();
+        if cut.end_ms <= cut.start_ms || !cut.config().show_liquidity {
+            return read;
+        }
+        // A stretch at or before the floor is evicted, or soon will be: no
+        // tile is kept there.
         let floor = [
             history.retention_start_ms(),
             history.runs_evicted_through_ms(),
-            restarted,
+            history
+                .book_eviction()
+                .map(|eviction| eviction.retained_from_ms),
         ]
         .into_iter()
         .flatten()
         .max();
-        let restarted = restarted.unwrap_or(i64::MIN);
-        let Some(sealed_ms) = history.latest_book_ms().map(|book| book.min(cut.end_ms)) else {
-            self.tiles.clear();
-            return whole;
-        };
+        // Whole chunks, whatever part of the first and last the window shows:
+        // the cap ranks what the chunk holds.
+        let opens_ms = history
+            .retention_start_ms()
+            .unwrap_or(i64::MIN)
+            .max(chunk_of(cut.start_ms));
+        let ends_ms = chunk_of(cut.end_ms - 1) + CHUNK_MS;
+        let last = history
+            .latest_book_ms()
+            .map_or(opens_ms, |book| chunk_of(book).min(ends_ms));
         let first = floor
-            .map_or(i64::MIN, |floor| {
-                (floor.div_euclid(CHUNK_MS) + 1) * CHUNK_MS
-            })
-            .max(cut.start_ms.div_euclid(CHUNK_MS) * CHUNK_MS);
-        let last = sealed_ms.div_euclid(CHUNK_MS) * CHUNK_MS;
-        self.evict(cut, floor);
-        if first >= last || cut.end_ms <= cut.start_ms {
-            return whole;
+            .map_or(i64::MIN, |floor| chunk_of(floor) + CHUNK_MS)
+            .max(chunk_of(cut.start_ms));
+        self.reads += 1;
+        if let Some(floor) = floor {
+            self.chunks.retain(|&chunk_ms, _| chunk_ms > floor);
         }
-        let mut sealed = Sealed {
-            fresh: [(cut.start_ms, first), (last.max(cut.start_ms), cut.end_ms)]
-                .into_iter()
-                .flat_map(|(from, to)| split(from, to))
-                .collect(),
-            ..Sealed::default()
+        let (first, last) = if first < last {
+            (first, last)
+        } else {
+            (ends_ms, ends_ms)
         };
-        if !cut.config.show_liquidity {
-            return sealed;
+        let stretches = split(opens_ms, first).chain(split(last, ends_ms));
+        read.fresh = cut.sweep_fresh(stretches, rows, &mut read.dropped);
+        if first == last {
+            return read;
         }
         let band = self.band(cut);
-        let tile_cap = cut.tile_cap();
-        let x = lane_x(cut.timeline);
+        let colour = ColourKey::of(
+            history,
+            CacheEpoch::of(history, &settled_settings(cut.config())),
+        );
         for chunk_ms in (first..last).step_by(CHUNK_MS as usize) {
-            let kept = self.tiles.entry(chunk_ms).or_default();
-            let found = kept.iter().position(|tile| {
+            let chunk = self.chunks.entry(chunk_ms).or_default();
+            let found = chunk.tiles.iter().position(|tile| {
                 tile.grouping == cut.grouping
-                    && tile.colour == cut.colour
+                    && tile.colour == colour
                     && tile.band.0 <= cut.prices.low
                     && cut.prices.high <= tile.band.1
-                    && tile.restarted == restart_scale(history, restarted, tile.oldest_since_ms)
             });
             let tile = match found {
-                Some(index) => kept.remove(index),
+                Some(index) => chunk.tiles.remove(index),
                 None => {
                     self.built += 1;
-                    build(cut, chunk_ms, band, restarted)
+                    build(cut, chunk_ms, (band, colour))
                 }
             };
-            let at = (chunk_ms, cut.start_ms);
-            sealed.dropped += place(&tile, at, &x, rows, tile_cap, &mut sealed.cells);
-            kept.insert(0, tile);
-            kept.truncate(TILES_PER_CHUNK);
+            read.dropped += place(
+                &tile,
+                (chunk_ms, cut.start_ms),
+                &x,
+                rows,
+                cut.tile_cap(),
+                &mut read.cells,
+            );
+            chunk.tiles.insert(0, tile);
+            chunk.tiles.truncate(TILES_PER_CHUNK);
+            chunk.read = self.reads;
         }
-        sealed
+        self.evict(MAX_KEPT_BANDS);
+        read
     }
 
     /// The prices a new tile is swept over: the held band while `cut`'s
@@ -241,31 +356,46 @@ impl ChunkTiles {
         }
     }
 
-    /// Drop the tiles at or before the floor and those farther than a
-    /// window from the lane's.
-    fn evict(&mut self, cut: &ChunkCut<'_>, floor: Option<i64>) {
-        let reach = (cut.end_ms - cut.start_ms).max(CHUNK_MS);
-        let from = (cut.start_ms - reach - CHUNK_MS).max(floor.map_or(i64::MIN, |floor| floor + 1));
-        let to = cut.end_ms + reach;
-        self.tiles
-            .retain(|&chunk_ms, _| chunk_ms >= from && chunk_ms <= to);
+    /// Drop the chunks least recently read until at most `max_bands` bands
+    /// are kept; never one the newest read placed.
+    fn evict(&mut self, max_bands: usize) {
+        let bands =
+            |chunk: &Chunk| -> usize { chunk.tiles.iter().map(|tile| tile.bands.len()).sum() };
+        let mut kept: usize = self.chunks.values().map(bands).sum();
+        while kept > max_bands {
+            let oldest = (self.chunks.iter())
+                .filter(|(_, chunk)| chunk.read < self.reads)
+                .min_by_key(|(_, chunk)| chunk.read)
+                .map(|(&chunk_ms, _)| chunk_ms);
+            let Some(chunk) = oldest.and_then(|chunk_ms| self.chunks.remove(&chunk_ms)) else {
+                break;
+            };
+            kept -= bands(&chunk);
+        }
     }
+}
+
+/// The start of the chunk `time_ms` lies in.
+fn chunk_of(time_ms: i64) -> i64 {
+    time_ms.div_euclid(CHUNK_MS) * CHUNK_MS
 }
 
 /// `[from_ms, to_ms)` cut at the chunks' edges; empty when it is.
-fn split(from_ms: i64, to_ms: i64) -> Vec<(i64, i64)> {
-    let mut stretches = Vec::new();
+fn split(from_ms: i64, to_ms: i64) -> impl Iterator<Item = (i64, i64)> {
     let mut at_ms = from_ms;
-    while at_ms < to_ms {
-        let edge_ms = ((at_ms.div_euclid(CHUNK_MS) + 1) * CHUNK_MS).min(to_ms);
-        stretches.push((at_ms, edge_ms));
-        at_ms = edge_ms;
-    }
-    stretches
+    std::iter::from_fn(move || {
+        let stretch = (at_ms < to_ms).then(|| (at_ms, (chunk_of(at_ms) + CHUNK_MS).min(to_ms)))?;
+        at_ms = stretch.1;
+        Some(stretch)
+    })
 }
 
 /// The tile of the chunk opening at `chunk_ms`, swept over `band`.
-fn build(cut: &ChunkCut<'_>, chunk_ms: i64, band: (Decimal, Decimal), restarted: i64) -> Tile {
+fn build(
+    cut: &ChunkCut<'_>,
+    chunk_ms: i64,
+    (band, colour): ((Decimal, Decimal), ColourKey),
+) -> Tile {
     let end_ms = chunk_ms + CHUNK_MS;
     let window = GroupingWindow {
         start_ms: chunk_ms,
@@ -275,11 +405,6 @@ fn build(cut: &ChunkCut<'_>, chunk_ms: i64, band: (Decimal, Decimal), restarted:
         price_high: band.1,
     };
     let runs = sweep(cut.history, cut.grouping, window);
-    let oldest_since_ms = runs
-        .iter()
-        .map(|run| run.since_ms)
-        .min()
-        .unwrap_or(i64::MAX);
     let offset = |time_ms: i64| u16::try_from(time_ms - chunk_ms).unwrap_or(u16::MAX);
     let bands: Vec<Band> = runs
         .into_iter()
@@ -296,14 +421,14 @@ fn build(cut: &ChunkCut<'_>, chunk_ms: i64, band: (Decimal, Decimal), restarted:
                     x1: 0.0,
                     y0: 0.0,
                     y1: 0.0,
-                    at_ms: run.since_ms.max(restarted),
+                    at_ms: run.since_ms,
                     carried: false,
                     time_averaged: false,
                     current_book: false,
                     lead_span: None,
                 },
-                cut.key,
-                cut.config,
+                cut.heat_key(),
+                cut.config(),
             );
             Band {
                 generation: run.generation,
@@ -331,16 +456,15 @@ fn build(cut: &ChunkCut<'_>, chunk_ms: i64, band: (Decimal, Decimal), restarted:
     Tile {
         grouping: cut.grouping,
         band,
-        colour: cut.colour,
-        oldest_since_ms,
-        restarted: restart_scale(cut.history, restarted, oldest_since_ms),
+        colour,
         bands,
         ranked,
     }
 }
 
-/// Place `tile`'s bands the window shows into `cells`, at most `cap` of
-/// them, strongest first, in the sweep's order; returns how many it left out.
+/// Place `tile`'s bands into `cells`, in the sweep's order: of those on the
+/// window's rows the `cap` strongest, cut to the window at `x`. Returns how
+/// many the cap left out.
 fn place(
     tile: &Tile,
     (chunk_ms, from_ms): (i64, i64),
@@ -349,8 +473,23 @@ fn place(
     cap: usize,
     cells: &mut Vec<(Order, HeatmapCell)>,
 ) -> usize {
-    let placed = |band: &Band, rows: &mut PriceRows| {
-        let (y0, y1) = rows.get(band.price_bucket)?;
+    let on_rows: Vec<Option<(f64, f64)>> = (tile.bands.iter())
+        .map(|band| rows.get(band.price_bucket))
+        .collect();
+    let shown = on_rows.iter().flatten().count();
+    let mut kept = vec![shown <= cap; tile.bands.len()];
+    if shown > cap {
+        let strongest = tile.ranked.iter().map(|&index| index as usize);
+        for index in strongest
+            .filter(|&index| on_rows[index].is_some())
+            .take(cap)
+        {
+            kept[index] = true;
+        }
+    }
+    let bands = tile.bands.iter().zip(on_rows).zip(kept);
+    cells.extend(bands.filter_map(|((band, row), kept)| {
+        let (y0, y1) = row.filter(|_| kept)?;
         let (start_ms, end_ms) = (
             chunk_ms + i64::from(band.from),
             chunk_ms + i64::from(band.to),
@@ -382,29 +521,8 @@ fn place(
                 lead_span: None,
             },
         ))
-    };
-    let from = cells.len();
-    cells.extend(tile.bands.iter().filter_map(|band| placed(band, rows)));
-    let shown = cells.len() - from;
-    if shown <= cap {
-        return 0;
-    }
-    cells.truncate(from);
-    let mut kept: Vec<u32> = Vec::with_capacity(cap);
-    for &index in &tile.ranked {
-        if kept.len() == cap {
-            break;
-        }
-        if placed(&tile.bands[index as usize], rows).is_some() {
-            kept.push(index);
-        }
-    }
-    kept.sort_unstable();
-    cells.extend(
-        kept.into_iter()
-            .filter_map(|index| placed(&tile.bands[index as usize], rows)),
-    );
-    shown - cap
+    }));
+    shown.saturating_sub(cap)
 }
 
 /// The cell cap's order inside a chunk, a sealed one's and an open one's
@@ -426,60 +544,8 @@ fn rank(
     )
 }
 
-/// x on the lane of `timeline`, clamped to it.
-fn lane_x(timeline: &BarTimeline) -> impl Fn(i64) -> f64 + '_ {
-    |time_ms: i64| {
-        timeline
-            .locate_in_lane_clamped(time_ms)
-            .map_or(0.0, |position| position.normalized)
-    }
-}
-
-/// `runs`, swept fresh, cut as a sealed chunk is: of each chunk's runs the
-/// window shows, the [`ChunkCut::tile_cap`] strongest; returns them, in
-/// their order, and how many the cap left out.
-pub(super) fn cap_fresh(
-    cut: &ChunkCut<'_>,
-    mut runs: Vec<VisualLiquidityRun>,
-    rows: &mut PriceRows,
-) -> (Vec<VisualLiquidityRun>, usize) {
-    let cap = cut.tile_cap();
-    let x = lane_x(cut.timeline);
-    let mut shown: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
-    for (position, run) in runs.iter().enumerate() {
-        if rows.get(run.price_bucket).is_some() && x(run.end_ms) > x(run.start_ms) {
-            let chunk_ms = run.start_ms.div_euclid(CHUNK_MS) * CHUNK_MS;
-            shown.entry(chunk_ms).or_default().push(position);
-        }
-    }
-    let mut kept = vec![false; runs.len()];
-    let mut dropped = 0;
-    for (_, mut positions) in shown {
-        if positions.len() > cap {
-            dropped += positions.len() - cap;
-            positions.sort_unstable_by_key(|&position| {
-                let run = &runs[position];
-                rank(
-                    run.quantity,
-                    run.generation,
-                    run.price_bucket,
-                    run.start_ms,
-                    run.side,
-                )
-            });
-            positions.truncate(cap);
-        }
-        for position in positions {
-            kept[position] = true;
-        }
-    }
-    let mut kept = kept.into_iter();
-    runs.retain(|_| kept.next().unwrap_or(false));
-    (runs, dropped)
-}
-
 /// The runs [`sweep_grouped_runs`] draws over `window`, read at once.
-pub(super) fn sweep(
+fn sweep(
     history: &LiquidityHistory,
     grouping: EffectiveGrouping,
     window: GroupingWindow,

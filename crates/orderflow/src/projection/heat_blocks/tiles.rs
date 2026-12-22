@@ -45,7 +45,7 @@ impl ColourKey {
 /// restarted every standing run at, when it dates a band of a span whose
 /// oldest band last changed at `oldest_since_ms`: a span keeps its colours
 /// while this stays what it was when the span was built.
-pub(in crate::projection) fn restart_scale(
+fn restart_scale(
     history: &LiquidityHistory,
     restarted: i64,
     oldest_since_ms: i64,

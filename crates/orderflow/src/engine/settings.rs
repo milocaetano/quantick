@@ -91,12 +91,14 @@ impl BookEngine {
             }
             return;
         }
-        self.release_held();
+        // Folded under other settings: drawn until the next fold, never reused.
+        self.stop_held_fold();
         self.config = config;
         self.invalidate_projection(Invalidation::Config(changed));
         if !self.config.any_layer_enabled() {
             // Nothing left to draw: release the frame instead of publishing a stale one.
             self.last_frame = None;
+            self.release_held();
         }
         self.apply_non_grouping_config();
         self.log_config_changed(false, "reproject", changed.code());

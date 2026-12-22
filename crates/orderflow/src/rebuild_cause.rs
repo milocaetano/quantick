@@ -189,11 +189,9 @@ pub struct RebuildRecord {
     /// What the newest fold of a held tape cost, by the caller's clock, in
     /// microseconds; zero before one or without a clock.
     pub held_tape_fold_us: u64,
-    /// Reads of a held tape's book that went on from the last one, cutting
-    /// only the runs that changed since (`projection/tape/held/past_book.rs`).
-    pub held_book_continued: u64,
-    /// Reads of a held tape's whole book, by cause.
-    pub held_book_reread: BTreeMap<TapeRefold, u64>,
+    /// Chunks of the recorded book sealed into tiles, for the live lane and a
+    /// held tape alike: a tick or a drag over time already read adds none.
+    pub tape_tiles_built: u64,
     /// What the newest read of a held tape's book cost, as
     /// [`Self::held_tape_fold_us`].
     pub held_book_read_us: u64,
@@ -221,8 +219,6 @@ pub struct RebuildRecord {
     last_tape: Option<TapeFold>,
     /// The last fold of a held tape.
     last_held_tape: Option<TapeFold>,
-    /// The last read of a held tape's book.
-    last_held_book: Option<TapeFold>,
 }
 
 impl RebuildRecord {
@@ -292,17 +288,9 @@ impl RebuildRecord {
         self.held_shown_end_ms = shown_end_ms;
     }
 
-    /// Count what a read of a held tape's book did and what it cost; `true`
-    /// when it did something else than the read before, as [`Self::note_tape`].
-    pub(crate) fn note_held_book(&mut self, read: TapeFold, cost_us: u64) -> bool {
-        match read {
-            TapeFold::Continued => {
-                self.held_book_continued = self.held_book_continued.saturating_add(1);
-            }
-            TapeFold::Refolded(cause) => bump(&mut self.held_book_reread, cause),
-        }
-        self.held_book_read_us = cost_us;
-        self.last_held_book.replace(read) != Some(read)
+    /// Note how many book tiles were ever built.
+    pub(crate) fn note_tape_tiles(&mut self, built: u64) {
+        self.tape_tiles_built = built;
     }
 }
 

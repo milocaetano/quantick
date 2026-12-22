@@ -170,6 +170,7 @@ fn a_held_tape_covers_both_edges_at_every_size() {
                     &history,
                     (end_ms - WINDOW_MS, end_ms),
                     (lead_ms, capped),
+                    WINDOW_MS,
                     prices(),
                     grouping(),
                 );
@@ -224,7 +225,7 @@ fn the_held_lead_never_moves_the_windows_own_bands() {
         let history = history_from(RECORDED_FROM_MS, config.clone());
         let window = (LANE_START_MS - WINDOW_MS, LANE_START_MS);
         let read = |lead| {
-            project_past_heat(&history, window, lead, prices(), grouping()).placed(
+            project_past_heat(&history, window, lead, WINDOW_MS, prices(), grouping()).placed(
                 LANE_START_MS,
                 WINDOW_MS,
                 1,
@@ -290,6 +291,7 @@ fn a_held_lead_before_the_retained_book_is_marked() {
             &history,
             (end_ms - WINDOW_MS, end_ms),
             lead,
+            WINDOW_MS,
             prices(),
             grouping(),
         )

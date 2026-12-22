@@ -54,6 +54,8 @@ impl BookEngine {
             &mut self.view.lane_fold,
             leave_tape_marks,
         );
+        self.rebuilds
+            .note_tape_tiles(self.view.lane_fold.tiles.built());
         if let Some(fold) = tape_fold
             && self.rebuilds.note_tape(fold)
         {
@@ -93,8 +95,7 @@ impl BookEngine {
 
 /// Journal a fold that did something else with the native tape than the
 /// fold before: continued its seal or last fold, or folded it again and why.
-/// `tape` is `live`, `held` for a tape held in the past, or `held_book` for
-/// a read of that tape's book.
+/// `tape` is `live`, or `held` for a tape held in the past.
 pub(super) fn journal_tape_fold(symbol: &str, tape: &str, fold: TapeFold) {
     let (outcome, cause) = match fold {
         TapeFold::Continued => ("continued", None),

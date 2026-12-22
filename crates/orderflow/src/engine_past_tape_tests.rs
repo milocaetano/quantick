@@ -512,3 +512,56 @@ fn a_held_tape_without_volume_dots_moves_its_marks_with_the_held_end() {
     }
     assert!(met > 10, "{met} marks met");
 }
+
+/// The engine alone keeps a held tape on screen: a setting or a rewritten
+/// history leaves the tape drawn published until the next fold replaces it,
+/// even past a request that draws none, and only live or hiding every layer
+/// drops it.
+#[test]
+fn a_held_tape_stays_published_until_another_replaces_it() {
+    let trades = tape();
+    let end_ms = latest(&trades) - 90_000;
+    let mut laneless = request(&trades);
+    laneless.lane = false;
+    type Change = fn(&mut BookEngine);
+    let rows: [(&str, Change); 2] = [
+        ("a setting", |engine| {
+            let mut config = engine.config.clone();
+            config.max_aggression_primitives /= 2;
+            engine.apply_visual_config(config);
+        }),
+        ("a rewritten history", |engine| {
+            let next = engine.history.epoch();
+            let history = std::mem::replace(
+                &mut engine.history,
+                LiquidityHistory::new(HeatmapConfig::default()),
+            );
+            engine.history = history.succeeding(next);
+        }),
+    ];
+    for (row, change) in rows {
+        let mut engine = engine(&trades);
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&request(&trades), SettledAge::Due);
+        let drawn = engine.published().past_tape.expect("held");
+        change(&mut engine);
+        let shows_it = |engine: &BookEngine| {
+            let past = engine.published().past_tape;
+            past.is_some_and(|past| Arc::ptr_eq(&past, &drawn))
+        };
+        assert!(shows_it(&engine), "{row}: published before the next fold");
+        engine.project(&laneless, SettledAge::Due);
+        assert!(
+            shows_it(&engine),
+            "{row}: published past a request without it"
+        );
+        engine.project(&request(&trades), SettledAge::Due);
+        let next = engine.published().past_tape.expect("folded again");
+        assert!(!Arc::ptr_eq(&next, &drawn), "{row}: never reused as whole");
+        engine.set_tape_end(None);
+        assert!(
+            engine.published().past_tape.is_none(),
+            "{row}: live drops it"
+        );
+    }
+}
