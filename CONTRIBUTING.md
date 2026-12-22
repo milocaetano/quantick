@@ -78,7 +78,7 @@ A new bar type, a native indicator or a UI surface follows the same shape in a d
 3. **Run** `sh tools/verify.sh --no-ci`.
 4. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
 5. **Open a pull request** and fill in the template. `Closes #N` links the issue.
-6. **CI runs.** A PR merges by itself once the required `ci-ok` check is green on an up-to-date branch and the automated review approves; a path with an owner also waits for the maintainer. If `main` moved, run `sh tools/merge_main.sh`, which also regenerates generated files that would otherwise need a hand merge. Never force-push a branch under review.
+6. **CI runs.** A PR merges by itself once the required `ci-ok` check is green. If `main` moved, run `sh tools/merge_main.sh`, which also regenerates generated files that would otherwise need a hand merge. Never force-push a branch under review.
 
 Everything in the repository is English: code, comments, messages, UI text, docs and commit messages.
 
