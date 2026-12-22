@@ -16,7 +16,7 @@ const SPOT_SPHERES: &str = "Binance BTC Spot spheres";
 const CRYPTO_DEFAULT: &str = "Crypto default";
 
 fn shipped() -> AppConfig {
-    toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap()
+    crate::config::embedded()
 }
 
 fn mode(unit: &str) -> AssetMode {

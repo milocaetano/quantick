@@ -339,7 +339,7 @@ impl ChartPane {
     }
 
     /// Handle mouse navigation, TradingView-style:
-    /// - drag the candles → pan time (x, moves the whole chart) and price (y);
+    /// - drag the candles → pan time (x; from live, a sideways drag) and price (y);
     /// - scroll over them → zoom time;
     /// - drag the bottom time strip left/right → zoom time (spread candles);
     /// - drag the right price gutter up/down → zoom the price scale;
@@ -357,6 +357,7 @@ impl ChartPane {
         chrome: &mut PaneChrome<'_>,
     ) {
         self.sync_price_axis_mode();
+        self.take_the_hand(ui, area);
         let tool = chrome.toolrail.tool();
         (self.layer_write()).unhide_for_tool(tool, chrome.style, chrome.layers);
         // The magnet applies to every anchor gesture, placement and re-drag
@@ -450,6 +451,8 @@ impl ChartPane {
             picked_trade: self.frame.picked_trade,
         }
         .handle(ui, chrome, &areas, &bands, &pointer, tool_armed);
+        let aims = chrome.paper_takes_input && chart.hovered() && chrome.paper.order_in_hand();
+        self.core.keep_hand(paper_gesture || aims);
         // Any strategy instance bound to a drawing holds it, armed or not:
         // its extent is that strategy's window.
         let anchors = chrome.strategies.anchors(self.core.id);

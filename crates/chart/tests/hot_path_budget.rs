@@ -5,7 +5,7 @@
 //! | `chart.frame.flow_session` | frame | `flow_execution::project_styled_flow_executions`: the session's request, admission and capture, the worker's own work subtracted |
 //! | `chart.frame.flow_plan` | frame | `FlowPresentation::styled` over the published frame and `place_flow_chrome` for the caption |
 //!
-//! The scene is derived from `app`'s ignored live FLOW bench
+//! The scene is derived from `ui-egui`'s ignored live FLOW bench
 //! (`pane/tests/flow_live_bench.rs`), cut down to one counted
 //! minute: the recorded busy Binance spot minute only
 //! (`crates/stores/tests/fixtures/btc/spot-busy.csv`) replayed as a seeded
@@ -14,7 +14,7 @@
 //! look, the pane's worker run inline. Counted, not timed: work is
 //! read with [`work_meter`] on the UI thread, so the budgets hold in the
 //! ordinary `cargo test` whatever the host's load. What the bench also sees,
-//! egui's paint and tessellation and the GPU upload, is `app`'s and not
+//! egui's paint and tessellation and the GPU upload, is `ui-egui`'s and not
 //! counted here; the worker's work is `orderflow`'s `trade.flow` budget.
 //!
 //! The budgets are declared first, each with the calibration it was set

@@ -39,7 +39,7 @@ pub(crate) struct WorkspaceCalls<'a> {
 }
 
 /// The window's write lend, over the workspace it shows: the one `Lend`
-/// blanket (lend.rs) lends each family its part; trade alone is a `lent_host!`.
+/// blanket (lend.rs) lends each family its part.
 impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
     type Calls<'a> = WorkspaceOwners<'a>;
     fn calls(&mut self) -> WorkspaceOwners<'_> {

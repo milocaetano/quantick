@@ -43,7 +43,7 @@ impl<H: AddressedPanePort<Pane: AxisPane> + ?Sized> Call<H> for TimeAxisReset {
         let applied = match input.to {
             TimeAxisTarget::Opening => pane.reset_time_strip(tape),
             TimeAxisTarget::LiveOverview => !tape && pane.show_live_overview(),
-            centre => !tape && pane.centre_live(centre == TimeAxisTarget::LiveCentreZoomIn),
+            centre => pane.centre_live(tape, centre == TimeAxisTarget::LiveCentreZoomIn),
         };
         input.to.outcome(applied).map_err(invalid)?;
         Ok(TimeAxisResetResult {
@@ -59,8 +59,8 @@ impl<H: AddressedPanePort<Pane: AxisPane> + ?Sized> Call<H> for TimeAxisReset {
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.time_axis.reset",
-        title: "Reset a time axis to where it opened, or the candles to live with the last price centred",
-        reach: "double-click the candles' time strip, or the tape's; double-click open canvas to centre the live price, triple-click it to zoom in too",
+        title: "Reset a time axis to where it opened, or the candles or tape to live with the last price centred",
+        reach: "double-click the candles' time strip, or the tape's; double-click open canvas or the tape to centre the live price, triple-click it to zoom in too",
         keys: &[(
             Source::Authored,
             "a time-strip or canvas double- or triple-click the canvas handles directly",

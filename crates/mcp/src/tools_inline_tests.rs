@@ -341,9 +341,8 @@ impl ControlLink for DescribeRefused {
         _payload: Value,
     ) -> Result<quantick_control::envelope::ResponseEnvelope, ControlError> {
         let outcome = if capability_id == DESCRIBE_CAPABILITY {
-            let busy = ControlError::new(
-                quantick_control::id::ErrorCode::new(quantick_control::error::codes::BACKPRESSURE)
-                    .expect("valid code"),
+            let busy = ControlError::known(
+                quantick_control::error::codes::BACKPRESSURE,
                 "the gateway is at capacity",
                 true,
             );

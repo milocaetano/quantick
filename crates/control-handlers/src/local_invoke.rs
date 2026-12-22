@@ -134,7 +134,8 @@ where
             )
         })?;
     let hook = matches!(origin, ActionOrigin::LaunchHook(_));
-    let traced = action.traced(origin.is_trace_replay())? && !hook;
+    let by_hand = matches!(origin, ActionOrigin::Human);
+    let traced = action.traced(origin.is_trace_replay(), by_hand)? && !hook;
     let actor = match &origin {
         // A remote caller's actor is what the connection proved at the
         // handshake, so an agent cannot sign an action as the trader.
@@ -257,7 +258,7 @@ pub fn finish<H: ?Sized, A>(
             .map_err(|error| ControlError::invalid_request(error.to_string()))
     });
     entry.result_code = Some(match &outcome {
-        Ok(_) => quantick_control_wire::held::static_id(ErrorCode::new("control.ok")),
+        Ok(_) => quantick_control::id::static_id(ErrorCode::new("control.ok")),
         Err(error) => error.code.clone(),
     });
     entry.result_digest = outcome.as_ref().ok().and_then(result_digest);

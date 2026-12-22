@@ -85,6 +85,7 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
     let readback = read_viewport(&mut app, &mut client, pane_id);
     assert_eq!(readback["price_auto_fit"], false);
     assert_eq!(readback["price_range"], json!({"low":"90","high":"110"}));
+    assert_eq!(readback["price_follows_live"], true);
     assert_eq!(
         viewport_snapshot(&app.active_tab().time_panes[0]),
         left_before

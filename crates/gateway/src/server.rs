@@ -42,7 +42,6 @@ use quantick_control::wire::{ModuleRevision, WireU64};
 use quantick_control_handlers::observer::{
     EventsReadInvocation, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
 };
-use quantick_control_host::admission::known_error;
 use quantick_control_host::dispatch::{DispatchState, failure_response, try_reserve_in_flight};
 use quantick_control_host::events::EventsReadInput;
 use quantick_control_host::idempotency::{self, IdempotencyStore, IdempotencyTicket};
@@ -619,7 +618,7 @@ fn reject_connection_capacity(mut stream: TcpStream, options: &GatewayOptions) {
     // changes nothing — the answer is the same.
     let _ = codec.read_handshake_request(&mut stream);
     let reply = HandshakeReply::Rejected {
-        error: known_error(
+        error: ControlError::known(
             codes::BACKPRESSURE,
             "local gateway connection capacity is full",
             true,
@@ -766,7 +765,7 @@ impl Connection {
         retryable: bool,
         in_flight: Option<InFlightId>,
     ) {
-        let error = known_error(code, message, retryable);
+        let error = ControlError::known(code, message, retryable);
         self.answer(failure_response(request, error), in_flight);
     }
 
@@ -795,7 +794,7 @@ fn accept_client(
             send_handshake_rejection(
                 stream,
                 &handshake_codec,
-                known_error(codes::INVALID_REQUEST, "invalid handshake frame", false),
+                ControlError::known(codes::INVALID_REQUEST, "invalid handshake frame", false),
             );
             return Err(codes::INVALID_REQUEST);
         }
@@ -845,7 +844,7 @@ fn accept_client(
         last_request_at_unix_ms: None,
     };
     let saturated = || {
-        known_error(
+        ControlError::known(
             codes::BACKPRESSURE,
             "local gateway is saturated; retry shortly",
             true,
@@ -1148,14 +1147,14 @@ fn dispatch_prepared(
             (authority.wake)();
         }
         Err(TrySendError::Full(request)) => {
-            let _ = request.response.try_send(Err(known_error(
+            let _ = request.response.try_send(Err(ControlError::known(
                 codes::BACKPRESSURE,
                 "application request queue is full",
                 true,
             )));
         }
         Err(TrySendError::Disconnected(request)) => {
-            let _ = request.response.try_send(Err(known_error(
+            let _ = request.response.try_send(Err(ControlError::known(
                 codes::INSTANCE_GONE,
                 "application request dispatcher is unavailable",
                 true,
@@ -1330,7 +1329,7 @@ fn validated_success(
     if !valid {
         return failure_response(
             request,
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "observer handler returned data outside its declared schema",
                 false,
@@ -1369,7 +1368,7 @@ pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], GatewayError> {
 /// client already handles — never with a guessable identifier.
 pub fn runtime_id_bytes() -> Result<[u8; CONTROL_RUNTIME_ID_BYTES], ControlError> {
     random_bytes::<CONTROL_RUNTIME_ID_BYTES>().map_err(|error| {
-        known_error(
+        ControlError::known(
             codes::CAPABILITY_UNAVAILABLE,
             format!("secure identifier generation failed: {error}"),
             true,

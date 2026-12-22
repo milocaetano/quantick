@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::trade::{PaperHost, RETRYABLE, TRADE_PERMISSION_ID};
+use crate::lend::Lend;
+use crate::trade::{Paper, RETRYABLE, TRADE_PERMISSION_ID};
 use crate::trade_account::{actor_of, refusal_error};
 
 pub const ACK_CAPABILITY_ID: &str = "trade.reconcile.ack";
@@ -27,7 +28,7 @@ pub struct AckInput {
     pub revision: u64,
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for Ack {
+impl<H: Lend<Paper> + ?Sized> Call<H> for Ack {
     type Input = AckInput;
     type Answer = ReconcileReport;
 
@@ -50,7 +51,7 @@ impl<H: PaperHost + ?Sized> Call<H> for Ack {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ReconcileReport, ControlError> {
-        let mut paper = host.paper();
+        let mut paper = host.lend();
         let route = paper.route_call().ok_or(Refusal::BrokerOff);
         let (mut route, actor) = (route.map_err(refusal_error)?, actor_of(cx.actor));
         (route.ack_reconcile(actor, input.revision)).map_err(refusal_error)?;
@@ -58,7 +59,7 @@ impl<H: PaperHost + ?Sized> Call<H> for Ack {
     }
 }
 
-pub fn register<H: PaperHost + ?Sized, A: JournalAccess>(
+pub fn register<H: Lend<Paper> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call::<Ack, _, _>(registry)

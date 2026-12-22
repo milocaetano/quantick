@@ -5,7 +5,7 @@
 //! clock), and touching labels give way to the weightier one. Pure: bar
 //! positions and open times in, labels out.
 
-use quantick_engine::civil::{CivilDate, DAY_MS, TzOffset, month_abbr};
+use quantick_engine::civil::{CivilDate, ClockPrecision, DAY_MS, TzOffset, fmt_clock, month_abbr};
 
 pub mod lane_axis;
 
@@ -202,15 +202,11 @@ fn text_at(before: i64, at: i64, tz: TzOffset, step: TimeStep) -> (String, MarkW
     } else if new != old {
         (day.to_string(), MarkWeight::Day)
     } else {
-        let local = at.saturating_add(tz.offset_ms());
-        let secs = local.div_euclid(SECOND_MS).rem_euclid(DAY_MS / SECOND_MS);
-        let (hours, minutes, seconds) = (secs / 3600, (secs % 3600) / 60, secs % 60);
-        let text = match step {
-            TimeStep::Clock(ms) if ms < MINUTE_MS => {
-                format!("{hours:02}:{minutes:02}:{seconds:02}")
-            }
-            _ => format!("{hours:02}:{minutes:02}"),
+        let precision = match step {
+            TimeStep::Clock(ms) if ms < MINUTE_MS => ClockPrecision::Second,
+            _ => ClockPrecision::Minute,
         };
+        let text = fmt_clock(at, tz, precision);
         (text, MarkWeight::Clock)
     }
 }

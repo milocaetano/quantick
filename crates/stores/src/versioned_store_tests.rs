@@ -27,7 +27,7 @@ const STORES: &[Store] = &[
         stem: "ui-state",
         format: crate::ui_state::FORMAT,
         load_then_save: |path| {
-            crate::ui_state::save(path, &crate::ui_state::load(path));
+            let _ = crate::ui_state::save(path, &crate::ui_state::load(path));
         },
     },
     Store {
@@ -35,7 +35,8 @@ const STORES: &[Store] = &[
         format: crate::footprint_config::SETTINGS_FORMAT,
         load_then_save: |path| {
             let preset = path.with_file_name("no-preset.toml");
-            crate::footprint_config::save(path, &crate::footprint_config::load(path, &preset));
+            let _ =
+                crate::footprint_config::save(path, &crate::footprint_config::load(path, &preset));
         },
     },
     Store {
@@ -55,18 +56,22 @@ const STORES: &[Store] = &[
     Store {
         stem: "footprint-presets",
         format: crate::footprint_presets::FORMAT,
-        load_then_save: |path| crate::footprint_presets::PresetStore::load(path).save(path),
+        load_then_save: |path| {
+            let _ = crate::footprint_presets::PresetStore::load(path).save(path);
+        },
     },
     Store {
         stem: "indicator-presets",
         format: crate::indicator_presets::FORMAT,
-        load_then_save: |path| crate::indicator_presets::PresetStore::load(path).save(path),
+        load_then_save: |path| {
+            let _ = crate::indicator_presets::PresetStore::load(path).save(path);
+        },
     },
     Store {
         stem: "indicator-state",
         format: crate::indicator_state::FORMAT,
         load_then_save: |path| {
-            crate::indicator_state::save(path, &crate::indicator_state::load(path));
+            let _ = crate::indicator_state::save(path, &crate::indicator_state::load(path));
         },
     },
     Store {
@@ -81,7 +86,7 @@ const STORES: &[Store] = &[
         format: Format::only(quantick_workspace::layout_document::FORMAT_VERSION),
         load_then_save: |path| {
             if let crate::layouts::Loaded::Book(book) = crate::layouts::load(path) {
-                crate::layouts::save(path, &book);
+                let _ = crate::layouts::save(path, &book);
             }
         },
     },
@@ -90,7 +95,7 @@ const STORES: &[Store] = &[
         format: parser_reads(1, quantick_workspace::market_settings::FORMAT_VERSION),
         load_then_save: |path| {
             let settings = crate::market_settings::load(path).unwrap_or_default();
-            crate::market_settings::save(path, &settings);
+            let _ = crate::market_settings::save(path, &settings);
         },
     },
     Store {

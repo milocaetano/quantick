@@ -8,11 +8,12 @@ use crate::flow_words::widgets::big_trades::{
 use quantick_appearance::Token;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
+use quantick_engine::civil::{ClockPrecision, fmt_clock};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use super::scene::{BAND_OPACITY, ROW_PX, WidgetScene, row_y, rows_between};
-use super::{WidgetCell, amount, clock_text, price_text};
+use super::{WidgetCell, amount, price_text};
 use crate::footprint_projection::fmt_qty;
 use quantick_appearance::scene::{Align, ScenePrim};
 
@@ -189,7 +190,10 @@ fn row_view(row: &BigTrade, largest: Decimal, layout: &BigTradesLayout<'_>) -> B
         0.0
     };
     BigTradeRowView {
-        time: WidgetCell::new(clock_text(row.timestamp_ms, layout.tz), Token::TextFaint),
+        time: WidgetCell::new(
+            fmt_clock(row.timestamp_ms, layout.tz, ClockPrecision::Second),
+            Token::TextFaint,
+        ),
         side: WidgetCell::new(
             match row.side {
                 Side::Buy => "BUY",

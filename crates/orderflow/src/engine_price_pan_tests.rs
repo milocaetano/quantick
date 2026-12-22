@@ -111,6 +111,24 @@ fn a_vertical_drag_within_one_screen_reuses_the_settled_half() {
     assert_eq!(drag.regroupings, 0, "{drag:?}");
 }
 
+/// The axis sliding by itself to keep a live price on screen, eased over a
+/// second (`quantick_chart::price_view`): the same moves as a hand's.
+#[test]
+fn a_live_follow_slide_reuses_the_settled_half() {
+    let mut session = depth_session();
+    let center = MID as f64;
+    let rest = |frame: i32| 1.0 - (-f64::from(frame) / 12.0).exp();
+    let axes: Vec<_> = (0..=60)
+        .map(|frame| axis(center + 0.3 * SPAN * rest(frame), SPAN))
+        .collect();
+    let slide = gesture(&mut session, &axes);
+    println!("live follow slide: {slide:?}");
+    assert!(slide.builds <= 1, "{slide:?}");
+    assert!(slide.live_builds <= slide.builds, "{slide:?}");
+    assert_eq!(slide.uncovered, 0, "{slide:?}");
+    assert_eq!(slide.regroupings, 0, "{slide:?}");
+}
+
 /// A price zoom out and back in, 5% a notch: the grouping holds and no
 /// exposed price waits for the worker.
 #[test]

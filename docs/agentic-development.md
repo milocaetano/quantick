@@ -50,7 +50,7 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 
 Three things stand between a change and `main`, and none of them is the agent's own judgement that it is finished:
 
-- **The checks** in [`CONTRIBUTING.md`](../CONTRIBUTING.md#checks), run by CI on every PR and every push to `main`.
+- **The checks** in [`CONTRIBUTING.md`](../CONTRIBUTING.md#what-ci-runs), run by CI on every PR and every push to `main`.
 - **One independent review sized by risk**, plus a test agent for anything user-visible or agent-facing ([`execute.md`](../.claude/skills/implement/references/execute.md)).
 - **The hooks** in [`.claude/hooks/README.md`](../.claude/hooks/README.md), which deny work outside a worktree and a PR without a recorded review.
 

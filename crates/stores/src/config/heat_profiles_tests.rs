@@ -1,5 +1,5 @@
 use crate::StoreError;
-use crate::config::{AppConfig, EMBEDDED_DEFAULT};
+use crate::config::AppConfig;
 use quantick_orderflow::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE};
 use quantick_orderflow::{HeatProfile, HeatRamp as _};
 
@@ -69,7 +69,7 @@ fn an_unknown_profile_or_a_key_matching_nothing_is_refused() {
 /// leaves every B3 contract on the default.
 #[test]
 fn the_shipped_config_reads_btc_calm_and_b3_by_default() {
-    let shipped: AppConfig = toml::from_str(EMBEDDED_DEFAULT).unwrap();
+    let shipped: AppConfig = crate::config::embedded();
     shipped.validate().unwrap();
     assert_eq!(
         shipped.heat_profile("binance", "BTCUSDT"),

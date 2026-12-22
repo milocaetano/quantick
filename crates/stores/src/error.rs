@@ -102,3 +102,25 @@ impl From<quantick_workspace::write_refusal::WritesRefused> for StoreError {
         Self::Refused(refused.to_string())
     }
 }
+
+/// Log a store's failed write and hand the result back, so a caller that only
+/// needs the log may drop it.
+pub(crate) fn report_unsaved(
+    written: Result<(), StoreError>,
+    path: &std::path::Path,
+    event_code: &'static str,
+    action: &'static str,
+) -> Result<(), StoreError> {
+    if let Err(error) = &written {
+        tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code,
+            path = %path.display(),
+            %error,
+            action,
+            "a store file was not saved"
+        );
+    }
+    written
+}

@@ -956,7 +956,7 @@ fn offline_with_bars_goes_to_the_status_bar() {
         Some(StatusWord {
             word: "offline",
             pulses: false,
-            age: Some("0:42".to_owned()),
+            age: Some("00:42".to_owned()),
             reconnect: true,
         })
     );
@@ -1223,7 +1223,7 @@ fn durations_read_as_said() {
     assert_eq!(spoken_ago(42_000), "42 s");
     assert_eq!(spoken_ago(180_000), "3 min");
     assert_eq!(spoken_ago(3 * 3_600_000), "3 h");
-    assert_eq!(clock_age(42_000), "0:42");
-    assert_eq!(clock_age(3_729_000), "1:02:09");
-    assert_eq!(clock_age(-5), "0:00");
+    assert_eq!(quantick_engine::civil::fmt_duration(42_000), "00:42");
+    assert_eq!(quantick_engine::civil::fmt_duration(3_729_000), "1:02:09");
+    assert_eq!(quantick_engine::civil::fmt_duration(-5), "00:00");
 }

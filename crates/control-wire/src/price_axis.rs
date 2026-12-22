@@ -27,7 +27,7 @@ crate::define_capability! {
     spec: PRICE_AXIS = {
         module: MODULE_ID,
         title: "Set a pane's price axis",
-        description: "Sets an explicit manual price range or resumes the pane's own automatic fit. Applies to the chart or independent tape without changing its time window or other panes.",
+        description: "Sets an explicit manual price range or resumes the pane's own automatic fit. While the pane shows live, a range that holds the last price keeps its span and slides to keep that price on screen; one that leaves it out holds still until a return to live (`viewport.price_follows_live`). Applies to the chart or independent tape without changing its time window or other panes.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "Stable tab and pane IDs select one price axis; setting the same range or automatic mode is harmless, and the result reports the actual framing.",

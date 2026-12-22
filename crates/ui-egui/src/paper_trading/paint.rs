@@ -284,7 +284,7 @@ impl PaperTrading {
             ] {
                 let Some(level) = level else { continue };
                 let color = role_color(ctx, leg.role());
-                // The rung being hauled follows the pointer, exactly as a
+                // The rung being hauled moves with the hand, exactly as a
                 // whole bracket's leg does.
                 let line = order.map_or(PaperDrag::None, |order| PaperDrag::Rung {
                     order,
@@ -440,13 +440,9 @@ impl PaperTrading {
         scene.chip_tag(y, color, &text, close, paint.pending || outlined);
     }
 
-    /// The cmd-trading preview: a dashed line at the pointer's price
-    /// running out to the right edge, the label riding beside the cursor,
-    /// and the exact price on the gutter — the trader reads what this
-    /// click will place *before* it commits, which is the safety the
-    /// right-click menu cannot offer. The line is what ties the label at
-    /// the pointer to the price on the axis, so it spans the whole way
-    /// rather than hugging the edge.
+    /// The cmd-trading preview: a dashed line at the aimed price out to the
+    /// right edge, its label beside the cursor and the exact price on the
+    /// gutter, so the trader reads what this click places before it commits.
     pub(crate) fn draw_cmd_preview(&self, ctx: &mut PaintCtx<'_>, aimed_here: bool) {
         if self.paper.desk.gesture.cmd_preview.is_none() {
             return;
@@ -464,7 +460,7 @@ impl PaperTrading {
             .desk
             .aim_paint(bounds(band), aimed_here, &Axis(ctx.scale))
         {
-            Some(AimPaint::Full(preview)) => *preview,
+            Some(AimPaint::Full(preview)) => preview,
             Some(AimPaint::Echo { side, y, price }) => {
                 let color = side_color(ctx, side);
                 let band = scene_painter::flow_rect(band);

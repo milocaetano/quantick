@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex};
 use quantick_stores::bubble_asset_store::AssetBubblesStore;
 use quantick_stores::bubble_assets::AssetBubbles;
 use quantick_stores::bubble_presets;
-use quantick_stores::config::{AppConfig, AssetMode, EMBEDDED_DEFAULT};
+use quantick_stores::config::{
+    AppConfig, AssetMode, ConfigSource, EMBEDDED_DEFAULT, parse_config_source,
+};
 
 /// The shipped config with Hyperliquid also offering `symbol` on a look of its
 /// own and a mode switched on for it: a market whose key the mode moves off
@@ -70,7 +72,9 @@ fn a_mode_added_after_the_first_migration_logs_its_move_and_a_settled_one_stays_
     assert!(store.record("BTCUSDT", &btc, &declared));
     assert!(store.record("ETHUSDT", &eth, &declared));
 
-    let shipped: AppConfig = toml::from_str(EMBEDDED_DEFAULT).unwrap();
+    let no_additions = std::path::Path::new("no-added-symbols.toml");
+    let shipped = parse_config_source(EMBEDDED_DEFAULT, &ConfigSource::Embedded, no_additions);
+    let shipped = shipped.unwrap();
     let first = with_mode(shipped, "BTCUSDT", "BTC");
     store.migrate_identities(&first);
     assert_eq!(store.get("hyperliquid:BTCUSDT"), Some(&btc));

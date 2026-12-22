@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use quantick_control::{
     envelope::{ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
-    id::{ErrorCode, InstanceId},
+    id::InstanceId,
     wire::WireU64,
 };
 use serde_json::{Value, json};
@@ -58,10 +58,12 @@ impl FakeLink {
                 .iter()
                 .find(|id| *id == wanted)
                 .cloned()
-                .ok_or_else(|| known(codes::INSTANCE_GONE, "no such live instance", true)),
+                .ok_or_else(|| {
+                    ControlError::known(codes::INSTANCE_GONE, "no such live instance", true)
+                }),
             None => match self.instances.len() {
                 0 => {
-                    let mut error = known(
+                    let mut error = ControlError::known(
                         codes::INSTANCE_GONE,
                         "no Quantick instance is running",
                         true,
@@ -72,7 +74,7 @@ impl FakeLink {
                 }
                 1 => Ok(self.instances[0].clone()),
                 _ => {
-                    let mut error = known(
+                    let mut error = ControlError::known(
                         codes::INSTANCE_AMBIGUOUS,
                         "more than one live Quantick instance is available",
                         false,
@@ -145,7 +147,7 @@ impl ControlLink for FakeLink {
                 result: json!({ "echo": payload, "capability": capability_id }),
             },
             _ => ResponseOutcome::Failure {
-                error: known(
+                error: ControlError::known(
                     codes::PERMISSION_DENIED,
                     "capability is not available to the observer profile",
                     false,
@@ -216,14 +218,6 @@ pub(crate) fn describe_document(instance_id: &InstanceId, extra: &[Value]) -> Va
         rows.extend_from_slice(extra);
     }
     document
-}
-
-fn known(code: &str, message: &str, retryable: bool) -> ControlError {
-    ControlError::new(
-        quantick_control::id::static_id(ErrorCode::new(code)),
-        message,
-        retryable,
-    )
 }
 
 /// The scopes a fake observer connection would hold; handy for tests that

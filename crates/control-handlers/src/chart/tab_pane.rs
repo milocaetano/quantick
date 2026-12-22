@@ -107,7 +107,9 @@ where
     let core = pane.core();
     let total = core.slots();
     let (start, end) = pane.visible_slots().unwrap_or((0, 0));
-    let price_range = core.price_view.manual_range().or(pane.auto_range());
+    // A manual range stands before the first fit exists.
+    let price_range = (core.price_view.manual_range())
+        .or_else(|| pane.auto_range().map(|auto| core.price_view.resolve(auto)));
     let drawn = pane.drawn_chart();
     let chart_width_px = drawn.map(|chart| {
         let right = chart.candles_right.unwrap_or(chart.area.right);
@@ -127,6 +129,7 @@ where
         trades: Some(crate::pane_menu::trade_display_snapshot(
             core.price_view.trades(),
         )),
+        price_follows_live: Some(core.shows_live() && core.price_view.follows_last_price()),
         price_range: price_range.and_then(|(low, high)| {
             Some(DecimalRange {
                 low: canonical_f64(low, PRICE_DECIMAL_PLACES)?,

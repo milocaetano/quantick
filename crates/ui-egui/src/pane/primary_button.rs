@@ -126,6 +126,7 @@ impl PaperArbitration<'_> {
             });
         let paper_gesture = if chrome.paper_takes_input && !tool_armed {
             chrome.paper.handle_chart_input(&ChartInput {
+                pane: chrome.side.index(),
                 chart: drawing_area,
                 aim_area,
                 scale: drawing_scale.as_ref(),

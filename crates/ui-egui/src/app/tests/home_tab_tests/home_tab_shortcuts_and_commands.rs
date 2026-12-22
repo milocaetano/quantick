@@ -183,7 +183,6 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     use super::super::menu_bar::{MenuCommand, apply_menu_command_on};
     use quantick_session::window_act::WindowAct;
     use quantick_stores::ui_state::PanelSection;
-    use quantick_ui_model::command::UiCommand;
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();
     let _second = two_tabs(&mut app, &ctx);
@@ -205,10 +204,8 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
         &ctx,
         MenuCommand::window(WindowAct::ToggleContextCharts),
     );
-    let buy = quantick_session::paper::TradeCommand::Market {
-        side: quantick_engine::Side::Buy,
-    };
-    apply_menu_command_on(&mut app, &ctx, MenuCommand::Ui(UiCommand::Trade(buy)));
+    let buy = quantick_control_handlers::trade::market_by_ticket(quantick_engine::Side::Buy);
+    apply_menu_command_on(&mut app, &ctx, MenuCommand::Trade(buy));
     let tab = app.runtime.tabs.active_id();
     apply_menu_command_on(
         &mut app,

@@ -1,17 +1,5 @@
-//! Held invariants: the one audited place a constant identifier or an
-//! established value fails loudly. The wire shapes and the handlers share it.
-
-use quantick_control::id::IdValidationError;
-
-/// Unwraps an identifier built from a constant that a unit test pins as valid.
-#[allow(
-    clippy::expect_used,
-    reason = "a literal id in the source; a unit test builds every one, so an invalid one fails the build's tests"
-)]
-#[track_caller]
-pub fn static_id<T>(id: Result<T, IdValidationError>) -> T {
-    id.expect("constant identifier is valid")
-}
+//! Held invariants: the one audited place an established value fails loudly.
+//! The wire shapes and the handlers share it.
 
 /// A value the surrounding code has just established: absence is a bug,
 /// reported loudly with `what`.

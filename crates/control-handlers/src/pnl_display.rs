@@ -14,8 +14,8 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
-use crate::journal_sessions::Ledger;
 use crate::lend::Lend;
+use crate::trade::Paper;
 use crate::trade::no_chart_open;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::journal::NewEvent;
@@ -33,7 +33,7 @@ use quantick_session::paper::SharedChange;
 /// Dock the capability.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: Lend<Ledger> + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<SetPnlDisplayInput, H, A>(registry)
@@ -42,7 +42,7 @@ where
 /// `session.pnl_display.set`. A display preference belongs to no tape, so a
 /// replay's control trace never re-runs it. It journals itself: only a set
 /// that moved the choice leaves a row.
-impl<H: Lend<Ledger> + ?Sized> Call<H> for SetPnlDisplayInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetPnlDisplayInput {
     type Input = Self;
     type Answer = PnlDisplayResult;
     const SPEC: CallSpec = CallSpec::untraced(PNL_DISPLAY);

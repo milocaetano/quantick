@@ -5,7 +5,7 @@
 //! system scope, over a host that holds only a counter, with one action that
 //! counts ([`COUNT_CAPABILITY_ID`]). The test thread plays the application
 //! thread: [`TestGateway::frame`] drains the request queue with only the
-//! deadline and start arbitration of `app`'s frame drain — not its grant,
+//! deadline and start arbitration of `shell-runtime`'s frame drain — not its grant,
 //! scope, revocation or instance re-checks, which are the application's to
 //! prove — then runs the counting action, or [`PreparedDispatch::execute_ui`]
 //! against a port that reads only the system scope and the event journal.
@@ -31,7 +31,6 @@ use quantick_control_handlers::observer::{
     DeferredActionResult, ObserverContract, PreparedDispatch, UiReadExecution, UiReadPort,
 };
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{
     COCKPIT_PERMISSION_ID, COCKPIT_PERMISSIONS, COCKPIT_PROFILE_ID, DURABLE, EmptyInput, Spec,
     spec_descriptor,
@@ -174,7 +173,7 @@ impl UiReadPort for TestUi<'_> {
 }
 
 fn unavailable(message: &str) -> ControlError {
-    known_error(codes::CAPABILITY_UNAVAILABLE, message, false)
+    ControlError::known(codes::CAPABILITY_UNAVAILABLE, message, false)
 }
 
 /// The limits a test starts the gateway with: the reviewed defaults, with
