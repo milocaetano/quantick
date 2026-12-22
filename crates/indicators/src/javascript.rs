@@ -52,8 +52,8 @@ pub const LIMITS: ScriptLimits = ScriptLimits {
     memory_bytes: 4 * 1024 * 1024,
 };
 
-/// The most bars one call commits. A plain moving average spends a few
-/// microseconds a bar, so a batch stays far inside the 20 ms deadline.
+/// The most bars one call commits. Each bar of a batch, and a resent window,
+/// gets one bar's fuel and one bar's share of the shell's deadline.
 pub const BATCH_BARS: usize = 64;
 
 /// How many bars back a series reaches: `close[499]` is the oldest.

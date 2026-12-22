@@ -17,7 +17,7 @@ Design so `CLAUDE.md`'s docking rule (a new file plus one registration line) hol
 | Chart layer / overlay | `LayerDescriptor` (`persistence` keeps the switch) + render `Package` | descriptor in `crates/layers/src/builtins.rs`; module in `ui-egui/src/pane/render_registry/` plus one `PACKAGES` entry |
 | Panel / dock tab | dock tab set | new `app` module, one tab registration |
 | Any UI surface (popup, toast, panel, chrome slot) — the default | `ui-model` `Model` + app `View` | model file in `crates/ui-model/src/`, view file in `crates/ui-egui/src/surfaces/`, one `surface_catalog!` line |
-| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`); convert a family before adding to it | one `impl Call` plus its `dock_call` line ([references/control-call.md](references/control-call.md)) |
+| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`); only trade still needs converting first | one `impl Call` plus its `dock_call` line ([references/control-call.md](references/control-call.md)) |
 | Look / preset | config (`bubbles.toml`, drawing presets) | data only |
 | Sim/backtest behaviour | `sim` fill model + metrics | `sim`, consumed by chart and runner alike |
 

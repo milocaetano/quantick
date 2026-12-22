@@ -159,7 +159,7 @@ enum Stage {
 fn fault(ctx: &Ctx<'_>, error: rquickjs::Error, fuel: &Fuel, stage: Stage) -> ScriptFault {
     if fuel.stopped() {
         let _ = ctx.catch();
-        return ScriptFault::OutOfTime;
+        return ScriptFault::OutOfTime { measured: None };
     }
     if fuel.spent() {
         let _ = ctx.catch();
