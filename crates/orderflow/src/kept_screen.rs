@@ -784,11 +784,17 @@ impl KeptScreen {
     }
 
     /// The global slot of `frame`'s first bar, by the newest bar both it and
-    /// the last request name.
+    /// the last request name. Bars cut another way can share one, at a
+    /// session's end say, so every bar the two overlap on is the same.
     fn base_of(&self, frame: &VisibleOrderflow) -> Option<i64> {
         lasting(&frame.opens).find_map(|(index, bar)| {
             let at = (self.opens.partition_point(|&open| open <= bar[0])).checked_sub(1)?;
-            (self.opens.get(at..at + 2) == Some(bar))
+            if self.opens.get(at..at + 2) != Some(bar) {
+                return None;
+            }
+            let ahead = at.min(index);
+            let (ours, theirs) = (&self.opens[at - ahead..], &frame.opens[index - ahead..]);
+            (ours.iter().zip(theirs).all(|(a, b)| a == b))
                 .then(|| (self.first_slot + at) as i64 - index as i64)
         })
     }

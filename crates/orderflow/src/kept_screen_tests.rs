@@ -179,6 +179,19 @@ fn a_stand_in_follows_its_bars() {
     }
 }
 
+/// Bars cut another way share one where the session broke: the frame is
+/// still of other bars.
+#[test]
+fn one_shared_bar_does_not_name_a_frame_of_other_bars() {
+    let mut built = VisibleOrderflow::clone(&frame(0..7, false));
+    built.opens = [0, 1, 2, 3, 10, 11, 12].into();
+    let mut screen = KeptScreen::default();
+    let shown = paint(&mut screen, (0, &[0, 2, 3, 10, 12]), Some(&Arc::new(built)));
+    let shown = shown.expect("a frame");
+    assert!(shown.projection.tiles.is_empty(), "a bar on another's slot");
+    assert!((0..5).all(|slot| !drawn(&screen, slot)));
+}
+
 /// A pane that draws no book names its bars all the same.
 #[test]
 fn bars_with_no_book_keep_their_place_whichever_is_requested() {
