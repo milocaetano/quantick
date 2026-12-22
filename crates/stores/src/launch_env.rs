@@ -44,6 +44,9 @@ pub struct OperatorPaths {
     pub bubbles: Option<OsString>,
     /// `QUANTICK_THEME`: the appearance configuration file for this run.
     pub theme: Option<OsString>,
+    /// The sync client's own root, when it states one. The system's variable,
+    /// not a quantick input, so the composition root fills it itself.
+    pub synced_root: Option<OsString>,
 }
 
 /// `QUANTICK_CONTROL_ACCESS`: whether local agent access opens with the
@@ -110,6 +113,7 @@ impl LaunchEnv {
                 trades_dir: lookup("QUANTICK_TRADES_DIR"),
                 bubbles: lookup("QUANTICK_BUBBLES"),
                 theme: lookup("QUANTICK_THEME"),
+                synced_root: None,
             },
         }
     }

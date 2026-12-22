@@ -18,7 +18,10 @@ pub fn resolve(replay_dir: Option<&str>, stored: Option<&str>) -> String {
             // The sync client states its own root; quantick does not go
             // looking for one by name, which would call any folder with
             // "OneDrive" in its path synced.
-            std::env::var_os(quantick_replay::home::SYNCED_ROOT_ENV).map(PathBuf::from),
+            crate::operator_home::operator_paths()
+                .synced_root
+                .as_ref()
+                .map(PathBuf::from),
             quantick_platform::folders::home_dir(),
         )
     });
