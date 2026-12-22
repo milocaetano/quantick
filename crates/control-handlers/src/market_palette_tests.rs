@@ -108,6 +108,8 @@ impl Host {
                 switches: Vec::new(),
                 paper_open: false,
                 answer: SourceOutcome::Applied,
+                unlisted: None,
+                roll: AutoRoll::default(),
             },
             config,
             flow_bars: Vec::new(),
@@ -215,6 +217,9 @@ struct PaletteTab {
     switches: Vec<(String, String)>,
     paper_open: bool,
     answer: SourceOutcome,
+    /// The contract the feed reports unlisted.
+    unlisted: Option<String>,
+    roll: AutoRoll,
 }
 
 impl MarketTab for PaletteTab {
@@ -236,10 +241,10 @@ impl MarketTab for PaletteTab {
         self.paper_open
     }
     fn unlisted(&self) -> Option<String> {
-        None
+        self.unlisted.clone()
     }
     fn roll_memory(&mut self) -> &mut AutoRoll {
-        unreachable!("the palette never reads the roll memory")
+        &mut self.roll
     }
     fn recover(&mut self, _config: &AppConfig, _recovery: Recovery) -> RecoveredFeed {
         unreachable!("the palette never recovers the feed")
@@ -925,6 +930,48 @@ fn the_palette_rolls_through_the_roll_rule() {
     assert_eq!(host.tab.market.1, "PEPEUSDT");
     let stale = settle(&mut host, roll()).unwrap_err().to_string();
     assert!(stale.contains("no longer shows BTCUSDT"), "{stale}");
+}
+
+/// Off a contract the feed reports unlisted, the call leaves the roll the
+/// status bar explains; the palette's roll leaves none, so it is not the call.
+#[test]
+fn the_palettes_roll_off_an_unlisted_contract_leaves_no_note_where_the_call_does() {
+    use quantick_control_wire::contract_roll::{CONTRACT_ROLL_CAPABILITY_ID, ContractRollInput};
+    let unlisted = || {
+        let mut host = Host::new();
+        host.tab.unlisted = Some("BTCUSDT".to_owned());
+        host
+    };
+    let mut by_palette = unlisted();
+    let (tab_id, from_symbol) = (5, "BTCUSDT".to_owned());
+    let roll = PaletteIntent::Roll {
+        tab_id,
+        from_symbol: from_symbol.clone(),
+    };
+    settle(&mut by_palette, roll).unwrap();
+    assert_eq!(by_palette.tab.market.1, "PEPEUSDT");
+    assert_eq!(by_palette.tab.roll.take_rolled(), None);
+
+    let mut by_call = unlisted();
+    let mut actions = ActionRegistry::<Host, FakeAccess>::new();
+    crate::contract_roll::register(&mut actions).unwrap();
+    let asked = ContractRollInput {
+        tab_id: WireU64::new(tab_id),
+        from_symbol,
+    };
+    let call = Invoke::new(CommandId::new(CONTRACT_ROLL_CAPABILITY_ID), &asked);
+    let action = actions.lookup(call.id, call.version).unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    (action.handler)(
+        &mut by_call,
+        &mut access,
+        &FakeWindow::trader(),
+        &call.input,
+    )
+    .unwrap();
+    assert_eq!(by_call.tab.market.1, "PEPEUSDT");
+    let noted = Some(("BTCUSDT".to_owned(), "PEPEUSDT".to_owned()));
+    assert_eq!(by_call.tab.roll.take_rolled(), noted);
 }
 
 #[test]

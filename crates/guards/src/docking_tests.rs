@@ -239,6 +239,7 @@ fn the_converted_handler_families_refuse_a_hand_registration() {
         "drawing_position",
         "native_window",
         "drawing_object",
+        "market_switch",
         "contract_roll",
         "recovery",
     ] {

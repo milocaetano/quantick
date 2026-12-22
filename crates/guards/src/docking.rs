@@ -559,6 +559,17 @@ pub const CONVERTED: &[Converted] = &[
         ],
     },
     Converted {
+        family: "market_switch",
+        files: &["crates/control-handlers/src/market_switch.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &["SwitchHost"],
+    },
+    Converted {
         family: "contract_roll",
         files: &[
             "crates/control-handlers/src/contract_roll.rs",
