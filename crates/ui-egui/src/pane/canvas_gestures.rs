@@ -34,7 +34,6 @@ impl ChartPane {
                 held: aiming || (i.pointer.any_down() && here),
                 busy: (wheel || i.zoom_delta() != 1.0) && ui.rect_contains_pointer(area),
                 now: i.time,
-                ..Default::default()
             }
         });
         let at = ctx.pointer_latest_pos().filter(|at| area.contains(*at));

@@ -179,6 +179,8 @@ pub struct PaneCore<T: WorkerThreads, F> {
     /// Manual price-axis pan/zoom (auto-fit until the user drags vertically).
     pub price_view: PriceView,
     pub(crate) hand: PaneHand,
+    /// The pane's own bars at the last hand, and the time of the first.
+    pub(crate) hand_bars: (usize, Option<i64>),
 }
 
 /// What the trader's hand does on a pane, and when, on the host's monotonic
@@ -191,8 +193,6 @@ pub struct PaneHand {
     /// It works there: held, or the wheel turning, a menu or a text open.
     pub busy: bool,
     pub now: f64,
-    /// The pane's own bars then, and the time of the first.
-    pub(crate) bars: (usize, Option<i64>),
 }
 
 impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
@@ -242,6 +242,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             presentation: PanePresentation::default(),
             price_view,
             hand: PaneHand::default(),
+            hand_bars: (0, None),
         }
     }
 

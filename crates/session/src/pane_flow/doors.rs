@@ -64,10 +64,10 @@ where
         let first = self.closed_bar(seam).map(|bar| bar.open_time);
         let bars = (self.slots() - seam, first);
         // Another first bar is another series or its history, not the market.
-        let same = first == self.hand.bars.1;
-        let opened = bars.0.saturating_sub(self.hand.bars.0) * usize::from(same);
+        let same = first == self.hand_bars.1;
+        let opened = bars.0.saturating_sub(self.hand_bars.0) * usize::from(same);
         let dt = (hand.now - self.hand.now).clamp(0.0, 0.05) as f32;
-        self.hand = PaneHand { bars, ..hand };
+        (self.hand, self.hand_bars) = (hand, bars);
         (self.model.viewport).hold_live_edge(opened, hand.held, dt)
     }
 

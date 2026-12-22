@@ -88,10 +88,8 @@ fn nothing_moves_under_the_traders_hand() {
         ("button", |h, at| step_with(h, [press_at(at, true)])),
         ("wheel", wheel),
         ("drawing", |h, at| {
-            h.state_mut()
-                .surfaces
-                .toolrail
-                .arm(crate::toolrail::Tool::TrendLine);
+            let tool = crate::toolrail::Tool::Drawing(drawing_tool("trend-line"));
+            h.state_mut().surfaces.toolrail.arm(tool);
             click_at(h, at);
         }),
         ("menu", |h, at| {
