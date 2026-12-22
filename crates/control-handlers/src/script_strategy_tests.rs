@@ -6,8 +6,9 @@ use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, Ne
 use quantick_engine::BarSpec;
 use serde_json::{Value, json};
 
-/// The bundled scripts, `renko_poc_flip.pine` among them.
-const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui-egui/scripts");
+/// A library folder holding the Pine `renko_poc_flip.pine`; every library
+/// also lists the bundled scripts.
+const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../pine/tests/fixtures/alarms");
 
 const TAB: u64 = 31;
 const FLOW: u64 = 5;
@@ -315,6 +316,7 @@ fn the_default_folder_absent_reads_as_no_folder() {
 fn an_unreadable_folder_still_lists_and_arms_the_bundled_scripts() {
     let mut window = window();
     window.dir = Some(format!("{BUNDLED}/no-such-folder"));
+    window.runtime = Some(&crate::script_tools::tests::ENGINE);
     let mut access = FakeAccess::default();
     let listed = call(
         docked::<ListInput, _>(),
@@ -324,11 +326,9 @@ fn an_unreadable_folder_still_lists_and_arms_the_bundled_scripts() {
     )
     .expect("the list still answers");
     let scripts = listed["library"]["scripts"].as_array().expect("names");
-    assert!(
-        scripts.contains(&json!("renko_poc_flip.pine")),
-        "{scripts:?}"
-    );
-    arm_renko(&mut window, &mut access, json!({})).expect("the bundled flip arms");
+    assert!(scripts.contains(&json!("renko_poc_flip.js")), "{scripts:?}");
+    let bundled = json!({"script": "renko_poc_flip.js"});
+    arm_renko(&mut window, &mut access, bundled).expect("the bundled flip arms");
 }
 
 #[test]

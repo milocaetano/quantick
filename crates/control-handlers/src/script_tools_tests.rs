@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 /// An engine that declares what the source names: `strategy("` a strategy,
 /// else an indicator; `const = ;` does not parse, on the wrapped body's line 3
 /// (the source's line 2). Only the shell links the real one.
-struct Engine;
+pub(crate) struct Engine;
 
 struct Declared(&'static str);
 
@@ -40,7 +40,7 @@ impl Script for Declared {
     }
 }
 
-static ENGINE: Engine = Engine;
+pub(crate) static ENGINE: Engine = Engine;
 
 /// A window lending the real engine over an empty strategy library.
 fn js_window(scratch: &crate::scratch::ScratchDir) -> Window {

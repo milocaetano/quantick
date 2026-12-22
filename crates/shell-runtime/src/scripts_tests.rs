@@ -150,6 +150,7 @@ mod on_a_tape {
     };
     use quantick_session::strategies::{LiveClose, Print, TabStrategies};
     use quantick_strategy::runner::StrategyPort;
+    use quantick_trading::ExitReason;
     use rust_decimal::Decimal;
 
     use super::super::script_runtime;
@@ -231,6 +232,19 @@ mod on_a_tape {
         port: &mut P,
         bars: &[(Bar, Option<Decimal>)],
     ) -> Vec<usize> {
+        let mut slots: Vec<usize> = (rings_with_poc(strategies, port, bars).into_iter())
+            .map(|(slot, _)| slot)
+            .collect();
+        slots.dedup();
+        slots
+    }
+
+    /// Close each of `bars` in turn; each ring as its slot and its text.
+    fn rings_with_poc<P: StrategyPort>(
+        strategies: &mut TabStrategies<u32>,
+        port: &mut P,
+        bars: &[(Bar, Option<Decimal>)],
+    ) -> Vec<(usize, String)> {
         let mut rang = Vec::new();
         for (slot, (bar, poc)) in bars.iter().enumerate() {
             strategies.queue_closed(PANE, bar, *poc, slot, true);
@@ -246,9 +260,8 @@ mod on_a_tape {
                 |_, _, _| None,
                 |_| None,
             );
-            if !answer.rings.is_empty() {
-                rang.push(slot);
-            }
+            let rings = answer.rings.into_iter();
+            rang.extend(rings.map(|(_, ring)| (slot, ring.alert.title)));
         }
         rang
     }
@@ -559,6 +572,116 @@ mod on_a_tape {
             assert!(refused.contains(needle), "{row}: {refused}");
             assert!(strategies.script_readings().is_empty(), "{row}");
         }
+    }
+
+    /// The Pine alarm the shipped `renko_poc_flip.js` replaces.
+    const PINE_POC_FLIP: &str =
+        include_str!("../../pine/tests/fixtures/alarms/renko_poc_flip.pine");
+    const JS_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.js");
+    /// The Pine strategy `up_close.js` replaces: buys an up close while flat.
+    const PINE_UP_CLOSE: &str = "//@version=5\n\
+        indicator(\"Up close\")\n\
+        alertcondition(close > open, title=\"Buy up\")\n\
+        plot(close)\n";
+
+    /// The shipped JavaScript flip rings on the bricks, sides and text the
+    /// Pine flip did, on the same tape.
+    #[test]
+    fn the_javascript_poc_flip_rings_where_the_pine_one_did() {
+        let dir = ScratchDir::new("poc-flip-parity");
+        let bricks = bricks_with_poc();
+        for side in [Side::Buy, Side::Sell] {
+            let rings = |script: (&str, &str)| {
+                let mut strategies = TabStrategies::default();
+                arm_side(&mut strategies, script, SignalAction::Alarm, side).expect(script.0);
+                let mut account = account(&dir, LockRules::default());
+                let mut port = TabPaper::new(&mut account);
+                rings_with_poc(&mut strategies, &mut port, &bricks)
+            };
+            let pine = rings(("renko_poc_flip.pine", PINE_POC_FLIP));
+            assert!(!pine.is_empty(), "{side:?}: the tape flips");
+            assert_eq!(rings(("renko_poc_flip.js", JS_POC_FLIP)), pine, "{side:?}");
+        }
+    }
+
+    /// The one difference: a Pine alarm could be armed to trade, a
+    /// JavaScript `indicator()` only rings; trading takes a `strategy()`.
+    #[test]
+    fn the_pine_flip_could_trade_and_the_javascript_flip_only_rings() {
+        let order = SignalAction::Order(SignalOrder {
+            quantity: OrderQuantity::Fixed(Decimal::ONE),
+            stop: Decimal::ZERO,
+            gain: Decimal::ZERO,
+        });
+        let mut strategies = TabStrategies::default();
+        arm(
+            &mut strategies,
+            ("renko_poc_flip.pine", PINE_POC_FLIP),
+            order,
+        )
+        .expect("Pine arms");
+        let refused = arm(&mut strategies, ("renko_poc_flip.js", JS_POC_FLIP), order)
+            .expect_err("an alarm places no orders")
+            .to_string();
+        assert!(
+            refused.contains("it rings and places no orders"),
+            "{refused}"
+        );
+    }
+
+    /// `up_close.js` places the orders the Pine strategy did: the same
+    /// closed trades on the paper account over a contiguous recorded tape.
+    #[test]
+    fn the_javascript_up_close_trades_as_the_pine_one_did() {
+        const TAPE: &str =
+            include_str!("../../stores/tests/fixtures/win_2026_09_22_approved_tape.csv");
+        let trades = quantick_engine::fixture::parse_trades(TAPE).expect("the tape parses");
+        let order = SignalAction::Order(SignalOrder {
+            quantity: OrderQuantity::Fixed(Decimal::ONE),
+            stop: Decimal::from(15),
+            gain: Decimal::from(15),
+        });
+        let closed_trades = |script: (&str, &str)| {
+            let dir = ScratchDir::new(script.0);
+            let mut account = account(&dir, LockRules::default());
+            account.seed(&trades[0]);
+            account.set_bot_listening(true);
+            let mut strategies = TabStrategies::default();
+            arm(&mut strategies, script, order).expect(script.0);
+            let mut builder = BUILTIN_BARS.parse("tick:20").expect("a bar spec").build();
+            let (mut closed, mut slot) = (Vec::new(), 0);
+            for trade in &trades {
+                account.on_trade(trade);
+                closed.clear();
+                builder.push_into(trade, &mut closed);
+                for bar in &closed {
+                    strategies.queue_closed(PANE, bar, None, slot, true);
+                    slot += 1;
+                }
+                let events = account.drain_bot_events();
+                let now_ms = u64::try_from(trade.timestamp_ms).expect("a recent time");
+                let mut port = TabPaper::new(&mut account);
+                let print = Print {
+                    events: &events,
+                    now_ms,
+                };
+                let _ = strategies.evaluate(
+                    &[PANE],
+                    &mut port,
+                    print,
+                    |_, _| true,
+                    |_, _, _| None,
+                    |_| None,
+                );
+            }
+            account.session_trades().to_vec()
+        };
+        let pine = closed_trades(("up_close.pine", PINE_UP_CLOSE));
+        for exit in [ExitReason::StopLoss, ExitReason::TakeProfit] {
+            let hit = pine.iter().any(|trade| trade.exit_reason == exit);
+            assert!(hit, "the tape never exits by {exit:?}: {pine:?}");
+        }
+        assert_eq!(closed_trades(("up_close.js", UP_CLOSE)), pine);
     }
 }
 
