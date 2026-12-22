@@ -13,7 +13,7 @@ use crate::flow_geometry::FlowRect;
 use crate::geometry::{PriceScale, nice_ticks};
 use crate::price_tag::{self, claimed, price_text};
 use crate::style::{CandleStyle, ChartStyle};
-use quantick_appearance::color::{self};
+use quantick_appearance::color;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Inheritance, PremultipliedRgba, ResolvedTheme, Token};
 use rust_decimal::prelude::ToPrimitive as _;
