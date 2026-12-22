@@ -234,6 +234,12 @@ impl MarketTransform {
         }
     }
 
+    /// The same price half, painting every cell where it was placed.
+    #[must_use]
+    pub fn price_only(self) -> Self {
+        Self { time: None, ..self }
+    }
+
     /// Whether the time half moves anything.
     #[must_use]
     pub fn moves_time(self) -> bool {
@@ -324,8 +330,26 @@ impl MarketTransform {
         }))
     }
 
+    /// The stretch a zoom-out opened before the window a live lane was placed
+    /// on, wearing `cell` carried back over it until the worker reads its
+    /// book: `None` when no such stretch is open, `cell` does not start at the
+    /// placed opening, or the book is a held tape's, which carries its own
+    /// edges.
+    #[must_use]
+    pub fn before_opening(self, cell: &HeatmapCell) -> Option<HeatmapCell> {
+        let time = self.time.filter(|time| time.opened())?;
+        (cell.lead_span.is_none() && cell.x1 > cell.x0 && time.at_opening(cell.x0)).then(|| {
+            HeatmapCell {
+                current_book: false,
+                lead_span: Some((f64::NEG_INFINITY, time.offset)),
+                ..cell.carried_over((time.x(0.0), time.x(time.offset)))
+            }
+        })
+    }
+
     /// `gap` on the current window, copied only when it moved; `None` once it
-    /// left the lane's.
+    /// left the lane's. One at the opening the window was placed on reaches
+    /// back over what a zoom-out opened before it: no book was there either.
     #[must_use]
     pub fn gap(self, gap: Cow<'_, GapPrimitive>) -> Option<Cow<'_, GapPrimitive>> {
         let Some(time) = self.time else {
@@ -333,6 +357,11 @@ impl MarketTransform {
         };
         let (x0, x1, lead_span) =
             time.interval((gap.x0, gap.x1), gap.lead_span, false, (false, false))?;
+        let x0 = if time.opened() && gap.x1 > gap.x0 && time.at_opening(gap.x0) {
+            time.x(0.0)
+        } else {
+            x0
+        };
         let moved @ (x0, x1, lead_span) = (x0, x1, time.held_lead(lead_span));
         if moved == (gap.x0, gap.x1, gap.lead_span) {
             return Some(gap);
@@ -349,6 +378,16 @@ impl MarketTransform {
 impl TimeMap {
     fn fraction(self, fraction: f64) -> f64 {
         fraction * self.scale + self.offset
+    }
+
+    /// Whether a live lane's window now opens before the one placed.
+    fn opened(self) -> bool {
+        self.clip.is_none() && self.offset > 0.0
+    }
+
+    /// Whether normalized `x` stands at the opening of the window placed.
+    fn at_opening(self, x: f64) -> bool {
+        (x * self.regions - (self.regions - 1.0)).abs() <= LANE_EDGE_TOLERANCE
     }
 
     /// Normalized `x` as a lane fraction on the current window; `None` for a

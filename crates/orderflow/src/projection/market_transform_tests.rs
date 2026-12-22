@@ -113,6 +113,41 @@ fn a_shifted_cell_stays_in_the_lane_or_leaves_it() {
     }
 }
 
+/// A zoom-out opens a stretch the frame never read: what stood at the placed
+/// opening covers it, a band carried and faint, a gap as the gap it is. A pan
+/// on, a held book and a band inside the lane open none.
+#[test]
+fn a_zoom_out_carries_the_placed_opening_over_what_it_opened() {
+    // 0..6_000 placed, -6_000..6_000 painted: the lane's left half is new.
+    let out = MarketTransform::on_clock(&placed(), edge(6_000, 12_000), 2);
+    let at_opening = cell(0.5, 0.75, false, None);
+    let strip = out.before_opening(&at_opening).expect("a stretch opened");
+    assert_eq!((strip.x0, strip.x1), (0.5, 0.75));
+    assert_eq!(strip.lead_span, Some((f64::NEG_INFINITY, 0.5)));
+    assert!(strip.carried);
+    assert_eq!(strip.alpha, crate::projection::CARRIED_BOOK_ALPHA);
+    let held = MarketTransform::held((0, 6_000), (6_000, 12_000), 2, (0.0, 1.0));
+    for (row, shift, cell) in [
+        ("inside the lane", out, cell(0.6, 0.75, false, None)),
+        ("a pan on", panned(), at_opening.clone()),
+        ("a held book", held, at_opening),
+    ] {
+        assert_eq!(shift.before_opening(&cell), None, "{row}");
+    }
+    let gap = |x0: f64| crate::projection::GapPrimitive {
+        from_generation: None,
+        to_generation: None,
+        x0,
+        x1: 0.75,
+        reason: crate::projection::BEFORE_CAPTURE.to_owned(),
+        lead_span: None,
+    };
+    for (x0, moved) in [(0.5, 0.5), (0.6, 0.8)] {
+        let gap = out.gap(std::borrow::Cow::Owned(gap(x0))).unwrap();
+        assert!((gap.x0 - moved).abs() < 1e-9, "from {x0}: {}", gap.x0);
+    }
+}
+
 #[test]
 fn a_reduction_leaves_with_its_window() {
     let shift = panned();

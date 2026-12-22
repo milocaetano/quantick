@@ -154,6 +154,11 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
             style,
             (previews, frame.current_book_live),
         );
+        if let Some(strip) = layout.transform.before_opening(cell) {
+            // Placed on the clock painted now; its rows still move.
+            let placed = layout.with_transform(layout.transform.price_only());
+            push_heat_cell(&mut mesh, &strip, placed, style, (false, false));
+        }
     }
     mesh
 }

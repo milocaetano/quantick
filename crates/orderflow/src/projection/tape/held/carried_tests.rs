@@ -256,3 +256,40 @@ fn a_held_tape_projects_once_when_still_whatever_ticks() {
         "live never carries"
     );
 }
+
+/// A drag that outran the dots carried projects the reply that covers its
+/// window without waiting to stand still, once per half window; a reply that
+/// reaches less than half of the window waits.
+#[test]
+fn a_drag_past_the_carried_dots_projects_the_reply() {
+    let mut motion = MovingTape::default();
+    let tape = carried(None, NOW_MS);
+    let frame = Arc::new(tape.onto((NOW_MS, WINDOW_MS), prices(90, 110), LEFT_X, &[]));
+    motion.projected(Arc::clone(&frame), prices(90, 110), tape.covered(), None);
+    let carries = |motion: &mut MovingTape, back: i64, reach: i64| {
+        let end = NOW_MS - back;
+        motion.open_frame((end, WINDOW_MS, 5));
+        assert!(motion.moving());
+        let ask = Some((7, (end - reach, end)));
+        motion.carry(true, ask, Some(prices(90, 110))).is_some()
+    };
+    assert!(
+        carries(&mut motion, 25_000, WINDOW_MS),
+        "most dots still show"
+    );
+    assert!(
+        !carries(&mut motion, 35_000, WINDOW_MS),
+        "most left the window"
+    );
+    assert!(
+        carries(&mut motion, 45_000, 20_000),
+        "a sliver of a reply waits"
+    );
+    let end = NOW_MS - 50_000;
+    motion.open_frame((end, WINDOW_MS, 5));
+    motion.projected(frame, prices(90, 110), (end - WINDOW_MS, end), Some(7));
+    assert!(
+        carries(&mut motion, 70_000, WINDOW_MS),
+        "the projection covers on"
+    );
+}

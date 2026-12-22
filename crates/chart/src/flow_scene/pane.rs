@@ -112,7 +112,15 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
             ..pass.style.clone()
         };
         let held_layout = layout.on_held(heat, Some(pass.price_range));
-        let held = RenderContext::new(&heat.projection, held_layout, &tape).heat_frame();
+        let faded_in = match heat.fading.as_deref() {
+            Some(fading) if fading.regrouped => 1.0 - fading.weight,
+            _ => 1.0,
+        };
+        let arriving = OrderflowRenderStyle {
+            heat_opacity: tape.heat_opacity * faded_in,
+            ..tape.clone()
+        };
+        let held = RenderContext::new(&heat.projection, held_layout, &arriving).heat_frame();
         layers.mark(
             marks,
             FrameStage::HeatCells,

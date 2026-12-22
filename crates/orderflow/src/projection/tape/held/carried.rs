@@ -212,8 +212,10 @@ impl MovingTape {
 
     /// The dots a held frame on `prices` paints in place of a projection:
     /// while it moves, while it has no past tape yet, and while its `ask` is
-    /// one the carried dots answer, on their zoom and prices. `None` asks for
-    /// a projection.
+    /// one the carried dots answer, on their zoom and prices. Moving, it still
+    /// projects once the dots carried cover less than half of an `ask` that
+    /// fills half the window: a reply mid-drag shows its dots then, at most
+    /// once per half window moved. `None` asks for a projection.
     #[must_use]
     pub fn carry(
         &self,
@@ -229,7 +231,12 @@ impl MovingTape {
                 && prices == Some(carried.prices)
                 && (covered_from <= from && until <= covered_until)
         });
-        (self.moving() || ask.is_none() || answered).then(|| Arc::clone(carried))
+        let outrun = ask.is_some_and(|(_, (from, until))| {
+            let window_ms = self.key.map_or(0, |(_, window_ms, _)| window_ms);
+            let shown = until.min(carried.covered.1) - from.max(carried.covered.0);
+            until > from && (until - from) * 2 >= window_ms && shown.max(0) * 2 < until - from
+        });
+        ((self.moving() && !outrun) || ask.is_none() || answered).then(|| Arc::clone(carried))
     }
 
     /// The dots carried last, whatever the zoom or prices they were drawn

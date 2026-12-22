@@ -174,6 +174,27 @@ pub struct HeatmapCell {
     pub lead_span: Option<(f64, f64)>,
 }
 
+impl HeatmapCell {
+    /// This band carried over `x0..x1`, a stretch it was not observed on:
+    /// marked carried and as faint as one
+    /// ([`CARRIED_BOOK_ALPHA`](super::CARRIED_BOOK_ALPHA)).
+    #[must_use]
+    pub fn carried_over(&self, (x0, x1): (f64, f64)) -> Self {
+        let faint = if self.carried {
+            1.0
+        } else {
+            super::CARRIED_BOOK_ALPHA
+        };
+        Self {
+            x0,
+            x1,
+            carried: true,
+            alpha: self.alpha * faint,
+            ..self.clone()
+        }
+    }
+}
+
 /// One aggressive execution ready for circles, footprint cells or tooltips.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggressionPrimitive {

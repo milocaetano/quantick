@@ -10,7 +10,6 @@ use std::sync::Arc;
 use crate::LiquidityHistory;
 use crate::grouping::EffectiveGrouping;
 use crate::projection::MarketTransform;
-use crate::projection::CARRIED_BOOK_ALPHA;
 use crate::projection::bbo_lines::{BboLine, StepPoint};
 use crate::projection::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, GapPrimitive,
@@ -199,8 +198,7 @@ impl PastHeat {
     }
 
     /// The bands at these blocks' edges carried past them, [`EDGE_CARRY_SPANS`]
-    /// a side, as the book stood there: marked carried and drawn as faint as
-    /// a carried band ([`CARRIED_BOOK_ALPHA`]). A held tape dragged or zoomed
+    /// a side, as the book stood there ([`HeatmapCell::carried_over`]). A held tape dragged or zoomed
     /// past what the worker read shows the book it last saw there until the
     /// reply lands, never a pending band. None on the left before capture or
     /// past retention, nor past a right edge not current: no book is there.
@@ -208,20 +206,10 @@ impl PastHeat {
         let left = self.before_read().is_none();
         let right = self.recorded_until_ms >= self.until_ms;
         self.cells.iter().flat_map(move |cell| {
-            let carry = |x0: f64, x1: f64| HeatmapCell {
-                x0,
-                x1,
-                carried: true,
-                alpha: if cell.carried {
-                    cell.alpha
-                } else {
-                    cell.alpha * CARRIED_BOOK_ALPHA
-                },
-                ..cell.clone()
-            };
-            let before = (left && cell.x0 <= EDGE_EPSILON).then(|| carry(-EDGE_CARRY_SPANS, 0.0));
+            let before = (left && cell.x0 <= EDGE_EPSILON)
+                .then(|| cell.carried_over((-EDGE_CARRY_SPANS, 0.0)));
             let after = (right && cell.x1 >= 1.0 - EDGE_EPSILON)
-                .then(|| carry(1.0, 1.0 + EDGE_CARRY_SPANS));
+                .then(|| cell.carried_over((1.0, 1.0 + EDGE_CARRY_SPANS)));
             before.into_iter().chain(after)
         })
     }
@@ -394,7 +382,11 @@ impl PastHeat {
         for (from, to, reason) in [
             (f64::NEG_INFINITY, read_from, self.before_read()),
             (recorded, read_until, Some(BOOK_NOT_CURRENT)),
-            (read_until, f64::INFINITY, (!current).then_some(BOOK_NOT_CURRENT)),
+            (
+                read_until,
+                f64::INFINITY,
+                (!current).then_some(BOOK_NOT_CURRENT),
+            ),
         ] {
             let Some(reason) = reason else {
                 continue;
@@ -465,7 +457,25 @@ pub struct FadingHeat {
     pub heat: HeldHeat,
     /// In `(0, 1)`, falling by frame.
     pub weight: f32,
+    /// The replacement is on other rows, so it fades in as these fade out:
+    /// both at full opacity would flash where they overlap.
+    pub regrouped: bool,
 }
+
+/// A replaced book fading out ([`HELD_CROSSFADE_FRAMES`]).
+#[derive(Debug)]
+struct Fade {
+    book: Arc<PastHeat>,
+    /// All its bands fade, not only those it carried: its rows changed.
+    regrouped: bool,
+    frames_left: u32,
+    /// Its bands placed for `(window_ms, slot_count)`: a drag places none.
+    placed: Option<((i64, usize), Arc<HeatmapProjection>)>,
+}
+
+/// The opacity the edges a read replaced start fading from: they were faint,
+/// and the read now under them is not, so more would flash.
+const EDGE_FADE_WEIGHT: f32 = 0.5;
 
 /// [`PastHeat`]'s bands placed once per book and window, its gaps and lines
 /// once per clock: a drag places no band.
@@ -478,9 +488,7 @@ pub struct PlacedPastHeat {
     last: Option<Arc<PastHeat>>,
     /// The book [`Self::last`] was last widened for, so a book is joined once.
     joined: Option<Arc<PastHeat>>,
-    /// The book a new read replaced, whether its own bands fade too (it was
-    /// on other rows) or only those it carried, and the frames left.
-    fading: Option<(Arc<PastHeat>, bool, u32)>,
+    fading: Option<Fade>,
     /// Bands placed since the pane opened: a drag adds none.
     placed_cells: u64,
 }
@@ -528,9 +536,17 @@ impl PlacedPastHeat {
         {
             let beside = (self.last.as_deref()).and_then(|last| heat.beside(last));
             if let Some(last) = self.last.as_ref().filter(|_| self.held.is_some()) {
-                let rows = (last.effective_grouping, last.prices);
-                let whole = beside.is_none() && rows != (heat.effective_grouping, heat.prices);
-                self.fading = Some((Arc::clone(last), whole, HELD_CROSSFADE_FRAMES));
+                // Same rows over the same stretch replace nothing drawn.
+                let regrouped = last.effective_grouping != heat.effective_grouping;
+                let widened = heat.from_ms < last.from_ms || heat.until_ms > last.until_ms;
+                if regrouped || widened {
+                    self.fading = Some(Fade {
+                        book: Arc::clone(last),
+                        regrouped,
+                        frames_left: HELD_CROSSFADE_FRAMES,
+                        placed: None,
+                    });
+                }
             }
             self.last = Some(beside.map_or_else(|| Arc::clone(heat), Arc::new));
             self.joined = Some(Arc::clone(heat));
@@ -572,9 +588,9 @@ impl PlacedPastHeat {
 
     /// One frame painted: the book a read replaced fades one step further.
     pub fn advance_frame(&mut self) {
-        if let Some((_, _, left)) = &mut self.fading {
-            *left -= 1;
-            if *left == 0 {
+        if let Some(fade) = &mut self.fading {
+            fade.frames_left -= 1;
+            if fade.frames_left == 0 {
                 // The last frame placed still wore the fade.
                 self.fading = None;
                 self.held = None;
@@ -591,19 +607,31 @@ impl PlacedPastHeat {
     /// The replaced book's fading bands on `clock`: all of them when it was
     /// on other rows, else only those it carried past its read, which the
     /// new read now draws observed.
-    fn fading_at(&self, (end_ms, window_ms, slot_count): (i64, i64, usize)) -> Option<Arc<FadingHeat>> {
-        let (book, whole, left) = self.fading.as_ref()?;
-        let edges: Vec<_> = book.edge_carry().collect();
-        let own = book.cells.iter().filter(|_| *whole);
-        let cells = book.on_reference(own.chain(&edges), window_ms, slot_count);
+    fn fading_at(
+        &mut self,
+        (end_ms, window_ms, slot_count): (i64, i64, usize),
+    ) -> Option<Arc<FadingHeat>> {
+        let fade = self.fading.as_mut()?;
+        let (book, frame) = (&fade.book, (window_ms, slot_count));
         let reference = book.reference(window_ms);
-        let mut projection = HeatmapProjection::empty(true, book.effective_grouping);
-        projection.lane_ms = Some(reference);
-        projection.price_window = Some(book.prices);
-        projection.cells = Arc::new(cells);
+        let projection = match &fade.placed {
+            Some((at, placed)) if *at == frame => Arc::clone(placed),
+            _ => {
+                let edges: Vec<_> = book.edge_carry().collect();
+                let own = book.cells.iter().filter(|_| fade.regrouped);
+                let mut placed = HeatmapProjection::empty(true, book.effective_grouping);
+                placed.lane_ms = Some(reference);
+                placed.price_window = Some(book.prices);
+                placed.cells =
+                    Arc::new(book.on_reference(own.chain(&edges), window_ms, slot_count));
+                let placed = Arc::new(placed);
+                fade.placed = Some((frame, Arc::clone(&placed)));
+                placed
+            }
+        };
         let lead = book.lead_ms.max(0) as f64 / window_ms.max(1) as f64;
         let heat = HeldHeat {
-            projection: Arc::new(projection),
+            projection,
             transform: MarketTransform::held(
                 reference,
                 (end_ms, window_ms),
@@ -612,9 +640,15 @@ impl PlacedPastHeat {
             ),
             fading: None,
         };
+        let from = if fade.regrouped {
+            1.0
+        } else {
+            EDGE_FADE_WEIGHT
+        };
         Some(Arc::new(FadingHeat {
             heat,
-            weight: *left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32,
+            weight: from * fade.frames_left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32,
+            regrouped: fade.regrouped,
         }))
     }
 
