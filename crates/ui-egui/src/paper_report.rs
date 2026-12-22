@@ -107,14 +107,13 @@ impl ReportWindow {
         tz: TzOffset,
         env: &ReportEnv<'_>,
         live: &[std::path::PathBuf],
-    ) -> Option<LedgerAction> {
+    ) -> Effects {
         let native = &mut self.native;
         state
             .with(env, |updates| {
                 Paint { updates, native }.draw_trades_tab(ui, tz, env, live)
             })
             .1
-            .ledger
     }
 }
 

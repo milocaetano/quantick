@@ -242,7 +242,7 @@ fn push_metrics(out: &mut String, report: &PerformanceReport) {
                 format!(
                     "{} {} ({})",
                     exit_label(reason.reason),
-                    reason.trades,
+                    reason.exits,
                     signed(reason.net_points)
                 )
             })
