@@ -26,7 +26,8 @@
 //!   finishes well inside its fuel gives the same results as without a
 //!   deadline. One that spends most of its fuel, or a call a loaded machine
 //!   stalls, may end out of time instead, and which fault ends a runaway may
-//!   depend on the machine.
+//!   depend on the machine. A host that cannot run the script at all answers
+//!   [`ScriptFault::Host`].
 //! - **Faults name their lines.** A syntax error and a throw carry the lines
 //!   of the loaded source the stack ran through, innermost first, so the host
 //!   can point at the line the trader wrote. A runaway names none: the engine
@@ -86,6 +87,10 @@ pub enum ScriptFault {
     /// A value could not cross between the host and the script.
     #[error("a value could not cross the script boundary: {message}")]
     BadValue { message: String },
+    /// The host could not run the script: the fault is the host's, not the
+    /// script's.
+    #[error("the host could not run the script: {message}")]
+    Host { message: String },
 }
 
 /// Whether `name` is a JavaScript file: its extension is `js`, any case.
@@ -118,6 +123,7 @@ impl ScriptFault {
             Self::OutOfMemory => "JS_OUT_OF_MEMORY",
             Self::MissingHook { .. } => "JS_MISSING_HOOK",
             Self::BadValue { .. } => "JS_BAD_VALUE",
+            Self::Host { .. } => "JS_HOST",
         }
     }
 }

@@ -111,6 +111,7 @@ getrandom = "0.3"
 # Exact pin, carried over unchanged from `crates/control` where it was
 # introduced with the control contract.
 jsonschema = { version = "=0.49.9", default-features = false }
+libc = "0.2"
 libm = "0.2"
 png = "0.18"
 # Property tests only. Without default features it drops the fork and

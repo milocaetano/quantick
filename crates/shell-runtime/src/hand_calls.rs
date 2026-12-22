@@ -6,7 +6,7 @@
 //! agent's call journal the same row.
 //! Owner: `quantick-shell-runtime`.
 
-use crate::ui_commands::{UiCommandHost, execute};
+use crate::ui_commands::UiCommandHost;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::TabDirectory;
@@ -15,11 +15,14 @@ use quantick_control_handlers::canvas::{self, Canvas};
 use quantick_control_handlers::deal_recording;
 use quantick_control_handlers::desk::{self, Desk};
 use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::market_palette::{self, MarketPalette};
+use quantick_control_handlers::market_tab::MarketTabHost;
 use quantick_control_handlers::notify::{self, Notify};
 use quantick_control_handlers::replay;
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
+use quantick_control_handlers::workspace_book::Workspaces;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
@@ -28,7 +31,9 @@ use quantick_replay::clock::ReplayControl;
 use quantick_replay::recorder::DealRecordingAction;
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
+use quantick_ui_model::error::ModelError;
 use quantick_workspace::canvas::CanvasCommand;
+use quantick_workspace::market_list::PaletteIntent;
 
 /// What a call answers.
 pub type HandResult = Result<serde_json::Value, ControlError>;
@@ -58,6 +63,20 @@ pub fn show_palette<H: Hand + ?Sized>(host: &mut H) -> Result<(), ControlError> 
         host,
         quantick_control_wire::market_palette::show_palette(false),
     )
+}
+
+/// What the market palette asked: its calls as the trader's hand, or the
+/// owners for an act no call expresses. Answers the toast that closes it.
+///
+/// # Errors
+/// The refusal the palette shows under its field.
+pub fn market_palette<H: Hand + MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized>(
+    host: &mut H,
+    intent: PaletteIntent,
+) -> Result<Option<String>, ModelError> {
+    let run = &mut |host: &mut H, call: Invoke| host.invoke(call.id, call.version, call.input);
+    market_palette::settle(host, intent, run)
+        .map_err(|refusal| ModelError::host(refusal.to_string()))
 }
 
 /// The mark hotkey: `attention.mark.create` on what is under the pointer.
@@ -226,15 +245,8 @@ pub fn strategy_desk<H: StrategyHand + ?Sized>(
     }
 }
 
-/// A toolbar button's UI command, call or window act; whether the button was one.
-pub fn toolbar<H: Hand + Lend<Surfaces> + UiCommandHost + ?Sized>(
-    host: &mut H,
-    action: ToolbarAction,
-) -> bool {
-    if let Some(command) = action.ui_command() {
-        _ = execute(host, command);
-        return true;
-    }
+/// A toolbar button's call or window act; whether the button was one.
+pub fn toolbar<H: Hand + Lend<Surfaces> + ?Sized>(host: &mut H, action: ToolbarAction) -> bool {
     if let Some(call) = action.invoke() {
         _ = run(host, call);
         return true;

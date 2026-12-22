@@ -4,48 +4,26 @@ use std::path::PathBuf;
 
 use crate::paper_account::PaperAccount as HostAccount;
 use quantick_control_handlers::{
-    OpenTabs, TabDirectory,
     deal_recorder::{DealRecorder, DealRecordingPort},
     desk::{Desk, DeskOwner},
     lend::Lend,
-    market_palette::{MarketPalette, MarketPaletteOwner, MarketTabs, TabOpening},
-    market_tab::{FeedSelection, LentTab, MarketTab, MarketTabHost, RecoveredFeed, SourceOutcome},
     notify::{Attention, Notify},
-    owner_fault::OwnerFault,
-    session::{ReplayReading, SessionTab},
     settings::{SettingsOwner, SettleError},
     trade::{PaperHost, PaperOwner, TradeDesk},
-    workspace_book::{WorkspaceOwner, Workspaces},
 };
 use quantick_control_wire::notify::AgentPopup;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsReadings};
-use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::{
     PaperAccount,
     report::session_edit::{JournalEdit, JournalEditOutcome, JournalScope, SessionEditError},
 };
 use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
-use quantick_session::tab::test_support::test_config;
-use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
-use quantick_sources::history_reach::HistoryReach;
-use quantick_sources::history_run::Press;
-use quantick_sources::recovery::{AutoRoll, Recovery};
-use quantick_stores::{
-    config::AppConfig,
-    market_list::{MarketSnapshot, OpenChoice, SwitchTarget},
-    symbol_catalog::SymbolCatalog,
-    symbols_file::AddedSymbols,
-};
 use quantick_ui_model::command::UiCommand;
 
 use super::execute;
 
 struct FakeHost {
-    config: AppConfig,
-    added: AddedSymbols,
-    symbols_path: PathBuf,
-    palette_present: bool,
     toasts: Vec<String>,
     desk_present: bool,
     desk_acts: Vec<DeskAct>,
@@ -53,17 +31,11 @@ struct FakeHost {
     settings_settled: Vec<SettingsAct>,
     settings_refusal: Option<SettleError>,
     trade_desk: Option<FakeTradeDesk>,
-    history_tab: Option<PressTab>,
-    history_default: HistoryReach,
 }
 
 impl Default for FakeHost {
     fn default() -> Self {
         Self {
-            config: test_config(),
-            added: AddedSymbols::default(),
-            symbols_path: PathBuf::new(),
-            palette_present: false,
             toasts: Vec::new(),
             desk_present: true,
             desk_acts: Vec::new(),
@@ -71,8 +43,6 @@ impl Default for FakeHost {
             settings_settled: Vec::new(),
             settings_refusal: None,
             trade_desk: None,
-            history_tab: None,
-            history_default: HistoryReach::Sessions(1),
         }
     }
 }
@@ -171,135 +141,6 @@ impl PaperHost for FakeHost {
     }
 }
 
-struct NoTabs;
-impl MarketTabs for NoTabs {
-    fn focus_tab(&mut self, _: usize) {}
-    fn open_tab(&mut self, _: &OpenChoice, _: Option<BarConfiguration>) -> TabOpening {
-        Err(OwnerFault::new("unused"))
-    }
-    fn set_flow_bar(&mut self, _: u64, _: BarConfiguration) -> Result<(), OwnerFault> {
-        Err(OwnerFault::new("unused"))
-    }
-}
-
-struct FakePalette<'a>(&'a mut FakeHost);
-
-impl MarketPaletteOwner for FakePalette<'_> {
-    fn listed_markets(&self) -> MarketSnapshot {
-        MarketSnapshot::default()
-    }
-    fn market_tabs(&mut self) -> Box<dyn MarketTabs + '_> {
-        Box::new(NoTabs)
-    }
-    fn market_catalog(&mut self) -> SymbolCatalog<'_> {
-        SymbolCatalog {
-            config: &mut self.0.config,
-            added: &mut self.0.added,
-            path: &self.0.symbols_path,
-        }
-    }
-    fn show_market_palette(&mut self, _: &str, _: Option<SwitchTarget>) {}
-}
-
-impl Lend<MarketPalette> for FakeHost {
-    fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
-        self.palette_present
-            .then(|| Box::new(FakePalette(self)) as Box<dyn MarketPaletteOwner + '_>)
-    }
-}
-
-enum NoMarketTab {}
-
-impl MarketTab for NoMarketTab {
-    fn market(&self) -> FeedSelection {
-        match *self {}
-    }
-    fn switch_market(&mut self, _: &AppConfig, _: &str, _: &str) -> SourceOutcome {
-        match *self {}
-    }
-    fn paper_open(&self) -> bool {
-        match *self {}
-    }
-    fn unlisted(&self) -> Option<String> {
-        match *self {}
-    }
-    fn roll_memory(&mut self) -> &mut AutoRoll {
-        match *self {}
-    }
-    fn recover(&mut self, _: &AppConfig, _: Recovery) -> RecoveredFeed {
-        match *self {}
-    }
-    fn pages_history(&self, _: &AppConfig) -> bool {
-        match *self {}
-    }
-    fn history(&mut self, _: &AppConfig, _: HistoryAct) -> HistoryOutcome {
-        match *self {}
-    }
-    fn session(&self) -> SessionSnapshot {
-        match *self {}
-    }
-}
-
-impl TabDirectory for FakeHost {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, _: u64) -> Option<usize> {
-        None
-    }
-    fn tab_id_at(&self, _: usize) -> u64 {
-        1
-    }
-}
-
-impl OpenTabs for FakeHost {
-    type Tab = NoMarketTab;
-    type Workspace = Self;
-    fn tab_count(&self) -> usize {
-        0
-    }
-    fn open_tab(&self, _: usize) -> Option<&Self::Tab> {
-        None
-    }
-    fn config(&self) -> &AppConfig {
-        &self.config
-    }
-    fn rail_magnet(&self) -> bool {
-        false
-    }
-    fn workspace_reads(&self) -> &Self::Workspace {
-        self
-    }
-}
-
-impl MarketTabHost for FakeHost {
-    fn market_tab_mut(&mut self, _: usize) -> Option<LentTab<'_>> {
-        Some(LentTab {
-            tab: self.history_tab.as_mut()?,
-            config: &self.config,
-            history_default: &mut self.history_default,
-        })
-    }
-    fn drawing_gesture_on(&self, _: &str, _: &str, _: &str) -> bool {
-        false
-    }
-    fn carry_market_drawings(&mut self, _: &str, _: &str, _: &str) -> usize {
-        0
-    }
-}
-
-impl SessionTab for NoMarketTab {
-    fn symbol(&self) -> &str {
-        match *self {}
-    }
-    fn desk(&self) -> &dyn TradeDesk {
-        match *self {}
-    }
-    fn replay(&self) -> Option<ReplayReading<'_>> {
-        match *self {}
-    }
-}
-
 struct FakeAttention<'a>(&'a mut Vec<String>);
 
 impl Attention for FakeAttention<'_> {
@@ -316,67 +157,6 @@ impl Lend<Notify> for FakeHost {
     fn lend(&mut self) -> Box<dyn Attention + '_> {
         Box::new(FakeAttention(&mut self.toasts))
     }
-}
-
-impl Lend<Workspaces> for FakeHost {
-    fn lend(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
-        None
-    }
-}
-
-/// A tab that answers History acts and nothing else.
-#[derive(Default)]
-struct PressTab(Vec<HistoryAct>);
-
-impl MarketTab for PressTab {
-    fn market(&self) -> FeedSelection {
-        unreachable!("history reads no market")
-    }
-    fn switch_market(&mut self, _: &AppConfig, _: &str, _: &str) -> SourceOutcome {
-        unreachable!("history switches no market")
-    }
-    fn paper_open(&self) -> bool {
-        false
-    }
-    fn unlisted(&self) -> Option<String> {
-        None
-    }
-    fn roll_memory(&mut self) -> &mut AutoRoll {
-        unreachable!("history rolls nothing")
-    }
-    fn recover(&mut self, _: &AppConfig, _: Recovery) -> RecoveredFeed {
-        unreachable!("history recovers no feed")
-    }
-    fn pages_history(&self, _: &AppConfig) -> bool {
-        true
-    }
-    fn history(&mut self, _: &AppConfig, act: HistoryAct) -> HistoryOutcome {
-        self.0.push(act);
-        HistoryOutcome::Pressed(Press::Start)
-    }
-    fn session(&self) -> SessionSnapshot {
-        unreachable!("the press reads no session")
-    }
-}
-
-#[test]
-fn history_press_runs_on_the_active_tab_and_moves_the_window_default() {
-    let reach = HistoryReach::Hours(4);
-    let press = HistoryAct::Press(reach);
-    let mut host = FakeHost {
-        history_tab: Some(PressTab::default()),
-        ..Default::default()
-    };
-    assert!(execute(&mut host, UiCommand::History(press)).expect("press runs"));
-    assert_eq!(host.history_tab.expect("tab").0, vec![press]);
-    assert_eq!(host.history_default, reach);
-}
-
-#[test]
-fn history_press_without_a_tab_to_lend_changes_nothing() {
-    let mut host = FakeHost::default();
-    let press = UiCommand::History(HistoryAct::Press(HistoryReach::Hours(1)));
-    assert!(!execute(&mut host, press).expect("no tab is no refusal"));
 }
 
 #[test]

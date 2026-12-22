@@ -11,9 +11,8 @@ use quantick_control_handlers::{
     JournalAccess,
     contract_roll::{self, Settled},
     lend::Lend,
-    market_palette,
-    market_switch::SwitchHost,
-    market_tab::run_history,
+    market_palette::{self, MarketPalette},
+    market_tab::MarketTabHost,
     notify::{Notify, NotifyAccess},
     recovery, script_alarms,
     trade::PaperHost,
@@ -25,11 +24,8 @@ use quantick_session::{
     prompt::Prompt,
     workspace_menu::{WorkspaceCommand, WorkspaceMenuState},
 };
-use quantick_stores::{
-    market_list::{MarketSnapshot, PaletteIntent},
-    script_alarms::ScriptAlarmEntry,
-};
-use quantick_ui_model::{command::UiCommand, error::ModelError};
+use quantick_stores::{market_list::MarketSnapshot, script_alarms::ScriptAlarmEntry};
+use quantick_ui_model::command::UiCommand;
 
 /// The trait and its blanket from one bound list, so the two cannot drift.
 macro_rules! ui_command_host {
@@ -43,9 +39,8 @@ macro_rules! ui_command_host {
 
 ui_command_host! {
     /// Any host capable of executing UI commands through `control-handlers`.
-    /// Most bounds are lent family hosts; see `quantick_control_handlers::lend`.
-    trait SwitchHost
-        + Lend<Notify>
+    /// `Lend` is `quantick_control_handlers::lend`'s.
+    trait Lend<Notify>
         + PaperHost
 }
 
@@ -70,32 +65,16 @@ pub fn execute<H: UiCommandHost + ?Sized>(
             };
             Ok(!desk.execute(command).events.is_empty())
         }
-        UiCommand::History(act) => {
-            let lent = host.market_tab_mut(host.active_tab_index());
-            Ok(lent.map(|lent| run_history(lent, act)).is_some())
-        }
     }
 }
 
 /// Read the listed markets snapshot for the market palette surface.
-pub fn listed_markets<H: UiCommandHost + ?Sized>(host: &mut H) -> MarketSnapshot {
+pub fn listed_markets<H: Lend<MarketPalette> + ?Sized>(host: &mut H) -> MarketSnapshot {
     market_palette::listed_markets(host)
 }
 
-/// Settle one market-palette intent against `host`, translating any refusal
-/// into a [`ModelError`] for the palette surface.
-///
-/// # Errors
-/// Returns the refusal the palette displays under its input field.
-pub fn settle_market_palette<H: UiCommandHost + ?Sized>(
-    host: &mut H,
-    intent: PaletteIntent,
-) -> Result<Option<String>, ModelError> {
-    market_palette::settle(host, intent).map_err(|refusal| ModelError::host(refusal.to_string()))
-}
-
 /// Settle pending automatic contract rolls across every open tab on `host`.
-pub fn settle_auto_rolls<H: UiCommandHost + ?Sized>(host: &mut H) -> Settled {
+pub fn settle_auto_rolls<H: MarketTabHost + ?Sized>(host: &mut H) -> Settled {
     contract_roll::settle_auto_rolls(host)
 }
 
