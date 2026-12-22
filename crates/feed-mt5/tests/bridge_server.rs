@@ -1555,7 +1555,9 @@ async fn a_redial_behind_a_backlog_is_still_the_next_session() {
     let mut socket = TcpStream::connect(&addr).await.unwrap();
     socket.write_all(hello("WIN$N").as_bytes()).await.unwrap();
     // More prints than the event channel holds, none of them read yet.
-    let backlog: String = (1..=1_500).map(|seq| tick(seq, "130000", 1)).collect();
+    let backlog: String = (1..=1_500)
+        .map(|seq| tick(seq, if seq % 2 == 0 { "130005" } else { "130000" }, 1))
+        .collect();
     socket.write_all(backlog.as_bytes()).await.unwrap();
     drop(socket);
     let mut socket = TcpStream::connect(&addr).await.unwrap();
