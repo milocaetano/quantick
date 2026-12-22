@@ -35,7 +35,6 @@ use quantick_control::{error::codes, handshake::ProtocolLimits};
 use quantick_control_handlers::local_invoke::{self, LocalCall};
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_handlers::observer::PreparedDispatch;
-#[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
 
 impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
