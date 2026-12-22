@@ -28,16 +28,7 @@ fn walk(
 }
 
 #[test]
-fn the_cell_menu_ends_on_new_and_manage_and_holds_no_delete() {
-    assert_eq!(
-        CELL_MENU_ROWS,
-        [
-            RowId::WorkspaceSaveAsNew,
-            RowId::WorkspaceRename,
-            RowId::WorkspaceNew,
-            RowId::ManageWorkspaces,
-        ]
-    );
+fn the_window_menu_puts_manage_right_after_new() {
     let manage = row_of(RowId::ManageWorkspaces);
     assert_eq!(
         (manage.label, manage.behaviour),
@@ -61,13 +52,6 @@ fn the_cell_menu_ends_on_new_and_manage_and_holds_no_delete() {
         (new.label, new.behaviour),
         ("New workspace\u{2026}", "workspace.new")
     );
-    let (_, workspace) = submenu(SubmenuId::Workspace);
-    for id in CELL_MENU_ROWS {
-        assert!(
-            workspace.contains(&Item::Row(*id)),
-            "the window menu's Workspace lists {id:?} too"
-        );
-    }
 }
 
 #[test]

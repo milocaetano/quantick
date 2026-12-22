@@ -146,24 +146,7 @@ fn empty_diagonal_neighbour_is_gated_by_min_qty_alone() {
     assert!(fp.imbalances(dec("3"), dec("30")).is_empty());
 }
 
-#[test]
-fn extreme_ratio_reads_the_ladder_ends_and_refuses_one_sided_levels() {
-    // Low level: sell 49.1 vs buy 5 -> 9.82, the reference badge value.
-    let fp = ladder(
-        &[
-            trade(0, "100", "49.1", Side::Sell),
-            trade(1, "100", "5", Side::Buy),
-            trade(2, "101", "1", Side::Buy),
-        ],
-        "1",
-    );
-    assert_eq!(fp.extreme_ratio(Extreme::Low), Some(dec("9.82")));
-    // High level is buy-only: no finite ratio, and no invented stand-in.
-    assert_eq!(fp.extreme_ratio(Extreme::High), None);
-}
-
-/// A corrupt print near `Decimal::MAX` over a sub-unit group must land in a saturated bucket,
-/// and an overflowing extreme ratio must read as "no finite ratio", never a panic.
+/// A corrupt print near `Decimal::MAX` over a sub-unit group must land in a saturated bucket.
 #[test]
 fn absurd_feed_values_saturate_instead_of_panicking() {
     let mut builder = FootprintBuilder::new(dec("0.01"), DEFAULT_LEVEL_CAP);
@@ -184,24 +167,6 @@ fn absurd_feed_values_saturate_instead_of_panicking() {
     let fp = builder.close().unwrap();
     let buckets: Vec<i64> = fp.levels().keys().copied().collect();
     assert_eq!(buckets, vec![i64::MIN, i64::MAX]);
-
-    // Ratio overflow: MAX over a tiny opposite side has no Decimal home.
-    let mut builder = FootprintBuilder::new(dec("1"), DEFAULT_LEVEL_CAP);
-    builder.push(&Trade {
-        agg_id: 0,
-        timestamp_ms: 0,
-        price: dec("100"),
-        quantity: Decimal::MAX,
-        side: Side::Sell,
-    });
-    builder.push(&Trade {
-        agg_id: 1,
-        timestamp_ms: 1,
-        price: dec("100"),
-        quantity: dec("0.0000000000000000000000000001"),
-        side: Side::Buy,
-    });
-    assert_eq!(builder.close().unwrap().extreme_ratio(Extreme::Low), None);
 }
 
 fn venue_bar(low: &str, high: &str, close: &str, buy: &str, sell: &str, trades: u64) -> crate::Bar {

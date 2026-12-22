@@ -367,12 +367,6 @@ pub const DIALOG_SAVE: &str = "Save";
 pub const DIALOG_CANCEL: &str = "Cancel";
 /// The autosave check as the menus name it.
 pub const AUTOSAVE_MENU_ROW: &str = "Auto save layout changes";
-/// The status bar's muted check, right after the workspace cell.
-pub const AUTOSAVE_LABEL: &str = "auto save";
-pub const AUTOSAVE_HOVER: &str =
-    "Write this tab's layout changes into its workspace as you make them";
-/// The pill in the cell while the tab holds edits, autosave off.
-pub const SAVE_PILL: &str = "Save";
 /// The close prompt's buttons, Cancel first, the save last and default.
 pub const CLOSE_CANCEL: &str = "Cancel";
 pub const CLOSE_WITHOUT_SAVING: &str = "Close without saving";
@@ -441,19 +435,6 @@ pub fn save_to_short_label(workspace: &str) -> String {
     format!("Save to {workspace}")
 }
 
-/// The status bar cell's menu, under its caption, the workspace list and
-/// `Save to`, top to bottom. It ends on New and Manage, as the designer's
-/// menu does; Delete lives only in the Manage dialog.
-pub const CELL_MENU_ROWS: &[RowId] = &[
-    RowId::WorkspaceSaveAsNew,
-    RowId::WorkspaceRename,
-    RowId::WorkspaceNew,
-    RowId::ManageWorkspaces,
-];
-
-/// The cell's hover.
-pub const CELL_HOVER: &str = "Workspace of this tab \u{b7} click to switch or create";
-
 /// Save to names the tabs it will change before the click.
 #[must_use]
 pub fn save_to_hover(followers: &[String]) -> String {
@@ -466,12 +447,8 @@ pub fn save_to_hover(followers: &[String]) -> String {
 
 /// The Manage workspaces dialog's title.
 pub const MANAGE_DIALOG_TITLE: &str = "Manage workspaces";
-/// A dialog row's buttons.
-pub const MANAGE_RENAME: &str = "Rename\u{2026}";
 pub const MANAGE_DELETE: &str = "Delete";
 pub const MANAGE_CLOSE: &str = "Close";
-/// The hover on the current workspace's check.
-pub const MANAGE_CURRENT_HOVER: &str = "This tab's workspace";
 /// The pill on the tab's own workspace, and the two column captions.
 pub const MANAGE_CURRENT_PILL: &str = "CURRENT";
 pub const MANAGE_WORKSPACE_CAPTION: &str = "WORKSPACE";

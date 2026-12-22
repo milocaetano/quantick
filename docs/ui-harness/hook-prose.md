@@ -8,7 +8,7 @@ hook's owner, grep its name under `crates/`.
 **Which build reads a row.** Rows owned by `launch.rs` are operator
 configuration: the composition root reads them in every build. Every other
 row is a harness hook and exists only in a build with its family's feature —
-`app/control_host.rs` needs `control-harness`; `toolrail.rs` and
+`app/control_host/` needs `control-harness`; `toolrail/` and
 `surfaces/drawing_chrome/` need `drawing-harness`; the quick-range demo needs
 `quick-range-harness`; everything else needs `scenario-harness`. `--features
 harness` enables all four. A build that finds any other variable under the

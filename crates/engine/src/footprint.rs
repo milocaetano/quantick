@@ -43,8 +43,7 @@ impl FootprintLevel {
     }
 }
 
-/// Which end of a bar's ladder [`extreme_ratio`](BarFootprint::extreme_ratio)
-/// inspects.
+/// Which end of a bar's ladder an extreme badge reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Extreme {
     /// The lowest traded level of the bar.
@@ -303,29 +302,6 @@ impl BarFootprint {
             }
         }
         found
-    }
-
-    /// The aggression ratio at one extreme of the bar: dominant side over the other at that level.
-    /// `None` for an empty ladder or a zero smaller side: no finite ratio, and a stand-in would
-    /// lie.
-    #[must_use]
-    pub fn extreme_ratio(&self, extreme: Extreme) -> Option<Decimal> {
-        let (_, level) = match extreme {
-            Extreme::Low => self.levels.iter().next()?,
-            Extreme::High => self.levels.iter().next_back()?,
-        };
-        let (dominant, other) = if level.buy >= level.sell {
-            (level.buy, level.sell)
-        } else {
-            (level.sell, level.buy)
-        };
-        if other.is_zero() {
-            return None;
-        }
-        // `checked_div` for the same reason the fold saturates: quantities
-        // come from an untrusted feed, and a ratio too large for `Decimal`
-        // must read as "no finite ratio", never as a panic.
-        dominant.checked_div(other)
     }
 
     fn fold(&mut self, trade: &Trade, level_cap: usize) {

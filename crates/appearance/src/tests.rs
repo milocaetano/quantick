@@ -796,11 +796,6 @@ fn every_bundled_drawing_colour_is_painted_as_authored_on_its_own_theme() {
             assert_eq!(theme.legible_drawing(color), color);
         }
     }
-    let dark = ResolvedTheme::default();
-    for swatch in palette::DRAWING_SWATCHES {
-        assert_eq!(dark.legible_drawing(swatch), swatch);
-        assert_eq!(dark.legible_readout(swatch), swatch);
-    }
 }
 
 #[test]
