@@ -205,14 +205,15 @@ pub async fn run_bridge_server(
         // Serve the session and keep accepting alongside it. Accepting is not
         // a second session — it is how anyone else who dials this port gets an
         // answer instead of a silence. Refusing runs on its own task, so the
-        // served connection never waits on a stranger's read; `select!` may
-        // pick the accept branch first on any given wakeup, and the served
-        // future is pinned, so it is simply polled again on the next pass
-        // rather than cancelled.
+        // served connection never waits on a stranger's read. The served
+        // session is polled first: a bridge that hung up and redialed raises
+        // both branches at once, and its end must be read before its new dial
+        // is judged.
         let served = serve_connection(stream, &config, &tx, &mut generation_offset);
         tokio::pin!(served);
         let end = loop {
             tokio::select! {
+                biased;
                 end = &mut served => break end,
                 accepted = listener.accept() => match accepted {
                     Ok((extra, peer)) => refuse_busy(extra, peer, &config.symbol, &bound, &tx, &mut refusal),

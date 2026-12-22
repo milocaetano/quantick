@@ -1519,3 +1519,30 @@ async fn a_block_that_never_ended_is_discarded_not_half_delivered() {
         }
     }
 }
+
+/// A bridge that redials in the same instant it hung up is the same bridge
+/// coming back, never a second one: the old session's end is read first.
+#[tokio::test]
+async fn an_immediate_redial_is_the_next_session_not_a_second_bridge() {
+    use std::io::Write as _;
+    let (addr, mut rx) = start_server("WIN$N").await;
+    let dial = || {
+        let mut socket = std::net::TcpStream::connect(&addr).unwrap();
+        socket.write_all(hello("WIN$N").as_bytes()).unwrap();
+        socket
+    };
+    let mut socket = dial();
+    for round in 0..400 {
+        loop {
+            match next_event(&mut rx).await {
+                Mt5Event::Status(Mt5Status::Connected { .. }) => break,
+                Mt5Event::SessionBusy { .. } => panic!("round {round}: refused as busy"),
+                _ => {}
+            }
+        }
+        // Nothing yields between these two, so the server sees the old
+        // session's end and the new dial at once.
+        drop(socket);
+        socket = dial();
+    }
+}
