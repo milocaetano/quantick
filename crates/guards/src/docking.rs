@@ -754,6 +754,8 @@ fn registrations(text: &[u8]) -> usize {
             "register_outside_replay",
             "register_typed",
             "register_typed_outside_replay",
+            "register_resolved",
+            "register_resolved_outside_replay",
         ]
         .into_iter()
         .map(called)

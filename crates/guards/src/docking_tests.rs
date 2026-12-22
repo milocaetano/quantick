@@ -298,6 +298,32 @@ fn a_finished_way_is_refused_outside_trades_own_file_whatever_the_ceiling() {
     assert!(asked.contains("a finished way of docking"), "{asked}");
 }
 
+/// Every registration door is refused in a handler file, the resolved ones
+/// among them, and a bare import of one is not a call.
+#[test]
+fn every_registration_door_is_refused_in_a_handler_file() {
+    let root = tree(EXACT);
+    let handler = "crates/control-handlers/src/lib.rs";
+    for door in [
+        "registry.register(",
+        "registry.register_outside_replay(",
+        "registry.register_resolved(",
+        "registry.register_resolved_outside_replay(",
+        "register_typed::<Input, Output>(",
+        "register_typed_outside_replay(",
+    ] {
+        let source = format!("pub fn add() {{\n    {door}spec, run);\n}}\n");
+        fs::write(root.join(handler), source).unwrap();
+        let found = crate::lines(&check_file(root.path(), handler));
+        let refused = "1 handler_registration, a finished way of docking";
+        assert!(found.contains(refused), "{door} passed: {found}");
+    }
+    let import = "use crate::call::register_resolved;\n";
+    fs::write(root.join(handler), import).unwrap();
+    let found = crate::lines(&check_file(root.path(), handler));
+    assert!(!found.contains("handler_registration"), "{found}");
+}
+
 /// Each finished way names a counted token, and a file under its tree.
 #[test]
 fn every_finished_way_is_a_counted_token() {
