@@ -59,8 +59,9 @@ impl Runtime {
         self.clock_origin.elapsed().as_millis() as u64
     }
 
-    /// Frame delivery docking: the tabs' script and strategy alarms go to the
-    /// alert owner, which decides what sounds and shows. The notices are the
+    /// Frame delivery docking: the tabs' script alarms (indicators' and armed
+    /// scripts') and strategy alarms go to the alert owner, which decides
+    /// what sounds and shows. The notices are the
     /// window's to show; the script alarms delivered this frame are answered
     /// for the journal.
     pub fn deliver<S: TabShell>(
@@ -71,7 +72,8 @@ impl Runtime {
         let raised: Vec<_> = (tabs.iter_mut())
             .flat_map(|tab| {
                 let panes = tab.panes_mut();
-                let alarms: Vec<_> = panes.flat_map(|p| p.indicators.drain_alarms()).collect();
+                let mut alarms: Vec<_> = panes.flat_map(|p| p.indicators.drain_alarms()).collect();
+                alarms.extend(tab.core.market.drain_rings());
                 let labels = &tab.core.alarm_labels;
                 alarms.into_iter().filter_map(|alarm| labels.raise(alarm))
             })

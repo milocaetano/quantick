@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use quantick_engine::{Bar, Side};
+use quantick_indicators::{FiredAlert, ScriptAlarm};
 use quantick_trading::{Command, FillRole, VenueEvent};
 use rust_decimal::Decimal;
 
@@ -175,6 +176,25 @@ impl<D: Copy> ScriptInstance<D> {
             let (execution, quantity, bracket) = kernel_terms(self.action, quantity);
             self.armed.set_execution(execution, quantity, bracket);
         }
+    }
+
+    /// The ring of `bar`, the last bar judged, as the alert history records
+    /// it: the script's name and its `alert` text. Tag 0 until the caller
+    /// tags it with the pane's market; `None` when nothing held.
+    #[must_use]
+    pub fn ring(&self, bar: &Bar) -> Option<ScriptAlarm> {
+        let run = self.run.borrow();
+        let text = run.fired()?;
+        let title = if text.is_empty() { "fired" } else { text };
+        Some(ScriptAlarm {
+            tag: 0,
+            indicator: self.script.clone(),
+            bar_close_ms: bar.close_time,
+            alert: FiredAlert {
+                title: title.to_owned(),
+                message: title.to_owned(),
+            },
+        })
     }
 
     /// The kernel instance, for its badge line and refusals.

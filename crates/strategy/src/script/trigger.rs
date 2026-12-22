@@ -115,6 +115,14 @@ impl ScriptRun {
         self.last = Last::Nothing;
     }
 
+    /// The `alert` text the last judged bar held, if one held.
+    pub(crate) fn fired(&self) -> Option<&str> {
+        match &self.last {
+            Last::Fired(text) => Some(text),
+            Last::Nothing | Last::Quiet => None,
+        }
+    }
+
     /// One of the instance's own fills, which a JavaScript script reads as
     /// its position and on the next closed bar in `fills`.
     pub(crate) fn on_fill(&mut self, fill: &Fill) {

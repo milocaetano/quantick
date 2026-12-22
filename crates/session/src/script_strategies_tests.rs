@@ -108,7 +108,7 @@ fn sweep(
             |_, drawing, _| (drawing == DrawingId(3)).then_some((region, true)),
             |_| None,
         )
-        .alarms
+        .rings
         .len()
 }
 

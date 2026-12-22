@@ -21,6 +21,7 @@ use crate::error::SessionError;
 use std::collections::BTreeMap;
 
 use quantick_engine::{Bar, BarProgress};
+use quantick_indicators::ScriptAlarm;
 use quantick_strategy::anchors::{AlarmMark, AnchoredInstance, StrategyAnchors};
 use quantick_strategy::presets::{CompiledPreset, StoredPreset};
 use quantick_strategy::runner::{self, StrategyPort};
@@ -331,8 +332,12 @@ pub struct Forming {
 /// What one sweep asks of the tab.
 #[derive(Debug, Default)]
 pub struct Evaluation {
-    /// The alarm sounds raised, oldest first.
+    /// The alarm sounds the drawn instances raised, oldest first.
     pub alarms: Vec<Cue>,
+    /// What the armed scripts rang, oldest first, each with its pane's id:
+    /// script alarms like an indicator's, which sound through the alert
+    /// history, so they raise no sound here.
+    pub rings: Vec<(u64, ScriptAlarm)>,
     /// How many instances that place orders are still watching — every drawn
     /// one, and each script placing orders; zero lets the account stop
     /// listening for them.
@@ -548,8 +553,10 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                     );
                     if rang.is_some() {
                         self.desk.fired(InstanceRef::Script(script.id), now_ms);
+                        answer
+                            .rings
+                            .extend(script.ring(&close.bar).map(|ring| (id, ring)));
                     }
-                    answer.alarms.extend(rang);
                 }
             }
             // The bar still forming, judged for the alarm only. Per print,

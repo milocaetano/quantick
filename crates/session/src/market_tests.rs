@@ -10,8 +10,8 @@ use rust_decimal::Decimal;
 
 use crate::live_trade::{LiveTradeOwners, PaneFold};
 use crate::market::TabMarket;
-use crate::strategies::LiveClose;
 use crate::strategies::TabStrategies;
+use crate::strategies::{Evaluation, LiveClose};
 use crate::strategies_tests::{DrawingId, bar, instance};
 
 const FLOW: u64 = 3;
@@ -81,7 +81,7 @@ impl LiveTradeOwners for Owners {
         &mut self,
         strategies: &mut TabStrategies<DrawingId>,
         now_ms: u64,
-    ) -> Vec<Cue> {
+    ) -> Evaluation {
         let queued = [FLOW, TIME]
             .into_iter()
             .flat_map(|id| {
@@ -95,7 +95,10 @@ impl LiveTradeOwners for Owners {
             })
             .collect();
         self.seen.push(Seen::Evaluate { now_ms, queued });
-        self.sounds.clone()
+        Evaluation {
+            alarms: self.sounds.clone(),
+            ..Evaluation::default()
+        }
     }
 }
 
