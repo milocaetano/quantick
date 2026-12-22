@@ -15,8 +15,8 @@
 //! run reads, and correlation is greedy in time, so elsewhere a bar settled
 //! by another run could differ: the window is settled whole and kept whole
 //! ([`KeptWindow`]) until something it read changes, which a print after the
-//! seam never does. The frame's safety cap, budget fold and paint order are
-//! never cached, they read the whole window at assembly. Owner: the settled
+//! seam never does. The budget fold reads the whole window and is kept with
+//! it; the frame's safety cap and paint order are applied at assembly. Owner: the settled
 //! half's build, through [`HeatBlocks::assemble_marks`].
 
 use crate::cache_epoch::CacheEpoch;
@@ -31,6 +31,7 @@ use crate::grouping::EffectiveGrouping;
 use crate::history::CoverageSegment;
 use crate::interaction::{LiquidityEvent, cluster_aggressions};
 use crate::projection::dots::{DotHorizon, VolumeDots};
+use crate::projection::fold::{FoldOrder, fold_to_budget};
 use crate::projection::heat_cells::PriceRows;
 use crate::projection::model::{
     AggressionPrimitive, LiquidityEventPrimitive, PriceWindow, normalized_area_size,
@@ -160,14 +161,18 @@ pub(in crate::projection) struct MarkAsk<'a> {
     /// Whether reductions are drawn at all: the book is drawn and its
     /// reductions are on.
     pub(in crate::projection) reductions: bool,
+    /// The most bubbles the window draws; the rest fold into a neighbour.
+    pub(in crate::projection) budget: Option<usize>,
 }
 
-/// The settled half's bubbles and reductions before the frame's cap, fold
-/// and paint order.
+/// The settled half's bubbles, folded to the budget, and reductions, before
+/// the frame's cap and paint order.
 #[derive(Debug, Clone, Default)]
 pub(in crate::projection) struct SettledMarks {
     pub(in crate::projection) aggressions: Vec<AggressionPrimitive>,
     pub(in crate::projection) floored: Decimal,
+    /// Bubbles folded into a neighbour to fit [`MarkAsk::budget`].
+    pub(in crate::projection) folded: usize,
     /// Each reduction the filters keep, in time order.
     pub(in crate::projection) events: Vec<LiquidityEventPrimitive>,
     /// The ids of those off the held price rows: they count toward the
@@ -185,6 +190,7 @@ struct WindowInputs {
     /// The regions the x axis is divided into.
     regions: usize,
     live_from_ms: i64,
+    budget: Option<usize>,
     /// Where the heat's window starts: reductions before it are the context's.
     heat_start_ms: i64,
     /// The losses ([`mark_floor`]) and evicted prints that reach what the
@@ -345,6 +351,7 @@ impl HeatBlocks {
                 slots: slots.clone(),
                 regions: heat.timeline.region_count(),
                 live_from_ms: ask.live_from_ms,
+                budget: ask.budget,
                 heat_start_ms: heat.start_ms,
                 floor: floor.filter(reached),
                 evicted_through_ms: history.evicted_through_ms().filter(reached),
@@ -414,6 +421,19 @@ impl HeatBlocks {
             .stats
             .settled_prints_walked
             .saturating_add(settled.walked);
+        if let Some(budget) = ask.budget {
+            let unfolded = settled.aggressions.len();
+            fold_to_budget(
+                &mut settled.aggressions,
+                budget,
+                FoldOrder::SmallestFirst,
+                // The scale the marks were drawn on: summary pies folded against the
+                // print scale would all peg at the largest radius.
+                SizeScale::of(history, false).1,
+                Some(heat.timeline),
+            );
+            settled.folded = unfolded.saturating_sub(settled.aggressions.len());
+        }
         marks.window = inputs.map(|inputs| KeptWindow {
             inputs,
             settled: settled.clone(),

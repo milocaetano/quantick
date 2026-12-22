@@ -51,6 +51,8 @@ fn print(session: &mut Session, timestamp_ms: i64) {
 fn rows() -> [(&'static str, HeatmapConfig, bool); 6] {
     let mut regions = trail(false, false);
     regions.bubble_region_rows = 4;
+    // Below what the bars hold, so the budget fold is compared too.
+    regions.max_aggression_primitives = 200;
     let mut summary = trail(false, true);
     summary.bubble_candle_summary = true;
     let mut beside = summary.clone();
@@ -243,14 +245,23 @@ fn a_million_prints_settled_cost() {
             one(&mut session);
             let ask = trail_request(&session, from, step);
             let started = Instant::now();
-            black_box(session.engine.project(&ask, SettledAge::Due));
-            times.push(millis(started.elapsed()));
+            let now = Instant::now;
+            black_box(session.engine.project_timed(&ask, SettledAge::Due, now));
+            times.push((
+                millis(started.elapsed()),
+                f64::from(session.engine.stats.projection_ms),
+            ));
         }
-        let steady = times[2..].iter().sum::<f64>() / (times.len() - 2) as f64;
+        let steady = |of: fn(&(f64, f64)) -> f64| {
+            times[2..].iter().map(of).sum::<f64>() / (times.len() - 2) as f64
+        };
         println!(
-            "{name}: first {:.1} ms, then {steady:.2} ms a build, duty at 220 ms {:.1} ms/s, {} prints retained",
-            times[0],
-            steady * 1_000.0 / 220.0_f64.max(steady),
+            "{name}: first {:.1} ms, then a frame {:.2} ms, its settled half {:.2} ms, \
+             {} bubbles, {} prints retained",
+            times[0].0,
+            steady(|frame| frame.0),
+            steady(|frame| frame.1),
+            session.engine.stats.aggressions,
             session.engine.history.aggression_count()
         );
     }
