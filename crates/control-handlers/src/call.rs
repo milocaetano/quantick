@@ -7,7 +7,7 @@
 //! [`dock_call`] builds the descriptor from the spec and the two types' own
 //! schemas, so the published contract cannot drift from what is decoded, and
 //! docks one erasure that parses, runs, journals and encodes. [`parse`] and
-//! [`answer`] are that erasure's two ends, for a hand-written handler too.
+//! [`answer`] are that erasure's two ends, for a snapshot read too.
 //! The impls live in this crate, beside the family's other handlers, so an
 //! owner gains no dependency on the control plane.
 
@@ -108,6 +108,12 @@ pub trait Call<H: ?Sized> {
         cx: &mut CallCx<'_, A>,
     ) -> Result<Self::Answer, ControlError>;
 
+    /// The refusal for an input that does not decode: the decoder's words,
+    /// unless the family adds what the caller may send instead.
+    fn undecoded(refusal: ControlError) -> ControlError {
+        refusal
+    }
+
     /// The journal payload for a successful call: the encoded answer, unless
     /// the family records more.
     fn entry(_asked: Value, answer: &Value) -> Value {
@@ -132,30 +138,6 @@ pub fn parse<T: DeserializeOwned>(input: &Value) -> Result<T, ControlError> {
 /// The answer does not encode.
 pub fn answer<T: Serialize>(answer: &T) -> Result<Value, ControlError> {
     serde_json::to_value(answer).map_err(invalid)
-}
-
-/// Encode `result`, journal it under `module` and `kind` — wrapped as
-/// `{ key: answer }` when `key` is given, else as the answer itself — and
-/// answer it: one row per hand-written call that succeeded.
-///
-/// # Errors
-///
-/// The answer does not encode; nothing is journaled then.
-pub fn journal_answer<A: JournalAccess, R: Serialize>(
-    access: &mut A,
-    actor: &ActorContext,
-    module: &str,
-    kind: &str,
-    key: Option<&str>,
-    result: &R,
-) -> Result<Value, ControlError> {
-    let value = answer(result)?;
-    let payload = match key {
-        Some(key) => serde_json::json!({ key: value.clone() }),
-        None => value.clone(),
-    };
-    access.record_event(NewEvent::by(module, kind, actor, payload));
-    Ok(value)
 }
 
 /// A Durable write that did not land: retryable
@@ -291,7 +273,7 @@ fn erased<C: Call<H>, H: ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let asked: C::Input = parse(input)?;
+    let asked: C::Input = parse(input).map_err(C::undecoded)?;
     let mut cx = CallCx { actor, access };
     let answer = answer(&C::run(asked, host, &mut cx)?)?;
     if let Some(kind) = C::SPEC.event {
@@ -299,97 +281,6 @@ fn erased<C: Call<H>, H: ?Sized, A: JournalAccess>(
         access.record_event(NewEvent::by(C::SPEC.spec.module, kind, actor, entry));
     }
     Ok(answer)
-}
-
-/// Register a typed action handler under `spec`, deriving its input and output
-/// schemas from `I` and `O`.
-///
-/// # Errors
-///
-/// The capability is already registered.
-pub fn register_typed<I, O, H, A>(
-    registry: &mut ActionRegistry<H, A>,
-    spec: &Spec,
-    handler: quantick_control_host::actions::ActionHandler<H, A>,
-) -> Result<(), RegistryError>
-where
-    I: DeserializeOwned + JsonSchema,
-    O: Serialize + JsonSchema,
-    H: ?Sized,
-{
-    registry.register(spec_descriptor::<I, O>(spec), handler)
-}
-
-/// [`register_typed`], excluded from replay traces.
-///
-/// # Errors
-///
-/// The capability is already registered.
-pub fn register_typed_outside_replay<I, O, H, A>(
-    registry: &mut ActionRegistry<H, A>,
-    spec: &Spec,
-    handler: quantick_control_host::actions::ActionHandler<H, A>,
-) -> Result<(), RegistryError>
-where
-    I: DeserializeOwned + JsonSchema,
-    O: Serialize + JsonSchema,
-    H: ?Sized,
-{
-    registry.register_outside_replay(spec_descriptor::<I, O>(spec), handler)
-}
-
-/// Parse `input` as `I`, run `run(host, parsed)`, and encode `O` as JSON.
-///
-/// # Errors
-///
-/// Input parsing fails, `run` refuses, or output serialization fails.
-pub fn run_typed<I, O, H: ?Sized>(
-    host: &mut H,
-    input: &Value,
-    run: impl FnOnce(&mut H, I) -> Result<O, ControlError>,
-) -> Result<Value, ControlError>
-where
-    I: DeserializeOwned,
-    O: Serialize,
-{
-    answer(&run(host, parse(input)?)?)
-}
-
-/// Parse `input` as `I`, validate and extract the pane address via `prepare`
-/// before resolving the pane, run `run(pane, parsed, prepared)`, and encode
-/// `O` as JSON.
-///
-/// # Errors
-///
-/// Input parsing fails, `prepare` refuses, the pane cannot be resolved, `run`
-/// refuses, or output serialization fails.
-pub fn run_addressed_pane<I, V, O, H>(
-    host: &mut H,
-    input: &Value,
-    prepare: impl FnOnce(
-        &I,
-    ) -> Result<
-        (
-            quantick_control::wire::WireU64,
-            quantick_control::wire::WireU64,
-            V,
-        ),
-        ControlError,
-    >,
-    run: impl FnOnce(&mut H::Pane, I, V) -> Result<O, ControlError>,
-) -> Result<Value, ControlError>
-where
-    I: DeserializeOwned,
-    O: Serialize,
-    H: crate::addressed_pane::AddressedPanePort + ?Sized,
-{
-    let parsed: I = parse(input)?;
-    let (tab_id, pane_id, prepared) = prepare(&parsed)?;
-    answer(&run(
-        host.addressed_pane(tab_id, pane_id)?,
-        parsed,
-        prepared,
-    )?)
 }
 
 #[cfg(test)]

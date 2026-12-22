@@ -7,7 +7,6 @@
 //! shortcuts are re-exported to `super` for the tests that name them.
 
 use super::GatewayPort;
-use crate::orderflow_panel as panel;
 use crate::surfaces::toast;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, ViewContext};
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
@@ -209,7 +208,7 @@ impl QuantickApp {
     pub(super) fn read_view_keys(&mut self, ctx: &egui::Context) {
         let chart_shown = !self.chrome.title_bar.surface.is_home();
         if shortcuts::take_view_press(ctx, shortcuts::ORDERFLOW_SETTINGS_SHORTCUT) && chart_shown {
-            panel::toggle(self.active_tab_mut());
+            super::canvas_wiring::toggle_flow_settings(self);
         }
         let Some(key) = shortcuts::take_view_key(ctx).filter(|_| chart_shown) else {
             return;
@@ -386,8 +385,8 @@ pub(super) fn workspace_cell(
     app.chrome.window_menu.cell_rows = drawn.unwrap_or_default();
 }
 
-/// Carry out one command a menu entry or shortcut recorded: a [`UiCommand`]
-/// through its named call's port, the rest through the ports their calls take.
+/// Carry out one command a menu entry or shortcut recorded, as the trader's
+/// hand; a refusal is toasted.
 pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, ask: MenuCommand) {
     if ask.needs_chart() && app.chrome.title_bar.surface.is_home() {
         return;
@@ -426,8 +425,8 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
                 .err()
         }
         MenuCommand::Strip(action) => {
-            window.workspace_calls().layout().apply_strip_action(action);
-            None
+            let call = window.workspace_calls().layout().apply_strip_action(action);
+            call.and_then(|c| window.control_action(c.id, c.version, Human, c.input).err())
         }
         MenuCommand::TakeMark => {
             window.take_mark(None);

@@ -45,7 +45,7 @@ fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
 
     let editing = app.runtime.layout_state().layouts().active_id();
     app.layout_adapter().begin_layout_rename(editing);
-    app.layout_adapter()
+    _ = (app.layout_adapter())
         .apply_strip_action(crate::layout_strip::StripAction::Delete(editing));
     assert!(app.surfaces.layout_dialogs.model_state.rename().is_some());
     assert_eq!(

@@ -188,18 +188,8 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     );
     let click = vec![
         egui::Event::PointerMoved(at),
-        egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        },
-        egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        },
+        pointer_button(at, true),
+        pointer_button(at, false),
     ];
     let clicked = frame(&mut app, &ctx, click, &mut spawn, late);
     assert!(app.active_tab().paper.position_summary().is_none());

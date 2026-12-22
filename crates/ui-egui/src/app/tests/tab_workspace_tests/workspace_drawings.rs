@@ -337,10 +337,8 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
     place_level(&mut app, PaneSide::Flow, 100.0);
     frames(&mut app, 2);
     assert_eq!(app.book().unsaved_edits(tab), before);
-    let other = app
-        .layout_adapter()
-        .create_layout_at(tab, PaneSide::Flow, Some("Another"))
-        .unwrap();
+    app.active_tab_mut().focus = PaneSide::Flow;
+    let other = (app.layout_adapter().create_layout(Some("Another"))).unwrap();
     frames(&mut app, 2);
     assert!(drawings_on(&app, PaneSide::Flow).is_empty());
     place_level(&mut app, PaneSide::Flow, 200.0);

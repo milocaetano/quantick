@@ -42,22 +42,8 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         escape: bool,
     ) -> egui::FullOutput {
         let _ = phase(app, ctx, vec![egui::Event::PointerMoved(point)]);
-        let _ = phase(
-            app,
-            ctx,
-            vec![egui::Event::PointerButton {
-                pos: point,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        );
-        let mut events = vec![egui::Event::PointerButton {
-            pos: point,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        }];
+        let _ = phase(app, ctx, vec![pointer_button(point, true)]);
+        let mut events = vec![pointer_button(point, false)];
         if escape {
             events.push(egui::Event::Key {
                 key: egui::Key::Escape,
@@ -862,27 +848,13 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         &ctx,
         vec![
             egui::Event::PointerMoved(browser),
-            egui::Event::PointerButton {
-                pos: browser,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            },
+            pointer_button(browser, true),
         ],
     );
     assert!(!app.surfaces.replay_browser.browser_is_open());
     ready_pickers(&mut app);
     let (_, dock_steps) = super::paper_panel_effects::paper_panel_steps::observe(|| {
-        dock_frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerButton {
-                pos: browser,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        )
+        dock_frame(&mut app, &ctx, vec![pointer_button(browser, false)])
     });
     assert_eq!(
         dock_steps,

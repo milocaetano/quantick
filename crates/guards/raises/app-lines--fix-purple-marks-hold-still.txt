@@ -1,2 +1,0 @@
-# The depth pass reads egui's pixels per point, which the reduction marks snap to.
-crates/ui-egui +1

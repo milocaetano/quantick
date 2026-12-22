@@ -34,9 +34,9 @@
 //! }
 //! ```
 //!
-//! Pair in `quantick-control-handlers` with `crate::call::{register_typed,
-//! register_typed_outside_replay, run_typed, run_addressed_pane}` and a plain
-//! `pub const BEHAVIOURS: &[UiBehaviour]` slice when backed by a UI control.
+//! Pair in `quantick-control-handlers` with one `impl Call` docked by
+//! `crate::call::dock_call`, and a plain `pub const BEHAVIOURS: &[UiBehaviour]`
+//! slice when backed by a UI control.
 //!
 //! # Wire-only form
 //!

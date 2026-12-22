@@ -81,7 +81,8 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             }
             Op::DeleteLayout => {
                 let active = runtime.layout_state().focused_pane_layout();
-                desk.workspace_calls()
+                _ = desk
+                    .workspace_calls()
                     .bound()
                     .layout()
                     .apply_strip_action(crate::layout_strip::StripAction::Delete(active));

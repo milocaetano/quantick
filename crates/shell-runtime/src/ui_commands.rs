@@ -1,9 +1,8 @@
 //! Execute typed [`UiCommand`]s from `ui-model` against `control-handlers`.
 //!
-//! Contract: every UI surface sends one [`UiCommand`] through [`execute`]
-//! in one line; [`execute`] translates it into the matching
-//! `quantick_control_handlers` call over any host implementing
-//! [`UiCommandHost`].
+//! Contract: a trade is the one act a surface still sends as a [`UiCommand`],
+//! in one line through [`execute`]; every other act is a call sent through
+//! [`crate::hand_calls`].
 //! Owner: `quantick-shell-runtime`.
 
 use quantick_control::error::ControlError;
@@ -13,7 +12,7 @@ use quantick_control_handlers::{
     lend::Lend,
     market_palette::{self, MarketPalette},
     market_tab::MarketTabHost,
-    notify::{Notify, NotifyAccess},
+    notify::NotifyAccess,
     recovery, script_alarms,
     trade::PaperHost,
     trade_kill,
@@ -27,28 +26,11 @@ use quantick_session::{
 use quantick_stores::{market_list::MarketSnapshot, script_alarms::ScriptAlarmEntry};
 use quantick_ui_model::command::UiCommand;
 
-/// The trait and its blanket from one bound list, so the two cannot drift.
-macro_rules! ui_command_host {
-    ($(#[$meta:meta])* trait $($bounds:tt)+) => {
-        $(#[$meta])*
-        pub trait UiCommandHost: $($bounds)+ {}
-
-        impl<T: ?Sized> UiCommandHost for T where Self: $($bounds)+ {}
-    };
-}
-
-ui_command_host! {
-    /// Any host capable of executing UI commands through `control-handlers`.
-    /// `Lend` is `quantick_control_handlers::lend`'s.
-    trait Lend<Notify>
-        + PaperHost
-}
-
 /// Execute one [`UiCommand`] against `control-handlers` over `host`.
 ///
 /// # Errors
 /// Returns any refusal or unavailability reported by the underlying handler.
-pub fn execute<H: UiCommandHost + ?Sized>(
+pub fn execute<H: PaperHost + ?Sized>(
     host: &mut H,
     command: UiCommand,
 ) -> Result<bool, ControlError> {

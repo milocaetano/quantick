@@ -21,6 +21,7 @@ use quantick_control_handlers::workspace_book::WorkspaceOwner as _;
 use quantick_drawings::presets::PresetStore;
 use quantick_layers::LayerRegistry;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
+use quantick_session::canvas_model::CanvasModel;
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab, test_config};
@@ -33,6 +34,7 @@ use quantick_ui_model::script_editor_host::CompileResult;
 use quantick_workspace::arrangement::Arrangement;
 use quantick_workspace::arrangement::strip::StripSurface;
 use quantick_workspace::book_upkeep::TabRecipeHost as _;
+use quantick_workspace::canvas::{CanvasRect, PRIMARY_MONITOR, seat_slot};
 use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
@@ -312,7 +314,8 @@ fn summary_cadence_and_counter_reset_survive_disabled_logging() {
 }
 
 /// The order-flow panel's owner resolves a tab among the workspace's own and
-/// opens its panel only while the chrome saw the flow band painted.
+/// opens its panel only while the chrome saw the flow band painted, or while
+/// the flow pane stands in its own OS window.
 #[test]
 fn the_panel_seat_opens_only_on_a_tab_showing_its_flow_band() {
     let mut desk = Desk::new();
@@ -329,6 +332,13 @@ fn the_panel_seat_opens_only_on_a_tab_showing_its_flow_band() {
     owners.chrome.flow_band_hidden = true;
     let mut seat = owners.panel_seat(tab).unwrap();
     assert!(seat.open(None).is_err(), "no flow pane on screen, no panel");
+    let canvas: &mut CanvasModel = &mut owners.runtime.tabs.by_id_mut(tab).unwrap().canvas;
+    canvas.switch_layout(CanvasLayout::TimeAndFlow, 0, PaneSide::Flow);
+    let flow = seat_slot(&canvas.state, &mut canvas.seats, None).unwrap();
+    let area = CanvasRect::new(0.0, 0.0, 640.0, 420.0);
+    canvas.state.pop_out(flow, PRIMARY_MONITOR, area).unwrap();
+    let mut seat = owners.panel_seat(tab).unwrap();
+    assert!(seat.open(None).is_ok(), "shown in its own OS window");
 }
 
 /// The book's upkeep reads the tab into a recipe and puts a recipe back:
