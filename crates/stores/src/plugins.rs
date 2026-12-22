@@ -9,7 +9,7 @@
 //! through [`crate::atomic_write::atomic_write`].
 
 use crate::StoreError;
-use crate::versioned_store::{self, Format, parse_versioned};
+use crate::versioned_store::{self, Format};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -299,7 +299,7 @@ fn load_state_file(
     let state_path = plugins_root.join(PLUGINS_STATE_FILE);
     let format = Format::only(PLUGINS_STATE_VERSION);
     let opened = versioned_store::open(&state_path, "plugin switches", |text| {
-        parse_versioned::<PluginsStateFile>(text, &format)
+        versioned_store::parse_versioned::<PluginsStateFile>(text, &format)
     });
     opened.loaded().unwrap_or_else(|| {
         if let Some(error) = versioned_store::notice(&state_path) {

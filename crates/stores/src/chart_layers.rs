@@ -30,7 +30,7 @@ use std::path::Path;
 
 use quantick_layers::{ChartLayer, FORMAT_VERSION, LayerDocument, LayerRegistry};
 
-use crate::versioned_store::{self, Format, parse_versioned};
+use crate::versioned_store::{self, Format};
 
 /// What a launch opens with when the trader has no file of their own, shipped
 /// as config rather than decided by a field initialiser: which layers a fresh
@@ -73,7 +73,7 @@ pub const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/chart-laye
 pub fn load(path: &Path, registry: &LayerRegistry) -> BTreeMap<ChartLayer, bool> {
     let format = Format::only(FORMAT_VERSION);
     let opened = versioned_store::open(path, "chart layers", |text| {
-        parse_versioned::<LayerDocument>(text, &format)
+        versioned_store::parse_versioned::<LayerDocument>(text, &format)
     });
     let Some(stored) = opened.loaded() else {
         return shipped_default(registry);
