@@ -16,9 +16,9 @@ use quantick_control::{envelope::ActorContext, error::ControlError, registry::Re
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::contract_roll::{
-    CONTRACT_ROLL, CONTRACT_ROLL_EVENT_KIND, ContractRollInput, ContractRollResult, FROM_SYMBOL_PRECONDITION,
-    LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION, PAPER_FLAT_PRECONDITION,
-    ROLL_CONFIGURED_PRECONDITION, TARGET_OFFERED_PRECONDITION,
+    CONTRACT_ROLL, CONTRACT_ROLL_EVENT_KIND, ContractRollInput, ContractRollResult,
+    FROM_SYMBOL_PRECONDITION, LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION,
+    PAPER_FLAT_PRECONDITION, ROLL_CONFIGURED_PRECONDITION, TARGET_OFFERED_PRECONDITION,
 };
 use quantick_control_wire::recovery::RECOVERY_MODULE_ID;
 use quantick_operability::{Mapping, Source, UiBehaviour};
