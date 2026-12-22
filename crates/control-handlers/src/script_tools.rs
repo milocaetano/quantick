@@ -25,7 +25,7 @@ use crate::script_strategy::{
 use crate::tabs::{tab_closed, tab_index};
 use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
-use quantick_control::wire::WireU64;
+use quantick_control::wire::{CanonicalDecimal, WireU64, canonical_f64};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{READ, SCRIPT_TOOLS_MODULE_ID, Spec};
 use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
@@ -34,7 +34,7 @@ use quantick_drawings::DrawingId;
 use quantick_engine::Side;
 use quantick_indicators::javascript::{JsScript, ScriptKind, TEMPLATES};
 use quantick_indicators::script_runtime::{CONTRACT, is_javascript};
-use quantick_session::script_draft::{self, Diagnostic, DraftInput};
+use quantick_session::script_draft::{self, Diagnostic, DraftInput, PlotStats};
 use quantick_session::script_strategies::{RepeatPolicy, ScriptPlacement};
 use quantick_trading::ActionSide;
 use schemars::JsonSchema;
@@ -156,10 +156,29 @@ pub struct PlotSummary {
     pub title: String,
     /// Bars where it drew a number.
     pub drawn: u32,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
+    /// Decimal strings, at [`PLOT_DECIMAL_PLACES`]: the wire carries no floats.
+    pub min: Option<CanonicalDecimal>,
+    pub max: Option<CanonicalDecimal>,
     /// The newest bar's value; absent for NaN.
-    pub last: Option<f64>,
+    pub last: Option<CanonicalDecimal>,
+}
+
+/// Places a plot statistic keeps: enough for any price, few enough to keep
+/// float noise out.
+pub const PLOT_DECIMAL_PLACES: u32 = 6;
+
+impl From<PlotStats> for PlotSummary {
+    fn from(plot: PlotStats) -> Self {
+        let decimal =
+            |value: Option<f64>| value.and_then(|value| canonical_f64(value, PLOT_DECIMAL_PLACES));
+        Self {
+            title: plot.title,
+            drawn: u32::try_from(plot.drawn).unwrap_or(u32::MAX),
+            min: decimal(plot.min),
+            max: decimal(plot.max),
+            last: decimal(plot.last),
+        }
+    }
 }
 
 /// Where an alert would have rung.
@@ -377,15 +396,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                     }),
                     inputs: checked.inputs,
                     bars,
-                    plots: (checked.plots.into_iter())
-                        .map(|plot| PlotSummary {
-                            title: plot.title,
-                            drawn: u32::try_from(plot.drawn).unwrap_or(u32::MAX),
-                            min: plot.min,
-                            max: plot.max,
-                            last: plot.last,
-                        })
-                        .collect(),
+                    plots: checked.plots.into_iter().map(PlotSummary::from).collect(),
                     rings,
                     summary: format!(
                         "would have rung {rings} time{} on the last {bars} bars",

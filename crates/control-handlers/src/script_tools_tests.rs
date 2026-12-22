@@ -256,3 +256,20 @@ fn enable_arms_each_side_under_its_rule_and_disable_removes_them() {
         "nothing left armed"
     );
 }
+
+/// Plot statistics cross the wire as decimal strings, never floats.
+#[test]
+fn plot_statistics_answer_decimal_strings() {
+    let plot = PlotStats {
+        title: "SMA".into(),
+        drawn: 2,
+        min: Some(125_430.5),
+        max: Some(0.1 + 0.2),
+        last: None,
+    };
+    let summary = serde_json::to_value(PlotSummary::from(plot)).expect("encodes");
+    assert_eq!(
+        (&summary["min"], &summary["max"], &summary["last"]),
+        (&json!("125430.5"), &json!("0.3"), &Value::Null)
+    );
+}
