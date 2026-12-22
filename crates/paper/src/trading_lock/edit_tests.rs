@@ -416,6 +416,28 @@ fn a_set_loosens_when_any_rule_on_today_relaxes() {
         !off_numbers.loosens(&LockRules::default()),
         "a number of a rule off today relaxes nothing"
     );
+    // The mode decides the risk per trade too, so it counts with rules off.
+    let off = |mode| LockRules {
+        enabled: false,
+        mode,
+        ..LockRules::default()
+    };
+    assert!(
+        off(LockMode::Warn).loosens(&off(LockMode::Refuse)),
+        "every rule off"
+    );
+    let section = |mode| LockRules {
+        assets: BTreeMap::from([("WIN".to_owned(), off(mode))]),
+        ..LockRules::default()
+    };
+    assert!(
+        section(LockMode::Warn).loosens(&section(LockMode::Refuse)),
+        "an asset's section off"
+    );
+    assert!(
+        !off(LockMode::Refuse).loosens(&off(LockMode::Warn)),
+        "back to refuse"
+    );
 }
 
 #[test]

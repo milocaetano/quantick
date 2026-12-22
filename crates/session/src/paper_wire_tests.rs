@@ -250,7 +250,6 @@ fn the_lock_refuses_a_named_order_over_the_budget() {
         amount: Decimal::from(100),
         amount_currency: None,
         percent: Decimal::ZERO,
-        lock: true,
     });
     let mut paper = TabPaper::new(account);
     paper.seed(&print(0, 140_000));
@@ -269,7 +268,10 @@ fn the_lock_refuses_a_named_order_over_the_budget() {
         panic!("the lock refuses: {outcome:?}");
     };
     assert!(sentence.contains("8000 BRL"), "{sentence}");
-    assert!(sentence.contains("turn the lock off"), "{sentence}");
+    assert!(
+        sentence.contains("set the trading lock to warn"),
+        "{sentence}"
+    );
     assert_eq!(Some(sentence), expected, "the ticket's own sentence");
     assert!(outcome.events.is_empty());
     assert!(paper.working_orders().is_empty() && paper.is_flat());
