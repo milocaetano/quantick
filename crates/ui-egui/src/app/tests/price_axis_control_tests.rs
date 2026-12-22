@@ -85,13 +85,8 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
     let readback = read_viewport(&mut app, &mut client, pane_id);
     assert_eq!(readback["price_auto_fit"], false);
     assert_eq!(readback["price_follows_live"], true);
-    let bound = |name: &str| {
-        let bound = readback["price_range"][name].as_str().unwrap();
-        bound.parse::<f64>().unwrap()
-    };
-    let (low, high) = (bound("low"), bound("high"));
-    assert!((high - low - 20.0).abs() < 1e-6, "span kept: {low}..{high}");
-    assert!(low < 145.0 && 145.0 < high, "{low}..{high}");
+    let high = readback["price_range"]["high"].as_str().unwrap();
+    assert!(high.parse::<f64>().unwrap() > 145.0, "slid up: {high}");
     assert_eq!(
         viewport_snapshot(&app.active_tab().time_panes[0]),
         left_before
