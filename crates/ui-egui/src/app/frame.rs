@@ -398,7 +398,7 @@ impl QuantickApp {
                 // Each visible pane published its own reserved footer during
                 // the canvas split. Draw the shared catalogue into every one
                 // now, while their exact same-frame rectangles are available.
-                draw_layout_strips(&mut self.layout_adapter(), ui);
+                draw_layout_strips(self, ui);
                 // The grid, the indicator state and the price tag's progress
                 // belong to the window or the market, not to the pane whose
                 // menu switched them.

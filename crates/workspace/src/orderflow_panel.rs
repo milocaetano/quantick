@@ -275,13 +275,6 @@ impl OrderFlowPanel {
         }
     }
 
-    /// The gear's left click and the key.
-    pub fn toggle(&mut self) {
-        if !self.close() {
-            self.open_on(None);
-        }
-    }
-
     /// What a frame drawing the panel does first: expands the section asked for on
     /// `asset`, once, and answers the section to keep at the top for
     /// [`LANDING_FRAMES`] frames, as what is above it may still be growing. A hand

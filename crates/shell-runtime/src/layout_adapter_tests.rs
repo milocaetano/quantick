@@ -134,24 +134,35 @@ impl Desk {
     }
 }
 
-/// A footer's action lands on its own pane while the neighbour has focus,
-/// and focuses it; the neighbour keeps its layout.
+/// A footer's switch and create focus their own pane while the neighbour has
+/// it, and answer the call that lands there; the neighbour keeps its layout.
 #[test]
 fn a_footer_action_lands_on_its_pane_and_focuses_it() {
     let mut desk = Desk::new(1);
     let first = desk.on(FLOW);
-    let second = desk.adapter().create_layout_at(TAB, FLOW, Some("levels"));
+    desk.tabs.runtime_mut(0).focus = FLOW;
+    let second = desk.adapter().create_layout(Some("levels"));
     let second = second.expect("second");
     desk.adapter().switch_pane_layout(TAB, FLOW, first).unwrap();
     desk.tabs.runtime_mut(0).focus = FLOW;
 
-    desk.adapter()
-        .apply_strip_action_at(TAB, TOP, StripAction::Switch(second));
+    let switch = (desk.adapter())
+        .apply_strip_action_at(TAB, TOP, StripAction::Switch(second))
+        .expect("a call");
     assert_eq!(desk.focused(), TOP);
+    let named = quantick_control_wire::workspace::switch_layout(second.0);
+    assert_eq!((switch.id, switch.input), (named.id, named.input));
+    desk.adapter().switch_layout(second).unwrap();
     assert_eq!((desk.on(TOP), desk.on(FLOW)), (second, first));
 
-    desk.adapter()
-        .apply_strip_action_at(TAB, TOP, StripAction::Create);
+    desk.tabs.runtime_mut(0).focus = FLOW;
+    let create = (desk.adapter())
+        .apply_strip_action_at(TAB, TOP, StripAction::Create)
+        .expect("a call");
+    assert_eq!(desk.focused(), TOP);
+    assert_eq!(create.id, "layout.tab.create");
+    assert_eq!(create.input, serde_json::json!({}));
+    desk.adapter().create_layout(None).unwrap();
     let third = desk.on(TOP);
     assert!(third != first && third != second);
     assert_eq!(desk.on(FLOW), first, "the neighbouring pane is untouched");
@@ -166,24 +177,29 @@ fn a_rename_opens_on_its_pane_and_commits_through_the_dialog() {
     let layout = desk.on(TOP);
     desk.tabs.runtime_mut(0).focus = FLOW;
     let begin = StripAction::BeginRename(layout);
-    desk.adapter().apply_strip_action_at(TAB, TOP, begin);
+    assert!((desk.adapter().apply_strip_action_at(TAB, TOP, begin)).is_none());
     let rename = desk.chrome.dialogs.rename().expect("the rename box");
     assert_eq!((rename.tab, rename.pane, rename.layout), (TAB, TOP, layout));
     assert_eq!(rename.draft, desk.name(layout));
 
     desk.tabs.runtime_mut(0).focus = FLOW;
     let commit = StripAction::CommitRename(layout, "shared".to_owned());
-    desk.adapter().apply_strip_action_at(TAB, TOP, commit);
+    let rename = desk.adapter().apply_strip_action_at(TAB, TOP, commit);
+    let rename = rename.expect("a call");
+    assert_eq!(rename.id, "layout.tab.rename");
+    let asked = serde_json::json!({ "layout_id": layout.0.to_string(), "new_name": "shared" });
+    assert_eq!(rename.input, asked);
+    desk.adapter().rename_layout(layout, "shared").unwrap();
     assert_eq!(desk.name(layout), "shared");
     assert_eq!(desk.focused(), TOP);
 
     let blank = StripAction::CommitRename(layout, "   ".to_owned());
-    desk.adapter().apply_strip_action_at(TAB, TOP, blank);
+    assert!((desk.adapter().apply_strip_action_at(TAB, TOP, blank)).is_none());
     assert_eq!(desk.name(layout), "shared", "a blank name renames nothing");
 
     desk.adapter().begin_layout_rename(layout);
     assert!(desk.chrome.dialogs.rename().is_some());
-    desk.adapter().apply_strip_action(StripAction::CancelRename);
+    assert!((desk.adapter().apply_strip_action(StripAction::CancelRename)).is_none());
     assert!(desk.chrome.dialogs.rename().is_none());
 }
 
@@ -194,14 +210,14 @@ fn an_action_on_a_pane_never_built_is_refused_and_told() {
     let mut desk = Desk::new(0);
     let layout = desk.on(FLOW);
     let unbuilt = PaneSide::Time(3);
-    desk.adapter()
-        .apply_strip_action_at(TAB, unbuilt, StripAction::Create);
+    let refused = (desk.adapter()).apply_strip_action_at(TAB, unbuilt, StripAction::Create);
+    assert!(refused.is_none());
     assert_eq!(desk.chrome.notes, [LayoutError::Unknown.to_string()]);
     assert_eq!(desk.store.book().layouts().len(), 1, "nothing was made");
     assert_eq!(desk.focused(), FLOW);
 
-    desk.adapter()
-        .apply_strip_action_at(TAB, FLOW, StripAction::Switch(LayoutId(9_999)));
+    let missing = StripAction::Switch(LayoutId(9_999));
+    assert!((desk.adapter().apply_strip_action_at(TAB, FLOW, missing)).is_none());
     assert_eq!(desk.chrome.notes.len(), 2, "{:?}", desk.chrome.notes);
     assert_eq!(desk.on(FLOW), layout);
     let unknown = desk.adapter().switch_call_at(5);
@@ -220,16 +236,24 @@ fn a_delete_waits_on_its_confirmation_and_moves_the_pane_to_the_neighbour() {
     let count = quantick_ui_model::layout_ops::panes_on_count(&desk.adapter(), second);
     assert_eq!(count, 1);
 
-    desk.adapter()
-        .apply_strip_action(StripAction::Delete(second));
+    assert!(
+        (desk
+            .adapter()
+            .apply_strip_action(StripAction::Delete(second)))
+        .is_none()
+    );
     assert_eq!(desk.chrome.dialogs.pending_delete(), Some(second));
     desk.adapter()
         .chrome
         .layout_dialog(Intent::AnswerDelete(false));
     assert!(desk.store.book().get(second).is_some(), "cancelled");
 
-    desk.adapter()
-        .apply_strip_action(StripAction::Delete(second));
+    assert!(
+        (desk
+            .adapter()
+            .apply_strip_action(StripAction::Delete(second)))
+        .is_none()
+    );
     desk.adapter().confirm_layout_delete();
     assert!(desk.chrome.dialogs.pending_delete().is_none());
     assert!(desk.store.book().get(second).is_none(), "deleted");
@@ -267,7 +291,8 @@ fn a_reload_closes_the_dialogs_and_reopens_every_pane() {
     let layout = desk.on(FLOW);
     // The context pane leaves for a layout the disk book does not have, so
     // the reload has something to put back.
-    let extra = desk.adapter().create_layout_at(TAB, TOP, Some("levels"));
+    desk.tabs.runtime_mut(0).focus = TOP;
+    let extra = desk.adapter().create_layout(Some("levels"));
     let extra = extra.expect("a second layout");
     assert_eq!((desk.on(FLOW), desk.on(TOP)), (layout, extra));
     assert_eq!(desk.store.book().layouts().len(), 2);

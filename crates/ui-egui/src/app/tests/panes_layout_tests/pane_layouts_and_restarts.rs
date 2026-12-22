@@ -359,7 +359,12 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     // A footer's action needs no click first; where each one lands is
     // `quantick_shell_runtime`'s `a_footer_action_lands_on_its_pane_and_focuses_it`.
     h.state_mut().active_tab_mut().focus = PaneSide::Flow;
-    (h.state_mut().layout_adapter()).apply_strip_action_at(tab, time, StripAction::Create);
+    let create =
+        (h.state_mut().layout_adapter()).apply_strip_action_at(tab, time, StripAction::Create);
+    quantick_shell_runtime::hand_calls::run_all(
+        h.state_mut().as_window(),
+        create.into_iter().collect(),
+    );
     let third = h.state().runtime.layout_state().layouts().active_id();
     let name = |h: &AppHarness, id| {
         let book = h.state().runtime.layout_state().layouts();
@@ -423,7 +428,7 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
             .model_state
             .pending_delete()
     };
-    (h.state_mut().layout_adapter()).apply_strip_action(StripAction::Delete(third));
+    _ = (h.state_mut().layout_adapter()).apply_strip_action(StripAction::Delete(third));
     h.step();
     let output = frame(&mut h);
     assert!(painted_text_center(&output, "Delete layout").is_some());
@@ -444,7 +449,7 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     assert!(exists(&h), "Escape wins Enter");
     assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Escape)));
     (h.state_mut().active_tab_mut().pane_mut(time).drawings).select(Some(0));
-    (h.state_mut().layout_adapter()).apply_strip_action(StripAction::Delete(third));
+    _ = (h.state_mut().layout_adapter()).apply_strip_action(StripAction::Delete(third));
     h.step();
     let output = frame(&mut h);
     let cancel = painted_text_center(&output, "Cancel").expect("actual cancel button");

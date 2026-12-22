@@ -54,7 +54,8 @@ fn click(app: &mut QuantickApp, menu: &egui::Context, label: &str) {
             pointer_button(pos, false),
         ],
     );
-    crate::app::canvas_wiring::settle_pane_asks(app);
+    let calls = crate::app::canvas_wiring::settle_pane_asks(app);
+    quantick_shell_runtime::hand_calls::run_all(app.as_window(), calls);
 }
 
 #[test]

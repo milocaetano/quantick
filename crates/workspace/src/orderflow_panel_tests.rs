@@ -133,12 +133,10 @@ fn opening_again_says_nothing_opened_and_keeps_a_new_request() {
 }
 
 #[test]
-fn the_toggle_opens_and_closes_and_a_closed_panel_forgets_its_request() {
+fn a_closed_panel_forgets_its_request() {
     let mut panel = OrderFlowPanel::default();
-    panel.toggle();
-    assert!(panel.is_open());
     panel.open_on(Some(PanelSection::L2));
-    panel.toggle();
+    assert!(panel.close());
     assert!(!panel.is_open());
     assert_eq!(panel.take_request(BTC, &mut AssetFolds::default()), None);
     assert!(!panel.close(), "closing twice moves nothing");
