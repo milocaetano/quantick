@@ -6,6 +6,7 @@
 //! window reloads a loaded file-backed script when its mtime changes.
 
 use crate::StoreError;
+use quantick_indicators::script_runtime::{ScriptLanguage, is_javascript};
 use std::path::{Path, PathBuf};
 
 mod catalog;
@@ -67,10 +68,6 @@ pub enum ScriptEditorAction {
     Save,
     Close,
 }
-
-/// What a script folder lists: Pine, and JavaScript indicators, alarms and
-/// strategies.
-const EXTENSIONS: &[&str] = &["pine", "js"];
 
 #[derive(Debug, Default)]
 pub struct ScriptLibrary {
@@ -157,28 +154,18 @@ impl ScriptLibrary {
         }
     }
 
-    /// Embedded scripts plus the files `read` lists from `dir` whose
-    /// extension is one of [`EXTENSIONS`].
+    /// Embedded scripts plus the files `read` lists from `dir` in a
+    /// [`ScriptLanguage`], any case: on Windows `EMA.PINE` is a `.pine` file.
     fn listed(dir: &Path, read: std::fs::ReadDir) -> Self {
         let mut entries = Self::embedded();
         let mut files: Vec<PathBuf> = read
             .filter_map(Result::ok)
             .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
             .map(|entry| entry.path())
-            .filter(|path| {
-                // Case-insensitive: on Windows `EMA.PINE` is a `.pine` file.
-                path.extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| EXTENSIONS.iter().any(|ok| ext.eq_ignore_ascii_case(ok)))
-            })
+            .filter(|path| ScriptLanguage::of(&path.to_string_lossy()).is_some())
             .collect();
         // Deterministic menu order whatever the OS returns, JavaScript first.
-        files.sort_by_key(|path| {
-            (
-                !quantick_indicators::script_runtime::is_javascript(&path.to_string_lossy()),
-                path.clone(),
-            )
-        });
+        files.sort_by_key(|path| (!is_javascript(&path.to_string_lossy()), path.clone()));
         for path in files {
             let name = path
                 .file_name()

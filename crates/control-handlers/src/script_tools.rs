@@ -20,7 +20,7 @@ use crate::invalid;
 use crate::lend::Lend;
 use crate::script_strategy::{
     Arming, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptStrategy, ScriptStrategyHost,
-    ScriptTab, arm_on, library_of, strategy,
+    ScriptTab, arm_on, library_of, place_of, strategy,
 };
 use crate::tabs::{tab_closed, tab_index};
 use quantick_control::error::ControlError;
@@ -35,7 +35,7 @@ use quantick_engine::Side;
 use quantick_indicators::javascript::{JsScript, ScriptKind, TEMPLATES};
 use quantick_indicators::script_runtime::{CONTRACT, is_javascript};
 use quantick_session::script_draft::{self, Diagnostic, DraftInput, PlotStats};
-use quantick_session::script_strategies::{RepeatPolicy, ScriptPlacement};
+use quantick_session::script_strategies::{ArmSpec, RepeatPolicy, ScriptPlacement};
 use quantick_trading::ActionSide;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -571,15 +571,21 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for EnableInput {
             Some(side) => vec![side.into_engine()],
             None => vec![Side::Buy, Side::Sell],
         };
+        let placement = place_of(&input.placement.unwrap_or(Placement::Anywhere))?;
+        let specs: Vec<_> = (sides.into_iter())
+            .map(|side| ArmSpec {
+                placement,
+                repeat,
+                ..ArmSpec::alarm(side)
+            })
+            .collect();
         let (tab_id, readings) = arm_on(
             host,
             &Arming {
                 tab_id: input.tab_id,
                 pane_id: input.pane_id,
                 script: &input.script,
-                sides: &sides,
-                placement: &input.placement.unwrap_or(Placement::Anywhere),
-                repeat,
+                specs: &specs,
             },
         )?;
         Ok(EnableResult {

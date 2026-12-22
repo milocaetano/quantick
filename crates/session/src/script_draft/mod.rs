@@ -1,7 +1,7 @@
 //! Compile, check, preview and prepare alarm-only runtime instances on actual
 //! closes. A `.js` draft runs on the engine its input lends; any other is Pine.
 mod contract;
-use crate::script_strategies::{NoAccount, ScriptReading, SignalAction};
+use crate::script_strategies::{NoAccount, ScriptReading};
 use crate::strategies::TabStrategies;
 pub use contract::{
     Checked, Diagnostic, DraftInput, HistoricalClose, Marker, PlotStats, PreparedAlarm,
@@ -9,7 +9,9 @@ pub use contract::{
 use quantick_engine::Side;
 use quantick_indicators::javascript::{JsScript, ScriptKind};
 use quantick_indicators::{FootprintBar, IndicatorBar};
-use quantick_strategy::script::{ArmRefusal, Script, ScriptFault, ScriptInstance, WARMUP_BARS};
+use quantick_strategy::script::{
+    ArmRefusal, ArmSpec, Script, ScriptFault, ScriptInstance, WARMUP_BARS,
+};
 
 fn diagnostic(fault: ScriptFault) -> Diagnostic {
     Diagnostic {
@@ -39,8 +41,12 @@ fn instances<D: Copy>(
         .into_iter()
         .filter(|side| script.can_fire(*side))
         .map(|side| {
-            ScriptInstance::arm(0, &script, side, input.placement, &[], SignalAction::Alarm)
-                .with_repeat(input.repeat)
+            let spec = ArmSpec {
+                placement: input.placement,
+                repeat: input.repeat,
+                ..ArmSpec::alarm(side)
+            };
+            ScriptInstance::arm(0, &script, spec, &[])
         })
         .collect();
     Ok((script, alarms))

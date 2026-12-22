@@ -93,12 +93,51 @@ pub enum ScriptFault {
     Host { message: String },
 }
 
+/// The languages a library script is written in, told apart by file
+/// extension. Every site that cares about the language reads this table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptLanguage {
+    /// Runs on the [`ScriptRuntime`] the shell lends.
+    JavaScript,
+    /// Compiled by `quantick-pine`; only for importing TradingView scripts.
+    Pine,
+}
+
+impl ScriptLanguage {
+    /// Every language, in the order a library lists them.
+    pub const ALL: [Self; 2] = [Self::JavaScript, Self::Pine];
+
+    /// The file extension, without its dot.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::JavaScript => "js",
+            Self::Pine => "pine",
+        }
+    }
+
+    /// The language of file `name` by its extension, any case; `None` for
+    /// any other file.
+    #[must_use]
+    pub fn of(name: &str) -> Option<Self> {
+        let ext = std::path::Path::new(name).extension()?.to_str()?;
+        Self::ALL
+            .into_iter()
+            .find(|language| ext.eq_ignore_ascii_case(language.extension()))
+    }
+
+    /// `name` without its language's extension; `None` for any other file.
+    #[must_use]
+    pub fn stem(name: &str) -> Option<&str> {
+        let cut = Self::of(name)?.extension().len() + 1;
+        name.get(..name.len() - cut)
+    }
+}
+
 /// Whether `name` is a JavaScript file: its extension is `js`, any case.
 #[must_use]
 pub fn is_javascript(name: &str) -> bool {
-    std::path::Path::new(name)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("js"))
+    ScriptLanguage::of(name) == Some(ScriptLanguage::JavaScript)
 }
 
 impl ScriptFault {
@@ -144,3 +183,7 @@ pub trait Script {
     /// may spend `fuel` work units.
     fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Result<Value, ScriptFault>;
 }
+
+#[cfg(test)]
+#[path = "script_runtime_tests.rs"]
+mod script_runtime_tests;

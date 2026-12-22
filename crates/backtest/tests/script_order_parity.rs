@@ -18,7 +18,7 @@ use quantick_replay::format::{self, ParseOptions, UtcOffset, WriteHeader};
 use quantick_replay::session::Session;
 use quantick_sim::Simulator;
 use quantick_strategy::runner::{self, StrategyPort};
-use quantick_strategy::script::{Script, ScriptInstance, ScriptPlacement};
+use quantick_strategy::script::{ArmSpec, Script, ScriptInstance};
 use quantick_strategy::{OrderQuantity, PriceBracket, SignalAction, SignalOrder};
 use quantick_trading::{ClosedTrade, Command, VenueEvent};
 use rust_decimal::Decimal;
@@ -119,8 +119,11 @@ fn chart_run(trades: &[Trade]) -> Vec<ClosedTrade> {
         stop: bracket().stop,
         gain: bracket().gain,
     });
-    let placement = ScriptPlacement::<()>::Anywhere;
-    let mut instance = ScriptInstance::arm(0, &script(), Side::Buy, placement, &[], action);
+    let spec = ArmSpec::<()> {
+        action,
+        ..ArmSpec::alarm(Side::Buy)
+    };
+    let mut instance = ScriptInstance::arm(0, &script(), spec, &[]);
     let mut sim = Simulator::new();
     let mut builder = TickBarBuilder::new(TICKS);
     for trade in trades {
@@ -131,7 +134,7 @@ fn chart_run(trades: &[Trade]) -> Vec<ClosedTrade> {
             &mut Venue(&mut sim),
         );
         if let Some(bar) = builder.push(trade) {
-            let resolved = placement.resolve(|()| None);
+            let resolved = spec.placement.resolve(|()| None);
             let _ = instance.on_closed_bar(&bar, None, resolved.as_ref(), &mut Venue(&mut sim), 0);
         }
     }
