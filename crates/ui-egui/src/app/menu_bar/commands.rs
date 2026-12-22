@@ -3,8 +3,8 @@
 //! The menus and the keyboard are two doors onto one set of commands: each
 //! view records a [`MenuCommand`] instead of reaching into the window, and
 //! [`super::apply_menu_command_on`] carries them out in the order they were
-//! recorded. A [`UiCommand`] goes through the port the named calls' handlers
-//! take, so a click and an agent reach the same owner method.
+//! recorded. Most are named calls run as the trader's hand, so a click and an
+//! agent reach the same handler.
 
 use eframe::egui;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
@@ -25,10 +25,11 @@ use super::{
 };
 
 /// One thing a menu entry or shortcut asked for. A new command is a named call
-/// and a [`UiCommand`]; the other variants have no `UiCommand` yet.
+/// sent as [`MenuCommand::Invoke`]; the other variants read the window before
+/// they pick a call, or act on the window itself.
 #[derive(Debug)]
 pub(in crate::app) enum MenuCommand {
-    /// What a named call also does, through the port its handler takes.
+    /// A trade, through the port `trade.*` takes.
     Ui(UiCommand),
     Window(WindowAct),
     /// The named call itself, run as the trader's hand.
@@ -39,7 +40,8 @@ pub(in crate::app) enum MenuCommand {
     ToggleLayer(ChartLayer),
     /// `layout.tab.switch` to the layout at this strip position.
     SwitchLayoutIndex(usize),
-    /// `layout.tab.switch`, `.create`; rename box and delete have no call yet.
+    /// `layout.tab.switch`, `.create` and `.rename`; the rename box and the
+    /// delete prompt open on this window, and a delete has no call.
     Strip(StripAction),
     /// `attention.mark.create`.
     TakeMark,
