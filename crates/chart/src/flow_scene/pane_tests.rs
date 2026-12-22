@@ -320,7 +320,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
 }
 
 /// Without volume dots a tape held before its past is projected draws the
-/// live tape's prints at the held end, and none that traded after it.
+/// live tape's marks at the held end, and none holding a print after it.
 #[test]
 fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
     let viewport = Viewport::new();
@@ -328,10 +328,11 @@ fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
     let mut style = style_for(&native_config(false));
     style.bubbles.render_mode = BubbleRenderMode::Flat;
     let mut projection = empty_projection();
-    projection.aggressions = [4_000, 9_000]
+    projection.aggressions = [(4_000, 4_000), (7_000, 9_000), (9_000, 9_000)]
         .into_iter()
-        .map(|at_ms: i64| {
+        .map(|(at_ms, last_ms): (i64, i64)| {
             let mut print = mark(at_ms as u64, true, 10, 0.75 + at_ms as f64 / 40_000.0, 0.5);
+            print.last_timestamp_ms = last_ms;
             print.timestamp_quantity = Decimal::from(at_ms) * print.quantity;
             print
         })
@@ -361,21 +362,21 @@ fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
         };
         let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
         let prims = layers.into_iter().flat_map(|layer| layer.prims);
-        let lefts: Vec<_> = prims
+        let centers: Vec<_> = prims
             .filter_map(|prim| match prim {
                 ScenePrim::Circle(center, ..) => Some(center[0]),
                 _ => None,
             })
             .collect();
-        lefts
+        centers
     };
     let live = drawn(10_000, true);
-    assert_eq!(live.len(), 2, "both prints draw live: {live:?}");
+    assert_eq!(live.len(), 3, "every mark draws live: {live:?}");
     let held = drawn(8_000, false);
     assert_eq!(
         held.len(),
         1,
-        "only the print before the held end: {held:?}"
+        "only the mark wholly before the held end: {held:?}"
     );
     assert!(
         held[0] > live[0],

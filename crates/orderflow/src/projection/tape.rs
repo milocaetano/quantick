@@ -116,8 +116,9 @@ pub fn position_tape_at(
 }
 
 /// `projection`'s tape marks alone, at their execution times on a tape held
-/// at `now_ms`; those outside it are left out. What a held tape without
-/// volume dots draws until the marks of its own end are projected.
+/// at `now_ms`; those outside it, or holding a print after it, are left out.
+/// What a held tape without volume dots draws until the marks of its own end
+/// are projected; empty when that end is a window or more before the marks.
 #[must_use]
 pub fn held_marks_at(
     projection: &HeatmapProjection,
@@ -128,7 +129,8 @@ pub fn held_marks_at(
     let live = projection.aggressions.iter().filter(|mark| mark.live);
     let mut aggressions: Vec<_> = live.cloned().collect();
     position_tape_with(&mut aggressions, now_ms, lane_window_ms, lane_start_x, None);
-    aggressions.retain(|mark| (lane_start_x..=1.0).contains(&mark.x));
+    aggressions
+        .retain(|mark| mark.last_timestamp_ms <= now_ms && (lane_start_x..=1.0).contains(&mark.x));
     HeatmapProjection {
         aggressions,
         price_window: projection.price_window,
