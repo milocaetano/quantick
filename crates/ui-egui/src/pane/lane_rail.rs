@@ -9,9 +9,9 @@ use quantick_orderflow::{FoldRail, LaneFold, LaneSide, LiveLaneStyle};
 use super::{ChartPane, LANE_HANDLE_HALF_WIDTH_PX};
 use crate::canvas_layout as canvas;
 use crate::floating_panes::{model_rect, screen_rect};
-use crate::scene_painter::{self, EguiRect as _, flow_rect};
+use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect};
 use crate::theme;
-use quantick_workspace::canvas::{Rail, RailHandle, RailHolds};
+use quantick_workspace::canvas::{Beside, CanvasRect, Rail, RailHandle, RailHolds, RailStand};
 
 // One feel for both folds: the lane's numbers are the canvas pane's.
 const _: () = assert!(quantick_orderflow::LANE_FOLD_AT_PX == canvas::COLLAPSE_AT_PX);
@@ -33,17 +33,22 @@ fn rail(pane: &ChartPane, chart: egui::Rect) -> Option<FoldRail> {
 pub(crate) fn painted_rail(pane: &ChartPane) -> Option<(LaneSide, egui::Rect)> {
     let chart = pane.frame.chart_rect?.egui();
     let side = rail(pane, chart)?.side;
-    let handle = edge(chart, side).handle(model_rect(chart), false);
-    Some((side, screen_rect(handle.rect)))
+    let stand = stand(pane, chart, side);
+    Some((side, screen_rect(stand.rail.handle(stand.area, false).rect)))
 }
 
-/// The handle's place on the edge the closed `side` left.
-fn edge(chart: egui::Rect, side: LaneSide) -> Rail {
+/// Where the handle of the closed `side` stands: on the seam between the tape
+/// and its prices, or flush against the pane's left edge.
+fn stand(pane: &ChartPane, chart: egui::Rect, side: LaneSide) -> RailStand {
     let holds = RailHolds {
         charts: 1,
         flow: false,
     };
-    Rail::at_edge(model_rect(chart), side == LaneSide::Tape, holds)
+    let mut rail = Rail::at_edge(model_rect(chart), side == LaneSide::Tape, holds);
+    rail.reach[1] = true;
+    let area = pane.frame.area.map_or(chart, |area| area.egui());
+    let area = area.with_min_y(chart.top()).with_max_y(chart.bottom());
+    rail.stand(model_rect(area), &Beside::default())
 }
 
 /// The jump-to-live chip at the candles' end of their time strip: `None`
@@ -70,7 +75,10 @@ pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::R
     // carved, clamped as they are, and never into the band; no row, no reach.
     let row_top = pane.frame.side_row.map_or(chart.top(), |row| row.top);
     Some(match rail(pane, chart) {
-        Some(_) => rect,
+        Some(shut) => {
+            let stand = stand(pane, chart, shut.side);
+            rect.union(screen_rect(stand.rail.handle(stand.area, true).rect))
+        }
         None => rect.with_min_y(row_top),
     })
 }
@@ -156,10 +164,8 @@ pub(super) fn paint_lane_rail(pane: &ChartPane, painter: &egui::Painter, chart: 
     let id = pane.interaction_id("lane_divider");
     let mine = (painter.ctx().read_response(id)).is_none_or(|r| r.hovered() || r.dragged());
     let lit = mine && rail_hot(painter, &[hit]);
-    paint_rail(
-        painter,
-        edge(chart, rail.side).handle(model_rect(chart), lit),
-    );
+    let stand = stand(pane, chart, rail.side);
+    paint_rail(painter, stand.line, stand.rail.handle(stand.area, lit));
 }
 
 /// Whether a rail lights by the workspace's rule, hovered only where `painter`'s layer is on top.
@@ -171,9 +177,11 @@ pub(crate) fn rail_hot(painter: &egui::Painter, hits: &[egui::Rect]) -> bool {
     quantick_workspace::canvas::rail_lit(on(hover) && top, on(press), ctx.dragged_id().is_some())
 }
 
-/// A folded side's handle, over the panes.
-pub(crate) fn paint_rail(painter: &egui::Painter, handle: RailHandle) {
-    let prims = quantick_ui_model::canvas_chrome_scene::fold_handle(handle);
+/// A folded side's handle, over the panes, and its line on the canvas's edge.
+pub(crate) fn paint_rail(painter: &egui::Painter, line: Option<CanvasRect>, handle: RailHandle) {
+    use quantick_ui_model::canvas_chrome_scene::{divider, fold_handle};
+    let line = line.and_then(|at| divider(boxed(screen_rect(at)), true));
+    let prims: Vec<_> = line.into_iter().chain(fold_handle(handle)).collect();
     scene_painter::paint(
         painter,
         egui::Pos2::ZERO,

@@ -4,21 +4,27 @@
 //! One look for every fold on every painter, as the trader picked it (option 2
 //! of the mock). A fold costs no width: its line is the divider the open
 //! neighbours already share, and nothing at the canvas's edge. The handle is
-//! painted over the panes, centred on that line and wholly inside the canvas,
-//! so it never moves layout.
+//! painted over the panes, centred on that line or flush against the edge, and
+//! wholly inside the canvas, so it never moves layout.
 
 use super::metrics::{CANVAS_DIVIDER_PX, COLLAPSED_HIT_PX};
 use super::presets::PaneKind;
 use super::state::CanvasState;
-use super::tree::{CanvasRect, PaneSlot};
+use super::tree::{CanvasRect, PaneSlot, PaneTree, SplitAxis};
 
 /// The handle, thick across its line by long along it: at rest, under the
 /// pointer, and with a count of the panes behind it.
 pub const HANDLE_PX: (f32, f32) = (4.0, 36.0);
 pub const HANDLE_LIT_PX: (f32, f32) = (6.0, 52.0);
 pub const HANDLE_COUNT_PX: (f32, f32) = (14.0, 36.0);
+/// A counted handle where its line leaves no room for a whole one.
+pub const HANDLE_SHORT_PX: (f32, f32) = (14.0, 20.0);
 /// The outline around the handle, outside its fill.
 pub const HANDLE_OUTLINE_PX: f32 = 1.0;
+/// The gap a handle between two panes cuts in their line at its ends.
+pub const HANDLE_GAP_PX: f32 = 2.0;
+/// The stretch of line a lit handle needs.
+const LIT_ROOM_PX: f32 = HANDLE_LIT_PX.1 + 2.0 * HANDLE_GAP_PX;
 
 /// Whether a handle lights this frame, one rule for every painter: while the
 /// pointer is on its press area (`hovered`), and while a drag it began is held
@@ -66,14 +72,38 @@ impl RailHolds {
     }
 }
 
-/// A handle as drawn: its fill, that fill's corner radius, and the count it
-/// writes when more than one pane is behind it.
+/// A handle as drawn: its fill, that fill's corner radii (top left, top right,
+/// bottom left, bottom right), its outline's width on the left, top, right and
+/// bottom, and the count it writes when more than one pane is behind it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RailHandle {
     pub rect: CanvasRect,
-    pub radius: f32,
+    pub corners: [f32; 4],
+    pub outline: [f32; 4],
     pub count: Option<usize>,
     pub lit: bool,
+}
+
+/// What is drawn beside the lines of a canvas, for [`Rail::stand`].
+#[derive(Clone, Debug, Default)]
+pub struct Beside {
+    /// The focused pane's band and the width of the outline inside it.
+    pub focus: Option<(CanvasRect, f32)>,
+    /// Pane headers and other handles.
+    pub taken: Vec<CanvasRect>,
+    /// The panes' price axes.
+    pub prices: Vec<CanvasRect>,
+    /// The panes' layout strips, each with where its tabs end.
+    pub strips: Vec<(CanvasRect, f32)>,
+}
+
+/// Where a handle stands: its rail there, the area it stays and is pressed in,
+/// and the line to paint along the canvas's edge.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RailStand {
+    pub rail: Rail,
+    pub area: CanvasRect,
+    pub line: Option<CanvasRect>,
 }
 
 /// The line one or more folded neighbours left, shared by one handle.
@@ -128,27 +158,105 @@ impl Rail {
         format!("pane_menu.{slot}.rail")
     }
 
-    /// The stretch of its line, on a canvas of `area`, that a handle stands in
-    /// and takes its press on, clear of everything `taken` beside it: headers,
-    /// layout strips, another handle. The free one nearest the line's middle
-    /// with room for a lit handle, else the longest. A flat line lies between a
-    /// strip and a header all along, and keeps `area`.
-    #[must_use]
-    pub fn stretch(&self, area: CanvasRect, taken: &[CanvasRect]) -> CanvasRect {
-        if self.flat {
-            return area;
+    /// The canvas edge it lies on in `area`: 0 the left or top one, 1 the right
+    /// or bottom one. A line inside the canvas has none.
+    fn edge(&self, area: CanvasRect) -> Option<usize> {
+        let area = if self.flat { turned(area) } else { area };
+        let near = |edge: f32| (self.at() - edge).abs() <= CANVAS_DIVIDER_PX;
+        match self.reach {
+            [false, true] if near(area.x) => Some(0),
+            [true, false] if near(area.right()) => Some(1),
+            _ => None,
         }
+    }
+
+    /// Where it stands on `canvas` among what is drawn `beside` it. On an edge
+    /// its line is the canvas's outermost pixels, but over a row of layout tabs
+    /// at the bottom the tabs' own top. More than one pane folded to the right
+    /// writes a count, and stands off the prices. Between two panes it covers
+    /// the focus outline along with the divider.
+    #[must_use]
+    pub fn stand(&self, canvas: CanvasRect, beside: &Beside) -> RailStand {
+        let (mut rail, mut line) = (self.clone(), None);
+        let edge = self.edge(canvas);
+        let outlined = |at: CanvasRect, (focus, _): (CanvasRect, f32)| {
+            let (at, focus) = (self.upright(at), self.upright(focus));
+            at.x >= focus.x && at.right() <= focus.right()
+        };
+        let foot = |(strip, _): &&(CanvasRect, f32)| {
+            self.flat && edge == Some(1) && (strip.bottom() - canvas.bottom()).abs() <= 1.0
+        };
+        let tabs: Vec<_> = beside.strips.iter().filter(foot).collect();
+        if let Some((strip, _)) = tabs.first() {
+            rail.line = rail_line(strip.y, self.line, true, CANVAS_DIVIDER_PX);
+            rail.reach = [true, true];
+            let on = |(at, end): &&(CanvasRect, f32)| {
+                CanvasRect::new(at.x, at.y, (end - at.x).max(0.0), at.h)
+            };
+            let area = rail.stretch(canvas, &tabs.iter().map(on).collect::<Vec<_>>());
+            if area.w >= LIT_ROOM_PX {
+                return RailStand { rail, area, line };
+            }
+            // Tabs all along: above their row, and never over one.
+            rail.reach = self.reach;
+            let area = CanvasRect::new(canvas.x, canvas.y, canvas.w, strip.y - canvas.y);
+            return RailStand { rail, area, line };
+        }
+        if let Some(edge) = edge {
+            let area = self.upright(canvas);
+            let at = [area.x, area.right() - CANVAS_DIVIDER_PX][edge];
+            let own = self.upright(self.line);
+            rail.line = self.upright(CanvasRect::new(at, own.y, CANVAS_DIVIDER_PX, own.h));
+            let bare = beside.focus.is_none_or(|focus| !outlined(rail.line, focus));
+            line = bare.then_some(rail.line);
+        }
+        let mut taken = Vec::new();
+        if !self.flat {
+            taken.extend_from_slice(&beside.taken);
+            taken.extend(beside.strips.iter().map(|(at, _)| *at));
+            if edge == Some(1) && self.holds.panes() > 1 {
+                taken.extend_from_slice(&beside.prices);
+            }
+        }
+        let area = rail.stretch(canvas, &taken);
+        if let (None, Some((focus, width))) = (edge, beside.focus) {
+            let mut at = self.upright(self.line);
+            let (focus, area) = (self.upright(focus), self.upright(area));
+            let middle = area.y + area.h / 2.0;
+            let along = (focus.y..focus.bottom()).contains(&middle);
+            let before = along && (focus.right() - at.x).abs() < 1.0;
+            let after = along && (focus.x - at.right()).abs() < 1.0;
+            if before || after {
+                at.w += width;
+                at.x -= if before { width } else { 0.0 };
+            }
+            rail.line = self.upright(at);
+        }
+        RailStand { rail, area, line }
+    }
+
+    /// `at` as an upright line's canvas has it, and back.
+    fn upright(&self, at: CanvasRect) -> CanvasRect {
+        if self.flat { turned(at) } else { at }
+    }
+
+    /// The stretch of its line, on a canvas of `area`, that a handle stands in
+    /// and takes its press on, clear of everything `taken` along it. The free
+    /// one nearest the line's middle with room for a lit handle, else the
+    /// longest.
+    fn stretch(&self, area: CanvasRect, taken: &[CanvasRect]) -> CanvasRect {
+        let (line, area) = (self.upright(self.line), self.upright(area));
         let across = self.across();
-        let mut spans: Vec<_> = (taken.iter())
+        let mut spans: Vec<_> = (taken.iter().map(|at| self.upright(*at)))
             .filter(|at| at.x < across.1 && at.right() > across.0)
             .map(|at| (at.y, at.bottom()))
             .collect();
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let end = self.line.bottom().min(area.bottom());
+        let end = line.bottom().min(area.bottom());
         spans.push((end, end));
-        let middle = self.line.y + self.line.h / 2.0;
-        let room = HANDLE_LIT_PX.1 + 2.0 * HANDLE_OUTLINE_PX;
-        let mut from = self.line.y.max(area.y);
+        let middle = line.y + line.h / 2.0;
+        let room = LIT_ROOM_PX;
+        let mut from = line.y.max(area.y);
         let mut best: Option<((f32, f32), (f32, f32))> = None;
         for (top, bottom) in spans {
             let to = top.min(end);
@@ -164,55 +272,73 @@ impl Rail {
             from = from.max(bottom);
         }
         let (from, to) = best.map_or((area.y, area.bottom()), |(_, at)| at);
-        CanvasRect::new(area.x, from, area.w, to - from)
+        self.upright(CanvasRect::new(area.x, from, area.w, to - from))
     }
 
-    /// The handle in `area`, its [`Self::stretch`]: centred on the line,
+    /// The handle in `area`, its [`RailStand::area`]: centred on the line, or
+    /// flush against the canvas's edge with only its inner corners rounded;
     /// shifted and at last shortened to stay inside with its outline.
     #[must_use]
     pub fn handle(&self, area: CanvasRect, lit: bool) -> RailHandle {
-        let panes = self.holds.panes();
+        let (panes, edge) = (self.holds.panes(), self.edge(area));
+        let (line, area) = (self.upright(self.line), self.upright(area));
+        let rim = HANDLE_OUTLINE_PX;
+        let gap = if edge.is_some() { rim } else { HANDLE_GAP_PX };
         let (thick, long) = match (panes > 1, lit) {
+            (true, _) if area.h < HANDLE_COUNT_PX.1 + 2.0 * gap => HANDLE_SHORT_PX,
             (true, _) => HANDLE_COUNT_PX,
             (false, true) => HANDLE_LIT_PX,
             (false, false) => HANDLE_PX,
         };
         let radius = if panes > 1 { 4.0 } else { thick / 2.0 };
-        let rim = HANDLE_OUTLINE_PX;
-        // Along the line it moves by its lit length, so lighting keeps its centre.
-        let place = |(from, length): (f32, f32), (low, room): (f32, f32), want: f32, most: f32| {
-            let fit = |want: f32| want.min(room - 2.0 * rim).max(0.0);
-            let last = (low + room - rim - fit(most)).max(low);
-            let at = (from + (length - fit(most)) / 2.0).max(low + rim).min(last);
-            (at + (fit(most) - fit(want)) / 2.0, fit(want))
+        let thin = thick.min(area.w - 2.0 * rim).max(0.0);
+        let x = match edge {
+            Some(0) => area.x + CANVAS_DIVIDER_PX,
+            Some(_) => area.right() - CANVAS_DIVIDER_PX - thin,
+            None => (line.x + (line.w - thin) / 2.0)
+                .max(area.x + rim)
+                .min(area.right() - rim - thin),
         };
-        let (line, most) = (self.line, long.max(HANDLE_LIT_PX.1));
-        let wide = ((line.x, line.w), (area.x, area.w));
-        let tall = ((line.y, line.h), (area.y, area.h));
-        let rect = if self.flat {
-            let (x, w) = place(wide.0, wide.1, long, most);
-            let (y, h) = place(tall.0, tall.1, thick, thick);
-            CanvasRect::new(x, y, w, h)
+        // Along the line it moves by its lit length, so lighting keeps its centre.
+        let fit = |want: f32| want.min(area.h - 2.0 * gap).max(0.0);
+        let most = fit(long.max(if panes > 1 { long } else { HANDLE_LIT_PX.1 }));
+        let last = (area.bottom() - gap - most).max(area.y);
+        let y = (line.y + (line.h - most) / 2.0).max(area.y + gap).min(last);
+        let rect = CanvasRect::new(x, y + (most - fit(long)) / 2.0, thin, fit(long));
+        let [near, far] = [Some(0), Some(1)].map(|side| if edge == side { 0.0 } else { 1.0 });
+        let (left, right) = (near * radius, far * radius);
+        let (corners, outline) = if self.flat {
+            (
+                [left, left, right, right],
+                [gap, near * rim, gap, far * rim],
+            )
         } else {
-            let (x, w) = place(wide.0, wide.1, thick, thick);
-            let (y, h) = place(tall.0, tall.1, long, most);
-            CanvasRect::new(x, y, w, h)
+            (
+                [left, right, left, right],
+                [near * rim, gap, far * rim, gap],
+            )
         };
         RailHandle {
-            rect,
-            radius,
+            rect: self.upright(rect),
+            corners,
+            outline,
             count: (panes > 1).then_some(panes),
             lit,
         }
     }
 
     /// Where a press takes it, to click or to drag, in `area`, its
-    /// [`Self::stretch`]: [`COLLAPSED_HIT_PX`] across the line and all along
+    /// [`RailStand::area`]: [`COLLAPSED_HIT_PX`] across the line and all along
     /// the stretch, or a flat handle's own length. Never less than the handle.
     #[must_use]
     pub fn press(&self, area: CanvasRect) -> CanvasRect {
         let handle = self.handle(area, true).rect;
-        let (start, end) = self.across();
+        let (from, hit) = (self.upright(area), COLLAPSED_HIT_PX);
+        let (start, end) = match self.edge(area) {
+            Some(0) => (from.x, from.x + hit),
+            Some(_) => (from.right() - hit, from.right()),
+            None => self.across(),
+        };
         if self.flat {
             let (top, bottom) = (start.min(handle.y), end.max(handle.bottom()));
             return CanvasRect::new(handle.x, top, handle.w, bottom - top);
@@ -255,6 +381,11 @@ pub(crate) fn rail_line(at: f32, cross: CanvasRect, flat: bool, divider: f32) ->
     }
 }
 
+/// `at` with its axes swapped.
+const fn turned(at: CanvasRect) -> CanvasRect {
+    CanvasRect::new(at.y, at.x, at.h, at.w)
+}
+
 /// The runs of folded neighbours among `count` children, each its first and
 /// last index.
 pub(crate) fn runs(count: usize, folded: impl Fn(usize) -> bool) -> Vec<(usize, usize)> {
@@ -282,6 +413,39 @@ impl CanvasState {
         }
     }
 
+    /// `names` of the panes in `slots`, those alike told apart by where each
+    /// stands: "upper" to "lower" in a column, "left" to "right" in a row, by
+    /// number where neither says it.
+    #[must_use]
+    pub fn told_apart(&self, slots: &[PaneSlot], names: Vec<String>) -> Vec<String> {
+        let mut node = self.tree();
+        let mut words = None;
+        while let PaneTree::Split { axis, children, .. } = node {
+            let holds = |child: &&PaneTree| slots.iter().all(|slot| child.holds(*slot));
+            if let Some(child) = children.iter().find(holds) {
+                node = child;
+                continue;
+            }
+            let one = |child: &PaneTree| slots.iter().filter(|slot| child.holds(**slot)).count();
+            words = (children.iter().all(|child| one(child) <= 1)).then_some(match axis {
+                SplitAxis::Row => ["left", "middle", "right"],
+                SplitAxis::Column => ["upper", "middle", "lower"],
+            });
+            break;
+        }
+        let place = |at: usize| {
+            let alike = |upto: usize| names[..upto].iter().filter(|n| **n == names[at]).count();
+            let (nth, all) = (alike(at), alike(names.len()));
+            match (all, words) {
+                (1, _) => names[at].clone(),
+                (2, Some(words)) => format!("{} · {}", names[at], words[nth * 2]),
+                (3, Some(words)) => format!("{} · {}", names[at], words[nth]),
+                _ => format!("{} · {}", names[at], nth + 1),
+            }
+        };
+        (0..names.len()).map(place).collect()
+    }
+
     /// The flow pane (`flow`) or the charts beside it in its split, those
     /// folded when one side is.
     fn side_panes(&self, flow: bool) -> Vec<(PaneSlot, PaneKind)> {
@@ -292,7 +456,7 @@ impl CanvasState {
             return children[index].panes();
         }
         let beside = (children.iter().enumerate()).filter(|(at, _)| *at != index);
-        let folded = |child: &&super::tree::PaneTree| child.railed(&|slot| self.pin(slot));
+        let folded = |child: &&PaneTree| child.railed(&|slot| self.pin(slot));
         let any = beside.clone().any(|(_, child)| folded(&child));
         let held = beside.filter(|(_, child)| !any || folded(child));
         held.flat_map(|(_, child)| child.panes()).collect()

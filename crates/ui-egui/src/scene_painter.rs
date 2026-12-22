@@ -43,7 +43,10 @@ pub(crate) fn shapes(
                 let font = palette.font_at(run.font, run.size);
                 let ink = color(palette, run.ink);
                 let laid = painter.layout_no_wrap(run.text.clone(), font, ink);
-                let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
+                let corner = match run.align {
+                    Align::InkCentre => at(run.at) - laid.mesh_bounds.center().to_vec2(),
+                    align => anchor(align).anchor_size(at(run.at), laid.size()).min,
+                };
                 let Some(shape) = galley(corner, laid, ink) else {
                     continue;
                 };
@@ -387,10 +390,10 @@ pub(crate) fn paint_layers(painter: &Painter, layers: &[SceneLayer]) {
     }
 }
 
-fn anchor(align: Align) -> Align2 {
+pub(crate) fn anchor(align: Align) -> Align2 {
     match align {
         Align::Left => Align2::LEFT_CENTER,
-        Align::Centre => Align2::CENTER_CENTER,
+        Align::Centre | Align::InkCentre => Align2::CENTER_CENTER,
         Align::Right => Align2::RIGHT_CENTER,
         Align::TopLeft => Align2::LEFT_TOP,
         Align::TopRight => Align2::RIGHT_TOP,

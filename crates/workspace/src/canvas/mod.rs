@@ -61,8 +61,8 @@ pub use presets::{
 };
 pub use rail::{Hand, SeamDrag};
 pub use rail_look::{
-    HANDLE_COUNT_PX, HANDLE_LIT_PX, HANDLE_OUTLINE_PX, HANDLE_PX, Rail, RailHandle, RailHolds,
-    rail_lit,
+    Beside, HANDLE_COUNT_PX, HANDLE_LIT_PX, HANDLE_PX, HANDLE_SHORT_PX, Rail, RailHandle,
+    RailHolds, RailStand, rail_lit,
 };
 pub use seams::{MIN_TREE_PANE_PX, SeamAddress, SeamRail, TreeSeam, tree_rails, tree_seams};
 pub use state::{

@@ -209,7 +209,12 @@ pub(crate) fn folds(
     let Some((key, _)) = rows.first() else {
         return;
     };
-    if click.clicked() {
+    // A folded chart has no ⋯: a call that opens its menu opens the list.
+    if click.clicked()
+        || rows
+            .iter()
+            .any(|(slot, _)| session.state().menu_open() == Some(*slot))
+    {
         session.update(Intent::ToggleFolds(*key));
     } else if drag.dragged()
         && drag
@@ -227,8 +232,8 @@ pub(crate) fn folds(
     let measure = FontMeasure(ctx, &palette);
     let names = rows.iter().map(|(_, name)| name.as_str());
     let width = pane_menu_scene::fold_list_width(names, &measure);
-    let (at, after) = pane_menu_scene::fold_list_at(boxed(handle), canvas.right(), width);
-    let pivot = [Align2::RIGHT_CENTER, Align2::LEFT_CENTER][usize::from(after)];
+    let (at, pivot) = pane_menu_scene::fold_list_at(boxed(handle), boxed(canvas), width);
+    let pivot = scene_painter::anchor(pivot);
     popup(
         ctx,
         *key,
@@ -240,9 +245,10 @@ pub(crate) fn folds(
             for (slots, name, id) in pane_menu_scene::fold_rows(rows, order) {
                 let size = vec2(width, pane_menu_scene::FOLD_ROW_PX);
                 let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-                let prims = pane_menu_scene::fold_row(boxed(rect), response.hovered(), name);
+                let all = slots.len() > 1;
+                let prims = pane_menu_scene::fold_row(boxed(rect), response.hovered(), name, all);
                 scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-                let restores = (slots.len() == 1).then(|| item_capability(Item::Restore));
+                let restores = (!all).then(|| item_capability(Item::Restore));
                 menus.publish(id, name, rect, restores);
                 if response.clicked() {
                     menus.opens.extend_from_slice(slots);

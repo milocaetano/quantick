@@ -26,8 +26,8 @@ use quantick_workspace::arrangement::{
     windows::{TransferTarget, WindowId},
 };
 use quantick_workspace::canvas::{
-    CanvasRect, LayoutPreset, PaneSlot, PaneTree, Rail, SeamAddress, SplitAxis, slot_seat,
-    tree_rails, tree_seams,
+    CanvasRect, LayoutPreset, PaneSlot, PaneTree, Rail, RailStand, SeamAddress, SplitAxis,
+    slot_seat, tree_rails, tree_seams,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -484,16 +484,16 @@ fn divider(tab: &crate::shell::Tab, seam: &SeamAddress) -> Option<egui::Rect> {
     ours.next().map(|held| screen_rect(held.rect))
 }
 
-/// The fold of `slot` at `seam` as the painter drawing it lays it, and the area
-/// its handle stays in.
+/// Where the handle of the fold of `slot` at `seam` stands, and its line as the
+/// painter drawing it lays it.
 fn rail_of(
-    tab: &crate::shell::Tab,
+    (tab, ctx): (&crate::shell::Tab, &egui::Context),
     seam: &SeamAddress,
     folded: (PaneSlot, PaneSide),
-) -> Option<(Rail, CanvasRect)> {
+) -> Option<(RailStand, Rail)> {
     let (rail, canvas) = laid_rail(tab, seam, folded)?;
-    let area = crate::shell::canvas::rail_area(tab, &rail, screen_rect(canvas));
-    Some((rail, area))
+    let stand = crate::shell::canvas::rail_stand(tab, ctx, &rail, screen_rect(canvas));
+    Some((stand, rail))
 }
 
 fn laid_rail(
@@ -581,7 +581,7 @@ fn check_fold(
     before: &Before,
     painted: &Fills,
     found: &mut Vec<String>,
-) -> Option<(Rail, CanvasRect)> {
+) -> Option<(RailStand, Rail)> {
     let (axis, tab) = (case.axis, rig.tab(app));
     let ((fold, fold_sides), (open, open_sides)) = (&before.fold, &before.open);
     let unfolded = |(slot, side): (&PaneSlot, &PaneSide)| !folded(tab, *slot, *side);
@@ -604,7 +604,7 @@ fn check_fold(
         found.push(format!("the open side folded too: {opened:?}"));
     }
     let column = tab.canvas.column_painted();
-    let Some((rail, area)) = rail_of(tab, &case.seam, (fold[0], fold_sides[0])) else {
+    let Some((stand, laid)) = rail_of((tab, &rig.ctx), &case.seam, (fold[0], fold_sides[0])) else {
         found.push(format!("folded, but no handle (column painter: {column})"));
         return None;
     };
@@ -625,15 +625,15 @@ fn check_fold(
         }
     }
     // The hand that folded it still rests on it, so it is lit when in reach.
-    let handles = [false, true].map(|lit| screen_rect(rail.handle(area, lit).rect));
-    check_paint((rig, &rail, handles), painted, found);
+    let handles = [false, true].map(|lit| screen_rect(stand.rail.handle(stand.area, lit).rect));
+    check_paint((rig, (&stand, &laid), handles), painted, found);
     check_reads((app, tab), (fold, fold_sides), handles, found);
-    Some((rail, area))
+    Some((stand, laid))
 }
 
-/// The handle is painted, and at the canvas's edge no divider line under it.
+/// The handle is painted, and its line: the divider, or the canvas's edge.
 fn check_paint(
-    (rig, rail, handles): (&Rig, &Rail, [egui::Rect; 2]),
+    (rig, (stand, laid), handles): (&Rig, (&RailStand, &Rail), [egui::Rect; 2]),
     painted: &Fills,
     found: &mut Vec<String>,
 ) {
@@ -646,9 +646,10 @@ fn check_paint(
     if !shown(0) && !shown(1) {
         found.push(format!("no handle painted at {handles:?}"));
     }
-    let line = screen_rect(rail.line);
+    let wanted = laid.divides().then_some(laid.line).or(stand.line);
+    let line = screen_rect(wanted.unwrap_or(laid.line));
     let lined = (painted.iter()).any(|(at, fill)| *fill == palette.border() && same(*at, line));
-    if lined != rail.divides() {
+    if lined != wanted.is_some() {
         found.push(format!("a divider line at {line:?}: {lined}"));
     }
 }
@@ -708,14 +709,14 @@ fn check_other_way(
     for way in [-1.0, 1.0] {
         let tab = rig.tab(app);
         let folded_at = (before.fold.0[0], before.fold.1[0]);
-        let Some((rail, area)) = rail_of(tab, &case.seam, folded_at) else {
+        let Some((stand, laid)) = rail_of((tab, &rig.ctx), &case.seam, folded_at) else {
             found.push("folded again, no handle".to_owned());
             return;
         };
-        if tab.canvas.column_painted() || rail.reach != [true; 2] {
+        if tab.canvas.column_painted() || !laid.divides() {
             return;
         }
-        let mid = screen_rect(rail.handle(area, false).rect).center();
+        let mid = screen_rect(stand.rail.handle(stand.area, false).rect).center();
         let by = |way: f32| mid + point(case.axis, way, 0.0).to_vec2();
         // A hand's 1 px jitter the other way first must not pick the seam.
         rig.drag_through(app, &[mid, by(-way * JITTER_PX), by(way * OTHER_WAY_PX)]);
@@ -790,14 +791,14 @@ fn run_case(case: &Case) -> Vec<String> {
     let (lo, hi) = along(before.pair_band, axis);
     let edge = if case.first { lo + 1.0 } else { hi - 1.0 };
     let painted = rig.drag(app, press, point(axis, edge, before.off));
-    let Some((rail, area)) = check_fold((case, &rig, app), &before, &painted, &mut found) else {
+    let Some((stand, _)) = check_fold((case, &rig, app), &before, &painted, &mut found) else {
         return found;
     };
     // A click opens the one chart behind the handle, or lists several.
-    let middle = screen_rect(rail.handle(area, false).rect).center();
+    let middle = screen_rect(stand.rail.handle(stand.area, false).rect).center();
     let still = held(rig.tab(app));
     rig.click(app, middle);
-    if rail.slots.len() == 1 {
+    if stand.rail.slots.len() == 1 {
         if let Some(how) = check_open(case, rig.tab(app), &before) {
             found.push(format!("a click opened it elsewhere: {how}"));
         }
@@ -926,8 +927,8 @@ fn a_stacked_fold_outlives_the_column_dragged_edge_to_edge() {
     assert_eq!(rig.tab(app).canvas.folds(), (true, false), "the column");
     let area = rig.tab(app).canvas.last_canvas;
     let rail = rig.tab(app).canvas.state.side_rail(false, area);
-    let area = crate::shell::canvas::rail_area(rig.tab(app), &rail, canvas);
-    let rail = screen_rect(rail.handle(area, false).rect);
+    let stand = crate::shell::canvas::rail_stand(rig.tab(app), &rig.ctx, &rail, canvas);
+    let rail = screen_rect(stand.rail.handle(stand.area, false).rect);
     let y = rail.center().y;
     let right = egui::pos2(canvas.right() - 1.0, y);
     rig.drag(app, egui::pos2(rail.center().x, y), right);

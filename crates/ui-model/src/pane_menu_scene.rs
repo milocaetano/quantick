@@ -151,23 +151,36 @@ pub fn fold_list_width<'a>(names: impl Iterator<Item = &'a str>, measure: &dyn T
         .ceil()
 }
 
-/// Where that list hangs, `width` wide, beside the `handle` it names: its
-/// middle's near end, and whether it stands after the handle, where there is
-/// room up to `right`, or before it.
+/// Where that list hangs, `width` wide, from the `handle` it names, into the
+/// `canvas`: beside an upright handle, after it where there is room, and under
+/// or over a flat one. A point and what of the list stands there.
 #[must_use]
-pub fn fold_list_at(handle: [f32; 4], right: f32, width: f32) -> ([f32; 2], bool) {
-    let after = handle[2] + width + 2.0 * FOLD_LIST_GAP_PX < right;
-    let x = if after {
-        handle[2] + FOLD_LIST_GAP_PX
+pub fn fold_list_at(handle: [f32; 4], canvas: [f32; 4], width: f32) -> ([f32; 2], Align) {
+    let [left, top, right, bottom] = handle;
+    let middle = [(left + right) / 2.0, (top + bottom) / 2.0];
+    let gap = FOLD_LIST_GAP_PX;
+    if right - left > bottom - top {
+        if middle[1] < (canvas[1] + canvas[3]) / 2.0 {
+            ([middle[0], bottom + gap], Align::TopCentre)
+        } else {
+            ([middle[0], top - gap], Align::BottomCentre)
+        }
+    } else if right + width + 2.0 * gap < canvas[2] {
+        ([right + gap, middle[1]], Align::Left)
     } else {
-        handle[0] - FOLD_LIST_GAP_PX
-    };
-    ([x, (handle[1] + handle[3]) / 2.0], after)
+        ([left - gap, middle[1]], Align::Right)
+    }
 }
 
-/// One row of that list: hover patch and label.
+/// One row of that list: hover patch and label, under a rule where it opens
+/// them `all`.
 #[must_use]
-pub fn fold_row(rect: [f32; 4], hovered: bool, label: &str) -> Vec<ScenePrim> {
+pub fn fold_row(rect: [f32; 4], hovered: bool, label: &str, all: bool) -> Vec<ScenePrim> {
+    let rule = ScenePrim::Rect(
+        [rect[0], rect[1], rect[2], rect[1] + 1.0],
+        0.0,
+        Token::Border.into(),
+    );
     let hover = ScenePrim::Rect(rect, HOVER_ROUNDING_PX, Token::HoverFill.into());
     let words = ScenePrim::FixedText(FixedRun {
         at: [rect[0] + FOLD_LABEL_INSET_PX, (rect[1] + rect[3]) / 2.0],
@@ -178,6 +191,7 @@ pub fn fold_row(rect: [f32; 4], hovered: bool, label: &str) -> Vec<ScenePrim> {
         wrap: None,
     });
     (hovered.then_some(hover).into_iter())
+        .chain(all.then_some(rule))
         .chain([words])
         .collect()
 }

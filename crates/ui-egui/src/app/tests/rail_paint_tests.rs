@@ -43,9 +43,12 @@ fn hover(h: &mut AppHarness, at: egui::Pos2) -> &egui::FullOutput {
     h.output()
 }
 
+/// Every app here holds bars: without any, the word of a connection takes the
+/// canvas two seconds in, on however slow a machine.
+///
 /// The tab on the tree painter at `preset`, in `source`.
 fn tree_app(preset: &str, source: &str) -> AppHarness {
-    let (app, _evt, _cmd, _book) = test_app();
+    let (app, _cmd) = app_with_history(40);
     let mut h = app_harness(app, TEST_WINDOW);
     let preset = (LAYOUT_PRESETS.iter())
         .find(|listed| listed.id == preset)
@@ -75,7 +78,7 @@ fn column_app(preset: &'static str, source: &str) -> AppHarness {
         scenario: crate::hooks::scenario_pairs(&[("QUANTICK_LAYOUT", preset)]),
         ..AppLaunch::default()
     };
-    let (app, _evt, _cmd, _book) = test_app_with_launch(launch);
+    let (app, _cmd) = app_with_history_and_launch(40, launch);
     let mut h = app_harness(app, TEST_WINDOW);
     dress(&mut h, source);
     h.step();
@@ -87,8 +90,8 @@ fn column_app(preset: &'static str, source: &str) -> AppHarness {
 fn fold(h: &AppHarness) -> (Rail, CanvasRect) {
     let (rail, canvas) = laid(h);
     let tab = h.state().active_tab();
-    let area = crate::shell::canvas::rail_area(tab, &rail, screen_rect(canvas));
-    (rail, area)
+    let stand = crate::shell::canvas::rail_stand(tab, &h.ctx, &rail, screen_rect(canvas));
+    (stand.rail, stand.area)
 }
 
 fn laid(h: &AppHarness) -> (Rail, CanvasRect) {
@@ -456,6 +459,10 @@ fn a_handle_of_several_charts_lists_them() {
 
     click(&mut h, at, 0.0);
     assert!(row(&h, &one).is_some());
+    hover(&mut h, at + egui::vec2(500.0, 200.0));
+    let lit = ink(DARK, Token::FoldHandleHover);
+    let mut shapes = painted_rects(h.output()).into_iter();
+    assert!(shapes.any(|shape| shape.fill == lit), "lit while listed");
     let outside = at + egui::vec2(500.0, 200.0);
     step_with(
         &mut h,
@@ -512,7 +519,13 @@ fn a_fold_leaves_the_buttons_beside_it_their_clicks() {
             .filter(|control| control.label == "Chart options" && line.intersects(control.rect))
             .map(|control| (control.id.clone(), control.rect.center()))
             .collect();
-        assert!(!doors.is_empty(), "{name}: a button beside the line");
+        let drawn: Vec<_> = (menus.drawn.iter())
+            .map(|control| (&control.label, control.rect))
+            .collect();
+        assert!(
+            !doors.is_empty(),
+            "{name}: no button at {line:?}: {drawn:?}"
+        );
         for (id, at) in doors {
             click(&mut h, at, 0.0);
             let row = row(&h, &format!("{id}.minimize"));
@@ -566,7 +579,7 @@ fn a_stacked_chart_folded_at_launch_draws_from_the_first_frame() {
             scenario,
             ..AppLaunch::default()
         };
-        let (mut app, _evt, _cmd, _book) = test_app_with_launch(launch);
+        let (mut app, _cmd) = app_with_history_and_launch(40, launch);
         app.active_tab_mut().time_panes.truncate(1);
         let mut h = app_harness(app, TEST_WINDOW);
         h.run_steps(4);
@@ -585,9 +598,57 @@ fn a_chart_folded_at_launch_under_the_flow_leaves_its_handle() {
         scenario,
         ..AppLaunch::default()
     };
-    let (app, _evt, _cmd, _book) = test_app_with_launch(launch);
+    let (app, _cmd) = app_with_history_and_launch(40, launch);
     let mut h = app_harness(app, TEST_WINDOW);
     dress(&mut h, DARK);
     h.run_steps(4);
     assert_handle(&h, DARK, false);
+}
+
+/// The launch hook that opens a chart's menu opens the list of the handle it
+/// is folded behind, and the list stays.
+#[test]
+fn the_menu_hook_opens_the_list_of_folded_charts() {
+    let scenario = crate::hooks::scenario_pairs(&[
+        ("QUANTICK_LAYOUT", "stack3+flow"),
+        ("QUANTICK_PANE_COLLAPSED", "1"),
+        ("QUANTICK_PANE_MENU", "1"),
+    ]);
+    let launch = AppLaunch {
+        scenario,
+        ..AppLaunch::default()
+    };
+    let (app, _cmd) = app_with_history_and_launch(40, launch);
+    let mut h = app_harness(app, TEST_WINDOW);
+    h.run_steps(6);
+    let slots = fold(&h).0.slots;
+    assert_eq!(slots.len(), 3);
+    for slot in slots {
+        let shown = row(&h, &format!("pane_menu.{slot}.restore"));
+        assert!(shown.is_some(), "a row for {slot}");
+    }
+}
+
+/// Every layout tab under a fold at the bottom keeps its click, however many.
+#[test]
+fn a_fold_at_the_bottom_leaves_the_layout_tabs_their_clicks() {
+    for (name, mut h, _) in folded(DARK) {
+        let (rail, area) = fold(&h);
+        let tab = h.state().active_tab();
+        let press = screen_rect(rail.press(area));
+        for (side, _) in &tab.ui.drawn_bands {
+            let pane = tab.pane(*side);
+            let Some(strip) = pane.frame.layout_strip else {
+                continue;
+            };
+            let strip = crate::scene_painter::EguiRect::egui(strip);
+            let end = crate::layout_strip::tabs_end(&h.ctx, pane.id).expect("tabs drawn");
+            let tabs = strip.with_max_x(end);
+            assert!(
+                !tabs.shrink(0.5).intersects(press),
+                "{name}: {press:?} on {tabs:?}"
+            );
+        }
+        h.step();
+    }
 }

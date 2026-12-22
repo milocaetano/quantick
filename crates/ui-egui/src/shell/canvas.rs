@@ -18,7 +18,7 @@ use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::layout::TabCanvas;
 use quantick_workspace::canvas::{
-    CanvasRect, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, seat_slot, slot_seat,
+    Beside, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, RailStand, seat_slot, slot_seat,
 };
 use smallvec::SmallVec;
 
@@ -207,7 +207,7 @@ pub(crate) fn draw_canvas(
         crate::paper_hud::draw(ui.ctx(), rect.egui(), &mut tab.paper, &scale);
     }
 
-    paint_focus_frame(tab, ui, &frame, &rects);
+    paint_focus_frame(tab, ui, &frame);
     Some(CanvasLines {
         frame,
         context_dividers: rects.context_dividers,
@@ -741,17 +741,22 @@ fn draw_panes(
 
 /// A frame around the focused pane once another pane is on screen: the click
 /// that activates a pane has to show which one it activated.
-fn paint_focus_frame(tab: &Tab, ui: &egui::Ui, frame: &CanvasFrame, rects: &PaneRects) {
-    let focused = tab.focused_side();
-    let mut bands = rects.pane_bands.iter();
+fn paint_focus_frame(tab: &Tab, ui: &egui::Ui, frame: &CanvasFrame) {
     if (frame.tree || frame.split)
-        && tab.drawn_panes().count() > 1
-        && let Some((_, band)) = bands.find(|(side, _)| *side == focused)
+        && let Some(band) = focus_band(tab)
     {
         let palette = theme::get(ui.ctx());
-        let prim = canvas_chrome_scene::focus_frame(boxed(*band), FOCUS_FRAME_PX);
+        let prim = canvas_chrome_scene::focus_frame(boxed(band), FOCUS_FRAME_PX);
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
+}
+
+/// The focused pane's band, once another pane is on screen.
+fn focus_band(tab: &Tab) -> Option<egui::Rect> {
+    let focused = tab.focused_side();
+    let mut bands = tab.ui.drawn_bands.iter();
+    let (_, band) = bands.find(|(side, _)| *side == focused)?;
+    (tab.drawn_panes().count() > 1).then_some(*band)
 }
 
 /// The dividers and the handles of folded charts, over the panes and over the
@@ -931,10 +936,12 @@ pub(super) fn draw_rail(
     id: egui::Id,
     surfaces: &mut Surfaces,
 ) -> egui::Response {
-    let area = rail_area(tab, rail, canvas);
-    let names: Vec<String> = (rail.slots.iter())
+    let RailStand { rail, area, line } = &rail_stand(tab, ui.ctx(), rail, canvas);
+    let area = *area;
+    let names = (rail.slots.iter())
         .filter_map(|slot| slot_name(tab, *slot))
         .collect();
+    let names = tab.canvas.state.told_apart(&rail.slots, names);
     let words = rail.holds.words(&names);
     let press = screen_rect(rail.press(area)).intersect(canvas);
     let drag = ui.interact(press, id, egui::Sense::drag());
@@ -943,10 +950,11 @@ pub(super) fn draw_rail(
         let row = usize::from(!rail.flat);
         ui.ctx().set_cursor_icon(tree::CURSORS[row]);
     }
-    let lit = rail_hot(ui.painter(), &[press]);
-    let handle = rail.handle(area, lit);
+    let open = surfaces.remove_chart.scoped(tab_id).0.folds_open();
+    let listed = open.is_some() && open == rail.slots.first().copied();
+    let handle = rail.handle(area, listed || rail_hot(ui.painter(), &[press]));
     let at = screen_rect(handle.rect);
-    paint_rail(ui.painter(), handle);
+    paint_rail(ui.painter(), *line, handle);
     let menus = &mut tab.ui.menus;
     for slot in &rail.slots {
         menus.publish_rail(Rail::control_id(*slot), at, words.clone());
@@ -979,19 +987,31 @@ pub(super) fn draw_rail(
     drag
 }
 
-/// Where on `canvas` the handle of `rail` stands: clear of the headers and
-/// layout strips drawn beside its line, and of a closed Trail's handle there.
-pub(crate) fn rail_area(tab: &Tab, rail: &Rail, canvas: egui::Rect) -> CanvasRect {
-    let mut taken = Vec::new();
+/// Where on `canvas` the handle of `rail` stands among what this frame drew:
+/// headers, price axes, layout strips, the focus frame, a closed Trail's handle.
+pub(crate) fn rail_stand(
+    tab: &Tab,
+    ctx: &egui::Context,
+    rail: &Rail,
+    canvas: egui::Rect,
+) -> RailStand {
+    let mut beside = Beside {
+        focus: focus_band(tab).map(|band| (model_rect(band), FOCUS_FRAME_PX)),
+        ..Beside::default()
+    };
     for (side, band) in &tab.ui.drawn_bands {
         let pane = tab.pane(*side);
         let below = pane.frame.area.map_or(band.top(), |area| area.top);
-        taken.push(model_rect(band.with_max_y(below)));
-        taken.extend((pane.frame.layout_strip).map(|at| model_rect(at.egui())));
+        beside.taken.push(model_rect(band.with_max_y(below)));
         let lane = crate::pane::lane_rail::painted_rail(pane);
-        taken.extend(lane.map(|(_, at)| model_rect(at.expand2(egui::vec2(0.0, 12.0)))));
+        (beside.taken).extend(lane.map(|(_, at)| model_rect(at.expand2(egui::vec2(0.0, 12.0)))));
+        (beside.prices).extend(pane.frame.price_gutter.map(|at| model_rect(at.egui())));
+        beside.strips.extend(pane.frame.layout_strip.map(|strip| {
+            let end = crate::layout_strip::tabs_end(ctx, pane.id);
+            (model_rect(strip.egui()), end.unwrap_or(strip.left))
+        }));
     }
-    rail.stretch(model_rect(canvas), &taken)
+    rail.stand(model_rect(canvas), &beside)
 }
 
 /// What the strip of the chart in `slot` calls it.

@@ -32,25 +32,39 @@ fn focus_frame_insets_by_half_the_stroke() {
 /// outline's own colour, which is what reads on both fills.
 #[test]
 fn the_fold_handle_paints_its_outline_fill_and_count() {
-    let handle = |width: f32, count, lit| RailHandle {
+    let handle = |width: f32, corners, outline, count, lit| RailHandle {
         rect: CanvasRect::new(100.0, 200.0, width, 36.0),
-        radius: 2.0,
+        corners,
+        outline,
         count,
         lit,
     };
-    assert_golden(
-        &fold_handle(handle(4.0, None, false)),
-        &[
-            "rect 99,199 105,237 r3 FoldHandleEdge*1",
-            "rect 100,200 104,236 r2 FoldHandle*1",
-        ],
+    let between = handle(4.0, [2.0; 4], [1.0, 2.0, 1.0, 2.0], None, false);
+    let on_edge = handle(
+        14.0,
+        [0.0, 4.0, 0.0, 4.0],
+        [0.0, 1.0, 1.0, 1.0],
+        Some(3),
+        true,
     );
-    assert_golden(
-        &fold_handle(handle(14.0, Some(3), true)),
-        &[
-            "rect 99,199 115,237 r3 FoldHandleEdge*1",
-            "rect 100,200 114,236 r2 FoldHandleHover*1",
-            "fixed \"3\" 107,218 Centre Proportional@11 bold FoldHandleEdge*1",
-        ],
+    let (edge, rest, lit) = (
+        Token::FoldHandleEdge.into(),
+        Token::FoldHandle.into(),
+        Token::FoldHandleHover.into(),
     );
+    assert_eq!(
+        fold_handle(between),
+        [
+            ScenePrim::CornerRect([99.0, 198.0, 105.0, 238.0], [3.0; 4], edge),
+            ScenePrim::CornerRect([100.0, 200.0, 104.0, 236.0], [2.0; 4], rest),
+        ]
+    );
+    let prims = fold_handle(on_edge);
+    let shapes = [
+        ScenePrim::CornerRect([100.0, 199.0, 115.0, 237.0], [0.0, 5.0, 0.0, 5.0], edge),
+        ScenePrim::CornerRect([100.0, 200.0, 114.0, 236.0], [0.0, 4.0, 0.0, 4.0], lit),
+    ];
+    assert_eq!(prims[..2], shapes);
+    assert!(matches!(&prims[2], ScenePrim::FixedText(run)
+        if run.text == "3" && run.at == [107.0, 218.0] && run.align == Align::InkCentre));
 }

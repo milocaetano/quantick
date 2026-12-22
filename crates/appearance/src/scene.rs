@@ -43,6 +43,8 @@ pub struct Stroke {
 pub enum Align {
     Left,
     Centre,
+    /// The middle of what a [`FixedRun`]'s glyphs ink, not of their line box.
+    InkCentre,
     Right,
     /// The top-left corner, for a builder that measured the text.
     TopLeft,

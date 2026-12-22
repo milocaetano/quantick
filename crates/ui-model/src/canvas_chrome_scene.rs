@@ -4,7 +4,7 @@
 use quantick_appearance::FontFamily;
 use quantick_appearance::Token;
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke};
-use quantick_workspace::canvas::{HANDLE_OUTLINE_PX, RailHandle};
+use quantick_workspace::canvas::RailHandle;
 
 /// A solid rectangular backdrop with sharp corners.
 #[must_use]
@@ -38,25 +38,31 @@ const HANDLE_COUNT_FONT_PX: f32 = 11.0;
 /// The handle of folded panes: its outline, its fill and the count on it.
 #[must_use]
 pub fn fold_handle(handle: RailHandle) -> Vec<ScenePrim> {
-    let (at, rim) = (handle.rect, HANDLE_OUTLINE_PX);
+    let (at, [left, top, right, bottom]) = (handle.rect, handle.outline);
     let fill = if handle.lit {
         Token::FoldHandleHover
     } else {
         Token::FoldHandle
     };
-    let around = [at.x - rim, at.y - rim, at.right() + rim, at.bottom() + rim];
+    let around = [
+        at.x - left,
+        at.y - top,
+        at.right() + right,
+        at.bottom() + bottom,
+    ];
+    let rim = |radius: f32| if radius > 0.0 { radius + 1.0 } else { 0.0 };
     let within = [at.x, at.y, at.right(), at.bottom()];
     let edge = Token::FoldHandleEdge;
     let mut prims = vec![
-        ScenePrim::Rect(around, handle.radius + rim, edge.into()),
-        ScenePrim::Rect(within, handle.radius, fill.into()),
+        ScenePrim::CornerRect(around, handle.corners.map(rim), edge.into()),
+        ScenePrim::CornerRect(within, handle.corners, fill.into()),
     ];
     if let Some(count) = handle.count {
         prims.push(ScenePrim::FixedText(FixedRun {
             at: [at.x + at.w / 2.0, at.y + at.h / 2.0],
             text: count.to_string(),
             ink: edge.into(),
-            align: Align::Centre,
+            align: Align::InkCentre,
             font: FixedFont {
                 family: FontFamily::Proportional,
                 size: HANDLE_COUNT_FONT_PX,
