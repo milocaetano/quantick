@@ -20,7 +20,7 @@ use serde_json::Value;
 
 /// The longest a load or a hook call may run, counted from when its thread
 /// starts it: a thousand times a typical hook call, and about the time the
-/// slowest interpreted runaway takes to spend `HOOK_LIMITS`' fuel, so such a
+/// slowest interpreted runaway takes to spend one bar's `BAR_FUEL`, so such a
 /// runaway may end either way.
 pub const DEADLINE: Duration = Duration::from_millis(20);
 
@@ -47,7 +47,7 @@ const ENDED: u8 = 2;
 
 const THREAD_ENDED: &str = "the script's thread ended without an answer";
 
-type Request = (String, Value);
+type Request = (String, Value, u64);
 type Answer = Result<Value, ScriptFault>;
 
 /// The engine alarms, strategies and indicators run their JavaScript on.
@@ -119,9 +119,9 @@ fn serve(
     match QuickJs::load_until(source, limits, stop) {
         Ok(mut script) => {
             if outbox.send(Ok(Value::Null)).is_ok() {
-                while let Ok((hook, input)) = inbox.recv() {
+                while let Ok((hook, input, fuel)) = inbox.recv() {
                     shared.set_started(Some(Instant::now()));
-                    let answer = script.call(&hook, &input);
+                    let answer = script.call(&hook, &input, fuel);
                     let abandoned = shared.state.load(Ordering::SeqCst) == ABANDONED_BY_TAB;
                     if abandoned || outbox.send(answer).is_err() {
                         break;
@@ -176,6 +176,7 @@ impl OnItsThread {
                 Err(RecvTimeoutError::Disconnected) => {
                     break ScriptFault::Thrown {
                         message: THREAD_ENDED.to_owned(),
+                        lines: Vec::new(),
                     };
                 }
             }
@@ -221,14 +222,14 @@ impl OnItsThread {
 }
 
 impl Script for OnItsThread {
-    fn call(&mut self, hook: &str, input: &Value) -> Answer {
+    fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Answer {
         if let Some(fault) = &self.ended {
             return Err(fault.clone());
         }
         self.shared.set_started(None);
         // A thread that ended drops its inbox; the answer then reads it as
         // disconnected.
-        let _ = self.requests.send((hook.to_owned(), input.clone()));
+        let _ = self.requests.send((hook.to_owned(), input.clone(), fuel));
         self.answer()
     }
 }

@@ -67,6 +67,14 @@ pub struct PaintedBubbles {
     pub cuts: Vec<BubbleCut>,
 }
 
+impl PaintedBubbles {
+    /// The factual tape's dots, as placed for this frame.
+    #[must_use]
+    pub fn tape(&self) -> Option<&Arc<TapeDotFrame>> {
+        self.tape.as_ref()
+    }
+}
+
 fn contains(rect: FlowRect, [x, y]: [f32; 2]) -> bool {
     rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom
 }
@@ -120,6 +128,15 @@ fn project_tape(
     geometry: TapeDotGeometry,
 ) -> Option<TapeDotFrame> {
     let (time, prices) = (context.tape_time, context.tape_prices);
+    if let (Some(carried), Some((edge, _)), Some(prices)) = (context.carried, time, prices) {
+        let marks: Vec<_> = context
+            .bubbles()
+            .filter(|mark| !mark.live)
+            .cloned()
+            .collect();
+        let clock = (edge.now_ms, edge.window_ms);
+        return Some(carried.onto(clock, prices, geometry.left_x, &marks));
+    }
     // The live tape, which carries its rebuilds: it chooses its own
     // marks, and reads none of them when its work runs elsewhere.
     if let (Some((rebuilds, projection)), Some(memory)) =

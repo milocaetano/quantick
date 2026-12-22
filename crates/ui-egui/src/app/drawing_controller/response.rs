@@ -2,7 +2,7 @@
 use super::{DrawingAccess, DrawingEffects, apply_effects};
 use crate::app::{GatewayPort, TabsPort};
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
-use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
+use quantick_control_wire::command::Invoke;
 use quantick_ui_model::drawing_chrome::route::{self, DrawingHost, Parts};
 use std::time::Instant;
 
@@ -31,19 +31,8 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
             alerts: &mut *owners.audio.alerts,
         }
     }
-    fn control_action(
-        &mut self,
-        capability: &str,
-        version: u32,
-        input: serde_json::Value,
-    ) -> Result<(), quantick_control::error::ControlError> {
-        let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
-        self.0
-            .control_action(capability, version, origin, input)
-            .map(drop)
-    }
-    fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<serde_json::Value> {
-        quantick_shell_runtime::ui_commands::quick_range_input(request, side)
+    fn invoke(&mut self, call: Invoke) -> Result<(), quantick_control::error::ControlError> {
+        quantick_shell_runtime::hand_calls::run(self.0.as_window(), call)
     }
     fn open_alert_target(&mut self, selector: quantick_control_wire::alerts::DrawingSelector) {
         let wiring = self.0.workspace_calls().bound().into_wiring();

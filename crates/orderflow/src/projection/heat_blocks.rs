@@ -35,6 +35,7 @@ use crate::{HeatmapConfig, LiquidityHistory};
 mod marks;
 mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
+pub(super) use tiles::{ColourKey, restart_scale};
 
 /// Everything a block's content depends on besides its bar's span, compared
 /// by value: no revision counter, so an equal view finds its blocks again.

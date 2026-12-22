@@ -6,10 +6,9 @@
 //! [`UiCommandHost`].
 //! Owner: `quantick-shell-runtime`.
 
-use quantick_chart_interaction::{pane::PaneSide, quick_range::PlaceRequest};
 use quantick_control::error::ControlError;
 use quantick_control_handlers::{
-    JournalAccess, annotate,
+    JournalAccess,
     contract_roll::{self, Settled},
     lend::Lend,
     market_palette,
@@ -98,13 +97,6 @@ pub fn settle_market_palette<H: UiCommandHost + ?Sized>(
 /// Settle pending automatic contract rolls across every open tab on `host`.
 pub fn settle_auto_rolls<H: UiCommandHost + ?Sized>(host: &mut H) -> Settled {
     contract_roll::settle_auto_rolls(host)
-}
-
-/// Serialize a quick-range gesture on `side` into the annotate capability's
-/// wire JSON input.
-#[must_use]
-pub fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<serde_json::Value> {
-    annotate::quick_range_input(request, annotate::annotated_side(side))
 }
 
 /// If `menu` has an active close or switch prompt, ask the caller for the

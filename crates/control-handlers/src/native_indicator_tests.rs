@@ -2,6 +2,7 @@
 use super::wire::{EditInput, EditResult};
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control::envelope::ActorKind;
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
@@ -428,4 +429,33 @@ fn an_open_settings_dialog_refuses_the_agent_but_not_the_hand() {
         3,
         "only the hand's applied"
     );
+}
+
+/// A replayed recording re-injects the hand's act as automation's, and the
+/// call asks the recorded run whose hand it was: the trader's act still goes
+/// through an open settings dialog, an agent's still waits.
+#[test]
+fn a_replayed_hand_act_keeps_the_hands_exemption_from_open_settings() {
+    let mut actions = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![volume(true)];
+    window.indicators.settings_open = true;
+    let call = wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: true });
+    let action = actions.lookup(call.id, call.version).unwrap();
+    let mut automation = FakeWindow::assistant();
+    automation.actor_kind = ActorKind::Automation;
+    let mut run = |recorded: Option<ActorKind>| {
+        let mut access = FakeAccess {
+            replayed: recorded.map(|kind| (kind, "recorded".to_owned())),
+            ..FakeAccess::default()
+        };
+        (action.handler)(&mut window, &mut access, &automation, &call.input)
+    };
+    assert!(run(None).is_err(), "unrecorded automation waits");
+    assert!(
+        run(Some(ActorKind::Agent)).is_err(),
+        "a replayed agent waits"
+    );
+    run(Some(ActorKind::HumanUi)).expect("a replayed hand goes through");
 }

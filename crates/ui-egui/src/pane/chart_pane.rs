@@ -739,6 +739,9 @@ impl ChartPane {
         choice: PaneMenuIntent,
         chrome: &mut PaneChrome<'_>,
     ) {
+        if let PaneMenuIntent::SetLayerVisible { layer, visible } = choice {
+            return self.core.menu_layers.push((layer, visible));
+        }
         let window = MenuWindow {
             layer_actions: chrome.layers,
             market: chrome.market,

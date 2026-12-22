@@ -325,9 +325,10 @@ fn the_axis_menu_entry_switches_the_layer_it_names() {
         ];
         let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, events);
     }
-    assert!(
-        !pane.layer_visible(ChartLayer::PointerPrice, &style),
-        "the click switched the layer the painter reads"
+    assert_eq!(
+        pane.core.menu_layers,
+        [(ChartLayer::PointerPrice, false)],
+        "the click asks the window for the switch, as a call"
     );
 }
 

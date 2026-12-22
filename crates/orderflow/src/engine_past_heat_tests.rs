@@ -3,7 +3,7 @@
 //! honest gap where none was recorded.
 use super::*;
 use crate::history::RestingSide;
-use crate::projection::{BOOK_PENDING, PastTape, PlacedPastHeat};
+use crate::projection::{BOOK_PENDING, PastHeat, PastTape, PlacedPastHeat};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
 
@@ -438,6 +438,71 @@ fn a_pan_with_no_book_yet_carries_the_last_bands() {
     );
 }
 
+/// The held lane's pending stretches as the painter places them now.
+fn pending_on_lane(held: &crate::projection::HeldHeat, lane: f64) -> Vec<(f64, f64)> {
+    (held.projection.gaps.iter())
+        .filter(|gap| gap.reason == BOOK_PENDING)
+        .filter_map(|gap| held.transform.gap(std::borrow::Cow::Borrowed(gap)))
+        .map(|gap| (gap.x0.max(lane), gap.x1.min(1.0)))
+        .filter(|(x0, x1)| x1 - x0 > EPSILON)
+        .collect()
+}
+
+/// Trader 2026-12-21, BTCUSDT: a drag flashed the held lane grey. The
+/// worker re-reads the book on every move and replies for the end it heard
+/// last, behind or ahead of the one painted: the bands the last book drew
+/// there stay drawn, never "L2 loading", and the reply's own stay its own.
+#[test]
+fn a_reply_read_for_another_stretch_keeps_the_bands_drawn_beside_it() {
+    let trades = tape();
+    let end_ms = latest(&trades) - 4 * WINDOW_MS;
+    for (row, reply_ms) in [
+        ("behind", end_ms - WINDOW_MS / 2),
+        ("ahead", end_ms + 2 * WINDOW_MS),
+    ] {
+        let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+        let (drawn, slots) = panned(&mut engine, &trades, end_ms);
+        let (reply, _) = panned(&mut engine, &trades, reply_ms);
+        let (grouping, lane) = (drawn.heat.effective_grouping, lane_from(slots));
+        let clock = (end_ms, drawn.window_ms, slots);
+        assert!(
+            !pending_on_lane(
+                &PlacedPastHeat::default().place(Some(&reply.heat), clock, grouping),
+                lane
+            )
+            .is_empty(),
+            "{row}: the reply alone leaves part of the window unread"
+        );
+        let mut placed = PlacedPastHeat::default();
+        let before = placed.place(Some(&drawn.heat), clock, grouping);
+        assert!(
+            pending_on_lane(&before, lane).is_empty(),
+            "{row}: drawn whole"
+        );
+        let after = placed.place(Some(&reply.heat), clock, grouping);
+        assert_eq!(
+            pending_on_lane(&after, lane),
+            vec![],
+            "{row}: nothing turns pending"
+        );
+        assert!(
+            after.projection.cells.len() > reply.heat.cells.len(),
+            "{row}: the last book's bands stay beside the reply's"
+        );
+        let regrouped = crate::grouping::EffectiveGrouping {
+            multiple: grouping.multiple * 2,
+            ..grouping
+        };
+        let mut other = (*reply.heat).clone();
+        other.effective_grouping = regrouped;
+        let alone = placed.place(Some(&Arc::new(other)), clock, regrouped);
+        assert!(
+            !pending_on_lane(&alone, lane).is_empty(),
+            "{row}: another grouping never wears the last book's bands"
+        );
+    }
+}
+
 /// The tape held at the live edge draws the same bands the live lane does:
 /// one rule cuts both, so the two cannot drift apart.
 #[test]
@@ -802,5 +867,74 @@ fn a_lane_band_keeps_its_colour_across_a_ten_step_slide() {
             .iter()
             .enumerate()
             .map(|(step, frame)| (step as i64, frame.projection.cells.as_slice())),
+    );
+}
+
+/// Trader 2026-12-21: leaving live blanked the tape's book for seconds while
+/// the worker read the past. The lane's bands carry onto the held tape: on
+/// the switch frame each lands where the live lane drew it, in its colour,
+/// and a pan with no book read yet moves them, the stretch they never
+/// covered pending.
+#[test]
+fn the_tape_held_out_of_live_keeps_the_live_lanes_bands() {
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    engine.set_tape_end(None);
+    let live = engine
+        .project(&request(&trades), SettledAge::Due)
+        .expect("the tape projects");
+    let (slots, lane) = (live.slot_count, lane_from(live.slot_count));
+    let (from_ms, until_ms) = live.projection.lane_ms.expect("a lane clock");
+    let window_ms = until_ms - from_ms;
+    let seed = PastHeat::from_live_lane(&live.projection, slots).expect("a lane to carry");
+    let grouping = live.projection.effective_grouping;
+    let mut placed = PlacedPastHeat::default();
+    placed.seed(seed);
+    let drawn = |held: &crate::projection::HeldHeat| -> Vec<crate::projection::HeatmapCell> {
+        (held.projection.cells.iter())
+            .filter_map(|cell| held.transform.cell(cell).map(std::borrow::Cow::into_owned))
+            .filter(|cell| cell.x1 > cell.x0)
+            .collect()
+    };
+    let switch = placed.place(None, (until_ms, window_ms, slots), grouping);
+    let lane_cells: Vec<_> = (live.projection.cells.iter())
+        .filter(|cell| cell.lead_span.is_none() && cell.x0 >= lane - EPSILON && cell.x1 > cell.x0)
+        .cloned()
+        .collect();
+    assert!(
+        lane_cells.len() >= 2,
+        "the fixture draws both walls on the lane"
+    );
+    let mut on_switch = drawn(&switch);
+    let key = |cell: &crate::projection::HeatmapCell| {
+        (
+            (cell.x0 * 1e6).round() as i64,
+            cell.price_bucket,
+            cell.side == RestingSide::Bid,
+        )
+    };
+    on_switch.sort_by_key(key);
+    let mut expected = lane_cells.clone();
+    expected.sort_by_key(key);
+    assert_eq!(on_switch.len(), expected.len(), "every band carries");
+    for (held, live) in on_switch.iter().zip(&expected) {
+        assert!((held.x0 - live.x0).abs() < 1e-6 && (held.x1 - live.x1).abs() < 1e-6);
+        assert_eq!(
+            (held.intensity.to_bits(), held.alpha.to_bits()),
+            (live.intensity.to_bits(), live.alpha.to_bits())
+        );
+    }
+    let pan_ms = window_ms / 3;
+    let panned = placed.place(None, (until_ms - pan_ms, window_ms, slots), grouping);
+    assert!(!drawn(&panned).is_empty(), "a pan keeps the bands");
+    let pending: f64 = (panned.projection.gaps.iter())
+        .filter(|gap| gap.reason == BOOK_PENDING)
+        .filter_map(|gap| panned.transform.gap(std::borrow::Cow::Borrowed(gap)))
+        .map(|gap| (gap.x1.min(1.0) - gap.x0.max(lane)).max(0.0))
+        .sum();
+    let uncovered = (1.0 - lane) * pan_ms as f64 / window_ms as f64;
+    assert!(
+        (pending - uncovered).abs() < 1e-6,
+        "only the stretch never read is pending: {pending} vs {uncovered}"
     );
 }

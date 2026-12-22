@@ -6,8 +6,8 @@
 use crate::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::projection::{
-    PastTape, PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeFrameInputs, TapeOverlay,
-    TapeRebuildRunner, TapeRebuilds,
+    CarriedTape, PastTape, PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
+    TapeOverlay, TapeRebuildRunner, TapeRebuilds,
 };
 use quantick_orderflow::{AggressionPrimitive, HeatmapProjection, LiveEdge, PriceWindow};
 use std::cell::RefCell;
@@ -45,6 +45,9 @@ pub struct RenderContext<'a> {
     pub tape_memory: Option<&'a RefCell<TapeDotMemory>>,
     pub tape_rebuilds: Option<(&'a dyn TapeProjector, &'a Arc<HeatmapProjection>)>,
     pub past_tape: Option<(&'a RefCell<PastTapeMemory>, &'a PastTape)>,
+    /// The dots last projected, moved onto this frame's clock and axis in
+    /// place of a projection ([`CarriedTape::onto`]).
+    pub carried: Option<&'a CarriedTape>,
     pub tape_overlay: Option<&'a Arc<TapeOverlay>>,
     /// The frame's verdict on its current book (`VisibleOrderflow::current_book_live`).
     pub current_book_live: bool,
@@ -79,6 +82,7 @@ impl<'a> RenderContext<'a> {
             tape_memory: None,
             tape_rebuilds: None,
             past_tape: None,
+            carried: None,
             tape_overlay: None,
             current_book_live: true,
             painted: None,
@@ -93,6 +97,13 @@ impl<'a> RenderContext<'a> {
         past: Option<(&'a RefCell<PastTapeMemory>, &'a PastTape)>,
     ) -> Self {
         self.past_tape = past;
+        self
+    }
+
+    /// Move `carried`'s dots onto this frame instead of projecting the tape.
+    #[must_use]
+    pub fn with_carried(mut self, carried: Option<&'a CarriedTape>) -> Self {
+        self.carried = carried;
         self
     }
 

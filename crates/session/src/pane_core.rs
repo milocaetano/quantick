@@ -172,6 +172,8 @@ pub struct PaneCore<T: WorkerThreads, F> {
     /// Requested switches not already owned by another feature, and the
     /// headless catalog that resolves policy for every layer.
     pub layers: LayerState,
+    /// Layer rows its menu chose, which the window runs as the hand's calls.
+    pub menu_layers: Vec<(ChartLayer, bool)>,
     /// The candle footprint layer and candle style as this pane has them.
     pub presentation: PanePresentation,
     /// Manual price-axis pan/zoom (auto-fit until the user drags vertically).
@@ -221,6 +223,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             layout: PaneLayout::default(),
             legend_collapsed: false,
             layers,
+            menu_layers: Vec::new(),
             presentation: PanePresentation::default(),
             price_view,
         }

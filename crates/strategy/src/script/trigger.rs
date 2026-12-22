@@ -87,7 +87,7 @@ impl ScriptTrigger {
                 };
                 (engine, None)
             }
-            Body::Js(declared) => match JsRun::start(declared, script.source()) {
+            Body::Js { runtime, .. } => match JsRun::start(*runtime, script.source()) {
                 Ok(run) => (Engine::Js(Some(run)), None),
                 Err(fault) => (Engine::Js(None), Some(fault)),
             },
@@ -115,23 +115,11 @@ impl ScriptRun {
         self.last = Last::Nothing;
     }
 
-    /// The closed bars before the judged one the script reads.
-    fn history_bars(&self) -> usize {
-        match &self.engine {
-            Engine::Js(Some(run)) => run.history_bars(),
-            Engine::Pine { .. } | Engine::Js(None) => 0,
-        }
-    }
-
-    /// One of the instance's own fills, for a JavaScript script's `onFill`.
+    /// One of the instance's own fills, which a JavaScript script reads as
+    /// its position and on the next closed bar in `fills`.
     pub(crate) fn on_fill(&mut self, fill: &Fill) {
-        if self.fault.is_some() {
-            return;
-        }
-        if let Engine::Js(Some(run)) = &mut self.engine
-            && let Err(fault) = run.on_fill(fill)
-        {
-            self.fault = Some(fault);
+        if let Engine::Js(Some(run)) = &mut self.engine {
+            run.on_fill(fill);
         }
     }
 
@@ -148,7 +136,7 @@ impl ScriptRun {
                 sides,
                 cvd,
             } => pine_alerts(indicator, sides, cvd, cx, poc),
-            Engine::Js(Some(run)) => run.on_closed_bar(cx.bar, cx.history, poc).map_err(Some),
+            Engine::Js(Some(run)) => run.on_closed_bar(cx.bar, poc).map_err(Some),
             Engine::Js(None) => return None,
         };
         let held = match held {
@@ -227,10 +215,6 @@ impl Trigger for ScriptTrigger {
             Last::Fired(text) if text.is_empty() => format!("{}: fired", run.script),
             Last::Fired(text) => format!("{}: {text}", run.script),
         }
-    }
-
-    fn history_bars(&self) -> usize {
-        self.run.borrow().history_bars()
     }
 
     fn refusal(&self) -> Option<&'static str> {

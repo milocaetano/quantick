@@ -295,6 +295,60 @@ pub const CONVERTED: &[Converted] = &[
         retired: &["ChartStyleHost", "style_owner"],
     },
     Converted {
+        family: "annotate",
+        files: &[
+            "crates/control-handlers/src/annotate.rs",
+            "crates/control-handlers/src/drawing_text.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "journal_answer",
+        ],
+        retired: &["AnnotateHost"],
+    },
+    Converted {
+        family: "attention",
+        files: &["crates/control-handlers/src/attention.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_resolved",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "replay",
+        files: &["crates/control-handlers/src/replay.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &["ReplayHost"],
+    },
+    Converted {
+        family: "ledger",
+        files: &[
+            "crates/control-handlers/src/journal_sessions.rs",
+            "crates/control-handlers/src/session_reports.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "spec_descriptor",
+            "PaperHost",
+        ],
+        retired: &[],
+    },
+    Converted {
         family: "strategy_describe",
         files: &["crates/control-handlers/src/strategy_describe.rs"],
         refused: &["lent_host!", ".register(", "register_outside_replay"],
@@ -419,6 +473,39 @@ pub const CONVERTED: &[Converted] = &[
     Converted {
         family: "drawing_object",
         files: &["crates/control-handlers/src/drawing_object.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "home_tab",
+        files: &["crates/control-handlers/src/home_tab.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &["HomeTabHost"],
+    },
+    Converted {
+        family: "drawing_position",
+        files: &["crates/control-handlers/src/drawing_position.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &["DrawingDefaultsHost"],
+    },
+    Converted {
+        family: "native_window",
+        files: &["crates/control-handlers/src/native_window.rs"],
         refused: &[
             "lent_host!",
             ".register(",

@@ -2,15 +2,13 @@
 //! floating-bar edits and its per-tool default, through the same headless
 //! edits the bar makes (`quantick_drawings::position_edit`). The window
 //! lends the addressed pane's marks and the preset bank
-//! ([`DrawingDefaultsHost`]).
+//! ([`DrawingDefaults`]).
 
-use crate::call::{journal_answer, parse};
-use quantick_control::annotation::ANNOTATE_MODULE_ID;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::canonical_f64;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::chart::PRICE_DECIMAL_PLACES;
 pub use quantick_control_wire::drawing_position::*;
 use quantick_drawings::position_edit::{
@@ -26,23 +24,16 @@ use quantick_drawings::{
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::invalid;
-use crate::lend::WorkspaceLender;
+use crate::lend::{Family, Lend};
 use crate::pane_marks::PaneMarks;
 use quantick_control_host::actions::ActionRegistry;
+use serde_json::{Value, json};
 
-/// The window's bank of saved drawing defaults and named presets.
-pub trait DrawingDefaultsHost {
-    fn drawing_defaults(&mut self) -> &mut dyn PresetHost;
-}
+/// The window's bank of saved drawing defaults and named presets, as a family.
+pub struct DrawingDefaults;
 
-/// Every window that lends its calls lends the preset bank they convert into.
-impl<H: WorkspaceLender + ?Sized> DrawingDefaultsHost for H
-where
-    for<'a> H::Calls<'a>: Into<&'a mut dyn PresetHost>,
-{
-    fn drawing_defaults(&mut self) -> &mut dyn PresetHost {
-        self.calls().into()
-    }
+impl Family for DrawingDefaults {
+    type Lent<'a> = &'a mut dyn PresetHost;
 }
 
 /// Dock both calls.
@@ -51,54 +42,67 @@ where
 /// A capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: DrawingDefaultsHost + AddressedPanePort<Pane: PaneMarks> + ?Sized,
+    H: Lend<DrawingDefaults> + AddressedPanePort<Pane: PaneMarks> + ?Sized,
     A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<PositionSetInput, PositionSetResult>(&POSITION_SET),
-        |host, access, actor, input| {
-            let input: PositionSetInput = parse(input)?;
-            let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-            let result = set(pane.marks(), &input)?;
-            // A width moves an edge at an estimated pace; the pane names its time.
-            let id = DrawingId(input.drawing_id.get());
-            if let Some(index) = pane.marks().shown_index_of(id).filter(|_| result.changed) {
-                pane.restamp_mark(index);
-            }
-            journal_answer(
-                access,
-                actor,
-                ANNOTATE_MODULE_ID,
-                SET_EVENT_KIND,
-                Some("position"),
-                &result,
-            )
-        },
-    )?;
-    registry.register(
-        spec_descriptor::<PositionDefaultInput, PositionDefaultResult>(&POSITION_DEFAULT),
-        |host, access, actor, input| {
-            let input: PositionDefaultInput = parse(input)?;
-            let marks = host.addressed_pane(input.tab_id, input.pane_id)?.marks();
-            let (drawing, pane) = (
-                drawing(marks, &input.drawing_id)?.clone(),
-                marks.preset_context(()),
-            );
-            let result = default(
-                &mut pane.on(host.drawing_defaults()),
-                &drawing,
-                input.action,
-            )?;
-            journal_answer(
-                access,
-                actor,
-                ANNOTATE_MODULE_ID,
-                DEFAULT_EVENT_KIND,
-                Some("position_default"),
-                &result,
-            )
-        },
-    )
+    dock_call::<PositionSetInput, H, A>(registry)?;
+    dock_call::<PositionDefaultInput, H, A>(registry)
+}
+
+/// `annotate.position.set`: a position's floating-bar edits.
+impl<H: AddressedPanePort<Pane: PaneMarks> + ?Sized> Call<H> for PositionSetInput {
+    type Input = Self;
+    type Answer = PositionSetResult;
+    const SPEC: CallSpec = CallSpec::journaled(POSITION_SET, SET_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PositionSetResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        let result = set(pane.marks(), &input)?;
+        // A width moves an edge at an estimated pace; the pane names its time.
+        let id = DrawingId(input.drawing_id.get());
+        if let Some(index) = pane.marks().shown_index_of(id).filter(|_| result.changed) {
+            pane.restamp_mark(index);
+        }
+        Ok(result)
+    }
+
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "position": answer })
+    }
+}
+
+/// `annotate.position.default`: a position's per-tool default.
+impl<H: Lend<DrawingDefaults> + AddressedPanePort<Pane: PaneMarks> + ?Sized> Call<H>
+    for PositionDefaultInput
+{
+    type Input = Self;
+    type Answer = PositionDefaultResult;
+    const SPEC: CallSpec = CallSpec::journaled(POSITION_DEFAULT, DEFAULT_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PositionDefaultResult, ControlError> {
+        let marks = host.addressed_pane(input.tab_id, input.pane_id)?.marks();
+        let (drawing, pane) = (
+            drawing(marks, &input.drawing_id)?.clone(),
+            marks.preset_context(()),
+        );
+        default(
+            &mut pane.on(Lend::<DrawingDefaults>::lend(host)),
+            &drawing,
+            input.action,
+        )
+    }
+
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "position_default": answer })
+    }
 }
 
 fn drawing<'a>(

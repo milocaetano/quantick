@@ -5,7 +5,7 @@
 use quantick_control_host::authority::spec_descriptor;
 use std::path::PathBuf;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
@@ -89,6 +89,16 @@ impl PaperOwner for FakeJournal {
     }
 }
 
+/// One call of the family, run as the registry runs it.
+fn run<C: Call<H>, H: Lend<Ledger>>(
+    host: &mut H,
+    events: &mut FakeAccess,
+    actor: &quantick_control::envelope::ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<C, H, FakeAccess>()(host, events, actor, input)
+}
+
 fn session() -> SessionKey {
     SessionKey::parse("WINJ26/20260316-130000.csv").expect("a session key")
 }
@@ -102,7 +112,7 @@ fn call(
     events: &mut FakeAccess,
     input: Value,
 ) -> Result<Value, ControlError> {
-    journal_sessions(window, events, &FakeWindow::assistant(), &input)
+    run::<JournalSessionsInput, _>(window, events, &FakeWindow::assistant(), &input)
 }
 
 fn delete(
@@ -110,7 +120,7 @@ fn delete(
     events: &mut FakeAccess,
     input: Value,
 ) -> Result<Value, ControlError> {
-    journal_delete(window, events, &FakeWindow::assistant(), &input)
+    run::<JournalDeleteInput, _>(window, events, &FakeWindow::assistant(), &input)
 }
 
 #[test]
@@ -435,7 +445,7 @@ fn journal_edits_are_never_recorded_into_or_replayed_from_a_control_trace() {
 
 fn pick(window: &mut FakeJournal, input: Value) -> Result<Value, ControlError> {
     let mut events = events();
-    let answer = journal_pick(window, &mut events, &FakeWindow::assistant(), &input);
+    let answer = run::<JournalPickInput, _>(window, &mut events, &FakeWindow::assistant(), &input);
     let journaled = events.events.iter().map(|event| event.kind.as_str());
     let expected = answer.is_ok().then_some(JOURNAL_PICK_EVENT_KIND);
     assert_eq!(
@@ -537,7 +547,7 @@ fn a_pick_the_ledger_cannot_take_is_refused_with_a_code_to_branch_on() {
 
 #[test]
 fn a_pick_on_a_host_that_keeps_no_ledger_is_refused_as_unavailable() {
-    let error = journal_pick(
+    let error = run::<JournalPickInput, _>(
         &mut FakeWindow::new(Vec::new()),
         &mut events(),
         &FakeWindow::assistant(),

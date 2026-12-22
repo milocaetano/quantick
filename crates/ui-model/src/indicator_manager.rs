@@ -20,6 +20,7 @@ use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_control_wire::command::Invoke;
 use quantick_stores::indicator_presets::PresetStore;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary, script_title};
 use quantick_workspace::lifetime::WorkspaceId;
@@ -53,6 +54,9 @@ pub struct IndicatorManager {
     /// Named input setups per indicator kind, offered by the settings
     /// dialog's preset picker.
     pub indicator_presets: PresetStore,
+    /// The calls the legend's eye and close made, which the window runs as
+    /// the trader's hand at its next indicator stage.
+    pub hand_calls: Vec<Invoke>,
 }
 
 /// What a library pick attached, and the file watch the host registers once
@@ -81,6 +85,7 @@ impl IndicatorManager {
             script_library,
             last_script_poll: now,
             indicator_presets: PresetStore::load(presets_path),
+            hand_calls: Vec::new(),
         }
     }
 

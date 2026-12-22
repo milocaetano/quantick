@@ -49,6 +49,7 @@ pub struct TapeDotView {
 
 /// The visible groups and one common area scale, at the configured radius
 /// (discs may overlap).
+#[derive(Debug, Clone)]
 pub struct TapeDotFrame {
     pub marks: Vec<AggressionPrimitive>,
     pub max_radius: f32,

@@ -17,8 +17,8 @@ impl Window {
     }
 }
 
-impl HomeTabHost for Window {
-    fn home_tab(&mut self) -> Option<HomeTab<'_>> {
+impl Lend<Home> for Window {
+    fn lend(&mut self) -> Option<HomeTab<'_>> {
         let shown = shown(5, &self.label);
         self.lends.then(|| HomeTab::new(&mut self.surface, shown))
     }

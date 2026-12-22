@@ -29,9 +29,16 @@ impl<I> CommandId<I> {
     /// The call registered under `id` at the published capability version.
     #[must_use]
     pub const fn new(id: &'static str) -> Self {
+        Self::versioned(id, CAPABILITY_VERSION)
+    }
+
+    /// The call registered under `id` at `version`, for a call published past
+    /// the first version.
+    #[must_use]
+    pub const fn versioned(id: &'static str, version: u32) -> Self {
         Self {
             id,
-            version: CAPABILITY_VERSION,
+            version,
             input: PhantomData,
         }
     }

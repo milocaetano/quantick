@@ -18,7 +18,7 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
 use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks, StageReading};
 use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowTapeFrame};
-use quantick_orderflow::projection::{HeldHeat, PaneGeometry};
+use quantick_orderflow::projection::{HeldHeat, PaneGeometry, PastHeat, PastTape, PriceWindow};
 use quantick_orderflow::tape_view::TapeEnd;
 
 use super::{OrderflowPane, VisibleBarTimeline};
@@ -80,10 +80,13 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         }
         marks.ended(FrameStage::Request, None);
         let frame = self.complete_pending_frame(&request);
-        marks.ended(
-            FrameStage::PendingTape,
-            Some(self.pane_tape.pending().len()),
+        let key = (
+            self.tape_end.past_ms().unwrap_or(i64::MAX),
+            self.tape_bounds().0,
+            frame.as_ref().map_or(0, |frame| frame.slot_count),
         );
+        self.tape_motion.get_mut().open_frame(key);
+        marks.ended(FrameStage::PendingTape, None);
         self.worker.send(BookCommand::Project(request));
         let live = self.tape_end.is_live();
         frame.map(|frame| {
@@ -167,9 +170,69 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             native_tape: self.config.native_tape(),
             tape_live: self.tape_end.is_live(),
             past_tape: self.published.past_tape.as_deref(),
+            carried: self.tape_motion.borrow().carry(
+                !self.tape_end.is_live() && self.config.native_tape(),
+                self.published
+                    .past_tape
+                    .as_ref()
+                    .zip(self.tape_edge(frame))
+                    .map(|(past, edge)| (past_key(past), held_span(past, edge))),
+                PriceWindow::from_f64_range(price_range),
+            ),
             tape_edge: self.tape_edge(frame),
             feed_gaps: &self.feed_gaps,
         }
+    }
+
+    /// Whether the frame opened last moves the held tape
+    /// ([`quantick_orderflow::projection::MovingTape::open_frame`]): the shell paints again soon after one.
+    #[must_use]
+    pub fn tape_moving(&self) -> bool {
+        self.tape_motion.borrow().moving()
+    }
+
+    /// The shell's word that a pointer is down, which keeps a held tape
+    /// moving ([`quantick_orderflow::projection::MovingTape::note_gesture`]).
+    pub fn note_tape_gesture(&self, active: bool) {
+        self.tape_motion.borrow_mut().note_gesture(active);
+    }
+
+    /// Tape projections since the pane opened ([`quantick_orderflow::projection::MovingTape::projections`]).
+    #[must_use]
+    pub fn tape_projections(&self) -> u64 {
+        self.tape_motion.borrow().projections()
+    }
+
+    /// `pass`'s bubbles, and the tape's dots kept to carry when they were
+    /// projected: a held tape paints them with the dots it carried beside.
+    fn project_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
+        let painted = pane::painted_bubbles(pass);
+        let (Some(tape), Some(edge), None) = (painted.tape(), pass.tape_edge, &pass.carried) else {
+            return painted;
+        };
+        let Some(prices) = PriceWindow::from_f64_range(pass.price_range) else {
+            return painted;
+        };
+        let window = (edge.now_ms.saturating_sub(edge.window_ms), edge.now_ms);
+        let past = self
+            .published
+            .past_tape
+            .as_ref()
+            .filter(|_| !pass.tape_live);
+        let covered = past.map_or(window, |past| held_span(past, edge));
+        let carried = self.tape_motion.borrow_mut().projected(
+            Arc::clone(tape),
+            prices,
+            covered,
+            past.map(past_key),
+        );
+        if past.is_none() {
+            return painted;
+        }
+        pane::painted_bubbles(&BubblePass {
+            carried: Some(carried),
+            ..pass.clone()
+        })
     }
 
     /// Hold the tab's feed gaps, as its seams remember them, for the tape
@@ -183,7 +246,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// depth pass, which carves around them, and kept for the bubble pass
     /// that paints them ([`Self::painted_bubbles`]).
     pub fn place_bubbles(&self, pass: &BubblePass<'_>) -> Option<Ref<'_, PaintedBubbles>> {
-        let placed = pane::painted_bubbles(pass);
+        let placed = self.project_bubbles(pass);
         self.painted_axis.set(Some(pass.price_range));
         *self.placed.borrow_mut() = Some((frame_key(pass.frame), placed));
         Ref::filter_map(self.placed.borrow(), |placed| {
@@ -205,7 +268,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let key = frame_key(pass.frame);
         match self.placed.borrow_mut().take() {
             Some((placed_for, painted)) if placed_for == key => painted,
-            _ => pane::painted_bubbles(pass),
+            _ => self.project_bubbles(pass),
         }
     }
 
@@ -230,6 +293,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             .filter(|_| self.config.native_tape());
         let (window, retained) = self.tape_bounds();
         let end = live.map_or(TapeEnd::Live, |live| end.reclamped(live, window, retained));
+        if self.tape_end.is_live() && !end.is_live() {
+            self.seed_held_heat();
+        }
         if self.config.stable_tape_groups() {
             if self.tape_end.is_live() && !end.is_live() {
                 let memory = self
@@ -247,6 +313,17 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         }
         if std::mem::replace(&mut self.tape_end, end) != end {
             self.worker.send(BookCommand::TapeEnd(end.past_ms()));
+        }
+    }
+
+    /// Carry the live lane's book onto the tape held out of live
+    /// ([`PastHeat::from_live_lane`]): the switch keeps every band it showed.
+    fn seed_held_heat(&mut self) {
+        let frame = self.published.frame.as_deref();
+        if let Some(heat) =
+            frame.and_then(|frame| PastHeat::from_live_lane(&frame.projection, frame.slot_count))
+        {
+            self.past_heat.get_mut().seed(heat);
         }
     }
 
@@ -361,4 +438,16 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 /// bubbles never reach another's paint.
 fn frame_key(frame: &VisibleOrderflow) -> usize {
     std::ptr::from_ref(frame) as usize
+}
+
+/// The market time a held tape on `edge`'s clock asks dots for: its window
+/// cut to `past`'s blocks.
+fn held_span(past: &PastTape, edge: quantick_orderflow::LiveEdge) -> (i64, i64) {
+    let start = edge.now_ms.saturating_sub(edge.window_ms);
+    (start.max(past.from_ms), edge.now_ms.min(past.until_ms))
+}
+
+/// The address of the past tape a held tape's dots were projected from.
+fn past_key(past: &Arc<PastTape>) -> usize {
+    Arc::as_ptr(past) as usize
 }

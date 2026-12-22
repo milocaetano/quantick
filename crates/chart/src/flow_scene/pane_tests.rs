@@ -307,6 +307,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
             native_tape: true,
             tape_live,
             past_tape: None,
+            carried: None,
             tape_edge: None,
             feed_gaps: &[],
         };

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{DisplayGrouping, LiveEdge};
-use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
+use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSide, BookSnapshot};
 
 fn level(price: i64, quantity: i64) -> BookLevel {
     BookLevel::new(price.into(), quantity.into()).unwrap()
@@ -755,9 +755,8 @@ fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
     }
 }
 
-/// Past the cap, a held run keeps its rows and colour from the last pass
-/// only while what they are read from stands: a pass over another window
-/// places them again, as a fresh lane does.
+/// Past the cap, a kept lane places over another price window what a fresh
+/// lane does.
 #[test]
 fn a_capped_lane_places_its_runs_again_when_their_rows_or_colour_move() {
     let history = fixture();

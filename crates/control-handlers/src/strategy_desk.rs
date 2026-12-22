@@ -17,7 +17,6 @@
 
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::state::dec_from_f64;
-use quantick_control::envelope::ActorKind;
 use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control::schema::schema_document;
@@ -553,8 +552,7 @@ impl<H: StrategyDeskHost + ?Sized, C: DeskCommand> Call<H> for Desk<C> {
     ) -> Result<CommandResult, ControlError> {
         let (tab_id, command) = (C::SEND)(input);
         // Only the trader's own hand restarts a drawn instance's paper orders.
-        let by_trader = cx.actor.actor_kind == ActorKind::HumanUi;
-        send(host, tab_id, command, by_trader)
+        send(host, tab_id, command, cx.by_hand())
     }
 }
 
