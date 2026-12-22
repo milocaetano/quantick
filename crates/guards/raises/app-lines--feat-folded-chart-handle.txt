@@ -1,4 +1,4 @@
 # Paints a fold's handle and its list, and reads their click and drag, over the
 # pane frames and menu state only the shell holds; where a handle stands, what it
 # presses, says and lists is decided below ui-egui (workspace, ui-model).
-crates/ui-egui +151
+crates/ui-egui +198
