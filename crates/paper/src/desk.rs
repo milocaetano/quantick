@@ -9,11 +9,13 @@ use crate::error::PaperError;
 use quantick_engine::Side;
 use quantick_trading::{Bracket, EntryKind};
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 
 use crate::PaperAccount;
 use crate::account::AccountEnv;
 use crate::risk_sizing::RiskState;
 use geometry::CREATE_DECIDE_THRESHOLD_PX;
+use gesture::{AimHold, carried, resting_level};
 
 pub mod aim_echo;
 pub mod cmd;
@@ -26,6 +28,8 @@ mod trade_bar;
 
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod still_hand_tests;
 #[cfg(test)]
 mod tests;
 
@@ -313,6 +317,33 @@ impl Desk {
         Ok(())
     }
 
+    /// Carry the held key's aim to this frame's pointer. The axis is read
+    /// afresh only when the aim starts: a key newly held, or a pointer newly
+    /// over this pane.
+    fn hold_aim(
+        &mut self,
+        account: &PaperAccount,
+        frame: &ChartFrame,
+        axis: Option<&dyn PriceAxis>,
+    ) {
+        let area = frame.aim_area;
+        let aiming = self.cmd_trading.enabled && self.cmd_trading.aimed_side(frame.keys).is_some();
+        let tick = account.tick();
+        self.gesture.aim_hold = frame
+            .pointer
+            .filter(|pointer| aiming && area.contains(*pointer))
+            .zip(axis)
+            .map(|(hand, axis)| AimHold {
+                hand,
+                price: match self.gesture.aim_hold {
+                    Some(held) if area.contains(held.hand) => {
+                        carried(held.price, [held.hand.y, hand.y], area, tick, axis)
+                    }
+                    _ => axis.price_at(hand.y),
+                },
+            });
+    }
+
     /// The aim the frame's pointer and held keys describe, or `None` where
     /// there is none to show.
     #[must_use]
@@ -372,8 +403,18 @@ impl Desk {
             return None;
         }
         let mark = account.venue().mark_price()?;
-        let raw_price = axis.price_at(pointer.y);
+        let raw_price = match self.gesture.aim_hold {
+            Some(held) if !forced => held.price,
+            _ => axis.price_at(pointer.y),
+        };
         let price = account.snap(raw_price);
+        // The aim rides its price's own row, which leaves the pointer's when the
+        // axis moves. Off the pane it would place a price nobody sees, and on a
+        // paper line it would rest on top of it.
+        let pointer = Point::new(pointer.x, axis.y(price.to_f64().unwrap_or_default()));
+        if !frame.aim_area.contains(pointer) || line_at(account, pointer, axis).is_some() {
+            return None;
+        }
         // The context menu's own validity table, plus the trader's stated
         // kind. `None` stands the aim down rather than substituting the
         // other kind — see `resolve_cmd_kind`.
@@ -425,6 +466,7 @@ impl Desk {
         self.gesture.layer_visible = frame.layer_visible;
         self.gesture.on_chrome = frame.on_chrome;
         self.gesture.refresh_open_tags(account, frame, axis);
+        self.hold_aim(account, frame, axis);
         self.gesture.cmd_preview = self.compute_cmd_preview(account, frame, axis);
 
         // The ruler: with the aim up, the wheel walks stop and target out from the
@@ -492,7 +534,7 @@ impl Desk {
                 .gesture
                 .control_at(account, pointer, frame.tag_band(), axis)
         {
-            let command = self.press_control(control, axis.price_at(pointer.y));
+            let command = self.press_control(control, pointer, axis);
             // A handle puts its leg in the hand; a click on it whose release
             // came in this same frame lets go here, setting the leg where a
             // two-frame click on the handle would.
@@ -544,8 +586,13 @@ impl Desk {
             && let Some(target) = line_at(account, pointer, axis)
         {
             self.gesture.drag = target;
-            self.gesture.drag_price = Some(axis.price_at(pointer.y));
+            // The line is taken where it rests, not where in its grab band the
+            // pointer landed.
+            self.gesture.drag_price = resting_level(account, target)
+                .and_then(|level| level.to_f64())
+                .or_else(|| Some(axis.price_at(pointer.y)));
             self.gesture.press_y = Some(pointer.y);
+            self.gesture.hand_y = Some(pointer.y);
             // A quick click brings its release in the press's own frame: it
             // lets go here, or the line would stay in the hand with the
             // button up and the next drag would carry it instead of grabbing.
@@ -593,8 +640,13 @@ impl Desk {
         }
     }
 
-    /// Carry the line in the hand to the pointer, held inside the chart,
-    /// and let a pending entry-line press decide its leg.
+    /// Carry the line in the hand by the pointer's own travel, held inside the
+    /// chart, and let a pending entry-line press decide its leg.
+    ///
+    /// Only the travel is read through the axis: a chart that rescales or
+    /// slides under a still pointer never changes the price. The travel that
+    /// tells a pull from a click moves nothing, so a click leaves the line
+    /// where it was painted.
     fn follow(
         &mut self,
         account: &PaperAccount,
@@ -602,24 +654,39 @@ impl Desk {
         chart: Bounds,
         axis: &dyn PriceAxis,
     ) {
-        let y = pointer.y.clamp(chart.top(), chart.bottom());
-        self.gesture.drag_price = Some(axis.price_at(y));
-        if self
-            .gesture
-            .press_y
-            .is_some_and(|pressed| (y - pressed).abs() >= CREATE_DECIDE_THRESHOLD_PX)
-        {
+        let mut from = self.gesture.hand_y.replace(pointer.y).unwrap_or(pointer.y);
+        if let Some(pressed) = self.gesture.press_y {
+            let travel = pointer.y - pressed;
+            if travel.abs() < CREATE_DECIDE_THRESHOLD_PX {
+                return;
+            }
             self.gesture.press_y = None;
+            from = pressed + CREATE_DECIDE_THRESHOLD_PX.copysign(travel);
         }
+        let Some(price) = self.gesture.drag_price else {
+            return;
+        };
+        self.gesture.drag_price = Some(carried(
+            price,
+            [from, pointer.y],
+            chart,
+            account.tick(),
+            axis,
+        ));
         if self.gesture.drag == PaperDrag::CreatePending {
-            self.gesture.decide_pending_leg(account, y, axis);
+            self.gesture.decide_pending_leg(account);
         }
     }
 
     /// What a press on an overlay control asks for. A handle asks for
-    /// nothing yet: it puts its leg in the hand at `price`, and the release
-    /// asks.
-    fn press_control(&mut self, control: PaperControl, price: f64) -> Option<ChartCommand> {
+    /// nothing yet: it puts its leg in the hand at the pointer's price, and
+    /// the release asks.
+    fn press_control(
+        &mut self,
+        control: PaperControl,
+        pointer: Point,
+        axis: &dyn PriceAxis,
+    ) -> Option<ChartCommand> {
         match control {
             PaperControl::ClosePosition => Some(ChartCommand::ClosePosition),
             PaperControl::ClearLeg { owner, leg } => Some(ChartCommand::AmendLeg {
@@ -636,7 +703,8 @@ impl Desk {
             PaperControl::CancelOrder(id) => Some(ChartCommand::CancelOrder(id)),
             PaperControl::Handle { owner, leg } => {
                 self.gesture.drag = PaperDrag::CreateLeg { owner, leg };
-                self.gesture.drag_price = Some(price);
+                self.gesture.drag_price = Some(axis.price_at(pointer.y));
+                self.gesture.hand_y = Some(pointer.y);
                 None
             }
         }
@@ -645,24 +713,20 @@ impl Desk {
     /// Let go of the line in the hand: what it asks for at the snapped
     /// price it was dropped on, if anything.
     ///
-    /// A press on the position's line or on a leg that never travelled is a
-    /// click, and a click there flips money and points rather than nudging
-    /// the leg to wherever in its grab band the pointer happened to land.
+    /// A press on a line that never travelled is a click and moves nothing:
+    /// on a working order it asks for nothing, on the position's line or a
+    /// leg it flips money and points. A line set back on its own level asks
+    /// for nothing either.
     fn release(&mut self, account: &PaperAccount) -> Option<ChartCommand> {
         let drag = std::mem::take(&mut self.gesture.drag);
         let clicked = self.gesture.press_y.take().is_some();
+        self.gesture.hand_y = None;
         let price = account.snap(self.gesture.drag_price.take()?);
-        if clicked
-            && matches!(
-                drag,
-                PaperDrag::Leg { .. }
-                    | PaperDrag::CreateLeg { .. }
-                    | PaperDrag::Rung { .. }
-                    | PaperDrag::Blocked
-                    | PaperDrag::CreatePending
-            )
-        {
-            return Some(ChartCommand::FlipPnl);
+        if clicked {
+            return (!matches!(drag, PaperDrag::Order(_))).then_some(ChartCommand::FlipPnl);
+        }
+        if resting_level(account, drag) == Some(price) {
+            return None;
         }
         match drag {
             PaperDrag::Leg { owner, leg } | PaperDrag::CreateLeg { owner, leg } => {

@@ -15,9 +15,10 @@ use super::geometry::{Bounds, PriceAxis};
 
 /// What one pane paints of this frame's aim.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum AimPaint<'a> {
-    /// The pane the aim was made in: line, label, chip and bracket.
-    Full(&'a CmdPreview),
+pub enum AimPaint {
+    /// The pane the aim was made in: line, label, chip and bracket, on the
+    /// aimed price's row of the axis being painted.
+    Full(CmdPreview),
     /// Any other pane: a dashed line at `y`, the aimed price mapped
     /// through that pane's own axis, and `price`, the snapped price the
     /// press would rest at, on that pane's gutter chip.
@@ -40,14 +41,15 @@ impl Desk {
         band: Bounds,
         aimed_here: bool,
         axis: &dyn PriceAxis,
-    ) -> Option<AimPaint<'_>> {
-        let preview = self.gesture.cmd_preview.as_ref()?;
+    ) -> Option<AimPaint> {
+        let mut preview = self.gesture.cmd_preview?;
+        let y = axis.y(preview.price.to_f64().unwrap_or_default());
         if aimed_here {
+            preview.pointer.y = y;
             return band
                 .contains(preview.pointer)
                 .then_some(AimPaint::Full(preview));
         }
-        let y = axis.y(preview.price.to_f64().unwrap_or_default());
         (band.top() <= y && y <= band.bottom()).then_some(AimPaint::Echo {
             side: preview.side,
             y,

@@ -2,6 +2,7 @@
 //! pane's price axis, so the aim and its press work there exactly as they do
 //! over candles, in every tape mode. The pane header keeps its own press.
 use super::*;
+use quantick_paper::desk::geometry::CREATE_DECIDE_THRESHOLD_PX as CLICK_TRAVEL_PX;
 
 /// The tape modes a flow pane offers, and how a test enters each.
 #[derive(Debug, Clone, Copy)]
@@ -206,7 +207,8 @@ fn an_order_line_drags_over_the_tape() {
         let (_, moved) = the_order(h.state());
         assert_eq!(
             moved,
-            pointer_price(h.state(), lower),
+            // Less the travel that told the pull from a click.
+            pointer_price(h.state(), lower - egui::vec2(0.0, CLICK_TRAVEL_PX)),
             "{mode:?}: the drag over the tape repriced the order"
         );
     }

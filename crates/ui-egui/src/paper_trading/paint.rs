@@ -464,7 +464,7 @@ impl PaperTrading {
             .desk
             .aim_paint(bounds(band), aimed_here, &Axis(ctx.scale))
         {
-            Some(AimPaint::Full(preview)) => *preview,
+            Some(AimPaint::Full(preview)) => preview,
             Some(AimPaint::Echo { side, y, price }) => {
                 let color = side_color(ctx, side);
                 let band = scene_painter::flow_rect(band);
