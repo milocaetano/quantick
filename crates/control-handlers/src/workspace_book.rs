@@ -10,7 +10,6 @@
 use quantick_control::{
     envelope::ActorContext,
     error::{ControlError, codes},
-    id::ErrorCode,
     wire::WireU64,
 };
 use quantick_control_host::journal::NewEvent;
@@ -362,8 +361,8 @@ fn tab_on_book<H: WorkspaceOwner + ?Sized>(
 }
 
 fn not_ready(tab: u64) -> ControlError {
-    let mut error = ControlError::new(
-        quantick_control_wire::held::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)),
+    let mut error = ControlError::known(
+        codes::CAPABILITY_UNAVAILABLE,
         WorkspaceRefusal::TabOpening(tab).to_string(),
         true,
     );

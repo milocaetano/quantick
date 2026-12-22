@@ -168,22 +168,6 @@ pub(super) fn parse_with_additions(
     Ok(clean)
 }
 
-/// Load the config from `explicit`, else `quantick.toml` in the working directory,
-/// else the embedded default.
-///
-/// # Errors
-///
-/// Returns [`ConfigError`] when a present external file cannot be read, parsed or
-/// validated. The embedded default is validated in tests.
-pub fn load_from(
-    explicit: Option<PathBuf>,
-    added_path: &Path,
-) -> Result<(AppConfig, ConfigSource), ConfigError> {
-    let (text, source) = read_config_source(explicit)?;
-    let config = parse_config_source(&text, &source, added_path)?;
-    Ok((config, source))
-}
-
 pub fn parse_config_source(
     text: &str,
     source: &ConfigSource,

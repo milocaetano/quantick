@@ -6,6 +6,7 @@ use quantick_engine::display::display_decimal;
 use rust_decimal::{Decimal, RoundingStrategy};
 
 use quantick_engine::bar_registry::BarConfiguration;
+use quantick_engine::civil::fmt_duration;
 use quantick_engine::{BarBuilder, BarProgress};
 
 /// The unit a time reading reports in, on the wire.
@@ -20,8 +21,6 @@ const COMPACT_FROM: i64 = 10_000;
 const REPAINT_AT_MOST_MS: i64 = 250;
 
 const MS_PER_SECOND: i64 = 1_000;
-const SECONDS_PER_MINUTE: i64 = 60;
-const SECONDS_PER_HOUR: i64 = 3_600;
 
 /// How far the forming bar is from closing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +46,7 @@ impl BarProgressReading {
     pub fn tag_text(&self) -> String {
         match *self {
             Self::Count { done, target, .. } => count_text(done, target),
-            Self::Remaining { remaining_ms, .. } => countdown_text(remaining_ms),
+            Self::Remaining { remaining_ms, .. } => fmt_duration(remaining_ms),
             Self::Imbalance { running, .. } => imbalance_text(running),
         }
     }
@@ -191,19 +190,6 @@ pub fn count_text(done: Decimal, target: Decimal) -> String {
             display_decimal(cut(done, 2)),
             display_decimal(target)
         ),
-    }
-}
-
-/// `00:52` below an hour, `1:04:12` above, as TradingView prints a bar clock.
-#[must_use]
-pub fn countdown_text(remaining_ms: i64) -> String {
-    let seconds = remaining_ms.max(0) / MS_PER_SECOND;
-    let (hours, rest) = (seconds / SECONDS_PER_HOUR, seconds % SECONDS_PER_HOUR);
-    let (minutes, seconds) = (rest / SECONDS_PER_MINUTE, rest % SECONDS_PER_MINUTE);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes:02}:{seconds:02}")
     }
 }
 

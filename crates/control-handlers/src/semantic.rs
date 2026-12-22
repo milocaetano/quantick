@@ -83,8 +83,8 @@ fn record_observed(
 ) {
     journal.record(
         NewEvent {
-            module_id: quantick_control_wire::held::static_id(ModuleId::new(module)),
-            kind: quantick_control_wire::held::static_id(EventKind::new(kind)),
+            module_id: quantick_control::id::static_id(ModuleId::new(module)),
+            kind: quantick_control::id::static_id(EventKind::new(kind)),
             actor: None,
             payload,
         },

@@ -10,7 +10,7 @@
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
 use quantick_control::{
     error::{ControlError, codes},
-    id::{ErrorCode, ModuleId, SnapshotScopeId},
+    id::{ModuleId, SnapshotScopeId},
     registry::{ModuleDescriptor, RegistryError},
     wire::WireU64,
 };
@@ -136,10 +136,8 @@ where
         let (tab_id, pane_id) = (input.tab_id, input.pane_id);
         let before = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
         if let Some(blocked) = before.blocked {
-            let code = quantick_control_wire::held::static_id(ErrorCode::new(
-                codes::CAPABILITY_UNAVAILABLE,
-            ));
-            let mut error = ControlError::new(code, blocked.explanation, false);
+            let mut error =
+                ControlError::known(codes::CAPABILITY_UNAVAILABLE, blocked.explanation, false);
             error.context.details = Some(json!({ "reason": blocked.code }));
             return Err(error);
         }

@@ -25,7 +25,7 @@ use quantick_control::{
     handshake::{
         CURRENT_PROTOCOL_VERSION, HandshakeRequest, HandshakeResponse, ProtocolVersionRange,
     },
-    id::{CapabilityId, ErrorCode, IdempotencyKey, InstanceId, PermissionId, ProfileId, RequestId},
+    id::{CapabilityId, IdempotencyKey, InstanceId, PermissionId, ProfileId, RequestId},
     limits::{CONTROL_HANDSHAKE_TIMEOUT_MS, CONTROL_REQUEST_ID_MAX_BYTES},
 };
 use serde_json::Value;
@@ -152,7 +152,7 @@ impl LocalClient {
             .negotiate(own_versions)
             .is_none()
         {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::VERSION_UNSUPPORTED,
                 "the instance advertises protocol versions this client does not implement",
                 false,
@@ -428,7 +428,7 @@ impl LiveInstances {
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>();
-                let mut error = known_error(
+                let mut error = ControlError::known(
                     codes::INSTANCE_AMBIGUOUS,
                     "more than one live Quantick instance is available",
                     false,
@@ -501,7 +501,7 @@ fn connect_candidates(report: DescriptorDiscovery, options: &ConnectOptions) -> 
 /// connection failure alone never says *why*; the next step tells the user
 /// what to check.
 pub fn instance_gone_error() -> ControlError {
-    let mut error = known_error(
+    let mut error = ControlError::known(
         codes::INSTANCE_GONE,
         "the advertised Quantick instance is no longer reachable",
         true,
@@ -511,14 +511,6 @@ pub fn instance_gone_error() -> ControlError {
             .to_owned(),
     ];
     error
-}
-
-fn known_error(code: &str, message: &str, retryable: bool) -> ControlError {
-    ControlError::new(
-        ErrorCode::new(code).invariant("static error code is valid"),
-        message,
-        retryable,
-    )
 }
 
 #[cfg(test)]

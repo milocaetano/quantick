@@ -48,12 +48,12 @@ fn a_five_figure_target_prints_compact() {
 
 #[test]
 fn a_time_bar_counts_down_like_tradingview() {
-    assert_eq!(countdown_text(52_000), "00:52");
-    assert_eq!(countdown_text(52_999), "00:52");
-    assert_eq!(countdown_text(60_000), "01:00");
-    assert_eq!(countdown_text(3_599_999), "59:59");
-    assert_eq!(countdown_text(3_852_000), "1:04:12");
-    assert_eq!(countdown_text(-5), "00:00");
+    assert_eq!(fmt_duration(52_000), "00:52");
+    assert_eq!(fmt_duration(52_999), "00:52");
+    assert_eq!(fmt_duration(60_000), "01:00");
+    assert_eq!(fmt_duration(3_599_999), "59:59");
+    assert_eq!(fmt_duration(3_852_000), "1:04:12");
+    assert_eq!(fmt_duration(-5), "00:00");
 }
 
 /// A countdown asks for the frame its text changes on: `00:52` turns
@@ -68,7 +68,7 @@ fn a_countdown_repaints_on_its_next_whole_second_and_a_count_never() {
     assert_eq!(left(52_100).repaint_after_ms(), Some(101));
     assert_eq!(left(52_000).repaint_after_ms(), Some(1));
     assert_eq!(left(52_900).repaint_after_ms(), Some(REPAINT_AT_MOST_MS));
-    assert_eq!(countdown_text(52_000 - 1), "00:51");
+    assert_eq!(fmt_duration(52_000 - 1), "00:51");
     assert_eq!(left(0).repaint_after_ms(), None, "nothing left to count");
     let count = BarProgressReading::Count {
         done: dec("5"),

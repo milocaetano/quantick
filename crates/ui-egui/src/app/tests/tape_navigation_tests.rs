@@ -11,6 +11,7 @@ use quantick_orderflow::tape_view::TapeEnd;
 mod canvas_click;
 
 mod held_tape_and_cursor;
+mod live_price_follow;
 mod tape_drags_wheel_and_double_clicks;
 mod tape_view_calls_and_folds;
 

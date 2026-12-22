@@ -90,7 +90,7 @@ fn the_signal_follows_the_day_through_its_four_states() {
             &standard,
             &pause,
             Tone::Pause,
-            "PAUSE 2:41",
+            "PAUSE 02:41",
             Some(0.0),
             "0 / -1000",
         ),

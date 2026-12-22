@@ -126,10 +126,14 @@ impl ChartPane {
             return;
         };
         let chart_rect = frame.chart_rect;
-        let past = self.orderflow.as_ref().map(|t| t.tape_end().is_live()) == Some(false);
-        let (shown, view) = (self.shown_viewport(), &mut self.core.price_view);
-        if view.follow(centre, shown.follows_live() && !past, newest, auto_range) {
+        let edge = self.core.live_frame(centre, chart_rect.height());
+        let view = &mut self.core.price_view;
+        if view.follow(newest, auto_range, edge) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
+        }
+        if let Some(wait) = view.moves_in() {
+            let wait = std::time::Duration::from_secs_f64(wait);
+            painter.ctx().request_repaint_after(wait);
         }
 
         // Resting liquidity is the bottom visual layer. Projection is pure with

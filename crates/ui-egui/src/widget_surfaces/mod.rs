@@ -126,7 +126,7 @@ pub(crate) fn draw(
             let scene = surfaces.deck.scene(spec, &feed, size);
             let mut shown = true;
             egui::Window::new(spec.title)
-                .id(egui::Id::unique(("widget", id)))
+                .id(window_id(id))
                 .title_bar(false)
                 .default_pos(corner)
                 .default_size(egui::vec2(BODY.0, BODY.1 + header))
@@ -160,6 +160,17 @@ pub(crate) fn draw(
         }
     });
     closed
+}
+
+fn window_id(id: &str) -> egui::Id {
+    egui::Id::unique(("widget", id))
+}
+
+/// Whether `layer` is a widget's window.
+pub(crate) fn is_window(layer: egui::Id) -> bool {
+    WIDGET_SURFACES
+        .iter()
+        .any(|spec| window_id(spec.id) == layer)
 }
 
 impl WidgetSurfaces {

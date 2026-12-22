@@ -4,10 +4,11 @@
 //! denominator. Worded here, beside the report's arithmetic, so a test reads
 //! the window's tables without a window; the window only lays them out.
 
+use quantick_engine::civil::fmt_duration;
 use quantick_sim::{PerformanceReport, SideReport};
 use rust_decimal::Decimal;
 
-use crate::format::{fmt_duration_ms, fmt_points, fmt_signed_points};
+use crate::format::{fmt_points, fmt_signed_points};
 
 /// One metric grid row: its label, its value and what it means.
 pub type MetricRow = (&'static str, String, &'static str);
@@ -24,7 +25,7 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
         value.map_or_else(blank, |value| format!("{} pts", fmt_points(value)))
     };
     let opt_plain = |value: Option<Decimal>| value.map_or_else(blank, fmt_points);
-    let duration = |value: Option<i64>| value.map_or_else(blank, fmt_duration_ms);
+    let duration = |value: Option<i64>| value.map_or_else(blank, fmt_duration);
     let mut rows = Vec::new();
     let mut row = |label, value, explain| rows.push((label, value, explain));
     row(

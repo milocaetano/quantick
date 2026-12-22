@@ -224,18 +224,6 @@ pub fn has_signed_figure(text: &str) -> bool {
         .any(|word| signed_figure(word).is_some())
 }
 
-/// `38s`, `4m 18s`, `1h 02m` — a trade's age in venue time.
-pub fn fmt_duration_ms(ms: i64) -> String {
-    let seconds = (ms / 1000).max(0);
-    if seconds < 60 {
-        format!("{seconds}s")
-    } else if seconds < 3600 {
-        format!("{}m {:02}s", seconds / 60, seconds % 60)
-    } else {
-        format!("{}h {:02}m", seconds / 3600, (seconds % 3600) / 60)
-    }
-}
-
 /// Why a trade ended, in words: its stored token with spaces (`take profit`).
 #[must_use]
 pub fn exit_reason_word(reason: quantick_trading::ExitReason) -> String {
