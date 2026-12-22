@@ -48,7 +48,8 @@ quantick-gateway = { path = "../gateway" }
 quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
 quantick-paper = { path = "../paper" }
-# The OS exception: the documents and home folders, file dialogs and sound.
+# The OS exception: the documents and home folders, file dialogs, sound and
+# the script threads' CPU time.
 quantick-platform = { path = "../platform" }
 quantick-replay = { path = "../replay" }
 # The JavaScript engine behind the `ScriptRuntime` port.

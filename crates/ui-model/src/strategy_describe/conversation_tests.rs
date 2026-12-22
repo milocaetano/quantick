@@ -415,37 +415,25 @@ fn a_region_that_can_no_longer_arm_stops_the_save_before_the_store() {
 }
 
 #[test]
-fn frame_runs_the_queued_command_then_delivers_a_finished_reply() {
+fn frame_delivers_a_finished_reply_and_a_stale_command_is_refused() {
     let (mut state, mut provider, mut chart) = (
         State::default(),
         FakeProvider::default(),
         FakeChart::default(),
     );
-    let opened = frame(
-        &mut state,
-        &mut provider,
-        &mut chart,
-        Some(Command::Open),
-        None,
-    );
-    assert!(opened.is_ok());
+    let open = Intent::Command(Command::Open);
+    assert!(dispatch(&mut state, &mut provider, &mut chart, open).is_ok());
     assert_eq!(chart.opened, 1);
     submit(&mut state, &mut provider, &mut chart);
     let revision = state.status.revision;
     provider
         .replies
         .push((revision, Ok(Reply::Question("Which side?".into()))));
-    frame(&mut state, &mut provider, &mut chart, None, None).unwrap();
+    frame(&mut state, &mut provider, &mut chart);
     assert_eq!(state.status.phase, Phase::Question);
 
-    let stale = Command::Cancel { revision: 0 };
-    let refused = frame(
-        &mut state,
-        &mut provider,
-        &mut chart,
-        None,
-        Some(Effects::Dispatch(stale)),
-    );
+    let stale = Intent::Command(Command::Cancel { revision: 0 });
+    let refused = dispatch(&mut state, &mut provider, &mut chart, stale);
     assert_eq!(
         refused.unwrap_err().message,
         "This conversation revision has expired"

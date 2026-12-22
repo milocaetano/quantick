@@ -881,29 +881,26 @@ pub(crate) fn effects(
     }
 }
 
-/// The existing pane adapter executes the model's complete outcome.
-pub(crate) fn outcome(
-    response: crate::surfaces::SurfaceResponse,
+/// Paint the header in `scope` and run what it asked through its model.
+pub(crate) fn draw(
+    surfaces: &mut crate::surfaces::Surfaces,
+    scope: u64,
+    target: &mut crate::surfaces::ViewContext<'_>,
 ) -> quantick_ui_model::pane_header::Effects {
-    response
-        .model_effects
-        .into_iter()
-        .find_map(|effect| match effect {
-            crate::surfaces::HostEffect::PaneHeader(effect) => Some(effect),
-            _ => None,
-        })
-        .unwrap_or_default()
+    let (state, view) = surfaces.pane_header.scoped(scope);
+    let intent = crate::surfaces::View::paint(view, state, target, None);
+    resolve(surfaces, scope, intent)
 }
 
+/// Run a header intent through the pane's model, its effects kept typed.
 pub(crate) fn resolve(
     surfaces: &mut crate::surfaces::Surfaces,
     scope: u64,
     intent: Option<Intent>,
 ) -> quantick_ui_model::pane_header::Effects {
+    use quantick_ui_model::Model as _;
+    let state = surfaces.pane_header.scoped(scope).0;
     intent.map_or_else(Default::default, |intent| {
-        outcome(surfaces.update_scoped(
-            scope,
-            crate::surfaces::HostIntent::PaneHeader(Box::new(intent)),
-        ))
+        quantick_ui_model::pane_header::Model::update(state, intent)
     })
 }

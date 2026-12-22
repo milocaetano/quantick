@@ -497,3 +497,33 @@ fn show_as_trades_refused_toasts_the_selectors_reason() {
         Some(refusal.as_str())
     );
 }
+
+/// The quick bar switch's choice runs as the trader's hand: the pane it
+/// opened over recuts, and a refusal reaches the toast.
+#[test]
+fn the_bar_switch_hand_call_recuts_its_pane_and_toasts_a_refusal() {
+    let (mut app, _commands) = app_with_history(20);
+    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+    // The context pane is built by the frames after the layout change.
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    let request = quantick_ui_model::bar_switch::BarSwitchRequest {
+        tab: app.runtime.tabs.active_id(),
+        side: PaneSide::Time(0),
+        config: BUILTIN_BARS.parse("time:5m").unwrap(),
+    };
+    let gone = quantick_ui_model::bar_switch::BarSwitchRequest {
+        tab: u64::MAX,
+        ..request
+    };
+    app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
+        hand: vec![request.call(), gone.call()],
+        ..Default::default()
+    });
+    assert_eq!(
+        app.active_tab().pane(PaneSide::Time(0)).series.state.spec(),
+        &request.config
+    );
+    assert!(app.surfaces.toast.model_state.message().is_some());
+}

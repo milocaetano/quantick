@@ -109,6 +109,7 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// What the registered surfaces asked for, in the order it lands.
     fn apply_late_effects(&mut self, late: LateEffects) {
+        hand_calls::run_all(self.as_window(), late.hand);
         self.alert_invokes(late.alert_invokes);
         if let Some(request) = late.alerts {
             let wiring = self.workspace_calls().bound().into_wiring();

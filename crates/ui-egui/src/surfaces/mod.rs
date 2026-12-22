@@ -50,7 +50,6 @@ use std::time::Instant;
 
 use eframe::egui;
 
-pub(crate) use bar_switch::BarSwitchRequest;
 pub(crate) use drawing_chrome::{DrawingChromeSurface, DrawingEnv};
 pub(crate) use market_palette::MarketPaletteSurface;
 pub(crate) use quantick_ui_model::HostEffect;

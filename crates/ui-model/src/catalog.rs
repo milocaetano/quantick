@@ -104,7 +104,7 @@ macro_rules! surface_catalog {
                 [] []
                 chrome_toolbar: ChromeToolbar => chrome_toolbar = "chrome/toolbar.rs", chrome_toolbar = "chrome/toolbar.rs", chrome_toolbar::effects, Toolbar, Host;
                 [] []
-                pane_header: PaneHeader => pane_header = "pane_header.rs", pane_header = "../pane_header.rs", pane_header::effects, PaneHeader, Host;
+                pane_header: PaneHeader => pane_header = "pane_header.rs", pane_header = "../pane_header.rs", pane_header::effects, PaneHeader, Local;
                 [cfg(any(test, feature = "test-support"))] [cfg(test)]
                 first: First => first = "first.rs", first_view = "tests/fixtures/first.rs", first_view::effects, Overlay | PinnedInspector | DrawingChrome, Host;
                 [cfg(any(test, feature = "test-support"))] [cfg(test)]
