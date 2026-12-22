@@ -428,7 +428,7 @@ fn a_name_that_is_not_javascript_is_refused_before_the_store() {
     reply(&mut state, &mut provider, &mut chart);
     let status = save_as(&mut state, &mut provider, &mut chart, "up_close.pine").unwrap();
     assert_eq!(status.phase, Phase::Failed);
-    assert_eq!(status.message, PINE_IS_FOR_IMPORT);
+    assert_eq!(status.message, NOT_JAVASCRIPT);
     assert!(chart.stored.is_empty());
 }
 
