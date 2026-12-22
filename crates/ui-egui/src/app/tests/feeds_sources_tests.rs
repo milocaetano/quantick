@@ -470,8 +470,7 @@ fn a_load_older_that_brings_nothing_older_stops_offering() {
         .unwrap();
     app.drain_tabs();
 
-    // No call carries this button, so it needs no control access.
-    app.gateway_slot().take();
+    app.gateway_slot().take(); // No call carries it: no control access needed.
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
     assert_eq!(drain_ohlcv_before_requests(&mut commands).len(), 1);
     // The same candles again — an honest answer from a provider serving
