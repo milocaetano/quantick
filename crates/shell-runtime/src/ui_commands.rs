@@ -12,7 +12,6 @@ use quantick_control_handlers::{
     lend::Lend,
     market_palette::{self, MarketPalette},
     market_tab::MarketTabHost,
-    notify::NotifyAccess,
     recovery, script_alarms,
     trade::PaperHost,
     trade_kill,
@@ -80,7 +79,7 @@ pub enum HandJournal<'a> {
 }
 
 /// Record one hand-triggered frame event in `journal`.
-pub fn record_hand_event<A: NotifyAccess + JournalAccess>(
+pub fn record_hand_event<A: JournalAccess>(
     journal: Journal<'_, A>,
     event: HandJournal<'_>,
 ) -> std::iter::Empty<String> {

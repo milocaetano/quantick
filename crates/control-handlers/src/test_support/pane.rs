@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use crate::axis_pane::{AxisPane, NativeTape};
 use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, TickSpherePane};
-use crate::chart_layer::LayerBlocked;
 use crate::orderflow::BubblesStateSnapshot;
 use crate::owner_fault::OwnerFault;
 use crate::pane_marks::PaneMarks;
@@ -14,6 +13,7 @@ use quantick_control_wire::tape_view::TapeViewSnapshot;
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_engine::{Bar, BarSpec, Trade};
+use quantick_layers::LayerBlock;
 use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{HeatmapConfig, LaneWindow, TickTuning};
 use quantick_stores::bubble_asset_store::SaveSwitch;
@@ -48,7 +48,7 @@ pub struct FakePane {
     /// The bar rule the pane's marks are cut to.
     pub bars: BarConfiguration,
     /// The registered layers, as the pane's menu reads them.
-    pub layers: Vec<(LayerSnapshot, Option<LayerBlocked>)>,
+    pub layers: Vec<(LayerSnapshot, Option<LayerBlock>)>,
     /// The strategies its tab has armed on its drawings.
     pub armed: Vec<quantick_session::strategy_reading::ArmedReading<quantick_drawings::DrawingId>>,
 }

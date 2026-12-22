@@ -234,7 +234,7 @@ const CAPTURE_OVERRIDES: &[(&str, &str)] = &[
         "QUANTICK_TRADING_LOCK_DAY",
     ),
     (
-        quantick_strategy::presets::STRATEGIES_FILE,
+        quantick_stores::strategy_bank::STRATEGIES_FILE,
         "QUANTICK_STRATEGY_PRESETS",
     ),
     (

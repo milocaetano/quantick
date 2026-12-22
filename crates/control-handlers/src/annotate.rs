@@ -24,6 +24,7 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
+    pane::PaneSide,
     quick_range::{Action, Owner, PlaceRequest, RangeContext},
 };
 use quantick_control::registry::CapabilityDescriptor;
@@ -74,38 +75,7 @@ use quantick_drawings::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::tabs::{TabDirectory, tab_index};
-
-/// Which pane of a tab an annotation lands on: the flow pane, or a context
-/// chart by its slot in the stack, top to bottom from `0`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PaneSide {
-    Flow,
-    Time(usize),
-}
-
-pub fn annotated_side(side: quantick_chart_interaction::pane::PaneSide) -> PaneSide {
-    match side {
-        quantick_chart_interaction::pane::PaneSide::Flow => PaneSide::Flow,
-        quantick_chart_interaction::pane::PaneSide::Time(slot) => PaneSide::Time(slot),
-    }
-}
-
-pub fn pane_side(side: PaneSide) -> quantick_chart_interaction::pane::PaneSide {
-    match side {
-        PaneSide::Flow => quantick_chart_interaction::pane::PaneSide::Flow,
-        PaneSide::Time(slot) => quantick_chart_interaction::pane::PaneSide::Time(slot),
-    }
-}
-
-impl From<PaneSide> for PaneSideDto {
-    fn from(side: PaneSide) -> Self {
-        match side {
-            PaneSide::Flow => Self::Flow,
-            PaneSide::Time(_) => Self::Time,
-        }
-    }
-}
+use crate::tabs::{TabDirectory, pane_side_dto, tab_index};
 
 /// One chart pane as an annotation lands on it: the series its anchors
 /// resolve against, and its marks.
@@ -626,7 +596,7 @@ fn place<H: AnnotateOwner + ?Sized, A: JournalAccess>(
         annotation_id: WireU64::new(annotation_id),
         tab_id: WireU64::new(tab_id),
         pane_id: WireU64::new(pane_id),
-        pane_side: side.into(),
+        pane_side: pane_side_dto(side),
         tool_id: tool.id().to_owned(),
         anchors: resolved,
         author: acting_author(actor),
@@ -849,7 +819,7 @@ fn quick_range_chart_input(request: &PlaceRequest, side: PaneSide) -> Option<Cha
     Some(ChartAnnotationInput {
         target: Some(AnnotationTarget {
             tab_id: Some(WireU64::new(request.context.owner.tab)),
-            pane_side: Some(side.into()),
+            pane_side: Some(pane_side_dto(side)),
             pane_slot,
         }),
         anchors,
@@ -1031,7 +1001,7 @@ fn chart_result(
         annotation_id: WireU64::new(annotation_id),
         tab_id: WireU64::new(tab_id),
         pane_id: WireU64::new(pane_id),
-        pane_side: side.into(),
+        pane_side: pane_side_dto(side),
         tool_id: tool.id().to_owned(),
         anchors,
         author: acting_author(actor),

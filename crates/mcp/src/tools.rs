@@ -29,7 +29,7 @@ mod list;
 mod schema;
 
 use discovery::{describe_index, described, newest_registered_version, search};
-pub use list::{tools, tools_with_recovery, tools_with_sensitive_edits};
+pub use list::{tools, tools_with_sensitive_edits};
 
 pub const DESCRIBE: &str = "quantick_describe";
 pub const GET_SNAPSHOT: &str = "quantick_get_snapshot";

@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
     ResolvedTheme,
-    color::RgbaExt,
     contrast::{contrast_ratio, relative_luminance},
     palette,
 };

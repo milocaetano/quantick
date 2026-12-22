@@ -2,7 +2,7 @@
 
 use crate::{
     PremultipliedRgba,
-    color::{RgbaExt, opaque, with_opacity},
+    color::{opaque, with_opacity},
 };
 
 pub const INK_WHITE_MIX: f32 = 0.45;

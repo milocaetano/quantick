@@ -48,6 +48,7 @@ mod plugins_tests;
 mod scratch;
 pub mod script_alarms;
 pub mod script_library;
+pub mod strategy_bank;
 pub mod symbol_catalog;
 pub mod symbols_file;
 pub mod ui_state;

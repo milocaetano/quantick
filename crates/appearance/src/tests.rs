@@ -1,5 +1,5 @@
 use super::*;
-use color::{RgbaExt, WHITE};
+use color::WHITE;
 
 #[test]
 fn light_profile_source_reproduces_reference_fill_without_reapplying_its_alpha() {

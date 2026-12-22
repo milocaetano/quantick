@@ -9,7 +9,7 @@ use quantick_control::{
     registry::{ModuleDescriptor, RegistryError},
     wire::WireU64,
 };
-use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
+use quantick_control_host::projection::ProjectionRegistryError;
 use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
 use quantick_control_wire::appearance::{
     APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
@@ -66,17 +66,11 @@ pub fn register<H: OpenTabs<Workspace: AppearanceRead> + ?Sized + 'static>(
     )?;
     registry.register_scope(crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?, module, 1,
         "Appearance state", "Bounded active TOML, paint revision, source and last-known persistence status; no filesystem paths.",
-        &["observe", "observe.workspace"], project::<H>)
+        &["observe", "observe.workspace"], |host, _| snapshot(host))
 }
 fn revision<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(host: &H) -> (u64, bool) {
     let store = host.workspace_reads().appearance_store();
     (store.inspection_revision(), store.writes_enabled())
-}
-fn project<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(
-    host: &H,
-    _: CaptureContext,
-) -> AppearanceSnapshot {
-    snapshot(host)
 }
 pub fn snapshot<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(host: &H) -> AppearanceSnapshot {
     state(host.workspace_reads().appearance_store())

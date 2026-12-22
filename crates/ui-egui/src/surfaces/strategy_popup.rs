@@ -1,9 +1,10 @@
 //! Paint the strategy form and emit field intents; bank IO stays host-owned.
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::theme;
-use quantick_strategy::sound::{AlertSound, SoundCategory};
 use eframe::egui;
+use quantick_stores::strategy_bank::{STRATEGIES_FILE, StrategyBank};
 use quantick_strategy::presets::{self, Kind, PRESET_FIELDS, PresetField};
+use quantick_strategy::sound::{AlertSound, SoundCategory};
 use quantick_ui_model::{
     UpdateSession,
     strategy_popup::{Effects, Field, Intent, Model},
@@ -14,15 +15,13 @@ pub(crate) type StrategyPopupSurface = super::Adapter<Model, View>;
 const ARM_DIALOG_BODY_SCREEN_FRACTION: f32 = 0.45;
 const ARM_DIALOG_MIN_BODY_PT: f32 = 200.0;
 pub(crate) struct View {
-    pub bank: presets::StrategyBank,
+    pub bank: StrategyBank,
     initialized: bool,
 }
 impl Default for View {
     fn default() -> Self {
         Self {
-            bank: presets::StrategyBank::load_from(crate::store_home::path(
-                presets::STRATEGIES_FILE,
-            )),
+            bank: StrategyBank::load_from(crate::store_home::path(STRATEGIES_FILE)),
             initialized: false,
         }
     }

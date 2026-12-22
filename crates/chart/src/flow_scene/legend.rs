@@ -5,7 +5,7 @@
 //! and it stands down rather than print over a stack of indicator chips.
 
 use crate::flow_words::legend::{LegendGlyph, legend_entries};
-use quantick_appearance::color::{RgbaExt, TRANSPARENT};
+use quantick_appearance::color::TRANSPARENT;
 use quantick_appearance::scene::{Align, Mesh, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba};
 use quantick_orderflow::config::BubbleColors;

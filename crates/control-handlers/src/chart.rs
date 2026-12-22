@@ -24,7 +24,7 @@ use quantick_control::{
     registry::ModuleDescriptor,
     wire::{WireU64, canonical_decimal, wire_usize},
 };
-use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
+use quantick_control_host::projection::ProjectionRegistryError;
 use quantick_control_wire::chart::{
     BarProgressSnapshot, BarProvenanceContext, BarSnapshot, BarStateDto, ChartCoverage,
     ChartPaneSnapshot, ChartSnapshot, ChartWindowPage, ChartWindowQuery, ChartWindowSelection,
@@ -227,7 +227,7 @@ where
             title: "Chart".to_owned(),
             description: "Pane framing, bar construction, and visible market coverage.".to_owned(),
         },
-        revision::<H>,
+        snapshot::<H>,
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?,
@@ -236,19 +236,8 @@ where
         "Chart summary",
         "Reports every pane's bar rule, revisions, viewport, price range, and coverage.",
         &["observe", "observe.market", "observe.chart"],
-        project::<H>,
+        |app, _| snapshot(app),
     )
-}
-
-fn revision<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(app: &H) -> ChartSnapshot {
-    snapshot(app)
-}
-
-fn project<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
-    app: &H,
-    _context: CaptureContext,
-) -> ChartSnapshot {
-    snapshot(app)
 }
 
 /// Every pane's summary, tab by tab.

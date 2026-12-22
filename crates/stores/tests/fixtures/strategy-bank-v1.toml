@@ -1,0 +1,42 @@
+version = 1
+
+[presets."BF compra"]
+trigger = "force_bar"
+side = "buy"
+quantity = "1"
+window = 20
+min_factor = "1.5"
+max_factor = "2.5"
+min_range = "100"
+tp_mult = "1.0"
+sl_mult = "1.0"
+rearm = "one_shot"
+on_break = "ignore"
+alarm = false
+alarm_when = "on_close"
+alarm_share_percent = 70
+alarm_repeat = "once_per_bar"
+alarm_cooldown_secs = 30
+alarm_sound = "information"
+alarm_only = false
+
+[presets."sell alarm"]
+trigger = "force_bar"
+side = "sell"
+quantity = "1"
+window = 20
+min_factor = "1.5"
+max_factor = "2.5"
+min_range = "100"
+tp_mult = "1.0"
+sl_mult = "1.0"
+rearm = "one_shot"
+on_break = "ignore"
+alarm = true
+alarm_when = "share"
+alarm_share_percent = 70
+alarm_repeat = "cooldown"
+alarm_cooldown_secs = 45
+alarm_sound = "rainforest"
+alarm_play_secs = 8
+alarm_only = false

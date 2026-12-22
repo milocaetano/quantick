@@ -6,7 +6,7 @@ use crate::chrome_widgets::{
     add_button, add_row, feed_popup, icon_button, layout_strip_chrome, layout_strip_tab,
     layout_tab_width, market_chip, toolbar_separator, vector_icon,
 };
-use crate::color::{RgbaExt, WHITE};
+use crate::color::WHITE;
 use crate::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, texts};
 use crate::{FontRole, PremultipliedRgba, Token, Typography};
 

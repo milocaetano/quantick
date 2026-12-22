@@ -18,7 +18,7 @@ use quantick_control::{
     registry::ModuleDescriptor,
     wire::{WireU64, wire_usize},
 };
-use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
+use quantick_control_host::projection::ProjectionRegistryError;
 use quantick_control_wire::health::{
     DrainTimeSnapshot, FeedIntegritySnapshot, FlowDiagnosisSnapshot, FrameHealthSnapshot,
     HealthSnapshot, IndicatorHealthRead, LoadingTaskSnapshot, MODULE_ID, PaneHealthSnapshot,
@@ -117,7 +117,7 @@ where
             "observe.indicators",
             "observe.orderflow",
         ],
-        project::<H>,
+        |host, _| snapshot(host),
     )
 }
 
@@ -125,13 +125,6 @@ fn revision<H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized>(
     host: &H,
 ) -> Vec<TabHealthRevisionKey> {
     snapshot(host).revision_keys(H::HIGH_LAG_MS)
-}
-
-fn project<H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized>(
-    host: &H,
-    _context: CaptureContext,
-) -> HealthSnapshot {
-    snapshot(host)
 }
 
 /// The health summary as the window reads now.
