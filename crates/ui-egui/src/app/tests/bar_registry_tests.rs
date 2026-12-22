@@ -504,6 +504,10 @@ fn show_as_trades_refused_toasts_the_selectors_reason() {
 fn the_bar_switch_hand_call_recuts_its_pane_and_toasts_a_refusal() {
     let (mut app, _commands) = app_with_history(20);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+    // The context pane is built by the frames after the layout change.
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
     let request = quantick_ui_model::bar_switch::BarSwitchRequest {
         tab: app.runtime.tabs.active_id(),
         side: PaneSide::Time(0),
