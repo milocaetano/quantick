@@ -17,7 +17,7 @@
 use std::cell::Cell;
 
 use quantick_appearance::PremultipliedRgba;
-use quantick_appearance::color::{RgbaExt, TRANSPARENT};
+use quantick_appearance::color::TRANSPARENT;
 use quantick_appearance::scene::{Quads, ScenePrim};
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_unit};
 use quantick_orderflow::projection::{EventBand, marker_band};

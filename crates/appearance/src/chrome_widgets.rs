@@ -6,7 +6,7 @@
 //! theme owns them and [`Ink::Rgba`] where a control fixes its own contrast.
 
 use crate::chrome_scene::{centre, centred, shrunk};
-use crate::color::{RgbaExt, WHITE};
+use crate::color::WHITE;
 use crate::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
 use crate::{FontFamily, FontRole, PremultipliedRgba, Token, Typography};
 

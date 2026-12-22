@@ -1,6 +1,5 @@
 //! The badge of a bot riding a drawing: the sentence it reads and the scene
 //! that paints it over the band.
-use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, ResolvedTheme, Token};
 use quantick_drawings::DrawingId;

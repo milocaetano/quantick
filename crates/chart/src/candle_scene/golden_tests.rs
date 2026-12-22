@@ -1,7 +1,7 @@
 //! Golden tests for candle depth-clear, lit-flow casing plates, and candle
 //! aggression summary dots.
 
-use quantick_appearance::color::{PremultipliedRgba, RgbaExt as _};
+use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::ScenePrim;
 use quantick_appearance::{ResolvedTheme, Token};
 use quantick_orderflow::projection::CandleDot;

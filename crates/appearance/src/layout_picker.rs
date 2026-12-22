@@ -6,7 +6,7 @@
 //! can, never less than [`FILL_CONTRAST`], or gives way to a wider edge.
 //! Graded headless; the painter only reads the bytes.
 
-use crate::color::{RgbaExt, with_opacity};
+use crate::color::with_opacity;
 use crate::contrast::{contrast_ratio, legible_at, over};
 use crate::{PremultipliedRgba, ResolvedTheme, Token};
 

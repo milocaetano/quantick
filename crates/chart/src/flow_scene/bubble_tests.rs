@@ -8,7 +8,6 @@ use super::bubble::{
 use super::bubble_support::bookmap_colors;
 use super::preview::{PreviewBubble, preview_bubble};
 use quantick_appearance::PremultipliedRgba;
-use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::scene::{Ink, Mesh, ScenePrim};
 use quantick_engine::Side;
 use quantick_orderflow::config::DEFAULT_READABLE_MIN_RADIUS;

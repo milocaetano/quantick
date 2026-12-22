@@ -1,7 +1,7 @@
 //! The tape's best bid and best ask: bold stepped lines over its book.
 
 use quantick_appearance::Token;
-use quantick_appearance::color::{PremultipliedRgba, RgbaExt};
+use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke};
 use quantick_orderflow::config::BubbleColors;
 use quantick_orderflow::projection::{bbo_hidden_caption, bbo_strokes, bbo_zoom_needed};
