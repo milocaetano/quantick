@@ -334,6 +334,21 @@ pub const CONVERTED: &[Converted] = &[
         retired: &["ReplayHost"],
     },
     Converted {
+        family: "ledger",
+        files: &[
+            "crates/control-handlers/src/journal_sessions.rs",
+            "crates/control-handlers/src/session_reports.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "spec_descriptor",
+            "PaperHost",
+        ],
+        retired: &[],
+    },
+    Converted {
         family: "strategy_describe",
         files: &["crates/control-handlers/src/strategy_describe.rs"],
         refused: &["lent_host!", ".register(", "register_outside_replay"],
@@ -491,6 +506,45 @@ pub const CONVERTED: &[Converted] = &[
     Converted {
         family: "native_window",
         files: &["crates/control-handlers/src/native_window.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "market_palette",
+        files: &["crates/control-handlers/src/market_palette.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "register_typed_outside_replay",
+            "journal_answer",
+            "spec_descriptor",
+        ],
+        retired: &["MarketPaletteHost", "UiCommand::ShowMarketPalette"],
+    },
+    Converted {
+        family: "contract_roll",
+        files: &[
+            "crates/control-handlers/src/contract_roll.rs",
+            "crates/control-handlers/src/contract_roll/unlisted.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "recovery",
+        files: &["crates/control-handlers/src/recovery.rs"],
         refused: &[
             "lent_host!",
             ".register(",

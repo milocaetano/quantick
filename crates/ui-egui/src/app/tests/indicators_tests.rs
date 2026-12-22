@@ -1,5 +1,4 @@
 use super::*;
-use quantick_chart::indicator_registry::TabSlot;
 use quantick_stores::indicator_state::SavedPlotStyleExt;
 
 fn selected_cvd_line() -> (AppHarness, usize, egui::Pos2) {
@@ -627,18 +626,13 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
     let app = h.state_mut();
     assert_eq!(app.active_tab().focused_side(), PaneSide::Flow);
 
-    let target = TabSlot {
-        workspace: quantick_shell_runtime::workspace_runtime::WORKSPACE_ID,
-        pane: app.active_tab().pane(PaneSide::Time(0)).id,
-        tab: app.runtime.tabs.active_id(),
-        side: PaneSide::Time(0),
-        slot,
-    };
+    let tab = app.runtime.tabs.active_id();
     app.indicator_wiring().apply_indicator_legend_action(
-        target.tab,
-        target.side,
-        crate::indicator_legend::LegendAction::ToggleHidden(target.slot),
+        tab,
+        PaneSide::Time(0),
+        crate::indicator_legend::LegendAction::ToggleHidden(slot),
     );
+    app.service_indicator_requests();
     assert!(
         app.active_tab()
             .time_pane()
@@ -649,9 +643,9 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
         "the time pane's own slot was toggled, focus notwithstanding"
     );
     app.indicator_wiring().apply_indicator_legend_action(
-        target.tab,
-        target.side,
-        crate::indicator_legend::LegendAction::OpenSettings(target.slot),
+        tab,
+        PaneSide::Time(0),
+        crate::indicator_legend::LegendAction::OpenSettings(slot),
     );
     assert!(
         app.surfaces

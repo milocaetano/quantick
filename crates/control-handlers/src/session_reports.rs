@@ -1,13 +1,14 @@
 //! Report gestures docked outside replay; the paper owner resolves their scope.
-use crate::call::{answer, parse};
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
+use crate::journal_sessions::Ledger;
+use crate::lend::Lend;
 use quantick_control::{
-    envelope::ActorContext,
     error::{ControlError, codes},
     registry::RegistryError,
     wire::{WireU64, canonical_decimal},
 };
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{admission::known_error, journal::NewEvent};
 use quantick_control_wire::session_reports::{
     EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
@@ -28,176 +29,183 @@ use quantick_paper::report::{
     snapshot::{ReportChange, ReportReadout},
 };
 use quantick_session::paper::SharedChange;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::{notify::NotifyAccess, trade::PaperHost};
-
+/// Dock `session.report.open`.
+///
+/// # Errors
+/// The capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
-    A: NotifyAccess,
+    H: Lend<Ledger> + ?Sized,
+    A: JournalAccess,
 {
-    registry.register_outside_replay(
-        spec_descriptor::<ReportInput, ReportOutput>(&REPORT_OPEN),
-        open,
-    )
+    dock_call::<ReportInput, H, A>(registry)
 }
 
-fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: ReportInput = parse(value)?;
-    let mut owner = host.paper();
-    let tz = owner.journal_timezone();
-    let dir = owner.journal_scope().dir;
-    let desk = owner.active_desk_mut().ok_or_else(|| {
-        let mut error = known_error(
-            codes::CAPABILITY_UNAVAILABLE,
-            "no active Trades ledger",
-            false,
+/// `session.report.open`: scope or read the active ledger's report.
+impl<H: Lend<Ledger> + ?Sized> Call<H> for ReportInput {
+    type Input = Self;
+    type Answer = ReportOutput;
+    /// A report that changed journals itself; an inspection journals nothing.
+    const SPEC: CallSpec = CallSpec::untraced(REPORT_OPEN);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<ReportOutput, ControlError> {
+        let mut owner = host.lend();
+        let tz = owner.journal_timezone();
+        let dir = owner.journal_scope().dir;
+        let desk = owner.active_desk_mut().ok_or_else(|| {
+            let mut error = known_error(
+                codes::CAPABILITY_UNAVAILABLE,
+                "no active Trades ledger",
+                false,
+            );
+            error.context.details = Some(json!({"code": "no_ledger"}));
+            error
+        })?;
+        let inspect_only = matches!(
+            input,
+            ReportInput::Sources { sources: None } | ReportInput::Inspect {}
         );
-        error.context.details = Some(json!({"code": "no_ledger"}));
-        error
-    })?;
-    let inspect_only = matches!(
-        input,
-        ReportInput::Sources { sources: None } | ReportInput::Inspect {}
-    );
-    let mut picked = None;
-    let output = match input {
-        ReportInput::Sources { sources } => {
-            if sources.as_ref().is_some_and(|sources| sources.len() > 5) {
-                return Err(ControlError::invalid_request(
-                    "at most five source selectors are allowed",
-                ));
-            }
-            let sources = sources.map(|sources| {
-                sources.into_iter().fold(
-                    quantick_paper::report::SourceSelection::default(),
-                    |selection, source| {
-                        selection.union(crate::journal_sessions::source_filter(source))
-                    },
-                )
-            });
-            report(desk, "sources", sources.map(ReportChange::Sources), tz)?
-        }
-        ReportInput::Inspect {} => report(desk, "inspect", None, tz)?,
-        ReportInput::Symbols { symbols } => {
-            let known = journals::symbols(&dir);
-            if let Some(unknown) = symbols.iter().find(|symbol| !known.contains(symbol)) {
-                let mut error = invalid("unknown_symbol", &format!("no journal holds {unknown}"));
-                error.context.details = Some(json!({"code": "unknown_symbol", "symbols": known}));
-                return Err(error);
-            }
-            let change = ReportChange::Symbols(symbols.into_iter().collect());
-            report(desk, "symbols", Some(change), tz)?
-        }
-        ReportInput::Merge { currency: None } => {
-            report(desk, "merge", Some(ReportChange::Merge(None)), tz)?
-        }
-        ReportInput::Merge {
-            currency: Some(code),
-        } => {
-            let before = desk.report_change(None, tz).merge.request;
-            let currency = Currency::new(&code);
-            let view = desk.report_change(Some(ReportChange::Merge(currency.clone())), tz);
-            let Some(currency) =
-                currency.filter(|currency| view.merge.currencies.contains(currency))
-            else {
-                desk.report_change(Some(ReportChange::Merge(before)), tz);
-                let offered: Vec<&str> = view.merge.currencies.iter().map(Currency::code).collect();
-                let mut error = invalid("invalid_currency", &format!("{code} is not on offer"));
-                error.context.details =
-                    Some(json!({"code": "invalid_currency", "currencies": offered}));
-                return Err(error);
-            };
-            desk.account_mut()
-                .pick_pnl(PnlPick::MergeCurrency(currency.clone()));
-            picked = Some(currency);
-            readout(view, "merge", tz)
-        }
-        ReportInput::Days { days } => {
-            let days = DaySet::parse_list(&days)
-                .map_err(|error| invalid("invalid_dates", &error.to_string()))?;
-            report(desk, "days", Some(ReportChange::Days(days)), tz)?
-        }
-        ReportInput::ClearDates {} => report(
-            desk,
-            "clear_dates",
-            Some(ReportChange::Days(DaySet::default())),
-            tz,
-        )?,
-        ReportInput::Period { period } => {
-            let period = (period.len() <= 16)
-                .then(|| {
-                    ReportPeriod::PILLS
-                        .into_iter()
-                        .find(|preset| preset.label().eq_ignore_ascii_case(&period))
-                        .or_else(|| parse_period(&period).map(ReportPeriod::Custom))
-                })
-                .flatten()
-                .ok_or_else(|| {
-                    invalid(
-                        "invalid_period",
-                        "Choose a report preset or a positive duration.",
+        let mut picked = None;
+        let output = match input {
+            ReportInput::Sources { sources } => {
+                if sources.as_ref().is_some_and(|sources| sources.len() > 5) {
+                    return Err(ControlError::invalid_request(
+                        "at most five source selectors are allowed",
+                    ));
+                }
+                let sources = sources.map(|sources| {
+                    sources.into_iter().fold(
+                        quantick_paper::report::SourceSelection::default(),
+                        |selection, source| {
+                            selection.union(crate::journal_sessions::source_filter(source))
+                        },
                     )
-                })?;
-            report(desk, "period", Some(ReportChange::Period(period)), tz)?
-        }
-        ReportInput::Ordinary {} => {
-            desk.reset_report();
-            let symbol = desk.account().symbol();
-            ReportOutput::Ordinary {
-                action: "ordinary".to_owned(),
-                title: "Sim live, all time".to_owned(),
-                symbol: (!symbol.is_empty()).then(|| symbol.to_owned()),
+                });
+                report(desk, "sources", sources.map(ReportChange::Sources), tz)?
             }
-        }
-        ReportInput::Session { session } => {
-            let session = key(session)?;
-            scoped(
+            ReportInput::Inspect {} => report(desk, "inspect", None, tz)?,
+            ReportInput::Symbols { symbols } => {
+                let known = journals::symbols(&dir);
+                if let Some(unknown) = symbols.iter().find(|symbol| !known.contains(symbol)) {
+                    let mut error =
+                        invalid("unknown_symbol", &format!("no journal holds {unknown}"));
+                    error.context.details =
+                        Some(json!({"code": "unknown_symbol", "symbols": known}));
+                    return Err(error);
+                }
+                let change = ReportChange::Symbols(symbols.into_iter().collect());
+                report(desk, "symbols", Some(change), tz)?
+            }
+            ReportInput::Merge { currency: None } => {
+                report(desk, "merge", Some(ReportChange::Merge(None)), tz)?
+            }
+            ReportInput::Merge {
+                currency: Some(code),
+            } => {
+                let before = desk.report_change(None, tz).merge.request;
+                let currency = Currency::new(&code);
+                let view = desk.report_change(Some(ReportChange::Merge(currency.clone())), tz);
+                let Some(currency) =
+                    currency.filter(|currency| view.merge.currencies.contains(currency))
+                else {
+                    desk.report_change(Some(ReportChange::Merge(before)), tz);
+                    let offered: Vec<&str> =
+                        view.merge.currencies.iter().map(Currency::code).collect();
+                    let mut error = invalid("invalid_currency", &format!("{code} is not on offer"));
+                    error.context.details =
+                        Some(json!({"code": "invalid_currency", "currencies": offered}));
+                    return Err(error);
+                };
+                desk.account_mut()
+                    .pick_pnl(PnlPick::MergeCurrency(currency.clone()));
+                picked = Some(currency);
+                readout(view, "merge", tz)
+            }
+            ReportInput::Days { days } => {
+                let days = DaySet::parse_list(&days)
+                    .map_err(|error| invalid("invalid_dates", &error.to_string()))?;
+                report(desk, "days", Some(ReportChange::Days(days)), tz)?
+            }
+            ReportInput::ClearDates {} => report(
                 desk,
-                &dir,
+                "clear_dates",
+                Some(ReportChange::Days(DaySet::default())),
                 tz,
-                ReportRequest::Session { session, day: None },
-            )?
+            )?,
+            ReportInput::Period { period } => {
+                let period = (period.len() <= 16)
+                    .then(|| {
+                        ReportPeriod::PILLS
+                            .into_iter()
+                            .find(|preset| preset.label().eq_ignore_ascii_case(&period))
+                            .or_else(|| parse_period(&period).map(ReportPeriod::Custom))
+                    })
+                    .flatten()
+                    .ok_or_else(|| {
+                        invalid(
+                            "invalid_period",
+                            "Choose a report preset or a positive duration.",
+                        )
+                    })?;
+                report(desk, "period", Some(ReportChange::Period(period)), tz)?
+            }
+            ReportInput::Ordinary {} => {
+                desk.reset_report();
+                let symbol = desk.account().symbol();
+                ReportOutput::Ordinary {
+                    action: "ordinary".to_owned(),
+                    title: "Sim live, all time".to_owned(),
+                    symbol: (!symbol.is_empty()).then(|| symbol.to_owned()),
+                }
+            }
+            ReportInput::Session { session } => {
+                let session = key(session)?;
+                scoped(
+                    desk,
+                    &dir,
+                    tz,
+                    ReportRequest::Session { session, day: None },
+                )?
+            }
+            ReportInput::Day { session, day } => {
+                let request = ReportRequest::Session {
+                    session: key(session)?,
+                    day: Some(civil_day(&day)?),
+                };
+                scoped(desk, &dir, tz, request)?
+            }
+            ReportInput::WholeDay { origin, day } => {
+                let request = ReportRequest::Day {
+                    origin: report_origin(origin),
+                    day: civil_day(&day)?,
+                };
+                scoped(desk, &dir, tz, request)?
+            }
+            ReportInput::Tag { origin, tag } => {
+                let origin = report_origin(origin);
+                scoped(desk, &dir, tz, ReportRequest::Tag { origin, tag })?
+            }
+        };
+        if picked.is_some() {
+            // Merge all's next default, saved and fanned out like the ticket's switch.
+            owner.persist(SharedChange::RiskSettings);
         }
-        ReportInput::Day { session, day } => {
-            let request = ReportRequest::Session {
-                session: key(session)?,
-                day: Some(civil_day(&day)?),
-            };
-            scoped(desk, &dir, tz, request)?
+        if !inspect_only {
+            cx.access.record_event(NewEvent::by(
+                quantick_control_wire::session::MODULE_ID,
+                EVENT_KIND,
+                cx.actor,
+                json!({"report": answer(&output)?}),
+            ));
         }
-        ReportInput::WholeDay { origin, day } => {
-            let request = ReportRequest::Day {
-                origin: report_origin(origin),
-                day: civil_day(&day)?,
-            };
-            scoped(desk, &dir, tz, request)?
-        }
-        ReportInput::Tag { origin, tag } => {
-            let origin = report_origin(origin);
-            scoped(desk, &dir, tz, ReportRequest::Tag { origin, tag })?
-        }
-    };
-    if picked.is_some() {
-        // Merge all's next default, saved and fanned out like the ticket's switch.
-        owner.persist(SharedChange::RiskSettings);
+        Ok(output)
     }
-    let result = answer(&output)?;
-    if !inspect_only {
-        access.record_event(NewEvent::by(
-            quantick_control_wire::session::MODULE_ID,
-            EVENT_KIND,
-            actor,
-            json!({"report": result}),
-        ));
-    }
-    Ok(result)
 }
 
 fn invalid(code: &str, message: &str) -> ControlError {

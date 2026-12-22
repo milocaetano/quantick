@@ -5,7 +5,7 @@ use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
 use crate::pane::PaneSide;
 use eframe::egui;
-use quantick_shell_runtime::workspace_owners as owners;
+use quantick_shell_runtime::{indicator_ops::legend_step, workspace_owners as owners};
 use quantick_ui_model::indicator_settings::Change;
 use quantick_ui_model::{indicator_layout::IndicatorEdit, indicator_manager::LegendOutcome};
 use smallvec::SmallVec;
@@ -55,16 +55,11 @@ impl IndicatorWiring<'_> {
         side: PaneSide,
         action: LegendAction,
     ) {
-        match quantick_shell_runtime::indicator_ops::apply_legend_action(
-            self.runtime,
-            tab_id,
-            side,
-            action,
-        ) {
+        let (outcome, call) = legend_step(self.runtime, (tab_id, side), action);
+        self.runtime.indicators.hand_calls.extend(call);
+        match outcome {
             LegendOutcome::None => {}
-            LegendOutcome::Settings(intent) => {
-                self.surfaces.indicator_settings.update(intent);
-            }
+            LegendOutcome::Settings(intent) => _ = self.surfaces.indicator_settings.update(intent),
             LegendOutcome::Edit(edit) => self.apply_indicator_edit(edit),
         }
     }
@@ -111,7 +106,7 @@ impl IndicatorWiring<'_> {
                 )];
             }
         }
-        Vec::new()
+        std::mem::take(&mut self.runtime.indicators.hand_calls)
     }
 
     pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) {

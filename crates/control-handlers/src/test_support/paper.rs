@@ -18,6 +18,12 @@ impl PaperHost for FakeWindow {
     }
 }
 
+impl crate::lend::Lend<crate::journal_sessions::Ledger> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn PaperOwner + '_> {
+        Box::new(NoDesk)
+    }
+}
+
 /// A paper owner with no chart open and an empty journal it never writes.
 pub(crate) struct NoDesk;
 

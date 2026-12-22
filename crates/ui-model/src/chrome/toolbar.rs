@@ -1,6 +1,6 @@
 //! Toolbar state and availability, independent of painting and host effects.
 use crate::command::UiCommand;
-use quantick_control_wire::{command::Invoke, workspace};
+use quantick_control_wire::{command::Invoke, market_palette, workspace};
 use quantick_engine::Side;
 use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
@@ -131,7 +131,6 @@ impl ToolbarAction {
         match self {
             Self::LoadHistory(reach) => Some(UiCommand::History(HistoryAct::Press(reach))),
             Self::CancelHistory => Some(UiCommand::History(HistoryAct::Cancel)),
-            Self::SwitchMarket => Some(UiCommand::switch_market()),
             _ => None,
         }
     }
@@ -141,6 +140,7 @@ impl ToolbarAction {
     pub fn invoke(self) -> Option<Invoke> {
         match self {
             Self::SetLayout(preset) => Some(workspace::apply_preset(preset.id)),
+            Self::SwitchMarket => Some(market_palette::show_palette(true)),
             _ => None,
         }
     }

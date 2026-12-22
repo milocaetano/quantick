@@ -216,7 +216,7 @@ pub(super) fn apply_scenario_hooks(owners: WorkspaceCalls<'_>) {
     owners
         .chrome
         .harness
-        .apply_replay_restart(&mut owners.runtime.tabs, owners.config);
+        .apply_replay_restart(&mut owners.runtime.tabs);
 }
 
 /// The `QUANTICK_VENUE_HISTORY_DEMO` hook: a venue candle prefix in front

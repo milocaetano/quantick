@@ -8,6 +8,7 @@ use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::PersistError;
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::codes;
 use quantick_control_wire::market_palette::default_bar_size;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
@@ -18,6 +19,7 @@ use quantick_stores::market_list::{
 };
 use quantick_stores::workspaces::WorkspaceBook;
 use quantick_workspace::write_refusal::refuse_test_writes;
+use serde_json::Value;
 
 const UNAVAILABLE_MESSAGE: &str = "markets cannot be opened here";
 
@@ -140,8 +142,8 @@ impl crate::TabDirectory for LentBook<'_> {
     }
 }
 
-impl MarketPaletteHost for Host {
-    fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
+impl Lend<MarketPalette> for Host {
+    fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
         self.lends_palette
             .then(|| Box::new(self) as Box<dyn MarketPaletteOwner>)
     }
@@ -291,10 +293,9 @@ impl MarketTabHost for Host {
 /// What [`MarketTabs::open_tab`] records for an open that names no bar.
 const INHERITED: &str = "inherited";
 
-type Handler = fn(&mut Host, &mut FakeAccess, &ActorContext, &Value) -> Result<Value, ControlError>;
-
-fn call(handler: Handler, host: &mut Host, value: Value) -> Result<Value, ControlError> {
-    handler(
+/// Call `C` on `host` as an agent, decoded and encoded as the dock does.
+fn call<C: Call<Host>>(host: &mut Host, value: Value) -> Result<Value, ControlError> {
+    crate::call::handler::<C, Host, FakeAccess>()(
         host,
         &mut FakeAccess::with_budget(0),
         &FakeWindow::assistant(),
@@ -302,11 +303,20 @@ fn call(handler: Handler, host: &mut Host, value: Value) -> Result<Value, Contro
     )
 }
 
+/// `market.palette.open` on `host` as `actor` asks it.
+fn palette_call(
+    host: &mut Host,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    value: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<MarketPaletteOpenInput, Host, FakeAccess>()(host, access, actor, value)
+}
+
 #[test]
 fn the_same_market_bar_and_workspace_focuses_the_tab_and_opens_nothing() {
     let mut host = Host::new();
-    let answer = call(
-        open_call,
+    let answer = call::<MarketOpenInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "BTCUSDT"}),
     )
@@ -322,8 +332,7 @@ fn the_same_market_bar_and_workspace_focuses_the_tab_and_opens_nothing() {
 #[test]
 fn another_bar_or_workspace_opens_a_second_tab_and_puts_it_on_the_workspace() {
     let mut host = Host::new();
-    let answer = call(
-        open_call,
+    let answer = call::<MarketOpenInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "BTCUSDT", "bar": "tick:0200",
             "workspace": "Swing", "background": true}),
@@ -360,8 +369,7 @@ fn another_bar_or_workspace_opens_a_second_tab_and_puts_it_on_the_workspace() {
 #[test]
 fn a_refused_workspace_opens_no_tab() {
     let mut host = Host::new();
-    let refused = call(
-        open_call,
+    let refused = call::<MarketOpenInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "PEPEUSDT", "workspace": "Gone"}),
     );
@@ -379,7 +387,7 @@ fn a_stranger_market_a_bad_bar_and_an_unknown_workspace_open_nothing() {
         serde_json::json!({"feed": "binance"}),
     ] {
         assert!(
-            call(open_call, &mut host, value.clone()).is_err(),
+            call::<MarketOpenInput>(&mut host, value.clone()).is_err(),
             "{value}"
         );
     }
@@ -394,7 +402,7 @@ fn removal_asks_the_catalog_then_waits_for_no_tab_to_show_the_market() {
     let mut host = Host::new();
     let remove_symbol = |host: &mut Host, symbol: &str| {
         let input = serde_json::json!({"feed": "binance", "symbol": symbol});
-        call(remove_call, host, input)
+        call::<CatalogRemoveInput>(host, input)
     };
     let refused = remove_symbol(&mut host, "BTCUSDT").unwrap_err().message;
     assert!(refused.contains("config file"), "{refused}");
@@ -547,8 +555,7 @@ fn a_market_without_a_bar_opens_on_the_inherited_one() {
     let mut host = Host::new();
     host.snapshot.venues[0].bar = None;
     host.snapshot.inherited_bar = Some("volume:7".to_owned());
-    let answer = call(
-        open_call,
+    let answer = call::<MarketOpenInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "PEPEUSDT"}),
     )
@@ -892,7 +899,7 @@ fn the_palette_rolls_through_the_roll_rule() {
 #[test]
 fn calls_without_a_palette_refuse_and_move_nothing() {
     let mut host = Host::new();
-    let snapshot = host.listed_markets();
+    let snapshot = listed_markets(&mut host);
     let choice = |symbol| {
         snapshot
             .choice(("binance", symbol), None, None, false)
@@ -900,7 +907,7 @@ fn calls_without_a_palette_refuse_and_move_nothing() {
     };
     let (pepe, btc) = (choice("PEPEUSDT"), choice("BTCUSDT"));
     host.lends_palette = false;
-    assert!(host.listed_markets().markets.is_empty(), "no list");
+    assert!(listed_markets(&mut host).markets.is_empty(), "no list");
     assert!(open(&mut host, &pepe).is_err(), "open");
     assert!(open(&mut host, &btc).is_err(), "focus by open");
     assert!(remove(&mut host, "binance", "PEPEUSDT").is_err(), "remove");
@@ -923,14 +930,14 @@ fn calls_without_a_palette_refuse_and_move_nothing() {
 #[test]
 fn a_window_without_a_palette_lends_nothing_and_refuses_showing() {
     struct Unavailable;
-    impl MarketPaletteHost for Unavailable {
-        fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
+    impl Lend<MarketPalette> for Unavailable {
+        fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
             None
         }
     }
     let mut host = Unavailable;
-    assert!(host.listed_markets().markets.is_empty());
-    assert!(host.market_palette().is_none());
+    assert!(listed_markets(&mut host).markets.is_empty());
+    assert!(Lend::<MarketPalette>::lend(&mut host).is_none());
 }
 
 /// What the sidecar file holds now.
@@ -944,11 +951,7 @@ fn sidecar(host: &Host) -> quantick_stores::symbols_file::AddedSymbols {
 fn an_add_lands_in_the_sidecar_and_a_refused_one_writes_nothing() {
     let mut host = Host::new();
     let add_symbol = |host: &mut Host, feed: &str, symbol: &str| {
-        call(
-            add_call,
-            host,
-            serde_json::json!({"feed": feed, "symbol": symbol}),
-        )
+        call::<CatalogAddInput>(host, serde_json::json!({"feed": feed, "symbol": symbol}))
     };
     for (row, feed, symbol, reason) in [
         ("config-declared", "binance", "BTCUSDT", "already offers"),
@@ -1009,7 +1012,7 @@ fn a_catalog_edit_whose_sidecar_write_fails_is_refused_with_its_code() {
 }
 
 fn list(host: &mut Host, value: Value) -> Result<Value, ControlError> {
-    call(list_call, host, value)
+    call::<MarketListInput>(host, value)
 }
 
 /// The rows of `answer`'s groups as `(heading, symbol)`.
@@ -1085,8 +1088,7 @@ fn a_command_query_and_a_window_without_a_palette_are_refused() {
     host.lends_palette = false;
     let refused = list(&mut host, serde_json::json!({})).unwrap_err();
     assert_eq!(refused.message, UNAVAILABLE_MESSAGE);
-    let refused = call(
-        add_call,
+    let refused = call::<CatalogAddInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "SOLUSDT"}),
     );
@@ -1115,4 +1117,87 @@ fn a_long_list_is_capped_and_counted() {
         "PEPEUSDT too"
     );
     assert_eq!(answer["truncated"], true);
+}
+
+/// Each palette command id reaches the call it names, and the trader's hand
+/// journals the row an agent's call does, as `HumanUi`: only the palette
+/// coming up journals one.
+#[test]
+fn each_palette_command_invokes_its_call_and_a_hand_journals_the_agents_row() {
+    use quantick_control::envelope::ActorKind;
+    use quantick_control_host::journal::NewEvent;
+    use quantick_control_wire::command::Invoke;
+    use quantick_control_wire::market_palette::show_palette;
+    let mut actions = ActionRegistry::<Host, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let market = |symbol: &str| (String::from("binance"), symbol.to_owned());
+    let open = MarketOpenInput {
+        feed: "binance".to_owned(),
+        symbol: "BTCUSDT".to_owned(),
+        bar: None,
+        workspace: None,
+        background: false,
+    };
+    let (feed, symbol) = market("SOLUSDT");
+    let add = CatalogAddInput { feed, symbol };
+    let (feed, symbol) = market("PEPEUSDT");
+    let remove = CatalogRemoveInput { feed, symbol };
+    let query = String::from("btc");
+    type Row = (Invoke, &'static str, fn(&Host) -> bool);
+    let rows: [Row; 5] = [
+        (Invoke::new(OPEN_COMMAND, &open), "market.open", |host| {
+            host.focused == [0]
+        }),
+        (show_palette(true), "market.palette.open", |host| {
+            host.palette == Some((String::new(), true))
+        }),
+        (
+            Invoke::new(CATALOG_ADD_COMMAND, &add),
+            "catalog.add",
+            |host| host.added.contains("binance", "SOLUSDT"),
+        ),
+        (
+            Invoke::new(CATALOG_REMOVE_COMMAND, &remove),
+            "catalog.remove",
+            |host| !host.added.contains("binance", "PEPEUSDT"),
+        ),
+        (
+            Invoke::new(LIST_COMMAND, &MarketListInput { query }),
+            "market.list",
+            |host| host.opened.is_empty() && host.palette.is_none(),
+        ),
+    ];
+    for (call, names, moved) in rows {
+        assert_eq!(call.id, names);
+        let action = actions.lookup(call.id, call.version).unwrap();
+        assert_eq!(action.descriptor.id.as_str(), names);
+        let [agent, hand] = [FakeWindow::assistant(), FakeWindow::trader()].map(|actor| {
+            let (mut host, mut access) = (Host::new(), FakeAccess::with_budget(0));
+            let answer = (action.handler)(&mut host, &mut access, &actor, &call.input);
+            assert!(moved(&host), "{names}: the call it names ran");
+            (answer.unwrap(), access.events)
+        });
+        let row = |event: &NewEvent| {
+            let kind = event.actor.as_ref().map(|actor| actor.kind);
+            let named = (event.module_id.clone(), event.kind.clone());
+            ((named, event.payload.clone()), kind)
+        };
+        let (agent_rows, hand_rows): (Vec<_>, Vec<_>) = (
+            agent.1.iter().map(row).collect(),
+            hand.1.iter().map(row).collect(),
+        );
+        assert_eq!(agent.0, hand.0, "{names}: one answer");
+        assert_eq!(
+            agent_rows.len(),
+            usize::from(names == "market.palette.open")
+        );
+        assert_eq!(agent_rows.len(), hand_rows.len(), "{names}");
+        for (agent, hand) in agent_rows.iter().zip(&hand_rows) {
+            assert_eq!(agent.0, hand.0, "{names}: the agent's row");
+            assert_eq!(
+                (agent.1, hand.1),
+                (Some(ActorKind::Agent), Some(ActorKind::HumanUi))
+            );
+        }
+    }
 }

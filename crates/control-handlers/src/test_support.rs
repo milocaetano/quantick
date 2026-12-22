@@ -50,6 +50,17 @@ pub(crate) const FAKE_DEFAULT_REACH: HistoryReach = HistoryReach::Sessions(9);
 /// those rolls onto.
 pub(crate) type FakeFeed<'a> = (&'a str, &'a [&'a str], &'a [(&'a str, &'a str)]);
 
+/// One call `C`, run on `host` as the registry runs its docked handler.
+#[cfg(test)]
+pub(crate) fn run_call<C: crate::call::Call<H>, H: ?Sized>(
+    host: &mut H,
+    access: &mut FakeAccess,
+    actor: &quantick_control::envelope::ActorContext,
+    input: &serde_json::Value,
+) -> Result<serde_json::Value, quantick_control::error::ControlError> {
+    crate::call::handler::<C, H, FakeAccess>()(host, access, actor, input)
+}
+
 /// A config over `feeds`.
 pub(crate) fn fake_config(feeds: &[FakeFeed<'_>]) -> AppConfig {
     let feeds: Vec<serde_json::Value> = feeds

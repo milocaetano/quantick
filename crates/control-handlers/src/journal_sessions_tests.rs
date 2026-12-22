@@ -5,9 +5,10 @@
 use quantick_control_host::authority::spec_descriptor;
 use std::path::PathBuf;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
+use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
 use quantick_engine::civil::TzOffset;
@@ -102,7 +103,7 @@ fn call(
     events: &mut FakeAccess,
     input: Value,
 ) -> Result<Value, ControlError> {
-    journal_sessions(window, events, &FakeWindow::assistant(), &input)
+    run_call::<JournalSessionsInput, _>(window, events, &FakeWindow::assistant(), &input)
 }
 
 fn delete(
@@ -110,7 +111,7 @@ fn delete(
     events: &mut FakeAccess,
     input: Value,
 ) -> Result<Value, ControlError> {
-    journal_delete(window, events, &FakeWindow::assistant(), &input)
+    run_call::<JournalDeleteInput, _>(window, events, &FakeWindow::assistant(), &input)
 }
 
 #[test]
@@ -410,7 +411,7 @@ fn the_ledger_view_is_set_and_read_by_name() {
     );
 }
 
-/// Both journal calls act on the trader's own trades journal, which no tape
+/// Every journal call acts on the trader's own trades journal, which no tape
 /// owns: a replay's control trace never records them, and a trace that holds
 /// one (written by a build from before the rule) never runs it.
 #[test]
@@ -421,6 +422,7 @@ fn journal_edits_are_never_recorded_into_or_replayed_from_a_control_trace() {
     for capability in [
         quantick_control_wire::journal_sessions::JOURNAL_SESSIONS_CAPABILITY_ID,
         quantick_control_wire::journal_sessions::JOURNAL_DELETE_CAPABILITY_ID,
+        quantick_control_wire::journal_sessions::JOURNAL_PICK_CAPABILITY_ID,
     ] {
         let action = registry.lookup(capability, 1).expect("the call is docked");
         assert!(!action.traced(false).unwrap(), "{capability}");
@@ -435,7 +437,8 @@ fn journal_edits_are_never_recorded_into_or_replayed_from_a_control_trace() {
 
 fn pick(window: &mut FakeJournal, input: Value) -> Result<Value, ControlError> {
     let mut events = events();
-    let answer = journal_pick(window, &mut events, &FakeWindow::assistant(), &input);
+    let answer =
+        run_call::<JournalPickInput, _>(window, &mut events, &FakeWindow::assistant(), &input);
     let journaled = events.events.iter().map(|event| event.kind.as_str());
     let expected = answer.is_ok().then_some(JOURNAL_PICK_EVENT_KIND);
     assert_eq!(
@@ -537,7 +540,7 @@ fn a_pick_the_ledger_cannot_take_is_refused_with_a_code_to_branch_on() {
 
 #[test]
 fn a_pick_on_a_host_that_keeps_no_ledger_is_refused_as_unavailable() {
-    let error = journal_pick(
+    let error = run_call::<JournalPickInput, _>(
         &mut FakeWindow::new(Vec::new()),
         &mut events(),
         &FakeWindow::assistant(),

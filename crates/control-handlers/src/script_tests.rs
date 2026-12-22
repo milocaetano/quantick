@@ -2,6 +2,7 @@
 //! compile gate, the operator's authorship and the trader's own slot.
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control::envelope::ActorKind;
 use quantick_control::error::codes;
 use serde_json::json;
 
