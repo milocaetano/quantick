@@ -16,7 +16,7 @@ use quantick_control::{
     wire::{WireU64, canonical_f32, wire_usize},
 };
 use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistry, ProjectionRegistryError},
+    projection::{ProjectionRegistry, ProjectionRegistryError},
     wire::CanvasLayoutDto,
 };
 use quantick_control_wire::held::Invariant as _;
@@ -115,15 +115,8 @@ where
         "Workspace summary",
         "Reports every tab and pane with stable IDs, visibility, and focus.",
         &["observe", "observe.workspace", "observe.market"],
-        project::<H>,
+        |host, _| snapshot(host),
     )
-}
-
-fn project<H: WorkspaceScopePort + OpenTabs<Tab: WorkspaceScopeTab> + ?Sized>(
-    host: &H,
-    _context: CaptureContext,
-) -> WorkspaceSnapshot {
-    snapshot(host)
 }
 
 /// The workspace as the window shows it now.

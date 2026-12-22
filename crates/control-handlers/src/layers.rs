@@ -14,10 +14,7 @@ use quantick_control::{
     registry::{ModuleDescriptor, RegistryError},
     wire::WireU64,
 };
-use quantick_control_host::{
-    journal::NewEvent,
-    projection::{CaptureContext, ProjectionRegistryError},
-};
+use quantick_control_host::{journal::NewEvent, projection::ProjectionRegistryError};
 use quantick_control_wire::layers::{
     EVENT_KIND, LayersSnapshot, MAX_SNAPSHOT_PANES, MODULE_ID, PaneLayersSnapshot, SCOPE_ID,
     SET_VISIBILITY, SetVisibilityInput, VisibilityResult,
@@ -67,7 +64,7 @@ where
     )?;
     registry.register_scope(crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?, module, 1,
         "Layer visibility", "Bounded registered layer discovery and requested/effective visibility per stable pane ID; grid belongs to each pane.",
-        &["observe", "observe.workspace", "observe.market"], project::<H>)
+        &["observe", "observe.workspace", "observe.market"], |host, _| snapshot(host))
 }
 
 /// Every pane's registered layers, tab by tab, hidden panes included. Past
@@ -94,13 +91,6 @@ pub fn snapshot<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
         panes,
         omitted_panes: WireU64::new(omitted),
     }
-}
-
-fn project<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
-    host: &H,
-    _: CaptureContext,
-) -> LayersSnapshot {
-    snapshot(host)
 }
 
 /// The layer a call names, as the pane's menu reads it, or the refusal
