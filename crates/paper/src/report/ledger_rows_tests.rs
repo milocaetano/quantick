@@ -1,6 +1,7 @@
 use super::*;
 use crate::report::readout::LedgerTotals;
 use quantick_engine::Side;
+use quantick_sim::history::SessionSource;
 
 #[test]
 fn a_hook_scope_reads_chart_all_or_a_symbol_and_blank_is_none() {
@@ -416,6 +417,29 @@ fn a_trade_row_writes_its_figures_apart_and_leaves_the_date_to_its_card() {
         "-138.5 pts × 2 · — set pt value",
         "the one-line readout is cut from the same split"
     );
+}
+
+/// The account mode left the row for its hover; it must stay reachable.
+#[test]
+fn a_broker_trades_hover_states_its_account_mode() {
+    let trade = trade_at(1_773_666_068_000, -25);
+    for mode in ["demo", "real", "unknown"] {
+        let text = format!(
+            "{}# account={mode}\n{}",
+            quantick_sim::history::write_header("WINZ26", SessionSource::parse("broker").unwrap()),
+            quantick_sim::history::write_trade(&trade)
+        );
+        let meta = TradeMeta {
+            session: None,
+            trade_ref: Default::default(),
+            source: quantick_sim::history::parse(&text).unwrap().sources[0],
+            tags: &[],
+            pnl: PnlReader::plain().of("WINZ26"),
+        };
+        let row = item("WINZ26", &trade, meta);
+        let hover = TradeWords::closed(&row, "WINZ26", TzOffset::new(0), false).hover;
+        assert!(hover.contains(&mode.to_uppercase()), "{hover}");
+    }
 }
 
 /// A row names its market only where it is not the chart's, compared

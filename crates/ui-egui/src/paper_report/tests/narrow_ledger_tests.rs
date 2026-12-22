@@ -13,9 +13,7 @@ use quantick_trading::{ClosedTrade, ExitReason};
 use rust_decimal::Decimal;
 
 use super::super::ledger::draw_totals_strip;
-use super::super::rows::{
-    Exit, Item, TradeMeta, TradeWords, draw_day_header, draw_ledger_row, framed,
-};
+use super::super::rows::{Exit, Item, TradeMeta, draw_day_header, draw_ledger_row, framed};
 use super::super::sessions::{SessionHead, draw_session_head};
 use crate::paper_calendar::CivilDate;
 use quantick_engine::civil::TzOffset;
@@ -43,14 +41,9 @@ fn short_four() -> ClosedTrade {
     }
 }
 
-/// One saved exit as the list's row of it.
 fn item<'a>(symbol: &'a str, trade: &'a ClosedTrade, meta: TradeMeta<'a>) -> Item<'a> {
-    let exit = Exit {
-        trade,
-        live: None,
-        meta,
-    };
-    Item::new(symbol, vec![exit]).unwrap()
+    let live = None;
+    Item::new(symbol, vec![Exit { trade, live, meta }]).unwrap()
 }
 
 /// Paints `draw` into a frameless panel `width` wide and returns every
@@ -156,9 +149,6 @@ fn a_broker_account_mode_is_on_the_row_hover_not_on_the_row() {
                 );
             });
             assert!(!has(&texts, &mode.to_uppercase()), "{texts:?}");
-            let row = item("WINZ26", &trade, meta);
-            let hover = TradeWords::closed(&row, "WDOZ26", TzOffset::new(0), false).hover;
-            assert!(hover.contains(&mode.to_uppercase()), "{hover}");
             assert!(has(&texts, "211980.5 → 211855"), "{texts:?}");
             assert_apart(&texts, width);
         }
@@ -220,10 +210,7 @@ fn a_trade_row_at_the_docked_width_keeps_its_result_and_overlaps_nothing() {
         "and its whole route: {wide:?}"
     );
     assert!(whole(&wide, &lead), "{lead} is whole: {wide:?}");
-    assert!(
-        !whole(&wide, &behind),
-        "one figure on the row, {behind} waits on its hover: {wide:?}"
-    );
+    assert!(!whole(&wide, &behind), "{wide:?}");
 }
 
 /// Every galley painted, with how many rows it laid out.
