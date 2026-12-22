@@ -261,7 +261,8 @@ fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab(
 /// `quantick_workspace`'s `deleting_a_strip_layout_moves_the_panes_on_its_copies`.
 #[test]
 fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_footers() {
-    use crate::layout_strip::StripAction;
+    use crate::layout_strip::StripAction::{self, Create};
+    use quantick_shell_runtime::hand_calls::run_all;
     let (mut h, _commands) = split_harness(200);
     let (tab, time) = (h.state().runtime.tabs.active_id(), PaneSide::Time(0));
     let on = |h: &AppHarness, side| (h.state().runtime.layout_state()).pane_layout(tab, side);
@@ -359,12 +360,8 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     // A footer's action needs no click first; where each one lands is
     // `quantick_shell_runtime`'s `a_footer_action_lands_on_its_pane_and_focuses_it`.
     h.state_mut().active_tab_mut().focus = PaneSide::Flow;
-    let create =
-        (h.state_mut().layout_adapter()).apply_strip_action_at(tab, time, StripAction::Create);
-    quantick_shell_runtime::hand_calls::run_all(
-        h.state_mut().as_window(),
-        create.into_iter().collect(),
-    );
+    let calls = (h.state_mut().layout_adapter()).settle_strips(vec![], vec![(tab, time, Create)]);
+    run_all(h.state_mut().as_window(), calls);
     let third = h.state().runtime.layout_state().layouts().active_id();
     let name = |h: &AppHarness, id| {
         let book = h.state().runtime.layout_state().layouts();

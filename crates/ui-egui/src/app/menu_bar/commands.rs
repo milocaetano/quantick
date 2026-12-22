@@ -24,9 +24,8 @@ use super::{
     layout_tab_shortcut,
 };
 
-/// One thing a menu entry or shortcut asked for. A new command is a named call
-/// sent as [`MenuCommand::Invoke`]; the other variants read the window before
-/// they pick a call, or act on the window itself.
+/// One thing a menu entry or shortcut asked for. A new one is a named call sent
+/// as [`MenuCommand::Invoke`]; the others read the window first, or act on it.
 #[derive(Debug)]
 pub(in crate::app) enum MenuCommand {
     /// A trade, through the port `trade.*` takes.
@@ -40,8 +39,7 @@ pub(in crate::app) enum MenuCommand {
     ToggleLayer(ChartLayer),
     /// `layout.tab.switch` to the layout at this strip position.
     SwitchLayoutIndex(usize),
-    /// `layout.tab.switch`, `.create` and `.rename`; the rename box and the
-    /// delete prompt open on this window, and a delete has no call.
+    /// `layout.tab.switch`, `.create`, `.rename`; a delete has no call.
     Strip(StripAction),
     /// `attention.mark.create`.
     TakeMark,
