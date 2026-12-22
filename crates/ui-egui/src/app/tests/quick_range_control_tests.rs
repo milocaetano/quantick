@@ -323,6 +323,7 @@ fn exact_range_remote_calls_preserve_grants_authorship_and_idempotency_policy() 
                     capability,
                     version,
                     input.clone(),
+                    None,
                 )
                 .unwrap();
             let response = receive(&mut app, &ctx, &mut client);
@@ -338,13 +339,15 @@ fn exact_range_remote_calls_preserve_grants_authorship_and_idempotency_policy() 
                         .is_some()
                 );
                 client
-                    .send_with_idempotency_key(
+                    .send_with_request_id(
                         quantick_control::id::RequestId::new(format!("key-{index}")).unwrap(),
                         capability,
                         version,
                         input,
-                        quantick_control::id::IdempotencyKey::new(format!("range-key-{index}"))
-                            .unwrap(),
+                        Some(
+                            quantick_control::id::IdempotencyKey::new(format!("range-key-{index}"))
+                                .unwrap(),
+                        ),
                     )
                     .unwrap();
                 let refused = receive(&mut app, &ctx, &mut client);
