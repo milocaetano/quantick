@@ -6,7 +6,8 @@ use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, Ne
 use quantick_engine::BarSpec;
 use serde_json::{Value, json};
 
-/// A folder holding the Pine `renko_poc_flip.pine`, beside the bundled scripts.
+/// A library folder holding the Pine `renko_poc_flip.pine`; every library
+/// also lists the bundled scripts.
 const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../pine/tests/fixtures/alarms");
 
 const TAB: u64 = 31;
