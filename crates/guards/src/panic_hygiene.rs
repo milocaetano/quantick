@@ -38,6 +38,7 @@ use crate::lex;
 use crate::lex::{is_ident, skip_space, words};
 use crate::ratchet::Unmeasured;
 use crate::size;
+use crate::walk::{self, Links, Missed};
 
 /// The tree the sites are counted in.
 const SOURCE: &str = "crates";
@@ -96,7 +97,6 @@ fn scanned(relative: &str) -> bool {
         (parts.next(), parts.next(), parts.next()),
         (Some("crates"), Some(_), Some("src"))
     ) && size::tracked(relative)
-        && !lex::is_test_file(relative)
 }
 
 /// Whether a scanned file's string errors count: outside the exempt crates
@@ -275,11 +275,11 @@ fn module_body_follows(text: &[u8], from: usize) -> bool {
 
 /// Every scanned file under `crates/` over either ban.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let (mut found, mut missed) = (Vec::new(), Vec::new());
     // A missing source tree is a scan that failed, never a count of zero.
-    lex::files(root, SOURCE, &mut found, &mut missed);
+    let listing = walk::files(root, SOURCE, Links::Follow, &walk::outside_tests, &scanned);
+    let mut missed: Vec<String> = listing.missed.iter().map(Missed::line).collect();
     let mut findings = Vec::new();
-    for path in found.into_iter().filter(|path| scanned(path)) {
+    for path in listing.files {
         match fs::read(root.join(&path)).map(String::from_utf8) {
             Ok(Ok(source)) => findings.extend(findings_of(root, &path, &source)),
             Ok(Err(_)) => missed.push(format!("  {path}: does not decode as UTF-8")),
