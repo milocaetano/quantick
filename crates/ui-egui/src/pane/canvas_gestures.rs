@@ -38,9 +38,11 @@ impl ChartPane {
         let divider = self.frame.lane_divider_x.filter(|_| !tape_only);
         let handle = super::lane_rail::lane_handle(self, area);
         let on_divider = |at: egui::Pos2| handle.is_some_and(|rect| rect.x_range().contains(at.x));
-        let over_tape = |position: egui::Pos2| {
-            native_tape && (tape_only || divider.is_some_and(|x| position.x > x))
-        };
+        // The wheel and the double click act on any lane; a drag only on the
+        // native tape, the one with a time of its own to pan.
+        let over_lane =
+            |at: egui::Pos2| quantick_chart_interaction::pane::over_lane(tape_only, divider, at.x);
+        let over_tape = |at: egui::Pos2| native_tape && over_lane(at);
         let (press, pressed_at, travel, middle_down, delta, scroll, any_click) = ui.input(|i| {
             let p = &i.pointer;
             let travel = p.latest_pos().zip(p.press_origin());
@@ -92,11 +94,12 @@ impl ChartPane {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         // Not with a tool armed: two placement clicks are two anchors. Only a pair of canvas clicks
-        // counts (`DoubleClickGate`): over the tape it returns the tape to live; on an overlay's
-        // line it opens that line; on a candle the Candles settings, the view kept; on open canvas,
-        // the divider or a drawing live at the candles' zoom with the last price centred, and the
-        // third click there zooms in too; already live, the double click zooms in itself
-        // (`Model::live_centre`). The tape follows the same rule on its own side.
+        // counts (`DoubleClickGate`): over the tape it returns the tape to live, the last price
+        // centred; on an overlay's line it opens that line; on a candle the Candles settings, the
+        // view kept; on open canvas, the divider or a drawing live at the candles' zoom with the
+        // last price centred, and the third click there zooms in too; already live, the double
+        // click zooms in itself (`Model::live_centre`). The tape follows the same rule on its own
+        // side.
         let on_canvas = chart.clicked() && primary_free;
         let repeat = CanvasRepeat::of(chart.double_clicked(), chart.triple_clicked());
         let click = WindowClick::of(any_click, on_canvas, repeat);
@@ -109,7 +112,7 @@ impl ChartPane {
             let overlay = at
                 .and_then(|position| self.hit_test().overlay_plot_at(position))
                 .map(|slot| slot.0);
-            let tape = at.is_some_and(over_tape);
+            let tape = at.is_some_and(over_lane);
             // The lane divider is a handle, as it is for the drag above:
             // grabbing it twice is neither a candle nor open canvas.
             let canvas = at
@@ -132,10 +135,7 @@ impl ChartPane {
         if chart.hovered() && !scroll_taken && scroll.abs() > 0.0 {
             // Scroll up (positive) zooms in.
             let factor = quantick_chart_interaction::pane_axis::wheel_zoom(scroll);
-            // Any lane past the divider takes the wheel: the ordinary lane the
-            // native tape leaves when switched off zooms its window too.
-            let over_lane = |at: egui::Pos2| divider.is_some_and(|x| at.x > x);
-            let tape = tape_only || chart.hover_pos().is_some_and(over_lane);
+            let tape = chart.hover_pos().is_some_and(over_lane);
             navigate(
                 self,
                 quantick_chart_interaction::pane::Intent::Zoom {
@@ -197,7 +197,8 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                 delta_px,
                 height,
                 auto,
-            } => pane.price_view.pan_pixels(delta_px, height, auto),
+                price,
+            } => pane.price_view.pan_drag(delta_px, height, auto, price),
             Effect::PanTape { delta_px, span_px } => {
                 if let Some(tape) = pane.orderflow.as_mut() {
                     tape.pan_tape(delta_px, span_px);
@@ -212,7 +213,6 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                 if let Some(tape) = pane.orderflow.as_mut() {
                     tape.set_tape_end(TapeEnd::Live);
                 }
-                pane.price_view.follow_last();
             }
             Effect::Scale {
                 target: ScaleTarget::Price,

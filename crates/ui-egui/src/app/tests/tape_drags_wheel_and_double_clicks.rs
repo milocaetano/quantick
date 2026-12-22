@@ -91,7 +91,7 @@ fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
 
 /// A horizontal drag moves the tape back in time and leaves the candles
 /// where they were; dragging it back past now re-pins it to live, and a
-/// double click over the tape returns it to live without changing framing.
+/// double click over the tape returns it to live, the last price centred.
 #[test]
 fn a_horizontal_drag_pans_the_tape_through_time_and_never_the_candles() {
     let (mut h, tape, candles) = tape_split();
@@ -124,17 +124,13 @@ fn a_horizontal_drag_pans_the_tape_through_time_and_never_the_candles() {
     h.step();
     assert!(!h.state().active_tab().tape().tape_end().is_live());
     assert!(!h.state().active_tab().flow_pane.price_view.is_auto());
-    let manual = h.state().active_tab().flow_pane.price_view.manual_range();
     let candles_before = candles_view(h.state());
     let window = h.state().active_tab().tape().live_lane_window();
     click_at(&mut h, tape);
     click_at(&mut h, tape);
     h.step();
     assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
-    assert_eq!(
-        h.state().active_tab().flow_pane.price_view.manual_range(),
-        manual
-    );
+    assert_last_price_centred(&h.state().active_tab().flow_pane);
     assert_eq!(candles_view(h.state()), candles_before);
     assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
 }
@@ -165,7 +161,7 @@ fn a_middle_drag_pans_the_side_it_was_pressed_on() {
 
 /// Tape only is the tape across the whole canvas: a double click anywhere
 /// on it returns a held tape to live, as over the tape beside the candles;
-/// the frame the trader panned then slides back to the last price.
+/// the last price centres on the frame the trader had panned.
 #[test]
 fn a_double_click_in_tape_only_returns_the_tape_to_live() {
     let (mut h, tape, _) = tape_split();
@@ -199,6 +195,7 @@ fn a_double_click_in_tape_only_returns_the_tape_to_live() {
         h.state().active_tab().flow_pane.price_view.manual_range(),
         manual
     );
+    assert_last_price_centred(&h.state().active_tab().flow_pane);
     assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
     assert_eq!(candles_view(h.state()), candles_before);
 }
@@ -321,8 +318,8 @@ fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live_in_tape_only() {
 }
 
 /// A literal double click returns only the clicked side to live, preserving
-/// orientation and the tape's zoom: on the tape the manual prices hold; open
-/// canvas on the candles' side keeps their spacing and centres the last price.
+/// orientation and the tape's zoom; either side centres the last price, and
+/// open canvas on the candles' side keeps their spacing.
 /// The next vertical gesture must still follow the hand, including on a
 /// narrow Tape-only price window.
 #[test]
@@ -392,15 +389,7 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     assert!(!h.state().surfaces.chart_settings.model_state.is_open());
                     h.step();
                     let pane = &h.state().active_tab().flow_pane;
-                    if on_tape {
-                        assert_eq!(
-                            pane.price_view.manual_range(),
-                            Some(manual),
-                            "the tape's double click preserves exact price framing"
-                        );
-                    } else {
-                        assert_last_price_centred(pane);
-                    }
+                    assert_last_price_centred(pane);
                     assert_eq!(pane.price_view.is_inverted(), inverted);
                     assert_eq!(pane.model.viewport.px_per_bar(), candles_px);
                     assert_eq!(h.state().active_tab().tape().live_lane_window(), window);

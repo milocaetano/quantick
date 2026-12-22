@@ -126,10 +126,20 @@ impl ChartPane {
             return;
         };
         let chart_rect = frame.chart_rect;
-        let past = self.orderflow.as_ref().map(|t| t.tape_end().is_live()) == Some(false);
-        let (shown, view) = (self.shown_viewport(), &mut self.core.price_view);
-        if view.follow(centre, shown.follows_live() && !past, newest, auto_range) {
+        let live = self.core.shows_live();
+        let (held, dt) = (painter.ctx()).input(|i| (i.pointer.any_down(), i.stable_dt));
+        let edge = quantick_chart::price_view::LiveFrame {
+            centre,
+            live,
+            held,
+            dt,
+        };
+        let view = &mut self.core.price_view;
+        if view.follow(newest, auto_range, edge) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
+        }
+        if view.is_sliding() {
+            painter.ctx().request_repaint();
         }
 
         // Resting liquidity is the bottom visual layer. Projection is pure with

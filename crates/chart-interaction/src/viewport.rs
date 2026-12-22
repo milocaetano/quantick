@@ -145,6 +145,13 @@ impl Viewport {
         self.right_bar.is_none()
     }
 
+    /// Whether the newest bar is in the window: following live, or pushed past
+    /// it into empty canvas. `false` once the view is held in the past.
+    #[must_use]
+    pub fn shows_newest(&self, total: usize) -> bool {
+        self.right_edge_bar(total) >= total.saturating_sub(1) as f32
+    }
+
     /// One number that changes when the trader moves the view and stays put
     /// while new bars carry a live edge along: the zoom and the taken edge.
     #[must_use]

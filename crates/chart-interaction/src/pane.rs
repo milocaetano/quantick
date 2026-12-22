@@ -412,6 +412,13 @@ impl DoubleClickGate {
     }
 }
 
+/// Whether a pointer at `x` is over the tape lane past the divider, whichever
+/// look fills it, or anywhere in tape only.
+#[must_use]
+pub fn over_lane(tape_only: bool, divider: Option<f32>, x: f32) -> bool {
+    tape_only || divider.is_some_and(|divider| x > divider)
+}
+
 #[derive(Debug, Clone)]
 pub enum Intent {
     PriceAxisMode {
@@ -488,6 +495,9 @@ pub enum Effect {
         delta_px: f64,
         height: f64,
         auto: (f64, f64),
+        /// The drag set off up or down ([`crate::tape_drag::TapeDrag::moves_price`]):
+        /// a price framing, not a time pan's wobble.
+        price: bool,
     },
     PanTape {
         delta_px: f32,
@@ -589,6 +599,7 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
                     delta_px: f64::from(delta[1]),
                     height: f64::from(height),
                     auto,
+                    price: model.tape_drag.moves_price(),
                 });
             }
         }
@@ -615,12 +626,16 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
                 if model.double_click.tape {
                     // Its double already returned the tape to live.
                     effects.push(Effect::ZoomTape(zoom));
+                    model.live_centre = true;
                 } else {
                     model.live_centre(true);
                 }
             } else if tape {
                 // Off live the tape's double click returns it and arms the
-                // third click; already live, it is the zoom itself.
+                // third click; already live, it is the zoom itself. Each
+                // centres the last price, as the candles' do; the tape's
+                // live chip only returns it, as theirs does.
+                model.live_centre |= repeat.is_some();
                 if tape_live {
                     effects.push(Effect::ZoomTape(zoom));
                 } else {

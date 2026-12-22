@@ -54,9 +54,9 @@ fn read_viewport(app: &mut QuantickApp, client: &mut LocalClient, pane_id: u64) 
         .clone()
 }
 
-/// The manual range holds on the real pane while a live trade prints outside
-/// it and reads back through `chart.summary`, the tab's other pane keeps its
-/// framing, and auto lets the next fit take in the latest price.
+/// The manual span holds on the real pane and slides to a live trade printed
+/// outside it, which reads back through `chart.summary`; the tab's other pane
+/// keeps its framing, and auto lets the next fit take in the latest price.
 #[test]
 fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_moving_the_left_pane() {
     let ctx = egui::Context::default();
@@ -84,7 +84,14 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
     run_frame(&mut app, &ctx);
     let readback = read_viewport(&mut app, &mut client, pane_id);
     assert_eq!(readback["price_auto_fit"], false);
-    assert_eq!(readback["price_range"], json!({"low":"90","high":"110"}));
+    assert_eq!(readback["price_follows_live"], true);
+    let bound = |name: &str| {
+        let bound = readback["price_range"][name].as_str().unwrap();
+        bound.parse::<f64>().unwrap()
+    };
+    let (low, high) = (bound("low"), bound("high"));
+    assert!((high - low - 20.0).abs() < 1e-6, "span kept: {low}..{high}");
+    assert!(low < 145.0 && 145.0 < high, "{low}..{high}");
     assert_eq!(
         viewport_snapshot(&app.active_tab().time_panes[0]),
         left_before

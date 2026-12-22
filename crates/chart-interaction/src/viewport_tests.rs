@@ -635,3 +635,19 @@ fn a_narrow_candle_is_hit_within_the_pick_tolerance() {
         wick
     ));
 }
+
+/// The newest bar is in view while following and while pushed into empty
+/// canvas, at any zoom; one bar into the past it is not.
+#[test]
+fn the_newest_bar_shows_until_the_view_is_held_in_the_past() {
+    let mut v = Viewport::new();
+    assert!(v.shows_newest(0) && v.shows_newest(50));
+    v.pan_pixels(-3.0 * v.px_per_bar(), 50);
+    assert!(!v.follows_live() && v.shows_newest(50), "pushed left");
+    v.zoom(2.0);
+    assert!(v.shows_newest(50), "zoomed");
+    assert!(!v.shows_newest(60), "the market went past the held edge");
+    v.snap_to_live();
+    v.pan_pixels(2.0 * v.px_per_bar(), 50);
+    assert!(!v.shows_newest(50), "into history");
+}

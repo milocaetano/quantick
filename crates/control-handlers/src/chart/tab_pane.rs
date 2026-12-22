@@ -127,6 +127,7 @@ where
         trades: Some(crate::pane_menu::trade_display_snapshot(
             core.price_view.trades(),
         )),
+        price_follows_live: Some(core.shows_live() && core.price_view.follows_last_price()),
         price_range: price_range.and_then(|(low, high)| {
             Some(DecimalRange {
                 low: canonical_f64(low, PRICE_DECIMAL_PLACES)?,

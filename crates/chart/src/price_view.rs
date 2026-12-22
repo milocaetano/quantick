@@ -2,17 +2,32 @@
 //!
 //! By default the price axis auto-fits the visible bars. A vertical drag (pan)
 //! or a gutter drag (zoom) switches it to an explicit `(lo, hi)` range that
-//! holds as new bars arrive until reset. The view also owns which way up the
+//! holds its span as new bars arrive until reset, sliding only to keep the
+//! last price on screen while the pane follows live. The view also owns which way up the
 //! chart is: an expanding drag past [`FLIP_SPAN_FACTOR`] or the axis menu's
 //! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
 //! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
-pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, LIVE_EDGE_FRACTION};
+pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
 use crate::geometry::PriceScale;
+use crate::price_follow::PriceFollow;
 use quantick_chart_interaction::pane_axis::ScaleAction;
 use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
+
+/// What a pane's frame tells its price view about the live edge.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LiveFrame {
+    /// A return to live asked for the last price at mid-height.
+    pub centre: bool,
+    /// The pane shows live, not a time held in the past.
+    pub live: bool,
+    /// A pointer button is down: a hand on this frame is not done with it.
+    pub held: bool,
+    /// Seconds since the frame before.
+    pub dt: f32,
+}
 
 /// The vertical price view: auto-fit or a manual price range, either way up.
 #[derive(Debug, Clone, Copy)]
@@ -30,9 +45,7 @@ pub struct PriceView {
     flip_on_drag: bool,
     /// Which closed trades the pane paints; persisted as pane settings.
     trades: TradeDisplay,
-    /// The manual range came from a return to live ([`Self::centre_on`]) and
-    /// no trader framing since: only such a frame slides with the last price.
-    follows_last: bool,
+    follow: PriceFollow,
 }
 
 impl Default for PriceView {
@@ -43,7 +56,7 @@ impl Default for PriceView {
             flip_parked: false,
             flip_on_drag: true,
             trades: TradeDisplay::default(),
-            follows_last: false,
+            follow: PriceFollow::default(),
         }
     }
 }
@@ -81,7 +94,7 @@ impl PriceView {
             return false;
         }
         self.manual = Some((low, high));
-        self.follows_last = false;
+        self.follow.framed(true);
         true
     }
 
@@ -96,55 +109,47 @@ impl PriceView {
             .all(|value| value.is_finite());
         let half = (price - auto.0).abs().max((auto.1 - price).abs());
         let framed = finite && half > 0.0 && self.set_manual_range(price - half, price + half);
-        self.follows_last |= framed;
+        if framed {
+            self.follow = PriceFollow::default();
+        }
         framed
     }
 
-    /// Let the manual frame follow the last price as [`Self::centre_on`]'s
-    /// does, where it stands: the tape's double click back to live, which
-    /// leaves the frame where the trader put it until the price nears an edge.
-    pub fn follow_last(&mut self) {
-        self.follows_last = self.manual.is_some();
-    }
-
-    /// Slide a frame [`Self::centre_on`] or [`Self::follow_last`] set, span unchanged, just far enough
-    /// that `price` sits at least [`LIVE_EDGE_FRACTION`] of the span inside
-    /// either edge: a live view keeps its last price on screen without
-    /// recentring it. Auto-fit already holds every visible bar, and a frame
-    /// the trader set, panned or zoomed is theirs, so both are left alone.
-    /// Answers whether the range moved; a non-finite price moves nothing.
-    pub fn keep_in_view(&mut self, price: f64) -> bool {
-        let followed = self.follows_last && price.is_finite();
-        let Some((lo, hi)) = self.manual.filter(|_| followed) else {
-            return false;
-        };
-        let edge = (hi - lo) * LIVE_EDGE_FRACTION;
-        let shift = if price > hi - edge {
-            price - (hi - edge)
-        } else if price < lo + edge {
-            price - (lo + edge)
-        } else {
-            return false;
-        };
-        self.manual = Some((lo + shift, hi + shift));
-        true
-    }
-
     /// The frame's live framing of `newest`'s close, the series' last price:
-    /// [`Self::centre_on`] it when a return to live asked (`centre`), else
-    /// [`Self::keep_in_view`] while the pane shows live (`live`). Answers
-    /// whether the range moved; `false` without a bar.
-    pub fn follow(
-        &mut self,
-        centre: bool,
-        live: bool,
-        newest: Option<&Bar>,
-        auto: (f64, f64),
-    ) -> bool {
+    /// centred when a return to live asked, else kept on screen while the
+    /// pane shows live, span unchanged. Auto-fit already holds every visible
+    /// bar and stays auto. Answers whether the range moved.
+    pub fn follow(&mut self, newest: Option<&Bar>, auto: (f64, f64), frame: LiveFrame) -> bool {
         let Some(price) = newest.and_then(|bar| bar.close.to_f64()) else {
             return false;
         };
-        (centre && self.centre_on(price, auto)) || (live && self.keep_in_view(price))
+        if frame.centre && self.centre_on(price, auto) {
+            return true;
+        }
+        if !frame.live {
+            // A return to live follows again, whatever was left before it.
+            self.follow = PriceFollow::default();
+            return false;
+        }
+        let Some((lo, hi)) = self.manual else {
+            return false;
+        };
+        let shift = self.follow.step((lo, hi), price, frame.held, frame.dt);
+        self.manual = Some((lo + shift, hi + shift));
+        shift != 0.0
+    }
+
+    /// Whether a live view keeps the last price on screen: always, unless the
+    /// trader's own framing left it off, until the next return to live.
+    #[must_use]
+    pub fn follows_last_price(&self) -> bool {
+        !self.follow.is_away()
+    }
+
+    /// The frame is part way through a slide and needs its next one now.
+    #[must_use]
+    pub fn is_sliding(&self) -> bool {
+        self.follow.is_sliding()
     }
 
     #[must_use]
@@ -215,6 +220,7 @@ impl PriceView {
     /// chart over would make the panic gesture mean two things at once.
     pub fn reset(&mut self) {
         self.manual = None;
+        self.follow = PriceFollow::default();
     }
 
     /// Forget everything measured against the bars on screen (the manual
@@ -222,7 +228,7 @@ impl PriceView {
     /// and "Flip on drag" are the trader's standing choices about the view,
     /// not about these bars, so they stay.
     pub fn forget_framing(&mut self) {
-        self.manual = None;
+        self.reset();
         self.flip_parked = false;
     }
 
@@ -252,7 +258,7 @@ impl PriceView {
         }
         let (lo, hi) = self.resolve(auto);
         self.manual = Some((lo + delta, hi + delta));
-        self.follows_last = false;
+        self.follow.framed(true);
     }
 
     /// Pan by a screen drag instead of a price delta: positive `delta_px`
@@ -273,6 +279,18 @@ impl PriceView {
         }
     }
 
+    /// The canvas drag's vertical part: [`Self::pan_pixels`], a price framing
+    /// only when the drag set off up or down (`price`). A time pan's wobble
+    /// moves the frame but never stops it following the last price.
+    pub fn pan_drag(&mut self, delta_px: f64, height: f64, auto: (f64, f64), price: bool) {
+        let before = self.follow;
+        self.pan_pixels(delta_px, height, auto);
+        if !price && self.follow != before {
+            self.follow = before;
+            self.follow.framed(false);
+        }
+    }
+
     /// Zoom the price span by `factor` around its centre: `> 1` expands the span
     /// (smaller candles), `< 1` compresses it (bigger candles).
     pub fn zoom(&mut self, factor: f64, auto: (f64, f64)) {
@@ -283,7 +301,7 @@ impl PriceView {
         let center = f64::midpoint(lo, hi);
         let half = ((hi - lo) / 2.0 * factor).max(1e-9);
         self.manual = Some((center - half, center + half));
-        self.follows_last = false;
+        self.follow.framed(true);
     }
 
     /// [`Self::zoom`] for the gutter drag: expanding to [`FLIP_SPAN_FACTOR`]

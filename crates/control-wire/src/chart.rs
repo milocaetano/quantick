@@ -160,6 +160,12 @@ pub struct ViewportSnapshot {
     /// as `price_axis_flip_on_drag` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trades: Option<TradeDisplaySnapshot>,
+    /// Whether market movement keeps the last price inside `price_range`:
+    /// `false` while the view is held in the past, or once a manual framing
+    /// left the price off screen. Optional on the wire, as
+    /// `price_axis_flip_on_drag` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_follows_live: Option<bool>,
     pub price_range: Option<DecimalRange>,
     #[schemars(extend("x-unit" = "pixels"))]
     pub chart_width_px: Option<CanonicalDecimal>,

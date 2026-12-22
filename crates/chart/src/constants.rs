@@ -108,10 +108,25 @@ pub const FLIP_SPAN_FACTOR: f64 = 40.0;
 /// Without this band a hand tremor at the threshold would strobe the orientation.
 pub const FLIP_REARM_FRACTION: f64 = 0.95;
 
-/// How far inside the top or bottom edge, as a fraction of the price span,
-/// a manual view that follows live keeps its last price
-/// ([`crate::price_view::PriceView::keep_in_view`]).
-pub const LIVE_EDGE_FRACTION: f64 = 0.1;
+// Live price follow (`price_follow.rs`). Fractions are of the half span.
+
+/// The middle of the pane, 60% of its height, where the last price moves
+/// nothing.
+pub(crate) const FOLLOW_DEAD_ZONE: f64 = 0.6;
+
+/// The farthest from mid-height the price rests, and where it lands when a
+/// jump put it off the pane: 5% of the height inside the edge.
+pub(crate) const FOLLOW_REST_LIMIT: f64 = 0.9;
+
+/// How close to its rest the price ends a slide.
+pub(crate) const FOLLOW_SETTLED: f64 = 0.01;
+
+/// Time constant of the slide: 63% of the way in this many seconds, so a
+/// recentring from the dead zone's edge settles in about 0.8 s.
+pub(crate) const FOLLOW_EASE_SECONDS: f64 = 0.2;
+
+/// The most time one frame may ease by, so a stalled frame does not leap.
+pub(crate) const FOLLOW_MAX_STEP_SECONDS: f64 = 0.05;
 
 // Footprint projection (`footprint_projection.rs`).
 

@@ -36,6 +36,7 @@ use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::pane_layout::PaneLayout;
 use rust_decimal::Decimal;
 
+use crate::pane_flow::OrderflowPane;
 use crate::pane_layers::{FlowLayers, PaneLayerRead, PaneLayerWrite};
 use crate::series::{PaneSeries, SeriesEffect};
 pub use history_worker::HistoryWorker;
@@ -837,6 +838,18 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         } else {
             0.0
         }
+    }
+}
+
+impl<T: WorkerThreads, F> PaneCore<T, F>
+where
+    F: FlowLayers + std::ops::Deref<Target = OrderflowPane<T>>,
+{
+    /// Whether the pane shows live: the newest bar in the candles' window and
+    /// the tape, if any, at now. `false` while either is held in the past.
+    pub fn shows_live(&self) -> bool {
+        self.shown_viewport().shows_newest(self.slots())
+            && (self.orderflow.as_ref()).is_none_or(|flow| flow.tape_end().is_live())
     }
 }
 
