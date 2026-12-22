@@ -74,7 +74,7 @@ fn config(native: bool, reference: f64) -> HeatmapConfig {
         ..HeatmapConfig::default()
     };
     bubble_presets::embedded()
-        .get("default")
+        .get("3d spheres")
         .unwrap()
         .apply_to(&mut config);
     config.live_lane.enabled = true;

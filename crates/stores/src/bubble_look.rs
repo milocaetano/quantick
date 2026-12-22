@@ -13,7 +13,9 @@ use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
 
 use crate::bubble_asset_store::{Adoption, AssetBinding, RunHold, SaveSwitch};
 use crate::bubble_assets::AssetBubbles;
-use crate::bubble_presets::{BubblePreset, BubblePresetFile, PresetSource, save_to};
+use crate::bubble_presets::{
+    BubblePreset, BubblePresetFile, PresetSource, RETIRED_LOOK, opening_look, save_to,
+};
 mod preset;
 mod tick;
 pub use preset::PRESET_PAGE_MAX;
@@ -69,12 +71,9 @@ impl BubbleLook {
             log_unreadable(&message);
             format!("presets not loaded — {message}")
         });
-        let look_name = presets
-            .get(&presets.active)
-            .map_or_else(String::new, |active| {
-                active.apply_to(config);
-                active.name.clone()
-            });
+        let look = unbound_look(&presets);
+        look.apply_to(config);
+        let look_name = look.name;
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -470,14 +469,11 @@ impl BubbleLook {
         worn
     }
 
-    /// The panel restored the bubble defaults: no stored preset is on screen.
-    pub fn defaults_restored(&mut self, config: &HeatmapConfig) {
-        self.look_name.clear();
-        self.note_lane_set(config);
-        self.status = Some("bubble defaults restored for the asset on screen".to_owned());
-    }
-
     fn refused_preset_name(&mut self, name: &str) -> bool {
+        if name == RETIRED_LOOK {
+            self.status = Some(format!("'{name}' was removed; pick another name"));
+            return true;
+        }
         let asset = self.asset.as_ref();
         let refusal = asset.and_then(|asset| asset.refuses_preset_name(name, &self.presets));
         refusal.map(|refusal| self.status = Some(refusal)).is_some()
@@ -532,6 +528,15 @@ impl BubbleLook {
             }
         }
     }
+}
+
+/// The look of a view with no asset: the active one, which has no mode to
+/// wear tick spheres by.
+fn unbound_look(presets: &BubblePresetFile) -> BubblePreset {
+    let active = presets.get(&presets.active).cloned();
+    let mut look = active.unwrap_or_else(opening_look);
+    look.tick_bubbles = None;
+    look
 }
 
 /// Dress `config` in a whole-preset pick: its spheres only when `spheres`,

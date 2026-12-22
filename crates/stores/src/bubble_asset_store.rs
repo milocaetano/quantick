@@ -14,12 +14,11 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::OnceLock;
 
 use quantick_orderflow::{HeatmapConfig, LaneWindow};
 
 use crate::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
-use crate::bubble_presets::{BubblePreset, BubblePresetFile};
+use crate::bubble_presets::{BubblePreset, BubblePresetFile, RETIRED_LOOK};
 use crate::config::{AppConfig, BubbleAsset};
 
 #[cfg(test)]
@@ -104,7 +103,38 @@ impl AssetBubblesStore {
             self.unwritten.insert(key);
             self.pending = true;
         }
+        self.replace_retired_looks(config);
     }
+
+    /// Move each asset saved on the [`RETIRED_LOOK`] to the shipped look the
+    /// config declares for it, else the opening one. What is the trader's
+    /// stays ([`AssetBubbles::redressed`]). Once: the name goes with the move.
+    fn replace_retired_looks(&mut self, config: &AppConfig) {
+        for (key, settings) in &mut self.file.assets {
+            if settings.look.name != RETIRED_LOOK {
+                continue;
+            }
+            let (feed, symbol) = key.split_once(':').unwrap_or(("", key));
+            let asset = config.bubble_asset(feed, symbol);
+            let mut look = asset
+                .preset
+                .as_deref()
+                .and_then(|name| crate::bubble_presets::shipped().get(name).cloned())
+                .unwrap_or_else(crate::bubble_presets::opening_look);
+            if asset.mode.is_none() {
+                look.tick_bubbles = None;
+            }
+            *settings = settings.redressed(look);
+            tracing::info!(target: "quantick::app", schema_version = 1_u8,
+                event_code = "ASSET_BUBBLES_LOOK_REPLACED", asset = key.as_str(),
+                from = RETIRED_LOOK, to = settings.look.name.as_str(),
+                action = "keep_view_and_sizes",
+                "a removed bubble look gave way to the asset's current one");
+            self.unwritten.insert(key.clone());
+            self.pending = true;
+        }
+    }
+
     /// Read the store at `path`; a missing file is an empty store.
     #[must_use]
     pub fn load(path: PathBuf) -> Self {
@@ -492,8 +522,7 @@ impl AssetBinding {
     /// where that name may have been saved over; otherwise `presets` decides.
     #[must_use]
     pub fn factory_look(&self, presets: &BubblePresetFile) -> BubblePreset {
-        static SHIPPED: OnceLock<BubblePresetFile> = OnceLock::new();
-        let shipped = SHIPPED.get_or_init(crate::bubble_presets::embedded);
+        let shipped = crate::bubble_presets::shipped();
         let name = self.asset.preset.as_deref();
         let source = if name.is_some_and(|name| shipped.get(name).is_some()) {
             shipped
@@ -779,7 +808,7 @@ fn declared(
             presets
                 .get(&presets.active)
                 .cloned()
-                .unwrap_or_else(|| BubblePreset::capture(String::new(), &HeatmapConfig::default())),
+                .unwrap_or_else(crate::bubble_presets::opening_look),
         ),
     };
     let mut settings = AssetBubbles::declared(&preset, candle_default);

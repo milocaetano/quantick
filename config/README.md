@@ -28,10 +28,10 @@ the chart over a bad colour triple would be the worse failure.
 ## bubbles.toml
 
 ```toml
-active = "default"        # the look an undeclared asset opens on ("" = none)
+active = "mini index regions"        # the look an undeclared asset opens on ("" = none)
 
 [[presets]]
-name = "default"
+name = "my tape"
 cluster_ms = 200          # merge compatible prints inside this window
 candle_summary = false    # fold each bar into one two-sided pie bubble per price
                           # range — the forming one included, as a running total

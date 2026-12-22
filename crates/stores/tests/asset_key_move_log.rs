@@ -61,7 +61,7 @@ impl std::io::Write for Capture {
 #[test]
 fn a_mode_added_after_the_first_migration_logs_its_move_and_a_settled_one_stays_silent() {
     let declared =
-        AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+        AssetBubbles::declared(bubble_presets::embedded().get("3d spheres").unwrap(), false);
     let mut btc = declared.clone();
     btc.look.bubbles.max_radius = 23.0;
     let mut eth = declared.clone();

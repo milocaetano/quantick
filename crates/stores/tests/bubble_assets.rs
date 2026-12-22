@@ -730,3 +730,80 @@ fn a_stored_asset_without_a_fold_reopens_open() {
     assert_eq!(screen.live_lane.view(), LaneView::CandlesOnly, "not moved");
     assert_eq!(stored.fold, LaneFold::Open, "no fold reads open");
 }
+
+/// A file saved while five assets wore the removed look opens with each on
+/// the look its market gets now, what the trader set kept, every other asset
+/// untouched, once, in the same format version.
+#[test]
+fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
+    let saved = include_str!("fixtures/bubble-assets-retired-look.toml");
+    let before = bubble_assets::parse(saved).unwrap();
+    let path = std::env::temp_dir().join(format!("retired-look-{}.toml", std::process::id()));
+    std::fs::write(&path, saved).unwrap();
+    let config = shipped_config();
+    let mut store = AssetBubblesStore::load(path.clone());
+    store.migrate_identities(&config);
+    assert_eq!(store.flush(), Some(Ok(())));
+
+    let after = bubble_assets::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(after.version, before.version);
+    assert!(before.assets.keys().all(|key| after.get(key).is_some()));
+    let moves = [
+        ("BTCBRL", NATIVE_PRESET, false),
+        ("ETHUSDT", CRYPTO_PRESET, true),
+        ("binance:ETHUSDT", CRYPTO_PRESET, true),
+        ("binance-futures:BTCUSDT.p", CRYPTO_PRESET, true),
+        ("cakeusdt", NATIVE_PRESET, false),
+    ];
+    for (key, old) in &before.assets {
+        let new = after.get(key).unwrap();
+        let Some((_, look, spheres)) = moves.iter().find(|(moved, ..)| moved == key) else {
+            assert_eq!(new, old, "{key} did not wear the removed look");
+            continue;
+        };
+        assert_eq!(new.look.name, *look, "{key}");
+        assert_eq!(new.look.tick_bubbles.is_some(), *spheres, "{key}");
+        assert!(
+            new.look.overlap_merge && new.look.live_lane.native_tape,
+            "{key}"
+        );
+        let mine = |settings: &AssetBubbles| {
+            let lane = &settings.look.live_lane;
+            (
+                (
+                    settings.bubbles,
+                    settings.candle_aggression,
+                    settings.flow_ignore_opening,
+                ),
+                (lane.window, lane.width_share, lane.tape_only),
+                (lane.enabled, lane.show_depth, lane.show_aggressions),
+            )
+        };
+        assert_eq!(mine(new), mine(old), "{key}");
+        if *key != "binance-futures:BTCUSDT.p" {
+            assert_eq!(
+                new.look.bubbles.display_scale, old.look.bubbles.display_scale,
+                "{key}"
+            );
+        }
+    }
+
+    let mut again = AssetBubblesStore::load(path.clone());
+    again.migrate_identities(&config);
+    assert_eq!(again.flush(), None, "nothing is left to move");
+    std::fs::remove_file(path).unwrap();
+}
+
+/// A config that still names the removed look opens the asset on the active
+/// look, as any other asset does.
+#[test]
+fn a_feed_naming_the_removed_look_opens_on_the_active_one() {
+    let mut config = shipped_config();
+    config.feeds[0].bubble_preset = Some("default".to_owned());
+    let presets = bubble_presets::embedded();
+    let at = (config.feeds[0].id.clone(), "NEWUSDT".to_owned());
+    let (binding, settings) =
+        AssetBinding::bind(memory(), &config, (&at.0, &at.1), &presets, false);
+    assert_eq!(settings.look.name, presets.active);
+    assert_eq!(binding.factory_look(&presets).name, presets.active);
+}
