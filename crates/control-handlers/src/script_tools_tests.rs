@@ -3,10 +3,44 @@ use crate::script_strategy::tests::{Window, call, window};
 use crate::strategy_desk::tests::docked;
 use crate::test_support::FakeAccess;
 use quantick_indicators::javascript::TEMPLATES;
-use quantick_script_js::QuickJs;
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use serde_json::{Value, json};
 
-static ENGINE: QuickJs = QuickJs;
+/// An engine that declares what the source names: `strategy("` a strategy,
+/// else an indicator; `const = ;` does not parse, on the wrapped body's line 3
+/// (the source's line 2). Only the shell links the real one.
+struct Engine;
+
+struct Declared(&'static str);
+
+impl ScriptRuntime for Engine {
+    fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        if source.contains("const = ;") {
+            return Err(ScriptFault::Syntax {
+                message: "unexpected token".into(),
+                lines: vec![3],
+            });
+        }
+        let kind = if source.contains("strategy(\"") {
+            "strategy"
+        } else {
+            "indicator"
+        };
+        Ok(Box::new(Declared(kind)))
+    }
+}
+
+impl Script for Declared {
+    fn call(&mut self, _: &str, _: &Value, _: u64) -> Result<Value, ScriptFault> {
+        Ok(json!({
+            "declared": {"kind": self.0, "title": "Ring", "overlay": false},
+            "inputs": [],
+            "plots": [],
+        }))
+    }
+}
+
+static ENGINE: Engine = Engine;
 
 /// A window lending the real engine over an empty strategy library.
 fn js_window(scratch: &crate::scratch::ScratchDir) -> Window {
