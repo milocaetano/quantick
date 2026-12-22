@@ -31,10 +31,18 @@ impl Pane {
     }
 }
 
-struct Window {
-    dir: Option<String>,
-    strategies: TabStrategies<DrawingId>,
+pub(crate) struct Window {
+    pub(crate) dir: Option<String>,
+    pub(crate) runtime: Option<&'static dyn quantick_indicators::script_runtime::ScriptRuntime>,
+    pub(crate) strategies: TabStrategies<DrawingId>,
     panes: Vec<Pane>,
+    pub(crate) indicators: crate::test_support::FakeIndicators,
+}
+
+impl crate::lend::Lend<crate::indicator_host::Indicators> for Window {
+    fn lend(&mut self) -> Box<dyn crate::indicator_host::IndicatorOwner + '_> {
+        Box::new(&mut self.indicators)
+    }
 }
 
 impl TabDirectory for Window {
@@ -52,7 +60,7 @@ impl TabDirectory for Window {
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
         (index == 0).then(|| ScriptTab {
-            runtime: None,
+            runtime: self.runtime,
             library: self.dir.as_deref(),
             strategies: &mut self.strategies,
             panes: (self.panes.iter())
@@ -70,15 +78,17 @@ impl ScriptStrategyHost for Window {
     }
 }
 
-fn window() -> Window {
+pub(crate) fn window() -> Window {
     Window {
         dir: Some(BUNDLED.to_owned()),
+        runtime: None,
         strategies: TabStrategies::default(),
         panes: vec![Pane::new(FLOW), Pane::new(CONTEXT)],
+        indicators: crate::test_support::FakeIndicators::default(),
     }
 }
 
-fn call(
+pub(crate) fn call(
     handler: Handler<Window>,
     window: &mut Window,
     access: &mut FakeAccess,

@@ -1,7 +1,6 @@
 //! The asks a frame settles after every surface has drawn.
 use crate::HostEffect;
 use crate::alerts::Request as AlertRequest;
-use crate::bar_switch::BarSwitchRequest;
 use crate::chart_settings::{FootprintChange, Persistence};
 use crate::chrome_toolbar::ToolbarAction;
 use crate::indicator_picker::{ActiveAction, Effect as PickerEffect};
@@ -20,10 +19,8 @@ use quantick_workspace::market_list::PaletteIntent;
 /// one frame still undo once. Action lists, calls and persistence keep draw order.
 #[derive(Debug, Default, PartialEq)]
 pub struct LateEffects {
-    pub strategy_describe: Option<crate::strategy_describe::Effects>,
     pub market: Option<PaletteIntent>,
     pub undo_drawing: crate::toast::Panes,
-    pub bar_switch: Option<BarSwitchRequest>,
     pub alerts: Option<Box<AlertRequest>>,
     pub indicator_actions: Vec<ToolbarAction>,
     pub script_editor_actions: Vec<ScriptEditorAction>,
@@ -38,6 +35,8 @@ pub struct LateEffects {
     pub test_alert: Option<Cue>,
     /// Alert definition changes the trader's hand made, in the order made.
     pub alert_invokes: Vec<quantick_control_wire::command::Invoke>,
+    /// Calls the trader's hand made, in the order made.
+    pub hand: Vec<quantick_control_wire::command::Invoke>,
 }
 
 /// Ask the host to record an appearance change.
@@ -63,13 +62,13 @@ impl LateEffects {
 
     fn take(&mut self, effect: HostEffect) {
         match effect {
-            HostEffect::StrategyDescribe(asked) => self.strategy_describe = Some(asked),
+            HostEffect::Hand(call) => self.hand.push(call),
             HostEffect::MarketPalette(asked) => self.market = self.market.take().or(asked),
-            HostEffect::Toast(toast) if self.undo_drawing.is_empty() => {
-                self.undo_drawing = toast.undo_drawing
+            HostEffect::Toast(toast) => {
+                if self.undo_drawing.is_empty() {
+                    self.undo_drawing = toast.undo_drawing;
+                }
             }
-            HostEffect::Toast(_) => {}
-            HostEffect::BarSwitch(asked) => self.bar_switch = self.bar_switch.take().or(asked),
             HostEffect::Alerts(alerts) => {
                 self.alerts = self.alerts.take().or(alerts.request);
                 self.test_alert = self.test_alert.take().or(alerts.preview);

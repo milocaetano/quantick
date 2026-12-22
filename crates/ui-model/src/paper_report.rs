@@ -12,8 +12,9 @@ use quantick_paper::report::calendar::{
 use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::ledger_rows::LedgerScope;
 use quantick_paper::report::ledger_state::{
-    LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, SessionPress,
+    LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, PositionRef, SessionPress,
 };
+use quantick_paper::report::positions::{admitted, journal_of, of_rows};
 use quantick_paper::report::readout::LedgerTotals;
 use quantick_paper::report::scope::{PreparedReport, ReportReceipt, ReportRequest};
 use quantick_paper::report::session_edit::JournalEdit;
@@ -22,10 +23,13 @@ use quantick_paper::report::snapshot::ReportSnapshot;
 use quantick_paper::report::{
     LoadedHistory, ReportPeriod, ReportView, SourceFilter, SourceSelection, parse_period,
 };
+use quantick_trading::Positions;
 
 /// History generation, sources, timezone and whether the grid reads the scope's journal rows.
 type ReportDaysKey = (u64, SourceSelection, TzOffset, bool);
 pub mod io;
+mod press;
+pub use press::{Picks, RowPick};
 
 struct ReportFilter {
     days: DayPick,
@@ -211,7 +215,7 @@ impl LoadedLedger {
             history
                 .rows
                 .iter()
-                .map(|row| (pnl.of(&row.symbol), &row.trade)),
+                .map(|row| (pnl.of(&row.symbol), row.session.as_ref(), &row.trade)),
         );
         Self {
             history,
@@ -307,6 +311,8 @@ pub struct RowInput {
     pub reveal_more: bool,
     /// Fold (`true`) or unfold one day.
     pub fold: Option<(CivilDate, bool)>,
+    /// Open (`true`) or close one trade's exit lines.
+    pub expand: Option<(PositionRef, bool)>,
     /// A session row, its menu or an inline row asked for something.
     pub session: Option<SessionPress>,
     pub keyed: Option<SessionPress>,
@@ -703,12 +709,13 @@ impl State {
         let index = (self.report_days_key != Some(key)).then(|| {
             (
                 DayIndex::build(
-                    history
-                        .rows
-                        .iter()
-                        .filter(|row| self.filter.source.admits(row.source))
-                        .filter(|row| admits(grid_by_journal, row))
-                        .map(|row| &row.trade),
+                    admitted(
+                        &history.rows,
+                        |row| self.filter.source.admits(row.source),
+                        |row| admits(grid_by_journal, row),
+                    )
+                    .into_iter()
+                    .map(|row| (journal_of(row), &row.trade)),
                     tz,
                 ),
                 Some(key),
@@ -727,7 +734,7 @@ impl State {
                     self.filter.source,
                     days,
                     tz,
-                    |row| admits(in_force, row),
+                    |row, _| admits(in_force, row),
                 )
                 .with_pnl(pnl)
                 .merged(self.merge.clone(), pnl, &rates),
@@ -758,7 +765,7 @@ impl State {
                         history
                             .rows
                             .iter()
-                            .map(|row| (pnl.of(&row.symbol), &row.trade)),
+                            .map(|row| (pnl.of(&row.symbol), row.session.as_ref(), &row.trade)),
                     )
                 })
         });
@@ -771,11 +778,21 @@ impl State {
     }
 
     fn foldable_ledger_days(&self, live: LiveCloses<'_>) -> BTreeSet<i64> {
-        self.history_cache
+        let day = |position: &quantick_trading::ClosedPosition| {
+            CivilDate::from_ms(position.total.closed_ms, self.ledger_tz).day_number()
+        };
+        let saved = self
+            .history_cache
             .iter()
-            .flat_map(|cache| cache.rows.iter().map(|row| &row.trade))
-            .chain(live.trades.iter())
-            .map(|trade| CivilDate::from_ms(trade.closed_ms, self.ledger_tz).day_number())
+            .flat_map(|cache| of_rows(&cache.rows).all().to_vec());
+        let journaled = |index: usize| live.at.get(index).and_then(Option::as_ref);
+        let own = Positions::group(
+            (live.trades.iter().enumerate())
+                .map(|(index, trade)| (journaled(index).map(|at| &at.session), trade)),
+        );
+        saved
+            .map(|position| day(&position))
+            .chain(own.all().iter().map(day))
             .collect()
     }
     pub fn all_days_collapsed(&self, live: LiveCloses<'_>) -> bool {
@@ -1070,14 +1087,13 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
         }
         LedgerIntent::PrepareCalendar(tz) => {
             if state.ledger_days.is_none() {
-                state.ledger_days = Some(
-                    state
-                        .history_cache
-                        .as_ref()
-                        .map_or_else(DayIndex::default, |history| {
-                            DayIndex::build(history.rows.iter().map(|row| &row.trade), tz)
-                        }),
-                );
+                state.ledger_days = Some(state.history_cache.as_ref().map_or_else(
+                    DayIndex::default,
+                    |history| {
+                        let rows = history.rows.iter();
+                        DayIndex::build(rows.map(|row| (journal_of(row), &row.trade)), tz)
+                    },
+                ));
             }
         }
         LedgerIntent::Session(SessionPress::Report(request)) => {
@@ -1160,6 +1176,9 @@ fn apply_rows(state: &mut State, input: RowInput) -> Option<LedgerAction> {
     let action = if row_action.is_some() {
         row_action
     } else {
+        if let Some((position, expanded)) = input.expand {
+            state.sessions.view.set_expanded(position, expanded);
+        }
         if input.reveal_more {
             state.ledger_pages = state.ledger_pages.saturating_add(1);
         }

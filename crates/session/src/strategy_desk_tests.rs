@@ -81,6 +81,7 @@ fn arm_script(
         side: Side::Buy,
         place,
         action: SignalAction::Alarm,
+        repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
     };
     let armed = strategies.arm_script(request, |_| Vec::new());
     armed.expect("the fixture arms").id
@@ -430,6 +431,8 @@ fn a_draft_committed_script_can_be_duplicated_and_saved() {
         source: ALWAYS_RINGS,
         placement: line,
         history: &[],
+        runtime: None,
+        repeat: quantick_strategy::RepeatPolicy::OncePerBar,
     })
     .expect("the draft compiles");
     let readings = crate::script_draft::commit(&mut strategies, TICK, prepared);
@@ -755,6 +758,7 @@ fn the_desk_never_turns_a_javascript_alarm_into_orders() {
         side: Side::Buy,
         place: ScriptPlacement::Anywhere,
         action: SignalAction::Alarm,
+        repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
     };
     let id = strategies
         .arm_script(request, |_| Vec::new())

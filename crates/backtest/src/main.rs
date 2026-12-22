@@ -866,7 +866,7 @@ fn write_trades(
         .map_err(|e| BacktestError::run(format!("cannot write {}: {e}", path.display())))?;
     Event::new("BACKTEST_TRADES_WRITTEN")
         .text("file", &path.display().to_string())
-        .count("trades", run.trades.len() as u64)
+        .count("trades", run.report.trades)
         .emit();
     Ok(())
 }

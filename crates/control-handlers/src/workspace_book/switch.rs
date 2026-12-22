@@ -58,8 +58,8 @@ pub fn ask<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     }))
 }
 
-/// [`ask`] journaling nothing: the market palette's hand journals nothing,
-/// as the window's other source changes do.
+/// [`ask`] journaling nothing: the market palette's hand asks before its
+/// switch, whose `feed.source.changed` row is the only one it journals.
 ///
 /// # Errors
 /// As [`ask`].

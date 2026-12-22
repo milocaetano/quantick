@@ -275,8 +275,9 @@ impl ReportView {
         let mut values = Vec::with_capacity(self.rows.len());
         let mut assets: BTreeMap<String, Currency> = BTreeMap::new();
         let mut used: BTreeMap<(CivilDate, Currency), RateUsed> = BTreeMap::new();
-        let mut left: BTreeMap<(String, CivilDate, Unconvertible), usize> = BTreeMap::new();
-        for row in &self.rows {
+        let mut left: BTreeMap<(String, CivilDate, Unconvertible), BTreeSet<usize>> =
+            BTreeMap::new();
+        for (exit, row) in self.rows.iter().enumerate() {
             match self.converted(row, target, pnl, rates) {
                 Ok((amount, rate)) => {
                     net = net.saturating_add(amount);
@@ -291,7 +292,8 @@ impl ReportView {
                 Err(why) => {
                     values.push(Decimal::ZERO);
                     let day = CivilDate::from_ms(row.trade.closed_ms, self.tz);
-                    *left.entry((row.symbol.clone(), day, why)).or_default() += 1;
+                    let entry = left.entry((row.symbol.clone(), day, why)).or_default();
+                    entry.insert(self.positions.ordinal(exit));
                 }
             }
         }
@@ -305,7 +307,7 @@ impl ReportView {
                     symbol,
                     day,
                     why,
-                    trades,
+                    trades: trades.len(),
                 })
                 .collect(),
             net,

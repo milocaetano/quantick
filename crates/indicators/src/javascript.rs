@@ -125,6 +125,33 @@ impl fmt::Display for JsError {
     }
 }
 
+/// How to fix an error of stable `code`, as one sentence.
+#[must_use]
+pub fn fix(code: &str) -> &'static str {
+    match code {
+        "JS_SYNTAX" => "close every bracket, brace and quote on that line, as plain JavaScript",
+        "JS_THROWN" => "guard the value that line reads, for example with isNaN() before using it",
+        "JS_DECLARATION" => "call indicator(title) or strategy(title) once, before any other call",
+        "JS_OUT_OF_FUEL" | "JS_OUT_OF_TIME" => {
+            "do less work per bar: loop over at most a few hundred bars and keep sums in state"
+        }
+        "JS_OUT_OF_MEMORY" => "keep less in state: store numbers, not growing arrays",
+        "JS_BAD_VALUE" => "pass numbers, strings and plain objects only",
+        _ => "read the message and the contract that script.api returns",
+    }
+}
+
+/// The templates `script.api` hands an author: one indicator, one alarm and
+/// one strategy, each a complete script that loads as written.
+pub const TEMPLATES: [(&str, &str); 3] = [
+    (
+        "indicator",
+        include_str!("javascript/templates/indicator.js"),
+    ),
+    ("alarm", include_str!("javascript/templates/alarm.js")),
+    ("strategy", include_str!("javascript/templates/strategy.js")),
+];
+
 /// One loaded script and its window.
 pub struct JsScript {
     runtime: &'static dyn ScriptRuntime,

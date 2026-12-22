@@ -44,6 +44,7 @@ pub const JOURNAL_SESSIONS_EVENT_KIND: &str = "session.journal.changed";
 
 /// What every pick and clear of a ledger row journals.
 pub const JOURNAL_PICK_EVENT_KIND: &str = "session.journal.picked";
+pub const JOURNAL_EXPAND_CAPABILITY_ID: &str = "session.journal.expand";
 
 /// Most sessions one listing returns; the count says how many matched.
 pub const MAX_LISTED_SESSIONS: usize = 200;
@@ -143,6 +144,29 @@ pub enum JournalSessionsInput {
     },
 }
 
+/// `session.journal.expand`'s input: one trade to open to its exit lines or
+/// close. A trade is one position: the session, opening time and side any of
+/// its exits carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalExpandInput {
+    pub session: String,
+    #[schemars(extend("x-unit" = "unix_milliseconds"))]
+    pub opened_unix_ms: i64,
+    /// `true` for a long position.
+    pub long: bool,
+    pub expanded: bool,
+}
+
+/// One trade the ledger shows open to its exits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JournalOpenedTrade {
+    pub session: String,
+    #[schemars(extend("x-unit" = "unix_milliseconds"))]
+    pub opened_unix_ms: i64,
+    pub long: bool,
+}
+
 /// One session folded or opened.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -239,6 +263,9 @@ pub struct JournalLedgerView {
     pub search: String,
     /// Sessions folded shut inside their day.
     pub folded_sessions: Vec<String>,
+    /// Trades open to their exit lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expanded_trades: Vec<JournalOpenedTrade>,
 }
 
 /// What the call did, and the sessions it reads.
@@ -278,6 +305,19 @@ pub const JOURNAL_SESSIONS: Spec = Spec {
         "Every action names its session by file. A repeated rename, tag or view writes the same name, tags or view again and leaves the same state; a stale listing can only name a session that has since moved, which the next edit refuses.",
     ),
     posture: DURABLE,
+    pagination: None,
+};
+
+pub const JOURNAL_EXPAND: Spec = Spec {
+    id: JOURNAL_EXPAND_CAPABILITY_ID,
+    module: crate::session::MODULE_ID,
+    title: "Open a Trades ledger row to its exits, or close it",
+    description: "A click on a grouped Trades ledger row, without the mouse. A trade is one position, every partial exit included; name it by the `session` file, `opened_unix_ms` and side any of its exits carries. The answer is the ledger's view, `expanded_trades` listing the rows now open. It writes no file, order or setting. Refusals carry `details.code`: invalid_session, no_ledger. A change journals `session.journal.changed`.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
+        "The call names its row and the state it wants rather than toggling: repeating it leaves the same rows open.",
+    ),
+    posture: TRANSIENT,
     pagination: None,
 };
 
@@ -332,6 +372,14 @@ pub const READBACKS: &[Readback] = &[
         &[EVERY_OPTIONAL_TEST],
     ).replays(1, Expect::Stays, r#"{"action": "list"}"#),
     journal(
+        JOURNAL_EXPAND_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        JOURNAL_SESSIONS_EVENT_KIND,
+        "payload.journal_session",
+        "an event after the pre-call cursor names the ledger view the call asked for",
+        &[EVERY_OPTIONAL_TEST],
+    ).replays(1, Expect::Moves, r#"{"session": "WINJ26/no-such-session.csv", "opened_unix_ms": 1, "long": true, "expanded": true}"#),
+    journal(
         JOURNAL_DELETE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
         JOURNAL_SESSIONS_EVENT_KIND,
@@ -360,6 +408,10 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         (
             "session-journal-result-v1.schema.json",
             schema::<JournalSessionsResult>(),
+        ),
+        (
+            "session-journal-expand-input-v1.schema.json",
+            schema::<JournalExpandInput>(),
         ),
         (
             "session-journal-pick-input-v1.schema.json",

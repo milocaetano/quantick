@@ -15,7 +15,7 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
 use quantick_orderflow::projection::{
-    CarriedTape, HeldHeat, PastTape, PastTapeMemory, TapeDotMemory,
+    CarriedTape, HeldHeat, PastTape, PastTapeMemory, TapeDotMemory, held_marks_at,
 };
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
@@ -249,8 +249,10 @@ pub fn bubble_layers(
     .unwrap_or_default()
 }
 
-/// `paint` over the bubble pass's context; `None` for a held native tape
-/// with neither a frozen past nor carried dots yet, which draws nothing.
+/// `paint` over the bubble pass's context. A held tape without volume dots
+/// draws the marks it has at the held end until the worker projects that end.
+/// `None` for a held tape of volume dots with neither a frozen past nor
+/// carried dots yet, which draws nothing.
 fn with_bubble_context<R>(
     pass: &BubblePass<'_>,
     painted: Option<&PaintedBubbles>,
@@ -277,9 +279,20 @@ fn with_bubble_context<R>(
         _ if !held => None,
         Some(past) => Some(past),
         None if carried.is_some() => None,
+        None if frame.volume_dots.is_none() && pass.tape_edge.is_some() => None,
         None => return None,
     };
     let projection = past.map_or(&*frame.projection, |past| &*past.projection);
+    let moved = pass.tape_edge.filter(|edge| {
+        let end = (edge.now_ms, edge.window_ms);
+        let projected = past.is_some_and(|past| (past.end_ms, past.window_ms) == end);
+        held && frame.volume_dots.is_none() && !projected
+    });
+    let moved = moved.map(|edge| {
+        let lane_start_x = 1.0 - 1.0 / layout.slot_count.max(1) as f64;
+        held_marks_at(projection, edge.now_ms, edge.window_ms, lane_start_x)
+    });
+    let projection = moved.as_ref().unwrap_or(projection);
     let context = RenderContext::new(projection, *layout, &style)
         .with_tape_price_range(pass.price_range)
         .with_tape_memory(

@@ -25,6 +25,8 @@ pub struct FakeIndicators {
     pub added: Vec<String>,
     /// Every editor action run.
     pub actions: Vec<ScriptEditorAction>,
+    /// Every library file written: name, source, replace.
+    pub written: Vec<(String, String, bool)>,
     /// Every native edit applied: slot, edit.
     pub applied: Vec<(Option<u64>, wire::Prepared)>,
     /// The saved native indicators every target reads.
@@ -98,6 +100,17 @@ impl ScriptEditorPort for &mut FakeIndicators {
     fn add_library_script(&mut self, id: &str) -> Result<(), IndicatorRefusal> {
         self.refused()?;
         self.added.push(id.to_owned());
+        Ok(())
+    }
+    fn write_library_script(
+        &mut self,
+        id: &str,
+        source: &str,
+        replace: bool,
+    ) -> Result<(), IndicatorRefusal> {
+        self.refused()?;
+        self.written
+            .push((id.to_owned(), source.to_owned(), replace));
         Ok(())
     }
     fn script_editor(

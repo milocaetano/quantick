@@ -41,6 +41,7 @@ mod money;
 mod order;
 mod origin;
 mod position;
+mod positions;
 pub mod rates;
 pub mod reconcile;
 mod venue;
@@ -66,5 +67,6 @@ pub use order::{
 };
 pub use origin::TradeOrigin;
 pub use position::{Book, ClosedTrade, Position, signed_points};
+pub use positions::{ClosedPosition, Positions};
 pub use venue::TradingVenue;
 pub use wire::{ActionEntryKind, ActionSide};

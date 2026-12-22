@@ -219,6 +219,7 @@ pub fn update(state: &mut State, intent: Intent) -> Effects {
     let current = state.status.revision;
     match intent {
         Intent::Command(command) => state.command(command),
+        Intent::Send(command) => Effects::Dispatch(command),
         Intent::Opened(context) => {
             *state = State {
                 status: Status {

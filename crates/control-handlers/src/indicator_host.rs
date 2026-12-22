@@ -127,6 +127,18 @@ pub trait ScriptEditorPort {
     ///
     /// The library holds no such script.
     fn add_library_script(&mut self, id: &str) -> Result<(), IndicatorRefusal>;
+    /// Write `source` as library file `id`: new, or with `replace` over one
+    /// of the folder's own files; the attached copies reload.
+    ///
+    /// # Errors
+    ///
+    /// The library refuses the name or the write.
+    fn write_library_script(
+        &mut self,
+        id: &str,
+        source: &str,
+        replace: bool,
+    ) -> Result<(), IndicatorRefusal>;
     /// Run one editor action; answers the document it leaves open.
     ///
     /// # Errors

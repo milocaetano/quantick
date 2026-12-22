@@ -380,6 +380,71 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
     assert_eq!(pass(true, true), 0, "FLOW owns the history's executions");
 }
 
+/// Without volume dots a tape held before its past is projected draws the
+/// live tape's marks at the held end, and none holding a print after it.
+#[test]
+fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
+    let mut style = style_for(&native_config(false));
+    style.bubbles.render_mode = BubbleRenderMode::Flat;
+    let mut projection = empty_projection();
+    projection.aggressions = [(4_000, 4_000), (7_000, 9_000), (9_000, 9_000)]
+        .into_iter()
+        .map(|(at_ms, last_ms): (i64, i64)| {
+            let mut print = mark(at_ms as u64, true, 10, 0.75 + at_ms as f64 / 40_000.0, 0.5);
+            print.last_timestamp_ms = last_ms;
+            print.timestamp_quantity = Decimal::from(at_ms) * print.quantity;
+            print
+        })
+        .collect();
+    let frame = VisibleOrderflow::fixture(Arc::new(projection), 4);
+    let (dots, past, rungs) = Default::default();
+    let drawn = |now_ms, tape_live| {
+        let pass = BubblePass {
+            frame: &frame,
+            layout,
+            style: style.clone(),
+            price_range: (90.0, 110.0),
+            tick_chart: true,
+            flow_replaces_history: false,
+            dot_rungs: &rungs,
+            memory: TapeMemory {
+                dots: &dots,
+                rebuilds: &NoRebuilds,
+                past: &past,
+            },
+            native_tape: true,
+            tape_live,
+            past_tape: None,
+            carried: None,
+            tape_edge: Some(LiveEdge::new(now_ms, 10_000)),
+            feed_gaps: &[],
+        };
+        let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
+        let prims = layers.into_iter().flat_map(|layer| layer.prims);
+        let centers: Vec<_> = prims
+            .filter_map(|prim| match prim {
+                ScenePrim::Circle(center, ..) => Some(center[0]),
+                _ => None,
+            })
+            .collect();
+        centers
+    };
+    let live = drawn(10_000, true);
+    assert_eq!(live.len(), 3, "every mark draws live: {live:?}");
+    let held = drawn(8_000, false);
+    assert_eq!(
+        held.len(),
+        1,
+        "only the mark wholly before the held end: {held:?}"
+    );
+    assert!(
+        held[0] > live[0],
+        "it moved with the clock: {held:?} {live:?}"
+    );
+}
+
 /// The key is a pass of its own: it stands with the bubbles hidden, keeps to
 /// the candles beside FLOW's tick regions and leaves FLOW's executions to
 /// FLOW's own key, and the trader can silence it.
