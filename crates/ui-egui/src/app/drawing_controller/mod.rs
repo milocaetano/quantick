@@ -34,7 +34,7 @@ impl DrawingController {
     }
     pub(crate) fn new() -> Self {
         Self {
-            presets: quantick_drawings::presets::PresetStore::load_from(crate::store_home::path(
+            presets: quantick_shell_runtime::drawing_presets::open(crate::store_home::path(
                 quantick_drawings::presets::PRESETS_FILE,
             )),
             paste_chord: Default::default(),

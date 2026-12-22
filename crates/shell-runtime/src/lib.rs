@@ -24,6 +24,7 @@ pub mod deal_recording;
 pub mod demo_staging;
 #[cfg(any(feature = "drawing-harness", test))]
 pub mod drawing_demo;
+pub mod drawing_presets;
 pub mod hand_calls;
 pub mod health;
 pub mod indicator_ops;
