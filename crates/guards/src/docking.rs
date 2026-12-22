@@ -528,6 +528,31 @@ pub const CONVERTED: &[Converted] = &[
         ],
         retired: &["MarketPaletteHost", "UiCommand::ShowMarketPalette"],
     },
+    Converted {
+        family: "contract_roll",
+        files: &[
+            "crates/control-handlers/src/contract_roll.rs",
+            "crates/control-handlers/src/contract_roll/unlisted.rs",
+        ],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
+    Converted {
+        family: "recovery",
+        files: &["crates/control-handlers/src/recovery.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+        ],
+        retired: &[],
+    },
 ];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each
