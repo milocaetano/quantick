@@ -1,2 +1,2 @@
 # The rail paint and drag-to-close tests shrank by more than the handle tests add.
-crates/ui-egui -111
+crates/ui-egui -92

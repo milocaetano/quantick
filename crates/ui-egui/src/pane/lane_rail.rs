@@ -11,7 +11,7 @@ use crate::canvas_layout as canvas;
 use crate::floating_panes::{model_rect, screen_rect};
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect};
 use crate::theme;
-use quantick_workspace::canvas::{Beside, CanvasRect, Rail, RailHandle, RailHolds, RailStand};
+use quantick_workspace::canvas::{Beside, Rail, RailHolds, RailStand};
 
 // One feel for both folds: the lane's numbers are the canvas pane's.
 const _: () = assert!(quantick_orderflow::LANE_FOLD_AT_PX == canvas::COLLAPSE_AT_PX);
@@ -165,7 +165,7 @@ pub(super) fn paint_lane_rail(pane: &ChartPane, painter: &egui::Painter, chart: 
     let mine = (painter.ctx().read_response(id)).is_none_or(|r| r.hovered() || r.dragged());
     let lit = mine && rail_hot(painter, &[hit]);
     let stand = stand(pane, chart, rail.side);
-    paint_rail(painter, stand.line, stand.rail.handle(stand.area, lit));
+    paint_rail(painter, &stand, lit);
 }
 
 /// Whether a rail lights by the workspace's rule, hovered only where `painter`'s layer is on top.
@@ -177,15 +177,14 @@ pub(crate) fn rail_hot(painter: &egui::Painter, hits: &[egui::Rect]) -> bool {
     quantick_workspace::canvas::rail_lit(on(hover) && top, on(press), ctx.dragged_id().is_some())
 }
 
-/// A folded side's handle, over the panes, and its line on the canvas's edge.
-pub(crate) fn paint_rail(painter: &egui::Painter, line: Option<CanvasRect>, handle: RailHandle) {
+/// A folded side's handle, over the panes, and its line on the canvas's edge:
+/// where the handle lies.
+pub(crate) fn paint_rail(painter: &egui::Painter, stand: &RailStand, lit: bool) -> egui::Rect {
     use quantick_ui_model::canvas_chrome_scene::{divider, fold_handle};
-    let line = line.and_then(|at| divider(boxed(screen_rect(at)), true));
-    let prims: Vec<_> = line.into_iter().chain(fold_handle(handle)).collect();
-    scene_painter::paint(
-        painter,
-        egui::Pos2::ZERO,
-        &prims,
-        &theme::get(painter.ctx()),
-    );
+    let handle = stand.rail.handle(stand.area, lit);
+    let line = (stand.line).and_then(|at| divider(boxed(screen_rect(at)), true));
+    let prims = line.into_iter().chain(fold_handle(handle, stand.on_flow));
+    let (prims, palette): (Vec<_>, _) = (prims.collect(), theme::get(painter.ctx()));
+    scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
+    screen_rect(handle.rect)
 }

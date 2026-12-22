@@ -936,14 +936,14 @@ pub(super) fn draw_rail(
     id: egui::Id,
     surfaces: &mut Surfaces,
 ) -> egui::Response {
-    let RailStand { rail, area, line } = &rail_stand(tab, ui.ctx(), rail, canvas);
-    let area = *area;
+    let stand = rail_stand(tab, ui.ctx(), rail, canvas);
+    let rail = &stand.rail;
     let names = (rail.slots.iter())
         .filter_map(|slot| slot_name(tab, *slot))
         .collect();
     let names = tab.canvas.state.told_apart(&rail.slots, names);
     let words = rail.holds.words(&names);
-    let press = screen_rect(rail.press(area)).intersect(canvas);
+    let press = screen_rect(rail.press(stand.area)).intersect(canvas);
     let drag = ui.interact(press, id, egui::Sense::drag());
     let click = ui.interact(press, id.with("open"), egui::Sense::click());
     if drag.hovered() || drag.dragged() || click.hovered() {
@@ -952,9 +952,8 @@ pub(super) fn draw_rail(
     }
     let open = surfaces.remove_chart.scoped(tab_id).0.folds_open();
     let listed = open.is_some() && open == rail.slots.first().copied();
-    let handle = rail.handle(area, listed || rail_hot(ui.painter(), &[press]));
-    let at = screen_rect(handle.rect);
-    paint_rail(ui.painter(), *line, handle);
+    let lit = listed || rail_hot(ui.painter(), &[press]);
+    let at = paint_rail(ui.painter(), &stand, lit);
     let menus = &mut tab.ui.menus;
     for slot in &rail.slots {
         menus.publish_rail(Rail::control_id(*slot), at, words.clone());
@@ -1001,6 +1000,9 @@ pub(crate) fn rail_stand(
     };
     for (side, band) in &tab.ui.drawn_bands {
         let pane = tab.pane(*side);
+        if *side == PaneSide::Flow {
+            beside.flow = Some(model_rect(*band));
+        }
         let below = pane.frame.area.map_or(band.top(), |area| area.top);
         beside.taken.push(model_rect(band.with_max_y(below)));
         let lane = crate::pane::lane_rail::painted_rail(pane);

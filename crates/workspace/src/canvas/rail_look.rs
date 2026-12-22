@@ -91,6 +91,8 @@ pub struct Beside {
     pub focus: Option<(CanvasRect, f32)>,
     /// Pane headers and other handles.
     pub taken: Vec<CanvasRect>,
+    /// The order flow's band.
+    pub flow: Option<CanvasRect>,
     /// The panes' price axes.
     pub prices: Vec<CanvasRect>,
     /// The panes' layout strips, each with where its tabs end.
@@ -98,12 +100,14 @@ pub struct Beside {
 }
 
 /// Where a handle stands: its rail there, the area it stays and is pressed in,
-/// and the line to paint along the canvas's edge.
+/// the line to paint along the canvas's edge, and whether it lies on the order
+/// flow's header.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RailStand {
     pub rail: Rail,
     pub area: CanvasRect,
     pub line: Option<CanvasRect>,
+    pub on_flow: bool,
 }
 
 /// The line one or more folded neighbours left, shared by one handle.
@@ -195,12 +199,22 @@ impl Rail {
             };
             let area = rail.stretch(canvas, &tabs.iter().map(on).collect::<Vec<_>>());
             if area.w >= LIT_ROOM_PX {
-                return RailStand { rail, area, line };
+                return RailStand {
+                    rail,
+                    area,
+                    line,
+                    on_flow: false,
+                };
             }
             // Tabs all along: above their row, and never over one.
             rail.reach = self.reach;
             let area = CanvasRect::new(canvas.x, canvas.y, canvas.w, strip.y - canvas.y);
-            return RailStand { rail, area, line };
+            return RailStand {
+                rail,
+                area,
+                line,
+                on_flow: false,
+            };
         }
         if let Some(edge) = edge {
             let area = self.upright(canvas);
@@ -232,7 +246,16 @@ impl Rail {
             }
             rail.line = self.upright(at);
         }
-        RailStand { rail, area, line }
+        let middle = area.x + area.w / 2.0;
+        let on_flow = self.flat
+            && edge == Some(0)
+            && (beside.flow).is_some_and(|flow| (flow.x..flow.right()).contains(&middle));
+        RailStand {
+            rail,
+            area,
+            line,
+            on_flow,
+        }
     }
 
     /// `at` as an upright line's canvas has it, and back.

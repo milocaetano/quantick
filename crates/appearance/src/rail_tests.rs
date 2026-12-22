@@ -3,10 +3,12 @@
 use crate::surface_dump_tests::before_lights;
 use crate::{DARK, LIGHT, PremultipliedRgba, ResolvedTheme, ThemeDocument, Token};
 
-const TOKENS: [Token; 3] = [
+const TOKENS: [Token; 5] = [
     Token::FoldHandle,
     Token::FoldHandleHover,
     Token::FoldHandleEdge,
+    Token::FoldCount,
+    Token::FoldCountInk,
 ];
 
 fn rgb(hex: u32) -> PremultipliedRgba {
@@ -15,11 +17,11 @@ fn rgb(hex: u32) -> PremultipliedRgba {
 }
 
 /// The trader's pick (option 2 of the mock): the handle at rest, under the
-/// pointer, and its outline.
+/// pointer, and its outline; and the quieter pill that writes a count.
 #[test]
 fn both_bundled_themes_paint_the_handle_as_the_mock_draws_it() {
-    let dark = [0x9AA5B8, 0x5AA9FF, 0x10141D];
-    let light = [0x6B737E, 0x2F7FD6, 0xFFFFFF];
+    let dark = [0x9AA5B8, 0x5AA9FF, 0x10141D, 0x566074, 0xE1E6F0];
+    let light = [0x6B737E, 0x2F7FD6, 0xFFFFFF, 0x6B737E, 0xFFFFFF];
     for (source, hexes) in [(DARK, dark), (LIGHT, light)] {
         let theme = ResolvedTheme::parse(source).unwrap();
         for (token, hex) in TOKENS.into_iter().zip(hexes) {

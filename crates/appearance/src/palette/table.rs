@@ -270,6 +270,9 @@ tokens! {
     /// The handle that stands for folded panes, at rest and under the pointer.
     FoldHandle => "fold_handle" [mode],
     FoldHandleHover => "fold_handle_hover" [mode],
-    /// The outline around the handle, and the count written on it.
+    /// The outline around the handle, and the count written on a lit one.
     FoldHandleEdge => "fold_handle_edge" [mode],
+    /// A handle with a count at rest, and the count on it.
+    FoldCount => "fold_count" [mode],
+    FoldCountInk => "fold_count_ink" [mode],
 }

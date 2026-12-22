@@ -309,6 +309,19 @@ fn on_an_edge_the_handle_is_flush_with_a_line_along_it() {
     };
     let stand = rail(1, false, left, [false, true]).stand(CANVAS, &beside);
     assert_eq!(stand.line, None, "the focus outline is the line there");
+    assert!(!stand.on_flow);
+    for (flat, at, reach, on) in [
+        (true, top, [false, true], true),
+        (true, bottom, [true, false], false),
+        (false, left, [false, true], false),
+    ] {
+        let beside = Beside {
+            flow: Some(CANVAS),
+            ..Beside::default()
+        };
+        let stand = rail(1, flat, at, reach).stand(CANVAS, &beside);
+        assert_eq!(stand.on_flow, on, "only the top lies on its header");
+    }
 }
 
 /// On the right edge one chart's handle keeps off the price labels, 9 px in

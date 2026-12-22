@@ -638,10 +638,13 @@ fn check_paint(
     found: &mut Vec<String>,
 ) {
     let palette = crate::theme::get(&rig.ctx);
-    let inks = [Token::FoldHandle, Token::FoldHandleHover].map(|token| *palette.get(token));
+    let rests = [Token::FoldHandle, Token::FoldCount, Token::FlowKeyUnlitInk];
+    let inks = [&rests[..], &[Token::FoldHandleHover]];
     let shown = |lit: usize| {
         let mut fills = painted.iter();
-        fills.any(|(at, fill)| *fill == inks[lit] && same(*at, handles[lit]))
+        fills.any(|(at, fill)| {
+            inks[lit].iter().any(|ink| *fill == *palette.get(*ink)) && same(*at, handles[lit])
+        })
     };
     if !shown(0) && !shown(1) {
         found.push(format!("no handle painted at {handles:?}"));

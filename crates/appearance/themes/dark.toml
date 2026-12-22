@@ -207,6 +207,8 @@ panel_gain_ink = "#88CEC7"
 fold_handle = "#9AA5B8"
 fold_handle_hover = "#5AA9FF"
 fold_handle_edge = "#10141D"
+fold_count = "#566074"
+fold_count_ink = "#E1E6F0"
 
 # Logical pixels. Both families retain the bundled glyph fallback chain.
 [typography.heading]

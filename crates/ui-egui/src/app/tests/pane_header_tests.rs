@@ -335,6 +335,12 @@ fn a_fold_and_a_closed_trail_on_one_edge_each_open() {
         let lane = lane.expect("the Trail's handle").1;
         let find = |at: &&egui::Rect| at.intersects(lane) == trail;
         let at = handles.iter().find(find).expect("each its own").center();
+        let moved = vec![egui::Event::PointerMoved(at)];
+        step_with(&mut h, [moved.clone(), moved]);
+        let lit = crate::theme::get(&h.ctx).color(quantick_appearance::Token::FoldHandleHover);
+        let mut shapes = painted_rects(h.output()).into_iter();
+        let on = shapes.any(|shape| shape.fill == lit && shape.rect.contains(at));
+        assert!(on, "lit under the pointer");
         click(&mut h, at);
         h.step();
         let tab = h.state_mut().active_tab_mut();

@@ -120,20 +120,31 @@ fn handle(h: &AppHarness, lit: bool) -> egui::Rect {
     screen_rect(rail.handle(area, lit).rect)
 }
 
+/// A handle at rest: one chart's, a count, one chart's on the flow's header.
+const RESTS: [Token; 3] = [Token::FoldHandle, Token::FoldCount, Token::FlowKeyUnlitInk];
+
 /// The last frame painted one handle: the fold's, at rest or `lit`.
 fn assert_handle(h: &AppHarness, source: &str, lit: bool) {
-    let fills = [Token::FoldHandle, Token::FoldHandleHover].map(|token| ink(source, token));
+    let fills = RESTS.map(|token| ink(source, token)).to_vec();
+    let fills = if lit {
+        vec![ink(source, Token::FoldHandleHover)]
+    } else {
+        fills
+    };
+    let every: Vec<_> = (fills.iter().copied())
+        .chain([ink(source, Token::FoldHandleHover)])
+        .collect();
     let painted: Vec<_> = (painted_rects(h.output()).into_iter())
-        .filter(|shape| fills.contains(&shape.fill))
+        .filter(|shape| every.contains(&shape.fill))
         .map(|shape| (shape.rect, shape.fill))
         .collect();
-    let (at, fill) = (handle(h, lit), fills[usize::from(lit)]);
+    let at = handle(h, lit);
     assert!(
-        matches!(&painted[..], [(rect, ink)] if near(*rect, at) && *ink == fill),
-        "one handle at {at:?} in {fill:?}; painted {painted:?}"
+        matches!(&painted[..], [(rect, ink)] if near(*rect, at) && fills.contains(ink)),
+        "one handle at {at:?} in {fills:?}; painted {painted:?}"
     );
     let over = (painted_rects(h.output()).into_iter())
-        .skip_while(|shape| shape.fill != fill)
+        .skip_while(|shape| !fills.contains(&shape.fill))
         .skip(1)
         .find(|shape| shape.fill.a() == 255 && shape.rect.intersects(at));
     let over = over.map(|shape| shape.rect);
