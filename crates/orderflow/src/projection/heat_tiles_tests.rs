@@ -31,7 +31,6 @@ fn tile(slot: (f64, f64), stretch: f64, cells: Vec<HeatmapCell>) -> HeatTile {
         slot,
         stretch,
         cells: Arc::new(cells),
-        bar_ms: (0, 1),
     }
 }
 

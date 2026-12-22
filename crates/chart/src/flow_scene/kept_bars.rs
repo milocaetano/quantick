@@ -40,17 +40,21 @@ fn paint(
     }
 }
 
-/// The kept pictures of the bars in `slots` onto `mesh`. Whether every one
-/// had a picture.
+/// The kept pictures of the bars in `slots` onto `mesh`. The runs of them
+/// with no book to show, not even one to carry.
 pub(super) fn paint_bars(
     mesh: &mut Quads,
     kept: &KeptScreen,
     slots: Range<usize>,
     on: On<'_>,
     style: &OrderflowRenderStyle,
-) -> bool {
+) -> Vec<Range<usize>> {
     let mut slot = slots.start;
-    let mut whole = true;
+    let mut bare: Vec<Range<usize>> = vec![];
+    let leave = |bare: &mut Vec<Range<usize>>, slots: Range<usize>| match bare.last_mut() {
+        Some(last) if last.end == slots.start => last.end = slots.end,
+        _ => bare.push(slots),
+    };
     while slot < slots.end {
         let from = slot;
         slot += 1;
@@ -61,10 +65,14 @@ pub(super) fn paint_bars(
                 while slot < slots.end && on(slot) {
                     slot += 1;
                 }
+                if picture.bands().is_empty() {
+                    leave(&mut bare, from..slot);
+                    continue;
+                }
                 picture
             }
             Shows::NotYetRead => {
-                whole = false;
+                leave(&mut bare, from..slot);
                 continue;
             }
         };
@@ -76,7 +84,7 @@ pub(super) fn paint_bars(
             fade(mesh, painted, CARRIED_BOOK_ALPHA);
         }
     }
-    whole
+    bare
 }
 
 /// Over the frame's own heat: on the bars in `framed`, the book carried

@@ -170,8 +170,8 @@ enum Step {
     Surface([u8; 4]),
     /// Older bars, as many, loaded in front of those held.
     Prepend(usize),
-    /// The same trades in bars twice as long.
-    Regroup,
+    /// The same trades in bars this many times as long as recorded.
+    Regroup(usize),
     /// Hidden while the market goes on, then shown again.
     TabAway(usize),
     Wait,
@@ -334,9 +334,9 @@ impl Pane {
                 self.older += bars;
                 view.total += bars;
             }
-            Step::Regroup => {
-                self.per_bar = 2;
-                view.total = view.total.div_ceil(2);
+            Step::Regroup(bars) => {
+                view.total = (view.total * self.per_bar).div_ceil(bars);
+                self.per_bar = bars;
                 self.foreign = self.published.clone();
                 self.reading = None;
             }
@@ -609,7 +609,13 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
         ),
         ("tab away", vec![TabAway(8)]),
         ("older bars loaded", vec![Pan(150.0), Prepend(50), Wait]),
-        ("other bars", vec![Regroup]),
+        (
+            "other bars and back",
+            ([Regroup(4)].into_iter())
+                .chain(repeat(Wait, 2 * LATE + 2))
+                .chain([Regroup(1)])
+                .collect(),
+        ),
     ]
 }
 
@@ -631,19 +637,19 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
         // The worker's frame drawn by itself: an axis the worker walked
         // through late may leave it on other rows than a fresh pane's.
         let own = pane.published.clone().expect("a frame");
-        let own = see(&pane.view, &pane.config, &own, &KeptScreen::default());
+        let mut own = see(&pane.view, &pane.config, &own, &KeptScreen::default());
         if let Step::Prepend(bars) = step {
             last = last.moved(bars);
             drawn = drawn.into_iter().map(|slot| slot + bars).collect();
         }
-        // Until the worker reads other bars, the pane shows those it had.
-        if let (Some(foreign), Some(shown)) = (&pane.foreign, &pane.published) {
-            if Arc::ptr_eq(foreign, shown) {
-                continue;
-            }
-            pane.foreign = None;
+        if let Step::Regroup(_) = step {
             last = Seen::default();
             drawn.clear();
+        }
+        // The frame of other bars says nothing of these.
+        match (&pane.foreign, &pane.published) {
+            (Some(foreign), Some(shown)) if Arc::ptr_eq(foreign, shown) => own = Seen::default(),
+            _ => pane.foreign = None,
         }
         judged += 1;
         let restyled = matches!(

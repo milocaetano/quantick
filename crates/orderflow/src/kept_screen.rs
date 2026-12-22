@@ -11,9 +11,10 @@
 //! frame it answers; the painters ask it for every bar ([`KeptScreen::shows`]),
 //! what that bar's picture replaced ([`KeptScreen::fading_at`]) and the marks
 //! of the bars the frame lacks ([`KeptScreen::marks`]). A bar is matched by
-//! its open and the next bar's open, so another series never lends its heat.
-//! A bar no frame ever held shows the nearest one's book, as faint as any
-//! carried band ([`CARRIED_BOOK_ALPHA`](crate::projection::CARRIED_BOOK_ALPHA)):
+//! its open and the next bar's open, so it is never drawn as another's. One no
+//! frame ever held shows the nearest one's book, or once the bars are cut anew
+//! the book of its time, as faint as any carried band
+//! ([`CARRIED_BOOK_ALPHA`](crate::projection::CARRIED_BOOK_ALPHA)):
 //! a placeholder for a read on its way, never a claim about the bar. Owner:
 //! the pane that sends requests and receives frames.
 
@@ -96,18 +97,12 @@ struct Kept {
     /// Global slot of the frame's first bar; `None` while none of its bars
     /// is requested.
     base: Option<i64>,
-    /// The market time of its bars ([`span_ms`]).
-    span: Option<Span>,
-    /// One of its bars, `(index, (open, next open))`, as requested when it
-    /// was kept: what names a frame of a market with no book, which has no
-    /// sealed bar's heat to name it.
-    anchor: Option<(usize, (i64, i64))>,
     /// Which bubbles it drew on each bar ([`marks_drawn`]).
     marks: Arc<[u64]>,
 }
 
-/// From the first bar's open to the last sealed one's end, and whether the
-/// bars not sealed after it are held too.
+/// The first and the last open a frame holds, and whether it reached the
+/// newest bar.
 type Span = (i64, (i64, bool));
 
 /// Which side of the bar carried a stretch stands on.
@@ -205,6 +200,14 @@ struct Changed {
 /// sharing it this is.
 type BarName = (i64, u32);
 
+/// What a paint shows of the newest frame, and from which slot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Cut {
+    first_slot: usize,
+    bars: bool,
+    tape: bool,
+}
+
 /// See the module docs.
 #[derive(Default)]
 pub struct KeptScreen {
@@ -219,13 +222,10 @@ pub struct KeptScreen {
     pictures: Vec<(BarName, Option<BarPicture>)>,
     /// Each bar whose picture was replaced.
     fades: BTreeMap<BarName, Fade>,
-    /// [`Self::stand_in`], cut once from the frame and the slot it names.
-    stand_in: Option<(Arc<VisibleOrderflow>, usize, Arc<VisibleOrderflow>)>,
-}
-
-/// How many of `frame`'s regions are bars.
-fn bar_slots(frame: &VisibleOrderflow) -> usize {
-    (frame.slot_count).saturating_sub(usize::from(frame.live_edge.is_some()))
+    /// The bars or the frames changed since the pictures were named.
+    stale: bool,
+    /// The newest frame, cut once to what this paint can show of it.
+    cut: Option<(Arc<VisibleOrderflow>, Cut, Arc<VisibleOrderflow>)>,
 }
 
 /// What names a bubble from one frame to the next: the prints it stands for
@@ -259,11 +259,40 @@ fn without_tape(frame: &VisibleOrderflow) -> VisibleOrderflow {
     }
 }
 
+/// `frame` without its bars, which are no bar requested: its lane, its live
+/// prints and the book standing now.
+fn without_bars(frame: &VisibleOrderflow) -> VisibleOrderflow {
+    let edge = frame.bar_slots() as f64 / frame.slot_count.max(1) as f64 - EDGE_EPSILON;
+    let mut projection = HeatmapProjection::clone(&frame.projection);
+    projection.tiles = Arc::default();
+    // With no lane the newest book stands on a bar: its rows stay, no width.
+    let standing = frame.newest_book_cells().map(|cell| HeatmapCell {
+        x0: cell.x1,
+        ..cell.into_owned()
+    });
+    projection.cells = Arc::new(if frame.live_edge.is_some() {
+        let cells = projection.cells.iter();
+        let ahead = cells.filter(|cell| cell.current_book || cell.x0 >= edge);
+        ahead.cloned().collect()
+    } else {
+        standing.collect()
+    });
+    projection.aggressions.retain(|mark| mark.live);
+    let events = (projection.liquidity_events.iter()).filter(|event| event.x >= edge);
+    projection.liquidity_events = events.cloned().collect::<Vec<_>>().into();
+    let gaps = projection.gaps.iter().filter(|gap| gap.x1 >= edge);
+    projection.gaps = Arc::new(gaps.cloned().collect());
+    VisibleOrderflow {
+        projection: Arc::new(projection),
+        ..frame.clone()
+    }
+}
+
 /// Which bubbles `frame` drew on each of its bars, as one number a bar: the
 /// same marks give the same number in every frame.
 fn marks_drawn(frame: &VisibleOrderflow) -> Arc<[u64]> {
     let projection = &frame.projection;
-    let mut drawn = vec![0_u64; bar_slots(frame)];
+    let mut drawn = vec![0_u64; frame.bar_slots()];
     for mark in projection.aggressions.iter().filter(|mark| !mark.live) {
         let bar = (mark.x * frame.slot_count as f64).max(0.0) as usize;
         if let Some(bar) = drawn.get_mut(bar) {
@@ -278,6 +307,25 @@ fn tile_index(frame: &VisibleOrderflow, tile: usize) -> usize {
     (frame.projection.tiles[tile].slot.0 * frame.slot_count as f64).round() as usize
 }
 
+impl Kept {
+    /// Its picture of its bar `index`.
+    fn picture(&self, index: usize) -> BarPicture {
+        let frame = &self.frame;
+        let middle = (index as f64 + 0.5) / frame.slot_count as f64;
+        let tiles = &frame.projection.tiles;
+        let tile = (tiles.partition_point(|tile| tile.slot.0 < middle)).checked_sub(1);
+        BarPicture {
+            frame: Arc::clone(frame),
+            index,
+            tile: tile.filter(|&tile| tile_index(frame, tile) == index),
+            carry: None,
+            marks: self.marks.get(index).copied().unwrap_or(0),
+            forming: frame.on_newest_bar && index + 1 == frame.bar_slots(),
+            cut_short: false,
+        }
+    }
+}
+
 impl BarPicture {
     /// The bands to paint, `x` in fractions of the bar's slot, or of the
     /// stretch it is carried over.
@@ -288,6 +336,9 @@ impl BarPicture {
         };
         // Past a live frame's newest bar the pane shows the book standing now.
         if self.stands_now() {
+            if self.frame.gap_at_newest().is_some() {
+                return Cow::Borrowed(&[]);
+            }
             let standing = self.frame.newest_book_cells();
             return (standing.map(|cell| HeatmapCell {
                 x0: 0.0,
@@ -300,7 +351,13 @@ impl BarPicture {
         }
         let held = self.held_bands();
         let newest = self.newest_x(&held);
+        // A book lost where the bar ends is not the next one's.
+        let lost = self.gaps().any(|(x0, x1)| match side {
+            Side::Newer => x1 >= newest - EDGE_EPSILON,
+            Side::Older => x0 <= EDGE_EPSILON,
+        });
         (held.iter())
+            .filter(|_| !lost)
             .filter(|cell| match side {
                 Side::Newer => cell.x1 >= newest - EDGE_EPSILON,
                 Side::Older => cell.x0 <= EDGE_EPSILON,
@@ -372,7 +429,7 @@ impl BarPicture {
     /// The book carried past the frame's newest in a bar that went on since.
     #[must_use]
     pub fn carried_bands(&self) -> Vec<HeatmapCell> {
-        if !self.cut_short || self.carry.is_some() || self.has_gap() {
+        if !self.cut_short || self.carry.is_some() || self.gaps().next().is_some() {
             return Vec::new();
         }
         let held = self.held_bands();
@@ -386,12 +443,13 @@ impl BarPicture {
             .collect()
     }
 
-    /// Whether the book was lost for part of this bar.
-    fn has_gap(&self) -> bool {
-        let count = self.frame.slot_count as f64;
-        let (x0, x1) = (self.index as f64 / count, (self.index + 1) as f64 / count);
-        let mut gaps = self.frame.projection.gaps.iter();
-        gaps.any(|gap| gap.lead_span.is_none() && gap.x0 < x1 && gap.x1 > x0)
+    /// The parts of this bar its book was lost for, in fractions of its slot.
+    fn gaps(&self) -> impl Iterator<Item = (f64, f64)> {
+        let (count, index) = (self.frame.slot_count as f64, self.index as f64);
+        let gaps = self.frame.projection.gaps.iter();
+        gaps.filter(|gap| gap.lead_span.is_none())
+            .map(move |gap| (gap.x0 * count - index, gap.x1 * count - index))
+            .filter(|(x0, x1)| *x0 < 1.0 - EDGE_EPSILON && *x1 > EDGE_EPSILON)
     }
 
     /// Whether `next` is the bar `bars` after this one in the same frame.
@@ -472,7 +530,8 @@ impl KeptScreen {
     /// Open one paint: name every requested bar's picture, start fading out
     /// those that changed, and answer the frame to paint: `published`, or,
     /// while the worker owes one, the newest kept without its tape's prints.
-    /// `None` before the first.
+    /// One of other bars leaves them out: each bar then shows the book of its
+    /// time, carried. `None` before the first.
     pub fn open_paint(
         &mut self,
         ask: PaintAsk<impl IntoIterator<Item = i64>>,
@@ -490,24 +549,46 @@ impl KeptScreen {
             self.keep(frame);
         }
         self.advance(ask.axis);
-        let Some(frame) = published else {
-            return self.stand_in();
+        let Kept { frame, base, .. } = self.frames.first()?;
+        let named = match *base {
+            Some(base) => usize::try_from(base).ok(),
+            // A frame with no bar to name it is painted where it was built.
+            None => (lasting(&frame.opens).next().is_none()).then_some(frame.first_bar_index),
         };
-        // Older bars loaded in front move the bars of a frame read before.
-        let first = (self.frames.first()).and_then(|kept| usize::try_from(kept.base?).ok());
-        Some(match first {
-            Some(first) if first != frame.first_bar_index => Arc::new(VisibleOrderflow {
-                first_bar_index: first,
-                ..VisibleOrderflow::clone(frame)
-            }),
-            _ => Arc::clone(frame),
-        })
+        let cut = Cut {
+            first_slot: named.unwrap_or(self.first_slot + self.opens.len()),
+            bars: named.is_some(),
+            tape: published.is_some(),
+        };
+        if cut.bars && cut.tape && cut.first_slot == frame.first_bar_index {
+            return Some(Arc::clone(frame));
+        }
+        if let Some((of, how, shown)) = &self.cut
+            && Arc::ptr_eq(of, frame)
+            && *how == cut
+        {
+            return Some(Arc::clone(shown));
+        }
+        let mut shown = VisibleOrderflow {
+            first_bar_index: cut.first_slot,
+            ..VisibleOrderflow::clone(frame)
+        };
+        if !cut.bars {
+            shown = without_bars(&shown);
+        }
+        if !cut.tape {
+            shown = without_tape(&shown);
+        }
+        let shown = Arc::new(shown);
+        self.cut = Some((Arc::clone(frame), cut, Arc::clone(&shown)));
+        Some(shown)
     }
 
     /// The pane paints no flow layer: nothing is fading on it.
     pub fn hide(&mut self) {
         self.fades.clear();
         self.pictures.clear();
+        self.stale = true;
     }
 
     /// Forget what is kept, for one of the reasons there are.
@@ -543,7 +624,7 @@ impl KeptScreen {
     /// The frame standing in for one the worker owes, once painted.
     #[must_use]
     pub fn standing_in(&self) -> Option<&Arc<VisibleOrderflow>> {
-        self.stand_in.as_ref().map(|(.., cut)| cut)
+        self.cut.as_ref().map(|(.., shown)| shown)
     }
 
     /// Whether a replaced picture still fades out, so the shell paints again.
@@ -557,12 +638,13 @@ impl KeptScreen {
     }
 
     fn note_bars(&mut self, first_slot: usize, opens: impl IntoIterator<Item = i64>) {
-        self.first_slot = first_slot;
-        self.opens.clear();
-        self.opens.extend(opens);
+        let opens: Vec<i64> = opens.into_iter().collect();
+        if first_slot == self.first_slot && opens == self.opens {
+            return;
+        }
+        (self.first_slot, self.opens, self.stale) = (first_slot, opens, true);
         for at in 0..self.frames.len() {
-            let Kept { frame, anchor, .. } = &self.frames[at];
-            self.frames[at].base = self.base_of(frame, *anchor);
+            self.frames[at].base = self.base_of(&self.frames[at].frame);
         }
     }
 
@@ -576,28 +658,25 @@ impl KeptScreen {
         if std::mem::take(&mut self.removed) {
             self.frames.clear();
         }
-        let shared = self.bars_shared(frame);
-        let anchor = shared.first().copied();
-        let span = span_ms(frame).or_else(|| {
-            let (first, last) = (shared.first()?, shared.last()?);
-            Some((first.1.0, (last.1.1, frame.on_newest_bar)))
-        });
+        self.stale = true;
         let kept = Kept {
-            base: self.base_of(frame, anchor),
+            base: self.base_of(frame),
             frame: Arc::clone(frame),
-            span,
-            anchor,
             marks: marks_drawn(frame),
         };
+        let newest = self.frames.first().map(|kept| Arc::clone(&kept.frame));
+        let span = span(frame);
         self.frames.retain(|older| {
-            older.span.is_some_and(|older| {
+            self::span(&older.frame).is_some_and(|older| {
                 !span.is_some_and(|span| span.0 <= older.0 && older.1 <= span.1)
             })
         });
         // One the newer does not cover stays for its bars alone.
-        if let Some(older) = self.frames.first_mut() {
+        if let Some(older) = self.frames.first_mut()
+            && newest.is_some_and(|newest| Arc::ptr_eq(&newest, &older.frame))
+        {
             let mut bars = without_tape(&older.frame);
-            let edge = bar_slots(&bars) as f64 / bars.slot_count.max(1) as f64;
+            let edge = bars.bar_slots() as f64 / bars.slot_count.max(1) as f64;
             let projection = Arc::make_mut(&mut bars.projection);
             let on_bars = |cell: &&HeatmapCell| cell.x0 < edge - EDGE_EPSILON || cell.current_book;
             projection.cells = Arc::new(projection.cells.iter().filter(on_bars).cloned().collect());
@@ -613,7 +692,7 @@ impl KeptScreen {
     /// The kept frame to forget: the oldest whose bars the others hold, else
     /// the one farthest from the bars requested. Never the newest.
     fn spare_frame(&self) -> usize {
-        let span_at = |at: usize| self.frames[at].span;
+        let span_at = |at: usize| span(&self.frames[at].frame);
         let covered = |at: usize| {
             let Some((from, until)) = span_at(at) else {
                 return true;
@@ -643,35 +722,14 @@ impl KeptScreen {
             .unwrap_or(0)
     }
 
-    /// The newest frame kept, on the slots its bars have now, without its
-    /// tape's prints: the bars stay while the tape starts over. `None` when
-    /// it names no bar requested.
-    fn stand_in(&mut self) -> Option<Arc<VisibleOrderflow>> {
-        let Kept { frame, base, .. } = self.frames.first()?;
-        let first = base.and_then(|base| usize::try_from(base).ok());
-        let Some(first) = first else {
-            self.stand_in = None;
-            return None;
-        };
-        if let Some((of, at, cut)) = &self.stand_in
-            && Arc::ptr_eq(of, frame)
-            && *at == first
-        {
-            return Some(Arc::clone(cut));
-        }
-        let cut = Arc::new(VisibleOrderflow {
-            first_bar_index: first,
-            ..without_tape(frame)
-        });
-        self.stand_in = Some((Arc::clone(frame), first, Arc::clone(&cut)));
-        Some(cut)
-    }
-
     fn advance(&mut self, axis: (f64, f64)) {
         self.fades.retain(|_, fade| {
             fade.left -= 1;
             fade.left > 0
         });
+        if !std::mem::take(&mut self.stale) {
+            return;
+        }
         let next: Vec<_> = self
             .bar_names()
             .into_iter()
@@ -725,48 +783,14 @@ impl KeptScreen {
         self.pictures = next;
     }
 
-    /// The global slot of `frame`'s first bar, by a sealed bar both it and
-    /// the last request name, or by `anchor` when it has none.
-    fn base_of(
-        &self,
-        frame: &VisibleOrderflow,
-        anchor: Option<(usize, (i64, i64))>,
-    ) -> Option<i64> {
-        if frame.projection.tiles.is_empty() {
-            let (index, (open, end)) = anchor?;
-            let at = self.opens.partition_point(|&other| other <= open);
-            let named = self.opens.get(at) == Some(&end) && at > 0 && self.opens[at - 1] == open;
-            return named.then(|| (self.first_slot + at - 1) as i64 - index as i64);
-        }
-        let tiles = &frame.projection.tiles;
-        let base = |slot: usize, tile: usize| {
-            (self.first_slot + slot) as i64 - tile_index(frame, tile) as i64
-        };
-        // Tick bars can share an open, and only the last of them lasts any
-        // time: that one names itself.
-        let lasting = |&(_, (open, end)): &(usize, (i64, i64))| open < end;
-        let sealed = tiles.iter().map(|tile| tile.bar_ms).enumerate().rev();
-        if let Some((tile, (open, end))) = sealed.clone().find(lasting) {
-            let at = self.opens.partition_point(|&other| other <= open);
-            if self.opens.get(at) == Some(&end) && self.opens[at.saturating_sub(1)] == open {
-                return Some(base(at - 1, tile));
-            }
-        }
-        let asked = (self.opens.windows(2).map(|bar| (bar[0], bar[1]))).enumerate();
-        let (at, bar) = asked.rev().find(lasting)?;
-        let tile = (tiles.partition_point(|tile| tile.bar_ms.0 <= bar.0)).checked_sub(1)?;
-        (tiles[tile].bar_ms == bar).then(|| base(at, tile))
-    }
-
-    /// The lasting bars of `frame` the last request names, each by its index
-    /// in the frame, by their slots alone.
-    fn bars_shared(&self, frame: &VisibleOrderflow) -> Vec<(usize, (i64, i64))> {
-        let bars = (self.opens.windows(2)).zip(self.first_slot..);
-        bars.filter_map(|(bar, slot)| {
-            let index = slot.checked_sub(frame.first_bar_index)?;
-            (index < bar_slots(frame) && bar[0] < bar[1]).then_some((index, (bar[0], bar[1])))
+    /// The global slot of `frame`'s first bar, by the newest bar both it and
+    /// the last request name.
+    fn base_of(&self, frame: &VisibleOrderflow) -> Option<i64> {
+        lasting(&frame.opens).find_map(|(index, bar)| {
+            let at = (self.opens.partition_point(|&open| open <= bar[0])).checked_sub(1)?;
+            (self.opens.get(at..at + 2) == Some(bar))
+                .then(|| (self.first_slot + at) as i64 - index as i64)
         })
-        .collect()
     }
 
     fn bar_names(&self) -> Vec<BarName> {
@@ -783,49 +807,53 @@ impl KeptScreen {
             .collect()
     }
 
-    /// The newest kept frame's picture of the bar `slot` draws: a sealed
-    /// one's open and next open, as last requested, match its tile; the bars
-    /// past the last tile of a frame that reached the newest bar have none.
+    /// The newest kept frame's picture of the bar `slot` draws: its open and
+    /// the next, as last requested, are the frame's; the frame's last bar has
+    /// no next.
     fn held(&self, slot: usize) -> Option<BarPicture> {
         let at = slot.checked_sub(self.first_slot)?;
-        let bar = (*self.opens.get(at)?, self.opens.get(at + 1).copied());
+        let (open, next) = (*self.opens.get(at)?, self.opens.get(at + 1));
         self.frames.iter().find_map(|kept| {
-            let Kept { frame, base, .. } = kept;
-            let index = usize::try_from(slot as i64 - (*base)?).ok()?;
-            if index >= bar_slots(frame) {
-                return None;
-            }
-            let tiles = &frame.projection.tiles;
-            let middle = (index as f64 + 0.5) / frame.slot_count as f64;
-            let tile = (tiles
-                .partition_point(|tile| tile.slot.0 < middle)
-                .checked_sub(1))
-            .filter(|&tile| tile_index(frame, tile) == index);
-            let ours = match tile {
-                Some(tile) => {
-                    let (open, end) = tiles[tile].bar_ms;
-                    (open, Some(end)) == bar
+            let index = usize::try_from(slot as i64 - kept.base?).ok()?;
+            let ours = *kept.frame.opens.get(index)? == open
+                && (kept.frame.opens.get(index + 1)).is_none_or(|end| Some(end) == next);
+            ours.then(|| {
+                let picture = kept.picture(index);
+                let cut_short = picture.tile.is_none() && next.is_some();
+                BarPicture {
+                    cut_short,
+                    ..picture
                 }
-                None => frame.on_newest_bar || tiles.is_empty(),
-            };
-            ours.then(|| BarPicture {
-                frame: Arc::clone(frame),
-                index,
-                tile,
-                carry: None,
-                marks: kept.marks.get(index).copied().unwrap_or(0),
-                forming: frame.on_newest_bar && index + 1 == bar_slots(frame),
-                cut_short: tile.is_none() && bar.1.is_some(),
+            })
+        })
+    }
+
+    /// The bar of other bars kept that `at_ms` falls in, its book carried.
+    fn at_time(&self, at_ms: i64) -> Option<BarPicture> {
+        self.frames.iter().find_map(|kept| {
+            let opens = &kept.frame.opens;
+            let index = (opens.partition_point(|&open| open <= at_ms)).checked_sub(1)?;
+            let ended = index + 1 < opens.len();
+            (ended || kept.frame.on_newest_bar).then(|| BarPicture {
+                carry: Some(Side::Newer),
+                ..kept.picture(index)
             })
         })
     }
 
     /// Every requested bar's picture: a kept frame's, else the nearest bar's
-    /// that has one, carried.
+    /// that has one, carried; the book of its time when none is a bar of these.
     fn name_pictures(&self) -> Vec<Option<BarPicture>> {
         let mut named: Vec<_> = (0..self.opens.len())
             .map(|at| self.held(self.first_slot + at))
             .collect();
+        if named.iter().all(Option::is_none) {
+            let ends = (0..self.opens.len()).map(|at| match self.opens.get(at + 1) {
+                Some(next) => next - 1,
+                None => self.opens[at],
+            });
+            named = ends.map(|end| self.at_time(end)).collect();
+        }
         let held: Vec<usize> = (0..named.len()).filter(|&at| named[at].is_some()).collect();
         for at in 0..named.len() {
             if named[at].is_some() {
@@ -935,7 +963,7 @@ fn replaced(was: &BarPicture, now: &BarPicture, axis: (f64, f64), restyled: bool
             if was.frame.on_newest_bar
                 && now.forming
                 && !restyled
-                && was.index + 1 == bar_slots(&was.frame) =>
+                && was.index + 1 == was.frame.bar_slots() =>
         {
             nothing
         }
@@ -959,13 +987,18 @@ fn replaced(was: &BarPicture, now: &BarPicture, axis: (f64, f64), restyled: bool
     }
 }
 
-/// The market time of the bars `frame` holds pictures of: from its first
-/// sealed bar's open to its last one's end and whether it holds the bars not
-/// sealed after it. `None` for a frame with no sealed bar, which names none.
-fn span_ms(frame: &VisibleOrderflow) -> Option<Span> {
-    let tiles = &frame.projection.tiles;
-    let (first, last) = (tiles.first()?, tiles.last()?);
-    Some((first.bar_ms.0, (last.bar_ms.1, frame.on_newest_bar)))
+/// The bars of `opens` that name themselves, the newest first, each by its
+/// index, its open and the next. Tick bars can share an open, and only the
+/// last of them lasts any time.
+fn lasting(opens: &[i64]) -> impl Iterator<Item = (usize, &[i64])> {
+    let bars = opens.windows(2).enumerate().rev();
+    bars.filter(|(_, bar)| bar[0] < bar[1])
+}
+
+/// The market time of `frame`'s bars; `None` when it names none.
+fn span(frame: &VisibleOrderflow) -> Option<Span> {
+    let (first, last) = (frame.opens.first()?, frame.opens.last()?);
+    Some((*first, (*last, frame.on_newest_bar)))
 }
 
 #[cfg(test)]

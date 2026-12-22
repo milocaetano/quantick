@@ -572,7 +572,6 @@ fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
             cell([0.2, 0.6], [0.2, 0.3], false),
             cell([0.6, 0.9], [0.4, 0.5], false),
         ]),
-        bar_ms: (0, 1),
     }]);
     let mut placed = projection();
     placed.cells = Arc::new(vec![

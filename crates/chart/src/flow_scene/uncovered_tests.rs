@@ -519,7 +519,11 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
             let row = format!("{:?} {age:?} step {step}", asset.tick);
             let painted = layout(&viewport, BARS, &shown);
             let bands = uncovered_bands(painted, &shown);
-            assert_eq!(not_drawn(painted, &shown, &screen), [0_usize; 0], "{row}: {bands:?}");
+            assert_eq!(
+                not_drawn(painted, &shown, &screen),
+                [0_usize; 0],
+                "{row}: {bands:?}"
+            );
             let kept = KeptHeat {
                 screen: &screen,
                 axis: asset.price_range(),

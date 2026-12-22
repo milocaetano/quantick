@@ -7,11 +7,11 @@ use rust_decimal::Decimal;
 use super::{Cleared, KEPT_FRAMES, KeptScreen, PaintAsk, Shows};
 use crate::engine::VisibleOrderflow;
 use crate::projection::{HeatTile, HeatmapProjection};
-use crate::{DisplayGrouping, EffectiveGrouping};
+use crate::{DisplayGrouping, EffectiveGrouping, GapPrimitive, HeatmapCell, RestingSide};
 
 const BAR_MS: i64 = 1_000;
 
-/// A frame holding one tile, with no band, for each bar in `bars`, and one
+/// A frame holding one tile, with one band, for each bar in `bars`, and one
 /// bar not sealed after them when it reached the `newest`.
 fn frame(bars: std::ops::Range<i64>, newest: bool) -> Arc<VisibleOrderflow> {
     let mut projection = HeatmapProjection::empty(
@@ -20,17 +20,36 @@ fn frame(bars: std::ops::Range<i64>, newest: bool) -> Arc<VisibleOrderflow> {
     );
     let slots = (bars.end - bars.start) as usize + usize::from(newest);
     let slot = |at: usize| (at as f64 / slots as f64, (at + 1) as f64 / slots as f64);
-    let tiles = bars.enumerate().map(|(at, bar)| HeatTile {
+    let tiles = bars.clone().enumerate().map(|(at, _)| HeatTile {
         slot: slot(at),
         stretch: 1.0,
-        cells: Arc::default(),
-        bar_ms: (bar * BAR_MS, (bar + 1) * BAR_MS),
+        cells: Arc::new(vec![band()]),
     });
     projection.tiles = Arc::new(tiles.collect());
     Arc::new(VisibleOrderflow {
         on_newest_bar: newest,
+        opens: opens(bars.start..bars.end + i64::from(newest)).into(),
         ..VisibleOrderflow::fixture(Arc::new(projection), slots)
     })
+}
+
+fn band() -> HeatmapCell {
+    HeatmapCell {
+        generation: 0,
+        side: RestingSide::Bid,
+        price_bucket: Decimal::ONE,
+        quantity: Decimal::ONE,
+        x0: 0.0,
+        x1: 1.0,
+        y0: 0.2,
+        y1: 0.3,
+        intensity: 0.5,
+        alpha: 0.5,
+        carried: false,
+        time_averaged: false,
+        current_book: false,
+        lead_span: None,
+    }
 }
 
 /// One paint over `bars`, the first on global slot `first_slot`.
@@ -82,12 +101,7 @@ fn a_kept_bar_is_shown_only_on_its_own_slot() {
 #[test]
 fn bars_sharing_an_open_do_not_lose_the_frame() {
     let mut built = VisibleOrderflow::clone(&frame(0..4, false));
-    let mut projection = HeatmapProjection::clone(&built.projection);
-    let mut tiles = projection.tiles.to_vec();
-    tiles[1].bar_ms = (1_000, 1_000);
-    tiles[2].bar_ms = (1_000, 3_000);
-    projection.tiles = Arc::new(tiles);
-    built.projection = Arc::new(projection);
+    built.opens = [0, 1_000, 1_000, 3_000].into();
     let bars = [0, 1_000, 1_000, 3_000, 4_000];
     let mut screen = KeptScreen::default();
     paint(&mut screen, (0, &bars), Some(&Arc::new(built)));
@@ -146,6 +160,65 @@ fn a_stand_in_follows_its_bars() {
     paint(&mut screen, (0, &opens(0..5)), Some(&frame(0..4, false)));
     let shown = paint(&mut screen, (30, &opens(0..5)), None).expect("the bars stay");
     assert_eq!(shown.first_bar_index, 30, "older bars loaded in front");
-    let other = paint(&mut screen, (0, &[0, 500, 1_500]), None);
-    assert!(other.is_none(), "another series' bars");
+    // Bars half as long, one of them past the frame: each has the book of its
+    // time, faint, until the worker reads them.
+    let shorter: Vec<i64> = (0..10).map(|bar| bar * BAR_MS / 2).collect();
+    for published in [None, Some(frame(0..4, false))] {
+        let other = paint(&mut screen, (0, &shorter), published.as_ref()).expect("a frame");
+        assert!(
+            other.projection.tiles.is_empty(),
+            "no bar on another's slot"
+        );
+        assert_eq!(other.first_bar_index, 10, "nor under one");
+        for slot in 0..6 {
+            assert!(
+                matches!(screen.shows(slot), Shows::Carried(_)),
+                "slot {slot}"
+            );
+        }
+    }
+}
+
+/// A pane that draws no book names its bars all the same.
+#[test]
+fn bars_with_no_book_keep_their_place_whichever_is_requested() {
+    let mut screen = KeptScreen::default();
+    let mut built = VisibleOrderflow::clone(&frame(0..10, false));
+    Arc::make_mut(&mut built.projection).tiles = Arc::default();
+    paint(&mut screen, (0, &opens(0..10)), Some(&Arc::new(built)));
+    paint(&mut screen, (4, &opens(4..14)), None);
+    for slot in 4..10 {
+        assert!(drawn(&screen, slot), "slot {slot}");
+    }
+}
+
+/// The book carried over bars not read yet is never one the feed had lost.
+#[test]
+fn a_book_lost_at_the_edge_is_not_carried_past_it() {
+    // The gap's bars, of the 5 the frame holds, and whether it is the newest.
+    let rows = [
+        ("no gap", None, true, true),
+        ("lost before it", Some((0.5, 2.0)), true, true),
+        ("lost at the newest", Some((4.5, 5.0)), true, false),
+        ("lost at the last bar's end", Some((3.5, 5.0)), false, false),
+    ];
+    for (row, gap, newest, carried) in rows {
+        let mut built = VisibleOrderflow::clone(&frame(0..5 - i64::from(newest), newest));
+        let projection = Arc::make_mut(&mut built.projection);
+        let gap = gap.map(|(x0, x1): (f64, f64)| GapPrimitive {
+            from_generation: None,
+            to_generation: None,
+            x0: x0 / 5.0,
+            x1: x1 / 5.0,
+            reason: "test".to_owned(),
+            lead_span: None,
+        });
+        projection.gaps = Arc::new(gap.into_iter().collect());
+        let mut screen = KeptScreen::default();
+        paint(&mut screen, (0, &opens(0..8)), Some(&Arc::new(built)));
+        let Shows::Carried(next) = screen.shows(6) else {
+            panic!("{row}: bar 6 was never drawn");
+        };
+        assert_eq!(!next.bands().is_empty(), carried, "{row}");
+    }
 }

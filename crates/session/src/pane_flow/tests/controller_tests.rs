@@ -1372,10 +1372,10 @@ fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
         slot: (0.0, 0.5),
         stretch: 1.0,
         cells: Arc::default(),
-        bar_ms: (0, 1_000),
     }]);
     let frame = Arc::new(VisibleOrderflow {
         on_newest_bar: false,
+        opens: [0, 1_000].into(),
         ..VisibleOrderflow::fixture(Arc::new(projection), 2)
     });
     let ask = || PaintAsk {

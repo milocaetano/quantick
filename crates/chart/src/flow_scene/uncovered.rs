@@ -28,9 +28,6 @@ use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 
-/// How close to the newest instant, in normalized x, a cell must end to be
-/// part of the newest book.
-const NEWEST_EPSILON: f64 = 1e-6;
 /// The narrowest band that carries its words; a narrower one keeps its fill.
 const CAPTION_MIN_PX: f32 = 72.0;
 /// The opacity, of 255, of the light veil over bars whose heat is not
@@ -55,19 +52,6 @@ pub enum Uncovered {
     Pending,
     /// No book exists here; the label says why.
     NoBook(&'static str),
-}
-
-impl Uncovered {
-    /// The words a band of this kind reads; none for a carried book, nor
-    /// for bars still being computed: a caption there flashed with every
-    /// rebuild, so the veil alone says it.
-    #[must_use]
-    pub fn label(self) -> Option<&'static str> {
-        match self {
-            Self::CarriedBook | Self::Pending => None,
-            Self::NoBook(label) => Some(label),
-        }
-    }
 }
 
 /// What the pane keeps on screen, and the `(low, high)` price axis painted
@@ -95,6 +79,12 @@ pub fn uncovered_bands(
 ) -> Vec<UncoveredBand> {
     let history = layout.history_rect();
     let Range { start: first, end } = framed_slots(frame);
+    // A frame of other bars stands past the last one, and none is its own.
+    let end = if first < layout.total_bars {
+        end
+    } else {
+        first
+    };
     let newest_bar = layout.total_bars.max(end);
     let prefix = layout.prefix_len.min(first);
     // The newest book stands at the live edge when the frame was built on
@@ -139,9 +129,8 @@ pub fn uncovered_bands(
         .collect()
 }
 
-/// Over the frame's own heat: the price rows it was not built over, and the
-/// heat it replaced as that fades out ([`hand_over`]). `None`
-/// when the candles draw no depth or nothing is being replaced.
+/// Over the frame's own heat: the book carried where a bar has none yet, and
+/// the heat it replaced as that fades out ([`hand_over`]). `None` when the candles draw no depth or nothing is being replaced.
 #[must_use]
 pub(super) fn replaced_heat(
     layout: ProjectedLayout<'_>,
@@ -177,22 +166,15 @@ pub(super) fn uncovered_slots(
 }
 
 /// The bars `frame` was built over, as global slots.
-pub(super) fn framed_slots(frame: &VisibleOrderflow) -> Range<usize> {
-    let lane = usize::from(frame.live_edge.is_some());
-    frame.first_bar_index..frame.first_bar_index + frame.slot_count.saturating_sub(lane)
+fn framed_slots(frame: &VisibleOrderflow) -> Range<usize> {
+    frame.first_bar_index..frame.first_bar_index + frame.bar_slots()
 }
 
 /// What the frame's newest book says past its edge: carried while it is
 /// current, or the reason there is none — a gap still open at the edge, or a
 /// book that stopped being current.
 fn newest_book(frame: &VisibleOrderflow) -> Uncovered {
-    let projection = &frame.projection;
-    let edge = projection.live_now_x.unwrap_or(1.0);
-    if let Some(gap) = projection
-        .gaps
-        .iter()
-        .find(|gap| gap.lead_span.is_none() && gap.x1 >= edge - NEWEST_EPSILON)
-    {
+    if let Some(gap) = frame.gap_at_newest() {
         return Uncovered::NoBook(gap_label(&gap.reason));
     }
     if !frame.current_book_live {
@@ -228,14 +210,21 @@ pub fn uncovered_depth(
     for band in &bands {
         let rect = band.rect;
         match band.kind {
-            Uncovered::Pending
-                if paint_bars(
-                    &mut mesh,
-                    screen,
-                    layout.slots_within(0..layout.total_bars, rect),
-                    (layout, axis),
-                    &style,
-                ) => {}
+            Uncovered::Pending => {
+                // Not computed yet is a light veil.
+                let fill = with_opacity(palette.muted_text, PENDING_VEIL_OPACITY);
+                let slots = layout.slots_within(0..layout.total_bars, rect);
+                for bare in paint_bars(&mut mesh, screen, slots, (layout, axis), &style) {
+                    let left = layout.slot_edge_x(bare.start).max(rect.left);
+                    let right = layout.slot_edge_x(bare.end).min(rect.right);
+                    let bare = FlowRect {
+                        left,
+                        right,
+                        ..rect
+                    };
+                    prims.push(ScenePrim::Rect(corners(bare), 0.0, fill.into()));
+                }
+            }
             Uncovered::CarriedBook if previewed => {}
             Uncovered::CarriedBook => {
                 for cell in frame.newest_book_cells() {
@@ -251,13 +240,8 @@ pub fn uncovered_depth(
                     }
                 }
             }
-            kind => {
-                // Not computed yet is a light veil; no book at all, the gap's fill.
-                let fill = match kind {
-                    Uncovered::Pending => with_opacity(palette.muted_text, PENDING_VEIL_OPACITY),
-                    _ => palette.gap_fill,
-                };
-                prims.push(ScenePrim::Rect(corners(rect), 0.0, fill.into()));
+            Uncovered::NoBook(label) => {
+                prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));
                 let boundary = stroke(1.0, palette.gap_boundary);
                 for x in [rect.left, rect.right] {
                     let inner = x > layout.chart_rect.left && x < layout.history_rect().right;
@@ -271,7 +255,7 @@ pub fn uncovered_depth(
                         );
                     }
                 }
-                if let Some(label) = kind.label().filter(|_| rect.width() >= CAPTION_MIN_PX) {
+                if rect.width() >= CAPTION_MIN_PX {
                     let at = [
                         rect.left + DEPTH_CAPTION_OFFSET[0],
                         rect.top + DEPTH_CAPTION_OFFSET[1],

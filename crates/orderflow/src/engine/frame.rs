@@ -5,6 +5,7 @@ use std::sync::Arc;
 use quantick_engine::Bar;
 
 use super::price_rows::PriceRows;
+use crate::projection::GapPrimitive;
 use crate::rebuild_cause::{LayoutPart, RequestPart};
 use crate::{DotScale, DotZoom, HeatmapCell, HeatmapProjection, LiveEdge, reserved_span_ms};
 
@@ -18,6 +19,8 @@ pub struct VisibleOrderflow {
     pub projection: Arc<HeatmapProjection>,
     pub first_bar_index: usize,
     pub slot_count: usize,
+    /// Each bar's open, in slot order: what names it once the slots moved.
+    pub opens: Arc<[i64]>,
     /// The market-time edge used to project this frame.
     pub live_edge: Option<LiveEdge>,
     /// Whether the frame was built over the newest bar of the series, so its
@@ -44,6 +47,7 @@ impl VisibleOrderflow {
             projection,
             first_bar_index: 0,
             slot_count,
+            opens: Arc::default(),
             live_edge: None,
             on_newest_bar: true,
             volume_dots: None,
@@ -54,6 +58,20 @@ impl VisibleOrderflow {
 }
 
 impl VisibleOrderflow {
+    /// How many of its regions are bars; the lane is the one that is not.
+    #[must_use]
+    pub fn bar_slots(&self) -> usize {
+        (self.slot_count).saturating_sub(usize::from(self.live_edge.is_some()))
+    }
+
+    /// The gap still open at the frame's newest instant: no book stands there.
+    #[must_use]
+    pub fn gap_at_newest(&self) -> Option<&GapPrimitive> {
+        let edge = self.projection.live_now_x.unwrap_or(1.0) - NEWEST_EPSILON;
+        let mut gaps = self.projection.gaps.iter();
+        gaps.find(|gap| gap.lead_span.is_none() && gap.x1 >= edge)
+    }
+
     /// The frame's newest book image: its exact current rows when it read
     /// them, otherwise every row standing at the newest instant any cell
     /// reaches.
@@ -191,6 +209,12 @@ pub struct ProjectionRequest {
 }
 
 impl ProjectionRequest {
+    /// Each requested bar's open, in slot order.
+    pub(super) fn opens(&self) -> Arc<[i64]> {
+        let bars = self.closed.iter().chain(&self.partial);
+        bars.map(|bar| bar.open_time).collect()
+    }
+
     /// This request's layout over `rows`, the price rows it is built on.
     #[must_use]
     pub(super) fn layout(&self, rows: &PriceRows) -> ProjectionLayout {
