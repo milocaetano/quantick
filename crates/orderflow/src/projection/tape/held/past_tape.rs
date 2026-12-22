@@ -340,7 +340,7 @@ pub struct PastBars<'a> {
 /// Project the native tape for a window ending at `end_ms` through the live
 /// tape's clustering, folding and flooring, beside the book kept over the same
 /// blocks. Depth reductions are matched on the live tape alone; without volume
-/// dots only the book is read.
+/// dots the marks are the live tape's own ([`past_prints`]).
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn project_past_tape(
