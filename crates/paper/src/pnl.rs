@@ -16,7 +16,6 @@ use rust_decimal::Decimal;
 use crate::format::{fmt_decimal, fmt_exact};
 pub use crate::instruments::PnlPrimary;
 use crate::instruments::{InstrumentBook, InstrumentCatalog, InstrumentSpec, PriceUnit};
-use crate::report::ledger_rows::LedgerScope;
 
 /// What a money figure reads when no point value is known: a dash and what
 /// to do about it, never a bare dash and never a zero.
@@ -142,21 +141,20 @@ impl PnlReader<'_> {
         PnlPrimary::ALL.map(|primary| (primary, primary.label(currency)))
     }
 
-    /// The result column's heading for a list scoped to `scope` on `chart`'s
-    /// chart: the unit in force, its label, and the switch's choices. A list
-    /// of every symbol names no currency: its rows may not share one.
+    /// The result column's heading on `chart`'s chart: the unit in force, its
+    /// label, and the switch's choices. `named` is the one symbol the list
+    /// shows; a list of every symbol has none and names no currency.
     #[must_use]
     pub fn heading(
         &self,
         chart: &str,
-        scope: &LedgerScope,
+        named: Option<&str>,
     ) -> (PnlPrimary, String, [(PnlPrimary, String); 3]) {
         let current = self.primary(chart);
-        let modes = match scope {
-            LedgerScope::Chart => self.modes(chart),
-            LedgerScope::Symbol(symbol) => self.modes(symbol),
-            LedgerScope::All => PnlPrimary::ALL.map(|primary| (primary, primary.label(None))),
-        };
+        let modes = named.map_or_else(
+            || PnlPrimary::ALL.map(|primary| (primary, primary.label(None))),
+            |symbol| self.modes(symbol),
+        );
         let label = (modes.iter())
             .find(|(primary, _)| *primary == current)
             .map_or_else(|| "P&L".to_owned(), |(_, label)| label.clone());

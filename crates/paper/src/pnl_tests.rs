@@ -2,7 +2,6 @@
 // over fixed fixtures: B3 futures in points, a linear crypto pair in its
 // quote asset, a forex pair in pips, and a symbol nobody priced.
 
-use crate::report::ledger_rows::LedgerScope;
 use quantick_trading::{Currency, InstrumentMoney, MoneySource};
 use rust_decimal::Decimal;
 
@@ -397,17 +396,8 @@ fn a_list_of_every_symbol_names_no_currency_in_its_heading() {
     let declared = InstrumentBook::new();
     let settings = PnlSettings::default();
     let reader = b3_reader(&declared, &catalog, &settings);
-    let named = LedgerScope::Symbol("WINZ26".to_owned());
-    for (chart, scope, label) in [
-        ("WINZ26", LedgerScope::Chart, "BRL"),
-        ("BTCUSDT", named, "BRL"),
-        ("WINZ26", LedgerScope::All, "money"),
-    ] {
-        assert_eq!(
-            reader.heading(chart, &scope).1,
-            label,
-            "{scope:?} on {chart}"
-        );
+    for (named, label) in [(Some("WINZ26"), "BRL"), (None, "money")] {
+        assert_eq!(reader.heading("WINZ26", named).1, label, "{named:?}");
     }
 }
 

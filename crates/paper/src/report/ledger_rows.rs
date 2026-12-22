@@ -619,6 +619,16 @@ pub enum LedgerScope {
 }
 
 impl LedgerScope {
+    /// The one symbol the list shows on `chart`'s chart; `None` for all.
+    #[must_use]
+    pub fn named<'a>(&'a self, chart: &'a str) -> Option<&'a str> {
+        match self {
+            Self::Chart => Some(chart),
+            Self::Symbol(symbol) => Some(symbol),
+            Self::All => None,
+        }
+    }
+
     /// A scripted launch's scope: `chart`, `all`, or a symbol folder name;
     /// blank names none.
     #[must_use]
