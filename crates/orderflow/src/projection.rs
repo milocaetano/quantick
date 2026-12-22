@@ -179,8 +179,8 @@ pub fn project_settled(
 
 /// [`project_settled`] over `prices` grouped as a `visible_span` of price
 /// asks: a window padded past the visible axis keeps the rows the axis alone
-/// would draw. Sealed bars' heat (and, on a native tape, reductions) is
-/// read from `blocks`, and the bars this build seals are kept there
+/// would draw. Sealed bars' heat, bubbles and reductions are
+/// read from `blocks`, and what this build settles is kept there
 /// ([`HeatBlocks`]).
 #[must_use]
 pub fn project_settled_grouped(
@@ -300,19 +300,27 @@ pub fn project_settled_grouped(
     };
     // Bubbles and reductions read the history before the window too, so its
     // left edge settles as its middle does ([`HeatBlocks::assemble_marks`]).
-    let marks = live_from_ms.map_or_else(SettledMarks::default, move |live_from_ms| {
-        blocks.assemble_marks(
-            &heat_ask,
-            &MarkAsk {
-                slots: effective_grouping,
-                dots,
-                summarizing,
-                live_from_ms,
-                reductions: depth_enabled && config.liquidity_events_enabled(),
-            },
-            events,
-        )
-    });
+    // With no bubble and no reduction drawn, no print is settled.
+    let reductions = depth_enabled && config.liquidity_events_enabled();
+    // Dots are never folded to the budget (which dots a fold joins shifts as prints
+    // arrive and the chart pans); the window ladder already bounds their count.
+    let (chart_budget, _) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
+    let marks = live_from_ms
+        .filter(|_| reductions || config.aggressions_visible_anywhere())
+        .map_or_else(SettledMarks::default, move |live_from_ms| {
+            blocks.assemble_marks(
+                &heat_ask,
+                &MarkAsk {
+                    slots: effective_grouping,
+                    dots,
+                    summarizing,
+                    live_from_ms,
+                    reductions,
+                    budget: dots.is_none().then_some(chart_budget),
+                },
+                events,
+            )
+        });
     let floored_quantity = marks.floored;
     let mut liquidity_events = marks.events;
     let dropped_liquidity_events =
@@ -340,23 +348,6 @@ pub fn project_settled_grouped(
     };
 
     let mut aggressions = marks.aggressions;
-    let (chart_budget, _) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
-    let before_fold = aggressions.len();
-    // Dots are never folded to the budget (which dots a fold joins shifts as prints
-    // arrive and the chart pans); the window ladder already bounds their count.
-    if dots.is_none() {
-        let (_, slots_scale) = SizeScale::of(history, false);
-        fold_to_budget(
-            &mut aggressions,
-            chart_budget,
-            FoldOrder::SmallestFirst,
-            // The scale the marks were drawn on: summary pies folded against the print
-            // scale would all peg at the largest radius.
-            slots_scale,
-            Some(timeline),
-        );
-    }
-    let folded_aggressions = before_fold.saturating_sub(aggressions.len());
 
     // Coverage primitives describe the depth layer, so a bubbles-only frame emits no
     // gap marks. The gap switch also covers the leading span before capture: it is one
@@ -386,12 +377,11 @@ pub fn project_settled_grouped(
         aggression_reference,
         summary_reference,
         dropped_cells,
-        folded_aggressions,
+        folded_aggressions: marks.folded,
         dropped_liquidity_events,
         live_from_ms,
         live_events,
-        live_events_through_ms: (depth_enabled && config.liquidity_events_enabled())
-            .then(|| open_run_end_ms.min(time_end.saturating_sub(1))),
+        live_events_through_ms: reductions.then(|| open_run_end_ms.min(time_end.saturating_sub(1))),
     }
 }
 

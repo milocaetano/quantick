@@ -205,9 +205,15 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   tape on or off) or a book invalidation. On a native tape a closed bar's
   reductions are kept per bar too, once its book is complete and it is left
   of the seam: `closed_mark_bars` counts the closed bars settled again and
-  `mark_blocks_built` the bars kept. With bubbles on the candles the whole
-  window is settled on every build (clusters chain across bars, so no bar
-  is kept), and `closed_mark_bars` counts every closed bar on screen. A
+  `mark_blocks_built` the bars kept; volume dots on the candles with no
+  reduction to match are kept the same way. Other bubbles on the candles
+  chain across bars, so the window is settled and kept whole: a bar that
+  closes counts every closed bar on screen in `closed_mark_bars`, a print
+  in the open bar none. Two cases settle it whole again: a size scale too
+  young to be logged (its first 100 entries), each time a print moves it,
+  and a window reaching prints or book that the caps or retention evict, on
+  nearly every build. With no heat and no bubble drawn, prints alone
+  rebuild nothing. A
   reduction marker is filtered by the book's scale at its own time, and a
   bar at the window's left edge reads the prints before it, so a marker
   does not appear or vanish on a pan or a zoom; only the frame's safety cap

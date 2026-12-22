@@ -265,6 +265,10 @@ macro_rules! models {
 
     };
 }
+#[cfg(any(test, feature = "test-support"))]
+#[macro_use]
+#[path = "chrome/probe_models.rs"]
+mod probe_models;
 surface_catalog!(models);
 
 #[cfg(test)]

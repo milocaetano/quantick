@@ -26,7 +26,7 @@ pub(super) fn prepare(
     quantick_stores::config::FeedCapabilities,
     bool,
 ) {
-    surfaces.drawing_chrome.sync_content_editing(tabs);
+    surfaces.drawing_chrome.edit().sync_content_editing(tabs);
     surfaces.retain_slot_scopes(quantick_ui_model::Slot::PaneHeader, |scope| {
         tabs.iter()
             .any(|tab| tab.panes().any(|(pane, _)| pane.id == scope))

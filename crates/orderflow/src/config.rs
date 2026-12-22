@@ -496,6 +496,15 @@ impl HeatmapConfig {
         self.show_aggressions || self.lane_aggressions_drawn()
     }
 
+    /// Whether any pane draws what the settled half holds: finished bars'
+    /// heat, gaps, reductions or bubbles. With none, new history alone never
+    /// rebuilds it, whatever else keeps the projection on
+    /// ([`any_layer_enabled`](Self::any_layer_enabled)).
+    #[must_use]
+    pub fn settled_half_drawn(&self) -> bool {
+        self.depth_visible_anywhere() || self.aggressions_visible_anywhere()
+    }
+
     /// Whether any order-flow layer asks for a projection.
     ///
     /// The depth map and the aggression bubbles are independent: either one

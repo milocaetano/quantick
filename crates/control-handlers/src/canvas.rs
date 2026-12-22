@@ -76,8 +76,10 @@ pub fn act_on_canvas<H: Lend<Canvas> + ?Sized>(
 }
 
 /// The call that runs `command` as the trader's hand, or the command back
-/// when no call is made for it: a drag's geometry stays the owner's, one act
-/// a frame, never a journal row each.
+/// when no call is made for it: placing a chart (float, dock, park, pop out)
+/// or sizing one goes to the owner. Those calls are traced, so sending them
+/// would add rows to a replay's trace that the hand does not leave. A dragged
+/// chart sends one act, when the drag ends.
 ///
 /// # Errors
 /// The command itself, for the caller to hand to the owner.

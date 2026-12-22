@@ -20,11 +20,6 @@ pub(crate) struct IndicatorWiring<'a> {
 }
 
 impl IndicatorWiring<'_> {
-    /// Attach library script `index` to the focused pane, its legend open.
-    pub(super) fn add_library_script_at(&mut self, index: usize) {
-        owners::add_library_script(self.runtime, super::layout_lender(self.surfaces), index);
-    }
-
     /// Open the indicator library on the pane at `side`. Focus moves there first:
     /// every indicator command lands on the focused pane (§11), so the library
     /// and what it attaches can only agree if the pane it was opened for has focus.

@@ -25,8 +25,8 @@ use quantick_control_host::projection::{ProjectionRegistry, ProjectionRegistryEr
 use quantick_control_wire::scene::SceneRow;
 use quantick_control_wire::scene::{
     ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
-    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneControlSource,
-    SceneOwnerKindDto, SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID,
+    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto,
+    SceneOwnerSnapshot, SceneParts, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID,
     TOOL_RAIL_OWNER_ID, pane_canvas_control_id, pane_header_controls, tab_control_id,
 };
 use quantick_control_wire::settings_sections::SettingsSection;
@@ -172,7 +172,7 @@ pub trait SceneSource {
     /// The toolbar's list door, capsule and open layout popover.
     fn visit_toolbar(&self, visit: &mut dyn FnMut(DrawnRow<'_>));
     /// The workspace cell menu's rows in view.
-    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&dyn SceneControlSource, ScreenRect));
+    fn visit_cell_menu(&self, visit: &mut dyn FnMut(SceneParts<'_>, ScreenRect));
     /// What the drawing rail painted; nothing while it is folded.
     fn visit_rail(&self, visit: &mut dyn FnMut(&RailControl));
     /// The magnet's state, where the rail paints its button.
@@ -188,18 +188,11 @@ pub trait SceneSource {
     fn visit_strip(&self, visit: &mut dyn FnMut(StripRow<'_>) -> bool);
 }
 
-/// How the host a registry is keyed on lends its scene for one capture.
-///
-/// A type rather than a method on the host, so the window docks the scope
-/// without growing an impl of its own: the lens wraps the host in whatever
-/// [`SceneSource`] reads it and hands it to [`scene_snapshot`].
-pub trait SceneLens<H: ?Sized> {
-    fn scene(host: &H) -> SceneSnapshot;
-}
-
-/// Dock the `scene` module and its `scene.controls` scope, read through `L`.
-pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
+/// Dock the `scene` module and its `scene.controls` scope, read through
+/// `scene`.
+pub fn register<H: ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
+    scene: fn(&H) -> SceneSnapshot,
 ) -> Result<(), ProjectionRegistryError> {
     let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
@@ -208,7 +201,7 @@ pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
             title: "Scene".to_owned(),
             description: "What is on screen, as named controls rather than pixels.".to_owned(),
         },
-        L::scene,
+        scene,
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(CONTROLS_SCOPE_ID))?,
@@ -228,7 +221,7 @@ pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
             "observe.workspace",
             "observe.market",
         ],
-        |host, _| L::scene(host),
+        move |host, _| scene(host),
     )
 }
 
@@ -403,8 +396,8 @@ fn push_toolbar<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot
             owner(SceneOwnerKindDto::Toolbar, TOOLBAR_OWNER_ID),
         ));
     });
-    source.visit_cell_menu(&mut |row, rect| {
-        controls.push(row.scene_control(TOOLBAR_OWNER_ID, rect_bounds(rect).into_snapshot()));
+    source.visit_cell_menu(&mut |parts, rect| {
+        controls.push(parts.control(TOOLBAR_OWNER_ID, rect_bounds(rect).into_snapshot()));
     });
 }
 

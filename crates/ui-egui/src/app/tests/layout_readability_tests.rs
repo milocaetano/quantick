@@ -28,8 +28,8 @@ fn drawing_toolbar_avoids_manager() {
             let app = h.state_mut();
             app.drawing_pane_mut().drawings.set_locked_at(index, locked);
             app.drawing_pane_mut().drawings.set_hidden_at(index, hidden);
-            app.surfaces.drawing_chrome.set_manager_open(true);
-            app.surfaces.drawing_chrome.forget_context_bar_rect();
+            app.surfaces.drawing_chrome.edit().set_manager_open(true);
+            app.surfaces.drawing_chrome.edit().forget_context_bar_rect();
             h.run_steps(3);
             let app = h.state_mut();
             assert!(
@@ -42,7 +42,7 @@ fn drawing_toolbar_avoids_manager() {
                     .manager_action_rects()
                     .is_empty()
             );
-            app.surfaces.drawing_chrome.set_manager_open(false);
+            app.surfaces.drawing_chrome.edit().set_manager_open(false);
             h.run_steps(3);
             if !hidden {
                 assert!(
@@ -260,9 +260,9 @@ fn drawing_text_and_forms_remain_readable_inspector() {
                 app.drawing_pane_mut().drawings.select(Some(index));
                 let locked = id == "trend-line";
                 app.drawing_pane_mut().drawings.set_locked_at(index, locked);
-                app.surfaces.drawing_chrome.set_inspector_pinned(true);
-                app.surfaces.drawing_chrome.set_inspector_open(true);
-                app.surfaces.drawing_chrome.set_inspector_tab(if locked {
+                edit_chrome(app).set_inspector_pinned(true);
+                app.surfaces.drawing_chrome.edit().set_inspector_open(true);
+                edit_chrome(app).set_inspector_tab(if locked {
                     InspectorTab::Coordinates
                 } else {
                     InspectorTab::Extra
@@ -318,7 +318,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
             h.step();
             let index = place_drawing(&mut h, "text", &[egui::pos2(400.0, 300.0)]);
             let app = h.state_mut();
-            app.surfaces.drawing_chrome.end_inline_text_edit();
+            app.surfaces.drawing_chrome.edit().end_inline_text_edit();
             app.surfaces.toolrail.arm(Tool::Pointer);
             for color in [
                 egui::Color32::from_rgb(181, 131, 43),
@@ -384,11 +384,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                 let drawing = app.active_tab().drawing_pane().drawings.items()[index].clone();
                 let tab = app.runtime.tabs.active_id();
                 let side = app.active_tab().focused_side();
-                assert!(
-                    app.surfaces
-                        .drawing_chrome
-                        .begin_inline_text_edit(tab, side, index, &drawing)
-                );
+                assert!(edit_chrome(app).begin_inline_text_edit(tab, side, index, &drawing));
                 // Let the foreground Area's opening fade settle before measuring its ink.
                 h.run_steps(4 + 16);
                 let (app, output) = (h.state(), h.output());
@@ -448,7 +444,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                         .color,
                     authored
                 );
-                h.state_mut().surfaces.drawing_chrome.end_inline_text_edit();
+                edit_chrome(h.state_mut()).end_inline_text_edit();
             }
         }
     }

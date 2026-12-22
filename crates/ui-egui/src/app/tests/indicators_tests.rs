@@ -100,7 +100,7 @@ fn selected_indicator_bar_avoids_the_indicator_legend_when_automatic_or_parked()
             } else {
                 app.surfaces.drawing_chrome.context_bar_mut().clear_manual();
             }
-            app.surfaces.drawing_chrome.forget_context_bar_rect();
+            app.surfaces.drawing_chrome.edit().forget_context_bar_rect();
             h.step();
             let app = h.state();
             let bar = app
