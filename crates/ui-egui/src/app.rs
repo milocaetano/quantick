@@ -408,15 +408,16 @@ impl QuantickApp {
             #[cfg(any(feature = "drawing-harness", test))]
             launch.toolrail,
         );
-        // The toast keeps the last note posted: least important first. A
-        // silent rescue would look like the app moved files on its own.
+        // One toast, since a later note replaces an earlier one. A silent
+        // rescue would look like the app moved files on its own.
         let rescued = consolidated.filter(|summary| summary.imported() > 0);
         let notices = [
             set_aside_notices(),
             quantick_shell_runtime::store_home::rescue_notice(),
             rescued.map(|summary| quantick_paper::home::import_toast(&summary)),
         ];
-        for notice in notices.into_iter().flatten() {
+        let notice = Vec::from_iter(notices.into_iter().flatten()).join("\n");
+        if !notice.is_empty() {
             crate::surfaces::toast::note(&mut app.surfaces.toast, notice, instant_now());
         }
         app
