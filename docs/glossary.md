@@ -7,7 +7,7 @@ The project's terms, defined once. Contributors start at [CONTRIBUTING.md](../CO
   crate may only depend on crates of a lower rank, so no cycle can form.
 - **Headless**: code with no window, network, async or wall clock, so it runs and
   tests anywhere. Everything below the desktop shell is headless.
-- **Shell**: the desktop app (`ui-egui`, with `platform`, `feed` and `gateway`),
+- **Shell**: the desktop app (`ui-egui`, with `shell-runtime`, `platform`, `feed` and `gateway`),
   the only code allowed threads, sockets and OS windows.
 - **Guard**: a check in `crates/guards` that fails the build when a repository
   rule breaks, such as the dependency direction or a file-size cap.

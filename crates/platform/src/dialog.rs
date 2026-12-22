@@ -1,6 +1,6 @@
 //! Native file and folder dialogs, each on its own named thread.
 //!
-//! A dialog is an OS window `app` cannot paint with egui. It blocks the
+//! A dialog is an OS window `ui-egui` cannot paint with egui. It blocks the
 //! thread that shows it, and on Windows it needs COM on that thread, so every
 //! [`open`] spawns one thread that shows the dialog and answers once through
 //! a channel; the frame loop polls the [`PendingDialog`] and never blocks.

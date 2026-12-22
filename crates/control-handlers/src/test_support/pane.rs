@@ -127,12 +127,21 @@ impl AxisPane for FakePane {
         }
         self.shows_live
     }
-    fn centre_live(&mut self, zoom_in: bool) -> bool {
-        if self.shows_live {
-            self.time_acts
-                .push(if zoom_in { "centre_zoom_in" } else { "centre" });
+    fn centre_live(&mut self, tape: bool, zoom_in: bool) -> bool {
+        let shown = if tape {
+            self.tape.is_some()
+        } else {
+            self.shows_live
+        };
+        if shown {
+            self.time_acts.push(match (tape, zoom_in) {
+                (false, false) => "centre",
+                (false, true) => "centre_zoom_in",
+                (true, false) => "tape_centre",
+                (true, true) => "tape_centre_zoom_in",
+            });
         }
-        self.shows_live
+        shown
     }
     fn framing(&self) -> ViewportSnapshot {
         fake_viewport(self)
@@ -230,6 +239,7 @@ pub(super) fn fake_viewport(pane: &FakePane) -> ViewportSnapshot {
         price_auto_fit: true,
         price_axis_inverted: false,
         price_axis_flip_on_drag: Some(pane.flip_on_drag),
+        price_follows_live: None,
         trades: None,
         price_range: None,
         chart_width_px: None,

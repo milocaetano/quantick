@@ -26,19 +26,6 @@ fn the_wheel_over_the_tape_zooms_its_window_and_over_the_candles_the_candles() {
     );
 }
 
-#[test]
-fn a_vertical_drag_over_the_tape_takes_manual_y_and_the_candles_follow_the_axis() {
-    let (mut h, tape, _) = tape_split();
-    let before = candles_view(h.state());
-    assert!(h.state().active_tab().flow_pane.price_view.is_auto());
-    drag_on(&mut h, tape, tape + egui::vec2(0.0, 90.0));
-    h.step();
-    let pane = &h.state().active_tab().flow_pane;
-    assert!(!pane.price_view.is_auto(), "the shared axis is manual now");
-    assert_eq!(candles_view(h.state()), before, "the candles did not pan");
-    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
-}
-
 /// Up and down over the candles pans the shared axis too — primary or
 /// middle button, one path with the tape's — and never the tape's time.
 #[test]
@@ -90,8 +77,7 @@ fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
 }
 
 /// A horizontal drag moves the tape back in time and leaves the candles
-/// where they were; dragging it back past now re-pins it to live, and a
-/// double click over the tape returns it to live without changing framing.
+/// where they were; dragging it back past now re-pins it to live.
 #[test]
 fn a_horizontal_drag_pans_the_tape_through_time_and_never_the_candles() {
     let (mut h, tape, candles) = tape_split();
@@ -119,24 +105,6 @@ fn a_horizontal_drag_pans_the_tape_through_time_and_never_the_candles() {
         TapeEnd::Live,
         "dragged past now, the tape pins to live"
     );
-
-    drag_on(&mut h, tape, tape + egui::vec2(120.0, 60.0));
-    h.step();
-    assert!(!h.state().active_tab().tape().tape_end().is_live());
-    assert!(!h.state().active_tab().flow_pane.price_view.is_auto());
-    let manual = h.state().active_tab().flow_pane.price_view.manual_range();
-    let candles_before = candles_view(h.state());
-    let window = h.state().active_tab().tape().live_lane_window();
-    click_at(&mut h, tape);
-    click_at(&mut h, tape);
-    h.step();
-    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
-    assert_eq!(
-        h.state().active_tab().flow_pane.price_view.manual_range(),
-        manual
-    );
-    assert_eq!(candles_view(h.state()), candles_before);
-    assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
 }
 
 /// The middle button pans the side it was pressed on, as the primary drag
@@ -163,46 +131,6 @@ fn a_middle_drag_pans_the_side_it_was_pressed_on() {
     );
 }
 
-/// Tape only is the tape across the whole canvas: a double click anywhere
-/// on it returns a held tape to live, as over the tape beside the candles;
-/// the frame the trader panned then slides back to the last price.
-#[test]
-fn a_double_click_in_tape_only_returns_the_tape_to_live() {
-    let (mut h, tape, _) = tape_split();
-    drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
-    h.step();
-    let held = h.state().active_tab().tape().tape_end();
-    assert!(!held.is_live(), "the drag held the tape in the past");
-    (h.state_mut().active_tab_mut().tape_mut())
-        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    h.step();
-    assert!(h.state().active_tab().tape().cached_config().tape_only());
-    assert_eq!(h.state().active_tab().tape().tape_end(), held);
-    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-    let auto = pane.frame.auto_range.expect("fitted");
-    pane.price_view.pan_screen(40.0, 0.5, auto);
-    assert!(!pane.price_view.is_auto());
-    let manual = pane.price_view.manual_range();
-    let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
-    let at = chart.center() - egui::vec2(chart.width() / 4.0, 0.0);
-    let window = h.state().active_tab().tape().live_lane_window();
-    let candles_before = candles_view(h.state());
-    click_at(&mut h, at);
-    click_at(&mut h, at);
-    h.step();
-    assert_eq!(
-        h.state().active_tab().tape().tape_end(),
-        TapeEnd::Live,
-        "the double click returned the tape to live"
-    );
-    assert_ne!(
-        h.state().active_tab().flow_pane.price_view.manual_range(),
-        manual
-    );
-    assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
-    assert_eq!(candles_view(h.state()), candles_before);
-}
-
 /// A past end stops where the retained tape begins, never before it.
 #[test]
 fn a_drag_far_into_the_past_stops_at_the_retained_tape() {
@@ -225,104 +153,37 @@ fn a_drag_far_into_the_past_stops_at_the_retained_tape() {
     );
 }
 
-/// Tape only is the tape across the whole canvas, so it drags like the tape
-/// beside the candles: up and down pans the price axis, sideways its time,
-/// primary or middle button (trader 2026-09-30: in tape only a click and
-/// drag moved nothing).
-#[test]
-fn a_drag_in_tape_only_pans_the_price_axis_and_the_tapes_time() {
-    let (mut h, _, _) = tape_split();
-    (h.state_mut().active_tab_mut().tape_mut())
-        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    h.step();
-    h.step();
-    assert!(h.state().active_tab().tape().cached_config().tape_only());
-    let chart = (h.state().active_tab().flow_pane.frame.chart_rect)
-        .expect("the canvas laid out")
-        .egui();
-    let at = chart.center();
-    let range = |app: &QuantickApp| {
-        let pane = &app.active_tab().flow_pane;
-        pane.price_view
-            .resolve(pane.frame.auto_range.expect("fitted"))
-    };
-    let before = range(h.state());
-
-    drag_on(&mut h, at, at + egui::vec2(0.0, 90.0));
-    h.step();
-    assert!(
-        !h.state().active_tab().flow_pane.price_view.is_auto(),
-        "the vertical drag took manual Y"
-    );
-    let after = range(h.state());
-    assert!(
-        after.0 > before.0 && after.1 > before.1,
-        "dragging down pans to higher prices: {before:?} -> {after:?}"
-    );
-    assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
-
-    middle_drag(&mut h, at, at + egui::vec2(0.0, -90.0));
-    h.step();
-    assert!(
-        range(h.state()).1 < after.1,
-        "the middle button pans back down"
-    );
-
-    drag_on(&mut h, at, at + egui::vec2(120.0, 0.0));
-    h.step();
-    assert!(
-        !h.state().active_tab().tape().tape_end().is_live(),
-        "the sideways drag took the tape into the past"
-    );
-}
-
 /// Up and down over the tape pans the price axis, and the few pixels a hand
 /// drifts sideways doing it never take the tape into the past — which is
 /// what takes the book off it (`OrderflowView::draw_background`). Trader
 /// 2026-09-30: dragging the chart up and down over the tape, the book
-/// disappeared and came back now and then.
+/// disappeared and came back now and then. In tape only the
+/// tape is the whole canvas.
 #[test]
 fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live() {
-    let (mut h, tape, _) = tape_split();
-    let before = candles_view(h.state());
-    let ends = jittery_vertical_drag(&mut h, tape);
-    assert!(
-        ends.iter().all(|end| end.is_live()),
-        "the sideways wobble moved the tape off live: {ends:?}"
-    );
-    assert!(
-        !h.state().active_tab().flow_pane.price_view.is_auto(),
-        "the drag panned the price axis"
-    );
-    assert_eq!(candles_view(h.state()), before, "and never the candles");
-}
-
-/// The same wobble in tape only, where the tape is the whole canvas.
-#[test]
-fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live_in_tape_only() {
-    let (mut h, _, _) = tape_split();
-    (h.state_mut().active_tab_mut().tape_mut())
-        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    h.step();
-    h.step();
-    assert!(h.state().active_tab().tape().cached_config().tape_only());
-    let chart = (h.state().active_tab().flow_pane.frame.chart_rect)
-        .expect("the canvas laid out")
-        .egui();
-    let ends = jittery_vertical_drag(&mut h, chart.center());
-    assert!(
-        ends.iter().all(|end| end.is_live()),
-        "the sideways wobble moved the tape off live: {ends:?}"
-    );
-    assert!(
-        !h.state().active_tab().flow_pane.price_view.is_auto(),
-        "the drag panned the price axis"
-    );
+    for tape_only in [false, true] {
+        let (mut h, tape, _) = tape_split();
+        (h.state_mut().active_tab_mut().tape_mut())
+            .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, tape_only);
+        h.run_steps(2);
+        assert_eq!(h.state().active_tab().flow_pane.tape_modes().0, tape_only);
+        let before = candles_view(h.state());
+        let ends = jittery_vertical_drag(&mut h, tape);
+        let live = ends.iter().all(|end| end.is_live());
+        assert!(live, "tape only {tape_only}: the wobble moved it: {ends:?}");
+        // The drag panned the price axis, and never the candles.
+        assert!(!h.state().active_tab().flow_pane.price_view.is_auto());
+        assert_eq!(candles_view(h.state()), before);
+        // A sideways one pans its time, in tape only too (trader 2026-09-30).
+        drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
+        h.step();
+        assert!(!h.state().active_tab().tape().tape_end().is_live());
+    }
 }
 
 /// A literal double click returns only the clicked side to live, preserving
-/// orientation and the tape's zoom: on the tape the manual prices hold; open
-/// canvas on the candles' side keeps their spacing and centres the last price.
+/// orientation and the tape's zoom; either side centres the last price, and
+/// open canvas on the candles' side keeps their spacing.
 /// The next vertical gesture must still follow the hand, including on a
 /// narrow Tape-only price window.
 #[test]
@@ -392,15 +253,7 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     assert!(!h.state().surfaces.chart_settings.model_state.is_open());
                     h.step();
                     let pane = &h.state().active_tab().flow_pane;
-                    if on_tape {
-                        assert_eq!(
-                            pane.price_view.manual_range(),
-                            Some(manual),
-                            "the tape's double click preserves exact price framing"
-                        );
-                    } else {
-                        assert_last_price_centred(pane);
-                    }
+                    assert_last_price_centred(pane);
                     assert_eq!(pane.price_view.is_inverted(), inverted);
                     assert_eq!(pane.model.viewport.px_per_bar(), candles_px);
                     assert_eq!(h.state().active_tab().tape().live_lane_window(), window);

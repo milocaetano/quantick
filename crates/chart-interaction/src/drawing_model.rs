@@ -1,6 +1,6 @@
 //! The value types of a drawn mark: its anchors, its identity, the axis it
 //! belongs to and who placed it. The mark itself, which holds the tool that
-//! paints it, and the per-pane store stay with the drawing tools in `app`;
+//! paints it, and the per-pane store stay with the drawing tools in `ui-egui`;
 //! these are the plain facts every consumer of a drawing names.
 
 /// One anchor of a drawing.

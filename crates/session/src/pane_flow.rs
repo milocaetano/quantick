@@ -144,6 +144,8 @@ macro_rules! orderflow_pane {
             pub(crate) tape_rebuilds: RefCell<TapeRebuilds<RebuildThread<T>>>,
             /// Where the tape's right edge is held.
             pub(crate) tape_end: quantick_orderflow::tape_view::TapeEnd,
+            /// Counts its moves by the trader or a call, not by retention.
+            pub(crate) tape_end_moves: u32,
             pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
             /// The tape's last dots, carried while a held tape moves.
             pub(crate) tape_motion: RefCell<quantick_orderflow::projection::MovingTape>,
@@ -205,6 +207,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_dots: Default::default(),
             tape_rebuilds: Default::default(),
             tape_end: Default::default(),
+            tape_end_moves: 0,
             past_heat: Default::default(),
             tape_motion: Default::default(),
             placed: Default::default(),

@@ -1,12 +1,12 @@
-//! The OS-window exception: the native window calls `app` needs and egui
+//! The OS-window exception: the native window calls the shell layer needs and egui
 //! does not supply, behind safe functions. A native file or folder dialog is
 //! such a window; [`dialog`] shows each on its own thread. The sound device
-//! is the other native surface `app` needs: [`sound`] beeps and plays clips.
+//! is the other native surface the shell layer needs: [`sound`] beeps and plays clips.
 //! [`ClientProbe`] reads the root window's client area and [`folders`] names
 //! the user's well-known folders. [`thread_cpu_time`] reads how long another
 //! thread has run.
 //!
-//! `CLAUDE.md` keeps native APIs out of every crate below `app`; this crate is
+//! `CLAUDE.md` keeps native APIs out of every crate below the shell layer; this crate is
 //! the one place they are bound for it, the way `feed` is the one place that
 //! owns a clock. It knows windows by number and title only: no egui, no
 //! workspace or domain type. Windows code sits under `cfg(windows)`; on every

@@ -180,6 +180,11 @@ drawings' halo):
   back ("a long's stop loss must sit below the price it protects…"). While
   an SL/TP drags, its tag reads the points distance and the live `R:R`
   against the other leg — the read that turns a drag into a decision.
+- **The price in the hand changes only when the hand moves.** The line starts
+  on its own level and travels as far as the pointer does after the 4 px that
+  tell a pull from a click; an axis that rescales or slides under a still
+  pointer changes nothing. The held key's aim obeys the same rule and starts
+  afresh under the pointer each time the key goes down.
 - **Dragging away from the entry line creates the missing bracket leg** —
   the TradingView gesture: pull to the profit side and a take profit is
   born dashed under the pointer, pull to the losing side for the stop;

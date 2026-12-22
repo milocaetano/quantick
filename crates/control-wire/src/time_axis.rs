@@ -34,7 +34,7 @@ crate::define_capability! {
     spec: TIME_AXIS_RESET = {
         module: MODULE_ID,
         title: "Reset a pane's time axis",
-        description: "Returns the candles' bar spacing to the one the pane opened on, or the native tape's window to the asset's own setting — what a double-click on that time strip does; that never moves the right edge or the other axis. With `to: live_overview` on the candles it returns them to the live edge at the overview spacing instead. With `to: live_centre` on a pane that shows candles (not tape only) it returns them to the live edge at the spacing they have and, from the next frame, holds a price range centred on the last price that keeps every visible bar — what a double-click on open canvas does; `to: live_centre_zoom_in` also doubles the spacing, up to the widest candle — what a triple-click there does.",
+        description: "Returns the candles' bar spacing to the one the pane opened on, or the native tape's window to the asset's own setting — what a double-click on that time strip does; that never moves the right edge or the other axis. With `to: live_overview` on the candles it returns them to the live edge at the overview spacing instead. With `to: live_centre` it returns the candles (not in tape only) or the tape to the live edge at the zoom they have and, from the next frame, holds a price range centred on the last price that keeps every visible bar — what a double-click on open canvas or on the tape does; `to: live_centre_zoom_in` also doubles that side's zoom — what a triple-click there does.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "Stable tab and pane IDs select one axis; every target but `live_centre_zoom_in` is idempotent, which zooms again on each call, so retry it under an idempotency key. The result reports the spacing, the live follow and the tape window after it; after a live centre `price_centre_pending` is true and the centred price range reads back from the next frame.",
@@ -47,7 +47,7 @@ crate::define_capability! {
             IdempotencyPolicy::Optional,
             SCOPE_ID,
             "panes[].viewport",
-            "The target pane reports its opening pixels_per_bar, or its tape window back on the asset's setting; after the live overview, follows_live and the overview pixels_per_bar; after the live centre, follows_live, the kept (or doubled) pixels_per_bar and, from the next frame, a manual price_range centred on the last price.",
+            "The target pane reports its opening pixels_per_bar, or its tape window back on the asset's setting; after the live overview, follows_live and the overview pixels_per_bar; after the live centre, follows_live, the kept (or doubled) pixels_per_bar, or the tape at live, and, from the next frame, a manual price_range centred on the last price.",
             &[
                 EVERY_OPTIONAL_TEST,
                 "the_time_axis_reset_call_matches_the_strip_double_click_and_reads_it_back",
@@ -71,6 +71,8 @@ pub enum TimeAxisTarget {
     /// the recent move and its context across the candles' width, never a
     /// zoom-in.
     LiveOverview,
+    // The released v1 schema freezes this text; the tape's axis takes both
+    // live centres too, as the capability's description says.
     /// The candles only: back to the live edge at the spacing they have,
     /// the last price framed at mid-height once the next frame fits the
     /// live view — what a double-click on open canvas does.
@@ -98,7 +100,7 @@ impl TimeAxisTarget {
                 Err("the live overview needs the candles' axis on a laid-out pane")
             }
             (false, Self::LiveCentre | Self::LiveCentreZoomIn) => Err(
-                "the live centre moves the candles' axis only, and a tape-only pane shows no candles",
+                "the live centre needs the axis it names on the pane: a tape-only pane shows no candles, a pane without a tape has only candles",
             ),
         }
     }

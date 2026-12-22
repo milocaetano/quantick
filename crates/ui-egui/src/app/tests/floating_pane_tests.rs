@@ -60,7 +60,7 @@ fn reload(h: &mut AppHarness) {
 }
 
 /// Add a timeframe chart from the + menu, as a trader does; its slot.
-fn add_chart(h: &mut AppHarness) -> u32 {
+pub(super) fn add_chart(h: &mut AppHarness) -> u32 {
     let before = h.state().active_tab().canvas.state.panes();
     press(h, "toolbar.add_widget");
     press(h, "add_widget.timeframe-chart");
@@ -74,7 +74,7 @@ fn host(app: &QuantickApp, slot: u32) -> Option<FloatHost> {
     app.active_tab().canvas.state.host(slot).cloned()
 }
 
-fn grip(app: &QuantickApp, slot: u32) -> egui::Pos2 {
+pub(super) fn grip(app: &QuantickApp, slot: u32) -> egui::Pos2 {
     let Some(FloatHost::Canvas { rect }) = host(app, slot) else {
         panic!("chart {slot} floats over the canvas");
     };
