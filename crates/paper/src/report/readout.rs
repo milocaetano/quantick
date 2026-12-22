@@ -9,13 +9,14 @@
 use crate::report::ledger_rows::Item;
 use quantick_engine::Side;
 use quantick_engine::civil::CivilDate;
+use quantick_engine::civil::fmt_duration;
 use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 use super::sessions::{JournaledTrade, SessionKey, clock_second};
 use super::{HistoryRow, ReportView, SessionSource};
-use crate::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
+use crate::format::{exit_reason_word, fmt_decimal, position_word};
 use crate::pnl::{PnlKey, PnlPrimary, PnlReader, PnlTotal, SymbolPnl, fmt_amount};
 
 /// Why a walk is in grouped points when money was asked for.
@@ -444,7 +445,7 @@ pub enum CellInk {
 
 /// How long `trade` was held.
 fn held(trade: &ClosedTrade) -> String {
-    fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms))
+    fmt_duration(trade.closed_ms.saturating_sub(trade.opened_ms))
 }
 
 /// The session source cell: a broker account and a replay are warned, a

@@ -214,7 +214,6 @@ impl Tiles {
                 slot: ask.timeline.slot_bounds(slot.index),
                 stretch,
                 cells: Arc::clone(&tile.cells),
-                bar_ms: (open_ms, block.end_ms),
             },
             tile.dropped,
         )

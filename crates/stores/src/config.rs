@@ -31,8 +31,8 @@ pub use feed::{
 };
 pub use icons::{AssetIcon, ICON_GLYPH_MAX_CHARS};
 pub use loading::{
-    ConfigError, ConfigSource, StartupSelectionError, apply_startup_selection, load_from,
-    parse_config_source, read_config_source,
+    ConfigError, ConfigSource, StartupSelectionError, apply_startup_selection, parse_config_source,
+    read_config_source,
 };
 pub use sections::{load_with_private_section, parse_with_private_section};
 pub use widgets::{DEFAULT_BIG_TRADE_PRESETS, NotionalKind, WidgetSetup};
@@ -52,6 +52,20 @@ pub use quantick_sources::config::{
 pub const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/feeds.toml");
 
 pub const CONFIG_FILENAME: &str = "quantick.toml";
+
+/// [`EMBEDDED_DEFAULT`] parsed and validated, for a test that needs the
+/// shipped config as the app would accept it.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+#[allow(
+    clippy::expect_used,
+    reason = "a compiled-in file, in test builds only"
+)]
+pub fn embedded() -> AppConfig {
+    let source = ConfigSource::Embedded;
+    loading::parse(EMBEDDED_DEFAULT, source, &AddedSymbols::default())
+        .expect("the shipped config is valid")
+}
 
 /// The tick size a flow pane opens on when neither the saved workspace nor the
 /// feed's `default_bars` names a spec.

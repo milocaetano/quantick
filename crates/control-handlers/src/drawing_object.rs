@@ -18,7 +18,6 @@ use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_drawings::{
@@ -427,7 +426,7 @@ fn drawn_by_another_hand(by_trader: bool) -> ControlError {
     } else {
         ("placed_by_another_operator", "another operator placed it")
     };
-    let mut error = known_error(
+    let mut error = ControlError::known(
         codes::PERMISSION_DENIED,
         format!("{whose}; an operator renames only a drawing it placed"),
         false,

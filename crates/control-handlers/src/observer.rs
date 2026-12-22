@@ -23,7 +23,6 @@ use quantick_control::system::BuildIdentity;
 use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
 use quantick_control_wire::evidence::{EvidenceChunkPage, EvidenceReadInput};
 
-use quantick_control_host::admission::known_error;
 use quantick_control_host::{
     events::{EventsReadInput, EventsWaitInput},
     evidence::EvidenceStore,
@@ -247,12 +246,12 @@ impl PreparedDispatch {
         context: &mut dyn UiReadPort,
     ) -> Result<UiReadExecution, ControlError> {
         match self {
-            Self::Worker(_) | Self::Parked(_) => Err(known_error(
+            Self::Worker(_) | Self::Parked(_) => Err(ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "a request that does not execute on the application thread entered the UI queue",
                 false,
             )),
-            Self::Action(_) => Err(known_error(
+            Self::Action(_) => Err(ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "an action reached the read path instead of the action path",
                 false,

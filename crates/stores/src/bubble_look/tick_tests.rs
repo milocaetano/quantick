@@ -4,7 +4,7 @@ use quantick_orderflow::HeatmapConfig;
 
 #[test]
 fn tick_choices_refuse_other_venues_assets_and_unknown_names() {
-    let mut config: AppConfig = toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap();
+    let mut config: AppConfig = crate::config::embedded();
     config
         .feeds
         .iter_mut()
@@ -91,7 +91,7 @@ fn a_saved_look_from_before_peak_spheres_wears_the_presets_switch() {
 /// the other as worn; from another look the preset's own value applies.
 #[test]
 fn an_omitted_tuning_keeps_what_the_pane_wears_of_that_preset() {
-    let config: AppConfig = toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap();
+    let config: AppConfig = crate::config::embedded();
     let presets = bubble_presets::embedded();
     let (binding, _) = crate::bubble_asset_store::AssetBinding::bind(
         AssetBubblesStore::default().shared(),
@@ -139,7 +139,7 @@ fn an_omitted_tuning_keeps_what_the_pane_wears_of_that_preset() {
 
 #[test]
 fn a_recording_keeps_its_configured_owner_when_the_tab_does_not_offer_it() {
-    let config: AppConfig = toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap();
+    let config: AppConfig = crate::config::embedded();
     assert_eq!(
         config.bubble_asset("hyperliquid", "BTCUSDT"),
         config.bubble_asset("binance", "BTCUSDT")

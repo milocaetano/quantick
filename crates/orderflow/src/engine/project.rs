@@ -391,6 +391,7 @@ impl BookEngine {
             projection: Arc::new(projection),
             first_bar_index: request.first_bar_index,
             slot_count: timeline.region_count(),
+            opens: request.opens(),
             live_edge,
             on_newest_bar: request.on_newest_bar,
             volume_dots: dots

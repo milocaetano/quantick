@@ -536,7 +536,7 @@ fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
         ("WINZ26", CellInk::Primary),
         ("LONG 2", CellInk::Side(Side::Buy)),
         ("100 → 100", CellInk::Muted),
-        ("0s", CellInk::Muted),
+        ("00:00", CellInk::Muted),
         ("take profit", CellInk::Muted),
         ("+80.00 BRL · +200 pts × 2", CellInk::Outcome(d("400"))),
         ("+80.00 BRL", CellInk::Outcome(d("80"))),
@@ -551,7 +551,7 @@ fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
     }
     assert_eq!(
         view.trade_hover(0),
-        "#1 · LONG 2 · 100 to 100 · +80.00 BRL · +200 pts × 2 · take profit · held 0s · Broker DEMO"
+        "#1 · LONG 2 · 100 to 100 · +80.00 BRL · +200 pts × 2 · take profit · held 00:00 · Broker DEMO"
     );
     for (ordinal, (source, ink)) in [
         (1, ("Sim live", CellInk::Faint)),

@@ -14,13 +14,11 @@
 use quantick_control::{
     envelope::ActorContext,
     error::{ControlError, codes},
-    id::ErrorCode,
     registry::{CapabilityDescriptor, RegistryError},
 };
 use quantick_control_host::actions::{ActionRegistry, ActionResolver, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
-use quantick_control_wire::held::Invariant as _;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -156,12 +154,7 @@ pub fn answer<T: Serialize>(answer: &T) -> Result<Value, ControlError> {
 /// A Durable write that did not land: retryable
 /// `control.capability_unavailable` carrying `code` as `details.code`.
 pub(crate) fn write_failed(code: &str, message: String) -> ControlError {
-    let unavailable = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE);
-    let mut error = ControlError::new(
-        unavailable.invariant("static error code is valid"),
-        message,
-        true,
-    );
+    let mut error = ControlError::known(codes::CAPABILITY_UNAVAILABLE, message, true);
     error.context.details = Some(serde_json::json!({ "code": code }));
     error
 }

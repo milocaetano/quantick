@@ -156,8 +156,7 @@ default_symbols = ["WINFUT", "WINZ26"]
         .expect("disable second plugin");
 
     let registry = PluginRegistry::discover(&plugins_root);
-    let mut config: crate::config::AppConfig =
-        toml::from_str(crate::config::EMBEDDED_DEFAULT).expect("embedded config parses");
+    let mut config: crate::config::AppConfig = crate::config::embedded();
     config.register_installed_plugins(&registry);
 
     let (venues, markets) = config.market_catalog(&crate::symbols_file::AddedSymbols::default());

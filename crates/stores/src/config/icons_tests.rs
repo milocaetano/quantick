@@ -78,8 +78,7 @@ fn an_icon_colour_is_a_hash_and_six_hex_digits() {
 /// wears its asset's icon from the shipped family key.
 #[test]
 fn a_searched_market_wears_its_assets_icon_from_the_shipped_config() {
-    let config: crate::config::AppConfig =
-        toml::from_str(crate::config::EMBEDDED_DEFAULT).expect("the shipped config parses");
+    let config: crate::config::AppConfig = crate::config::embedded();
     for (feed, symbol) in [("binance", "BTCBRL"), ("binance-futures", "BTCUSDT.p")] {
         let feed = config.feed(feed).expect("shipped feed");
         assert_eq!(

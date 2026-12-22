@@ -7,6 +7,7 @@
 //! [`LockReport`], the same read `trade.lock.read` answers. The app paints
 //! these values and maps a [`Tone`] to its palette; it decides nothing.
 
+use quantick_engine::civil::fmt_duration;
 use quantick_paper::PaperAccount;
 use quantick_paper::route::RouteTone;
 use quantick_paper::trading_lock::{
@@ -83,7 +84,7 @@ impl Tone {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Signal {
     pub tone: Tone,
-    /// `DAY`, `PAUSE 2:41`, `LOCKED`, or `WARNING` when a warn-mode rule stands.
+    /// `DAY`, `PAUSE 02:41`, `LOCKED`, or `WARNING` when a warn-mode rule stands.
     pub label: String,
     /// How much of the day's loss limit is used, `0..=1`; `None` while that
     /// rule is off or a rule already stands.
@@ -347,10 +348,9 @@ pub const fn basis(basis: LossBasis) -> &'static str {
     }
 }
 
-/// `m:ss`, rounded up so the last second still shows `0:01`.
+/// What is left of a lock, rounded up so the last second still shows `00:01`.
 fn clock(left_ms: i64) -> String {
-    let seconds = (left_ms + 999) / 1000;
-    format!("{}:{:02}", seconds / 60, seconds % 60)
+    fmt_duration(left_ms + 999)
 }
 
 /// A loss as the trader reads it: `-340`, and `0` for none.

@@ -35,8 +35,6 @@ use quantick_control::{error::codes, handshake::ProtocolLimits};
 use quantick_control_handlers::local_invoke::{self, LocalCall};
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 use quantick_control_handlers::observer::PreparedDispatch;
-#[cfg(any(feature = "control-harness", feature = "test-support"))]
-use quantick_control_host::wire::known_error;
 use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
 
 impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
@@ -167,7 +165,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
         input: Value,
     ) -> Result<Value, ControlError> {
         let Some(identity) = self.seat.identity() else {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::INSTANCE_GONE,
                 "the running instance has no control identity",
                 false,
@@ -281,7 +279,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
 /// application.
 #[cfg(any(feature = "control-harness", feature = "test-support"))]
 fn only_reads() -> ControlError {
-    known_error(
+    ControlError::known(
         codes::CAPABILITY_UNAVAILABLE,
         "only registered reads are invoked from inside the application",
         false,

@@ -1358,6 +1358,7 @@ fn a_settings_edit_keeps_the_heat_profile_the_tab_stated() {
 /// share their opens, so a kept tile would land on the new market's bar.
 #[test]
 fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
+    use quantick_orderflow::kept_screen::PaintAsk;
     use quantick_orderflow::projection::HeatTile;
     use quantick_orderflow::{DisplayGrouping, EffectiveGrouping, HeatmapProjection};
     use std::sync::Arc;
@@ -1371,18 +1372,24 @@ fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
         slot: (0.0, 0.5),
         stretch: 1.0,
         cells: Arc::default(),
-        bar_ms: (0, 1_000),
     }]);
     let frame = Arc::new(VisibleOrderflow {
         on_newest_bar: false,
+        opens: [0, 1_000].into(),
         ..VisibleOrderflow::fixture(Arc::new(projection), 2)
     });
-    view.heat_backdrop.note_bars(0, [0, 1_000]);
-    view.heat_backdrop.keep(&frame);
-    assert!(view.heat_backdrop().holds(0), "the bar's tile is kept");
-    view.reset_for_symbol("NEXT");
+    let ask = || PaintAsk {
+        first_slot: 0,
+        opens: [0, 1_000],
+        bucket: Decimal::ONE,
+        axis: (0.0, 1.0),
+    };
+    let stays = |view: &mut OrderflowPane<TestThreads>| view.kept.open_paint(ask(), None).is_some();
+    view.kept.open_paint(ask(), Some(&frame));
     assert!(
-        !view.heat_backdrop().holds(0),
-        "nothing kept for the next market"
+        stays(&mut view),
+        "the bar stays while the worker owes a frame"
     );
+    view.reset_for_symbol("NEXT");
+    assert!(!stays(&mut view), "nothing kept for the next market");
 }

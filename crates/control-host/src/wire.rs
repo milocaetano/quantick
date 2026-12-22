@@ -47,12 +47,6 @@ impl From<&BarConfiguration> for BarSpecDto {
     }
 }
 
-/// One `control.*` failure, built from a code the crate declares. The whole
-/// control module answers with the same shape, so a client never has to guess
-/// which surface refused it — and the admission checks in
-/// `quantick-control-host` build theirs with this same function.
-pub use crate::admission::known_error;
-
 /// The wire name of an actor kind — the same text `ActorKind` serializes to,
 /// for the places that carry it as plain text (a drawing's author).
 pub fn actor_kind_name(kind: quantick_control::envelope::ActorKind) -> &'static str {
