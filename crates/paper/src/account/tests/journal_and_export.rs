@@ -818,3 +818,35 @@ fn an_acknowledged_broker_mismatch_is_journaled_first_and_own_exposure_elsewhere
     let parsed = quantick_sim::history::parse(&text).unwrap();
     assert!(parsed.trades.is_empty() && parsed.problems.is_empty());
 }
+
+/// The simulator's file slots never key the broker's closes: its two exits
+/// stay one position after a simulator close.
+#[test]
+fn a_brokers_partial_exits_are_one_position_after_a_simulator_close() {
+    let dir = ScratchDir::new("account-broker-positions");
+    let mut account = account(&dir, "MIXED");
+    account.seed(&print(0, 100));
+    ticket_market(&mut account, Side::Buy, &plain_form());
+    account.on_trade(&print(1, 100));
+    let _ = account.close_position();
+    account.on_trade(&print(2, 103));
+    assert_eq!(account.session_positions().len(), 1);
+
+    let (venue, _script) = crate::fake_broker::broker(quantick_trading::TradeMode::Demo);
+    account.attach_broker(venue);
+    account.seed(&print(3, 100));
+    let two = TicketForm {
+        quantity: Ok(Decimal::TWO),
+        ..plain_form()
+    };
+    ticket_market(&mut account, Side::Buy, &two);
+    account.on_trade(&print(4, 100));
+    let events = account.venue.close(CloseAmount::Partial(Decimal::ONE));
+    account.handle_events(events);
+    account.on_trade(&print(5, 101));
+    let _ = account.close_position();
+    account.on_trade(&print(6, 102));
+
+    assert_eq!(account.session_trades().len(), 2, "the broker's two exits");
+    assert_eq!(account.session_positions().len(), 1);
+}

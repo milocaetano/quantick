@@ -73,9 +73,15 @@ impl PaperAccount {
     /// rewound tape repeats opening times without repeating a position.
     #[must_use]
     pub fn session_positions(&self) -> Positions {
+        // The file slots follow the simulator's closes, not the broker's.
+        let slots: &[_] = if self.broker_shown() {
+            &[]
+        } else {
+            &self.session_trade_at
+        };
         let closed = self.venue.closed_trades().iter().enumerate();
         Positions::group(closed.map(|(index, trade)| {
-            let at = self.session_trade_at.get(index).and_then(Option::as_ref);
+            let at = slots.get(index).and_then(Option::as_ref);
             (at.map(|at| &at.session), trade)
         }))
     }
