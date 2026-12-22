@@ -14,9 +14,11 @@
 //!   catch.
 //! - A host that also bounds a call in time loads through
 //!   [`QuickJs::load_until`]: the engine asks the host's stop check at every
-//!   poll, and a yes ends the call with `OutOfTime`. A builtin does not poll
-//!   while it runs, so the check alone cannot bound one long builtin call;
-//!   the shell runtime pairs it with a thread and a deadline.
+//!   poll and every allocation larger than one arena chunk, and a yes ends
+//!   the call with `OutOfTime`. A builtin does not poll, so one that
+//!   allocates as it runs, such as `join`, ends at its next large
+//!   allocation; one that does not, such as a long search, runs to its end,
+//!   so the shell runtime pairs the check with a thread and a deadline.
 //! - Values cross as JSON text, through `JSON.parse` and `JSON.stringify`.
 //! - A thrown or syntax error's lines are read off the exception's stack:
 //!   the frames in the loaded source, whose file QuickJS names `eval_script`.
@@ -30,9 +32,11 @@
 //! `crates/guards/src/graph.rs` lets only the shell runtime link it.
 
 use std::cell::Cell;
+use std::ptr;
 use std::rc::Rc;
 
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
+use rquickjs::allocator::{Allocator, RustAllocator};
 use rquickjs::context::intrinsic::{Eval, Json, MapSet, RegExp, RegExpCompiler, TypedArrays};
 use rquickjs::{Context, Ctx, Function, Runtime, Value};
 
@@ -60,7 +64,8 @@ impl ScriptRuntime for QuickJs {
 impl QuickJs {
     /// Loads like [`ScriptRuntime::load`], and also ends the load or any
     /// later call with [`ScriptFault::OutOfTime`] at the first interrupt poll
-    /// where `stop` answers yes. `stop` runs on the thread that loads.
+    /// or large allocation where `stop` answers yes. `stop` runs on the
+    /// thread that loads.
     ///
     /// # Errors
     ///
@@ -70,9 +75,10 @@ impl QuickJs {
         limits: ScriptLimits,
         stop: impl Fn() -> bool + 'static,
     ) -> Result<Box<dyn Script>, ScriptFault> {
-        let runtime = Runtime::new().map_err(|_| ScriptFault::OutOfMemory)?;
-        runtime.set_memory_limit(limits.memory_bytes);
         let fuel = Fuel::new(Rc::new(stop));
+        let runtime = Runtime::new_with_alloc(Stoppable(fuel.clone()))
+            .map_err(|_| ScriptFault::OutOfMemory)?;
+        runtime.set_memory_limit(limits.memory_bytes);
         let polls = fuel.clone();
         runtime.set_interrupt_handler(Some(Box::new(move || polls.burn())));
         let context =
@@ -243,11 +249,19 @@ impl Fuel {
         self.stopped.set(false);
     }
 
+    /// Asks the host's stop check, and marks the call stopped on a yes.
+    fn halted(&self) -> bool {
+        let halted = (self.stop)();
+        if halted {
+            self.stopped.set(true);
+        }
+        halted
+    }
+
     /// One interrupt poll: asks the engine to stop when the host says so,
     /// else burns a unit and asks it to stop once none is left.
     fn burn(&self) -> bool {
-        if (self.stop)() {
-            self.stopped.set(true);
+        if self.halted() {
             return true;
         }
         match self.left.get().checked_sub(1) {
@@ -268,6 +282,66 @@ impl Fuel {
 
     fn stopped(&self) -> bool {
         self.stopped.get()
+    }
+}
+
+/// The engine's allocator, refusing an allocation larger than
+/// [`ARENA_CHUNK`] once the host's stop check says yes: builtins allocate
+/// between interrupt polls.
+struct Stoppable(Fuel);
+
+/// The most QuickJS takes for one chunk of its small-object arenas:
+/// `JS_ARENA_SIZE` in rquickjs-sys's `quickjs.c`, to re-read on upgrade. Never
+/// refused: a catchable `null` replaces the uncatchable error a stop throws
+/// when there is no room to build that error, so a script catching it in a
+/// loop could run on.
+const ARENA_CHUNK: usize = 4096;
+
+impl Stoppable {
+    fn refuses(&self, size: usize) -> bool {
+        size > ARENA_CHUNK && self.0.halted()
+    }
+}
+
+// The trait is unsafe to implement: every allocation it does not refuse
+// comes from `RustAllocator`, and a refusal is a null pointer, which the
+// trait allows.
+#[allow(unsafe_code)]
+unsafe impl Allocator for Stoppable {
+    fn alloc(&mut self, size: usize) -> *mut u8 {
+        if self.refuses(size) {
+            return ptr::null_mut();
+        }
+        RustAllocator.alloc(size)
+    }
+
+    fn calloc(&mut self, count: usize, size: usize) -> *mut u8 {
+        if self.refuses(count.saturating_mul(size)) {
+            return ptr::null_mut();
+        }
+        RustAllocator.calloc(count, size)
+    }
+
+    unsafe fn dealloc(&mut self, ptr: *mut u8) {
+        // SAFETY: the engine frees only what this allocator returned, which
+        // `RustAllocator` allocated.
+        unsafe { RustAllocator.dealloc(ptr) }
+    }
+
+    unsafe fn realloc(&mut self, ptr: *mut u8, new_size: usize) -> *mut u8 {
+        // A shrink is never refused: the memory cap never refuses one either,
+        // so the engine may count on it.
+        // SAFETY: as in `dealloc`.
+        if new_size > unsafe { RustAllocator::usable_size(ptr) } && self.refuses(new_size) {
+            return ptr::null_mut();
+        }
+        // SAFETY: as in `dealloc`.
+        unsafe { RustAllocator.realloc(ptr, new_size) }
+    }
+
+    unsafe fn usable_size(ptr: *mut u8) -> usize {
+        // SAFETY: as in `dealloc`.
+        unsafe { RustAllocator::usable_size(ptr) }
     }
 }
 

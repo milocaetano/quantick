@@ -181,26 +181,38 @@ fn errors_become_typed_faults() {
     }
 }
 
+/// QuickJS polls once every ten thousand calls, so a stop that waited for a
+/// poll would let thousands of joins run first.
 #[test]
-fn the_hosts_stop_check_ends_a_call_out_of_time_at_the_next_poll() {
+fn the_hosts_stop_check_ends_a_call_out_of_time_inside_a_builtin() {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    let told = Rc::new(Cell::new(false));
-    let check = Rc::clone(&told);
-    let source = "function ok() { return 1; }
-                  function joins() { const a = Array(1 << 16).fill('ab'); while (true) { a.join(''); } }";
-    let mut script = QuickJs::load_until(source, LIMITS, move || check.get()).expect("loads");
+    // Asked at each large allocation once armed; yes from the hundredth ask,
+    // about ten joins in. Every join asks, so fewer joins than asks run.
+    let asks = Rc::new(Cell::new(None::<u32>));
+    let check = Rc::clone(&asks);
+    let stop = move || {
+        let asked = check.get().map(|n| n + 1);
+        check.set(asked);
+        asked.is_some_and(|n| n >= 100)
+    };
+    let source = "let joins = 0;
+                  function count() { return joins; }
+                  function spin() { const a = Array(1 << 16).fill('ab'); while (true) { a.join(''); joins += 1; } }";
+    let mut script = QuickJs::load_until(source, LIMITS, stop).expect("loads");
+    asks.set(Some(0));
     assert_eq!(
-        script.call("ok", &Value::Null, LIMITS.fuel),
-        Ok(json!(1)),
-        "not told"
-    );
-    told.set(true);
-    assert_eq!(
-        script.call("joins", &Value::Null, LIMITS.fuel),
+        script.call("spin", &Value::Null, LIMITS.fuel),
         Err(ScriptFault::OutOfTime),
         "told while inside builtins"
+    );
+    asks.set(None);
+    let joins = script.call("count", &Value::Null, LIMITS.fuel);
+    let joins = joins.expect("counts").as_u64().expect("a count");
+    assert!(
+        (1..100).contains(&joins),
+        "{joins} joins ran before the stop"
     );
 }
 
