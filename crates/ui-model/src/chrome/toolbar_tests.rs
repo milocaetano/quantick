@@ -41,12 +41,24 @@ fn each_capsule_button_names_its_workspace_command_and_no_other_action_does() {
 #[test]
 fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
     use ToolbarAction as A;
-    let market = |side| Some(TradeCommand::Market { side });
+    use serde_json::json;
+    let call = |id: &'static str, input| Some((id, input));
+    let market = |side| {
+        call(
+            "trade.order.place",
+            json!({ "side": side, "kind": "market" }),
+        )
+    };
     let rows = [
-        (A::PaperBuy, market(Side::Buy), None),
-        (A::PaperSell, market(Side::Sell), None),
-        (A::PaperClose, Some(TradeCommand::Close), None),
-        (A::PaperReverse, Some(TradeCommand::Reverse), None),
+        (A::PaperBuy, market("buy"), None),
+        (A::PaperSell, market("sell"), None),
+        (A::PaperClose, call("trade.position.close", json!({})), None),
+        (
+            A::PaperReverse,
+            call("trade.position.reverse", json!({})),
+            None,
+        ),
+        (A::LockNow, call("trade.lock.lock_now", json!({})), None),
         (A::ToggleDock, None, Some(WindowAct::ToggleDock)),
         (
             A::OpenIndicatorSettings(7),
@@ -61,7 +73,8 @@ fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
         (A::LoadOlderCandles, None, Some(WindowAct::LoadOlderCandles)),
     ];
     for (action, trade, act) in rows {
-        assert_eq!(action.trade_command(), trade, "{action:?} trade");
+        let invoked = action.invoke().map(|call| (call.id, call.input));
+        assert_eq!(invoked, trade, "{action:?} call");
         assert_eq!(action.window_act(), act, "{action:?} window act");
     }
 }

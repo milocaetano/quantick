@@ -45,7 +45,6 @@ use crate::{
     home_tab::Home,
     indicator_host::Indicators,
     interaction::InteractionLens,
-    journal_sessions::Ledger,
     layout::Layouts,
     lend::Lend,
     market_palette::MarketPalette,
@@ -63,7 +62,7 @@ use crate::{
     session::SessionTab,
     strategy_describe::StrategyDescribe,
     strategy_desk::StrategyDeskHost,
-    trade::PaperHost,
+    trade::Paper,
     widgets::Widgets,
     window_act::Surfaces,
     workspace::{WorkspaceScopePort, WorkspaceScopeTab},
@@ -112,12 +111,11 @@ standard_host! {
     + Lend<Home>
     + Lend<Indicators>
     + Lend<Layouts>
-    + Lend<Ledger>
+    + Lend<Paper>
     + Lend<MarketPalette>
     + MarketTabHost
     + NativeWindowHost
     + Lend<OrderflowSettings>
-    + PaperHost
     + Lend<RailMagnet>
     + Lend<Replay>
     + ScriptStrategyHost

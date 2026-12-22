@@ -8,7 +8,6 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
-use quantick_session::paper::TradeCommand;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
 
@@ -147,18 +146,14 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
 }
 
 impl QuantickApp {
-    /// One trade, sent to the active tab's desk as every surface sends it.
-    pub(in crate::app) fn trade(&mut self, command: TradeCommand) {
-        self.active_tab_mut().paper.send(command);
-    }
-
     /// One toolbar side effect, run as the menu and the control call run it.
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
-        if let Some(command) = action.trade_command() {
-            return self.trade(command);
-        }
         if let Some(call) = action.invoke() {
-            _ = self.as_window().invoke(call);
+            let answer = self.as_window().invoke(call);
+            // The desk toasts a refused trade itself; a refused lock, never.
+            if action == ToolbarAction::LockNow {
+                _ = hand_calls::toast_refusal(self.as_window(), answer);
+            }
             return;
         }
         if let Some(act) = action.window_act() {

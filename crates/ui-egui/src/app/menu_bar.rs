@@ -20,7 +20,6 @@ use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::hand_calls::{
     Hand as _, desk_act, layer_call, toast_refusal, window_act,
 };
-use quantick_shell_runtime::ui_commands::execute;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
 
@@ -403,7 +402,10 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     }
     let window = app as &mut ControlWindow;
     let refused = match ask {
-        MenuCommand::Ui(command) => execute(window, command).err(),
+        MenuCommand::Trade(call) => {
+            _ = window.invoke(call);
+            None
+        }
         MenuCommand::Window(act) => window_act(window, act).err(),
         MenuCommand::Invoke(c) => window.invoke(c).err(),
         MenuCommand::Workspace(row) => {

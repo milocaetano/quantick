@@ -8,6 +8,7 @@ use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy::Optional, RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Posture, Spec, TRADE_MODULE_ID};
+use quantick_control_wire::command::CommandId;
 use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::route::{Actor, KillReport, Refusal};
@@ -16,13 +17,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::trade::{PaperHost, PaperOwner, RETRYABLE, TRADE_PERMISSION_ID};
+use crate::lend::Lend;
+use crate::trade::{Paper, PaperOwner, RETRYABLE, TRADE_PERMISSION_ID};
 use crate::trade_account::{actor_of, refusal_error};
 
 pub const TRIP_CAPABILITY_ID: &str = "trade.kill.trip";
 pub const CLEAR_CAPABILITY_ID: &str = "trade.kill.clear";
 pub const TRIPPED_EVENT_KIND: &str = "trade.kill.tripped";
 pub const CLEARED_EVENT_KIND: &str = "trade.kill.cleared";
+
+pub const TRIP_COMMAND: CommandId<KillInput> = CommandId::new(TRIP_CAPABILITY_ID);
 
 /// Both calls take nothing.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -58,12 +62,12 @@ const TRIP_SPEC: Spec = Spec {
     pagination: None,
 };
 
-impl<H: PaperHost + ?Sized, const ON: bool> Call<H> for Kill<ON> {
+impl<H: Lend<Paper> + ?Sized, const ON: bool> Call<H> for Kill<ON> {
     type Input = KillInput;
     type Answer = KillReport;
 
     const SPEC: CallSpec = if ON {
-        CallSpec::journaled(TRIP_SPEC, TRIPPED_EVENT_KIND)
+        CallSpec::journaled(TRIP_SPEC, TRIPPED_EVENT_KIND).untraced_by_hand()
     } else {
         CallSpec::journaled(
             Spec {
@@ -76,6 +80,7 @@ impl<H: PaperHost + ?Sized, const ON: bool> Call<H> for Kill<ON> {
             },
             CLEARED_EVENT_KIND,
         )
+        .untraced_by_hand()
     };
 
     fn run<A: JournalAccess>(
@@ -83,7 +88,7 @@ impl<H: PaperHost + ?Sized, const ON: bool> Call<H> for Kill<ON> {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<KillReport, ControlError> {
-        let mut paper = host.paper();
+        let mut paper = host.lend();
         kill(&mut *paper, ON, actor_of(cx.actor))?;
         let read = paper.account_route().ok_or(Refusal::BrokerOff);
         Ok(read.map_err(refusal_error)?.kill)
@@ -97,7 +102,7 @@ impl<H: PaperHost + ?Sized, const ON: bool> Call<H> for Kill<ON> {
 /// A capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<Kill<true>, _, _>(registry)?;

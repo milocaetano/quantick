@@ -24,15 +24,12 @@ It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs
 
 Every act by hand that has an exact call goes through one entry: `Hand::invoke(Invoke)`, in `crates/shell-runtime/src/hand_calls.rs`. A call is exact when it does what the click did, journal and trace rows included. The window's implementation runs `control_action` as `Human`, which lends the gateway and runs the registered handler. `Hand` takes no origin, so code holding it can only act as the trader.
 
-Two exceptions remain:
-
-- **The discipline window** calls `control_action` itself, with the same `Human` origin, for its Save and Restore. A refusal falls back to the lock and is not toasted.
-- **`UiCommand::Trade`** goes through `ui_commands::execute` to the paper desk and reaches no call; [Trade](#what-stays-and-why) says why it stays.
+One exception remains: **the discipline window** calls `control_action` itself, with the same `Human` origin, for its Save and Restore. A refusal falls back to the lock and is not toasted.
 
 The caller decides what becomes of the answer, and the code shows which it chose:
 
 - **The trader is told.** `run_all` runs calls and toasts each refusal. `toast_refusal` does the same for one answer, for a caller that also uses it.
-- **The caller stays silent.** It writes `_ = window.invoke(call)`. Most toolbar buttons, replay transport, the palette's shortcuts and Esc on a running history drop the answer, refusal included. Silence is a choice at that call, not something the entry does.
+- **The caller stays silent.** It writes `_ = window.invoke(call)`. Most toolbar buttons, the trade buttons and keys (the desk toasts its own refusal), replay transport, the palette's shortcuts and Esc on a running history drop the answer, refusal included. Silence is a choice at that call, not something the entry does.
 - **Another place shows it.** The alert editor and the Settings window's theme row show their own refusal; the canvas and the mark log theirs.
 
 The other names a reader meets are not second paths:
@@ -55,11 +52,11 @@ A write with no exact call goes straight to its owner. Those are listed under [W
 
 ## What is converted
 
-Every family except trade, listed file by file in `CONVERTED`. Three of the older ways are finished: a `lent_host!` host trait, a `UiCommand` variant and a handler registered by hand. The guard refuses them everywhere but trade's own file and the `UiCommand` declaration, and no raise lifts that.
+Every family, listed file by file in `CONVERTED`. Three of the older ways are finished: a `lent_host!` host trait, a `UiCommand` variant and a handler registered by hand. The guard refuses them everywhere, and no raise lifts that.
+
+The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. An agent's are recorded.
 
 ## What stays, and why
-
-**Trade.** Orders, the account, the kill switch and the lock dock through `PaperHost`, and the window sends them as `UiCommand::Trade`. They were left out on purpose: a change there needs its own review of every lock test. `session_journal_export.rs` docks from trade's `register`, so it stays with it.
 
 **Owner ports named `*Host`.** `MarketTabHost`, `ScriptStrategyHost` and `StrategyDeskHost` lend one tab by index beside plain reads, and `NativeWindowHost` has default bodies for a shell with one window. None is a per-family copy of the lend. `StandardHost` only names the bounds the whole registry needs.
 
@@ -68,6 +65,8 @@ Every family except trade, listed file by file in `CONVERTED`. Three of the olde
 **Effects local to the window.** Prompts, rename boxes, pickers, menus, sound auditions, the native title bar and dragging tabs change nothing an agent needs to repeat. Some `HostEffect` arms carry them, and alert edits use their own so that the answer returns to the editor that asked.
 
 **`HostEffect::MarketPalette`.** The palette sends a call wherever one matches exactly. Picking an open tab and rolling a contract do not match: `layout.market_tab.select` names a window and brings it forward, and the roll by hand leaves no status note. Keeping the trader's clicks unchanged was preferred.
+
+**Trades from the ticket, the position card and the discipline window.** Their calls exist, but these widgets still send to the tab's desk themselves ([#2179](https://github.com/milocaetano/quantick/issues/2179)).
 
 **Acts with no exact call.**
 

@@ -4,16 +4,14 @@ use super::*;
 use quantick_control_wire::orderflow_settings::open_by_hand;
 
 use super::super::menu_bar::MenuCommand::Invoke;
-use super::super::menu_bar::{
-    MenuCommand, MenuCommand::Strip, MenuCommand::Ui, apply_menu_command_on,
-};
+use super::super::menu_bar::{MenuCommand, MenuCommand::Strip, apply_menu_command_on};
 use crate::canvas_layout::LAYOUT_PRESETS;
 use crate::layout_strip::StripAction::Create;
+use quantick_control_handlers::trade::market_by_ticket;
 use quantick_control_wire::alerts::open as open_alerts;
 use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
-use quantick_session::{paper::TradeCommand, tab::layout::pick};
-use quantick_ui_model::command::UiCommand;
+use quantick_session::tab::layout::pick;
 use serde_json::{Value, json};
 
 /// What a case reads back once the click or the call has run.
@@ -66,9 +64,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
             |a| a.active_tab().tape().settings_panel.is_open().to_string(),
         ),
         (
-            Ui(UiCommand::Trade(TradeCommand::Market {
-                side: quantick_engine::Side::Buy,
-            })),
+            MenuCommand::Trade(market_by_ticket(quantick_engine::Side::Buy)),
             "trade.order.place",
             json!({ "side": "buy", "kind": "market", "quantity": "1" }),
             |a| a.active_tab().paper.is_flat().to_string(),
@@ -126,16 +122,22 @@ fn refused(act: impl FnOnce(&mut QuantickApp)) -> Option<String> {
     app.surfaces.toast.model_state.message().map(str::to_owned)
 }
 
-/// These acts have never told the trader of a refusal, and stay silent.
+/// These acts have never told the trader of a refusal, and stay silent: a
+/// trade's refusal is the desk's own toast.
 #[test]
 fn acts_that_never_toast_a_refusal_stay_silent() {
     use crate::app::{control_host::close_widget, drawing_magnet::flip_rail_magnet};
     use crate::replay_view::ReplayAction::{Close, Control};
     use ToolbarAction::{CancelHistory, LoadHistory, SetLayout, SwitchMarket, ToggleDock};
+    use ToolbarAction::{PaperBuy, PaperClose, PaperReverse, PaperSell};
     use quantick_sources::history_reach::HistoryReach::Hours;
     let preset = SetLayout(&LAYOUT_PRESETS[2]);
     let load = LoadHistory(Hours(2));
-    for action in [preset, load, CancelHistory, SwitchMarket, ToggleDock] {
+    let trades = [PaperBuy, PaperSell, PaperClose, PaperReverse];
+    for action in [preset, load, CancelHistory, SwitchMarket, ToggleDock]
+        .into_iter()
+        .chain(trades)
+    {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast, None, "{action:?}");
     }
@@ -146,6 +148,9 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     assert_eq!(refused(|a| flip_rail_magnet(a, true)), None);
     assert_eq!(refused(|a| close_widget(a, "tape")), None);
     assert_eq!(refused(|a| a.take_mark(None)), None);
+    let ctx = egui::Context::default();
+    let buy = MenuCommand::Trade(market_by_ticket(quantick_engine::Side::Buy));
+    assert_eq!(refused(|a| apply_menu_command_on(a, &ctx, buy)), None);
 }
 
 /// The menu's acts, the dock's bell, the recording and an indicator add do tell
@@ -154,7 +159,7 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
 fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
     use MenuCommand::{SwitchLayoutIndex, ToggleLayer};
-    use ToolbarAction::{AddNative, DealRecording};
+    use ToolbarAction::{AddNative, DealRecording, LockNow};
     use quantick_replay::recorder::DealRecordingAction::Start;
     let words = Some("control access is not installed");
     let ctx = egui::Context::default();
@@ -167,7 +172,7 @@ fn acts_that_toast_a_refusal_say_its_words() {
         let toast = refused(|a| apply_menu_command_on(a, &ctx, ask));
         assert_eq!(toast.as_deref(), words, "menu ask {row}");
     }
-    for action in [DealRecording(Start), AddNative("native.ema")] {
+    for action in [DealRecording(Start), AddNative("native.ema"), LockNow] {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast.as_deref(), words, "{action:?}");
     }

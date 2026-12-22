@@ -292,8 +292,10 @@ fn the_calls_reach_the_route_session_through_its_call() {
     );
 }
 
+/// An agent's order waits out a reconnect; the trader's hand is not asked,
+/// as a click never was.
 #[test]
-fn a_reconnecting_route_refuses_every_broker_order() {
+fn a_reconnecting_route_refuses_every_broker_order_but_the_hand_s() {
     let mut window = RouteWindow::demo();
     window.allow_agent_orders = true;
     let mut access = FakeAccess::with_budget(0);
@@ -311,21 +313,22 @@ fn a_reconnecting_route_refuses_every_broker_order() {
         quantick_control_host::actions::ActionRegistry::<RouteWindow, FakeAccess>::new();
     crate::trade::register(&mut registry).expect("the family docks");
     let place = registry.lookup(PLACE_CAPABILITY_ID, 1).unwrap();
-    for actor in [FakeWindow::assistant(), FakeWindow::trader()] {
-        let refused = (place.handler)(
-            &mut window,
-            &mut access,
-            &actor,
-            &json!({ "side": "buy", "kind": "market", "quantity": "1" }),
-        )
-        .expect_err("nothing reaches the broker while it reconnects");
-        assert_eq!(route_code(&refused), Some("route.reconnecting"));
-        assert_eq!(refused.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
-        assert!(
-            !refused.retryable,
-            "a retry past the grace would fill on the simulator"
-        );
-    }
+    let order = json!({ "side": "buy", "kind": "market", "quantity": "1" });
+    let mut place_as = |actor| (place.handler)(&mut window, &mut access, &actor, &order);
+    let refused = place_as(FakeWindow::assistant())
+        .expect_err("nothing an agent sends reaches the broker while it reconnects");
+    assert_eq!(route_code(&refused), Some("route.reconnecting"));
+    assert_eq!(refused.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
+    assert!(
+        !refused.retryable,
+        "a retry past the grace would fill on the simulator"
+    );
+    let hand = place_as(FakeWindow::trader());
+    assert_ne!(
+        hand.as_ref().err().and_then(route_code),
+        Some("route.reconnecting"),
+        "the hand reaches the desk: {hand:?}"
+    );
 }
 
 #[test]

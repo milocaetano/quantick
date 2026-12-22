@@ -454,8 +454,8 @@ fn journal_edits_are_never_recorded_into_or_replayed_from_a_control_trace() {
         quantick_control_wire::journal_sessions::JOURNAL_PICK_CAPABILITY_ID,
     ] {
         let action = registry.lookup(capability, 1).expect("the call is docked");
-        assert!(!action.traced(false).unwrap(), "{capability}");
-        let error = action.traced(true).unwrap_err();
+        assert!(!action.traced(false, false).unwrap(), "{capability}");
+        let error = action.traced(true, false).unwrap_err();
         assert_eq!(
             error.code.as_str(),
             codes::CAPABILITY_UNAVAILABLE,

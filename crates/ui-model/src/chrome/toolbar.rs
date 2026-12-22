@@ -1,7 +1,10 @@
 //! Toolbar state and availability, independent of painting and host effects.
+use quantick_control_handlers::trade;
+use quantick_control_handlers::trade_lock::{LOCK_NOW_COMMAND, LockNowInput};
+use quantick_control_handlers::trade_position::CLOSE_COMMAND;
 use quantick_control_wire::{command::Invoke, history, market_palette, workspace};
 use quantick_engine::Side;
-use quantick_session::paper::TradeCommand;
+use quantick_session::paper::{ClosePositionInput, ReverseInput};
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_sources::candles::OlderCandles;
@@ -94,20 +97,6 @@ impl ToolbarAction {
         }
     }
 
-    /// The trade a paper button stands for, sent to the active tab's desk as
-    /// every surface sends it.
-    #[must_use]
-    pub fn trade_command(self) -> Option<TradeCommand> {
-        match self {
-            Self::PaperBuy => Some(TradeCommand::Market { side: Side::Buy }),
-            Self::PaperSell => Some(TradeCommand::Market { side: Side::Sell }),
-            Self::PaperClose => Some(TradeCommand::Close),
-            Self::PaperReverse => Some(TradeCommand::Reverse),
-            Self::LockNow => Some(TradeCommand::LockNow),
-            _ => None,
-        }
-    }
-
     /// The window act a button stands for: the window runs it through the
     /// same owner the menu row and the pane ask reach.
     #[must_use]
@@ -131,6 +120,11 @@ impl ToolbarAction {
             Self::LoadHistory(reach) => Some(history::load(reach.token())),
             Self::CancelHistory => Some(history::cancel()),
             Self::SwitchMarket => Some(market_palette::show_palette(true)),
+            Self::PaperBuy => Some(trade::market_by_ticket(Side::Buy)),
+            Self::PaperSell => Some(trade::market_by_ticket(Side::Sell)),
+            Self::PaperClose => Some(Invoke::new(CLOSE_COMMAND, &ClosePositionInput::default())),
+            Self::PaperReverse => Some(Invoke::new(trade::REVERSE_COMMAND, &ReverseInput {})),
+            Self::LockNow => Some(Invoke::new(LOCK_NOW_COMMAND, &LockNowInput::default())),
             _ => None,
         }
     }

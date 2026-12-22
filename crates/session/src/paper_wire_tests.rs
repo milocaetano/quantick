@@ -73,6 +73,11 @@ fn each_call_states_the_command_a_click_sends() {
         })
     );
     assert_eq!(
+        command::<PlaceInput>(json!({ "side": "buy", "kind": "market" })),
+        Ok(TradeCommand::Market { side: Side::Buy }),
+        "no quantity is BUY's: the ticket sizes it"
+    );
+    assert_eq!(
         command::<BracketInput>(json!({ "order_id": 3, "take_profit": "110" })),
         Ok(TradeCommand::Amend {
             id: OrderId(3),
@@ -109,6 +114,17 @@ fn an_input_that_states_no_order_is_refused_with_the_reason() {
             "a limit or stop needs the price it rests at"
         ))
     );
+    for unsized_order in [
+        json!({ "side": "buy", "kind": "limit", "price": "99" }),
+        json!({ "side": "buy", "kind": "market", "stop_loss": "95" }),
+        json!({ "side": "sell", "kind": "market", "take_profit": "90" }),
+    ] {
+        assert_eq!(
+            command::<PlaceInput>(unsized_order.clone()),
+            Err(SessionError::input(TICKET_SIZES_A_BARE_MARKET)),
+            "{unsized_order}"
+        );
+    }
     let bad_quantity = json!({ "side": "buy", "kind": "market", "quantity": "two" });
     assert!(
         command::<PlaceInput>(bad_quantity)

@@ -15,6 +15,9 @@ use quantick_control_wire::trace_replay::{PlayingTab, ReplayPosition};
 /// A mark that acts outside every replay, for the trace's refusal.
 const JOURNAL_ONLY: &str = "attention.mark.journal_only";
 
+/// A mark a replay's trace holds only when an agent makes it.
+const AGENTS_ONLY: &str = "attention.mark.agents_only";
+
 /// The window's side of the door: the mark docked as the window docks it,
 /// one tab under the pointer, and a recording whose walk is loaded.
 struct Door {
@@ -40,6 +43,15 @@ impl Door {
                 quantick_control_host::actions::ReplayTrace::Excluded,
             )
             .expect("the journal-only mark docks");
+        let mut agents_only = spec_descriptor::<MarkInput, MarkResult>(&MARK);
+        agents_only.id = CapabilityId::new(AGENTS_ONLY).expect("a literal id is valid");
+        registry
+            .register(
+                agents_only,
+                handler::<CreateMark, FakeWindow, FakeAccess>(),
+                quantick_control_host::actions::ReplayTrace::AgentsOnly,
+            )
+            .expect("the agents-only mark docks");
         let scratch = ScratchDir::new("local-invoke");
         let session = scratch.join("session.qtr");
         let mut walks = TraceWalks::default();
@@ -375,6 +387,40 @@ fn a_launch_hook_is_never_recorded_and_a_remote_actor_is_the_connection_s() {
     assert_eq!(trace.completed[0].client_name, "connected agent");
     assert_eq!(trace.completed[0].actor_kind, ActorKind::Agent);
     assert_eq!(door.walked(), 1);
+}
+
+/// The trader's own trade on a replay is practice: left off the trace, and a
+/// trace that cannot be written refuses it nothing. An agent's is recorded.
+#[test]
+fn an_agents_only_call_by_hand_is_never_recorded_and_an_agent_s_is() {
+    let mut door = Door::new();
+    let unwritable = Some((door.session.join("no-such-dir").join("session.qtr"), 250));
+    let hand = door
+        .prepare(AGENTS_ONLY, json!({}), ActionOrigin::Human, unwritable)
+        .expect("the hand is not refused for a trace it never writes");
+    door.run(hand).expect("hand marked");
+    assert_eq!(
+        door.trace(),
+        TraceReplay::default(),
+        "the hand is not traced"
+    );
+
+    let agent = ActorContext {
+        actor_kind: ActorKind::Agent,
+        client_name: "connected agent".to_owned(),
+        ..FakeWindow::trader()
+    };
+    let replaying = door.replaying();
+    let remote = door
+        .prepare(
+            AGENTS_ONLY,
+            json!({}),
+            ActionOrigin::Remote(Box::new(agent)),
+            replaying,
+        )
+        .expect("remote prepared");
+    door.run(remote).expect("remote marked");
+    assert_eq!(door.trace().completed[0].actor_kind, ActorKind::Agent);
 }
 
 fn ui_actor() -> UiActor {
