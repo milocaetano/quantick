@@ -213,12 +213,7 @@ fn a_set_takes_only_a_colour_of_six_hex_digits() {
     let before = marks.items()[0].clone();
     for key in ["target_color", "stop_color"] {
         for bad in [
-            "#+1+2+3",
-            "#zz3031",
-            "#d6303",
-            "#d630311",
-            "d63031",
-            "#d63é1",
+            "#+1+2+3", "#zz3031", "#d6303", "#d630311", "d63031", "#d63é1",
         ] {
             let error = set(&mut marks, &input(id, json!({ key: bad }))).unwrap_err();
             assert_eq!(error, invalid("a colour is #RRGGBB"), "{key} {bad}");
