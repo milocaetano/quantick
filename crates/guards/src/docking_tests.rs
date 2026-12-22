@@ -321,7 +321,7 @@ fn every_registration_door_is_refused_in_a_handler_file() {
     let import = "use crate::call::register_resolved;\n";
     fs::write(root.join(handler), import).unwrap();
     let found = crate::lines(&check_file(root.path(), handler));
-    assert!(!found.contains("handler_registration"), "{found}");
+    assert!(!found.contains("a finished way of docking"), "{found}");
 }
 
 /// Each finished way names a counted token, and a file under its tree.
