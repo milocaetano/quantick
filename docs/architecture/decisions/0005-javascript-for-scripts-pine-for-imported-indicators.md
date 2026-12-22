@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 
-**Decision.** JavaScript is the scripting language for alarms, strategies, our own indicators and, later, trading locks. Pine exists only to import and run TradingView indicators. A JavaScript alarm or strategy may read an imported indicator's value as an input; its own logic is never Pine.
+**Decision.** JavaScript is the scripting language for alarms, strategies, our own indicators and, later, trading locks. Pine is an optional fallback for indicators, imported or written (amended 2026-12-22). A JavaScript alarm or strategy may read an imported indicator's value as an input; its own logic is never Pine.
 
 **Why this is written down.** JavaScript was decided on 2026-11-19, but the decision was never written into the repository. Without it, the script alarms and strategies were built on Pine: Pine was the scripting language the code already had, and nothing in the repository said otherwise. This ADR is that missing record.
 

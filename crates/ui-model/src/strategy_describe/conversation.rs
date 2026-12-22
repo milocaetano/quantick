@@ -9,10 +9,10 @@ use crate::error::ModelError;
 use crate::invariant::Invariant;
 use quantick_chart_interaction::drawing_model::DrawingId;
 use quantick_control::error::ControlError;
-use quantick_control_handlers::script_tools::PINE_IS_FOR_IMPORT;
 use quantick_indicators::script_runtime::{ScriptRuntime, is_javascript};
 use quantick_session::{
     script_draft::{self, Diagnostic, DraftInput},
+    script_strategies::NOT_JAVASCRIPT,
     strategies::TabStrategies,
 };
 
@@ -185,7 +185,7 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
         .invariant("save requires preview")
         .source;
     if !is_javascript(&id) {
-        return Err(ModelError::invalid(PINE_IS_FOR_IMPORT));
+        return Err(ModelError::invalid(NOT_JAVASCRIPT));
     }
     if let Some(drawing) = context.placement.drawing() {
         chart.check_region(context, drawing)?;
