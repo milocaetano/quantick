@@ -38,6 +38,11 @@ fn tape() -> Vec<Trade> {
 }
 
 fn engine(trades: &[Trade]) -> BookEngine {
+    engine_with(trades, true)
+}
+
+/// The native tape over `trades`: with volume dots, or tape only without.
+fn engine_with(trades: &[Trade], volume_dots: bool) -> BookEngine {
     let mut engine = BookEngine::new("WINV26");
     engine.apply_visual_config(HeatmapConfig {
         show_aggressions: true,
@@ -45,12 +50,13 @@ fn engine(trades: &[Trade]) -> BookEngine {
             enabled: true,
             show_depth: false,
             show_aggressions: true,
-            native_tape: true,
+            native_tape: volume_dots,
+            tape_only: !volume_dots,
             window: crate::LaneWindow::Fixed { ms: WINDOW_MS },
             ..Default::default()
         },
         volume_dots: crate::config::VolumeDotStyle {
-            enabled: true,
+            enabled: volume_dots,
             ..Default::default()
         },
         ..Default::default()
@@ -422,4 +428,87 @@ fn a_pan_that_moves_the_walk_folds_a_late_print_it_now_reaches() {
         *past_tape(&trades, 275_000),
         "a continued held tape is the tape a fresh fold draws"
     );
+}
+
+/// Tape only without volume dots: the held tape draws the marks the live
+/// tape drew for the same prints when its edge stood at the held end, in the
+/// same places on the same rows.
+#[test]
+fn a_held_tape_without_volume_dots_draws_the_live_tapes_marks() {
+    let trades = tape();
+    let end = latest(&trades) - 120_000;
+    let mut held = engine_with(&trades, false);
+    held.set_tape_end(Some(end));
+    held.project(&request(&trades), SettledAge::Due).unwrap();
+    let past = held.published().past_tape.expect("the past tape");
+    let shown = &past.projection.aggressions;
+
+    let before: Vec<_> = trades
+        .iter()
+        .filter(|trade| trade.timestamp_ms <= end)
+        .cloned()
+        .collect();
+    let mut live = engine_with(&before, false);
+    let mut at_end = request(&trades);
+    at_end.lane_now_ms = Some(end);
+    let frame = live.project(&at_end, SettledAge::Due).unwrap();
+    let drawn: Vec<_> = frame
+        .projection
+        .aggressions
+        .iter()
+        .filter(|mark| mark.live)
+        .collect();
+
+    assert!(drawn.len() > 10, "the live tape drew {}", drawn.len());
+    assert_eq!(shown.len(), drawn.len());
+    for (held, live) in shown.iter().zip(drawn) {
+        assert_eq!(membership(held), membership(live));
+        assert!((held.x - live.x).abs() < 1e-9, "{} vs {}", held.x, live.x);
+        assert!((held.y - live.y).abs() < 1e-9, "{} vs {}", held.y, live.y);
+    }
+    assert_eq!(past.projection.price_window, frame.projection.price_window);
+    assert!(past.price_range().is_some(), "its prints fit the axis");
+}
+
+/// Without volume dots a held tape's marks sit on the lane ending at the
+/// held end: an end moved inside the same block places them again, as a
+/// hold made there first does.
+#[test]
+fn a_held_tape_without_volume_dots_moves_its_marks_with_the_held_end() {
+    let trades = tape();
+    let end = latest(&trades) - 120_000;
+    let held_at = |engine: &mut BookEngine, end_ms: i64| {
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&request(&trades), SettledAge::Due).unwrap();
+        engine.published().past_tape.expect("the past tape")
+    };
+    let mut moved = engine_with(&trades, false);
+    let before = held_at(&mut moved, end);
+    let after = held_at(&mut moved, end - 1_000);
+    assert_eq!(before.from_ms, after.from_ms, "the same block");
+    let fresh = held_at(&mut engine_with(&trades, false), end - 1_000);
+    assert_eq!(after.projection, fresh.projection);
+    assert_ne!(after.projection, before.projection);
+
+    // Until the worker answers, the marks at hand stand where it will put them.
+    let slots = request(&trades).closed.len() + 2;
+    let start = 1.0 - 1.0 / slots as f64;
+    let carried =
+        crate::projection::held_marks_at(&before.projection, end - 1_000, WINDOW_MS, start);
+    let mut met = 0;
+    for mark in &carried.aggressions {
+        assert!((start..=1.0).contains(&mark.x), "off the tape: {}", mark.x);
+        let same = |other: &&AggressionPrimitive| membership(other) == membership(mark);
+        if let Some(folded) = after.projection.aggressions.iter().find(same) {
+            met += 1;
+            assert!(
+                (folded.x - mark.x).abs() < 1e-5,
+                "{} vs {}",
+                folded.x,
+                mark.x
+            );
+            assert_eq!(folded.y, mark.y);
+        }
+    }
+    assert!(met > 10, "{met} marks met");
 }
