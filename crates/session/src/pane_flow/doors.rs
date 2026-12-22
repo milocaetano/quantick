@@ -58,7 +58,7 @@ where
     /// the view this frame: the live edge stands still under it. Answers
     /// whether the edge is on its way back to the newest bar.
     pub fn take_hand(&mut self, mut hand: PaneHand) -> bool {
-        hand.held |= self.layout_facts().gesture_in_flight;
+        hand.held |= self.hand_keeps || self.layout_facts().gesture_in_flight;
         hand.busy |= hand.held;
         let seam = self.seam_slot();
         let first = self.closed_bar(seam).map(|bar| bar.open_time);
@@ -71,6 +71,14 @@ where
         (self.model.viewport).hold_live_edge(opened, hand.held, dt)
     }
 
+    /// An order in the trader's hand on the pane, aimed, armed or in drag, is
+    /// known only once the paper desk read the frame's input: it holds this
+    /// frame's price axis, and the live edge from the next.
+    pub fn keep_hand(&mut self, keeps: bool) {
+        self.hand_keeps = keeps;
+        self.hand.busy |= keeps;
+    }
+
     /// What this frame tells `PriceView::follow`, on a plot `height` tall.
     pub fn live_frame(&self, centre: bool, height: f32) -> LiveFrame {
         let mut view = std::hash::DefaultHasher::new();
@@ -80,7 +88,7 @@ where
                 LaneWindow::Auto { zoom } => (None, zoom.to_bits()),
                 LaneWindow::Fixed { ms } => (Some(ms), 0),
             };
-            (flow.tape_end().past_ms(), window).hash(&mut view);
+            (flow.tape_end_moves, window).hash(&mut view);
         }
         LiveFrame {
             centre,

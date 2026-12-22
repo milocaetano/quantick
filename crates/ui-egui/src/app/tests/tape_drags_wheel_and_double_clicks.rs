@@ -153,20 +153,6 @@ fn a_drag_far_into_the_past_stops_at_the_retained_tape() {
     );
 }
 
-/// Tape only is the tape across the whole canvas, so a sideways drag there
-/// pans its time as beside the candles (trader 2026-09-30: it moved nothing).
-#[test]
-fn a_sideways_drag_in_tape_only_pans_the_tapes_time() {
-    let (mut h, tape, _) = tape_split();
-    (h.state_mut().active_tab_mut().tape_mut())
-        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
-    h.run_steps(2);
-    assert!(h.state().active_tab().tape().cached_config().tape_only());
-    drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
-    h.step();
-    assert!(!h.state().active_tab().tape().tape_end().is_live());
-}
-
 /// Up and down over the tape pans the price axis, and the few pixels a hand
 /// drifts sideways doing it never take the tape into the past — which is
 /// what takes the book off it (`OrderflowView::draw_background`). Trader
@@ -188,6 +174,10 @@ fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live() {
         // The drag panned the price axis, and never the candles.
         assert!(!h.state().active_tab().flow_pane.price_view.is_auto());
         assert_eq!(candles_view(h.state()), before);
+        // A sideways one pans its time, in tape only too (trader 2026-09-30).
+        drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
+        h.step();
+        assert!(!h.state().active_tab().tape().tape_end().is_live());
     }
 }
 

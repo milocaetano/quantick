@@ -179,6 +179,8 @@ pub struct PaneCore<T: WorkerThreads, F> {
     /// Manual price-axis pan/zoom (auto-fit until the user drags vertically).
     pub price_view: PriceView,
     pub(crate) hand: PaneHand,
+    /// It has an order in it ([`Self::keep_hand`]).
+    pub(crate) hand_keeps: bool,
     /// The pane's own bars at the last hand, and the time of the first.
     pub(crate) hand_bars: (usize, Option<i64>),
 }
@@ -242,6 +244,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             presentation: PanePresentation::default(),
             price_view,
             hand: PaneHand::default(),
+            hand_keeps: false,
             hand_bars: (0, None),
         }
     }

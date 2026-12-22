@@ -79,24 +79,33 @@ fn a_live_price_never_leaves_the_pane_nor_changes_its_span_at_any_layout() {
     }
 }
 
-/// Whatever his hand is on, neither axis moves under it nor for a while
-/// after, though the price has left the pane; then it is fetched.
+/// Whatever his hand is on, neither axis moves under it, though the price left the pane.
 #[test]
 fn nothing_moves_under_the_traders_hand() {
     type Act = fn(&mut AppHarness, egui::Pos2);
-    let acts: [(&str, Act); 4] = [
+    let acts: [(&str, Act); 6] = [
         ("button", |h, at| step_with(h, [press_at(at, true)])),
         ("wheel", wheel),
+        ("aim", |h, at| {
+            let shift = egui::Event::ModifiersChanged(egui::Modifiers::SHIFT);
+            step_with(h, [vec![egui::Event::PointerMoved(at), shift]]);
+        }),
+        ("armed", |h, at| {
+            step_with(h, [vec![egui::Event::PointerMoved(at)]]);
+            let (side, kind) = (
+                quantick_engine::Side::Buy,
+                quantick_trading::EntryKind::Limit,
+            );
+            (h.state_mut().active_tab_mut().paper).arm_for_tests(side, kind);
+        }),
         ("drawing", |h, at| {
             let tool = crate::toolrail::Tool::Drawing(drawing_tool("trend-line"));
             h.state_mut().surfaces.toolrail.arm(tool);
             click_at(h, at);
         }),
         ("menu", |h, at| {
-            step_with(
-                h,
-                [true, false].map(|down| vec![secondary_button(at, down)]),
-            );
+            let click = [true, false].map(|down| vec![secondary_button(at, down)]);
+            step_with(h, click);
             assert!(egui::Popup::is_any_open(&h.ctx));
         }),
     ];
@@ -107,7 +116,7 @@ fn nothing_moves_under_the_traders_hand() {
         let (held, view) = (range(&h), candles_view(h.state()));
         let still = |h: &AppHarness| assert_eq!(range(h), held, "{name}");
         run_price(&mut h, 105, Decimal::ONE, still);
-        if matches!(name, "button" | "drawing") {
+        if !matches!(name, "wheel" | "menu") {
             assert_eq!(candles_view(h.state()), view, "{name}: the bars");
         }
     }

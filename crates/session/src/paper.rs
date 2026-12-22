@@ -293,6 +293,13 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.gesture.cmd_preview.is_some()
     }
 
+    /// Whether the trader's hand aims an order with a held key, or has a
+    /// click armed to place one.
+    #[must_use]
+    pub fn order_in_hand(&self) -> bool {
+        self.desk.gesture.real_aim() || self.desk.armed.is_some()
+    }
+
     /// Feed one live print through the simulator and act on what it did.
     pub fn on_trade(&mut self, trade: &Trade) {
         self.tape_arrived();

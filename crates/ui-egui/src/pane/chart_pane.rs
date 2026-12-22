@@ -357,8 +357,7 @@ impl ChartPane {
         chrome: &mut PaneChrome<'_>,
     ) {
         self.sync_price_axis_mode();
-        let aiming = chrome.paper_takes_input && chrome.paper.aiming();
-        self.take_the_hand(ui, area, aiming);
+        self.take_the_hand(ui, area);
         let tool = chrome.toolrail.tool();
         (self.layer_write()).unhide_for_tool(tool, chrome.style, chrome.layers);
         // The magnet applies to every anchor gesture, placement and re-drag
@@ -452,6 +451,8 @@ impl ChartPane {
             picked_trade: self.frame.picked_trade,
         }
         .handle(ui, chrome, &areas, &bands, &pointer, tool_armed);
+        let aims = chrome.paper_takes_input && chart.hovered() && chrome.paper.order_in_hand();
+        self.core.keep_hand(paper_gesture || aims);
         // Any strategy instance bound to a drawing holds it, armed or not:
         // its extent is that strategy's window.
         let anchors = chrome.strategies.anchors(self.core.id);

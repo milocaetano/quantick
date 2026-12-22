@@ -25,7 +25,7 @@ pub(super) struct CanvasInput<'r> {
 impl ChartPane {
     /// Tell the pane what the trader's hand does on it. A chart or a widget
     /// that floats over the pane is a place of its own, not a dialog on it.
-    pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect, aiming: bool) {
+    pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect) {
         let ctx = ui.ctx();
         let mark = |layer: egui::Id| layer.with("chart");
         let here = ui.layer_id().id;
@@ -61,7 +61,7 @@ impl ChartPane {
                 menus.any(|l| memory.area_rect(l.id).is_some_and(|r| r.intersects(area)))
             });
         let hand = PaneHand {
-            held: aiming || on_pane(press).is_some(),
+            held: on_pane(press).is_some(),
             busy: (wheel && ui.rect_contains_pointer(area)) || dialog || typing || menu,
             now,
         };
