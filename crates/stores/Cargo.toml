@@ -25,6 +25,8 @@ quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
 # The feed-shaped config types and the history reach the catalogue speaks.
 quantick-sources = { path = "../sources" }
+# The strategy preset the bank stores, and its load-time migration.
+quantick-strategy = { path = "../strategy" }
 quantick-trading = { path = "../trading" }
 quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
