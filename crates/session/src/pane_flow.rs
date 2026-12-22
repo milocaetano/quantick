@@ -874,7 +874,10 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;
         };
-        self.heat_backdrop.clear();
+        // The candles' heat holds through a tape's zoom or width alone.
+        if !self.config.same_but_tape_navigation(&before) {
+            self.heat_backdrop.clear();
+        }
         // Carried dots stay through a change of the lane's window alone.
         let mut windowed = before.clone();
         windowed.live_lane.window = self.config.live_lane.window;

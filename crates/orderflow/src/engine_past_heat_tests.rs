@@ -330,10 +330,10 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
 }
 
 /// A drag outruns the blocks the engine published: the stretch of the window
-/// they do not reach is labelled as not read yet, never left as an empty
-/// book. With no blocks at all the whole held window is.
+/// they do not reach shows their edge bands carried, faint, never a pending
+/// band. With no book ever read the whole held window is pending.
 #[test]
-fn a_drag_past_the_published_book_is_labelled_pending() {
+fn a_drag_past_the_published_book_carries_its_edges() {
     let trades = tape();
     let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
     let end_ms = latest(&trades) - 4 * WINDOW_MS;
@@ -352,12 +352,36 @@ fn a_drag_past_the_published_book_is_labelled_pending() {
     );
 
     let ahead = past.heat.until_ms + WINDOW_MS / 2;
-    let outrun = pending(&past.heat.placed(ahead, past.window_ms, slots));
+    let outrun = past.heat.placed(ahead, past.window_ms, slots);
+    assert!(pending(&outrun).is_empty(), "{:?}", outrun.gaps);
     let start = ahead - past.window_ms;
     let covered_to =
         lane + (past.heat.until_ms - start) as f64 / past.window_ms as f64 / slots as f64;
-    assert_eq!(outrun.len(), 1, "{outrun:?}");
-    assert!((outrun[0].0 - covered_to).abs() < EPSILON && (outrun[0].1 - 1.0).abs() < EPSILON);
+    let carried: Vec<_> = (outrun.cells.iter())
+        .filter(|cell| cell.lead_span.is_none() && cell.x0 >= covered_to - EPSILON)
+        .collect();
+    assert!(
+        !carried.is_empty(),
+        "the outrun stretch shows the edge's bands"
+    );
+    assert!(
+        carried
+            .iter()
+            .all(|cell| cell.carried && (cell.x1 - 1.0).abs() < EPSILON),
+        "carried, faint, to the window's end"
+    );
+
+    // A hole in the record or a row cap leaves no band at an edge to carry:
+    // the stretch past it is captioned, never bare.
+    let mut holed = (*past.heat).clone();
+    holed.cells.retain(|cell| cell.x0 > 0.01 && cell.x1 < 0.99);
+    for (row, end_ms) in [
+        ("after", ahead),
+        ("before", past.heat.from_ms + WINDOW_MS / 2),
+    ] {
+        let beyond = holed.placed(end_ms, past.window_ms, slots);
+        assert_eq!(pending(&beyond).len(), 1, "{row}: {:?}", beyond.gaps);
+    }
 
     let mut placed = PlacedPastHeat::default();
     let unread = placed.place(
@@ -431,19 +455,24 @@ fn a_pan_with_no_book_yet_carries_the_last_bands() {
         ..grouping
     };
     let at = (end_ms - 10_000, past.window_ms, slots);
-    let pending = placed.place(None, at, regrouped);
+    let squeezed = placed.place(None, at, regrouped);
     assert!(
-        pending.projection.cells.is_empty(),
-        "another grouping never wears the carried bands"
+        Arc::ptr_eq(&first.projection.cells, &squeezed.projection.cells),
+        "another grouping wears the bands drawn until its own are read"
     );
 }
 
-/// The held lane's pending stretches as the painter places them now.
-fn pending_on_lane(held: &crate::projection::HeldHeat, lane: f64) -> Vec<(f64, f64)> {
-    (held.projection.gaps.iter())
-        .filter(|gap| gap.reason == BOOK_PENDING)
-        .filter_map(|gap| held.transform.gap(std::borrow::Cow::Borrowed(gap)))
-        .map(|gap| (gap.x0.max(lane), gap.x1.min(1.0)))
+/// The held lane's stretches no read covers, as the painter places them now:
+/// where bands are carried past a read.
+fn unread_on_lane(held: &crate::projection::HeldHeat, lane: f64) -> Vec<(f64, f64)> {
+    assert!(
+        (held.projection.gaps.iter()).all(|gap| gap.reason != BOOK_PENDING),
+        "never pending"
+    );
+    (held.projection.cells.iter())
+        .filter(|cell| cell.carried)
+        .filter_map(|cell| held.transform.cell(cell))
+        .map(|cell| (cell.x0.max(lane), cell.x1.min(1.0)))
         .filter(|(x0, x1)| x1 - x0 > EPSILON)
         .collect()
 }
@@ -466,7 +495,7 @@ fn a_reply_read_for_another_stretch_keeps_the_bands_drawn_beside_it() {
         let (grouping, lane) = (drawn.heat.effective_grouping, lane_from(slots));
         let clock = (end_ms, drawn.window_ms, slots);
         assert!(
-            !pending_on_lane(
+            !unread_on_lane(
                 &PlacedPastHeat::default().place(Some(&reply.heat), clock, grouping),
                 lane
             )
@@ -476,14 +505,14 @@ fn a_reply_read_for_another_stretch_keeps_the_bands_drawn_beside_it() {
         let mut placed = PlacedPastHeat::default();
         let before = placed.place(Some(&drawn.heat), clock, grouping);
         assert!(
-            pending_on_lane(&before, lane).is_empty(),
+            unread_on_lane(&before, lane).is_empty(),
             "{row}: drawn whole"
         );
         let after = placed.place(Some(&reply.heat), clock, grouping);
         assert_eq!(
-            pending_on_lane(&after, lane),
+            unread_on_lane(&after, lane),
             vec![],
-            "{row}: nothing turns pending"
+            "{row}: nothing drawn turns unread"
         );
         assert!(
             after.projection.cells.len() > reply.heat.cells.len(),
@@ -497,7 +526,7 @@ fn a_reply_read_for_another_stretch_keeps_the_bands_drawn_beside_it() {
         other.effective_grouping = regrouped;
         let alone = placed.place(Some(&Arc::new(other)), clock, regrouped);
         assert!(
-            !pending_on_lane(&alone, lane).is_empty(),
+            !unread_on_lane(&alone, lane).is_empty(),
             "{row}: another grouping never wears the last book's bands"
         );
     }
@@ -869,7 +898,7 @@ fn a_lane_band_keeps_its_colour_across_a_ten_step_slide() {
 /// the worker read the past. The lane's bands carry onto the held tape: on
 /// the switch frame each lands where the live lane drew it, in its colour,
 /// and a pan with no book read yet moves them, the stretch they never
-/// covered pending.
+/// covered showing their edge carried, never pending.
 #[test]
 fn the_tape_held_out_of_live_keeps_the_live_lanes_bands() {
     let trades = tape();
@@ -927,9 +956,82 @@ fn the_tape_held_out_of_live_keeps_the_live_lanes_bands() {
         .filter_map(|gap| panned.transform.gap(std::borrow::Cow::Borrowed(gap)))
         .map(|gap| (gap.x1.min(1.0) - gap.x0.max(lane)).max(0.0))
         .sum();
-    let uncovered = (1.0 - lane) * pan_ms as f64 / window_ms as f64;
+    assert!(pending < 1e-9, "nothing pending: {pending}");
+    let opened = lane + (1.0 - lane) * pan_ms as f64 / window_ms as f64;
     assert!(
-        (pending - uncovered).abs() < 1e-6,
-        "only the stretch never read is pending: {pending} vs {uncovered}"
+        drawn(&panned)
+            .iter()
+            .any(|cell| cell.carried && cell.x0 <= lane + 1e-6 && cell.x1 >= opened - 1e-6),
+        "the stretch never read shows the lane's edge carried"
     );
+}
+
+/// A read landing where the held lane carried bands, or on other rows,
+/// crossfades in: the bands it replaces fade by frame and are gone after
+/// [`HELD_CROSSFADE_FRAMES`](crate::projection::HELD_CROSSFADE_FRAMES). A read
+/// of the same stretch and rows replaces nothing drawn, so none fade.
+#[test]
+fn a_read_over_other_bands_crossfades_in() {
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let end_ms = latest(&trades) - 4 * WINDOW_MS;
+    let (past, slots) = panned(&mut engine, &trades, end_ms);
+    let grouping = past.heat.effective_grouping;
+    let clock = (end_ms, past.window_ms, slots);
+    let mut narrow = (*past.heat).clone();
+    // Read from a quarter of its span on: the reply adds that quarter.
+    let quarter = (narrow.until_ms - narrow.from_ms) / 4;
+    narrow.from_ms += quarter;
+    let mut coarse = (*past.heat).clone();
+    coarse.effective_grouping.bucket_width *= rust_decimal::Decimal::TWO;
+    for (row, before, fades, regrouped) in [
+        ("the same read", (*past.heat).clone(), 0, false),
+        (
+            "a wider read",
+            narrow,
+            crate::projection::HELD_CROSSFADE_FRAMES,
+            false,
+        ),
+        (
+            "other rows",
+            coarse,
+            crate::projection::HELD_CROSSFADE_FRAMES,
+            true,
+        ),
+    ] {
+        let mut placed = PlacedPastHeat::default();
+        let first = placed.place(Some(&Arc::new(before)), clock, grouping);
+        assert!(
+            first.fading.is_none(),
+            "{row}: the first read replaces nothing"
+        );
+        let mut weights = Vec::new();
+        for _ in 0..=crate::projection::HELD_CROSSFADE_FRAMES {
+            let held = placed.place(Some(&past.heat), clock, grouping);
+            if let Some(fading) = held.fading {
+                assert_eq!(fading.regrouped, regrouped, "{row}");
+                if !regrouped {
+                    // Only the added stretch, once, whatever the price shown.
+                    let cells = &fading.heat.projection.cells;
+                    assert_eq!(cells.len(), 1, "{row}");
+                    let added = cells[0].lead_span.expect("placed on the clock");
+                    let expected = -(quarter as f64) / past.window_ms as f64;
+                    assert!(
+                        (added.0 - expected).abs() < 1e-9 && added.1.abs() < 1e-9,
+                        "{row}: {added:?}, not from {expected}"
+                    );
+                    assert!(cells[0].y0 < 0.0 && cells[0].y1 > 1.0, "{row}");
+                }
+                weights.push(fading.weight);
+            }
+            placed.advance_frame();
+        }
+        assert_eq!(weights.len(), fades as usize, "{row}: {weights:?}");
+        assert!(
+            weights.windows(2).all(|pair| pair[1] < pair[0])
+                && weights.iter().all(|weight| (0.0..1.0).contains(weight)),
+            "{row}: {weights:?}"
+        );
+        assert!(!placed.fading(), "{row}: the fade ends");
+    }
 }

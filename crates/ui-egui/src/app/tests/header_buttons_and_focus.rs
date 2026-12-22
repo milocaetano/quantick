@@ -298,11 +298,7 @@ fn the_side_switches_carry_the_header_through_every_view() {
         assert!(button.bottom() <= chart.top(), "{view:?}: off the chart");
         let band = (frame.candles_right).map(|x| frame.chart_rect.unwrap().egui().right() - x);
         if view == LaneView::CandlesOnly {
-            assert_eq!(
-                band,
-                Some(quantick_orderflow::LANE_FOLD_RAIL_PX),
-                "only the rail"
-            );
+            assert_eq!(band, None, "the closed tape takes no width");
         } else {
             assert!(band.is_some_and(|px| px > 100.0), "{view:?}: {band:?}");
         }

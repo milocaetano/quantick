@@ -18,8 +18,17 @@ use quantick_sources::feed_event::{FeedConnectionState, FeedEvent};
 use quantick_stores::alerts::Observation;
 use rust_decimal::Decimal;
 
+use quantick_alerts::delivery::AlertState;
+use quantick_engine::Side;
+use quantick_session::script_strategies::{RepeatPolicy, ScriptArm, ScriptPlacement, SignalAction};
+use quantick_stores::alerts::Notice;
+use quantick_workspace::arrangement::{Arrangement, TabId};
+use quantick_workspace::lifetime::WorkspaceId;
+
 use super::{Runtime, context};
+use crate::audio::RecordingAlerts;
 use crate::metrics::wall_clock_ms;
+use crate::scripts::script_runtime;
 
 quantick_test_support::scratch!();
 
@@ -181,6 +190,56 @@ fn a_dense_tape_that_fires_nothing_allocates_nothing() {
         spent.allocs,
         spent.alloc_bytes
     );
+}
+
+/// An armed JavaScript alarm's ring takes the indicators' script-alarm path:
+/// the frame records it in the script history, answers it for the journal,
+/// toasts it with the tab's market and sounds once.
+#[test]
+fn an_armed_script_ring_reaches_the_history_the_journal_and_a_toast() {
+    let mut desk = Desk::new();
+    let request = ScriptArm {
+        pane_id: desk.tab.flow_pane.id,
+        script: "every_bar.js",
+        source: "indicator('Every bar');\nalert('close ' + close[0], { side: 'buy' });",
+        runtime: Some(script_runtime()),
+        side: Side::Buy,
+        place: ScriptPlacement::Anywhere,
+        action: SignalAction::Alarm,
+        repeat: RepeatPolicy::OncePerBar,
+    };
+    let strategies = &mut desk.tab.core.market.strategies;
+    (strategies.arm_script(request, |_| Vec::new())).expect("the alarm arms");
+    desk.feed(FeedEvent::Live(trade(2)));
+    let Desk {
+        _dir,
+        tab,
+        mut alerts,
+    } = desk;
+    let mut tabs = Arrangement::new(WorkspaceId(1), TabId(0), tab);
+    let sink = RecordingAlerts::default();
+    let mut audio = AlertState {
+        alerts: Box::new(sink.clone()),
+        alert_failure: None,
+    };
+    let delivered = alerts.deliver(&mut tabs, &mut audio);
+    let alarms: Vec<_> = (delivered.scripts.iter())
+        .map(|entry| (entry.sequence, entry.raised.alarm.indicator.as_str()))
+        .collect();
+    assert_eq!(alarms, [(1, "every_bar.js")], "journaled once");
+    assert_eq!(
+        alerts.core.script_alarms.last_sequence(),
+        1,
+        "in the history"
+    );
+    let [Notice::Toast(toast)] = delivered.notices.as_slice() else {
+        panic!("one toast: {:?}", delivered.notices);
+    };
+    assert!(
+        toast.starts_with("TESTUSDT ") && toast.contains("every_bar.js: close 100."),
+        "{toast}"
+    );
+    assert_eq!(sink.cues().len(), 1, "one sound");
 }
 
 /// The one armed alert's status.

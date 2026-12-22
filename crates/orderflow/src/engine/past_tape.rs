@@ -404,15 +404,15 @@ impl BookEngine {
                 && last.until_ms >= anchor_ms
         };
         let partial = (pass.pending > 0 && !last.is_some_and(reaches)).then(|| {
-            // No lead: the insets hold no folded marks yet, so they read
-            // as book still loading rather than book without its prints.
+            // No lead: the insets hold no folded marks yet, so they show
+            // the edges carried rather than observed book without its prints.
             let book = ((0, lead.1), prices.1, settled.effective_grouping);
             let heat = read_near_end(&self.history, &tape, book, budget_ms, near);
             // Its marks cover only what is folded so far: no block of it
             // is settled for a painter to keep.
             Arc::new(PastTape {
                 heat,
-                settled_through_ms: i64::MIN,
+                settled_through_ms: PastTape::PARTIAL,
                 ..tape.clone()
             })
         });

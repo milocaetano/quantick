@@ -27,6 +27,9 @@ pub enum LogFormat {
 /// environment.
 #[derive(Debug, Default, Clone)]
 pub struct OperatorPaths {
+    /// `QUANTICK_DATA_DIR`: the folder that stands in for `Documents/Quantick`,
+    /// so a test instance reads and writes nothing of the trader's.
+    pub data_dir: Option<OsString>,
     /// `QUANTICK_REPLAY_DIR`: the folder the replay browser opens on.
     pub replay_dir: Option<String>,
     /// `QUANTICK_DEALS_DIR`: where deal recordings are written.
@@ -99,6 +102,7 @@ impl LaunchEnv {
             book_depth,
             control_access,
             paths: OperatorPaths {
+                data_dir: lookup("QUANTICK_DATA_DIR"),
                 replay_dir,
                 deals_dir,
                 indicators_dir,

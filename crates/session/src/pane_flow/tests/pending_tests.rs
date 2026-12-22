@@ -867,19 +867,27 @@ fn with_lane_book(frame: &VisibleOrderflow, now: i64) -> Arc<VisibleOrderflow> {
     })
 }
 
-/// The tape's dots on the lane as the pane paints `frame` now.
-fn dots_painted(view: &OrderflowPane<TestThreads>, frame: &VisibleOrderflow) -> usize {
+/// `frame` laid out on a tape 640 px wide, right of the divider at 640.
+fn tape_layout<'a>(
+    frame: &VisibleOrderflow,
+    viewport: &'a quantick_chart::viewport::Viewport,
+) -> quantick_chart::flow_geometry::ProjectedLayout<'a> {
     use quantick_chart::flow_geometry::{FlowRect, ProjectedLayout};
-    use quantick_orderflow::config::theme::OrderflowRenderStyle;
-    let viewport = quantick_chart::viewport::Viewport::new();
     let chart = FlowRect {
         left: 0.0,
         top: 0.0,
         right: 1_280.0,
         bottom: 400.0,
     };
-    let layout = ProjectedLayout::new(chart, &viewport, 1, 0, frame.slot_count, 640.0);
+    ProjectedLayout::new(chart, viewport, 1, 0, frame.slot_count, 640.0)
+}
+
+/// The tape's dots on the lane as the pane paints `frame` now.
+fn dots_painted(view: &OrderflowPane<TestThreads>, frame: &VisibleOrderflow) -> usize {
+    use quantick_orderflow::config::theme::OrderflowRenderStyle;
+    let viewport = quantick_chart::viewport::Viewport::new();
     let style = OrderflowRenderStyle::from_config(&view.config, [0, 0, 0, 255]);
+    let layout = tape_layout(frame, &viewport);
     let pass = view.bubble_pass(frame, layout, style, ((90.0, 210.0), false));
     let painted = view.painted_bubbles(&pass);
     painted
@@ -887,46 +895,75 @@ fn dots_painted(view: &OrderflowPane<TestThreads>, frame: &VisibleOrderflow) -> 
         .map_or(0, |tape| tape.marks.iter().filter(|mark| mark.live).count())
 }
 
-/// The tape as the pane paints `frame` now, on the clock it holds: its
-/// dots, the bands drawn on the lane, and the lane's share no band covers
-/// that is not captioned pending.
+/// The tape as the depth pass paints `frame` now: its dots, the heat boxes
+/// on the lane, and the lane's pixels showing no book: no heat box over them,
+/// or a gap's grey fill.
 fn painted_tape(
     view: &OrderflowPane<TestThreads>,
     frame: &VisibleOrderflow,
-) -> (usize, usize, f64) {
+) -> (usize, usize, f32) {
+    use quantick_appearance::scene::ScenePrim;
+    use quantick_chart::flow_scene::pane::{DepthPass, depth_layers};
+    use quantick_orderflow::config::theme::OrderflowRenderStyle;
     let dots = dots_painted(view, frame);
-    let held = view.held_heat(frame).expect("a held tape's book");
-    let lane = (frame.slot_count as f64 - 1.0) / frame.slot_count as f64;
-    let mut spans: Vec<(f64, f64)> = Vec::new();
-    let cells: Vec<_> = (held.projection.cells.iter())
-        .filter_map(|cell| held.transform.cell(cell))
-        .filter(|cell| cell.x1 > cell.x0.max(lane))
-        .collect();
-    spans.extend(cells.iter().map(|cell| (cell.x0, cell.x1)));
-    spans.extend(
-        (held.projection.gaps.iter())
-            .filter(|gap| gap.reason == quantick_orderflow::projection::BOOK_PENDING)
-            .filter_map(|gap| held.transform.gap(std::borrow::Cow::Borrowed(gap)))
-            .map(|gap| (gap.x0, gap.x1)),
+    let viewport = quantick_chart::viewport::Viewport::new();
+    let style = OrderflowRenderStyle::from_config(&view.config, [0, 0, 0, 255]);
+    let held = view.held_heat(frame);
+    let layers = depth_layers(
+        &DepthPass {
+            frame,
+            layout: tape_layout(frame, &viewport),
+            style: &style,
+            kept: view.kept_flow(held.as_ref()),
+            tape_live: view.tape_end().is_live(),
+            pointer: None,
+            bbo_lines: false,
+            price_range: (90.0, 210.0),
+            bubbles: None,
+            pixels_per_point: 1.0,
+        },
+        &mut (),
     );
-    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (mut reached, mut bare) = (lane, 0.0);
-    for (from, to) in spans {
-        bare += (from.min(1.0) - reached).max(0.0);
-        reached = reached.max(to.min(1.0));
+    let (mut heat, mut grey) = (Vec::new(), 0.0);
+    for layer in &layers {
+        let clip = layer
+            .clip
+            .map_or((0.0, 1_280.0), |clip| (clip.left, clip.right));
+        let on_lane = |[x0, _, x1, _]: [f32; 4]| {
+            let span = (x0.max(clip.0).max(640.0), x1.min(clip.1).min(1_280.0));
+            (span.1 > span.0).then_some(span)
+        };
+        for prim in &layer.prims {
+            match prim {
+                ScenePrim::Quads(quads) => {
+                    heat.extend(quads.0.iter().filter_map(|quad| on_lane(quad.rect)));
+                }
+                ScenePrim::Rect(rect, ..) => {
+                    grey += on_lane(*rect).map_or(0.0, |(x0, x1)| x1 - x0);
+                }
+                _ => {}
+            }
+        }
     }
-    bare += (1.0 - reached).max(0.0);
-    (dots, cells.len(), bare)
+    let bands = heat.len();
+    heat.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut reached, mut bare) = (640.0_f32, 0.0);
+    for (from, to) in heat {
+        bare += (from - reached).max(0.0);
+        reached = reached.max(to);
+    }
+    (dots, bands, bare + (1_280.0 - reached).max(0.0) + grey)
 }
 
 /// Trader 2026-12-21: leaving live blanked the tape for seconds, and a drag
 /// or zoom showed prints without their book. With the worker replying
 /// nothing, the tape held five minutes back and dragged and zoomed forty
 /// frames keeps the dots and the bands it drew, every stretch of the lane
-/// drawn or captioned pending, and projects its dots only once still.
+/// drawn, never pending, and projects its dots only once still.
 #[test]
 fn leaving_live_and_dragging_never_paints_the_tape_bare() {
     let (mut view, _, hold) = held_view(true);
+    view.set_enabled(true, 7);
     view.set_live_lane_window(LaneWindow::Fixed { ms: TAPE_MS });
     let prints: Vec<_> = (0..180_i64)
         .map(|step| {
@@ -978,7 +1015,7 @@ fn leaving_live_and_dragging_never_paints_the_tape_bare() {
         let (dots, bands, bare) = painted_tape(&view, &frame);
         assert!(dots > 0, "frame {step} draws dots");
         assert!(bands > 0, "frame {step} draws bands");
-        assert!(bare < 1e-6, "frame {step} leaves {bare} of the lane bare");
+        assert!(bare < 1.0, "frame {step} leaves {bare} px of the lane bare");
     }
     assert_eq!(
         view.tape_projections(),
@@ -986,4 +1023,190 @@ fn leaving_live_and_dragging_never_paints_the_tape_bare() {
         "a held tape with no past projects nothing"
     );
     hold.release();
+}
+
+/// A tape over an hour of `prints` and their recorded book, both published
+/// by the worker, which is then stalled; held five minutes back when `held`,
+/// its book time-averaged, with insets beside the dots, when `averaged`.
+fn recorded_tape(
+    prints: &[Trade],
+    (held, averaged): (bool, bool),
+) -> (OrderflowPane<TestThreads>, Hold, i64) {
+    use quantick_orderbook::{BookDelta, BookLevel};
+    let (mut view, gate, hold) = held_view(true);
+    view.set_enabled(true, 7);
+    let before = view.config.clone();
+    view.config.live_lane.depth_time_averaging = averaged;
+    view.commit_config_changes(before);
+    view.set_live_lane_window(LaneWindow::Fixed { ms: TAPE_MS });
+    view.handle_depth_event(book_snapshot(7, 999));
+    hold.release();
+    for (step, trade) in (0_u64..).zip(prints) {
+        let resting = Decimal::from(100 + trade.agg_id % 5);
+        view.handle_depth_event(DepthEvent::Update {
+            symbol: "WINV26".to_owned(),
+            generation: 7,
+            event_time_ms: trade.timestamp_ms,
+            delta: BookDelta::new(
+                11 + step,
+                11 + step,
+                vec![BookLevel::new(Decimal::from(99), resting).unwrap()],
+                vec![],
+            ),
+        });
+        view.record_trade(trade);
+        // Within what the worker's queue holds.
+        if step % 60 == 0 {
+            view.flush_for_test();
+        }
+    }
+    view.flush_for_test();
+    let now = prints.last().unwrap().timestamp_ms;
+    if held {
+        let _ = tape_frame(&mut view, prints, now);
+        view.flush_for_test();
+        view.set_tape_end(TapeEnd::Past {
+            end_ms: now - 300_000,
+        });
+        assert!(!view.tape_end().is_live(), "the tape is held");
+    }
+    let whole = (0..500).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let frame = tape_frame(&mut view, prints, now);
+        view.flush_for_test();
+        let (dots, _, bare) = painted_tape(&view, &frame);
+        dots > 0 && bare < 1.0
+    });
+    assert!(
+        whole,
+        "held {held}, averaged {averaged}: the settled tape is whole"
+    );
+    let stall = gate.hold(Phase::Applying);
+    let _ = tape_frame(&mut view, prints, now);
+    stall.reached();
+    (view, stall, now)
+}
+
+/// A print every five seconds for an hour.
+fn hour_of_prints() -> Vec<Trade> {
+    (0..720_i64)
+        .map(|step| {
+            let id = u64::try_from(step).unwrap() + 1;
+            let price = 100 + step % 7;
+            print(id, 1_000 + step * 5_000, price, 1 + step % 3, Side::Buy)
+        })
+        .collect()
+}
+
+/// Trader 2026-12-21, BTCUSDT: every wheel notch, a zoom dragged on the
+/// time axis and a fast drag flashed the tape grey and dropped its dots.
+/// Forty frames of each over recorded trades and book, the worker stalled and
+/// replying mid-gesture, paint heat over every pixel of the lane, no grey,
+/// and dots wherever the worker ever sent the pane the window's prints: past
+/// those a fling has the carried book, and no dot is made up.
+#[test]
+fn zooming_and_flinging_never_paints_the_tape_grey_nor_drops_its_dots() {
+    let prints = hour_of_prints();
+    type Gesture = fn(&mut OrderflowPane<TestThreads>, i64);
+    let wheel: Gesture = |view, step| view.zoom_live_lane(if step % 10 < 5 { 1.25 } else { 0.8 });
+    let axis: Gesture = |view, step| view.zoom_live_lane(if step % 20 < 10 { 1.03 } else { 0.97 });
+    let fling: Gesture = |view, step| {
+        view.pan_tape(if step % 20 < 10 { 80.0 } else { -80.0 }, 640.0);
+    };
+    let mut broken = Vec::new();
+    for (name, held, gesture) in [
+        ("held wheel", true, wheel),
+        ("held axis zoom", true, axis),
+        ("held fling", true, fling),
+        ("live wheel", false, wheel),
+        ("live axis zoom", false, axis),
+        ("live fling", false, fling),
+    ] {
+        for (replying, averaged) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (mut view, stall, now) = recorded_tape(&prints, (held, averaged));
+            let mut stall = Some(stall);
+            let shown = |view: &OrderflowPane<TestThreads>, frame: &VisibleOrderflow| {
+                let edge = view.tape_edge(frame).expect("the tape's clock");
+                (edge.now_ms - edge.window_ms, edge.now_ms)
+            };
+            let before = tape_frame(&mut view, &prints, now);
+            let mut asked = shown(&view, &before);
+            let mut sent = vec![asked];
+            for step in 0..40 {
+                gesture(&mut view, step);
+                if replying && step == 20 {
+                    stall.take().unwrap().release();
+                }
+                if replying && step >= 20 && step % 3 == 0 {
+                    view.flush_for_test();
+                    sent.push(asked);
+                }
+                let frame = tape_frame(&mut view, &prints, now);
+                asked = shown(&view, &frame);
+                let (dots, bands, bare) = painted_tape(&view, &frame);
+                let edge = (asked.1 - asked.0) / 20;
+                let has_dots = prints.iter().map(|print| print.timestamp_ms).any(|at| {
+                    (asked.0 + edge..=asked.1 - edge).contains(&at)
+                        && sent
+                            .iter()
+                            .any(|&(from, until)| (from + edge..=until - edge).contains(&at))
+                });
+                if (dots == 0 && has_dots) || bands == 0 || bare >= 1.0 {
+                    broken.push(format!(
+                        "{name}, averaged {averaged}, replying {replying}, frame {step}: {dots} dots, {bands} bands, {bare} px bare"
+                    ));
+                }
+            }
+            if let Some(stall) = stall {
+                stall.release();
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// While the worker still folds the held window in pieces, its past tape
+/// names whole blocks but holds only the prints nearest the edge, or none:
+/// the dots drawn on the rest of the window stay, at rest and dragged most
+/// of a window back.
+#[test]
+fn a_past_tape_still_folding_never_drops_the_dots_drawn() {
+    let prints = hour_of_prints();
+    for (row, folded_ms, step_px) in [
+        ("still, the edge folded", 60_000, 0.0),
+        ("still, a quiet edge", 0, 0.0),
+        ("dragged, the edge folded", 60_000, 96.0),
+        ("dragged, a quiet edge", 0, 96.0),
+    ] {
+        let (mut view, stall, now) = recorded_tape(&prints, (true, false));
+        let settled = tape_frame(&mut view, &prints, now);
+        let drawn = dots_painted(&view, &settled);
+        let whole = view.published.past_tape.clone().expect("a settled past");
+        let end_ms = now - 300_000 - if step_px > 0.0 { 540_000 } else { 0 };
+        let mut projection = (*whole.projection).clone();
+        (projection.aggressions)
+            .retain(|mark| (end_ms - folded_ms..end_ms).contains(&mark.last_timestamp_ms));
+        // As the worker publishes a fold going on ([`PastTape::is_partial`]).
+        let folding = Arc::new(PastTape {
+            settled_through_ms: i64::MIN,
+            from_ms: whole.from_ms - 2 * TAPE_MS,
+            projection: Arc::new(projection),
+            ..(*whole).clone()
+        });
+        assert!(folding.is_partial());
+        for step in 1..=8 {
+            let moves = step_px > 0.0 && step <= 4;
+            if moves {
+                view.pan_tape(step_px, 640.0);
+            }
+            let frame = tape_frame(&mut view, &prints, now);
+            // The mailbox of the stalled worker still holds the whole one.
+            view.published.past_tape = Some(Arc::clone(&folding));
+            let dots = dots_painted(&view, &frame);
+            // Four steps of 96 px leave 40 % of a 640 px window drawn.
+            let kept = if step_px > 0.0 { drawn * 3 / 10 } else { drawn };
+            assert!(dots >= kept, "{row}, frame {step}: {dots} dots of {drawn}");
+        }
+        stall.release();
+    }
 }

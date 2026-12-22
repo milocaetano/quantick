@@ -17,6 +17,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::{FontOverride, PremultipliedRgba, ThemeError, Token, Typography, color};
 
+/// Keys a theme stored by an older build may still hold, whose tokens are
+/// gone: the band, edge and marks a folded pane's rail wore. Read past, so the
+/// stored copy still opens.
+const RETIRED: [&str; 6] = [
+    "rail_band",
+    "rail_edge",
+    "rail_grip",
+    "rail_band_hover",
+    "rail_edge_hover",
+    "rail_grip_hover",
+];
+
 /// Hex colors are straight sRGB; the explicit table form carries historical
 /// renderer bytes without a second premultiplication or a lossy round trip.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -196,6 +208,9 @@ impl ThemeDocument {
             };
         }
         for (key, value) in &self.colors {
+            if RETIRED.contains(&key.as_str()) {
+                continue;
+            }
             let field = format!("colors.{key}");
             let token = Token::from_key(key)
                 .ok_or_else(|| ThemeError::new(&field, "unknown semantic color"))?;

@@ -18,7 +18,6 @@ use quantick_engine::Trade;
 use quantick_paper::PaperAccount;
 use quantick_stores::alerts::Observation;
 use quantick_stores::script_alarms::Tagger;
-use quantick_strategy::sound::Cue;
 use quantick_workspace::canvas::presets::MAX_CANVAS_PANES;
 use quantick_workspace::market_settings::DrawingKey;
 use smallvec::SmallVec;
@@ -28,7 +27,7 @@ use crate::pane_alerts;
 use crate::pane_core::{PaneCore, PaneFlow};
 use crate::pane_stack::{PaneStackMut, StackPane};
 use crate::paper::TabPaper;
-use crate::strategies::{LiveClose, Print, TabStrategies};
+use crate::strategies::{Evaluation, LiveClose, Print, TabStrategies};
 
 /// The paper a print reaches before any pane: the host's fill path, and the
 /// tab's paper the strategies trade on.
@@ -92,9 +91,16 @@ impl<P: StackPane, Pa: PrintPaper> LiveTradeOwners for StackPrint<'_, P, Pa> {
         &mut self,
         strategies: &mut TabStrategies<DrawingId>,
         now_ms: u64,
-    ) -> Vec<Cue> {
+    ) -> Evaluation {
         let panes = self.stack.read().panes().map(|(pane, _)| pane.core());
-        evaluate(self.paper.tab_paper(), strategies, panes, now_ms)
+        let mut answer = evaluate(self.paper.tab_paper(), strategies, panes, now_ms);
+        for (id, ring) in &mut answer.rings {
+            let pane = (self.stack.read().panes()).find(|(pane, _)| pane.core().id == *id);
+            if let Some((pane, _)) = pane {
+                ring.tag = self.alarms.tag(*pane.core().series.state.spec());
+            }
+        }
+        answer
     }
 }
 
@@ -128,7 +134,7 @@ fn evaluate<'p, A, T, F>(
     strategies: &mut TabStrategies<DrawingId>,
     panes: impl IntoIterator<Item = &'p PaneCore<T, F>>,
     now_ms: u64,
-) -> Vec<Cue>
+) -> Evaluation
 where
     A: BorrowMut<PaperAccount>,
     T: WorkerThreads + 'p,
@@ -150,7 +156,7 @@ where
         |id| pane(id)?.series.forming(),
     );
     (paper.account_mut().borrow_mut()).set_bot_listening(answer.watching > 0);
-    answer.alarms
+    answer
 }
 
 #[cfg(test)]

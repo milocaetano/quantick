@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use quantick_orderflow::projection::HeldHeat;
+use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, FadingHeat, HeldHeat, MarketTransform};
 
 use quantick_appearance::scene::{ScenePrim, texts};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
@@ -130,6 +130,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
     let held = HeldHeat {
         projection: frame.projection.clone(),
         transform: quantick_orderflow::projection::MarketTransform::IDENTITY,
+        fading: None,
     };
     let pass = |held: Option<&HeldHeat>, tape_live| {
         describe(&depth_layers(
@@ -175,6 +176,65 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
     );
 }
 
+/// Seen in the app 2026-12-22: the carried bands of a replaced read, painted
+/// over the new ones, lit the stretch brighter than either for a few frames.
+/// It now comes up under a canvas veil from as faint as the carried bands.
+#[test]
+fn a_stretch_a_read_just_added_never_paints_brighter_than_it_settles() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0);
+    let style = OrderflowRenderStyle::default();
+    let frame = frame();
+    let on_clock = |fading| HeldHeat {
+        projection: frame.projection.clone(),
+        transform: MarketTransform::IDENTITY,
+        fading,
+    };
+    let quads = |fading| {
+        let held = on_clock(fading);
+        let layers = depth_layers(
+            &DepthPass {
+                frame: &frame,
+                layout,
+                style: &style,
+                kept: KeptFlow {
+                    held: Some(&held),
+                    ..KeptFlow::default()
+                },
+                tape_live: false,
+                pointer: None,
+                bbo_lines: true,
+                price_range: (0.0, 1.0),
+                bubbles: None,
+                pixels_per_point: 1.0,
+            },
+            &mut (),
+        );
+        let prims = layers.into_iter().flat_map(|layer| layer.prims);
+        prims
+            .filter_map(|prim| match prim {
+                ScenePrim::Quads(quads) => Some(quads.0),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let settled = quads(None);
+    let arriving = quads(Some(Arc::new(FadingHeat {
+        heat: on_clock(None),
+        weight: 0.9,
+        regrouped: false,
+    })));
+    let (veil, bands) = arriving.split_last().expect("a veil");
+    assert_eq!(bands, settled, "the new bands paint as they settle");
+    let [red, green, blue, _] = style.canvas_background;
+    let ink = super::rgba([red, green, blue], (1.0 - CARRIED_BOOK_ALPHA) * 0.9);
+    assert!(!veil.is_empty());
+    assert!(
+        veil.iter()
+            .all(|quad| quad.left == ink && quad.right == ink)
+    );
+}
+
 /// The depth pass marks where each layer's stage ends, with the primitives
 /// it drew, so the shell can time every layer of a held tape's frame.
 #[test]
@@ -194,6 +254,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
                 held: Some(&HeldHeat {
                     projection: frame.projection.clone(),
                     transform: quantick_orderflow::projection::MarketTransform::IDENTITY,
+                    fading: None,
                 }),
                 ..KeptFlow::default()
             },

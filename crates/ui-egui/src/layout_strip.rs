@@ -44,6 +44,15 @@ pub struct StripModel<'a> {
 
 pub use quantick_ui_model::layout_dialogs::StripAction;
 
+/// Where the last draw of pane `salt`'s strip ended its tabs.
+pub fn tabs_end(ctx: &egui::Context, salt: u64) -> Option<f32> {
+    ctx.data(|data| data.get_temp(tabs_end_id(salt)))
+}
+
+fn tabs_end_id(salt: u64) -> egui::Id {
+    egui::Id::unique(("layout_strip_tabs_end", salt))
+}
+
 /// Draw one pane-local strip and collect what it asked for.
 ///
 /// `salt` is the pane's stable id. Each replica needs independent egui scroll
@@ -113,6 +122,8 @@ pub fn draw(
                 if add.clicked() {
                     actions.push(StripAction::Create);
                 }
+                let end = add.rect.right();
+                (ui.ctx()).data_mut(|data| data.insert_temp(tabs_end_id(salt), end));
             });
         });
     actions

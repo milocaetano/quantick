@@ -147,7 +147,15 @@ impl CanvasState {
             }
             CanvasCommand::Minimize { slot } => self.minimize(slot).map(on(slot)),
             CanvasCommand::Maximize { slot } => self.maximize(slot).map(on(slot)),
-            CanvasCommand::Restore { slot } => self.restore(slot).map(on(slot)),
+            CanvasCommand::Restore { slot } => {
+                let railed = self.railed().contains(&slot);
+                let done = self.restore(slot)?;
+                // The column painter holds its own floors.
+                if railed && !drawn.columns {
+                    self.keep_floors(slot, area);
+                }
+                Ok((done, Some(slot)))
+            }
             CanvasCommand::Remove { slot, .. } => self.remove(slot).map(on(slot)),
             CanvasCommand::AddWidget { widget_id } => match widget(&widget_id) {
                 Some(WidgetSpec {

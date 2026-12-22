@@ -10,7 +10,8 @@
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
 use quantick_workspace::canvas::{
-    CanvasState, ColumnHold, PaneMode, SeamDrag, Seats, revealed, seat_drawn, seat_mode,
+    CanvasRect, CanvasState, ColumnHold, PaneMode, Rail, SeamDrag, Seats, revealed, seat_drawn,
+    seat_mode,
 };
 use quantick_workspace::canvas_layout::{
     self, CanvasLayout, ContextStack, DEFAULT_PANE_FRACTION, MAX_CONTEXT_PANES, PaneKind,
@@ -106,11 +107,11 @@ impl CanvasModel {
             return None;
         }
         // `apply_preset` opened every fold. Leaving the column collapsed
-        // meant the cell lit, two panes were promised, and an 8 px rail
+        // meant the cell lit, two panes were promised, and its handle
         // arrived instead. Before the early return, because picking the
         // arrangement that is *already* selected is exactly how a trader asks
         // for the charts they can see promised in a lit cell — and a return
-        // above this line answered that with the rail.
+        // above this line answered that with the handle.
         self.context_stack.expand();
         self.seats.clear();
         if layout == previous {
@@ -213,6 +214,13 @@ impl CanvasModel {
     pub fn on_stack<R>(&mut self, op: impl FnOnce(&mut ContextStack) -> R) -> R {
         let model = (&mut self.state, &mut self.seats, self.layout.is_column());
         canvas_layout::on_stack(&mut self.context_stack, model, op)
+    }
+
+    /// The stack's folds as drawn in `column`: `canvas_layout::stack_rails`.
+    #[must_use]
+    pub fn stack_rails(&self, column: CanvasRect) -> Vec<(Rail, usize)> {
+        let model = (&self.state, &self.seats);
+        canvas_layout::stack_rails(&self.context_stack, model, column)
     }
 
     #[must_use]

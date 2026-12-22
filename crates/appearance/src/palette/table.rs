@@ -267,16 +267,12 @@ tokens! {
     /// A gain on the panels' grey plates, the footer and a lit session row,
     /// where Light's buy ink falls short of 4.5:1.
     PanelGainInk => "panel_gain_ink" [mode],
-    /// A folded pane's rail: the band over its whole 8 px.
-    RailBand => "rail_band" [mode],
-    /// The one-pixel edge along each long side of the rail.
-    RailEdge => "rail_edge" [mode],
-    /// The grip centred on the rail.
-    RailGrip => "rail_grip" [mode],
-    /// The band while the pointer is on the rail's hit area.
-    RailBandHover => "rail_band_hover" [mode],
-    /// The edges while the pointer is on the rail's hit area.
-    RailEdgeHover => "rail_edge_hover" [mode],
-    /// The grip while the pointer is on the rail's hit area.
-    RailGripHover => "rail_grip_hover" [mode],
+    /// The handle that stands for folded panes, at rest and under the pointer.
+    FoldHandle => "fold_handle" [mode],
+    FoldHandleHover => "fold_handle_hover" [mode],
+    /// The outline around the handle, and the count written on a lit one.
+    FoldHandleEdge => "fold_handle_edge" [mode],
+    /// A handle with a count at rest, and the count on it.
+    FoldCount => "fold_count" [mode],
+    FoldCountInk => "fold_count_ink" [mode],
 }

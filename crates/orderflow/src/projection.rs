@@ -73,7 +73,9 @@ pub use model::{
 pub use native_cells::{CellRun, NativeCells};
 pub(crate) use past_book::{BookRead, HeldBook, PastBook, read_near_end};
 pub(crate) use past_fold::{HeldFold, PastFold};
-pub use past_heat::{HeldHeat, PastHeat, PlacedPastHeat, project_past_heat};
+pub use past_heat::{
+    FadingHeat, HELD_CROSSFADE_FRAMES, HeldHeat, PastHeat, PlacedPastHeat, project_past_heat,
+};
 pub(crate) use past_tape::{FoldPass, FoldStep, continue_past_tape};
 pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
 pub use pending::PendingTape;

@@ -54,18 +54,15 @@ pub use menu::{
     AddMenuRefusal, AddRow, PANE_MENU_BUTTON_PX, PaneMenuItem, RemoveAnswer, RemovePrompt,
     SURFACE_UNSERVED, add_menu, menu_hook, pane_menu, remove_prompt, strip_label,
 };
-pub use metrics::{
-    CANVAS_DIVIDER_PX, COLLAPSE_AT_PX, COLLAPSED_HIT_PX, COLLAPSED_PANE_WIDTH_PX, MIN_PANE_WIDTH_PX,
-};
+pub use metrics::{CANVAS_DIVIDER_PX, COLLAPSE_AT_PX, COLLAPSED_HIT_PX, MIN_PANE_WIDTH_PX};
 pub use presets::{
     LABEL_MAX_CHARS, LAYOUT_PRESETS, LayoutPreset, MAX_CANVAS_PANES, PaneKind, PresetGroup,
     matching_preset, preset,
 };
 pub use rail::{Hand, SeamDrag};
 pub use rail_look::{
-    RAIL_CHEVRON_BOX_PX, RAIL_CHEVRON_ROWS, RAIL_CHEVRON_STROKE_PX, RAIL_DASH_PITCH_PX,
-    RAIL_DASH_PX, RAIL_DASHES_AFTER_PX, RAIL_EDGE_PX, RAIL_MAX_DASHES, RailHolds, RailInk,
-    RailLook, rail_lit, rail_marks,
+    Beside, HANDLE_COUNT_PX, HANDLE_LIT_PX, HANDLE_PX, HANDLE_SHORT_PX, Rail, RailHandle,
+    RailHolds, RailStand, rail_lit,
 };
 pub use seams::{MIN_TREE_PANE_PX, SeamAddress, SeamRail, TreeSeam, tree_rails, tree_seams};
 pub use state::{

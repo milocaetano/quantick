@@ -83,9 +83,6 @@ pub(crate) fn open_book(layouts: &Path) -> WorkspaceBookStore {
 pub(crate) fn consolidate_once() {
     runtime::consolidate_once(SCRATCH.is_some(), COCKPIT_STORES, captured);
 }
-pub(crate) fn rescue_notice() -> Option<String> {
-    runtime::rescue_notice()
-}
 pub(crate) fn footprint_preset() -> PathBuf {
     runtime::footprint_preset(captured)
 }

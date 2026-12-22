@@ -8,12 +8,10 @@ use std::path::PathBuf;
 /// *for this run only*. What the trader chose stays what they chose: a QA or
 /// autostart run pointed at a scratch folder must not come back as a
 /// permanent pick, which is the same line [`crate::paper_home`] draws around
-/// its own per-run override.
+/// its own per-run override. `QUANTICK_DATA_DIR` stands in for the shelf.
 #[must_use]
 pub fn resolve(replay_dir: Option<&str>, stored: Option<&str>) -> String {
-    quantick_replay::home::resolve_with(
-        replay_dir,
-        stored,
+    let shelf = crate::paper_home::data_root().or_else(|| {
         quantick_replay::home::tape_shelf(
             quantick_paper::home::DOCUMENTS_SHELF,
             quantick_platform::folders::documents_dir(),
@@ -22,6 +20,7 @@ pub fn resolve(replay_dir: Option<&str>, stored: Option<&str>) -> String {
             // "OneDrive" in its path synced.
             std::env::var_os(quantick_replay::home::SYNCED_ROOT_ENV).map(PathBuf::from),
             quantick_platform::folders::home_dir(),
-        ),
-    )
+        )
+    });
+    quantick_replay::home::resolve_with(replay_dir, stored, shelf)
 }

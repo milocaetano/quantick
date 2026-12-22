@@ -121,8 +121,8 @@ fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time()
     let app = h.state();
     let off = &app.active_tab().flow_pane.frame;
     let rail = off.candles_right.map(|x| chart.right() - x);
-    assert_eq!(off.lane_divider_x, None, "no lane, only its rail");
-    assert_eq!(rail, Some(quantick_orderflow::LANE_FOLD_RAIL_PX));
+    assert_eq!(off.lane_divider_x, None, "no lane");
+    assert_eq!(rail, None);
     assert!(!facts(app).native_tape);
     drag_on(&mut h, start, end);
     h.step();
@@ -139,8 +139,6 @@ fn candles_only_time_labels_stand_under_their_bars() {
     let (mut app, _commands) = app_with_history(50);
     switch_layer(&mut app, ChartLayer::TapeChart, false);
     let mut h = pinned_harness(app, TEST_WINDOW);
-    // A spacing the rail's 8 px is no whole number of bars of, so a shifted label
-    // cannot land on a neighbour.
     let px_per_bar = 11.0;
     let flow = &mut h.state_mut().active_tab_mut().flow_pane;
     flow.model.viewport.set_px_per_bar(px_per_bar);
@@ -152,11 +150,7 @@ fn candles_only_time_labels_stand_under_their_bars() {
         .time_strip
         .expect("the draw published the strip")
         .egui();
-    let candles_right = frame.candles_right.expect("the rail");
-    assert!(
-        candles_right < strip.right(),
-        "the rail stands left of the edge"
-    );
+    let candles_right = frame.candles_right.unwrap_or(strip.right());
     let (viewport, total) = (pane.shown_viewport(), pane.slots());
     let bars: Vec<f32> = (0..total)
         .map(|index| viewport.x_center(index, candles_right, total))

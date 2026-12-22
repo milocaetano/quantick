@@ -7,7 +7,7 @@ use std::sync::Arc;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::projection::tape::position_tape_with;
-use crate::projection::{AggressionPrimitive, PriceWindow, TapeDotFrame};
+use crate::projection::{AggressionPrimitive, PastTape, PriceWindow, TapeDotFrame};
 
 /// A tape frame's dots and the market time `[from_ms, until_ms]` they cover.
 #[derive(Debug, Clone)]
@@ -117,6 +117,18 @@ impl CarriedTape {
     }
 }
 
+impl PastTape {
+    /// [`Self::settled_through_ms`] of a tape published while it still folds.
+    pub(crate) const PARTIAL: i64 = i64::MIN;
+
+    /// Whether its marks are only those folded so far, while its blocks name
+    /// the whole stretch: no reason to drop a dot drawn on the rest.
+    #[must_use]
+    pub fn is_partial(&self) -> bool {
+        self.settled_through_ms == Self::PARTIAL
+    }
+}
+
 /// A dot's execution centroid, which [`position_tape_with`] places it by.
 fn centroid_ms(mark: &AggressionPrimitive) -> i64 {
     (mark.quantity > rust_decimal::Decimal::ZERO)
@@ -212,8 +224,10 @@ impl MovingTape {
 
     /// The dots a held frame on `prices` paints in place of a projection:
     /// while it moves, while it has no past tape yet, and while its `ask` is
-    /// one the carried dots answer, on their zoom and prices. `None` asks for
-    /// a projection.
+    /// one the carried dots answer, on their zoom and prices. Moving, it still
+    /// projects once the dots carried cover less than half of an `ask` that
+    /// fills half the window: a reply mid-drag shows its dots then, at most
+    /// once per half window moved. `None` asks for a projection.
     #[must_use]
     pub fn carry(
         &self,
@@ -229,7 +243,25 @@ impl MovingTape {
                 && prices == Some(carried.prices)
                 && (covered_from <= from && until <= covered_until)
         });
-        (self.moving() || ask.is_none() || answered).then(|| Arc::clone(carried))
+        let outrun = ask.is_some_and(|(_, (from, until))| {
+            let window_ms = self.key.map_or(0, |(_, window_ms, _)| window_ms);
+            let shown = until.min(carried.covered.1) - from.max(carried.covered.0);
+            until > from && (until - from) * 2 >= window_ms && shown.max(0) * 2 < until - from
+        });
+        ((self.moving() && !outrun) || ask.is_none() || answered).then(|| Arc::clone(carried))
+    }
+
+    /// The dots carried last, whatever the zoom or prices they were drawn
+    /// on, when any stands in `[from_ms, until_ms]`: a projection that lands
+    /// none paints these in its place.
+    #[must_use]
+    pub fn last_carried(&self, (from_ms, until_ms): (i64, i64)) -> Option<Arc<CarriedTape>> {
+        let shown = |mark: &AggressionPrimitive| {
+            mark.live && (from_ms..=until_ms).contains(&centroid_ms(mark))
+        };
+        (self.carried.as_ref())
+            .filter(|carried| carried.frame.marks.iter().any(shown))
+            .cloned()
     }
 
     /// Keep `frame`, projected over `covered` on `prices`, as the dots to

@@ -94,3 +94,35 @@ fn minimized_strip_rotates_name_when_tall_and_lays_it_flat_when_wide() {
         ],
     );
 }
+
+/// The row that opens every folded chart stands under a 1 px rule.
+#[test]
+fn the_row_that_opens_all_is_ruled_off() {
+    let at = [10.0, 20.0, 130.0, 50.0];
+    let rule = ScenePrim::Rect([10.0, 20.0, 130.0, 21.0], 0.0, Token::Border.into());
+    assert!(fold_row(at, true, "Open all", true).contains(&rule));
+    assert!(!fold_row(at, true, "Time", false).contains(&rule));
+}
+
+/// The list of folded charts hangs into the canvas from whichever edge its
+/// handle stands on.
+#[test]
+fn the_list_hangs_into_the_canvas_from_every_edge() {
+    let canvas = [44.0, 80.0, 1464.0, 872.0];
+    for (handle, at, align) in [
+        ([45.0, 450.0, 59.0, 486.0], [67.0, 468.0], Align::Left),
+        (
+            [1449.0, 819.0, 1463.0, 839.0],
+            [1441.0, 829.0],
+            Align::Right,
+        ),
+        ([700.0, 81.0, 736.0, 95.0], [718.0, 103.0], Align::TopCentre),
+        (
+            [700.0, 837.0, 736.0, 851.0],
+            [718.0, 829.0],
+            Align::BottomCentre,
+        ),
+    ] {
+        assert_eq!(fold_list_at(handle, canvas, 160.0), (at, align));
+    }
+}

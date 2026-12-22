@@ -15,12 +15,15 @@ pub struct Snapshot {
 pub struct State {
     pending: Option<u32>,
     menu_open: Option<u32>,
+    folds_open: Option<u32>,
     picked: Option<(u32, PaneMenuItem)>,
     snapshot: Option<Snapshot>,
     prompt: Option<RemovePrompt>,
 }
 impl State {
     pub fn menu_open(&self) -> Option<u32> { self.menu_open }
+    /// The first chart of the folded ones whose list is open.
+    pub fn folds_open(&self) -> Option<u32> { self.folds_open }
     pub fn has_pick(&self) -> bool { self.picked.is_some() }
 
     pub fn pending(&self) -> Option<u32> {
@@ -64,6 +67,7 @@ impl State {
 #[derive(Debug)]
 pub enum Intent {
     ToggleMenu(u32),
+    ToggleFolds(u32),
     SetMenuOpen(Option<u32>),
     DismissMenu,
     Pick(u32, PaneMenuItem),
@@ -93,10 +97,16 @@ impl crate::Model for Model {
         match intent {
             Intent::ToggleMenu(slot) => {
                 state.menu_open = (state.menu_open != Some(slot)).then_some(slot);
+                state.folds_open = None;
+                Effects::None
+            }
+            Intent::ToggleFolds(slot) => {
+                state.folds_open = (state.folds_open != Some(slot)).then_some(slot);
+                state.menu_open = None;
                 Effects::None
             }
             Intent::SetMenuOpen(slot) => { state.menu_open = slot; Effects::None }
-            Intent::DismissMenu => { state.menu_open = None; Effects::None }
+            Intent::DismissMenu => { (state.menu_open, state.folds_open) = (None, None); Effects::None }
             Intent::Pick(slot, item) => {
                 state.menu_open = None;
                 state.picked = Some((slot, item));

@@ -41,10 +41,32 @@ pub const JOURNAL_SCRATCH: &str = "paper-home";
 /// The one place the shelf is named. Everything quantick keeps for a trader —
 /// the journal, the replay folder, the broker clock, the cockpit stores and
 /// the trading lock — hangs off this, so renaming it is one edit rather than
-/// a hunt through three modules.
+/// a hunt through three modules. `QUANTICK_DATA_DIR` replaces it for one run.
 #[must_use]
 pub fn shelf_dir() -> Option<PathBuf> {
-    shelf_in(documents_dir())
+    data_root().or_else(|| shelf_in(documents_dir()))
+}
+
+/// `QUANTICK_DATA_DIR`, read by the launch root: this run's whole shelf.
+pub(crate) fn data_root() -> Option<PathBuf> {
+    crate::operator_home::operator_paths()
+        .data_dir
+        .as_ref()
+        .map(PathBuf::from)
+}
+
+/// The indicator scripts folder: `QUANTICK_INDICATORS_DIR`, else under the
+/// data root, else the launch folder's.
+#[must_use]
+pub fn indicators_dir() -> PathBuf {
+    use quantick_stores::script_library::{DEFAULT_DIR, operator_dir};
+    let explicit = crate::operator_home::operator_paths()
+        .indicators_dir
+        .as_deref();
+    match data_root() {
+        Some(root) if explicit.is_none() => root.join(DEFAULT_DIR),
+        _ => operator_dir(explicit),
+    }
 }
 
 /// The shelf inside `documents`: `<documents>/Quantick`.
@@ -79,6 +101,11 @@ pub fn startup_home(
         // An explicit per-run ask — a QA or autostart run must never
         // touch, or even scan, the real home.
         return (PathBuf::from(env), None);
+    }
+    if let Some(root) = data_root() {
+        // A data root is the run's whole shelf: no pick, config or legacy
+        // folder outside it is read or consolidated.
+        return (root.join(LEGACY_TRADES_DIR), None);
     }
     if quantick_workspace::write_refusal::writes_refused().is_some() {
         // A session that writes no store consolidates nothing either.
