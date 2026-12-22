@@ -22,7 +22,7 @@ impl Dispatch for QuantickApp {
     }
 }
 
-const ORACLE: &str = include_str!("../../../scripts/renko_poc_flip.pine");
+const ORACLE: &str = include_str!("../../../../pine/tests/fixtures/alarms/renko_poc_flip.pine");
 fn configured(endpoint: &str, key: &str) -> Worker {
     let dir = crate::scratch::ScratchDir::new("strategy-config");
     let path = dir.join("feeds.toml");

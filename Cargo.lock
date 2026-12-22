@@ -3558,6 +3558,7 @@ dependencies = [
  "quantick-stores",
  "quantick-strategy",
  "quantick-test-support",
+ "quantick-trading",
  "quantick-ui-model",
  "quantick-workspace",
  "reqwest",

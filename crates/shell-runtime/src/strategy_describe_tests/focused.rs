@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 type Tabs = Arrangement<TestTab>;
 
 const SENTENCE: &str = "On this Renko chart, alert at brick close when the brick reverses color and its point of control moves in the same direction. For an up brick after a down brick, the POC must be higher. For a down brick after an up brick, the POC must be lower.";
-const ORACLE: &str = include_str!("../../../ui-egui/scripts/renko_poc_flip.pine");
+const ORACLE: &str = include_str!("../../../pine/tests/fixtures/alarms/renko_poc_flip.pine");
 
 /// One window holding one `binance`/`TESTUSDT` tab on 50-tick bars.
 fn tabs() -> Tabs {

@@ -623,4 +623,4 @@ pub const READBACKS: &[Readback] = &[
 
 #[cfg(test)]
 #[path = "script_tools_tests.rs"]
-mod tests;
+pub(crate) mod tests;

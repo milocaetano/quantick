@@ -3,6 +3,9 @@ use super::*;
 #[test]
 fn embedded_scripts_compile_against_the_dialect() {
     for (name, source) in quantick_stores::script_library::EMBEDDED_SCRIPTS {
+        if quantick_indicators::script_runtime::is_javascript(name) {
+            continue;
+        }
         if let Err(errors) = quantick_pine::compile(source, name) {
             let rendered: Vec<String> = errors.iter().map(|e| e.render(name, source)).collect();
             panic!("embedded {name} must compile:\n{}", rendered.join("\n"));
