@@ -224,7 +224,8 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
                 plot_styles: Vec::new(),
             },
         ],
-    );
+    )
+    .unwrap();
 
     app.layout_adapter()
         .reload_layouts(&[], &crate::app::layout_wiring::legacy_indicator_state());
@@ -894,7 +895,8 @@ fn a_workspace_naming_a_native_this_build_lacks_restores_an_error_slot() {
             inputs: Vec::new(),
             plot_styles: Vec::new(),
         }],
-    );
+    )
+    .unwrap();
     app.layout_adapter()
         .reload_layouts(&[], &crate::app::layout_wiring::legacy_indicator_state());
     settle_indicators(&mut app);
