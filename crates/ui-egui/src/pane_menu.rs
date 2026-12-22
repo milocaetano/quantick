@@ -155,6 +155,10 @@ pub(crate) fn button(
     }
     menus.lift = menus.lift.or(response.dragged().then_some(slot));
     let open = session.state().menu_open() == Some(slot);
+    // A chart with its strip stands open: the list it headed is over.
+    if session.state().folds_open() == Some(slot) {
+        session.update(Intent::DismissMenu);
+    }
     let prims = pane_menu_scene::menu_button(
         boxed(rect),
         response.hovered() || open,
@@ -197,7 +201,7 @@ fn hang(
 /// is open: a row per chart by its strip's name, then all of them, `order` the
 /// one that gives each its size back.
 pub(crate) fn folds(
-    click: &egui::Response,
+    (click, drag): (&egui::Response, &egui::Response),
     (handle, canvas): (Rect, Rect),
     rows: &[(PaneSlot, String)],
     order: &[PaneSlot],
@@ -208,9 +212,11 @@ pub(crate) fn folds(
         return;
     };
     if click.clicked() {
-        session.update(Intent::ToggleMenu(*key));
+        session.update(Intent::ToggleFolds(*key));
+    } else if drag.drag_started() && session.state().folds_open().is_some() {
+        session.update(Intent::DismissMenu);
     }
-    if session.state().menu_open() != Some(*key) {
+    if session.state().folds_open() != Some(*key) {
         return;
     }
     let ctx = &click.ctx;

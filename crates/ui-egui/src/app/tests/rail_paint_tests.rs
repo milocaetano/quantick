@@ -122,6 +122,12 @@ fn assert_handle(h: &AppHarness, source: &str, lit: bool) {
         matches!(&painted[..], [(rect, ink)] if near(*rect, at) && *ink == fill),
         "one handle at {at:?} in {fill:?}; painted {painted:?}"
     );
+    let over = (painted_rects(h.output()).into_iter())
+        .skip_while(|shape| shape.fill != fill)
+        .skip(1)
+        .find(|shape| shape.fill.a() == 255 && shape.rect.intersects(at));
+    let over = over.map(|shape| shape.rect);
+    assert_eq!(over, None, "nothing painted over the handle");
 }
 
 /// Every painter's folds, by the layout and the side or stacked chart folded.
@@ -133,6 +139,7 @@ fn folded(source: &str) -> Vec<(&'static str, AppHarness, &'static str)> {
         ("tree flow", "time+time+flow", true, "Order flow · "),
         ("tree grid", "grid4+flow", false, "Time · "),
         ("tree flat", "flow-over-time", true, "Order flow · "),
+        ("tree flat charts", "flow-over-time", false, "Time · "),
     ] {
         let mut h = if name.starts_with("column") {
             column_app(preset, source)
@@ -149,6 +156,11 @@ fn folded(source: &str) -> Vec<(&'static str, AppHarness, &'static str)> {
     canvas.on_stack(|stack| stack.fold_one(true));
     h.run_steps(2);
     out.push(("stacked chart", h, "Time · "));
+    let mut h = column_app("stack2+flow", source);
+    let canvas = &mut h.state_mut().active_tab_mut().canvas;
+    canvas.on_stack(|stack| stack.fold_one(false));
+    h.run_steps(2);
+    out.push(("stacked chart, lower", h, "Time · "));
     out
 }
 
@@ -161,7 +173,7 @@ fn every_painter_paints_one_handle_that_lights_under_the_pointer() {
         for (name, mut h, what) in folded(source) {
             println!("{name}");
             assert_handle(&h, source, false);
-            let (rail, _) = fold(&h);
+            let (rail, area) = fold(&h);
             let words = scene_words(h.state(), &Rail::control_id(rail.slots[0]));
             let words = words.expect("the handle's words");
             assert!(
@@ -171,7 +183,7 @@ fn every_painter_paints_one_handle_that_lights_under_the_pointer() {
             let count = rail.holds.panes().to_string();
             let counted = painted_text(h.output()).contains(&count);
             assert!(rail.holds.panes() == 1 || counted, "the count");
-            let reach = screen_rect(rail.grab());
+            let reach = screen_rect(rail.press(area));
             let on = reach.center() + (reach.center() - handle(&h, false).center()) * 0.5;
             hover(&mut h, on);
             assert_handle(&h, source, true);
@@ -460,4 +472,100 @@ fn a_handle_of_several_charts_lists_them() {
     click(&mut h, to, 0.0);
     let now = bands(&h);
     assert!(same(&now, &open), "{now:?} was {open:?}");
+}
+
+/// The options button of the chart beside a fold keeps its click, upright and
+/// stacked: the handle's press area stands clear of the headers.
+#[test]
+fn a_fold_leaves_the_buttons_beside_it_their_clicks() {
+    let flow = flow_folded();
+    let mut stack = column_app("stack2+flow", DARK);
+    let canvas = &mut stack.state_mut().active_tab_mut().canvas;
+    canvas.on_stack(|stack| stack.fold_one(true));
+    stack.run_steps(2);
+    for (name, mut h) in [("upright", flow), ("stacked", stack)] {
+        let line = screen_rect(fold(&h).0.line).expand(28.0);
+        let menus = &h.state().active_tab().ui.menus;
+        let doors: Vec<_> = (menus.drawn.iter())
+            .filter(|control| control.label == "Chart options" && line.intersects(control.rect))
+            .map(|control| (control.id.clone(), control.rect.center()))
+            .collect();
+        assert!(!doors.is_empty(), "{name}: a button beside the line");
+        for (id, at) in doors {
+            click(&mut h, at, 0.0);
+            let row = row(&h, &format!("{id}.minimize"));
+            assert!(row.is_some(), "{name}: {id} opened its menu");
+            step_with(&mut h, [vec![key_press(egui::Key::Escape)]]);
+        }
+    }
+}
+
+/// Dragging a handle whose list is open puts the list away, and no other menu
+/// takes its place; so does a restore from outside.
+#[test]
+fn an_open_list_ends_with_its_fold() {
+    for by_drag in [true, false] {
+        let mut h = tree_app("grid4+flow", DARK);
+        let canvas = &mut h.state_mut().active_tab_mut().canvas;
+        assert!(canvas.fold(false, true));
+        h.run_steps(2);
+        let slot = fold(&h).0.slots[0];
+        let at = handle(&h, false).center();
+        click(&mut h, at, 0.0);
+        assert!(row(&h, &format!("pane_menu.{slot}.restore")).is_some());
+        if by_drag {
+            drag_to(&mut h, at, at + egui::vec2(400.0, 0.0));
+        } else {
+            let state = &mut h.state_mut().active_tab_mut().canvas.state;
+            assert_eq!(state.restore(slot), Ok(true));
+            h.run_steps(3);
+        }
+        let menus = &h.state().active_tab().ui.menus;
+        let rows: Vec<_> = (menus.drawn.iter())
+            .filter(|control| control.id.matches('.').count() == 2)
+            .filter(|control| !control.id.ends_with(".rail"))
+            .map(|control| &control.id)
+            .collect();
+        assert!(rows.is_empty(), "by drag {by_drag}: {rows:?}");
+    }
+}
+
+/// A launch that folds a stacked chart draws the frame before that chart is
+/// built, and its one handle after.
+#[test]
+fn a_stacked_chart_folded_at_launch_draws_from_the_first_frame() {
+    for hook in [
+        "QUANTICK_CONTEXT_UPPER_COLLAPSED",
+        "QUANTICK_CONTEXT_LOWER_COLLAPSED",
+    ] {
+        let scenario =
+            crate::hooks::scenario_pairs(&[("QUANTICK_LAYOUT", "time+time+flow"), (hook, "1")]);
+        let launch = AppLaunch {
+            scenario,
+            ..AppLaunch::default()
+        };
+        let (mut app, _evt, _cmd, _book) = test_app_with_launch(launch);
+        app.active_tab_mut().time_panes.truncate(1);
+        let mut h = app_harness(app, TEST_WINDOW);
+        h.run_steps(4);
+        assert_eq!(fold(&h).0.slots.len(), 1, "{hook}");
+    }
+}
+
+/// The launch hook folds the chart under the order flow to a handle too.
+#[test]
+fn a_chart_folded_at_launch_under_the_flow_leaves_its_handle() {
+    let scenario = crate::hooks::scenario_pairs(&[
+        ("QUANTICK_LAYOUT", "flow-over-time"),
+        ("QUANTICK_PANE_COLLAPSED", "1"),
+    ]);
+    let launch = AppLaunch {
+        scenario,
+        ..AppLaunch::default()
+    };
+    let (app, _evt, _cmd, _book) = test_app_with_launch(launch);
+    let mut h = app_harness(app, TEST_WINDOW);
+    dress(&mut h, DARK);
+    h.run_steps(4);
+    assert_handle(&h, DARK, false);
 }

@@ -419,7 +419,7 @@ fn a_fold_at_the_edge_is_grabbed_over_its_press_width() {
     drag(&mut state, &root(0), AREA.w);
     let rail = tree_rails(&state, AREA, DIVIDER)[0].rail.clone();
     assert_eq!(rail.reach, [true, false]);
-    let grab = rail.grab();
+    let grab = rail.press(AREA);
     assert_eq!(grab.right(), AREA.w);
     assert!((grab.w - COLLAPSED_HIT_PX).abs() < EPS, "{grab:?}");
 }

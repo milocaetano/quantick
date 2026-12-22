@@ -356,7 +356,7 @@ impl ContextStack {
     }
 }
 
-/// The folds of `stack` drawn in `column`, the charts `state` and `seats` seat
+/// The folds of `stack` among the charts it last drew, in `column`, the charts `state` and `seats` seat
 /// in it, each with the divider its drag presses:
 /// the one a hand already holds there, so folding and opening under one hold
 /// never lets go.
@@ -367,7 +367,9 @@ pub fn stack_rails(
     column: CanvasRect,
 ) -> Vec<(Rail, usize)> {
     let slots = stack_slots(state, &seats.current(state));
-    let count = slots.len().min(stack.heights.len());
+    // A launch or a layout pick seats charts a frame before they are built.
+    let built = (stack.frame.as_ref()).map_or(slots.len(), |frame| frame.pane_ids.len());
+    let count = slots.len().min(stack.heights.len()).min(built);
     let heights = &stack.heights[..count];
     let folds = runs(count, |at| heights[at].is_collapsed());
     if folds.is_empty() {

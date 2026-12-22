@@ -153,7 +153,7 @@ pub(super) fn draw_tree_seams(
     tab_id: u64,
     ui: &egui::Ui,
     area: egui::Rect,
-    chrome: &mut CanvasChrome<'_>,
+    surfaces: &mut crate::surfaces::Surfaces,
 ) {
     let palette = theme::get(ui.ctx());
     let canvas = floating_panes::model_rect(area);
@@ -195,7 +195,7 @@ pub(super) fn draw_tree_seams(
         let seam = fold.address(held);
         let own = || egui::Id::unique(("tree_fold", tab_id, &rail.slots));
         let id = seam.as_ref().map_or_else(own, id);
-        let drag = super::draw_rail(tab, tab_id, ui, (rail, area), id, chrome);
+        let drag = super::draw_rail(tab, tab_id, ui, (rail, area), id, surfaces);
         if let Some(seam) = seam {
             moved(tab, &seam, super::hand(&drag, !rail.flat, rail.at()));
         }

@@ -152,7 +152,10 @@ pub(super) fn paint_lane_rail(pane: &ChartPane, painter: &egui::Painter, chart: 
         return;
     };
     let hit = span(chart, (rail.hit_from_px, rail.hit_to_px));
-    let lit = rail_hot(painter, &[hit]);
+    // A folded chart's handle on the same edge takes part of this press area.
+    let id = pane.interaction_id("lane_divider");
+    let mine = (painter.ctx().read_response(id)).is_none_or(|r| r.hovered() || r.dragged());
+    let lit = mine && rail_hot(painter, &[hit]);
     paint_rail(
         painter,
         edge(chart, rail.side).handle(model_rect(chart), lit),

@@ -20,8 +20,10 @@ pub const HANDLE_COUNT_PX: (f32, f32) = (14.0, 36.0);
 /// The outline around the handle, outside its fill.
 pub const HANDLE_OUTLINE_PX: f32 = 1.0;
 /// What an upright line leaves at each end to the neighbours' headers and
-/// layout strips, whose buttons keep their clicks.
-const CLICK_CLEAR_PX: f32 = 56.0;
+/// layout strips, whose buttons keep their presses.
+const PRESS_CLEAR_PX: f32 = 56.0;
+/// Between two handles on one line.
+const HANDLES_GAP_PX: f32 = 4.0;
 
 /// Whether a handle lights this frame, one rule for every painter: while the
 /// pointer is on its press area (`hovered`), and while a drag it began is held
@@ -164,42 +166,39 @@ impl Rail {
         }
     }
 
-    /// Where a drag takes hold: [`COLLAPSED_HIT_PX`] across the line, centred
-    /// between two standing panes, else all of it on the standing one's side.
+    /// Where a press takes it, to click or to drag, on a canvas of `area`:
+    /// [`COLLAPSED_HIT_PX`] across the line, centred between two standing
+    /// panes, else all of it on the standing one's side; along it, clear of the
+    /// buttons it runs over. A flat line lies under a strip of tabs and over a
+    /// header, so there it is the handle's own length. Never less than the
+    /// handle.
     #[must_use]
-    pub fn grab(&self) -> CanvasRect {
-        let hit = COLLAPSED_HIT_PX;
-        let at = self.at();
+    pub fn press(&self, area: CanvasRect) -> CanvasRect {
+        let (hit, at, line) = (COLLAPSED_HIT_PX, self.at(), self.line);
+        let handle = self.handle(area, true).rect;
         let start = match self.reach {
             [true, false] => at - hit,
             [false, true] => at,
             _ => at - hit / 2.0,
         };
-        let line = self.line;
         if self.flat {
-            CanvasRect::new(line.x, start, line.w, hit)
-        } else {
-            CanvasRect::new(start, line.y, hit, line.h)
-        }
-    }
-
-    /// Where a click opens it: the grab, clear of the buttons its line runs
-    /// over. A flat line lies under a strip of tabs and over a header, so
-    /// there only the handle's own length takes the click. Never less than the
-    /// handle.
-    #[must_use]
-    pub fn click(&self, area: CanvasRect) -> CanvasRect {
-        let (grab, handle) = (self.grab(), self.handle(area, true).rect);
-        if self.flat {
-            let top = grab.y.min(handle.y);
-            let bottom = grab.bottom().max(handle.bottom());
+            let top = start.min(handle.y);
+            let bottom = (start + hit).max(handle.bottom());
             return CanvasRect::new(handle.x, top, handle.w, bottom - top);
         }
-        let left = grab.x.min(handle.x);
-        let right = grab.right().max(handle.right());
-        let top = (grab.y + CLICK_CLEAR_PX).min(handle.y);
-        let bottom = (grab.bottom() - CLICK_CLEAR_PX).max(handle.bottom());
+        let (left, right) = (start.min(handle.x), (start + hit).max(handle.right()));
+        let top = (line.y + PRESS_CLEAR_PX).max(area.y).min(handle.y);
+        let bottom = (line.bottom() - PRESS_CLEAR_PX).max(handle.bottom());
         CanvasRect::new(left, top, right - left, bottom - top)
+    }
+
+    /// The part of `area` left to this handle when another one, at `held`,
+    /// already stands on its line: below it, clear of it lit.
+    #[must_use]
+    pub fn below(area: CanvasRect, held: CanvasRect) -> CanvasRect {
+        let top = held.y + held.h / 2.0 + HANDLE_LIT_PX.1 / 2.0 + HANDLES_GAP_PX;
+        let top = top.clamp(area.y, area.bottom());
+        CanvasRect::new(area.x, top, area.w, area.bottom() - top)
     }
 
     /// Where the line stands across its split.

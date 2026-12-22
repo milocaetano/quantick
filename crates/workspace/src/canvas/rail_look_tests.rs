@@ -83,33 +83,45 @@ fn the_handle_never_leaves_the_canvas() {
     }
 }
 
-/// The press is 24 px across the line whatever stands beside it. A click
+/// The press is 24 px across the line whatever stands beside it. It
 /// stays off the headers and strips an upright line runs past, and on a flat
 /// one, under tabs all along, takes the handle's own length.
 #[test]
-fn a_press_is_24_px_across_and_a_click_leaves_the_chrome_its_own() {
-    for (reach, from) in [
-        ([true, true], 388.0),
-        ([false, true], 400.0),
-        ([true, false], 376.0),
-    ] {
-        for flat in [false, true] {
-            let grab = rail(1, flat, 400.0, reach).grab();
+fn a_press_is_24_px_across_and_leaves_the_chrome_its_own() {
+    for flat in [false, true] {
+        let (low, high) = if flat {
+            (CANVAS.y, CANVAS.bottom())
+        } else {
+            (CANVAS.x, CANVAS.right())
+        };
+        for (reach, line, from) in [
+            ([true, true], 400.0, 400.0 - COLLAPSED_HIT_PX / 2.0),
+            ([false, true], low, low),
+            ([true, false], high, high - COLLAPSED_HIT_PX),
+        ] {
+            let press = rail(1, flat, line, reach).press(CANVAS);
             let (at, across, along) = if flat {
-                (grab.y, grab.h, grab.w)
+                (press.y, press.h, press.w)
             } else {
-                (grab.x, grab.w, grab.h)
+                (press.x, press.w, press.h)
             };
             assert_eq!((at, across), (from, COLLAPSED_HIT_PX), "{reach:?} {flat}");
-            assert_eq!(along, if flat { CANVAS.w } else { CANVAS.h });
+            assert_eq!(along, if flat { HANDLE_LIT_PX.1 } else { 610.0 });
         }
     }
-    let upright = rail(1, false, 400.0, [true, true]);
-    let click = upright.click(CANVAS);
-    assert_eq!((click.y, click.bottom()), (136.0, 746.0));
-    let flat = rail(1, true, 400.0, [true, true]);
-    assert_eq!(flat.click(CANVAS).w, HANDLE_LIT_PX.1);
-    assert_eq!(flat.click(CANVAS).h, COLLAPSED_HIT_PX);
+}
+
+/// A handle sent below another on its line clears it lit, and its press too.
+#[test]
+fn two_handles_on_one_line_never_overlap() {
+    let rail = rail(1, false, 44.0, [false, true]);
+    let first = rail.handle(CANVAS, true).rect;
+    let left = Rail::below(CANVAS, rail.handle(CANVAS, false).rect);
+    let second = rail.handle(left, true).rect;
+    assert!(second.y > first.bottom(), "{second:?} under {first:?}");
+    let press = rail.press(left);
+    assert!(press.y > first.bottom() && press.bottom() == rail.press(CANVAS).bottom());
+    assert_eq!(press.w, COLLAPSED_HIT_PX);
 }
 
 /// One, two and three charts folded side by side: one line, one handle that
