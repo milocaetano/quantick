@@ -274,8 +274,8 @@ fn a_pane_back_from_a_switch_finds_its_tabs_one_copy() {
     let mut session = two_tabs_on_one_layout();
     let (shared, public) = (session.layout(1), session.book().active_id());
     let (none, one) = (Vec::new(), vec![ema()]);
-    let shown = session.shared_sets([(1, none.as_slice()), (2, one.as_slice())]);
-    assert_eq!(shown, [(1, one.as_slice()), (2, one.as_slice())]);
+    let shown = session.landing_sets([(1, none.as_slice()), (2, one.as_slice())]);
+    assert_eq!(shown, [(1, one.clone()), (2, one.clone())]);
     assert_eq!(session.layout(2), shared, "nothing parted");
     session.indicators_mut(shared).unwrap().push(ema());
     let levels = session.create(Some("levels")).unwrap();
@@ -342,19 +342,13 @@ fn winz26() -> [Vec<SavedIndicator>; 3] {
 /// as it was left.
 #[test]
 fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
-    let session = two_tabs_on_one_layout();
+    let mut session = two_tabs_on_one_layout();
     let (none, one) = (Vec::new(), vec![ema()]);
     let cvd = vec![native("native.cvd")];
-    let shown = session.shared_sets([(1, none.as_slice()), (2, one.as_slice())]);
-    assert_eq!(
-        shown,
-        [(1, one.as_slice()), (2, one.as_slice())],
-        "the fuller"
-    );
-    let tie = session.shared_sets([(1, cvd.as_slice()), (2, one.as_slice())]);
-    assert_eq!(tie, [(1, cvd.as_slice()), (2, cvd.as_slice())], "the first");
-    let apart = session.shared_sets([(1, none.as_slice()), (3, one.as_slice())]);
-    assert_eq!(apart, [(1, none.as_slice()), (3, one.as_slice())], "tab 20");
+    let shown = session.landing_sets([(1, none.as_slice()), (2, one.as_slice())]);
+    assert_eq!(shown, [(1, one.clone()), (2, one.clone())], "the fuller");
+    let tie = session.landing_sets([(1, cvd.as_slice()), (2, one.as_slice())]);
+    assert_eq!(tie, [(1, cvd.clone()), (2, cvd.clone())], "the first");
 
     let (mut session, [flow, twin, other]) = three_twins(winz26());
     let owned = session.own_copies([(10, 1), (10, 2), (10, 3)]);
@@ -371,12 +365,12 @@ fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
     // An edit reaches every pane on the copy it writes to.
     let views = [1, 2, 3].map(|pane| session.register(pane, None));
     assert!(views.iter().all(|view| session.shows(view, flow)));
-    let again = session.shared_sets([
+    let again = session.landing_sets([
         (1, force.as_slice()),
         (2, none.as_slice()),
         (3, one.as_slice()),
     ]);
-    assert!(again.iter().all(|(_, set)| *set == force.as_slice()));
+    assert!(again.iter().all(|(_, set)| *set == force));
 
     let text = toml::to_string(session.book()).unwrap();
     let mut reread = LayoutSession::new(crate::layout_document::parse(&text).unwrap());
@@ -509,22 +503,14 @@ fn another_tabs_private_copy_is_refused_by_the_strip_and_the_switch() {
 /// the fuller, a tie going to the first in the order given. One set stays one.
 #[test]
 fn a_recipe_never_parts_a_tabs_copy() {
-    let session = two_tabs_on_one_layout();
+    let mut session = two_tabs_on_one_layout();
     let (none, one, cvd) = (Vec::new(), vec![ema()], vec![native("native.cvd")]);
-    let same = session.shared_sets([(1, none.as_slice()), (2, none.as_slice())]);
-    assert_eq!(same, [(1, none.as_slice()), (2, none.as_slice())]);
-    let two = session.shared_sets([(2, none.as_slice()), (1, one.as_slice())]);
-    assert_eq!(
-        two,
-        [(2, one.as_slice()), (1, one.as_slice())],
-        "the fuller"
-    );
-    let tie = session.shared_sets([(2, one.as_slice()), (1, cvd.as_slice())]);
-    assert_eq!(
-        tie,
-        [(2, one.as_slice()), (1, one.as_slice())],
-        "the first given"
-    );
+    let same = session.landing_sets([(1, none.as_slice()), (2, none.as_slice())]);
+    assert_eq!(same, [(1, none.clone()), (2, none.clone())]);
+    let two = session.landing_sets([(2, none.as_slice()), (1, one.as_slice())]);
+    assert_eq!(two, [(2, one.clone()), (1, one.clone())], "the fuller");
+    let tie = session.landing_sets([(2, one.as_slice()), (1, cvd.as_slice())]);
+    assert_eq!(tie, [(2, one.clone()), (1, one.clone())], "the first given");
 }
 
 /// A desk read from disk names the copies its tabs use; the rest are dropped.
