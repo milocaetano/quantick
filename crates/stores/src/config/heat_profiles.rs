@@ -72,6 +72,7 @@ pub(super) fn read_defined<'de, D: Deserializer<'de>>(
                 once_per_level: profile.once_per_level,
                 rank_rows: profile.rank_rows,
                 ramp,
+                lit_ramp: None,
             },
         );
     }

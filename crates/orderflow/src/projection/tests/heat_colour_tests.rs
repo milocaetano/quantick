@@ -12,8 +12,10 @@ use crate::config::theme::PaletteChoice;
 use crate::config::theme::{OrderflowRenderStyle, PRESENCE_ALPHA, heat_fill_parts};
 use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, btc_books, win_snapshot};
 
+/// In the colourful profile, whose rows read their largest level alone.
 fn heat_config(display_grouping: DisplayGrouping) -> HeatmapConfig {
     HeatmapConfig {
+        heat_profile: crate::heat_profile::COLOURFUL_HEAT_PROFILE,
         enabled: true,
         price_grouping: dec("5"),
         display_grouping,
@@ -484,7 +486,7 @@ fn zoom_never_recolours_a_level_under_adaptive_grouping() {
 fn a_real_deep_book_reads_calm_at_every_zoom() {
     let [bids, asks] = btc_books().swap_remove(0);
     let config = HeatmapConfig {
-        heat_profile: crate::heat_profile::CALM_HEAT_PROFILE,
+        heat_profile: crate::heat_profile::BLUISH_HEAT_PROFILE,
         ..heat_config(DisplayGrouping::Native)
     };
     let mut history = standing(config.clone(), &bids, &asks);

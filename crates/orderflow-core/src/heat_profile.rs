@@ -91,29 +91,44 @@ pub struct HeatProfile {
     /// The nine ramp colours at the legacy ramp stops; `None` paints the
     /// palette's own ramp.
     pub ramp: Option<[[u8; 3]; 9]>,
+    /// The same for a white ground, ground colour first and darker as size
+    /// grows; `None` paints the lit palette's own ramp there.
+    pub lit_ramp: Option<[[u8; 3]; 9]>,
 }
 
-/// The look every asset reads unless its config picks another: about two
-/// thirds of the book in the blue half (bands 1-9), a fifth in the green
+/// The colourful look: about two thirds of the book in the blue half (bands 1-9), a fifth in the green
 /// (10-11), a tenth in the yellow and orange (12-14), and the largest two in
 /// a hundred at the white top (15-16), on the palette's own ramp.
-pub const DEFAULT_HEAT_PROFILE: HeatProfile = HeatProfile {
+/// On white: teal, green, orange, then a dark red wall.
+pub const COLOURFUL_HEAT_PROFILE: HeatProfile = HeatProfile {
     band_ranks: BandRanks([
         700, 1400, 2200, 2900, 3600, 4300, 5100, 5800, 6500, 7600, 8600, 9100, 9500, 9800, 9950,
     ]),
     once_per_level: false,
     rank_rows: false,
     ramp: None,
+    lit_ramp: Some([
+        [0xff, 0xff, 0xff],
+        [0xe6, 0xf5, 0xf1],
+        [0xc8, 0xe8, 0xe2],
+        [0x93, 0xd3, 0xcf],
+        [0x55, 0xb8, 0x8a],
+        [0x9a, 0xa8, 0x1e],
+        [0xe0, 0x7b, 0x12],
+        [0xc2, 0x3a, 0x1e],
+        [0x6d, 0x0f, 0x1f],
+    ]),
 };
 
-/// A calm book for a deep venue whose tape rows group several levels (BTC:
-/// about six at the default zoom): nine levels in ten in the two bands
+/// The bluish look, every asset's until it picks another; tuned on a deep
+/// venue whose tape rows group several levels (BTC: about six at the default
+/// zoom): nine levels in ten in the two bands
 /// nearest the ground, the next one in forty in the dim blues (3-5), the
 /// largest two and a half in a hundred lit (6-16) and the largest one in
 /// two hundred at the cream top (15-16), on a navy-to-cream ramp. On the
 /// real BTCUSDT book a tape of six-level rows reads about three fifths dark,
-/// an eighth lit and a fiftieth white.
-pub const CALM_HEAT_PROFILE: HeatProfile = HeatProfile {
+/// an eighth lit and a fiftieth white. On white: pale blue to a navy wall.
+pub const BLUISH_HEAT_PROFILE: HeatProfile = HeatProfile {
     band_ranks: BandRanks([
         6000, 9000, 9350, 9550, 9750, 9800, 9840, 9870, 9890, 9910, 9920, 9935, 9945, 9950, 9975,
     ]),
@@ -130,17 +145,29 @@ pub const CALM_HEAT_PROFILE: HeatProfile = HeatProfile {
         [0xca, 0xe1, 0x99],
         [0xff, 0xf4, 0xdb],
     ]),
+    lit_ramp: Some([
+        [0xff, 0xff, 0xff],
+        [0xe8, 0xf0, 0xfa],
+        [0xd5, 0xe6, 0xf6],
+        [0xb3, 0xd2, 0xee],
+        [0x86, 0xb4, 0xde],
+        [0x57, 0x90, 0xc8],
+        [0x2f, 0x66, 0xa8],
+        [0x17, 0x3f, 0x7c],
+        [0x08, 0x1c, 0x45],
+    ]),
 };
 
-/// The profiles every config may name without defining them.
+/// The profiles every config may name without defining them. Files in use
+/// hold these names: `default` was named when the colourful look was one.
 pub const BUILT_IN_HEAT_PROFILES: [(&str, HeatProfile); 2] = [
-    ("default", DEFAULT_HEAT_PROFILE),
-    ("calm", CALM_HEAT_PROFILE),
+    ("default", COLOURFUL_HEAT_PROFILE),
+    ("calm", BLUISH_HEAT_PROFILE),
 ];
 
 impl Default for HeatProfile {
     fn default() -> Self {
-        DEFAULT_HEAT_PROFILE
+        BLUISH_HEAT_PROFILE
     }
 }
 

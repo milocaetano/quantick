@@ -124,10 +124,11 @@ key_env = "OPENAI_API_KEY"
 #                   first letter on a neutral disc.
 #   symbol_heat_profiles — optional: per asset, keyed like
 #                   symbol_bubble_presets, the heat profile its book reads
-#                   in: "default" (every asset without a key) or "calm"
-#                   (most of a deep book dark, its largest levels lit, on a
-#                   navy-to-cream ramp over any palette), or a profile this
-#                   file defines as a top-level table:
+#                   in until the trader picks colours in the L2 settings:
+#                   "calm" (Bluish, every asset without a key: most of a deep
+#                   book dark, its largest levels lit, on a navy-to-cream ramp
+#                   over any palette), "default" (Colourful, the palette's own
+#                   ramp), or a profile this file defines as a top-level table:
 #                     [heat_profiles.<name>]
 #                     band_cuts      — fifteen rising shares between 0 and 1:
 #                                      the share of the book's levels at or
@@ -180,9 +181,6 @@ symbol_bubble_presets = { "BTCUSDT" = "Crypto default", "ETHUSDT" = "Crypto defa
 symbol_asset_modes = { "BTCUSDT" = { quantity_unit = "BTC", look_key = "BTCUSDT" }, "ETHUSDT" = { quantity_unit = "ETH" } }
 symbol_widgets = { "BTCUSDT" = { tick = "0.50", notional_unit = "usd", big_trade_min = 250000 } }
 symbol_icons = { "BTC*" = { glyph = "B", colour = "#F7931A" }, "ETHUSDT" = { glyph = "Ξ", colour = "#627EEA" } }
-# A deep book whose tape rows group several levels reads calm (user decision
-# 2026-12-16); B3 assets keep the default look.
-symbol_heat_profiles = { "BTCUSDT" = "calm" }
 # The default open: timeframe context beside the flow chart, side by side
 # (user decision 2026-08-06). Remove the key to open on the flow pane alone.
 default_layout = "time+flow"
@@ -206,7 +204,6 @@ symbol_bubble_presets = { "BTCUSDT.p" = "Crypto default" }
 symbol_asset_modes = { "BTCUSDT.p" = { quantity_unit = "BTC" } }
 symbol_widgets = { "BTCUSDT.p" = { tick = "0.50", notional_unit = "usd", big_trade_min = 250000 } }
 symbol_icons = { "BTC*" = { glyph = "B", colour = "#F7931A" } }
-symbol_heat_profiles = { "BTCUSDT.p" = "calm" }
 default_layout = "time+flow"
 default_bars = "tick:50"
 

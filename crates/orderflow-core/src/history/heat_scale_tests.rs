@@ -1,6 +1,6 @@
 use super::*;
 use crate::capture::{CaptureConfig, IntensityMode};
-use crate::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE, HeatProfile};
+use crate::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE, HeatProfile};
 use crate::history::fixtures::{
     WIN_ASKS, WIN_BIDS, WIN_TOUCH, btc_books, mt5_win_books, win_snapshot,
 };
@@ -14,13 +14,13 @@ fn win_sample() -> Vec<Decimal> {
         .collect()
 }
 
-/// The default profile's cuts.
-const DEFAULT: BandRanks = DEFAULT_HEAT_PROFILE.band_ranks;
-/// The calm profile's cuts.
-const CALM: BandRanks = CALM_HEAT_PROFILE.band_ranks;
+/// The colourful profile's cuts, which these goldens were measured in.
+const COLOURFUL: BandRanks = COLOURFUL_HEAT_PROFILE.band_ranks;
+/// The bluish profile's cuts.
+const BLUISH: BandRanks = BLUISH_HEAT_PROFILE.band_ranks;
 
 fn win_scale() -> HeatScale {
-    HeatScale::from_sample(win_sample(), DEFAULT).unwrap()
+    HeatScale::from_sample(win_sample(), COLOURFUL).unwrap()
 }
 
 #[test]
@@ -35,17 +35,17 @@ fn heat_scale_golden() {
                 129, 132, 134, 136, 137, 139, 140, 141, 143, 145, 147, 147, 149, 152, 164
             ],
             wall: 160,
-            ranks: DEFAULT,
+            ranks: COLOURFUL,
         }
     );
-    assert_eq!(HeatScale::from_sample(Vec::new(), DEFAULT), None);
+    assert_eq!(HeatScale::from_sample(Vec::new(), COLOURFUL), None);
     assert_eq!(
-        HeatScale::from_sample(vec![Decimal::ZERO, Decimal::from(-1)], DEFAULT),
+        HeatScale::from_sample(vec![Decimal::ZERO, Decimal::from(-1)], COLOURFUL),
         None
     );
 
     // The pinned scale at gamma 1: sixteen equal log steps under the maximum.
-    let pinned = HeatScale::pinned(Decimal::from(1024), 1.0, DEFAULT).unwrap();
+    let pinned = HeatScale::pinned(Decimal::from(1024), 1.0, COLOURFUL).unwrap();
     assert_eq!(
         (pinned.cuts[0], pinned.cuts[7], pinned.wall),
         (73, 115, 157)
@@ -53,13 +53,14 @@ fn heat_scale_golden() {
     assert_eq!(pinned.band(1024.0), 16);
     assert_eq!(pinned.band(1024.0 / 64.0), 1);
     assert_eq!(pinned.band(1024.0 / 8.0), 8);
-    assert_eq!(HeatScale::pinned(Decimal::ZERO, 1.0, DEFAULT), None);
+    assert_eq!(HeatScale::pinned(Decimal::ZERO, 1.0, COLOURFUL), None);
 }
 
 #[test]
 fn the_scale_is_measured_on_the_whole_newest_book() {
     let mut history = LiquidityHistory::new(CaptureConfig {
         price_grouping: Decimal::from(5),
+        heat_profile: COLOURFUL_HEAT_PROFILE,
         ..CaptureConfig::default()
     });
     assert_eq!(HeatScale::measure(&history), None);
@@ -134,7 +135,7 @@ fn each_stretch_of_the_ramp_holds_its_share_of_the_book() {
         .chain(&asks[..NEAR_LEVELS])
         .map(|size| Decimal::try_from(*size).unwrap())
         .collect();
-    let deep = HeatScale::from_sample(near, DEFAULT).unwrap();
+    let deep = HeatScale::from_sample(near, COLOURFUL).unwrap();
     let win_sides: [Vec<f64>; 2] =
         [&WIN_BIDS[..], &WIN_ASKS[..]].map(|side| side.iter().map(|s| f64::from(*s)).collect());
     for (book, scale, sides, tolerance) in [
@@ -188,7 +189,7 @@ fn the_calm_profile_reads_calm_and_its_largest_levels_stand_out() {
             .flatten()
             .flatten()
             .map(|size| Decimal::from(*size));
-        let scale = HeatScale::from_sample(sample.collect(), CALM).unwrap();
+        let scale = HeatScale::from_sample(sample.collect(), BLUISH).unwrap();
         let bands: Vec<u32> = books
             .iter()
             .flatten()
@@ -209,13 +210,13 @@ fn the_calm_profile_reads_calm_and_its_largest_levels_stand_out() {
             .flatten()
             .map(|size| Decimal::from(*size))
             .collect(),
-        CALM,
+        BLUISH,
     )
     .unwrap();
     for wall in [55_000, 90_000, 300_000] {
         assert_eq!(deep.band(f64::from(wall)), 16, "{wall}");
     }
-    let win = HeatScale::from_sample(win_sample(), CALM).unwrap();
+    let win = HeatScale::from_sample(win_sample(), BLUISH).unwrap();
     assert_eq!(win.band(1_213.0), 16);
 }
 
@@ -238,16 +239,16 @@ fn a_larger_level_never_reads_cooler() {
 
     // A book of one size has no ranks to tell apart: it reads mid-ramp, and
     // only a level well over it is a wall.
-    let flat = HeatScale::from_sample(vec![Decimal::from(400); 80], DEFAULT).unwrap();
+    let flat = HeatScale::from_sample(vec![Decimal::from(400); 80], COLOURFUL).unwrap();
     assert_eq!(flat.band(400.0), 7);
     assert_eq!(flat.band(700.0), 16);
 
     // Under the calm profile the median level reads at the ground, the
     // book's largest regular level lit, and a flat book stands nothing out.
-    let calm = HeatScale::from_sample(win_sample(), CALM).unwrap();
+    let calm = HeatScale::from_sample(win_sample(), BLUISH).unwrap();
     assert_eq!(calm.intensity(430.0), 1.0 / 16.0);
     assert!(calm.band(980.0) >= 6);
-    let flat = HeatScale::from_sample(vec![Decimal::from(400); 80], CALM).unwrap();
+    let flat = HeatScale::from_sample(vec![Decimal::from(400); 80], BLUISH).unwrap();
     assert_eq!(flat.band(400.0), 1);
     assert_eq!(flat.band(700.0), 16);
 }
@@ -282,6 +283,7 @@ fn deep_snapshot(count: usize, far: usize, far_size: u32, wall: u32) -> BookSnap
 fn measured(snapshot: BookSnapshot) -> Option<HeatScale> {
     let mut history = LiquidityHistory::new(CaptureConfig {
         price_grouping: Decimal::from(5),
+        heat_profile: COLOURFUL_HEAT_PROFILE,
         ..CaptureConfig::default()
     });
     history.install_snapshot(0, 1, snapshot).unwrap();
@@ -305,14 +307,14 @@ fn the_scale_ignores_the_book_beyond_the_near_band() {
     let near = measured(deep_snapshot(NEAR_LEVELS, 0, 0, 0)).unwrap();
     let deep = deep_snapshot(NEAR_LEVELS, 1_600, 1, 100_000);
     assert_ne!(
-        HeatScale::from_sample(sizes(&deep), DEFAULT),
+        HeatScale::from_sample(sizes(&deep), COLOURFUL),
         Some(near),
         "the far book must be able to move a whole-book scale"
     );
     assert_eq!(measured(deep), Some(near));
     for count in [WIN_BIDS.len(), NEAR_LEVELS] {
         let snapshot = deep_snapshot(count, 0, 0, 0);
-        let whole = HeatScale::from_sample(sizes(&snapshot), DEFAULT);
+        let whole = HeatScale::from_sample(sizes(&snapshot), COLOURFUL);
         assert_eq!(measured(snapshot), whole, "{count} levels a side");
     }
 }
@@ -322,7 +324,7 @@ fn the_scale_ignores_the_book_beyond_the_near_band() {
 /// change colour at once and the book would blink.
 #[test]
 fn a_wall_that_comes_and_goes_does_not_move_the_scale() {
-    for profile in [DEFAULT_HEAT_PROFILE, CALM_HEAT_PROFILE] {
+    for profile in [COLOURFUL_HEAT_PROFILE, BLUISH_HEAT_PROFILE] {
         let history = blinking_wall(profile);
         let scales: Vec<_> = (0..6)
             .map(|update| history.heat_scale_at(SCALE_STEP_MS * update))
@@ -339,14 +341,14 @@ fn a_wall_that_comes_and_goes_does_not_move_the_scale() {
 #[test]
 fn a_new_profile_reads_the_retained_book_in_its_own_cuts_at_once() {
     let mut history = win_history();
-    assert_eq!(history.heat_scale_at(0).unwrap().ranks, DEFAULT);
+    assert_eq!(history.heat_scale_at(0).unwrap().ranks, COLOURFUL);
     let calm = CaptureConfig {
-        heat_profile: CALM_HEAT_PROFILE,
+        heat_profile: BLUISH_HEAT_PROFILE,
         ..history.config.clone()
     };
     history.update_config(calm).unwrap();
     let scale = history.heat_scale_at(0).unwrap();
-    assert_eq!(scale.ranks, CALM);
+    assert_eq!(scale.ranks, BLUISH);
     assert_eq!(Some(scale), HeatScale::measure(&history));
 }
 
@@ -378,6 +380,7 @@ fn blinking_wall(heat_profile: HeatProfile) -> LiquidityHistory {
 fn win_history() -> LiquidityHistory {
     let mut history = LiquidityHistory::new(CaptureConfig {
         price_grouping: Decimal::from(5),
+        heat_profile: COLOURFUL_HEAT_PROFILE,
         ..CaptureConfig::default()
     });
     history
@@ -494,7 +497,7 @@ fn a_pinned_maximum_and_a_new_grid_replace_the_measured_scale() {
     history.update_config(pinned.clone()).unwrap();
     assert_eq!(
         history.heat_scale_at(0),
-        HeatScale::pinned(Decimal::from(1000), pinned.gamma, DEFAULT)
+        HeatScale::pinned(Decimal::from(1000), pinned.gamma, COLOURFUL)
     );
     pinned.intensity_mode = IntensityMode::BookScale;
     history.update_config(pinned).unwrap();
@@ -510,7 +513,7 @@ fn pruning_keeps_the_scale_in_force_at_the_cutoff() {
     let step = |q: i32| HeatScale {
         cuts: [q; 15],
         wall: q + 10,
-        ranks: DEFAULT,
+        ranks: COLOURFUL,
     };
     let mut log = HeatScaleLog::default();
     for (at, q) in [
@@ -540,7 +543,7 @@ fn a_wide_row_is_ranked_among_rows_of_as_many_levels() {
     let sample = (0..1_000)
         .map(|index| Decimal::try_from(size(index)).unwrap())
         .collect();
-    let scale = HeatScale::from_sample(sample, CALM).unwrap();
+    let scale = HeatScale::from_sample(sample, BLUISH).unwrap();
     for level in [size(0), size(600), size(950), size(995)] {
         assert_eq!(scale.row_band(level, 1), scale.band(level));
         assert!(scale.row_band(level, 50) <= scale.band(level), "{level}");
@@ -558,7 +561,7 @@ fn a_wide_row_is_ranked_among_rows_of_as_many_levels() {
 #[test]
 fn the_revision_moves_only_when_a_step_comes_or_goes() {
     fn scale(maximum: i64) -> HeatScale {
-        HeatScale::pinned(maximum.into(), 1.0, DEFAULT_HEAT_PROFILE.band_ranks).unwrap()
+        HeatScale::pinned(maximum.into(), 1.0, COLOURFUL_HEAT_PROFILE.band_ranks).unwrap()
     }
     type Change = fn(&mut HeatScaleLog);
     let changes: [(&str, Change, bool); 6] = [

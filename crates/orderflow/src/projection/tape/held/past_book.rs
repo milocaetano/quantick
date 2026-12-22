@@ -34,6 +34,7 @@ pub(crate) fn read_book(
     (heat.lead_ms, heat.lead_capped) = (lead_ms, lead_capped);
     heat.bbo_lines = crate::projection::past_bbo_lines(history, from_ms, until_ms);
     let config = history.config();
+    heat.heat_profile = Some(config.heat_profile);
     if !config.lane_depth_drawn() || until_ms <= from_ms {
         return heat;
     }

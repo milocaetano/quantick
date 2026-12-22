@@ -25,6 +25,10 @@
 //! those is here. The sixth, the settings panel's state, reads the tab and not
 //! a pane, painted or not.
 
+use crate::heatmap_look_set::{colours_choice, model_choice};
+use quantick_control_wire::heatmap_look_set::{HeatColoursChoice, HeatModelChoice};
+use quantick_orderflow::HeatColours;
+
 mod constants;
 mod flow_execution;
 pub use flow_execution::FlowExecutionSnapshot;
@@ -661,6 +665,14 @@ pub struct HeatmapStateSnapshot {
     pub opacity: Option<CanonicalDecimal>,
     #[schemars(extend("x-unit" = "ratio"))]
     pub gamma: Option<CanonicalDecimal>,
+    /// The colours on screen; absent for a profile the app config defines.
+    #[serde(default)]
+    pub colours: Option<HeatColoursChoice>,
+    /// The colours chosen for the asset; `config` when none are.
+    #[serde(default)]
+    pub colours_choice: Option<HeatColoursChoice>,
+    #[serde(default)]
+    pub model: Option<HeatModelChoice>,
     pub show_aggressions: bool,
 }
 
@@ -676,6 +688,10 @@ impl HeatmapStateSnapshot {
             display_grouping: display_grouping_name(config.display_grouping),
             opacity: canonical_f32(config.opacity, SETTING_DECIMAL_PLACES),
             gamma: canonical_f32(config.gamma, SETTING_DECIMAL_PLACES),
+            colours: HeatColours::of(config.heat_profile)
+                .map(|colours| colours_choice(Some(colours))),
+            colours_choice: Some(colours_choice(config.heat_colours)),
+            model: Some(model_choice(config)),
             show_aggressions: config.show_aggressions,
         }
     }

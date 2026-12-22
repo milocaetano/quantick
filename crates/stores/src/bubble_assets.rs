@@ -12,7 +12,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use quantick_orderflow::{HeatmapConfig, LaneFold};
+use quantick_orderflow::{HeatColours, HeatmapConfig, LaneFold};
 
 use crate::bubble_presets::BubblePreset;
 use crate::versioned_store::{self, Opened};
@@ -61,12 +61,27 @@ pub struct AssetBubbles {
         skip_serializing_if = "std::clone::Clone::clone"
     )]
     pub fold_market_closed: bool,
+    /// The heat colours the trader chose. Absent follows the app config; a
+    /// value this build does not know reads absent, and the file still loads.
+    #[serde(
+        default,
+        deserialize_with = "known_colours",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub heat_colours: Option<HeatColours>,
     /// Every panel value, named after the preset it started from.
     pub look: BubblePreset,
 }
 
 fn fold_market_closed_default() -> bool {
     true
+}
+
+fn known_colours<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<HeatColours>, D::Error> {
+    let value = toml::Value::deserialize(deserializer)?;
+    Ok(HeatColours::deserialize(value).ok())
 }
 
 impl AssetBubbles {
@@ -81,6 +96,7 @@ impl AssetBubbles {
             flow_ignore_opening: false,
             fold: LaneFold::Open,
             fold_market_closed: true,
+            heat_colours: None,
             look: BubblePreset::capture(&preset.name, &config),
         }
     }

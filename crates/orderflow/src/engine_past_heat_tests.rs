@@ -794,7 +794,12 @@ fn a_truncation_before_the_held_window_recolours_nothing_drawn() {
     };
     let trades = &tape()[..350];
     let retention_ms = 45_000;
-    let (mut engine, mut clock) = session_with(&[], config(retention_ms));
+    // In the colourful cuts, where the level reads above the lowest band.
+    let config = HeatmapConfig {
+        heat_profile: crate::heat_profile::COLOURFUL_HEAT_PROFILE,
+        ..config(retention_ms)
+    };
+    let (mut engine, mut clock) = session_with(&[], config);
     // A level dated on the opening scale, then a wall that moves the scale
     // on, and the level leaving inside the window held below.
     update(&mut engine, &mut clock, vec![level(94, 30)]);
@@ -1058,4 +1063,46 @@ fn a_read_over_other_bands_crossfades_in() {
         );
         assert!(!placed.fading(), "{row}: the fade ends");
     }
+}
+
+/// A colour switch keeps the held tape and the frame published, reads both
+/// again in the new colours, and gives one level the same colour live and
+/// held, in either look.
+#[test]
+fn a_colour_switch_repaints_live_and_held_alike_and_drops_neither() {
+    use crate::config::HeatColours;
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let end_ms = latest(&trades) - WINDOW_MS / 2;
+    let mut seen = Vec::new();
+    for colours in [HeatColours::Bluish, HeatColours::Colourful] {
+        let mut look = engine.config.clone();
+        look.heat_colours = Some(colours);
+        look.heat_profile = colours.profile();
+        let held = engine.view.held.is_some();
+        engine.apply_visual_config(look);
+        assert_eq!(engine.view.held.is_some(), held, "the held tape stays");
+        assert_eq!(engine.last_frame.is_some(), held, "and the frame");
+
+        let (past, slots) = panned(&mut engine, &trades, end_ms);
+        let heat = past.heat.placed(end_ms, past.window_ms, slots);
+        let live = engine
+            .last_frame
+            .clone()
+            .expect("a frame")
+            .projection
+            .clone();
+        for drawn in [&heat, &*live] {
+            assert_eq!(drawn.heat_profile, Some(colours.profile()));
+        }
+        for wall in [RestingSide::Bid, RestingSide::Ask] {
+            let ink = |heat: &HeatmapProjection| side(heat, wall)[0].intensity;
+            assert_eq!(ink(&heat), ink(&live), "{colours:?} {wall:?}");
+        }
+        seen.push(past);
+    }
+    let [bluish, colourful] = &seen[..] else {
+        panic!("two looks")
+    };
+    assert!(!Arc::ptr_eq(&bluish.heat, &colourful.heat), "read again");
 }

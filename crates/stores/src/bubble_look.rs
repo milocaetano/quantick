@@ -195,6 +195,7 @@ impl BubbleLook {
             flow_ignore_opening,
             fold: self.old_tape_kept(config),
             fold_market_closed: config.live_lane.fold_market_closed,
+            heat_colours: config.heat_colours,
             look: BubblePreset::capture(&self.look_name, config),
         }
     }
@@ -237,6 +238,7 @@ impl BubbleLook {
             }
         }
         config.live_lane.fold_market_closed = settings.fold_market_closed;
+        config.heat_colours = settings.heat_colours;
         config.show_aggressions = settings.bubbles;
         self.held.wear(config);
         self.look_name.clone_from(&settings.look.name);
@@ -535,15 +537,17 @@ impl BubbleLook {
 }
 
 /// Dress `config` in a whole-preset pick: its spheres only when `spheres`,
-/// else the look keeps the spheres it wears.
+/// else the look keeps the spheres it wears. The heat's model stays: it is the
+/// L2 settings' choice, not a bubble look's.
 fn dress(
     preset: &BubblePreset,
     config: &mut HeatmapConfig,
     spheres: bool,
     appearance: &quantick_appearance::orderflow::OrderflowAppearance,
 ) {
-    let worn = config.volume_dots.tick_bubbles;
+    let (worn, model) = (config.volume_dots.tick_bubbles, config.heat_model());
     preset.apply_to(config);
+    config.set_heat_model(model);
     // A palette bound to the lit flow pane is that pane's, never a look's.
     if config.palette == quantick_orderflow::config::theme::PaletteChoice::Inherited
         && !appearance.surface_bound

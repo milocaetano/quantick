@@ -1,7 +1,7 @@
 //! Validated whole-look application and bounded picker discovery.
 use super::BubbleLook;
 use crate::StoreError;
-use quantick_orderflow::HeatmapConfig;
+use quantick_orderflow::{HeatModel, HeatmapConfig};
 
 pub const PRESET_PAGE_MAX: usize = 64;
 
@@ -67,6 +67,16 @@ impl BubbleLook {
         Ok(true)
     }
 
+    /// The heat's model the bound asset opens on, for the L2 reset.
+    #[must_use]
+    pub fn factory_heat_model(&self) -> HeatModel {
+        let mut config = HeatmapConfig::default();
+        if let Some(binding) = &self.asset {
+            binding.factory_look(&self.presets).apply_to(&mut config);
+        }
+        config.heat_model()
+    }
+
     /// The panel's reset: put the bound asset's factory look
     /// ([`AssetBinding::factory_look`]) on `config`; tape-only, the pane's view,
     /// stays. Unbound, the code defaults are restored. Returns whether anything
@@ -91,6 +101,7 @@ impl BubbleLook {
         let mut desired = config.clone();
         look.apply_to(&mut desired);
         desired.live_lane.tape_only = config.live_lane.tape_only;
+        desired.set_heat_model(config.heat_model());
         desired.sanitize();
         let named = if look.name.is_empty() {
             "the default look".to_owned()

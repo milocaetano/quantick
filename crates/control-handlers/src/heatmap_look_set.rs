@@ -10,9 +10,10 @@ use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::heatmap_look_set::{
-    HEATMAP_LOOK_SET, HeatmapLookSetInput, HeatmapLookSetResult,
+    HEATMAP_LOOK_SET, HeatColoursChoice, HeatModelChoice, HeatmapLookSetInput, HeatmapLookSetResult,
 };
 use quantick_control_wire::tape_view::SETTING_DECIMAL_PLACES;
+use quantick_orderflow::{HeatColours, HeatModel, HeatmapConfig};
 
 pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
@@ -43,7 +44,7 @@ fn answer<P: FlowConfigPane + ?Sized>(
 ) -> Result<HeatmapLookSetResult, ControlError> {
     let opacity = input.opacity.as_ref().map(number).transpose()?;
     let gamma = input.gamma.as_ref().map(number).transpose()?;
-    let mut kept = (0.0, 0.0);
+    let mut kept = HeatmapConfig::default();
     let changed = flow_door::edit(pane, |config| {
         if let Some(opacity) = opacity {
             config.opacity = opacity;
@@ -51,16 +52,50 @@ fn answer<P: FlowConfigPane + ?Sized>(
         if let Some(gamma) = gamma {
             config.gamma = gamma;
         }
+        if let Some(colours) = input.colours {
+            config.heat_colours = chosen(colours);
+        }
+        if let Some(model) = input.model {
+            config.set_heat_model(match model {
+                HeatModelChoice::Detailed => HeatModel::Detailed,
+                HeatModelChoice::Smoothed => HeatModel::Smoothed,
+            });
+        }
         config.sanitize();
-        kept = (config.opacity, config.gamma);
+        kept.clone_from(config);
     })?;
     Ok(HeatmapLookSetResult {
         tab_id: input.tab_id,
         pane_id: input.pane_id,
-        opacity: decimal(kept.0)?,
-        gamma: decimal(kept.1)?,
+        opacity: decimal(kept.opacity)?,
+        gamma: decimal(kept.gamma)?,
+        colours: colours_choice(kept.heat_colours),
+        model: model_choice(&kept),
         changed,
     })
+}
+
+const fn chosen(colours: HeatColoursChoice) -> Option<HeatColours> {
+    match colours {
+        HeatColoursChoice::Bluish => Some(HeatColours::Bluish),
+        HeatColoursChoice::Colourful => Some(HeatColours::Colourful),
+        HeatColoursChoice::Config => None,
+    }
+}
+
+pub(crate) const fn colours_choice(colours: Option<HeatColours>) -> HeatColoursChoice {
+    match colours {
+        Some(HeatColours::Bluish) => HeatColoursChoice::Bluish,
+        Some(HeatColours::Colourful) => HeatColoursChoice::Colourful,
+        None => HeatColoursChoice::Config,
+    }
+}
+
+pub(crate) fn model_choice(config: &HeatmapConfig) -> HeatModelChoice {
+    match config.heat_model() {
+        HeatModel::Detailed => HeatModelChoice::Detailed,
+        HeatModel::Smoothed => HeatModelChoice::Smoothed,
+    }
 }
 
 fn number(value: &CanonicalDecimal) -> Result<f32, ControlError> {

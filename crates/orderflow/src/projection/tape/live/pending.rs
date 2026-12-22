@@ -444,6 +444,7 @@ pub(in crate::projection) fn project_suffix<'t>(
 /// copied.
 fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
     HeatmapProjection {
+        heat_profile: frame.heat_profile,
         enabled: frame.enabled,
         floored_quantity: frame.floored_quantity,
         summarized: frame.summarized,

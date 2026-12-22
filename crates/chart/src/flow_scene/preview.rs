@@ -26,7 +26,9 @@ use quantick_orderflow::config::painting::{
     PREVIEW_LARGE_PRINT_SIZE, PREVIEW_MATCHED_FRACTION, PREVIEW_SMALL_PRINT_SIZE,
     PREVIEW_SUMMARY_BUY_SHARE,
 };
-use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_unit};
+use quantick_orderflow::config::theme::{
+    OrderflowRenderStyle, Palette, finite_unit, heat_fill_parts,
+};
 
 /// The legend's and the title's font size, in points.
 const TITLE_FONT_PX: f32 = 10.0;
@@ -142,8 +144,12 @@ fn resting_walls(input: &PreviewInput<'_>, opacity: f32) -> ScenePrim {
     let mut quads = Quads::default();
     for (y, height, x0, x1, intensity, side) in crate::flow_words::preview::WALLS {
         let band = input.normalized_rect(x0, x1, y - height / 2.0, y + height / 2.0);
-        let rgb = style.resting_rgb(side, intensity);
-        let alpha = opacity.clamp(0.0, 1.0) * 0.94;
+        // The chart's own pipeline, so the sample shows the look chosen.
+        let opacity = opacity.clamp(0.0, 1.0);
+        let Some((rgb, alpha)) = heat_fill_parts(style, side, intensity, intensity * opacity)
+        else {
+            continue;
+        };
         let glow = [band[0], band[1] - 0.7, band[2], band[3] + 0.7];
         let glow_ink = rgba(rgb, alpha * style.edge_glow);
         quads.gradient_rect(glow, glow_ink, glow_ink);
