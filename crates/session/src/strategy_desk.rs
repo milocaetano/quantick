@@ -33,7 +33,7 @@ use quantick_engine::{Bar, Side};
 use quantick_strategy::anchors::AnchoredInstance;
 use quantick_strategy::presets::CompiledPreset;
 use quantick_strategy::runner::placement_or_hold;
-use quantick_strategy::script::{ScriptInstance, ScriptState, WARMUP_BARS};
+use quantick_strategy::script::{ArmSpec, ScriptInstance, ScriptState, WARMUP_BARS};
 use quantick_strategy::{ArmedStrategy, ForceTrigger, Region};
 use rust_decimal::Decimal;
 
@@ -371,7 +371,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                     id: InstanceRef::Script(script.id),
                     name: script.script.clone(),
                     state,
-                    link: match script.placement.drawing() {
+                    link: match script.spec().placement.drawing() {
                         Some(drawing) => DeskLink::Drawing {
                             drawing,
                             name: name_of(pane_id, drawing),
@@ -566,7 +566,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         let (pane_id, drawing) = match *located {
             Located::Script { pane_id, index } => {
                 let pane = self.located_pane(pane_id);
-                (pane_id, pane.scripts[index].placement.drawing())
+                (pane_id, pane.scripts[index].spec().placement.drawing())
             }
             Located::Drawn { pane_id, index } => {
                 let pane = self.located_pane(pane_id);
@@ -592,12 +592,10 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         match located {
             Located::Script { pane_id, index } => {
                 let held = &self.located_pane(pane_id).scripts[index];
-                let (script, side, placement) = (held.id, held.side(), held.placement);
-                let (action, repeat) = (held.action(), held.repeat());
+                let (script, spec) = (held.id, held.spec());
                 let source = self.desk.scripts.get(&script).ok_or(NO_SUCH)?;
                 let warm = warmup(pane_id, WARMUP_BARS);
-                let armed = ScriptInstance::arm(script, source, side, placement, &warm, action)
-                    .with_repeat(repeat);
+                let armed = ScriptInstance::arm(script, source, spec, &warm);
                 self.pane_at(pane_id).scripts[index] = armed;
                 self.desk.paused_scripts.remove(&script);
             }
@@ -623,14 +621,12 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         match located {
             Located::Script { pane_id, index } => {
                 let held = &self.located_pane(pane_id).scripts[index];
-                let (side, placement, action) = (held.side(), held.placement, held.action());
-                let repeat = held.repeat();
+                let spec = held.spec();
                 let source = self.desk.scripts.get(&held.id).ok_or(NO_SUCH)?.clone();
                 let copy = self.next_script_id;
                 self.next_script_id += 1;
                 let warm = warmup(pane_id, WARMUP_BARS);
-                let armed = ScriptInstance::arm(copy, &source, side, placement, &warm, action)
-                    .with_repeat(repeat);
+                let armed = ScriptInstance::arm(copy, &source, spec, &warm);
                 self.pane_at(pane_id).scripts.push(armed);
                 self.desk.record_script(copy, source);
                 self.desk.paused_scripts.insert(copy);
@@ -677,7 +673,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                     row,
                     description: script.title().to_owned(),
                     side: instance.side(),
-                    placement: instance.placement,
+                    placement: instance.spec().placement,
                     inputs: script.inputs(),
                     fires_today,
                     code: Some(script.source().to_owned()),
@@ -727,12 +723,13 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let script = self.desk.scripts.get(&held.id)?;
                 // Alarm-only whatever the instance does: a marker is where
                 // the signal fired, and a replay places nothing.
-                let (side, placement) = (held.side(), held.placement);
-                let mut copy =
-                    ScriptInstance::arm(0, script, side, placement, &[], SignalAction::Alarm)
-                        .with_repeat(held.repeat());
+                let spec = ArmSpec {
+                    action: SignalAction::Alarm,
+                    ..held.spec()
+                };
+                let mut copy = ScriptInstance::arm(0, script, spec, &[]);
                 for (slot, (bar, poc)) in bars.iter().enumerate() {
-                    let resolved = held.placement.resolve(|drawing| band(drawing, slot));
+                    let resolved = spec.placement.resolve(|drawing| band(drawing, slot));
                     let now_ms = u64::try_from(bar.close_time).unwrap_or_default();
                     if copy
                         .on_closed_bar(bar, *poc, resolved.as_ref(), &mut NoAccount, now_ms)

@@ -6,7 +6,7 @@ use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::CAPABILITY_VERSION;
 use quantick_engine::BarSpec;
-use quantick_session::script_strategies::{ScriptArm, ScriptPlacement, SignalAction};
+use quantick_session::script_strategies::{ArmSpec, ScriptArm, SignalAction};
 use quantick_session::strategies::TabStrategies;
 use serde_json::{Value, json};
 
@@ -100,10 +100,7 @@ fn arm_steady(window: &mut Window, pane_id: u64) {
         script: "steady.pine",
         source: STEADY,
         runtime: None,
-        side: Side::Buy,
-        place: ScriptPlacement::Anywhere,
-        action: SignalAction::Alarm,
-        repeat: quantick_session::script_strategies::RepeatPolicy::OncePerBar,
+        spec: ArmSpec::alarm(Side::Buy),
     };
     let armed = window.strategies.arm_script(request, |_| Vec::new());
     armed.expect("the fixture arms");

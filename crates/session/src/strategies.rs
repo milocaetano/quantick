@@ -134,8 +134,7 @@ impl<D: Copy + PartialEq> PaneStrategies<D> {
     fn halt_orphan_scripts(&mut self, exists: impl Fn(D) -> bool) -> Vec<Command> {
         let mut owed = Vec::new();
         for script in &mut self.scripts {
-            if script
-                .placement
+            if (script.spec().placement)
                 .drawing()
                 .is_some_and(|drawing| !exists(drawing))
             {
@@ -542,8 +541,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                         continue;
                     }
                     script.refresh_ticket(ticket);
-                    let resolved =
-                        (script.placement).resolve(|drawing| region(id, drawing, close.slot));
+                    let resolved = (script.spec().placement)
+                        .resolve(|drawing| region(id, drawing, close.slot));
                     let rang = script.on_closed_bar(
                         &close.bar,
                         close.poc,

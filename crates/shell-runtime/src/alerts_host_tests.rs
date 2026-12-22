@@ -20,7 +20,7 @@ use rust_decimal::Decimal;
 
 use quantick_alerts::delivery::AlertState;
 use quantick_engine::Side;
-use quantick_session::script_strategies::{RepeatPolicy, ScriptArm, ScriptPlacement, SignalAction};
+use quantick_session::script_strategies::{ArmSpec, ScriptArm};
 use quantick_stores::alerts::Notice;
 use quantick_workspace::arrangement::{Arrangement, TabId};
 use quantick_workspace::lifetime::WorkspaceId;
@@ -203,10 +203,7 @@ fn an_armed_script_ring_reaches_the_history_the_journal_and_a_toast() {
         script: "every_bar.js",
         source: "indicator('Every bar');\nalert('close ' + close[0], { side: 'buy' });",
         runtime: Some(script_runtime()),
-        side: Side::Buy,
-        place: ScriptPlacement::Anywhere,
-        action: SignalAction::Alarm,
-        repeat: RepeatPolicy::OncePerBar,
+        spec: ArmSpec::alarm(Side::Buy),
     };
     let strategies = &mut desk.tab.core.market.strategies;
     (strategies.arm_script(request, |_| Vec::new())).expect("the alarm arms");

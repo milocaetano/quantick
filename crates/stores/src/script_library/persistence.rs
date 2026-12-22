@@ -1,6 +1,7 @@
 //! Validated, exclusive copy creation and atomic source replacement.
 use super::{ScriptDocument, ScriptLibrary, ScriptLibraryPort, ScriptOrigin};
 use crate::StoreError;
+use quantick_indicators::script_runtime::ScriptLanguage;
 use std::{
     io::{Read, Write},
     path::Path,
@@ -22,21 +23,21 @@ pub(super) fn read_source(path: &Path) -> Result<String, StoreError> {
         .map_err(|e| StoreError::Parse(format!("script source is not UTF-8: {e}")))
 }
 
-/// A library name: letters, digits, underscores or hyphens, then `.js` or
-/// `.pine`.
+/// A library name: letters, digits, underscores or hyphens, then a
+/// [`ScriptLanguage`]'s lowercase extension.
 pub(super) fn validate_id(id: &str) -> Result<(), StoreError> {
-    const RULE: &str = "use letters, digits, underscores or hyphens followed by .js or .pine";
-    let stem = id
-        .strip_suffix(".js")
-        .or_else(|| id.strip_suffix(".pine"))
-        .ok_or_else(|| StoreError::invalid(RULE))?;
-    if stem.is_empty()
-        || id.len() > 128
-        || !stem
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        return Err(StoreError::invalid(RULE));
+    let suffixes = ScriptLanguage::ALL.map(|language| format!(".{}", language.extension()));
+    let stem = (suffixes.iter()).find_map(|suffix| id.strip_suffix(suffix.as_str()));
+    let valid = |stem: &str| {
+        !stem.is_empty()
+            && id.len() <= 128
+            && (stem.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    if !stem.is_some_and(valid) {
+        return Err(StoreError::invalid(format!(
+            "use letters, digits, underscores or hyphens followed by {}",
+            suffixes.join(" or ")
+        )));
     }
     Ok(())
 }

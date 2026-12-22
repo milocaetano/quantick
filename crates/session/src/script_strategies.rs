@@ -13,6 +13,7 @@
 use crate::error::SessionError;
 use quantick_engine::{Bar, Side};
 use quantick_strategy::runner::StrategyPort;
+pub use quantick_strategy::script::ArmSpec;
 pub use quantick_strategy::script::ScriptPlacement;
 use quantick_strategy::script::{Script, ScriptInstance, ScriptState, WARMUP_BARS};
 pub use quantick_strategy::script_runtime::ScriptRuntime;
@@ -23,7 +24,7 @@ use rust_decimal::Decimal;
 use crate::strategies::TabStrategies;
 
 /// One arm: which script, read by the caller from its library, on which
-/// pane, hunting which side, where, doing what when it fires.
+/// pane, armed as `spec` asks.
 #[derive(Clone, Copy)]
 pub struct ScriptArm<'a, D> {
     pub pane_id: u64,
@@ -33,11 +34,7 @@ pub struct ScriptArm<'a, D> {
     pub source: &'a str,
     /// The engine a `.js` script runs on; `None` refuses one.
     pub runtime: Option<&'static dyn ScriptRuntime>,
-    pub side: Side,
-    pub place: ScriptPlacement<D>,
-    pub action: SignalAction,
-    /// How often it may ring.
-    pub repeat: RepeatPolicy,
+    pub spec: ArmSpec<D>,
 }
 
 /// One armed script as a caller reads it.
@@ -60,14 +57,15 @@ pub struct ScriptReading<D> {
 
 impl<D: Copy> ScriptReading<D> {
     fn of(pane_id: u64, instance: &ScriptInstance<D>) -> Self {
+        let spec = instance.spec();
         Self {
             id: instance.id,
             pane_id,
             script: instance.script.clone(),
-            side: instance.side(),
-            place: instance.placement,
-            action: instance.action(),
-            repeat: instance.repeat(),
+            side: spec.side,
+            place: spec.placement,
+            action: spec.action,
+            repeat: spec.repeat,
             disarm_reason: match instance.state() {
                 ScriptState::Watching => None,
                 ScriptState::Disarmed { reason } => Some(reason),
@@ -78,49 +76,40 @@ impl<D: Copy> ScriptReading<D> {
 }
 
 impl<D: Copy + PartialEq> TabStrategies<D> {
-    /// Load `request.source` and arm it on `request.pane_id` to do
-    /// `request.action`,
-    /// warmed on `warmup(depth)` — closed bars with their footprint POC,
-    /// oldest first. A script that fails while warming is armed already
-    /// disarmed, and its reading says why.
+    /// Load `request.source` and arm it on `request.pane_id` as
+    /// `request.spec` asks, warmed on `warmup(depth)` — closed bars with
+    /// their footprint POC, oldest first. A script that fails while warming
+    /// is armed already disarmed, and its reading says why.
     ///
     /// # Errors
     ///
     /// The sentence the caller reads: an order with no size or a negative
     /// distance, a script that does not compile or load, an alert title that
-    /// names no side, none naming `request.side`, or a JavaScript alarm asked
+    /// names no side, none naming the side asked, or a JavaScript alarm asked
     /// to place orders.
     pub fn arm_script(
         &mut self,
         request: ScriptArm<'_, D>,
         warmup: impl FnOnce(usize) -> Vec<(Bar, Option<Decimal>)>,
     ) -> Result<ScriptReading<D>, SessionError> {
-        let name = request.script;
-        action_refusal(request.action)
+        let (name, spec) = (request.script, request.spec);
+        action_refusal(spec.action)
             .map_err(|refusal| SessionError::arm(format!("`{name}` cannot be armed: {refusal}")))?;
         let script = Script::open(name, request.source, request.runtime)
             .map_err(|refusal| SessionError::arm(format!("`{name}` cannot be armed: {refusal}")))?;
-        alarm_refusal(&script, request.action)?;
-        if !script.can_fire(request.side) {
+        alarm_refusal(&script, spec.action)?;
+        if !script.can_fire(spec.side) {
             let titles: Vec<_> = (script.sides().iter())
                 .map(|(title, _)| format!("`{title}`"))
                 .collect();
             return Err(SessionError::arm(format!(
                 "`{name}` cannot be armed to {}: none of its alert titles ({}) names that side",
-                side_word(request.side),
+                side_word(spec.side),
                 titles.join(", ")
             )));
         }
         let warm = warmup(WARMUP_BARS);
-        let instance = ScriptInstance::arm(
-            self.next_script_id,
-            &script,
-            request.side,
-            request.place,
-            &warm,
-            request.action,
-        )
-        .with_repeat(request.repeat);
+        let instance = ScriptInstance::arm(self.next_script_id, &script, spec, &warm);
         Ok(self.publish_script(request.pane_id, instance, script))
     }
 

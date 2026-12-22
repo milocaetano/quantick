@@ -36,7 +36,6 @@ mod placement;
 mod trigger;
 
 pub use compiled::{ArmRefusal, Script, ScriptFault};
-pub use instance::{ScriptInstance, ScriptState};
+pub use instance::{ArmSpec, ScriptInstance, ScriptState};
 pub use placement::{ResolvedPlacement, ScriptPlacement};
-pub use quantick_indicators::script_runtime::is_javascript;
 pub use trigger::{SCRIPT_FAULT, ScriptTrigger, WARMUP_BARS};

@@ -1,5 +1,7 @@
 //! Embedded Pine and JavaScript assets and their stable file identities.
 
+use quantick_indicators::script_runtime::ScriptLanguage;
+
 /// Embedded starter scripts: (menu name, source). Each Pine one doubles as a
 /// conformance fixture in the pine crate's corpus.
 pub const EMBEDDED_SCRIPTS: &[(&str, &str)] = &[
@@ -290,12 +292,8 @@ pub fn script_title(id: &str) -> String {
                 {
                     return title.to_owned();
                 }
-                let lower = id.to_ascii_lowercase();
-                match [".pine", ".js"]
-                    .into_iter()
-                    .find(|ext| lower.ends_with(ext))
-                {
-                    Some(ext) => id[..id.len() - ext.len()].replace(['_', '-'], " "),
+                match ScriptLanguage::stem(id) {
+                    Some(stem) => stem.replace(['_', '-'], " "),
                     None => id.to_owned(),
                 }
             },

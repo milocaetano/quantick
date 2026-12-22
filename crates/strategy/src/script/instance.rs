@@ -30,6 +30,32 @@ pub enum ScriptState {
     },
 }
 
+/// Everything an arm asks of one script instance. Callers carry it whole, so
+/// a new arm field touches this struct and [`ScriptInstance::arm`], plus
+/// any reading or wire call that shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArmSpec<D> {
+    /// The side it hunts.
+    pub side: Side,
+    pub placement: ScriptPlacement<D>,
+    pub action: SignalAction,
+    /// How often it may ring.
+    pub repeat: RepeatPolicy,
+}
+
+impl<D> ArmSpec<D> {
+    /// An alarm hunting `side` anywhere, ringing once per bar.
+    #[must_use]
+    pub fn alarm(side: Side) -> Self {
+        Self {
+            side,
+            placement: ScriptPlacement::Anywhere,
+            action: SignalAction::Alarm,
+            repeat: RepeatPolicy::OncePerBar,
+        }
+    }
+}
+
 /// One script armed on one placement: the kernel's state machine judging the
 /// script's signals, the alarm that rings on what it judged, and — for a
 /// [`SignalAction::Order`] — the paper order the kernel places.
@@ -38,8 +64,7 @@ pub struct ScriptInstance<D> {
     pub id: u64,
     /// The library file the script was loaded from.
     pub script: String,
-    pub placement: ScriptPlacement<D>,
-    action: SignalAction,
+    spec: ArmSpec<D>,
     armed: ArmedStrategy,
     run: Rc<RefCell<ScriptRun>>,
     alarm: SignalAlarm,
@@ -57,16 +82,15 @@ impl<D> std::fmt::Debug for ScriptInstance<D> {
         f.debug_struct("ScriptInstance")
             .field("id", &self.id)
             .field("script", &self.script)
-            .field("action", &self.action)
+            .field("action", &self.spec.action)
             .field("armed", &self.armed)
             .finish_non_exhaustive()
     }
 }
 
 impl<D: Copy> ScriptInstance<D> {
-    /// Arm `script` hunting `side` on `placement` to do `action`, its run
-    /// warmed on `warmup` — closed bars with their footprint POC, oldest
-    /// first, that ring and place nothing. A script that fails while warming
+    /// Arm `script` as `spec` asks, its run warmed on `warmup` — closed bars
+    /// with their footprint POC, oldest first, that ring and place nothing. A script that fails while warming
     /// is armed already disarmed, with the reason.
     ///
     /// An order sized by the ticket places nothing until
@@ -75,15 +99,13 @@ impl<D: Copy> ScriptInstance<D> {
     pub fn arm(
         id: u64,
         script: &Script,
-        side: Side,
-        placement: ScriptPlacement<D>,
+        spec: ArmSpec<D>,
         warmup: &[(Bar, Option<Decimal>)],
-        action: SignalAction,
     ) -> Self {
-        let (trigger, run) = ScriptTrigger::new(script, side);
-        let (execution, quantity, bracket) = kernel_terms(action, None);
+        let (trigger, run) = ScriptTrigger::new(script, spec.side);
+        let (execution, quantity, bracket) = kernel_terms(spec.action, None);
         let params = StrategyParams {
-            side,
+            side: spec.side,
             quantity,
             tp_mult: Decimal::ZERO,
             sl_mult: Decimal::ZERO,
@@ -105,46 +127,39 @@ impl<D: Copy> ScriptInstance<D> {
         Self {
             id,
             script: script.name().to_owned(),
-            placement,
-            action,
+            spec,
             armed,
             run,
-            alarm: SignalAlarm::new(AlarmParams::default()),
+            alarm: SignalAlarm::new(AlarmParams {
+                repeat: spec.repeat,
+                ..AlarmParams::default()
+            }),
             close_ms: 0,
             cue: Cue::default(),
             halted: None,
         }
     }
 
-    /// This instance ringing under `repeat`, closed bars only.
+    /// What it was armed with, its action as it stands now: arming it again
+    /// takes this whole.
     #[must_use]
-    pub fn with_repeat(mut self, repeat: RepeatPolicy) -> Self {
-        self.alarm = SignalAlarm::new(AlarmParams {
-            repeat,
-            ..AlarmParams::default()
-        });
-        self
-    }
-
-    /// How often it may ring.
-    #[must_use]
-    pub fn repeat(&self) -> RepeatPolicy {
-        self.alarm.params().repeat
+    pub fn spec(&self) -> ArmSpec<D> {
+        self.spec
     }
 
     #[must_use]
     pub fn side(&self) -> Side {
-        self.armed.params().side
+        self.spec.side
     }
 
     #[must_use]
     pub fn action(&self) -> SignalAction {
-        self.action
+        self.spec.action
     }
 
     #[must_use]
     pub fn places_orders(&self) -> bool {
-        matches!(self.action, SignalAction::Order(_))
+        matches!(self.spec.action, SignalAction::Order(_))
     }
 
     /// Whether an order it placed is still live: an entry awaiting its
@@ -161,7 +176,7 @@ impl<D: Copy> ScriptInstance<D> {
     /// keeps its course; an order sized by the ticket waits for
     /// [`Self::refresh_ticket`].
     pub fn set_action(&mut self, action: SignalAction) {
-        self.action = action;
+        self.spec.action = action;
         let (execution, quantity, bracket) = kernel_terms(action, None);
         self.armed.set_execution(execution, quantity, bracket);
     }
@@ -170,10 +185,10 @@ impl<D: Copy> ScriptInstance<D> {
     /// ticket cannot say, which holds the entry. Only an order sized by the
     /// ticket listens; the consumer calls it before each closed bar.
     pub fn refresh_ticket(&mut self, quantity: Option<Decimal>) {
-        if let SignalAction::Order(order) = self.action
+        if let SignalAction::Order(order) = self.spec.action
             && order.quantity == OrderQuantity::Ticket
         {
-            let (execution, quantity, bracket) = kernel_terms(self.action, quantity);
+            let (execution, quantity, bracket) = kernel_terms(self.spec.action, quantity);
             self.armed.set_execution(execution, quantity, bracket);
         }
     }
