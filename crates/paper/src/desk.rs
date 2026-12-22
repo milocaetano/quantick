@@ -425,7 +425,7 @@ impl Desk {
         // The aim rides its price's own row, which leaves the pointer's when the
         // axis moves. Off the pane it would place a price nobody sees, and on a
         // paper line it would rest on top of it.
-        let pointer = Point::new(pointer.x, axis.y(price.to_f64().unwrap_or_default()));
+        let pointer = Point::new(pointer.x, axis.y(raw_price));
         if !frame.aim_area.contains(pointer) || line_at(account, pointer, axis).is_some() {
             return None;
         }

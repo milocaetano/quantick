@@ -443,7 +443,6 @@ impl ChartPane {
         };
         let paper_layer_visible = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
         let paper_gesture = primary_button::PaperArbitration {
-            pane: self.core.id,
             projection: &self.drawing_projection(),
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,

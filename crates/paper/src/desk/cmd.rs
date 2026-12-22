@@ -282,7 +282,7 @@ pub struct CmdPreview {
     pub price: Decimal,
     /// The aim's raw price: a click hands it to `place_resting`, which snaps itself.
     pub raw_price: f64,
-    /// Where the aim rides: x is the hand's, y the row of [`Self::price`],
+    /// Where the aim rides: x is the hand's, y the row of [`Self::raw_price`],
     /// which leaves the hand's when the axis moves under it.
     pub pointer: Point,
     /// This aim was invented by the capture hook, not by a held key: it paints

@@ -75,23 +75,8 @@ fn ruler_frame<'a>(
     scroll_y: f32,
 ) -> ChartInput<'a> {
     ChartInput {
-        pane: 0,
-        chart,
-        aim_area: chart,
-        scale: Some(scale),
-        pointer: Some(pointer),
-        primary_pressed: false,
-        primary_down: false,
-        primary_released: false,
-        modifiers: egui::Modifiers {
-            shift: true,
-            ..Default::default()
-        },
-        canvas_claimed: false,
-        on_chrome: false,
         scroll_y,
-        middle_pressed: false,
-        layer_visible: true,
+        ..cmd_frame(chart, scale, pointer, egui::Modifiers::SHIFT, false)
     }
 }
 

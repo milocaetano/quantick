@@ -10,7 +10,7 @@ use rust_decimal::prelude::ToPrimitive;
 use super::geometry::{Bounds, Point, PriceAxis, bracket_handle_rect};
 use super::gesture::{ChartCommand, ChartFrame, PaperDrag};
 use super::tests::{frame, print};
-use super::{Desk, line_at};
+use super::{AimPaint, Desk, line_at};
 use crate::PaperAccount;
 use crate::account::Leg;
 use crate::order_strategies::{OrderStrategy, StrategyRow};
@@ -356,7 +356,7 @@ fn a_click_on_a_line_never_moves_it() {
 }
 
 /// The line stops at the pane's edge with the pointer past it, and follows
-/// again from there.
+/// again once the pointer is back within a grab's reach (14 px) of it.
 #[test]
 fn a_pull_past_the_pane_stops_at_its_edge() {
     let dir = ScratchDir::new("still-hand-edge");
@@ -371,7 +371,7 @@ fn a_pull_past_the_pane_stops_at_its_edge() {
     assert_eq!(line.raw().to_bits(), edge.to_bits(), "still past the edge");
     hand.y = HEIGHT - 100.0;
     line.drive(held(hand), PRESSED);
-    assert!((line.raw() - edge - 100.0 * PRESSED.px()).abs() < 1e-3);
+    assert!((line.raw() - edge - 114.0 * PRESSED.px()).abs() < 1e-3);
 }
 
 /// The held key's aim obeys the same rule: the click rests what the preview
@@ -400,10 +400,13 @@ fn a_still_aim_rests_the_price_it_showed() {
         let said = said.expect("the aim is still up");
         assert_eq!(said.raw_price.to_bits(), first.raw_price.to_bits());
         assert_eq!(said.price, first.price);
-        assert_eq!(
-            said.pointer.y,
-            axis.y(said.price.to_f64().expect("a price"))
-        );
+        assert_eq!(said.pointer.y, axis.y(said.raw_price));
+        let pane = aimed(hand, false).aim_area;
+        let Some(AimPaint::Full(painted)) = desk.aim_paint(pane, true, &axis) else {
+            panic!("the aim paints");
+        };
+        let row = axis.y(said.price.to_f64().expect("a price"));
+        assert_eq!(painted.pointer.y, row, "the line sits on the price it says");
     }
     let gone = aim(&mut desk, &account, hand, MOVED[3], true);
     assert_eq!(gone, (None, None), "a click places no unseen price");

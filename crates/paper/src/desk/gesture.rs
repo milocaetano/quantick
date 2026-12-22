@@ -12,8 +12,8 @@ use rust_decimal::prelude::ToPrimitive;
 
 use super::cmd::{CmdPreview, CmdPreviewForce, HeldKeys};
 use super::geometry::{
-    Bounds, LINE_GRAB_RADIUS_PX, Point, PriceAxis, TAG_BUTTON_PX, TAG_GAP_PX, bracket_handle_rect,
-    clamp_tag_center, close_button_rect, tag_band, tag_row_hit,
+    Bounds, CREATE_DECIDE_THRESHOLD_PX, LINE_GRAB_RADIUS_PX, Point, PriceAxis, TAG_BUTTON_PX,
+    TAG_GAP_PX, bracket_handle_rect, clamp_tag_center, close_button_rect, tag_band, tag_row_hit,
 };
 use crate::PaperAccount;
 use crate::account::Leg;
@@ -106,8 +106,8 @@ pub enum CursorHint {
 /// Everything the input pass needs from the frame, gathered by the host.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChartFrame {
-    /// The pane this pass runs for, stable for its life.
-    pub pane: u64,
+    /// The pane this pass runs for, one address per pane of the desk's tab.
+    pub pane: usize,
     /// The candles' band, left of any tape lane. The tags, their ✕ and the
     /// bracket handles anchor in it while it has room ([`Self::tag_band`]);
     /// presses, grabs and the aim test against `aim_area`.
@@ -222,7 +222,7 @@ pub struct ShownLevel {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AimHold {
     /// The pane it stands over ([`ChartFrame::pane`]).
-    pub pane: u64,
+    pub pane: usize,
     pub hand: Point,
     pub price: f64,
 }
@@ -643,7 +643,10 @@ pub(super) fn carried(
     tick: Decimal,
     axis: &dyn PriceAxis,
 ) -> f64 {
-    let row = |y: f32| axis.price_at(y.clamp(area.top(), area.bottom()));
+    // The rows go on past the edge as far as a grab may sit off its line, or
+    // that line could never reach the edge.
+    let slack = LINE_GRAB_RADIUS_PX + CREATE_DECIDE_THRESHOLD_PX;
+    let row = |y: f32| axis.price_at(y.max(area.top() - slack).min(area.bottom() + slack));
     let travel = row(to) - row(from);
     if travel == 0.0 {
         return price;
