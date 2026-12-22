@@ -15,7 +15,7 @@ use quantick_sim::history::{self, SessionSource};
 use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 
-use super::SourceFilter;
+use super::{SourceFilter, SourceSelection};
 use crate::pnl::{PnlTotal, SymbolPnl};
 
 /// Which trade of a session file, what tags are keyed by.
@@ -358,11 +358,11 @@ impl LedgerQuery {
     }
 }
 
-/// The ledger's filter row: source pills, a civil date span and the search
-/// box. The default keeps everything.
+/// The ledger's filter: any union of source pills, a civil date span and
+/// the search box. The default keeps everything.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LedgerFilter {
-    pub source: SourceFilter,
+    pub source: SourceSelection,
     pub range: Option<DateRange>,
     /// The search box's text, kept verbatim; [`LedgerQuery::parse`] reads it.
     pub search: String,
@@ -371,7 +371,7 @@ pub struct LedgerFilter {
 impl Default for LedgerFilter {
     fn default() -> Self {
         Self {
-            source: SourceFilter::All,
+            source: SourceFilter::All.into(),
             range: None,
             search: String::new(),
         }
@@ -379,7 +379,8 @@ impl Default for LedgerFilter {
 }
 
 impl LedgerFilter {
-    /// The one line the folded filter row reads: source, dates and search.
+    /// The one line the folded filter row reads: dates and search. The
+    /// source pills stay in sight above it.
     #[must_use]
     pub fn summary(&self) -> String {
         let dates = self
@@ -391,13 +392,13 @@ impl LedgerFilter {
         } else {
             format!(" · {search}")
         };
-        format!("{} · {dates}{search}", self.source.label())
+        format!("{dates}{search}")
     }
 
     /// Whether this filter keeps every row.
     #[must_use]
     pub fn is_default(&self) -> bool {
-        self.source == SourceFilter::All
+        self.source == SourceFilter::All.into()
             && self.range.is_none()
             && LedgerQuery::parse(&self.search).is_empty()
     }
@@ -416,7 +417,7 @@ impl LedgerFilter {
 
 /// A [`LedgerFilter`] ready to test rows.
 pub struct LedgerMatcher {
-    source: SourceFilter,
+    source: SourceSelection,
     range: Option<DateRange>,
     query: LedgerQuery,
     tz: TzOffset,

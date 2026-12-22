@@ -47,7 +47,9 @@ impl Paint<'_, '_> {
 
         crate::panel_chrome::filter_bar(ui, |ui| {
             self.draw_scope_row(ui, env);
-            // The source and date filters fold behind what they read.
+            // Sources stay in sight; dates and search fold behind what
+            // they read.
+            self.draw_source_row(ui);
             let summary = self.sessions().view.filter.summary();
             egui::CollapsingHeader::new(egui::RichText::new(summary).small())
                 .id_salt("paper_ledger_filters")

@@ -16,7 +16,7 @@ use super::sessions::{
     JournaledTrade, LedgerFilter, SessionKey, SessionLabel, TradeRef, kept_positions,
     session_labels, tag_counts,
 };
-use super::{LoadedHistory, SourceFilter};
+use super::{LoadedHistory, SourceSelection};
 
 /// One of this session's closed trades as the ledger lists it: where it was
 /// journaled, and the tags its file gives it.
@@ -65,7 +65,7 @@ pub struct LedgerView {
 pub struct LedgerViewChange {
     /// Drop every filter first: both sources, any date, no search.
     pub clear: bool,
-    pub source: Option<SourceFilter>,
+    pub source: Option<SourceSelection>,
     /// `Some(None)` drops the date span.
     pub range: Option<Option<DateRange>>,
     pub search: Option<String>,
