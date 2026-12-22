@@ -72,21 +72,28 @@ fn the_history_button_invokes_its_calls_and_older_candles_stay_a_window_act() {
     use serde_json::json;
     let reach = HistoryReach::Hours(2);
     let press = ToolbarAction::LoadHistory(reach);
-    assert_eq!(press.ui_command(), None);
     let press = press.invoke().expect("a press is a call");
     assert_eq!(
         (press.id, press.input),
         (LOAD_COMMAND.id, json!({ "reach": "hours:2" }))
     );
-    assert_eq!(ToolbarAction::SaveWorkspace.ui_command(), None);
-    assert_eq!(ToolbarAction::LoadOlderCandles.ui_command(), None);
     let older = Some(WindowAct::LoadOlderCandles);
     assert_eq!(ToolbarAction::LoadOlderCandles.window_act(), older);
-    assert_eq!(ToolbarAction::CancelHistory.ui_command(), None);
     let cancel = ToolbarAction::CancelHistory
         .invoke()
         .expect("a cancel is a call");
     assert_eq!((cancel.id, cancel.input), (CANCEL_COMMAND.id, json!({})));
+}
+
+/// The market button invokes the palette's call in switch mode, as an agent
+/// would.
+#[test]
+fn the_market_button_invokes_the_switch_palette() {
+    use quantick_control_wire::market_palette::show_palette;
+    assert_eq!(
+        ToolbarAction::SwitchMarket.invoke(),
+        Some(show_palette(true))
+    );
 }
 
 #[test]

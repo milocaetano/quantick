@@ -6,7 +6,7 @@
 //! agent's call journal the same row.
 //! Owner: `quantick-shell-runtime`.
 
-use crate::ui_commands::{UiCommandHost, execute};
+use crate::ui_commands::UiCommandHost;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::TabDirectory;
@@ -46,6 +46,18 @@ pub trait Hand {
 /// The call's own refusal.
 pub fn run(host: &mut (impl Hand + ?Sized), call: Invoke) -> Result<(), ControlError> {
     host.invoke(call.id, call.version, call.input).map(drop)
+}
+
+/// `market.palette.open` with an empty field, as `+`, `Ctrl+T` and Home's
+/// Open a market show the palette.
+///
+/// # Errors
+/// The call's own refusal.
+pub fn show_palette<H: Hand + ?Sized>(host: &mut H) -> Result<(), ControlError> {
+    run(
+        host,
+        quantick_control_wire::market_palette::show_palette(false),
+    )
 }
 
 /// The mark hotkey: `attention.mark.create` on what is under the pointer.
@@ -214,15 +226,8 @@ pub fn strategy_desk<H: StrategyHand + ?Sized>(
     }
 }
 
-/// A toolbar button's UI command, call or window act; whether the button was one.
-pub fn toolbar<H: Hand + Lend<Surfaces> + UiCommandHost + ?Sized>(
-    host: &mut H,
-    action: ToolbarAction,
-) -> bool {
-    if let Some(command) = action.ui_command() {
-        _ = execute(host, command);
-        return true;
-    }
+/// A toolbar button's call or window act; whether the button was one.
+pub fn toolbar<H: Hand + Lend<Surfaces> + ?Sized>(host: &mut H, action: ToolbarAction) -> bool {
     if let Some(call) = action.invoke() {
         _ = run(host, call);
         return true;

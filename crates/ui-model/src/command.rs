@@ -9,7 +9,6 @@
 
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
-use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
 use quantick_session::paper::TradeCommand;
@@ -19,21 +18,8 @@ use quantick_workspace::dock::DockTab;
 /// One typed command a UI surface sends to the shell runtime.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiCommand {
-    /// Show the market palette on the wire input's query and switch mode.
-    ShowMarketPalette(MarketPaletteOpenInput),
     /// Execute one paper trade command on the active tab's desk (`trade.*`).
     Trade(TradeCommand),
-}
-
-impl UiCommand {
-    /// Show the market palette in switch mode on the active tab.
-    #[must_use]
-    pub fn switch_market() -> Self {
-        Self::ShowMarketPalette(MarketPaletteOpenInput {
-            query: String::new(),
-            switch: true,
-        })
-    }
 }
 
 /// The act a pane's ask stands for, if it is one of these. The settings

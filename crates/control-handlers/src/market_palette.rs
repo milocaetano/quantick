@@ -2,25 +2,25 @@
 //! its venue or take an added one back out. The palette's Enter and Delete
 //! and the calls go through [`open`], [`add`], [`remove`] and [`settle`]
 //! here, over the headless market list, so the two doors cannot decide
-//! differently. The host lends primitives only.
-use crate::call::{answer, parse, write_failed};
+//! differently. Each call is a [`Call`] over a host that lends the
+//! [`MarketPalette`] family; the window lends primitives only.
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_command, write_failed};
 use crate::contract_roll::MarketError;
-use crate::lend::lent_host;
-use crate::notify::NotifyAccess;
+use crate::lend::{Family, Lend};
 use crate::owner_fault::OwnerFault;
 use quantick_control::error::ControlError;
+use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
-use quantick_control::{envelope::ActorContext, registry::RegistryError};
-use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
-use quantick_control_host::journal::NewEvent;
-use quantick_control_wire::market_palette::PALETTE_OPENED_EVENT_KIND;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_wire::market_palette::{
-    CATALOG_ADD, CATALOG_REMOVE, CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE,
-    CatalogAddInput, CatalogAddResult, CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST,
-    MARKET_OPEN, MARKET_PALETTE_OPEN, MAX_LISTED_MARKETS, MarketKind, MarketListGroup,
-    MarketListInput, MarketListResult, MarketListRow, MarketListStatus, MarketOpenInput,
-    MarketOpenResult, MarketPaletteOpenInput, MarketPaletteOpenResult,
+    CATALOG_ADD, CATALOG_ADD_COMMAND, CATALOG_REMOVE, CATALOG_REMOVE_COMMAND,
+    CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE, CatalogAddInput, CatalogAddResult,
+    CatalogRemoveInput, CatalogRemoveResult, LIST_COMMAND, MARKET_LIST, MARKET_OPEN,
+    MARKET_PALETTE_OPEN, MAX_LISTED_MARKETS, MarketKind, MarketListGroup, MarketListInput,
+    MarketListResult, MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult,
+    MarketPaletteOpenInput, MarketPaletteOpenResult, OPEN_COMMAND, PALETTE_OPEN_COMMAND,
+    PALETTE_OPENED_EVENT_KIND,
 };
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -30,7 +30,6 @@ use quantick_stores::market_list::{
     tab_refusal,
 };
 use quantick_stores::symbol_catalog::{CatalogRefusal, SymbolCatalog};
-use serde_json::Value;
 
 pub(super) use crate::contract_roll::UNAVAILABLE;
 
@@ -52,18 +51,19 @@ pub trait MarketPaletteOwner {
     fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>);
 }
 
-lent_host! {
-    /// The door to the window's [`MarketPaletteOwner`]; a window without one
-    /// lends nothing, which every call answers as unavailable.
-    pub trait MarketPaletteHost {
-        fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>>;
-        /// The markets listed now; none where the window lends no palette.
-        fn listed_markets(&mut self) -> MarketSnapshot {
-            (self.market_palette())
-                .map_or_else(MarketSnapshot::default, |owner| owner.listed_markets())
-        }
-    }
-    impl From;
+/// The palette family: every call borrows the window's
+/// [`MarketPaletteOwner`]; `None` for a window without one, which every call
+/// answers as unavailable.
+pub struct MarketPalette;
+
+impl Family for MarketPalette {
+    type Lent<'a> = Option<Box<dyn MarketPaletteOwner + 'a>>;
+}
+
+/// The markets listed now; none where the window lends no palette.
+pub fn listed_markets<H: Lend<MarketPalette> + ?Sized>(app: &mut H) -> MarketSnapshot {
+    (Lend::<MarketPalette>::lend(app))
+        .map_or_else(MarketSnapshot::default, |owner| owner.listed_markets())
 }
 
 /// The open tabs as the palette moves them, lent for one call.
@@ -90,8 +90,8 @@ pub fn show<H: crate::market_switch::SwitchHost + ?Sized>(
 ) -> Result<(), ControlError> {
     let target = switch.then(|| crate::market_switch::target(app));
     let target = target.transpose().map_err(crate::invalid)?;
-    let mut palette =
-        (app.market_palette()).ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
+    let mut palette = (Lend::<MarketPalette>::lend(app))
+        .ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
     palette.show_market_palette(query, target);
     Ok(())
 }
@@ -111,12 +111,12 @@ pub struct Opened {
 ///
 /// # Errors
 /// The reason, in the trader's words.
-pub fn open<H: MarketPaletteHost + ?Sized>(
+pub fn open<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     asked: &OpenChoice,
 ) -> Result<Opened, MarketError> {
     let named = named_bar(asked)?;
-    let snapshot = app.listed_markets();
+    let snapshot = listed_markets(app);
     let choice = snapshot
         .choice(
             (asked.feed_id.as_str(), asked.symbol.as_str()),
@@ -127,7 +127,7 @@ pub fn open<H: MarketPaletteHost + ?Sized>(
         .map_err(|error| MarketError::owner(error.to_string()))?;
     let (feed, symbol) = (choice.feed_id.as_str(), choice.symbol.as_str());
     if let Some(tab) = focus_target(&snapshot.open, feed, symbol, &choice.bar, &choice.workspace) {
-        if let Some(mut palette) = app.market_palette() {
+        if let Some(mut palette) = app.lend() {
             palette.market_tabs().focus_tab(tab.position - 1);
         }
         let (tab, focused) = (tab.tab_id, Some(tab.position));
@@ -138,7 +138,7 @@ pub fn open<H: MarketPaletteHost + ?Sized>(
         });
     }
     let bar = named_bar(&choice)?;
-    let tab = (app.market_palette())
+    let tab = (app.lend())
         .ok_or(MarketError::Unavailable)?
         .market_tabs()
         .open_tab(&choice, bar)?;
@@ -163,18 +163,18 @@ fn named_bar(asked: &OpenChoice) -> Result<Option<BarConfiguration>, MarketError
 }
 
 /// Bring tab `tab_id` forward, wherever it sits on the strip now.
-fn focus<H: MarketPaletteHost + ?Sized>(
+fn focus<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     tab_id: u64,
     symbol: &str,
 ) -> Result<String, MarketError> {
-    let snapshot = app.listed_markets();
+    let snapshot = listed_markets(app);
     let tab = (snapshot.open.iter())
         .find(|tab| tab.tab_id == tab_id)
         .ok_or_else(|| MarketError::TabShowingClosed {
             symbol: symbol.to_owned(),
         })?;
-    if let Some(mut palette) = app.market_palette() {
+    if let Some(mut palette) = app.lend() {
         palette.market_tabs().focus_tab(tab.position - 1);
     }
     Ok(focus_toast(symbol, tab.position))
@@ -185,12 +185,12 @@ fn focus<H: MarketPaletteHost + ?Sized>(
 ///
 /// # Errors
 /// The refusal, or the sidecar write the catalog could not make.
-pub fn remove<H: MarketPaletteHost + ?Sized>(
+pub fn remove<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     feed: &str,
     symbol: &str,
 ) -> Result<(), CatalogRefusal> {
-    let mut palette = app.market_palette().ok_or_else(unavailable)?;
+    let mut palette = app.lend().ok_or_else(unavailable)?;
     let check = palette.market_catalog().check_remove(feed, symbol);
     check.map_err(|error| CatalogRefusal::Rule(error.to_string()))?;
     if let Some(reason) = tab_refusal(&palette.listed_markets().open, feed, symbol) {
@@ -205,12 +205,12 @@ pub fn remove<H: MarketPaletteHost + ?Sized>(
 /// # Errors
 /// The catalog's refusal, its failed sidecar write, or a host without a
 /// palette.
-pub fn add<H: MarketPaletteHost + ?Sized>(
+pub fn add<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     feed: &str,
     symbol: &str,
 ) -> Result<(), CatalogRefusal> {
-    let mut palette = app.market_palette().ok_or_else(unavailable)?;
+    let mut palette = app.lend().ok_or_else(unavailable)?;
     palette.market_catalog().add(feed, symbol)
 }
 
@@ -249,7 +249,7 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
         // refused add adds nothing.
         PaletteIntent::Add(choice) => {
             named_bar(&choice)?;
-            (app.listed_markets().check_workspace(&choice.workspace))
+            (listed_markets(app).check_workspace(&choice.workspace))
                 .map_err(|error| MarketError::owner(error.to_string()))?;
             add(app, &choice.feed_id, &choice.symbol)?;
             choice
@@ -271,116 +271,137 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
 }
 
 /// Outside the replay trace: a recorded call must not open tabs or edit the
-/// venue lists when a session re-runs.
-pub fn register<H: crate::market_switch::SwitchHost + ?Sized, A: NotifyAccess>(
+/// venue lists when a session re-runs. Each call docks under the id a
+/// surface invokes it by.
+///
+/// # Errors
+/// A capability is already docked.
+pub fn register<H: crate::market_switch::SwitchHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(
-        spec_descriptor::<MarketOpenInput, MarketOpenResult>(&MARKET_OPEN),
-        open_call,
-    )?;
-    registry.register_outside_replay(
-        spec_descriptor::<MarketPaletteOpenInput, MarketPaletteOpenResult>(&MARKET_PALETTE_OPEN),
-        palette_call,
-    )?;
-    registry.register_outside_replay(
-        spec_descriptor::<CatalogRemoveInput, CatalogRemoveResult>(&CATALOG_REMOVE),
-        remove_call,
-    )?;
-    registry.register_outside_replay(
-        spec_descriptor::<CatalogAddInput, CatalogAddResult>(&CATALOG_ADD),
-        add_call,
-    )?;
-    registry.register_outside_replay(
-        spec_descriptor::<MarketListInput, MarketListResult>(&MARKET_LIST),
-        list_call,
-    )
+    dock_command::<MarketOpenInput, H, A>(registry, OPEN_COMMAND, |_| {})?;
+    dock_command::<MarketPaletteOpenInput, H, A>(registry, PALETTE_OPEN_COMMAND, |_| {})?;
+    dock_command::<CatalogRemoveInput, H, A>(registry, CATALOG_REMOVE_COMMAND, |_| {})?;
+    dock_command::<CatalogAddInput, H, A>(registry, CATALOG_ADD_COMMAND, |_| {})?;
+    dock_command::<MarketListInput, H, A>(registry, LIST_COMMAND, |_| {})
 }
 
-fn open_call<H: MarketPaletteHost + ?Sized, A>(
+/// The palette's own lend, unavailable when the window has none.
+fn lent<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let request: MarketOpenInput = parse(value)?;
-    let market = (request.feed.as_str(), request.symbol.as_str());
-    let (bar, workspace) = (request.bar.clone(), request.workspace.clone());
-    let asked = (app.listed_markets())
-        .choice(market, bar, workspace, request.background)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
-    let Opened {
-        choice,
-        tab,
-        focused,
-    } = open(app, &asked).map_err(crate::invalid)?;
-    answer(&MarketOpenResult {
-        tab_id: WireU64::new(tab),
-        focused: focused.is_some(),
-        feed: choice.feed_id,
-        symbol: choice.symbol,
-        bar: choice.bar,
-        workspace: choice.workspace,
-        background: choice.background,
-    })
+) -> Result<Box<dyn MarketPaletteOwner + '_>, ControlError> {
+    (app.lend()).ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))
 }
 
-fn palette_call<H: crate::market_switch::SwitchHost + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let MarketPaletteOpenInput { query, switch } = parse(value)?;
-    show(app, &query, switch)?;
-    let payload = serde_json::json!({ "query": query, "switch": switch });
-    access.record_event(NewEvent::by(
-        MARKET_MODULE_ID,
-        PALETTE_OPENED_EVENT_KIND,
-        actor,
-        payload,
-    ));
-    answer(&MarketPaletteOpenResult { query, switch })
-}
+/// `market.open`: open a market, or focus the tab that shows it so.
+impl<H: Lend<MarketPalette> + ?Sized> Call<H> for MarketOpenInput {
+    type Input = Self;
+    type Answer = MarketOpenResult;
 
-fn remove_call<H: MarketPaletteHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let CatalogRemoveInput { feed, symbol } = parse(value)?;
-    remove(app, &feed, &symbol).map_err(catalog_refusal)?;
-    answer(&CatalogRemoveResult { feed, symbol })
-}
+    const SPEC: CallSpec = CallSpec::untraced(MARKET_OPEN);
 
-fn add_call<H: MarketPaletteHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let CatalogAddInput { feed, symbol } = parse(value)?;
-    add(app, &feed, &symbol).map_err(catalog_refusal)?;
-    answer(&CatalogAddResult { feed, symbol })
-}
-
-fn list_call<H: MarketPaletteHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let MarketListInput { query } = parse(value)?;
-    if query.trim_start().starts_with(COMMAND_PREFIX) {
-        return Err(ControlError::invalid_request(
-            "a query starting with > lists the palette's commands, not markets",
-        ));
+    fn run<A: JournalAccess>(
+        request: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<MarketOpenResult, ControlError> {
+        let market = (request.feed.as_str(), request.symbol.as_str());
+        let asked = (listed_markets(app))
+            .choice(market, request.bar, request.workspace, request.background)
+            .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+        let Opened {
+            choice,
+            tab,
+            focused,
+        } = open(app, &asked).map_err(crate::invalid)?;
+        Ok(MarketOpenResult {
+            tab_id: WireU64::new(tab),
+            focused: focused.is_some(),
+            feed: choice.feed_id,
+            symbol: choice.symbol,
+            bar: choice.bar,
+            workspace: choice.workspace,
+            background: choice.background,
+        })
     }
-    let palette = app.market_palette();
-    let snapshot = palette.ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
-    let listing = list_markets(&snapshot.listed_markets().world(), &query);
-    answer(&listed(&listing))
+}
+
+/// `market.palette.open`: show the palette, journaling that it came up with
+/// its query and mode.
+impl<H: crate::market_switch::SwitchHost + ?Sized> Call<H> for MarketPaletteOpenInput {
+    type Input = Self;
+    type Answer = MarketPaletteOpenResult;
+
+    const SPEC: CallSpec = CallSpec {
+        event: Some(PALETTE_OPENED_EVENT_KIND),
+        replay: ReplayTrace::Excluded,
+        ..CallSpec::untraced(MARKET_PALETTE_OPEN)
+    };
+
+    fn run<A: JournalAccess>(
+        Self { query, switch }: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<MarketPaletteOpenResult, ControlError> {
+        show(app, &query, switch)?;
+        Ok(MarketPaletteOpenResult { query, switch })
+    }
+}
+
+/// `catalog.remove`: take a market the trader added back out.
+impl<H: Lend<MarketPalette> + ?Sized> Call<H> for CatalogRemoveInput {
+    type Input = Self;
+    type Answer = CatalogRemoveResult;
+
+    const SPEC: CallSpec = CallSpec::untraced(CATALOG_REMOVE);
+
+    fn run<A: JournalAccess>(
+        Self { feed, symbol }: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<CatalogRemoveResult, ControlError> {
+        remove(app, &feed, &symbol).map_err(catalog_refusal)?;
+        Ok(CatalogRemoveResult { feed, symbol })
+    }
+}
+
+/// `catalog.add`: put a symbol in its venue's list.
+impl<H: Lend<MarketPalette> + ?Sized> Call<H> for CatalogAddInput {
+    type Input = Self;
+    type Answer = CatalogAddResult;
+
+    const SPEC: CallSpec = CallSpec::untraced(CATALOG_ADD);
+
+    fn run<A: JournalAccess>(
+        Self { feed, symbol }: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<CatalogAddResult, ControlError> {
+        add(app, &feed, &symbol).map_err(catalog_refusal)?;
+        Ok(CatalogAddResult { feed, symbol })
+    }
+}
+
+/// `market.list`: the palette's list for a query.
+impl<H: Lend<MarketPalette> + ?Sized> Call<H> for MarketListInput {
+    type Input = Self;
+    type Answer = MarketListResult;
+
+    const SPEC: CallSpec = CallSpec::untraced(MARKET_LIST);
+
+    fn run<A: JournalAccess>(
+        Self { query }: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<MarketListResult, ControlError> {
+        if query.trim_start().starts_with(COMMAND_PREFIX) {
+            return Err(ControlError::invalid_request(
+                "a query starting with > lists the palette's commands, not markets",
+            ));
+        }
+        let listing = list_markets(&lent(app)?.listed_markets().world(), &query);
+        Ok(listed(&listing))
+    }
 }
 
 /// `listing` on the wire, its first [`MAX_LISTED_MARKETS`] rows in order.
