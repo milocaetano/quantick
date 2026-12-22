@@ -824,7 +824,7 @@ fn stitch(ask: &HeatAsk<'_>, fresh: &[Fresh], restarted: i64) -> Vec<VisualLiqui
     runs
 }
 
-/// A run drawn where it happened, without a tape.
+/// A run drawn where it happened.
 pub(super) fn run_draft(
     run: &VisualLiquidityRun,
     (x0, x1): (f64, f64),

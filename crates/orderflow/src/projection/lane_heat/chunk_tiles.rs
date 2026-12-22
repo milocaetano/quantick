@@ -7,7 +7,7 @@
 //! each band coloured on the scale in force when it began, never on what
 //! the window shows, and kept under the chunk's span, the grouping, the
 //! band and what colour reads ([`ColourKey`]). Retention truncating the
-//! history behind a sealed chunk never recolours it. A read places the sealed
+//! history behind a sealed chunk never recolours it while its tile is kept. A read places the sealed
 //! chunks its window touches from their tiles; only the open chunk, and a
 //! stretch the history's floor cuts, are swept fresh. Every chunk, sealed or
 //! fresh, draws at most [`ChunkCut::tile_cap`] of its bands on the window's
@@ -19,7 +19,7 @@
 //! the band builds none. Tiles are a cache of at most [`MAX_KEPT_BANDS`],
 //! least recently read out first, so a price zoom left behind goes before
 //! time still read: the history's runs stay the store, and a tile read again
-//! after it went is built from them. Owner:
+//! after it went is built from them, on the scale they still hold. Owner:
 //! the live lane (`lane_heat`), which lends it to the held book
 //! (`tape/held/past_book.rs`).
 
