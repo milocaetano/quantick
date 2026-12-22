@@ -58,17 +58,15 @@ impl PriceFollow {
     }
 
     /// The price shift that keeps `price` on the frame `(lo, hi)` after `dt`
-    /// seconds; `0` when nothing moves. `held` while a pointer button is down.
+    /// seconds; `0` when nothing moves, as while a hand is `held` on the pane:
+    /// an order line under it must keep its price.
     pub(crate) fn step(&mut self, (lo, hi): (f64, f64), price: f64, held: bool, dt: f32) -> f64 {
         let half = (hi - lo) / 2.0;
         let at = (price - f64::midpoint(lo, hi)) / half;
-        if !at.is_finite() {
+        if held || !at.is_finite() {
             return 0.0;
         }
         if let Hand::Moving { price: chose } = self.hand {
-            if held {
-                return 0.0;
-            }
             if chose && at.abs() > 1.0 {
                 self.hand = Hand::Away;
             } else {

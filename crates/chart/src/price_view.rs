@@ -23,7 +23,8 @@ pub struct LiveFrame {
     pub centre: bool,
     /// The pane shows live, not a time held in the past.
     pub live: bool,
-    /// A pointer button is down: a hand on this frame is not done with it.
+    /// A button pressed on the pane is still down, on whatever it holds: the
+    /// frame, an order line, a drawing. The axis stands still under it.
     pub held: bool,
     /// Seconds since the frame before.
     pub dt: f32,
@@ -301,7 +302,8 @@ impl PriceView {
         let center = f64::midpoint(lo, hi);
         let half = ((hi - lo) / 2.0 * factor).max(1e-9);
         self.manual = Some((center - half, center + half));
-        self.follow.framed(true);
+        // A span, not a place: it never sends a followed price off screen.
+        self.follow.framed(self.follow.is_away());
     }
 
     /// [`Self::zoom`] for the gutter drag: expanding to [`FLIP_SPAN_FACTOR`]

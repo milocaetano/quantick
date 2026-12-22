@@ -538,3 +538,25 @@ fn a_lane_drag_pans_the_tape_and_only_a_price_drag_stops_the_follow() {
     model.tape_drag.moves_time(Some(2.0), [1.0, 8.0]);
     assert_eq!(update(&mut model, pan), [tape, price_pan(true)]);
 }
+/// A price drag's wobble never takes a live side off live; candles already
+/// held in the past pan both ways.
+#[test]
+fn only_a_drag_that_set_off_sideways_moves_a_live_side_in_time() {
+    let (still, down, across) = ([1.0, 2.0], [3.0, 90.0], [90.0, 3.0]);
+    for (name, past, tape, travel, moves) in [
+        ("live candles, unjudged", false, false, still, false),
+        ("live candles, down", false, false, down, false),
+        ("live candles, across", false, false, across, true),
+        ("past candles, down", true, false, down, true),
+        ("tape, down", false, true, down, false),
+        ("tape beside past candles, down", true, true, down, false),
+        ("tape, across", false, true, across, true),
+    ] {
+        let mut model = Model::default();
+        if past {
+            model.viewport.pan_pixels(300.0, 400);
+        }
+        let moved = model.drag_moves_time(Some(1.0), travel, tape);
+        assert_eq!(moved, moves, "{name}");
+    }
+}

@@ -70,12 +70,18 @@ fn settle(view: &mut PriceView, price: f64) -> usize {
 
 type Gesture = fn(&mut PriceView);
 
-/// Every way a hand or a call leaves a live frame with the price on it.
-const GESTURES: [(&str, Gesture); 6] = [
+/// Every way a hand or a call frames a live price it still follows.
+const GESTURES: [(&str, Gesture); 7] = [
     ("set", |v| _ = v.set_manual_range(400.0, 1_800.0)),
     ("vertical drag", |v| v.pan_drag(150.0, 600.0, FRAME, true)),
     ("sideways pan", |v| v.pan_drag(12.0, 600.0, FRAME, false)),
     ("axis zoom in", |v| v.zoom(0.4, FRAME)),
+    ("axis zoom that pushes the price out", |v| {
+        v.pan(350.0, FRAME);
+        assert!(!frame(v, 1_000.0, LIVE));
+        v.zoom(0.4, FRAME);
+        assert!(place(v, 1_000.0).abs() > 1.0);
+    }),
     ("axis zoom out", |v| v.zoom(3.0, FRAME)),
     ("double click", |v| _ = v.centre_on(1_000.0, FRAME)),
 ];
@@ -211,6 +217,22 @@ fn a_hand_wins_while_it_lasts_then_the_frame_follows_from_there() {
     assert_shown(&view, 5_000.0, "after the hand");
 }
 
+/// A button down on the pane, on an order line say, stops even a slide on its
+/// way; let go, the slide goes on.
+#[test]
+fn a_held_button_stops_a_slide() {
+    let mut view = placed();
+    assert!(frame(&mut view, 1_400.0, LIVE));
+    let under_the_hand = view.manual_range();
+    for price in [1_450.0, 5_000.0, 1_400.0] {
+        assert!(!frame(&mut view, price, HELD), "{price}");
+    }
+    assert_eq!(view.manual_range(), under_the_hand);
+    assert!(frame(&mut view, 1_400.0, LIVE));
+    settle(&mut view, 1_400.0);
+    assert!(place(&view, 1_400.0).abs() <= FOLLOW_SETTLED);
+}
+
 /// A price the trader left near an edge rests there: ticks around it move
 /// nothing, and a push toward the edge slides back to it, not to mid-height.
 #[test]
@@ -237,10 +259,10 @@ fn a_price_left_outside_the_dead_zone_rests_where_it_was_left() {
 
 /// A price deliberately left off the pane stays off, whatever the market
 /// does, until a double click, a return from the past, an auto-fit or a new
-/// framing that shows it.
+/// framing or zoom that shows it.
 #[test]
 fn a_price_left_off_screen_is_respected_until_a_return() {
-    let returns: [(&str, Gesture); 4] = [
+    let returns: [(&str, Gesture); 5] = [
         ("double click", |v| {
             let centred = LiveFrame {
                 centre: true,
@@ -251,6 +273,7 @@ fn a_price_left_off_screen_is_respected_until_a_return() {
         ("back from the past", |v| _ = frame(v, 1_000.0, PAST)),
         ("auto", |v| v.reset()),
         ("framed again", |v| v.pan(-4_000.0, FRAME)),
+        ("zoomed out over it", |v| v.zoom(12.0, FRAME)),
     ];
     for (name, back) in returns {
         let mut view = placed();

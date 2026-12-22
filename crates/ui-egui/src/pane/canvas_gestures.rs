@@ -56,14 +56,10 @@ impl ChartPane {
                 p.any_click(),
             )
         });
-        // Over the tape the sideways part of a drag is its time, and only a
-        // drag that set off sideways may move it.
-        let moves_time = self
-            .model
-            .tape_drag
-            .moves_time(pressed_at, [travel.x, travel.y]);
+        let mut moves = |tape| (self.model).drag_moves_time(pressed_at, travel.into(), tape);
+        let (candles_time, tape_time) = (moves(false), moves(true));
         let side = |delta: egui::Vec2, tape: bool| {
-            if !tape || moves_time {
+            if tape_time || (candles_time && !tape) {
                 delta
             } else {
                 egui::vec2(0.0, delta.y)

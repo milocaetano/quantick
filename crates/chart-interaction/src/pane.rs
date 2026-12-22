@@ -203,6 +203,19 @@ pub struct Model {
 }
 
 impl Model {
+    /// Whether a canvas drag's sideways part moves time. Over the `tape`, and
+    /// on candles that follow live, only once the press set off sideways: the
+    /// wobble of a price drag must not take either off live. Candles already
+    /// off the live edge pan both ways at once.
+    pub fn drag_moves_time(
+        &mut self,
+        pressed_at: Option<f64>,
+        travel: [f32; 2],
+        tape: bool,
+    ) -> bool {
+        self.tape_drag.moves_time(pressed_at, travel) || !(tape || self.viewport.follows_live())
+    }
+
     /// Ask the window for `ask`. Asking again before the window takes them
     /// is the same ask: a toggle asked twice in a frame toggles once.
     pub fn ask(&mut self, ask: PaneAsk) {

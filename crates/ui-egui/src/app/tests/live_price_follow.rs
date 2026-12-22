@@ -80,6 +80,52 @@ fn a_live_price_never_leaves_the_pane_at_any_layout() {
     }
 }
 
+/// Print past the frame, a new bar each time, a frame a print.
+fn climb(h: &mut AppHarness) {
+    for tick in 1..=30 {
+        let mut print = trade(400 + tick);
+        print.price = Decimal::from(105 + tick);
+        (h.state_mut().active_tab_mut()).ingest_live_trade_at(&print, 50_000);
+        h.step();
+    }
+}
+
+fn shown(h: &AppHarness) -> bool {
+    let (price, (lo, hi)) = price_on(h);
+    (lo..=hi).contains(&price)
+}
+
+/// A real vertical drag on the candles wobbles a few pixels sideways: the
+/// pane is still live after it, and the price stays shown.
+#[test]
+fn a_vertical_drag_that_wobbles_leaves_the_candles_following_the_price() {
+    for wobble in [-3.0, 3.0] {
+        let (mut h, _, candles) = tape_split();
+        drag_on(&mut h, candles, candles + egui::vec2(wobble, 90.0));
+        h.step();
+        let pane = &h.state().active_tab().flow_pane;
+        assert!(!pane.price_view.is_auto() && pane.model.viewport.follows_live());
+        climb(&mut h);
+        assert!(shown(&h), "{wobble}: {:?}", price_on(&h));
+    }
+}
+
+/// While a button is down on the pane the axis stands still under it, so an
+/// order line in the hand keeps its price; let go, the price comes back.
+#[test]
+fn the_axis_stands_still_under_a_held_button() {
+    let (mut h, _, candles) = tape_split();
+    let view = &mut h.state_mut().active_tab_mut().flow_pane.price_view;
+    assert!(view.set_manual_range(95.0, 107.0));
+    h.step();
+    step_with(&mut h, [press_at(candles, true)]);
+    climb(&mut h);
+    let view = &h.state().active_tab().flow_pane.price_view;
+    assert_eq!(view.manual_range(), Some((95.0, 107.0)));
+    step_with(&mut h, [press_at(candles, false), vec![]]);
+    assert!(shown(&h), "{:?}", price_on(&h));
+}
+
 /// Live or held, centred or not: the tape's double click ends live with the
 /// last price at mid-height, as the candles' does.
 #[test]

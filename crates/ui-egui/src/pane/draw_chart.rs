@@ -126,7 +126,8 @@ impl ChartPane {
             return;
         };
         let chart_rect = frame.chart_rect;
-        let (held, dt) = (painter.ctx()).input(|i| (i.pointer.any_down(), i.stable_dt));
+        let (press, dt) = (painter.ctx()).input(|i| (i.pointer.press_origin(), i.stable_dt));
+        let held = press.is_some_and(|at| area.contains(at));
         let edge = self.core.live_frame(centre, held, dt);
         let view = &mut self.core.price_view;
         if view.follow(newest, auto_range, edge) {
