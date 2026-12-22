@@ -16,7 +16,8 @@ A new family also needs:
 - an owner port, the trait its calls act through;
 - a marker with `impl Family`, whose `Lent<'a>` is `Box<dyn Port + 'a>`, or an `Option` of it where a window may have none;
 - the port's impl on what the shell lends, and its conversion into `Lent`;
-- one row in `control_families!` (`crates/control-wire/src/manifest.rs`).
+- one row in `control_families!` (`crates/control-wire/src/manifest.rs`);
+- one `+ Lend<MyFamily>` line in `StandardHost` (`crates/control-handlers/src/standard.rs`), the list of what the whole registry needs.
 
 It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs` lends every family from any window that lends its calls. `alerts.rs` is a whole family to copy; `script_alarms.rs` is one call.
 
@@ -43,7 +44,7 @@ The other names a reader meets are not second paths:
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
 
-A write with no exact call goes straight to its owner. Those are listed under [What stays, and why](#what-stays-and-why).
+Some acts stay on an owner, for one of two reasons. Either no exact call exists: older candles, a script from the picker, hiding an indicator that is not saved, not loaded or in error, removing one that is neither saved nor an operator's overlay, and the recorder's folder, day and trades view. Or the nearest call adds a journal row the click does not leave: the `orders` notice opens the account list, and `dock.tab.open` would journal it. The code that sends such an act names its owner. The rest are listed under [What stays, and why](#what-stays-and-why).
 
 ## Why it has this shape
 
