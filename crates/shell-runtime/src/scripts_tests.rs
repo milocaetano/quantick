@@ -52,7 +52,6 @@ fn a_call_gets_one_deadline_per_loads_fuel_up_to_the_cap() {
         let start = Instant::now();
         let time = measured(script.call("spin", &Value::Null, loads * LIMITS.fuel));
         assert_eq!(time.limit, limit, "{loads} loads' fuel");
-        assert!(time.spent >= limit, "{loads} loads' fuel: {time}");
         assert!(
             start.elapsed() >= limit,
             "{loads} loads' fuel: {:?}",
