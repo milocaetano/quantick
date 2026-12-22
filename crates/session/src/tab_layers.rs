@@ -116,7 +116,7 @@ where
             }
         }
         if actions.footprint_changed {
-            quantick_stores::footprint_config::save(
+            let _ = quantick_stores::footprint_config::save(
                 self.files.footprint_settings_path(),
                 self.footprint_config,
             );
@@ -147,7 +147,7 @@ where
                 .config
                 .follow(self.footprint_config);
         }
-        quantick_stores::footprint_config::save(
+        let _ = quantick_stores::footprint_config::save(
             self.files.footprint_settings_path(),
             self.footprint_config,
         );
@@ -162,7 +162,7 @@ where
         (tab.flow_pane.layer_read()).maintain(self.files, tab_id, self.style);
         if tab.tape_mut().settle_old_tape_fold() {
             let states = tab.flow_pane.layer_read().states(self.style);
-            quantick_stores::chart_layers::save(self.files.chart_layers_path(), &states);
+            let _ = quantick_stores::chart_layers::save(self.files.chart_layers_path(), &states);
         }
         if !pointer_down {
             self.tabs.iter_mut().for_each(Tab::sync_asset_bubbles);

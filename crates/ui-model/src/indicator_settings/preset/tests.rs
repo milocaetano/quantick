@@ -29,7 +29,7 @@ mod cases {
                 SavedInput::Source("open".into()),
             ]
         ));
-        presets.save(&path);
+        presets.save(&path).unwrap();
         let mut presets = PresetStore::load(&path);
         let target = target_slot();
         let ema = Ema::new(9, SourceId::Close);

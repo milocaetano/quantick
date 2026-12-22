@@ -184,15 +184,14 @@ fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
 
     let dir = crate::scratch::thread_dir("ds7-refused");
     let workspace = dir.join("ui-state.toml");
-    assert!(!quantick_stores::ui_state::save(
-        &workspace,
-        &ui_state::Workspace::default()
-    ));
-    quantick_stores::layouts::save(
+    assert!(quantick_stores::ui_state::save(&workspace, &ui_state::Workspace::default()).is_err());
+    let layouts = quantick_stores::layouts::save(
         &dir.join("layouts.toml"),
         &quantick_workspace::layout_document::LayoutBook::default(),
     );
-    quantick_stores::chart_layers::save(&dir.join("chart-layers.toml"), &Default::default());
+    assert!(layouts.is_err());
+    let layers = dir.join("chart-layers.toml");
+    assert!(quantick_stores::chart_layers::save(&layers, &Default::default()).is_err());
     assert_eq!(
         std::fs::read_dir(&dir).map_or(0, |entries| entries.count()),
         0,
@@ -231,10 +230,13 @@ fn health_saves_off(app: &QuantickApp) -> serde_json::Value {
 #[test]
 fn a_saves_off_session_neither_opens_a_workspace_nor_forgets_one() {
     let source = crate::scratch::thread_dir("ds7-import-source");
-    assert!(quantick_stores::ui_state::save(
-        &source.join(quantick_stores::ui_state::UI_STATE_FILE),
-        &ui_state::Workspace::default()
-    ));
+    assert!(
+        quantick_stores::ui_state::save(
+            &source.join(quantick_stores::ui_state::UI_STATE_FILE),
+            &ui_state::Workspace::default()
+        )
+        .is_ok()
+    );
     let stores = crate::store_home::COCKPIT_STORES;
     let bundle =
         quantick_stores::bundle::capture("other", stores, &|store| source.join(store.file))
@@ -289,10 +291,7 @@ fn configuration_alone_keeps_saving_on() {
 
     let dir = crate::scratch::thread_dir("ds7-allowed");
     let workspace = dir.join("ui-state.toml");
-    assert!(quantick_stores::ui_state::save(
-        &workspace,
-        &ui_state::Workspace::default()
-    ));
+    assert!(quantick_stores::ui_state::save(&workspace, &ui_state::Workspace::default()).is_ok());
     assert!(workspace.is_file());
     let (app, _evt, _cmd, _book) = test_app();
     assert_eq!(app.status_model().saves_off, None);
