@@ -1,5 +1,6 @@
 use super::*;
 use crate::control::ControlAccess;
+use quantick_control::id::IdempotencyKey;
 use std::time::{Duration, Instant};
 
 pub(super) fn observer_instance() -> quantick_control::id::InstanceId {
@@ -121,8 +122,7 @@ pub(super) fn remote_call_with_key(
     payload: serde_json::Value,
     key: &str,
 ) -> quantick_control::envelope::ResponseEnvelope {
-    let key = quantick_control::id::IdempotencyKey::new(key.to_owned())
-        .expect("test idempotency key is valid");
+    let key = IdempotencyKey::new(key.to_owned()).expect("test idempotency key is valid");
     let sent = client
         .send_with_request_id(
             quantick_control::id::RequestId::new(request_id).expect("test request ID is valid"),
