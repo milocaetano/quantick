@@ -669,7 +669,9 @@ impl ChartPane {
         // The armed pencil's right-click opens its own bar here; an open menu closes.
         let menu = chrome.toolrail.tool().pencil_bar().is_none();
         if !menu && chart.secondary_clicked() {
-            (chrome.drawing_chrome).ask_from_menu(self.core.id, Default::default());
+            (chrome.drawing_chrome)
+                .edit()
+                .ask_from_menu(self.core.id, Default::default());
         }
         // The price under a right-click, remembered before the menu eats
         // the pointer: the trade section places orders at it.
@@ -759,7 +761,10 @@ impl ChartPane {
             *chrome.begin_text_edit = true;
         }
         if let Some(ask) = outcome.objects {
-            chrome.drawing_chrome.ask_from_menu(self.core.id, ask);
+            chrome
+                .drawing_chrome
+                .edit()
+                .ask_from_menu(self.core.id, ask);
         }
     }
 }

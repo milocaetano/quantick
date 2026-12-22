@@ -329,13 +329,13 @@ pub struct FlowDiagnosisSnapshot {
     /// `lane_start`, `history_cut`, `late_print`, `evidence`. A change of
     /// outcome or cause also writes `HEATMAP_TAPE_FOLD_CHANGED`.
     pub tape_refold_causes: BTreeMap<String, WireU64>,
-    /// Folds of a tape held in the past that continued its last fold, folding
-    /// only new prints and the blocks a pan exposed. A held tape is folded
+    /// Reads of a tape held in the past out of its sealed 30 s chunks, folding
+    /// only new prints and the chunks a pan exposed. A held tape is folded
     /// beside the live half, so its cost is not in `live_projection_ms`.
     pub held_tape_continued: WireU64,
-    /// Folds of a held tape of every block again, by cause: `unsealed` (the
-    /// first fold since the hold), `moved` (a jump to blocks the last fold
-    /// shares none of) and the live tape's codes. A change of outcome or
+    /// Reads of a held tape that found no chunk sealed, by cause: `unsealed`
+    /// (none ever was), `moved` (a jump to chunks none of which was) and the
+    /// live tape's codes. A change of outcome or
     /// cause also writes `HEATMAP_TAPE_FOLD_CHANGED` with `tape` `held`.
     pub held_tape_refold_causes: BTreeMap<String, WireU64>,
     /// What the newest fold of a held tape cost, its book included; absent
@@ -348,11 +348,9 @@ pub struct FlowDiagnosisSnapshot {
     /// What the newest read of a held tape's book cost; absent before one.
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub held_book_read_ms: Option<CanonicalDecimal>,
-    /// Pieces of market time left before a held tape is whole and drawn. A
-    /// hold, a pan to other blocks or a tape setting folds
-    /// a few pieces a worker pass, so the app never freezes on it; until
-    /// whole, the last whole tape stays drawn while it reaches the edge,
-    /// else the marks nearest the edge beside the whole book. Zero once whole; a fold in pieces
+    /// Thirty-second chunks left before a held tape is whole. A hold, a pan
+    /// or a tape setting folds a few a worker pass, so the app never freezes
+    /// on it; those read so far are drawn. Zero once whole; a longer fold
     /// also writes `HEATMAP_TAPE_FOLD_CHANGED` with `tape` `held` and
     /// `outcome` `folding` where it starts, and `folded` where it ends or
     /// `dropped` where the hold let it go.

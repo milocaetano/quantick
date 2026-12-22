@@ -156,7 +156,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         style: OrderflowRenderStyle,
         (price_range, tick_chart): ((f64, f64), bool),
     ) -> BubblePass<'a> {
-        let (dots, rebuilds, past) = self.tape_memories();
+        let (dots, rebuilds) = self.tape_memories();
         BubblePass {
             frame,
             layout,
@@ -165,11 +165,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tick_chart,
             flow_replaces_history: self.flow_execution_replaces_history(),
             dot_rungs: &self.dot_rungs,
-            memory: TapeMemory {
-                dots,
-                rebuilds,
-                past,
-            },
+            memory: TapeMemory { dots, rebuilds },
             native_tape: self.config.native_tape(),
             tape_live: self.tape_end.is_live(),
             past_tape: self.published.past_tape.as_deref(),
@@ -180,25 +176,21 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// The dots a held tape carries onto `edge`'s clock in place of a
-    /// projection. One whose past tape still folds carries them until none
-    /// shows on this clock: that tape holds only the prints folded so far.
+    /// projection; none once they leave most of the window bare, where the
+    /// groups the pane keeps are drawn instead.
     fn carried_dots(
         &self,
         edge: Option<LiveEdge>,
         price_range: (f64, f64),
     ) -> Option<Arc<CarriedTape>> {
+        let edge = edge?;
         let held = !self.tape_end.is_live() && self.config.native_tape();
         let motion = self.tape_motion.borrow();
-        let past = self.published.past_tape.as_ref().zip(edge);
-        let whole = past.filter(|(past, _)| !past.is_partial());
-        let ask = whole.map(|(past, edge)| (past_key(past), held_span(past, edge)));
-        let carried = motion.carry(held, ask, PriceWindow::from_f64_range(price_range));
-        match past {
-            Some((past, edge)) if past.is_partial() => {
-                carried.filter(|_| motion.last_carried(window_of(edge)).is_some())
-            }
-            _ => carried,
-        }
+        let whole = (self.published.past_tape.as_ref()).filter(|past| !past.is_partial());
+        let ask = whole.map(|past| (past_key(past), held_span(past, edge)));
+        motion
+            .carry(held, ask, PriceWindow::from_f64_range(price_range))
+            .filter(|_| !motion.outrun() && motion.last_carried(window_of(edge)).is_some())
     }
 
     /// Whether the frame opened last moves the held tape
@@ -267,11 +259,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             .past_tape
             .as_ref()
             .filter(|_| !pass.tape_live);
-        if past.is_some_and(|past| past.is_partial()) {
-            // Kept, it would answer for the stretch it has not folded.
+        let covered = past.map_or(window_of(edge), |past| held_span(past, edge));
+        let answered = past.map_or(pass.tape_live, |past| !past.is_partial());
+        if !answered || covered.0 >= covered.1 {
+            // Kept, it would answer for a stretch the worker has not read.
             return painted;
         }
-        let covered = past.map_or(window_of(edge), |past| held_span(past, edge));
         let carried = self.tape_motion.borrow_mut().projected(
             Arc::clone(tape),
             prices,
@@ -347,21 +340,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let end = live.map_or(TapeEnd::Live, |live| end.reclamped(live, window, retained));
         if self.tape_end.is_live() && !end.is_live() {
             self.seed_held_heat();
-        }
-        if self.config.stable_tape_groups() {
-            if self.tape_end.is_live() && !end.is_live() {
-                let memory = self
-                    .tape_rebuilds
-                    .get_mut()
-                    .take_displayed(self.tape_dots.get_mut());
-                self.past_dots.get_mut().hold_live(memory);
-            } else if !self.tape_end.is_live()
-                && end.is_live()
-                && let Some(memory) = self.past_dots.get_mut().resume_live()
-            {
-                self.tape_rebuilds.get_mut().discard();
-                *self.tape_dots.get_mut() = memory;
-            }
+            // The held tape goes on from the groups on screen.
+            let dots = self.tape_dots.get_mut();
+            *dots = self.tape_rebuilds.get_mut().take_displayed(dots);
         }
         if std::mem::replace(&mut self.tape_end, end) != end {
             self.worker.send(BookCommand::TapeEnd(end.past_ms()));

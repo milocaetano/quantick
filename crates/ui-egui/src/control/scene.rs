@@ -15,10 +15,9 @@ use eframe::egui;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::tool_rail::RailControl;
 use quantick_control_handlers::scene::{
-    DockLend, DrawnRow, FeedDrawn, FeedLend, HeaderRow, PaneRow, QuickRangeRow, SceneLens,
-    SceneSource, ScreenRect, StripRow, TitleBar,
+    DockLend, DrawnRow, FeedDrawn, FeedLend, HeaderRow, PaneRow, QuickRangeRow, SceneSource,
+    ScreenRect, StripRow, TitleBar,
 };
-use quantick_control_wire::scene::SceneControlSource;
 use quantick_control_wire::settings_sections::SettingsSection;
 
 use super::types::visible_panes;
@@ -26,12 +25,6 @@ use super::types::visible_panes;
 /// What is on screen, as the scope publishes it.
 pub(crate) fn scene_snapshot<P: TabsPort + ChromePort + ?Sized>(app: &P) -> SceneSnapshot {
     quantick_control_handlers::scene::scene_snapshot(&Painted(app))
-}
-
-impl<P: TabsPort + ChromePort + ?Sized> SceneLens<P> for super::registry::Lens {
-    fn scene(host: &P) -> SceneSnapshot {
-        scene_snapshot(host)
-    }
 }
 
 /// The window's ports, read as the scene walk asks.
@@ -202,9 +195,9 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         }
     }
 
-    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&dyn SceneControlSource, ScreenRect)) {
+    fn visit_cell_menu(&self, visit: &mut dyn FnMut(SceneParts<'_>, ScreenRect)) {
         for (row, rect) in self.0.chrome_reads().cell_menu() {
-            visit(row, screen(*rect));
+            visit(row.scene_parts(), screen(*rect));
         }
     }
 

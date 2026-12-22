@@ -65,12 +65,12 @@ fn native_window_requests_validate_authority_and_retry_without_repeating_the_eff
     assert!(scene_control(&scene, "tab_strip.close")["capability_id"].is_null());
     assert_eq!(app.runtime.tabs.active_id(), identity);
     client
-        .send_with_idempotency_key(
+        .send_with_request_id(
             RequestId::new("restore-while-minimized").unwrap(),
             CAPABILITY,
             1,
             json!({"state":"normal"}),
-            IdempotencyKey::new("restore-key".to_owned()).unwrap(),
+            Some(IdempotencyKey::new("restore-key".to_owned()).unwrap()),
         )
         .unwrap();
     wait_for_queued_gateway_requests(&app, 1);

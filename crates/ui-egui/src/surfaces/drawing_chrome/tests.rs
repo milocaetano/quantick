@@ -22,8 +22,8 @@ fn note() -> Drawing {
 fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
     let mut owner = new_owner();
     let drawing = note();
-    assert!(owner.begin_inline_text_edit(7, PaneSide::Flow, 3, &drawing));
-    owner.ask_from_menu(
+    assert!(owner.edit().begin_inline_text_edit(7, PaneSide::Flow, 3, &drawing));
+    owner.edit().ask_from_menu(
         42,
         DrawingChromeAsk {
             record_inline_edit: Some(Box::new(DrawingEdit {
@@ -84,7 +84,7 @@ fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
     );
     assert_eq!(effects.manager_delete, Some(8));
     assert!(effects.content_editing_changed);
-    assert_eq!(owner.content_editing_target(), None);
+    assert_eq!(owner.edit().content_editing_target(), None);
     assert_eq!(owner.menu_target(), None);
 }
 
@@ -149,8 +149,8 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
         });
     };
     floating(&mut surfaces, &env);
-    surfaces.drawing_chrome.set_inspector_pinned(true);
-    surfaces.drawing_chrome.set_inspector_open(true);
+    surfaces.drawing_chrome.edit().set_inspector_pinned(true);
+    surfaces.drawing_chrome.edit().set_inspector_open(true);
     let _ = pass(&mut surfaces, &env);
     assert_eq!(
         surfaces

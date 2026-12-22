@@ -2,6 +2,7 @@
 use super::BookEngine;
 use crate::projection::{
     SealInputs, TapeKey, project_bbo_paths, project_live_folded, seal_from_ms, seal_tape,
+    tape_coverage,
 };
 use crate::rebuild_cause::{Invalidation, TapeFold};
 use crate::{BarTimeline, HeatmapProjection, PriceWindow, SettledProjection, VolumeDots};
@@ -88,6 +89,8 @@ impl BookEngine {
                 recorded: self.history.counters().aggressions_recorded,
             };
             seal_tape(facts, previous, inputs);
+            let coverage = tape_coverage(&self.history);
+            (self.view.bubbles).keep_live(&self.history, dots, &coverage, facts);
         }
         projection
     }

@@ -3,13 +3,16 @@
 //! change to the live frame beside it.
 use super::*;
 use crate::projection::{
-    AggressionPrimitive, DotSizing, PastTape, PastTapeMemory, TapeDotGeometry, TapeDotView,
-    past_block_ms,
+    AggressionPrimitive, DotSizing, PastTape, TapeDotFrame, TapeDotGeometry, TapeDotMemory,
+    TapeDotView, TapeSource, past_block_ms,
 };
 use quantick_engine::{Side, Trade};
 
 #[path = "engine_past_stable_tests.rs"]
 mod stable_tests;
+
+#[path = "engine_sealed_bubble_tests.rs"]
+mod sealed_bubble_tests;
 
 const WINDOW_MS: i64 = 30_000;
 const DOT_MS: i64 = 100;
@@ -136,22 +139,31 @@ fn view(end_ms: i64, tape: &PastTape) -> TapeDotView {
     }
 }
 
-fn frame(memory: &mut PastTapeMemory, tape: &PastTape, end_ms: i64) -> Vec<AggressionPrimitive> {
+/// What a pane that keeps `memory` draws of `tape` held at `view`.
+fn held_frame(
+    memory: &mut TapeDotMemory,
+    tape: &PastTape,
+    view: TapeDotView,
+    sizing: DotSizing,
+    bubbles: &crate::BubbleStyle,
+    lane: &crate::LiveLaneStyle,
+) -> TapeDotFrame {
     let style = crate::config::theme::OrderflowRenderStyle::from_config(
         &HeatmapConfig::default(),
         [0, 0, 0, 255],
     );
-    memory
-        .project(
-            &tape.projection.aggressions,
-            tape,
-            view(end_ms, tape),
-            sizing(),
-            &style.bubbles,
-            &style.live_lane,
-            &[],
-        )
-        .marks
+    let source = TapeSource {
+        facts: tape.projection.tape_facts.as_ref().expect("native cells"),
+        overlay: None,
+        style: &style,
+    };
+    memory.project_held(Some(source), view, sizing, bubbles, lane, &[])
+}
+
+fn frame(memory: &mut TapeDotMemory, tape: &PastTape, end_ms: i64) -> Vec<AggressionPrimitive> {
+    let config = HeatmapConfig::default();
+    let (bubbles, lane) = (&config.bubbles, &config.live_lane);
+    held_frame(memory, tape, view(end_ms, tape), sizing(), bubbles, lane).marks
 }
 
 /// The facts a mark stands for, without its screen position or size.
@@ -208,7 +220,7 @@ fn a_past_tape_holds_exactly_the_prints_of_its_blocks() {
         .filter(|trade| (past.from_ms..past.until_ms).contains(&trade.timestamp_ms))
         .map(|trade| trade.quantity)
         .sum();
-    let marks = &past.projection.aggressions;
+    let marks = &past.marks();
     assert!(marks.iter().all(|mark| mark.live));
     assert_eq!(
         marks.iter().map(|mark| mark.quantity).sum::<Decimal>(),
@@ -234,8 +246,8 @@ fn the_same_data_and_window_give_the_same_past_marks() {
     let end = latest(&trades) - 100_000;
     let (first, second) = (past_tape(&trades, end), past_tape(&trades, end));
     assert_eq!(first.projection, second.projection);
-    let a = frame(&mut PastTapeMemory::default(), &first, end);
-    let b = frame(&mut PastTapeMemory::default(), &second, end);
+    let a = frame(&mut TapeDotMemory::default(), &first, end);
+    let b = frame(&mut TapeDotMemory::default(), &second, end);
     assert!(!a.is_empty());
     assert_eq!(a, b);
 }
@@ -255,10 +267,10 @@ fn panning_the_past_moves_marks_without_regrouping_them() {
     for pan in [1_300, 20_000] {
         let end = start - pan;
         let (here, there) = (past_tape(&trades, start), past_tape(&trades, end));
-        let mut panned = PastTapeMemory::default();
+        let mut panned = TapeDotMemory::default();
         let before = frame(&mut panned, &here, start);
         let after = frame(&mut panned, &there, end);
-        let fresh = frame(&mut PastTapeMemory::default(), &there, end);
+        let fresh = frame(&mut TapeDotMemory::default(), &there, end);
         assert_eq!(after, fresh, "frozen past: order of visits is irrelevant");
         let shift = pan as f64 / WINDOW_MS as f64;
         let mut shared = 0;
@@ -368,15 +380,15 @@ fn a_drag_inside_settled_blocks_rereads_no_history() {
 /// A frozen block draws only while its prints are retained. Eviction moves
 /// the retained tape's start forward, and a block frozen before it would
 /// keep drawing evicted prints left of "no tape retained before"; what is
-/// left is exactly what a memory that never froze them draws.
+/// left is the same groups without them.
 #[test]
 fn a_frozen_block_leaves_the_past_once_its_prints_are_evicted() {
     let trades = tape();
     let end = latest(&trades) - 100_000;
     let past = past_tape(&trades, end);
-    let mut memory = PastTapeMemory::default();
+    let mut memory = TapeDotMemory::default();
     let before = frame(&mut memory, &past, end);
-    assert!(memory.cached_block_count() > 0, "the fixture froze blocks");
+    assert!(memory.sealed_chunk_count() > 0, "the fixture sealed chunks");
     let retained_from = (end - WINDOW_MS / 2).div_euclid(DOT_MS) * DOT_MS;
     assert!(
         before
@@ -384,23 +396,41 @@ fn a_frozen_block_leaves_the_past_once_its_prints_are_evicted() {
             .any(|mark| mark.first_timestamp_ms < retained_from)
     );
     let mut projection = (*past.projection).clone();
-    projection
-        .aggressions
-        .retain(|mark| mark.first_timestamp_ms >= retained_from);
+    projection.tape_facts = Some(Arc::new(past.facts_from(retained_from)));
     let evicted = PastTape {
         retained_from_ms: Some(retained_from),
         projection: Arc::new(projection),
         ..(*past).clone()
     };
-    let after = frame(&mut memory, &evicted, end);
+    let at = TapeDotView {
+        evicted_through_ms: Some(retained_from - 1),
+        ..view(end, &evicted)
+    };
+    let config = HeatmapConfig::default();
+    let (bubbles, lane) = (&config.bubbles, &config.live_lane);
+    let after = held_frame(&mut memory, &evicted, at, sizing(), bubbles, lane).marks;
     assert!(
         after
             .iter()
             .all(|mark| mark.first_timestamp_ms >= retained_from),
         "no evicted print is drawn"
     );
-    assert!(!after.is_empty());
-    assert_eq!(after, frame(&mut PastTapeMemory::default(), &evicted, end));
+    let first = trades
+        .iter()
+        .find(|trade| trade.timestamp_ms >= retained_from)
+        .expect("a print is retained");
+    let mut left: Vec<Vec<u64>> = (before.iter())
+        .map(|mark| {
+            let ids = mark.agg_ids.iter().copied();
+            ids.filter(|id| *id >= first.agg_id).collect()
+        })
+        .filter(|ids: &Vec<u64>| !ids.is_empty())
+        .collect();
+    let mut kept: Vec<_> = after.iter().map(|mark| mark.agg_ids.clone()).collect();
+    left.sort();
+    kept.sort();
+    assert!(!kept.is_empty());
+    assert_eq!(kept, left, "eviction regroups nothing it leaves");
 }
 
 /// A print delivered long after it executed is read by a fold whose walk

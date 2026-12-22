@@ -158,6 +158,20 @@ impl TapeDotMemory {
         bubbles: &BubbleStyle,
         opening_bursts: &[i64],
     ) -> TapeDotFrame {
+        self.draw_groups(marks, view, sizing, bubbles, opening_bursts, false)
+    }
+
+    /// The groups kept over `view`'s window, live and sealed, drawn as they
+    /// are.
+    pub(super) fn draw_groups(
+        &self,
+        marks: &[AggressionPrimitive],
+        view: TapeDotView,
+        sizing: DotSizing,
+        bubbles: &BubbleStyle,
+        opening_bursts: &[i64],
+        frozen: bool,
+    ) -> TapeDotFrame {
         if !keys_native_cells(sizing, view) {
             return TapeDotFrame {
                 marks: marks.to_vec(),
@@ -165,11 +179,11 @@ impl TapeDotMemory {
                 full_quantity: sizing.full_quantity(marks, true),
             };
         }
-        let kept: Vec<&Group> = self
-            .settled
-            .iter()
+        let from_ms = view.now_ms.saturating_sub(view.window_ms);
+        let kept: Vec<&Group> = (self.settled.iter())
             .chain(&self.frontier)
-            .filter(|group| group.retained_at(view.now_ms, view.window_ms))
+            .chain(self.sealed.between(from_ms, view.now_ms))
+            .filter(|group| group.visible_at(view.now_ms, view.window_ms))
             .collect();
         let reference_quantities = (!opening_bursts.is_empty() && sizing.typed_full.is_none())
             .then(|| {
@@ -178,6 +192,14 @@ impl TapeDotMemory {
                     .collect()
             });
         let shown = kept.iter().map(|group| group.mark.clone()).collect();
-        self.draw(shown, reference_quantities, marks, view, sizing, bubbles)
+        self.draw(
+            shown,
+            reference_quantities,
+            marks,
+            view,
+            sizing,
+            bubbles,
+            frozen,
+        )
     }
 }

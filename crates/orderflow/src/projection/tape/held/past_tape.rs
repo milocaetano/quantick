@@ -1,31 +1,24 @@
-//! The native tape at a past instant: the live tape's own pipeline, cut to
-//! the blocks a past window touches, so panning back costs the window and
-//! never the history after it.
+//! The native tape at a past instant: the sealed cells of the blocks a past
+//! window touches (`tape/seal/bubble_chunks.rs`), so panning back costs the
+//! window and never the history after it.
 
 use std::sync::Arc;
 
 use quantick_engine::Bar;
 
 use crate::LiquidityHistory;
-use crate::config::DisplayFloor;
 use crate::grouping::EffectiveGrouping;
-use crate::interaction::AggressionCluster;
-use crate::projection::constants::HELD_FOLD_PIECE_MS;
+use crate::projection::bubble_chunks::{BubbleChunks, ChunkSource, FoldPass, past_block_ms};
 use crate::projection::dots::window_start;
 use crate::projection::fold::{FoldOrder, fold_to_budget, pane_budgets};
-use crate::projection::lane_heat::chunk_tiles::ChunkTiles;
 use crate::projection::model::price_span;
-use crate::projection::past_book::read_book;
-use crate::projection::past_fold::{self, FoldRead, HeldFold, Kept, PastFold};
 use crate::projection::past_heat::PastHeat;
-use crate::projection::tiers::{
-    SizeScale, TapeExecutionGeometry, native_tape_primitives, tier_primitives,
-};
+use crate::projection::tiers::{SizeScale, tier_primitives};
 use crate::projection::{
-    DotHorizon, HeatmapProjection, NativeCells, PriceWindow, SettledProjection, TapeFacts, TapeKey,
-    TierCut, TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
+    DotHorizon, HeatmapProjection, PriceWindow, SettledProjection, TapeFacts, TierCut,
+    TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
 };
-use crate::rebuild_cause::{TapeFold, TapeRefold};
+use crate::rebuild_cause::TapeFold;
 use crate::timeline::{BarTimeline, LiveEdge};
 
 /// The rungs of a held tape drawn without volume dots.
@@ -35,16 +28,6 @@ fn rungs_of(dots: Option<&VolumeDots>) -> (i64, i64) {
     dots.map_or(NO_DOT_RUNGS, |dots| {
         (dots.tape_window_ms, dots.tape_level_ticks)
     })
-}
-
-/// Width of the grid past groups are frozen on: the window, rounded up to
-/// whole native windows so no native window straddles two blocks.
-#[must_use]
-pub fn past_block_ms(window_ms: i64, dot_window_ms: i64) -> i64 {
-    let dot = dot_window_ms.max(1);
-    (window_ms.max(1) + dot - 1)
-        .div_euclid(dot)
-        .saturating_mul(dot)
 }
 
 /// The grid block and the half-open stretch of whole blocks a window ending
@@ -67,7 +50,7 @@ pub struct PastTape {
     pub end_ms: i64,
     /// Market time the tape shows, ending at [`end_ms`](Self::end_ms).
     pub window_ms: i64,
-    /// The grid past groups are frozen on ([`past_block_ms`]).
+    /// The grid the facts are read on: whole sealed chunks.
     pub block_ms: i64,
     /// Half-open stretch of market time the facts cover: whole blocks.
     pub from_ms: i64,
@@ -79,8 +62,9 @@ pub struct PastTape {
     /// The dot rungs the facts were folded on: tape window and level ticks;
     /// `(0, 0)` without volume dots.
     pub rungs: (i64, i64),
-    /// The native facts (`live` marks) and their exact tape facts; without
-    /// volume dots, the live tape's own marks ([`past_prints`]).
+    /// The native cells ([`TapeFacts::clusters`]), whose marks the pane
+    /// draws from them; without volume dots, the live tape's own marks
+    /// ([`past_prints`]).
     pub projection: Arc<HeatmapProjection>,
     pub heat: Arc<PastHeat>,
 }
@@ -147,174 +131,25 @@ impl PastTape {
         }))
     }
 
-    /// Where a fold in pieces starts: the end of the native window holding
-    /// [`end_ms`](Self::end_ms), inside the blocks, so the stretch the pane
-    /// shows nearest its right edge is folded and read first.
-    #[must_use]
-    pub fn fold_anchor_ms(&self) -> i64 {
-        fold_anchor((self.end_ms, self.rungs.0), (self.from_ms, self.until_ms))
-    }
-
     /// Where the window's prints traded, `(low, high)`: the axis a held tape fits.
     #[must_use]
     pub fn price_range(&self) -> Option<(f64, f64)> {
         let from = self.end_ms.saturating_sub(self.window_ms);
+        let facts = self.projection.tape_facts.as_deref();
+        let cells = facts.into_iter().flat_map(|facts| {
+            let shown = facts.clusters.iter();
+            shown.filter(|cell| facts.floor.shows(cell.quantity))
+        });
+        let cells = cells.map(|cell| (cell.first_timestamp_ms, cell.last_timestamp_ms, cell.price));
+        let marks = self.projection.aggressions.iter();
+        let marks = marks.map(|mark| (mark.first_timestamp_ms, mark.last_timestamp_ms, mark.price));
         price_span(
-            self.projection
-                .aggressions
-                .iter()
-                .filter(|mark| {
-                    mark.last_timestamp_ms >= from && mark.first_timestamp_ms <= self.end_ms
-                })
-                .map(|mark| mark.price),
+            (cells.chain(marks))
+                .filter(|&(first, last, _)| last >= from && first <= self.end_ms)
+                .map(|(.., price)| price),
         )
     }
 }
-
-/// A held tape's fold bounded to pieces of [`HELD_FOLD_PIECE_MS`], so no
-/// pass folds the whole span: a first hold, a pan that leaves the blocks,
-/// a settings change or a price-axis move alike.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct FoldStep<'a> {
-    /// Pieces of marks this pass may fold
-    /// ([`HELD_FOLD_PIECES_PER_PASS`](crate::projection::constants::HELD_FOLD_PIECES_PER_PASS)).
-    pub(crate) pieces: usize,
-    /// The last whole held tape and what its marks were folded from, while
-    /// the newest fold is still partial: what the two share is copied, so a
-    /// fold that left its blocks folds only the stretch they never held.
-    pub(crate) whole: Option<(&'a PastTape, &'a PastFold)>,
-}
-
-/// What one pass of a held tape's fold did, in pieces.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct FoldPass {
-    /// Pieces of marks this pass folded; what it copied is not counted.
-    pub(crate) folded: usize,
-    /// Pieces left before the marks cover the span.
-    pub(crate) pending: usize,
-}
-
-impl FoldStep<'_> {
-    /// Market time one piece covers on `rungs`, whole native windows.
-    /// Pieces count market time, never a clock, so the same history stops
-    /// at the same instants on every machine.
-    pub(crate) fn piece_ms(rungs: (i64, i64)) -> i64 {
-        past_block_ms(HELD_FOLD_PIECE_MS, rungs.0)
-    }
-
-    /// Market time the marks may fold this pass.
-    pub(crate) fn marks_ms(self, rungs: (i64, i64)) -> i64 {
-        Self::piece_ms(rungs).saturating_mul(i64::try_from(self.pieces.max(1)).unwrap_or(i64::MAX))
-    }
-}
-
-/// Whole pieces of `piece_ms` in `span_ms`, a partial one counted whole.
-fn pieces(span_ms: i64, piece_ms: i64) -> usize {
-    let (span_ms, piece_ms) = (span_ms.max(0), piece_ms.max(1));
-    usize::try_from(span_ms.div_euclid(piece_ms) + i64::from(span_ms.rem_euclid(piece_ms) > 0))
-        .unwrap_or(usize::MAX)
-}
-
-/// [`PastTape::fold_anchor_ms`] of a tape ending at `end_ms` on native
-/// windows of `dot_ms`, over the blocks `[from_ms, until_ms)`.
-fn fold_anchor((end_ms, dot_ms): (i64, i64), (from_ms, until_ms): (i64, i64)) -> i64 {
-    let dot_ms = dot_ms.max(1);
-    window_start(end_ms, dot_ms)
-        .saturating_add(dot_ms)
-        .clamp(from_ms, until_ms)
-}
-
-/// What a fold of the blocks `[from_ms, until_ms)` folds around `copied`,
-/// the windows it copies, with `budget_ms` of market time, all of it with
-/// none: first the side of the copy `anchor_ms` lies on, the stretch before
-/// it back from it unless the copy ends before the anchor, then the other
-/// side. Past `free_from_ms` nothing was recorded to fold, so the budget
-/// never stops there. Returns the two stretches it folds, `(before, after)`.
-fn fold_around(
-    (from_ms, until_ms): (i64, i64),
-    (copied_from, copied_until): (i64, i64),
-    budget_ms: Option<i64>,
-    (anchor_ms, free_from_ms): (i64, i64),
-) -> ((i64, i64), (i64, i64)) {
-    let Some(budget_ms) = budget_ms else {
-        return ((from_ms, copied_from), (copied_until, until_ms));
-    };
-    let (before_from, mut after_until) = if copied_until < anchor_ms {
-        let after_until = copied_until.saturating_add(budget_ms).min(until_ms);
-        let spent_ms = (after_until.min(free_from_ms) - copied_until).max(0);
-        let before_from = (copied_from.saturating_sub((budget_ms - spent_ms).max(0))).max(from_ms);
-        (before_from, after_until)
-    } else {
-        let before_from = copied_from.saturating_sub(budget_ms).max(from_ms);
-        let left_ms = budget_ms - (copied_from - before_from);
-        let after_until = copied_until.saturating_add(left_ms.max(0)).min(until_ms);
-        (before_from, after_until)
-    };
-    if after_until >= free_from_ms {
-        after_until = until_ms;
-    }
-    (
-        (before_from, copied_from),
-        (copied_until, after_until.max(copied_until)),
-    )
-}
-
-/// The copy a fold goes on from, out of its last fold's and the last whole
-/// tape's ([`past_fold::kept`]): the wider of those within `budget_ms` of
-/// `anchor_ms`, so a fold in pieces reaches the anchor on its first pass;
-/// and the other valid copy, which fills what the fold reaches inside it.
-fn copies<'a>(
-    [first, second]: [Option<Result<Kept<'a>, TapeRefold>>; 2],
-    anchor_ms: i64,
-    budget_ms: Option<i64>,
-) -> (Result<Kept<'a>, TapeRefold>, Option<Kept<'a>>) {
-    let first = first.unwrap_or(Err(TapeRefold::Unsealed));
-    let near = |kept: Result<Kept<'a>, TapeRefold>| {
-        kept.and_then(|kept| {
-            let away_ms = (kept.from_ms - anchor_ms).max(anchor_ms - kept.until_ms);
-            if budget_ms.is_some_and(|budget| away_ms > budget) {
-                Err(TapeRefold::Moved)
-            } else {
-                Ok(kept)
-            }
-        })
-    };
-    let primary = match second {
-        Some(second) => past_fold::wider(near(first), near(second)),
-        None => near(first),
-    };
-    let chosen = primary
-        .as_ref()
-        .ok()
-        .map(|kept| kept.tape as *const PastTape);
-    let also = [first.ok(), second.and_then(Result::ok)]
-        .into_iter()
-        .flatten()
-        .filter(|other| chosen != Some(other.tape as *const PastTape))
-        .max_by_key(|other| other.until_ms - other.from_ms);
-    (primary, also)
-}
-
-/// `range` cut where `also` copies it: `(before, copied, after)`, each
-/// empty where `also` does not reach.
-fn split_at_copy(
-    (from_ms, until_ms): (i64, i64),
-    also: Option<&Kept<'_>>,
-) -> ((i64, i64), (i64, i64), (i64, i64)) {
-    let Some(also) = also else {
-        return (
-            (from_ms, until_ms),
-            (until_ms, until_ms),
-            (until_ms, until_ms),
-        );
-    };
-    let low = also.from_ms.clamp(from_ms, until_ms.max(from_ms));
-    let high = also.until_ms.clamp(low, until_ms.max(low));
-    ((from_ms, low), (low, high), (high, until_ms.max(high)))
-}
-
-/// A held tape a fold may copy from, and what its marks were folded from.
-pub(crate) type FoldSource<'a> = (&'a PastTape, &'a PastFold);
 
 /// Where the visible candles are, for the timeline the facts are placed on.
 pub struct PastBars<'a> {
@@ -323,103 +158,42 @@ pub struct PastBars<'a> {
     pub partial: Option<&'a Bar>,
 }
 
-/// Project the native tape for a window ending at `end_ms` through the live
-/// tape's clustering, folding and flooring, beside the book kept over the same
-/// blocks. Depth reductions are matched on the live tape alone; without volume
-/// dots the marks are the live tape's own ([`past_prints`]).
-#[must_use]
+/// The native tape for a window ending at `end_ms`, beside the book `heat`
+/// reads over the blocks it is handed. With volume dots, its cells come out
+/// of `chunks`, of which it folds at most `pieces`; a tape with any left is
+/// partial, and the next call goes on. `prices` places the marks of a tape
+/// without volume dots ([`past_prints`]). Depth reductions are matched on the
+/// live tape alone.
 #[allow(clippy::too_many_arguments)]
-pub fn project_past_tape(
+pub(crate) fn read_past_tape(
     history: &LiquidityHistory,
     bars: PastBars<'_>,
-    end_ms: i64,
-    window_ms: i64,
-    reference_ms: i64,
+    (end_ms, window_ms, reference_ms): (i64, i64, i64),
     prices: PriceWindow,
     settled: &SettledProjection,
     dots: Option<&VolumeDots>,
     lead: (i64, bool),
-) -> Option<PastTape> {
-    let end = (end_ms, window_ms, reference_ms);
-    continue_past_tape(
-        history,
-        bars,
-        end,
-        (prices, prices),
-        settled,
-        dots,
-        lead,
-        None,
-        |blocks| {
-            Arc::new(read_book(
-                history,
-                &mut ChunkTiles::default(),
-                blocks,
-                lead,
-                window_ms,
-                (prices, settled.effective_grouping),
-            ))
-        },
-        None,
-    )
-    .map(|(tape, ..)| tape)
-}
-
-/// [`project_past_tape`], copying from `previous`, the held tape and what
-/// its marks were folded from, every cell and mark a fold would give the
-/// same (`past_fold.rs`), beside the book `heat` reads over the blocks it is
-/// handed. With volume dots, also what this fold read and did. The marks are
-/// folded on `prices.0`, the book read on `prices.1`. With a `step`, the
-/// marks stop where its pieces run out, counted from where what they copy
-/// ends, those nearest the tape's edge first: a tape that stopped short is
-/// the next step's to go on from.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn continue_past_tape(
-    history: &LiquidityHistory,
-    bars: PastBars<'_>,
-    (end_ms, window_ms, reference_ms): (i64, i64, i64),
-    (prices, book_prices): (PriceWindow, PriceWindow),
-    settled: &SettledProjection,
-    dots: Option<&VolumeDots>,
-    lead: (i64, bool),
-    previous: Option<(&PastTape, &PastFold)>,
+    (chunks, pieces): (&mut BubbleChunks, usize),
     heat: impl FnOnce((i64, i64)) -> Arc<PastHeat>,
-    step: Option<FoldStep<'_>>,
-) -> Option<(PastTape, Option<HeldFold>, FoldPass)> {
+) -> Option<(PastTape, Option<TapeFold>, FoldPass)> {
     let latest = history.latest_ms()?;
     let end_ms = end_ms.min(latest);
     let window_ms = window_ms.max(1);
     let rungs = rungs_of(dots);
     let (block_ms, from_ms, until_ms) = past_span(end_ms, window_ms, rungs.0);
-    let (projection, held, pass) = match dots {
+    let (projection, outcome, pass) = match dots {
         Some(dots) => {
-            let (projection, read, outcome, marks) = past_marks(
-                history,
-                &bars,
-                (from_ms, until_ms, window_ms, reference_ms),
-                fold_anchor((end_ms, rungs.0), (from_ms, until_ms)),
-                prices,
-                settled,
-                dots,
-                (previous, step.and_then(|step| step.whole)),
-                step.map(|step| step.marks_ms(rungs)),
-            );
-            let projection = Arc::new(projection);
-            let fold = read.of(&projection);
-            (projection, Some(HeldFold { fold, outcome }), marks)
+            let read = (chunks, pieces);
+            let blocks = (from_ms, until_ms, end_ms);
+            let (projection, outcome, pass) =
+                past_cells(history, &bars, blocks, (prices, settled), dots, read);
+            (projection, Some(outcome), pass)
         }
-        None => (
-            Arc::new(past_prints(
-                history,
-                &bars,
-                (end_ms, window_ms, reference_ms),
-                lead,
-                book_prices,
-                settled,
-            )),
-            None,
-            FoldPass::default(),
-        ),
+        None => {
+            let edge = (end_ms, window_ms, reference_ms);
+            let marks = past_prints(history, &bars, edge, lead, prices, settled);
+            (marks, None, FoldPass::default())
+        }
     };
     Some((
         PastTape {
@@ -428,15 +202,28 @@ pub(crate) fn continue_past_tape(
             block_ms,
             from_ms,
             until_ms,
-            settled_through_ms: latest.saturating_sub(window_ms),
+            settled_through_ms: if pass.pending > 0 {
+                PastTape::PARTIAL
+            } else {
+                latest.saturating_sub(window_ms)
+            },
             retained_from_ms: history.tape_retained_from_ms(),
             rungs,
-            projection,
+            projection: Arc::new(projection),
             heat: heat((from_ms, until_ms)),
         },
-        held,
+        outcome,
         pass,
     ))
+}
+
+/// The coverage the tape's prints are keyed on; empty while no book is drawn.
+pub(crate) fn tape_coverage(history: &LiquidityHistory) -> Vec<crate::history::CoverageSegment> {
+    if history.config().depth_visible_anywhere() {
+        history.coverage_segments().cloned().collect()
+    } else {
+        Vec::new()
+    }
 }
 
 /// The held tape without volume dots: the marks the live tape draws for the
@@ -467,11 +254,7 @@ fn past_prints(
         return projection;
     };
     let config = history.config();
-    let coverage: Vec<_> = if config.depth_visible_anywhere() {
-        history.coverage_segments().cloned().collect()
-    } else {
-        Vec::new()
-    };
+    let coverage = tape_coverage(history);
     let tier = cluster_tier(
         history,
         &timeline,
@@ -513,84 +296,30 @@ fn past_prints(
     projection
 }
 
-/// The native marks of the blocks `from_ms..until_ms`, folded on `dots`;
-/// what [`past_fold::kept`] lets them copy from `previous` or, when it
-/// copies more, from `whole`, the last whole held tape, is copied. With
-/// `budget_ms`, only that much market time around the copy is folded
-/// ([`fold_around`]), nearest `anchor_ms` first: a copy farther from it
-/// than one budget is folded again from the anchor, so a hold or a pan
-/// draws the stretch at its right edge after one pass. A part is placed on the whole blocks' timeline and
-/// walks as far as the whole fold, so it is the whole fold's cells and
-/// marks over the windows it covers ([`FoldRead::folded`]).
-#[allow(clippy::too_many_arguments)]
-fn past_marks(
+/// The native cells of the blocks `[from_ms, until_ms)` of a tape ending at
+/// `end_ms`, read out of `chunks`: a cell reads only the prints of its own
+/// window, their coverage and the eviction horizon, so a chunk's are the same
+/// whatever window asks.
+fn past_cells(
     history: &LiquidityHistory,
     bars: &PastBars<'_>,
-    (from_ms, until_ms, window_ms, reference_ms): (i64, i64, i64, i64),
-    anchor_ms: i64,
-    prices: PriceWindow,
-    settled: &SettledProjection,
+    (from_ms, until_ms, end_ms): (i64, i64, i64),
+    (prices, settled): (PriceWindow, &SettledProjection),
     dots: &VolumeDots,
-    (previous, whole): (Option<FoldSource<'_>>, Option<FoldSource<'_>>),
-    budget_ms: Option<i64>,
-) -> (HeatmapProjection, FoldRead, TapeFold, FoldPass) {
-    let edge = LiveEdge {
-        now_ms: until_ms,
-        window_ms: until_ms - from_ms,
-        reference_ms,
-        on_newest_bar: false,
-    };
-    let timeline =
-        BarTimeline::from_bars(bars.first_bar_index, bars.closed, bars.partial, Some(edge))
-            .with_full_lane_coverage();
+    (chunks, pieces): (&mut BubbleChunks, usize),
+) -> (HeatmapProjection, TapeFold, FoldPass) {
     let config = history.config();
-    let coverage: Vec<_> = if config.depth_visible_anywhere() {
-        history.coverage_segments().cloned().collect()
-    } else {
-        Vec::new()
-    };
-    let reach_ms = until_ms.saturating_add(window_ms);
-    let kept = |source| {
-        past_fold::kept(
-            source,
-            history,
-            dots,
-            &coverage,
-            (from_ms, until_ms, reach_ms),
-        )
-    };
-    let last = kept(previous);
-    let (kept, also) = copies(
-        [Some(last), whole.map(|whole| kept(Some(whole)))],
-        anchor_ms,
-        budget_ms,
-    );
-    let outcome = past_fold::outcome(&kept);
-    let kept = kept.ok();
-    let (kept_from, kept_until) = kept
-        .as_ref()
-        .map_or((anchor_ms, anchor_ms), |kept| (kept.from_ms, kept.until_ms));
-    // Only a refusal of the last pass grows the budget, never a copy left
-    // because it lies far from the anchor.
-    let refused = previous.filter(|_| kept.is_none() && last.is_err());
-    let budget_ms = budget_ms.map(|budget| refold_budget(budget, refused, (from_ms, until_ms)));
-    let free_from_ms = history.latest_ms().map_or(from_ms, |latest_ms| {
-        window_start(latest_ms, dots.tape_window_ms).saturating_add(dots.tape_window_ms)
-    });
-    let (before_range, after_range) = fold_around(
-        (from_ms, until_ms),
-        (kept_from, kept_until),
-        budget_ms,
-        (anchor_ms, free_from_ms),
-    );
-    let split = |range: (i64, i64)| split_at_copy(range, also.as_ref());
-    // Every range is walked as far as the whole fold would walk, so a print
-    // delivered late is found by a part exactly when by the whole. Each part
-    // gives its cells and, past the display floor, the ones drawn.
-    let fold = |(range_from, range_until): (i64, i64)| {
-        if range_from >= range_until {
-            return (Vec::new(), Vec::new());
-        }
+    let coverage = tape_coverage(history);
+    let fold = |(from_ms, until_ms): (i64, i64), reach_ms: Option<i64>| {
+        let edge = LiveEdge {
+            now_ms: until_ms,
+            window_ms: until_ms - from_ms,
+            reference_ms: until_ms - from_ms,
+            on_newest_bar: false,
+        };
+        let timeline =
+            BarTimeline::from_bars(bars.first_bar_index, bars.closed, bars.partial, Some(edge))
+                .with_full_lane_coverage();
         let tier = cluster_tier(
             history,
             &timeline,
@@ -601,9 +330,9 @@ fn past_marks(
                 lane: lane_grouping(config),
             },
             TierCut {
-                range: (Some(range_from), Some(range_until)),
+                range: (Some(from_ms), Some(until_ms)),
                 tape_from_ms: Some(from_ms),
-                reach_ms: Some(reach_ms),
+                reach_ms,
                 dots: Some(dots),
                 match_before_tape: false,
             },
@@ -618,79 +347,20 @@ fn past_marks(
             false,
             Some((dots, DotHorizon::of(history))),
         );
-        (marks.tape_facts.unwrap_or_default(), marks.tape)
+        marks.tape_facts.unwrap_or_default()
     };
-    // A stretch is folded around what the other copy holds of it, whose
-    // cells are those a fold gives, and copied in time order.
-    let take = |range: (i64, i64)| {
-        let (head, copy, tail) = split(range);
-        let (mut cells, mut shown) = fold(head);
-        let floor = config.bubbles.display_floor();
-        copy_cells(also.as_ref(), copy, floor, (&mut cells, &mut shown));
-        let (rest, shown_rest) = fold(tail);
-        cells.extend(rest);
-        shown.extend(shown_rest);
-        (cells, shown)
+    let source = ChunkSource {
+        history,
+        dots,
+        coverage: &coverage,
     };
-    let (before, shown_before) = take(before_range);
-    let none = NativeCells::default();
-    let (kept_cells, kept_range) = kept
-        .as_ref()
-        .and_then(|kept| kept.tape.projection.tape_facts.as_deref())
-        .map_or((&none, 0..0), |facts| {
-            let cells = &facts.clusters;
-            let first = |until_ms| cells.partition_point(|cell| cell.first_timestamp_ms < until_ms);
-            (cells, first(kept_from)..first(kept_until))
-        });
-    let copied_cells = kept_cells.range(kept_range.clone());
-    let (after, shown_after) = take(after_range);
-    // Cells kept from the front are shared, not cloned: a fold going on
-    // piece by piece copies only what it adds.
-    let clusters = if before.is_empty() {
-        NativeCells::continued(kept_cells, kept_range, after)
-    } else {
-        let mut clusters = before;
-        clusters.reserve(copied_cells.len() + after.len());
-        clusters.extend(copied_cells.iter().cloned());
-        clusters.extend(after);
-        NativeCells::from(clusters)
-    };
-
+    let anchor_ms = window_start(end_ms, dots.tape_window_ms);
+    let (clusters, outcome, pass) =
+        chunks.read(source, (from_ms, until_ms), anchor_ms, pieces, fold);
     let floor = config.bubbles.display_floor();
-    let scale = SizeScale::of(history, true).0;
-    let place = |cells: Vec<AggressionCluster>| {
-        native_tape_primitives(cells, &timeline, prices, scale, dots)
-    };
-    let placement = TapeExecutionGeometry::resolve(&timeline, dots, prices);
-    let aggressions = match kept.filter(|kept| kept.placement == placement.as_ref()) {
-        Some(kept) => {
-            let marks = &kept.tape.projection.aggressions;
-            let range = copied(
-                marks,
-                |mark| mark.first_timestamp_ms,
-                (kept_from, kept_until),
-            );
-            let mut aggressions = place(shown_before);
-            aggressions.extend_from_slice(&marks[range]);
-            aggressions.extend(place(shown_after));
-            aggressions
-        }
-        None => {
-            let shown = copied_cells
-                .iter()
-                .filter(|cell| floor.shows(cell.quantity))
-                .cloned();
-            native_tape_primitives(
-                shown_before.into_iter().chain(shown).chain(shown_after),
-                &timeline,
-                prices,
-                scale,
-                dots,
-            )
-        }
-    };
     let floored_quantity = floor.floored(clusters.iter().map(|cell| cell.quantity));
-    let tape_facts = Arc::new(TapeFacts {
+    let mut projection = HeatmapProjection::empty(true, settled.effective_grouping);
+    projection.tape_facts = Some(Arc::new(TapeFacts {
         floored_quantity,
         clusters,
         evicted_through_ms: history.evicted_through_ms(),
@@ -698,103 +368,10 @@ fn past_marks(
         floor,
         seal: None,
         carry: None,
-    });
-    let mut projection = HeatmapProjection::empty(true, settled.effective_grouping);
-    projection.aggressions = aggressions;
-    projection.tape_facts = Some(tape_facts);
+    }));
     projection.volume_dots = true;
     projection.floored_quantity = floored_quantity;
     projection.aggression_reference = settled.aggression_reference;
     projection.summary_reference = settled.summary_reference;
-    let read = FoldRead {
-        key: TapeKey::of(history, dots.tape_window_ms),
-        recorded: history.counters().aggressions_recorded,
-        reach_ms,
-        coverage,
-        placement,
-        folded: (before_range.0, after_range.1),
-    };
-    let pass = fold_pass(
-        (before_range, after_range),
-        (from_ms, until_ms, free_from_ms),
-        also.as_ref(),
-        FoldStep::piece_ms((dots.tape_window_ms, 0)),
-    );
-    (projection, read, outcome, pass)
-}
-
-/// `budget_ms` for a fold of the blocks `[from_ms, until_ms)` that could
-/// not go on from `refused`, its last pass over them: grown by as much as
-/// that pass reached, so a refusal that holds on every pass never keeps the
-/// fold from being whole.
-fn refold_budget(
-    budget_ms: i64,
-    refused: Option<FoldSource<'_>>,
-    (from_ms, until_ms): (i64, i64),
-) -> i64 {
-    let reached_ms = refused
-        .filter(|(tape, fold)| {
-            (tape.from_ms, tape.until_ms) == (from_ms, until_ms)
-                && fold.folded() != (from_ms, until_ms)
-        })
-        .map_or(0, |(_, fold)| fold.folded().1 - fold.folded().0);
-    budget_ms.saturating_add(reached_ms)
-}
-
-/// The cells `also` copies over `[from_ms, until_ms)` onto `cells`, and
-/// those past `floor` onto `shown`: what a fold of that stretch gives.
-fn copy_cells(
-    also: Option<&Kept<'_>>,
-    (from_ms, until_ms): (i64, i64),
-    floor: DisplayFloor,
-    (cells, shown): (&mut Vec<AggressionCluster>, &mut Vec<AggressionCluster>),
-) {
-    let Some(facts) = also
-        .and_then(|also| also.tape.projection.tape_facts.as_deref())
-        .filter(|_| from_ms < until_ms)
-    else {
-        return;
-    };
-    let at = |until_ms| (facts.clusters).partition_point(|cell| cell.first_timestamp_ms < until_ms);
-    for cell in facts.clusters.range(at(from_ms)..at(until_ms)).iter() {
-        if floor.shows(cell.quantity) {
-            shown.push(cell.clone());
-        }
-        cells.push(cell.clone());
-    }
-}
-
-/// What a pass that folded `ranges` of the blocks `[from_ms, until_ms)`
-/// did, in pieces of `piece_ms` counted over both sides together: market
-/// time past `free_from_ms` was never recorded, and what `also` copied was
-/// not folded, so neither costs a piece.
-fn fold_pass(
-    (before, after): ((i64, i64), (i64, i64)),
-    (from_ms, until_ms, free_from_ms): (i64, i64, i64),
-    also: Option<&Kept<'_>>,
-    piece_ms: i64,
-) -> FoldPass {
-    let span = |(from, until): (i64, i64)| (until.min(free_from_ms) - from).max(0);
-    let fresh = |range| {
-        let (head, _, tail) = split_at_copy(range, also);
-        span(head) + span(tail)
-    };
-    FoldPass {
-        folded: pieces(fresh(before) + fresh(after), piece_ms),
-        pending: pieces(
-            span((from_ms, before.0)) + span((after.1, until_ms)),
-            piece_ms,
-        ),
-    }
-}
-
-/// The items of `items`, in time order and never splitting a window, whose
-/// window lies in `[from_ms, until_ms)`, both window starts.
-fn copied<T>(
-    items: &[T],
-    first_ms: impl Fn(&T) -> i64,
-    (from_ms, until_ms): (i64, i64),
-) -> std::ops::Range<usize> {
-    items.partition_point(|item| first_ms(item) < from_ms)
-        ..items.partition_point(|item| first_ms(item) < until_ms)
+    (projection, outcome, pass)
 }

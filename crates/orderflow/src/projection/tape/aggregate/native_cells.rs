@@ -172,6 +172,22 @@ impl NativeCells {
         }
     }
 
+    /// The cells of `chunks`, shared, in window order.
+    pub(in crate::projection) fn of_chunks(
+        chunks: impl IntoIterator<Item = Arc<[AggressionCluster]>>,
+    ) -> Self {
+        let chunks = chunks.into_iter().filter(|cells| !cells.is_empty());
+        Self {
+            chunks: chunks.map(Chunk::shared).collect(),
+            tail: Vec::new(),
+        }
+    }
+
+    /// The shared allocations of cells built by [`Self::of_chunks`].
+    pub(in crate::projection) fn shared(&self) -> impl Iterator<Item = &Arc<[AggressionCluster]>> {
+        self.chunks.iter().map(|chunk| &chunk.cells)
+    }
+
     /// The length of each shared chunk, oldest first.
     #[cfg(test)]
     fn chunk_lens(&self) -> Vec<usize> {
@@ -310,4 +326,4 @@ impl std::fmt::Debug for CellRun<'_> {
 
 #[cfg(test)]
 #[path = "native_cells_tests.rs"]
-mod tests;
+pub(in crate::projection) mod tests;

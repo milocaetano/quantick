@@ -120,7 +120,8 @@ fn resolve_pass(context: &RenderContext<'_>) -> Resolved {
     }
 }
 
-/// The factual tape's frame: from its rebuilds, its frozen past or the marks.
+/// The factual tape's frame: from its rebuilds, the groups kept of a held
+/// past or the marks.
 fn project_tape(
     context: &RenderContext<'_>,
     style: &OrderflowRenderStyle,
@@ -154,14 +155,8 @@ fn project_tape(
             },
         );
     }
-    let marks = if context.bubbles().count() == context.projection.aggressions.len() {
-        std::borrow::Cow::Borrowed(context.projection.aggressions.as_slice())
-    } else {
-        std::borrow::Cow::Owned(context.bubbles().cloned().collect::<Vec<_>>())
-    };
-    if let Some((memory, past)) = context.past_tape {
+    if let (Some(past), Some(memory)) = (context.past_tape, context.tape_memory) {
         return quantick_orderflow::projection::project_past_tape_frame(
-            &marks,
             &mut memory.borrow_mut(),
             past,
             style,
@@ -170,6 +165,11 @@ fn project_tape(
             prices,
         );
     }
+    let marks = if context.bubbles().count() == context.projection.aggressions.len() {
+        std::borrow::Cow::Borrowed(context.projection.aggressions.as_slice())
+    } else {
+        std::borrow::Cow::Owned(context.bubbles().cloned().collect::<Vec<_>>())
+    };
     let mut memory = context.tape_memory.map(std::cell::RefCell::borrow_mut);
     quantick_orderflow::projection::project_tape_frame_with_overlay(
         marks,

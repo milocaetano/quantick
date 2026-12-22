@@ -34,14 +34,16 @@ mod model;
 mod reduction_band;
 mod tape;
 use tape::aggregate::{native_cells, tape_group, tape_memory, tiers};
-use tape::held::{carried, past_book, past_fold, past_heat, past_tape};
+use tape::held::{carried, past_book, past_heat, past_tape};
 use tape::live::{pending, pending_overlay, tape_display, tape_frame, tape_geometry};
-use tape::seal::{tape_rebuild, tape_rebuild_thread, tape_reuse, tape_seal};
+use tape::seal::{bubble_chunks, tape_rebuild, tape_rebuild_thread, tape_reuse, tape_seal};
 
 pub use bbo_lines::{
     BboLine, BboPath, BboStroke, StepPoint, bbo_hidden_caption, bbo_lines, bbo_outward_offset_px,
     bbo_strokes, bbo_zoom_needed, decimate_columns, past_bbo_lines, project_bbo_paths,
 };
+pub(crate) use bubble_chunks::{BubbleChunks, FoldPass};
+pub use bubble_chunks::{bubble_chunk_ms, past_block_ms};
 pub use candle_dots::{
     CandleDot, CandleDotFrame, CandleDotGrid, CandleDotView, CandleFootprint,
     CandleFootprintSource, CandleGroupMemory, project_candle_dots,
@@ -51,7 +53,7 @@ pub(crate) use constants::HELD_FOLD_PIECES_PER_PASS;
 pub use constants::{
     CANDLE_GROUP_HOLD_BAND, CANDLE_GROUP_MIN_WIDTH_PX, CANDLE_MARK_MAX_RADIUS_PX,
     DOT_LEVEL_LADDER_TICKS, DOT_WINDOW_CELL_PX, DOT_WINDOW_LADDER_MS, FRAME_WORK_BUDGET,
-    MAX_PAST_BLOCKS, MIN_DOT_RADIUS_PX, PAST_PRICE_SPAN_BAND,
+    MIN_DOT_RADIUS_PX,
 };
 pub use dots::{
     DotRungMemory, DotScale, DotSizing, DotZoom, PaneGeometry, VolumeDots, candle_dot_px,
@@ -72,12 +74,11 @@ pub use model::{
 };
 pub use native_cells::{CellRun, NativeCells};
 pub(crate) use past_book::read_book;
-pub(crate) use past_fold::{HeldFold, PastFold};
 pub use past_heat::{
     FadingHeat, HELD_CROSSFADE_FRAMES, HeldHeat, PastHeat, PlacedPastHeat, project_past_heat,
 };
-pub(crate) use past_tape::{FoldPass, FoldStep, continue_past_tape};
-pub use past_tape::{PastBars, PastTape, past_block_ms, past_span, project_past_tape};
+pub use past_tape::{PastBars, PastTape, past_span};
+pub(crate) use past_tape::{read_past_tape, tape_coverage};
 pub use pending::PendingTape;
 pub use reduction_band::{EventBand, marker_band};
 pub use tape::{TapeDotGeometry, held_marks_at, merge_tape_dots, position_tape_at};
@@ -90,9 +91,7 @@ pub use tape_geometry::{
     LEAD_READ_MARGIN, MAX_LEAD_SHARE, TapeHorizontalGeometry, drawn_gaps, finite_unit_f64,
     stale_book_gap,
 };
-pub use tape_memory::{
-    PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeDotView, TapeSource, TapeWork,
-};
+pub use tape_memory::{TapeDotFrame, TapeDotMemory, TapeDotView, TapeSource, TapeWork};
 pub use tape_rebuild::{RunnerStopped, TapeRebuildRunner, TapeRebuilds};
 pub use tape_rebuild_thread::RebuildThread;
 pub use tape_reuse::TapeCarry;

@@ -9,9 +9,7 @@ use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, FadingHeat, HeldHeat, M
 use quantick_appearance::scene::{ScenePrim, texts};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::projection::{
-    PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
-};
+use quantick_orderflow::projection::{TapeDotFrame, TapeDotMemory, TapeFrameInputs};
 use quantick_orderflow::{BubbleRenderMode, DotRungMemory, HeatmapCell, LiveEdge, RestingSide};
 use rust_decimal::Decimal;
 
@@ -346,11 +344,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
         bubbles: cheap_dots(2.0, 10.0),
         ..OrderflowRenderStyle::default()
     };
-    let (dots, past, rungs) = (
-        RefCell::default(),
-        RefCell::<PastTapeMemory>::default(),
-        DotRungMemory::default(),
-    );
+    let (dots, rungs) = (RefCell::default(), DotRungMemory::default());
     let pass = |tape_live, flow_replaces_history| {
         let pass = BubblePass {
             frame: &frame,
@@ -363,7 +357,6 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
             memory: TapeMemory {
                 dots: &dots,
                 rebuilds: &NoRebuilds,
-                past: &past,
             },
             native_tape: true,
             tape_live,
@@ -399,7 +392,7 @@ fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
         })
         .collect();
     let frame = VisibleOrderflow::fixture(Arc::new(projection), 4);
-    let (dots, past, rungs) = Default::default();
+    let (dots, rungs) = Default::default();
     let drawn = |now_ms, tape_live| {
         let pass = BubblePass {
             frame: &frame,
@@ -412,7 +405,6 @@ fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
             memory: TapeMemory {
                 dots: &dots,
                 rebuilds: &NoRebuilds,
-                past: &past,
             },
             native_tape: true,
             tape_live,
