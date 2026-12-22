@@ -691,7 +691,6 @@ fn a_broker_account_words_every_refusal_and_cancel_in_its_own_route() {
     book.insert("WINZ26".to_owned(), money);
     account.set_instrument_money(book);
     let mut risk = account.risk_settings().clone();
-    risk.lock = true;
     risk.basis = crate::risk_sizing::RiskBasis::Amount;
     risk.amount = Decimal::ONE;
     account.set_risk_settings(risk);

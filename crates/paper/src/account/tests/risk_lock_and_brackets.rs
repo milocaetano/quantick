@@ -24,7 +24,6 @@ fn the_lock_refuses_through_the_outbox() {
     );
     account.set_instrument_money(book);
     let mut risk = account.risk_settings().clone();
-    risk.lock = true;
     risk.basis = RiskBasis::Amount;
     risk.amount = Decimal::from(1);
     account.set_risk_settings(risk);
@@ -56,7 +55,7 @@ fn the_refusal_sentence_has_no_stray_spaces() {
 
     assert_eq!(
         refusal.sentence(),
-        "this order risks 19.8 BRL - over your 1 BRL risk per trade. Raise the risk, or turn the lock off."
+        "this order risks 19.8 BRL - over your 1 BRL risk per trade. Raise the risk, or set the trading lock to warn."
     );
     assert!(
         !refusal.sentence().contains("  "),
@@ -205,7 +204,6 @@ fn a_refusal_is_typed_for_a_caller_and_worded_for_the_trader() {
     );
     account.set_instrument_money(book);
     let mut risk = account.risk_settings().clone();
-    risk.lock = true;
     risk.basis = RiskBasis::Amount;
     risk.amount = Decimal::from(1);
     account.set_risk_settings(risk);
@@ -289,10 +287,9 @@ fn the_risk_lock_refuses_a_reverse_it_would_refuse_as_an_entry() {
     );
     account.set_instrument_money(book);
     let mut risk = account.risk_settings().clone();
-    risk.lock = true;
     risk.basis = RiskBasis::Amount;
     risk.amount = Decimal::from(1);
-    account.set_risk_settings(risk.clone());
+    account.set_risk_settings(risk);
     // A short of 1000 stopped 99 points above is far past a 1 BRL budget.
     let stop = Bracket::whole(Some(Decimal::from(199)), None);
 
@@ -307,15 +304,14 @@ fn the_risk_lock_refuses_a_reverse_it_would_refuse_as_an_entry() {
     let toast = account.peek_toast().expect("the refusal is said");
     assert!(toast.starts_with("SIM: "), "{toast}");
 
-    risk.lock = false;
-    account.set_risk_settings(risk);
+    account.set_trading_lock(crate::scratch::warn_lock());
     account.reverse_position(stop);
     account.on_trade(&print(3, 100));
     let position = account.venue().position().expect("flipped");
     assert_eq!(
         (position.side, position.quantity),
         (Side::Sell, Decimal::from(1000)),
-        "unlocked, the same flip goes through"
+        "in warn mode, the same flip goes through"
     );
 }
 
@@ -417,7 +413,11 @@ fn the_lock_refuses_an_entry_against_an_amount_in_another_currency() {
     risk.basis = RiskBasis::Amount;
     risk.amount = Decimal::from(100);
     risk.amount_currency = Currency::new("BRL");
-    assert!(risk.lock, "the lock stands by default");
+    assert_eq!(
+        account.lock_mode(),
+        crate::trading_lock::LockMode::Refuse,
+        "refuse until warn is set"
+    );
     account.set_risk_settings(risk.clone());
     let intent = || {
         OrderIntent::market(Side::Buy, Decimal::ONE)
@@ -449,7 +449,7 @@ fn the_lock_refuses_an_entry_against_an_amount_in_another_currency() {
     assert_eq!(
         refusal.sentence(),
         "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
-         between currencies. Set a risk in USD, or turn the lock off."
+         between currencies. Set a risk in USD, or set the trading lock to warn."
     );
     assert!(account.is_flat(), "nothing reached the venue");
 
@@ -471,15 +471,15 @@ fn the_lock_refuses_an_entry_against_an_amount_in_another_currency() {
         "50 USD inside 100 USD"
     );
 
-    risk.lock = false;
     account.set_risk_settings(risk);
+    account.set_trading_lock(crate::scratch::warn_lock());
     let (state, blocks) = account.risk_report(&plain_env());
-    assert!(!blocks, "the lock off refuses nothing");
+    assert!(!blocks, "warn mode refuses nothing");
     assert_eq!(
         state.sentence(),
         sentence,
         "and still says why nothing is sized"
     );
-    let events = (account.try_place_intent(intent())).expect("the lock off admits it");
+    let events = (account.try_place_intent(intent())).expect("warn mode admits it");
     assert!(!events.is_empty(), "the entry reached the venue");
 }

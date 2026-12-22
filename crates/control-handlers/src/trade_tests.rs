@@ -269,16 +269,6 @@ fn agents_refusal(id: &str, start: serde_json::Value, edit: &serde_json::Value) 
 }
 
 #[test]
-fn an_agent_may_not_take_the_risk_lock_down() {
-    let start = json!({ "basis": "amount", "amount": "50", "lock": true });
-    let edit = json!({ "basis": "amount", "lock": false });
-    assert_eq!(
-        agents_refusal(SET_RISK_CAPABILITY_ID, start, &edit),
-        "an agent may not take the risk lock down - only the trader can"
-    );
-}
-
-#[test]
 fn an_agent_may_not_raise_the_amount_in_force() {
     let start = json!({ "basis": "amount", "amount": "50" });
     let edit = json!({ "basis": "amount", "amount": "60" });
@@ -337,9 +327,8 @@ fn an_agents_lower_point_value_is_denied_and_the_traders_goes() {
     );
 }
 
-/// With the lock on, a named order on an instrument trading in another
-/// currency than the fixed amount's is refused with the lock's sentence;
-/// the lock off, it goes.
+/// In refuse mode, a named order on an instrument trading in another
+/// currency than the fixed amount's is refused with the lock's sentence.
 #[test]
 fn the_lock_refuses_a_named_order_against_an_amount_in_another_currency() {
     let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
@@ -361,14 +350,8 @@ fn the_lock_refuses_a_named_order_against_an_amount_in_another_currency() {
     assert_eq!(
         refused.message,
         "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
-         between currencies. Set a risk in USD, or turn the lock off."
+         between currencies. Set a risk in USD, or set the trading lock to warn."
     );
-    call(
-        SET_RISK_CAPABILITY_ID,
-        json!({ "basis": "amount", "lock": false }),
-    )
-    .expect("unlocked");
-    call(PLACE_CAPABILITY_ID, order).expect("the lock off admits it");
 }
 
 /// Whose order opened a position rides into the round trip it closes, and

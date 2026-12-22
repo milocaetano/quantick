@@ -25,7 +25,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::{Finding, headless};
+use crate::{Finding, headless, lex};
 
 /// The crates whose production source writes the trader's state: the store
 /// owners, `strategy`, whose presets the trader keeps, and every
@@ -176,7 +176,7 @@ fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
 /// Whether a workspace-relative path is production source this guard reads.
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
-        && !headless::is_test_path(relative)
+        && !lex::is_test_file(relative)
         && SCANNED_CRATES
             .iter()
             .any(|name| relative.starts_with(&format!("crates/{name}/src/")))
@@ -212,11 +212,11 @@ fn finding(path: &str, line: usize, raw: &RawWrite) -> Finding {
 pub fn check(root: &Path) -> Vec<Finding> {
     let (allowed, mut findings) = allowlist(root);
     let mut used = vec![false; allowed.len()];
-    let (paths, unlisted) = headless::rust_sources(root, SCANNED_CRATES, &in_scope);
-    for problem in unlisted {
-        findings.push(Finding::new(problem, REMEDY));
+    let listing = headless::rust_sources(root, SCANNED_CRATES, &in_scope);
+    for missed in &listing.missed {
+        findings.push(Finding::new(missed.to_string(), REMEDY));
     }
-    for path in &paths {
+    for path in &listing.files {
         let Ok(source) = fs::read_to_string(root.join(path)) else {
             findings.push(Finding::new(format!("{path}: could not be read"), REMEDY));
             continue;

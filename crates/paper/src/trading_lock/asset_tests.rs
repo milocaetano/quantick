@@ -190,3 +190,29 @@ fn a_day_from_before_assets_stands_for_every_asset_whichever_trades() {
     assert_eq!(real.len(), 3, "BTC, WIN and the route's own day");
     assert!(real.iter().all(|view| view.locked));
 }
+
+/// The mode is read by asset even while that section's rules are off: it
+/// decides the risk per trade too. Before any day the rules wanted say it,
+/// then today's.
+#[test]
+fn the_mode_is_the_assets_own_even_with_its_rules_off() {
+    let win = LockRules {
+        enabled: false,
+        mode: LockMode::Warn,
+        ..LockRules::default()
+    };
+    let rules = LockRules {
+        assets: BTreeMap::from([("WIN".to_owned(), win)]),
+        ..LockRules::default()
+    };
+    let before = TradingLock::new(rules.clone(), None);
+    let today = lock_on(rules);
+    for (row, lock) in [("before any day", &before), ("today", &today)] {
+        assert_eq!(lock.mode("WIN"), LockMode::Warn, "{row}: WIN's own section");
+        assert_eq!(
+            lock.mode("BTC"),
+            LockMode::Refuse,
+            "{row}: the shared rules"
+        );
+    }
+}

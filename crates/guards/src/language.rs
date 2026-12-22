@@ -34,6 +34,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::walk::{self, Links, Missed};
 
 /// Portuguese vocabulary distinctive enough to be safe as whole words in an
 /// English codebase, in both spellings a keyboard produces. Deliberately
@@ -123,33 +124,6 @@ pub fn words(line: &str) -> Vec<String> {
     out
 }
 
-fn scan(dir: &Path, root: &Path, violations: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries {
-        let path = entry.expect("dir entry is readable").path();
-        if path.is_dir() {
-            // `target/` holds vendored crate sources in every language there
-            // is; it is build output, not this repository's writing.
-            if path.file_name().is_some_and(|n| n == "target") {
-                continue;
-            }
-            scan(&path, root, violations);
-            continue;
-        }
-        let relative = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if !in_scope(&relative) {
-            continue;
-        }
-        inspect(&path, &relative, violations);
-    }
-}
-
 /// Whether a workspace-relative path is one this guard reads. The single
 /// owner of that question, called by the walker and by [`check_file`], so the
 /// suite and the edit-time hook can never disagree about what is in scope —
@@ -168,24 +142,32 @@ fn in_scope(relative: &str) -> bool {
 
 /// The per-file half of the scan, shared with [`check_file`] so the
 /// whole-repo run and the edit-time hook read the same file the same way.
-fn inspect(path: &Path, relative: &str, violations: &mut Vec<String>) {
+fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
     if ALLOWED.contains(&relative) {
-        return;
+        return Vec::new();
     }
-    let Ok(text) = fs::read_to_string(path) else {
-        return;
+    // A file outside `crates/` that does not decode has no other guard to
+    // name it, so this one does.
+    let text = match fs::read_to_string(root.join(relative)) {
+        Ok(text) => text,
+        Err(e) => return vec![Missed::unread(relative, &e).finding()],
     };
+    let mut findings = Vec::new();
     for (line_no, line) in text.lines().enumerate() {
         if let Some(word) = words(line)
             .into_iter()
             .find(|w| KEYWORDS.contains(&w.as_str()))
         {
-            violations.push(format!(
-                "{relative}:{}: `{word}` — this repo writes in English",
-                line_no + 1
+            findings.push(Finding::new(
+                format!(
+                    "{relative}:{}: `{word}` — this repo writes in English",
+                    line_no + 1
+                ),
+                REMEDY,
             ));
         }
     }
+    findings
 }
 
 /// What the guard asks for beyond the list of violations.
@@ -196,16 +178,15 @@ pub const REMEDY: &str = "See the English rule in CLAUDE.md; if the foreign text
 
 /// Every non-English word found in a scanned file.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let mut violations = Vec::new();
+    let mut findings = Vec::new();
     for dir in SCANNED_DIRS {
-        scan(&root.join(dir), root, &mut violations);
+        let listing = walk::files(root, dir, Links::Follow, &walk::outside_target, &in_scope);
+        findings.extend(listing.missed.iter().map(Missed::finding));
+        for relative in &listing.files {
+            findings.extend(inspect(root, relative));
+        }
     }
-    // One class of violation, one remedy: every finding this guard raises is
-    // fixed the same way, so the mapping is a wrap rather than a decision.
-    violations
-        .into_iter()
-        .map(|v| Finding::new(v, REMEDY))
-        .collect()
+    findings
 }
 
 /// The same check for one file. A path outside the scanned directories, or
@@ -214,14 +195,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if !in_scope(relative) {
         return Vec::new();
     }
-    let mut violations = Vec::new();
-    inspect(&root.join(relative), relative, &mut violations);
-    // One class of violation, one remedy: every finding this guard raises is
-    // fixed the same way, so the mapping is a wrap rather than a decision.
-    violations
-        .into_iter()
-        .map(|v| Finding::new(v, REMEDY))
-        .collect()
+    inspect(root, relative)
 }
 
 #[cfg(test)]

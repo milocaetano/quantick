@@ -18,12 +18,10 @@ fn a_risk_input_is_read_field_for_field() {
         "basis": "percent",
         "percent": "1.5",
         "capital": "2000",
-        "currency": "usd",
-        "lock": true
+        "currency": "usd"
     })))
     .expect("valid input");
     assert_eq!(edit.percent, Some(rust_decimal::Decimal::new(15, 1)));
-    assert_eq!(edit.lock, Some(true));
     assert_eq!(
         edit.capital.as_ref().map(|(_, currency)| currency.code()),
         Some("USD")
@@ -36,6 +34,13 @@ fn a_refused_input_is_an_invalid_request() {
         risk_edit(&risk_input(json!({ "basis": "amount", "amount": "-1" }))).expect_err("refused");
     assert_eq!(error.code.as_str(), codes::INVALID_REQUEST);
     assert_eq!(error.message, "amount must be above zero");
+    // The retired `lock` is refused either way: the trading lock's mode decides.
+    for lock in [true, false] {
+        let input = json!({ "basis": "amount", "amount": "50", "lock": lock });
+        let error = risk_edit(&risk_input(input)).expect_err("refused");
+        assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "lock {lock}");
+        assert_eq!(error.message, RETIRED_LOCK, "lock {lock}");
+    }
 
     let mut account = PaperAccount::with_trades_dir(PathBuf::from("no-such-trades-folder"));
     account.set_symbol("WINZ25");

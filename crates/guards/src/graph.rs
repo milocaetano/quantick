@@ -51,11 +51,12 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::Finding;
 use crate::exemption;
 use crate::manifest::{self, Dependency};
+use crate::walk::{self, Missed};
 
 /// Every crate's rank. A crate may depend by path, in any dependency table
 /// (dev, build and target ones included), only on a crate of a strictly lower
@@ -359,8 +360,8 @@ pub fn check(root: &Path) -> Vec<Finding> {
 }
 
 fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
-    let manifests = crate_manifests(root);
-    let mut findings = Vec::new();
+    let (manifests, missed) = read_manifests(root);
+    let mut findings: Vec<Finding> = missed.iter().map(Missed::finding).collect();
     findings.extend(feeds_reach_the_domain_only(&manifests));
     findings.extend(restricted_crates_keep_their_consumers(&manifests));
     findings.extend(dev_only_crates_stay_in_dev_tables(&manifests));
@@ -417,38 +418,38 @@ pub(crate) struct Manifest {
     dependencies: Vec<Dependency>,
 }
 
-/// Every crate manifest under `crates/`, sorted by name so the findings come
-/// out in the same order on every platform.
-///
-/// A directory that cannot be listed, or a manifest that cannot be read, is
-/// simply absent here — and `every_crate_is_ranked` cannot see it either, so
-/// nothing claims a crate is clean that nobody opened. The tree this walks is
-/// a dozen small files in the repository being checked; a read failure over
-/// it is a broken checkout, not a rule violation.
+/// Every crate manifest under `crates/` that reads, sorted by name so the
+/// findings come out in the same order on every platform. [`check`] reports
+/// the ones that do not, through [`read_manifests`].
 pub(crate) fn crate_manifests(root: &Path) -> Vec<Manifest> {
+    read_manifests(root).0
+}
+
+/// [`crate_manifests`], and each path that kept a crate out of it. A folder
+/// with no `Cargo.toml` is no crate, so it is neither.
+fn read_manifests(root: &Path) -> (Vec<Manifest>, Vec<Missed>) {
     let mut manifests = Vec::new();
-    let Ok(entries) = fs::read_dir(root.join("crates")) else {
-        return manifests;
-    };
+    let (folders, mut missed) = walk::folders(root, "crates");
     let workspace = manifest::workspace_table(root);
-    for entry in entries.flatten() {
-        let dir: PathBuf = entry.path();
-        let Ok(text) = fs::read_to_string(dir.join("Cargo.toml")) else {
-            continue;
+    for folder in folders {
+        let file = format!("{folder}/Cargo.toml");
+        let text = match fs::read_to_string(root.join(&file)) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                missed.push(Missed::unread(&file, &error));
+                continue;
+            }
         };
-        let name = dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
         let dependencies = manifest::dependencies(&text, &workspace);
         manifests.push(Manifest {
-            name,
+            name: folder["crates/".len()..].to_owned(),
             text,
             dependencies,
         });
     }
     manifests.sort_by(|a, b| a.name.cmp(&b.name));
-    manifests
+    (manifests, missed)
 }
 
 /// The sibling crates a manifest depends on, by directory name.

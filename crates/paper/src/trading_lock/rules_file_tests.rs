@@ -395,3 +395,40 @@ fn restore_waits_for_tomorrow_while_a_position_is_open() {
     assert_eq!(report.rules, LockRules::default(), "today unchanged");
     assert_eq!(report.next_rules, Some(loss_on(LossBasis::Net, 1200)));
 }
+
+/// A sidecar's retired risk-per-trade switch is read into the mode once,
+/// only while no rules file exists; a rules file wins whatever it says.
+#[test]
+fn the_retired_risk_lock_becomes_the_mode_once_and_a_rules_file_wins() {
+    use LockMode::{Refuse, Warn};
+    let rows: [(&str, Option<LockMode>, Option<bool>, LockMode); 5] = [
+        ("no file, the old switch down", None, Some(false), Warn),
+        ("no file, the old switch up", None, Some(true), Refuse),
+        ("no file, never touched", None, None, Refuse),
+        ("a file in refuse wins", Some(Refuse), Some(false), Refuse),
+        ("a file in warn wins", Some(Warn), Some(true), Warn),
+    ];
+    for (row, file, old, wanted) in rows {
+        let home = Home::new("trading-lock-retired-risk-lock");
+        if let Some(mode) = file {
+            write_rules(&home.rules, &Preset::Off.rules(mode));
+        }
+        home.open().adopt_retired_risk_lock(old);
+        let reopened = home.open();
+        assert_eq!(reopened.handle.mode(""), wanted, "{row}: saved");
+        assert_eq!(
+            home.rules.exists(),
+            file.is_some() || old == Some(false),
+            "{row}"
+        );
+        // The trader's later choice stands over the old switch.
+        let other = if wanted == Warn { Refuse } else { Warn };
+        reopened
+            .handle
+            .set_rules(Preset::Off.rules(other))
+            .expect("an edit");
+        reopened.save();
+        reopened.adopt_retired_risk_lock(old);
+        assert_eq!(home.open().handle.mode(""), other, "{row}: read only once");
+    }
+}

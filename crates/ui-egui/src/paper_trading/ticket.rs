@@ -148,7 +148,7 @@ impl PaperTrading {
         let risk_reference = account.venue().mark_price().unwrap_or_default();
         let risk_state = self.risk_state(Side::Buy, risk_reference);
         let derived_quantity = risk_state.derived_quantity();
-        let risk_blocks = risk_state.blocks_entry(account.risk_settings().lock);
+        let risk_blocks = risk_state.blocks_entry(account.lock_mode());
         self.paper.desk.ticket.follow_derived(derived_quantity);
         self.draw_quantity_row(ui, derived_quantity.is_none());
         // The discreet line: what the number means, or why there is none.
