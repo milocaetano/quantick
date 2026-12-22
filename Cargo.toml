@@ -221,7 +221,8 @@ warnings = "deny"
 # `unsafe` is denied across the workspace, not forbidden: a file opts out with a
 # narrow `#[allow(unsafe_code)]` and a comment saying why. Today those are the OS
 # bindings in `platform`, the process and ownership probes in `control-local`'s
-# discovery, `engine`'s `work_meter`, and test-only `GlobalAlloc` budget counters.
+# discovery, `engine`'s `work_meter`, `script-js`'s allocator, and test-only
+# `GlobalAlloc` budget counters.
 unsafe_code = "deny"
 
 # Additional zero-warning clippy lints (`warnings = "deny"` promotes each to an error).
