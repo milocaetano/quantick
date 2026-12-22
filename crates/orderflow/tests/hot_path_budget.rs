@@ -113,7 +113,7 @@ const FRAME_BOOK: Budget = Budget {
     unit: "frame",
     allocs: 5_600.0,
     bytes: 16.0 * MIB,
-    copy_bytes: 13.0 * MIB,
+    copy_bytes: 4.0 * MIB,
 };
 /// A live regional FLOW frame, per print. Calibrated at `3f9380bd`: 1,161.1
 /// allocations, 813,776 bytes and 991,557 copy bytes per print — about 4 MB

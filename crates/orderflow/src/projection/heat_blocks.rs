@@ -11,8 +11,9 @@
 //! the bar's own time, and placed by the painter, so a drag along the bars
 //! places none. The coverage gaps are never cached. A reduction
 //! id collision (a 64-bit hash) is stepped within one stretch only, where
-//! one sweep stepped it across the window. On a native tape each bar's
-//! reductions are kept beside its heat ([`marks`]). Owner: the
+//! one sweep stepped it across the window. Each bar's bubbles and
+//! reductions are kept beside its heat where bars are independent, else the
+//! window's whole ([`marks`]). Owner: the
 //! settled half's build ([`super::project_settled_grouped`]).
 
 use std::collections::{BTreeMap, BTreeSet};

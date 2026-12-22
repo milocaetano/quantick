@@ -34,12 +34,12 @@ fn walked(session: &Session) -> u64 {
         .settled_prints_walked
 }
 
-fn print(session: &mut Session, timestamp_ms: i64) {
+fn print(session: &mut Session, timestamp_ms: i64, quantity: i64) {
     let trade = Trade {
         agg_id: session.agg_id,
         timestamp_ms,
         price: Decimal::from(MID),
-        quantity: Decimal::from(7),
+        quantity: Decimal::from(quantity),
         side: Side::Buy,
     };
     session.agg_id += 1;
@@ -97,7 +97,8 @@ fn a_print_in_the_open_bar_walks_no_settled_print() {
 }
 
 /// What settled bars may still change for: a bar closing, a print delivered
-/// late into one, a pan and prints evicted from the left edge.
+/// late into one, a block trade in the open bar while a size scale is cold,
+/// a pan and prints evicted from the left edge.
 #[test]
 fn settled_marks_follow_what_changes_them() {
     for (name, config, alone) in rows() {
@@ -123,7 +124,7 @@ fn settled_marks_follow_what_changes_them() {
 
         let late_ms = session.bars[1].open_time + 5_000;
         let drawn = settled.aggressions.clone();
-        print(&mut session, late_ms);
+        print(&mut session, late_ms, 7);
         let ask = trail_request(&session, 0, 2);
         let (settled, cold) = settled_against_cold(&mut session, &ask);
         assert_eq!(settled, cold, "{name}: a late print");
@@ -132,7 +133,13 @@ fn settled_marks_follow_what_changes_them() {
             "{name}: the late print is drawn"
         );
 
-        for (step, from) in [(3, 1), (4, 2), (5, 0)] {
+        let block_ms = session.latest_ms;
+        print(&mut session, block_ms, 1_000_000);
+        let ask = trail_request(&session, 0, 3);
+        let (settled, cold) = settled_against_cold(&mut session, &ask);
+        assert_eq!(settled, cold, "{name}: a block trade in the open bar");
+
+        for (step, from) in [(4, 1), (5, 2), (6, 0)] {
             let ask = trail_request(&session, from, step);
             let (settled, cold) = settled_against_cold(&mut session, &ask);
             assert_eq!(settled, cold, "{name}: panned to bar {from}");
@@ -141,16 +148,40 @@ fn settled_marks_follow_what_changes_them() {
         let mut capped = session.engine.config.clone();
         capped.max_aggressions = session.engine.history.aggression_count();
         session.engine.apply_visual_config(capped);
-        for step in 6..=9 {
+        let mut read = Vec::new();
+        for step in 7..=10 {
             session.delta();
             let ask = trail_request(&session, 0, step);
+            let before = walked(&session);
             let (settled, cold) = settled_against_cold(&mut session, &ask);
             assert_eq!(settled, cold, "{name}: prints evicted, step {step}");
+            read.push(walked(&session) - before);
+        }
+        if alone {
+            assert_eq!(read[1..], [0, 0, 0], "{name}: an evicted bar is not walked");
         }
         assert!(
             session.engine.history.evicted_through_ms().is_some(),
             "{name}: the cap evicted prints"
         );
+    }
+}
+
+/// Two bars that open and end in one instant share their span, and only the
+/// last of them draws its prints, in every build.
+#[test]
+fn bars_sharing_their_span_draw_their_bubbles_once() {
+    for (name, config, _) in rows() {
+        let mut session = session_with(4, config);
+        inside_open_bar(&mut session);
+        let twin = session.bars[2].clone();
+        session.bars[2].open_time += 1;
+        session.bars.splice(2..2, [twin.clone(), twin]);
+        for step in 0..3 {
+            let ask = trail_request(&session, 0, step);
+            let (settled, cold) = settled_against_cold(&mut session, &ask);
+            assert_eq!(settled, cold, "{name}: build {step}");
+        }
     }
 }
 

@@ -201,7 +201,9 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   reduction to match are kept the same way. Other bubbles on the candles
   chain across bars, so the window is settled and kept whole: a bar that
   closes counts every closed bar on screen in `closed_mark_bars`, a print
-  in the open bar none. With no heat and no bubble drawn, prints alone
+  in the open bar none. Two cases still settle it whole on every build: a
+  size scale too young to be logged (its first 100 entries), and a window
+  that reaches prints or book the caps or retention are evicting. With no heat and no bubble drawn, prints alone
   rebuild nothing. A
   reduction marker is filtered by the book's scale at its own time, and a
   bar at the window's left edge reads the prints before it, so a marker

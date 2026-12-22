@@ -179,8 +179,8 @@ pub fn project_settled(
 
 /// [`project_settled`] over `prices` grouped as a `visible_span` of price
 /// asks: a window padded past the visible axis keeps the rows the axis alone
-/// would draw. Sealed bars' heat (and, on a native tape, reductions) is
-/// read from `blocks`, and the bars this build seals are kept there
+/// would draw. Sealed bars' heat, bubbles and reductions are
+/// read from `blocks`, and what this build settles is kept there
 /// ([`HeatBlocks`]).
 #[must_use]
 pub fn project_settled_grouped(

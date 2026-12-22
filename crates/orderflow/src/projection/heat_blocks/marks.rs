@@ -14,8 +14,7 @@
 //! match fold by bar. Clusters and dust merges chain from the first print a
 //! run reads, and correlation is greedy in time, so elsewhere a bar settled
 //! by another run could differ: the window is settled whole and kept whole
-//! ([`KeptWindow`]) until something it read changes, which a print after the
-//! seam never does. The budget fold reads the whole window and is kept with
+//! ([`KeptWindow`]) until something it read changes ([`WindowInputs`]). The budget fold reads the whole window and is kept with
 //! it; the frame's safety cap and paint order are applied at assembly. Owner: the settled
 //! half's build, through [`HeatBlocks::assemble_marks`].
 
@@ -68,6 +67,17 @@ pub(crate) struct MarkBlock {
     /// The reductions inside the bar the display filters keep, correlated
     /// and in time order, before the frame's safety cap.
     events: Vec<Placed<LiquidityEventPrimitive>>,
+}
+
+impl MarkBlock {
+    fn empty(end_ms: i64) -> Self {
+        Self {
+            end_ms,
+            marks: Vec::new(),
+            floored: Decimal::ZERO,
+            events: Vec::new(),
+        }
+    }
 }
 
 /// A mark placed in its bar's slot: `x` is set at assembly from the slot's
@@ -198,6 +208,12 @@ struct WindowInputs {
     floor: Option<i64>,
     evicted_through_ms: Option<i64>,
     recorded_from_ms: Option<i64>,
+    /// The `(prints, slots)` size references where the settle begins: until a
+    /// scale logs its first, every instant reads the live one, which a print
+    /// after the seam moves.
+    references: (Decimal, Decimal),
+    /// How far the book reaches into the context before the heat's window.
+    context_book_ms: Option<i64>,
     coverage: Vec<CoverageSegment>,
     /// The window's reductions, before correlation.
     events: Vec<LiquidityEvent>,
@@ -346,7 +362,9 @@ impl HeatBlocks {
             .collect();
         drop_foreign(&mut marks.blocks, &slots);
         let inputs = (!local).then(|| {
-            let reached = |lost: &i64| *lost >= first_ms.saturating_sub(context);
+            let from_ms = first_ms.saturating_sub(context);
+            let reached = |lost: &i64| *lost >= from_ms;
+            let (prints, bars) = SizeScale::of(history, ask.dots.is_some());
             WindowInputs {
                 slots: slots.clone(),
                 regions: heat.timeline.region_count(),
@@ -356,6 +374,8 @@ impl HeatBlocks {
                 floor: floor.filter(reached),
                 evicted_through_ms: history.evicted_through_ms().filter(reached),
                 recorded_from_ms: history.recorded_from_ms(),
+                references: (prints.at(from_ms), bars.at(from_ms)),
+                context_book_ms: (history.latest_book_ms()).map(|ms| ms.min(heat.start_ms)),
                 coverage: heat.coverage.to_vec(),
                 events: events.events.clone(),
             }
@@ -376,6 +396,19 @@ impl HeatBlocks {
                 && floor.is_none_or(|floor| slot.start_ms.saturating_sub(context) > floor)
         };
 
+        // Bars that settle nothing: one whose successor shares its open, which
+        // `slot_at` gives every mark, and dots of a bar that lost prints
+        // ([`DotHorizon`]).
+        let first_index = slots.first().map_or(0, |slot| slot.index);
+        let evicted = (history.evicted_through_ms())
+            .filter(|_| ask.dots.is_some_and(|dots| !dots.native_tape));
+        let empty = |slot: &SlotSpan| {
+            local
+                && (evicted.is_some_and(|evicted| slot.start_ms <= evicted)
+                    || (slots.get(slot.index - first_index + 1))
+                        .is_some_and(|next| next.start_ms == slot.start_ms))
+        };
+
         // In slot order, so the reductions come out in time order: a kept
         // bar from its block, every other unbroken run of bars settled.
         let mut settled = SettledMarks::default();
@@ -383,6 +416,9 @@ impl HeatBlocks {
         let mut settled_closed = 0_u64;
         for slot in slots.iter().map(Some).chain([None]) {
             let kept = slot.and_then(|slot| {
+                if empty(slot) {
+                    return Some(Arc::new(MarkBlock::empty(slot.end_ms)));
+                }
                 marks
                     .blocks
                     .get(&(slot.start_ms, slot.end_ms))
@@ -541,14 +577,7 @@ fn settle(
 
     let mut blocks: Vec<Option<MarkBlock>> = run
         .iter()
-        .map(|slot| {
-            keep(slot).then(|| MarkBlock {
-                end_ms: slot.end_ms,
-                marks: Vec::new(),
-                floored: Decimal::ZERO,
-                events: Vec::new(),
-            })
-        })
+        .map(|slot| keep(slot).then(|| MarkBlock::empty(slot.end_ms)))
         .collect();
     let block_of = |index: usize| index.checked_sub(first.index).filter(|at| *at < run.len());
     for (time_ms, quantity) in floored {
