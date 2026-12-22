@@ -6,7 +6,9 @@ use quantick_control_host::trace::TraceReplay;
 use serde_json::json;
 
 use super::*;
-use crate::attention::{CreateMark, MARK, MARK_CAPABILITY_ID, MarkInput, MarkResult, register};
+use crate::attention::{
+    CreateMark, MARK, MARK_CAPABILITY_ID, MarkCanonicalInput, MarkInput, MarkResult, register,
+};
 use crate::call::handler;
 use crate::scratch::ScratchDir;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
@@ -43,7 +45,7 @@ impl Door {
                 quantick_control_host::actions::ReplayTrace::Excluded,
             )
             .expect("the journal-only mark docks");
-        let mut agents_only = spec_descriptor::<MarkInput, MarkResult>(&MARK);
+        let mut agents_only = spec_descriptor::<MarkCanonicalInput, MarkResult>(&MARK);
         agents_only.id = CapabilityId::new(AGENTS_ONLY).expect("a literal id is valid");
         registry
             .register(
@@ -394,9 +396,13 @@ fn a_launch_hook_is_never_recorded_and_a_remote_actor_is_the_connection_s() {
 #[test]
 fn an_agents_only_call_by_hand_is_never_recorded_and_an_agent_s_is() {
     let mut door = Door::new();
+    // Docked without a resolver, the mark takes the input the real one resolves.
+    let human = ActionOrigin::Human;
+    let resolved = door.prepare(MARK_CAPABILITY_ID, json!({}), human, None);
+    let input = resolved.expect("the mark resolves").input;
     let unwritable = Some((door.session.join("no-such-dir").join("session.qtr"), 250));
     let hand = door
-        .prepare(AGENTS_ONLY, json!({}), ActionOrigin::Human, unwritable)
+        .prepare(AGENTS_ONLY, input.clone(), ActionOrigin::Human, unwritable)
         .expect("the hand is not refused for a trace it never writes");
     door.run(hand).expect("hand marked");
     assert_eq!(
@@ -414,7 +420,7 @@ fn an_agents_only_call_by_hand_is_never_recorded_and_an_agent_s_is() {
     let remote = door
         .prepare(
             AGENTS_ONLY,
-            json!({}),
+            input,
             ActionOrigin::Remote(Box::new(agent)),
             replaying,
         )

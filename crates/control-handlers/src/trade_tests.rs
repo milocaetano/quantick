@@ -63,10 +63,10 @@ fn every_trade_call_docks_decodes_refuses_and_journals_through_one_adapter() {
         place.input.validate(&priced).is_err(),
         "a price is a decimal string"
     );
-    let no_quantity = json!({ "side": "buy", "kind": "limit" });
+    let by_ticket = json!({ "side": "buy", "kind": "market" });
     assert!(
-        place.input.validate(&no_quantity).is_err(),
-        "quantity is required"
+        place.input.validate(&by_ticket).is_ok(),
+        "the ticket sizes a bare market order"
     );
 
     let trader = FakeWindow::trader();
