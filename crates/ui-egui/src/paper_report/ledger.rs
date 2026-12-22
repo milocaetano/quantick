@@ -20,8 +20,7 @@ use super::rows::{
 };
 use super::sessions::{draw_hidden_live, draw_inline, draw_session_head, report_buttons};
 use super::{
-    LEDGER_ROW_HEIGHT_PX, LEDGER_SCOPE_COMBO_PX, LedgerTotals, Paint, ReportEnv,
-    TOTALS_STRIP_PX,
+    LEDGER_ROW_HEIGHT_PX, LEDGER_SCOPE_COMBO_PX, LedgerTotals, Paint, ReportEnv, TOTALS_STRIP_PX,
 };
 use crate::paper_chrome::{caption, financial_text_on, points_color_on};
 use crate::theme;
