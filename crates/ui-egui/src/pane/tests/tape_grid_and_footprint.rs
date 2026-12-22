@@ -1,38 +1,5 @@
 use super::*;
 
-/// A frame nobody builds is a surface nobody draws. The strip and the
-/// lane's marks are the two surfaces that need the projection without
-/// being the depth map or the bubbles, so each of them alone has to keep
-/// it running — otherwise the lane sits reserved and unmarked (a band you
-/// cannot tell from a dead feed) while its menu entry reads as on.
-/// The two panes are configured apart, so the right-click has to say which
-/// one it landed on — and it says so from the divider the draw published,
-/// not from a second copy of the lane's geometry.
-#[test]
-fn a_right_click_is_the_tapes_only_on_the_tapes_side_of_the_divider() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
-
-    // No lane drawn yet: there is one pane, and every click is its.
-    assert!(!pane.frame.click_on_tape(0.0));
-    assert!(!pane.frame.click_on_tape(999.0));
-
-    pane.frame.lane_divider_x = Some(700.0);
-    assert!(!pane.frame.click_on_tape(699.9), "the candles' last pixel");
-    assert!(
-        pane.frame.click_on_tape(700.0),
-        "the divider belongs to the tape"
-    );
-    assert!(
-        pane.frame.click_on_tape(880.0),
-        "and so does everything past it"
-    );
-
-    // A lane that goes away takes its side of the question with it: no
-    // click may configure a tape that is no longer drawn.
-    pane.frame.lane_divider_x = None;
-    assert!(!pane.frame.click_on_tape(880.0));
-}
-
 /// A chart that has never been configured follows the window's setup —
 /// which is what keeps one chart behaving like a global preference —
 /// and a chart configured on its own ignores it, which is what a split

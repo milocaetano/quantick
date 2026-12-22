@@ -13,16 +13,16 @@
 use eframe::egui;
 
 use crate::bands::{self, Bands};
+use crate::chart::PriceScale;
 use crate::drawings::{self, Drawings};
-use crate::plot_area::PlotAreas;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::scene_painter::EguiRect;
 use quantick_chart::geometry::PixelRect;
-use quantick_drawings::ChartPoint;
+use quantick_drawings::{ChartPoint, DrawingBand};
 #[cfg(test)]
 use quantick_layers::ChartLayer;
+use quantick_orderflow::LaneSide;
 
-use super::PaneFrame;
 use super::menus::PaneMenuIntent;
 use quantick_drawings::gesture::DrawingProjection;
 use quantick_ui_model::pane_menu::drawing_fact;
@@ -152,19 +152,15 @@ impl ContextPress {
     /// order is a price, not a value on someone's oscillator.
     pub(super) fn resolve(
         position: egui::Pos2,
-        areas: &PlotAreas,
+        (side, scale): (LaneSide, PriceScale),
         bands: &Bands,
         projection: &DrawingProjection<'_>,
         drawings: &Drawings,
-        frame: &PaneFrame,
-        total: usize,
+        history_right: f32,
     ) -> Option<Self> {
-        let price_band = &bands[0];
-        let scale = price_band.scale.as_ref()?;
-        if !areas.chart.contains(position) {
-            return None;
-        }
-        let history_right = frame.candles_right.unwrap_or(areas.chart.right());
+        // An anchor goes on the candles' band, whichever side was pressed.
+        let price_band = bands.iter().find(|band| band.key == DrawingBand::Price)?;
+        let total = projection.series.slots();
         // The most specific thing under the click: a drawing, resolved on the
         // band the click actually landed in (a CVD line and a price line can
         // share the pixel).
@@ -193,7 +189,7 @@ impl ContextPress {
             .collect();
         Some(Self {
             price: scale.price_at(position.y),
-            on_tape: frame.click_on_tape(position.x),
+            on_tape: side == LaneSide::Tape,
             drawing,
             places,
         })

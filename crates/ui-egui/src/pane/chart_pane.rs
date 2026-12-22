@@ -9,10 +9,12 @@ use quantick_chart::flow_band::{flow_sides, gutter_strip_px, side_headers, side_
 use quantick_chart::pane_header::{
     BubbleSample, Capsule, CapsuleSide, FlowHeaderState, HeaderIntent, LayerGlyph, LayerToggle,
 };
+use quantick_chart::pane_split::side_at;
 use quantick_chart::side_label::SideLabel;
 use quantick_control_handlers::bubble_scale::BubbleScalePort as _;
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
+use quantick_orderflow::LaneSide;
 use quantick_session::pane_layers::PaneLayerRead;
 use quantick_session::pane_stack::{DrawnChart, TabPane};
 use std::collections::BTreeMap;
@@ -23,7 +25,7 @@ use crate::drawings::{self, Drawings};
 use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
-use crate::scene_painter::{EguiRect, pixel_rect};
+use crate::scene_painter::{EguiRect, flow_rect, pixel_rect};
 use crate::state::{BarConfiguration, BarSpec};
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
@@ -203,12 +205,33 @@ impl ChartPane {
     pub(crate) fn hit_test(&self) -> PaneHitTest<'_> {
         PaneHitTest {
             frame: &self.frame,
-            price_view: &self.price_view,
+            price_view: self.price_view_of(LaneSide::Trail),
+            pointed_view: self.price_view_of(self.pointed_side()),
             drawings: &self.drawings,
             orderflow: self.orderflow.as_ref(),
             hover_pos: self.hover_pos,
             projection: self.drawing_projection(),
         }
+    }
+
+    /// The side of the pane `at` stands on, by the divider the last draw
+    /// published; `None` off the chart.
+    pub(super) fn side_at(&self, at: egui::Pos2) -> Option<LaneSide> {
+        let chart = flow_rect(self.frame.chart_area?.egui());
+        let (tape_only, _) = self.tape_modes();
+        side_at(chart, tape_only, self.frame.lane_divider_x, at.into())
+    }
+
+    /// The side under the hovering pointer, or without one the pane's own.
+    pub(super) fn pointed_side(&self) -> LaneSide {
+        let under = (self.hover_pos).and_then(|at| self.side_at(drawings::pos(at)));
+        under.unwrap_or_else(|| self.axis_side())
+    }
+
+    /// The price scale of `side` over `chart`, on the last draw's fit.
+    fn input_scale(&self, side: LaneSide, chart: egui::Rect) -> Option<PriceScale> {
+        let auto = self.frame.auto_range?;
+        Some((self.price_view_of(side)).scale(auto, chart.top(), chart.bottom()))
     }
 
     /// The marks this pane lends its companions: its store and the object
@@ -377,7 +400,7 @@ impl ChartPane {
         // the panes have drawn — painting.
         let bands = crate::bands::BandGeometry {
             auto_range: self.frame.auto_range,
-            price_view: &self.price_view,
+            price_view: self.price_view_of(LaneSide::Trail),
             candles_right: self.frame.candles_right,
             indicators: &self.core.indicators,
             price_label: &self.price_band_label,
@@ -403,9 +426,6 @@ impl ChartPane {
                 .filter(|_| ui.rect_contains_pointer(areas.chart))
                 .map(drawings::px);
         }
-        // The paper lines and the right-click price live on the candles, and
-        // only there: an order is a price, not a value on someone's oscillator.
-        let price_band = &bands[0];
         let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         self.quick_range_view(chrome.tab, chrome.side).handle(
             ui,
@@ -433,7 +453,7 @@ impl ChartPane {
             pointer_position.is_some_and(|position| gesture_input::over_chrome(ui, position));
         let pointer = SharedPointer {
             position: pointer_position.map(drawings::px),
-            area: price_band.rect,
+            area: drawings::px_rect(bands::drawing_area(areas.chart, self.frame.candles_right)),
             over_chrome,
             pressed: primary_pressed,
             down: primary_down,
@@ -443,7 +463,11 @@ impl ChartPane {
             magnet,
         };
         let paper_layer_visible = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
+        let under = pointer_position.and_then(|position| self.side_at(position));
+        let held = primary_down || primary_released;
+        let order_side = self.core.order_side(under, primary_pressed, held);
         let paper_gesture = primary_button::PaperArbitration {
+            scale: self.input_scale(order_side, areas.chart),
             projection: &self.drawing_projection(),
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
@@ -676,19 +700,21 @@ impl ChartPane {
                 .edit()
                 .ask_from_menu(self.core.id, Default::default());
         }
+        let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         // The price under a right-click, remembered before the menu eats
         // the pointer: the trade section places orders at it.
         if menu
             && chart.secondary_clicked()
             && let Some(position) = chart.interact_pointer_pos()
+            && let Some(side) = self.side_at(position)
+            && let Some(scale) = self.input_scale(side, areas.chart)
             && let Some(press) = ContextPress::resolve(
                 position,
-                areas,
+                (side, scale),
                 bands,
                 &self.drawing_projection(),
                 &self.core.drawings,
-                &self.frame,
-                self.slots(),
+                history_right,
             )
         {
             let select =
