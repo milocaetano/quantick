@@ -22,7 +22,8 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::{market_palette::show_palette, settings_sections::SettingsSection};
+use quantick_shell_runtime::hand_calls::Hand as _;
 use quantick_shell_runtime::ui_commands::listed_markets;
 use quantick_sources::recovery::Stall;
 use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
@@ -126,7 +127,7 @@ fn draw_home_canvas_stage(app: &mut QuantickApp, ui: &mut egui::Ui, scratch: &mu
         background,
         &mut app.surfaces,
     ) {
-        _ = quantick_shell_runtime::hand_calls::show_palette(app.as_window());
+        _ = app.as_window().invoke(show_palette(false));
     }
 }
 

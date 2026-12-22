@@ -9,15 +9,11 @@
 use eframe::egui;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
-use quantick_shell_runtime::hand_calls;
+use quantick_shell_runtime::hand_calls::{self, Hand as _};
+use quantick_shell_runtime::indicator_ops::toolbar_act;
 
-use crate::surfaces::toast::note;
 use crate::toolbar::{self, ToolbarAction};
-use quantick_control_wire::local_invoke::ActionOrigin::Human;
-use quantick_shell_runtime::{
-    indicator_ops::{HandIndicator as Hand, toolbar_act},
-    metrics::instant_now,
-};
+use quantick_control_handlers::deal_recording::by_hand as recording_by_hand;
 
 use crate::app::{GatewayPort, QuantickApp};
 
@@ -161,7 +157,12 @@ impl QuantickApp {
         if let Some(command) = action.trade_command() {
             return self.trade(command);
         }
-        if quantick_shell_runtime::hand_calls::toolbar(self.as_window(), action) {
+        if let Some(call) = action.invoke() {
+            _ = self.as_window().invoke(call);
+            return;
+        }
+        if let Some(act) = action.window_act() {
+            _ = hand_calls::window_act(self.as_window(), act);
             return;
         }
         match action {
@@ -171,10 +172,24 @@ impl QuantickApp {
                 self.runtime.route(&self.config).press(RoutePress::OpenList);
             }
             // Every indicator command lands on the focused pane (§11), which
-            // is the flow pane whenever the canvas is not split.
+            // is the flow pane whenever the canvas is not split. A hand add
+            // unfolds a folded legend, so the row does not land inside the
+            // puck. Here, not in the call the agent travels nor in
+            // `ChartPane::add_indicator`, where every restore would unfold it.
             ToolbarAction::AddNative(_)
             | ToolbarAction::ToggleIndicatorHidden(_)
-            | ToolbarAction::RemoveIndicator(_) => self.indicator_by_hand(&action),
+            | ToolbarAction::RemoveIndicator(_) => match toolbar_act(&mut self.runtime, &action) {
+                Some(Ok(call)) => {
+                    let window = self.as_window();
+                    let answer = window.invoke(call);
+                    let landed = hand_calls::toast_refusal(window, answer).is_some();
+                    if landed && matches!(action, ToolbarAction::AddNative(_)) {
+                        self.focused_pane_mut().legend_collapsed = false;
+                    }
+                }
+                Some(Err(edit)) => self.indicator_wiring().apply_indicator_edit(edit),
+                None => {}
+            },
             ToolbarAction::AddScriptIndicator(index) => {
                 self.indicator_wiring().add_library_script_at(index);
             }
@@ -182,31 +197,12 @@ impl QuantickApp {
             _ => {}
         }
     }
-
-    /// One indicator act as the trader's hand: the agent's call, a refusal
-    /// toasted, or the edit no call expresses. A hand add then unfolds a folded
-    /// legend, so the row does not land inside the puck; unfolding hides
-    /// nothing. Here, on the trader's path, not in the call the agent travels
-    /// nor in `ChartPane::add_indicator`, where every restore would unfold it.
-    fn indicator_by_hand(&mut self, action: &ToolbarAction) {
-        let call = match toolbar_act(&mut self.runtime, action) {
-            Some(Hand::Call(call)) => call,
-            Some(Hand::Edit(edit)) => return self.indicator_wiring().apply_indicator_edit(edit),
-            None => return,
-        };
-        match self.control_action(call.id, call.version, Human, call.input) {
-            Err(refused) => note(&mut self.surfaces.toast, refused.message, instant_now()),
-            Ok(_) if matches!(action, ToolbarAction::AddNative(_)) => {
-                self.focused_pane_mut().legend_collapsed = false;
-            }
-            Ok(_) => {}
-        }
-    }
 }
 
 /// The recording's Start and Stop run their call; the rest stays on the owner.
 fn deal_recording(app: &mut QuantickApp, action: quantick_replay::recorder::DealRecordingAction) {
-    if !hand_calls::deal_recording(app.as_window(), action) {
-        app.workspace_calls().bound().apply_deal_recording(action);
+    match recording_by_hand(app.runtime.tabs.active_id(), action) {
+        Ok(call) => hand_calls::run_all(app.as_window(), [call]),
+        Err(action) => app.workspace_calls().bound().apply_deal_recording(action),
     }
 }

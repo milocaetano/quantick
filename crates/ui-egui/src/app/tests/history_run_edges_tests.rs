@@ -197,6 +197,13 @@ fn esc_disarms_a_drawing_tool_before_it_cancels_a_run() {
         "the run kept loading"
     );
 
+    // With no control access the cancel is refused, and silently.
+    let gateway = app.gateway_slot().take();
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    assert!(app.active_tab().core.session.history_reach_running());
+    assert_eq!(app.surfaces.toast.model_state.message(), None);
+    *app.gateway_slot() = gateway;
+
     run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
     assert!(
         !app.active_tab().core.session.history_reach_running(),

@@ -30,6 +30,7 @@ pub(super) use seat::{CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, NotificationSt
 pub(crate) use views::{TabReads, TabsMut};
 
 use super::workspace_calls::WorkspaceCalls;
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_shell_runtime::hand_calls::{Hand, HandResult};
 
@@ -48,8 +49,8 @@ pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {
 impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
 
 impl Hand for ControlWindow {
-    fn invoke(&mut self, id: &str, version: u32, input: serde_json::Value) -> HandResult {
-        self.control_action(id, version, Human, input)
+    fn invoke(&mut self, call: Invoke) -> HandResult {
+        self.control_action(call.id, call.version, Human, call.input)
     }
 }
 
@@ -136,9 +137,8 @@ pub(crate) trait GatewayPort {
     }
 
     /// Invoke one registered control action from inside the application,
-    /// attributed to the human at this window (or to automation when a
-    /// control trace replays it). The hotkey, the `QUANTICK_CONTROL_MARK`
-    /// hook and the tests all arrive here; there is no second path.
+    /// attributed to `origin`. The hand arrives through [`Hand::invoke`] and
+    /// a hook through [`Self::run_hook_action`].
     fn control_action(
         &mut self,
         capability_id: &str,
@@ -153,30 +153,6 @@ pub(crate) trait GatewayPort {
         .unwrap_or_else(not_installed)
     }
 
-    /// Invoke one registered action as an *agent* would, from inside this
-    /// window, so what it places carries a real assistant's attribution
-    /// without a client on the socket; `origin` says who the caller is.
-    #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
-    fn agent_action(
-        &mut self,
-        capability_id: &str,
-        input: serde_json::Value,
-        origin: fn(
-            Box<quantick_control::envelope::ActorContext>,
-        ) -> quantick_control_wire::local_invoke::ActionOrigin,
-    ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-        lend_gateway(self, |access, desk| {
-            let Some(actor) = access.hook_agent_actor() else {
-                return Err(quantick_control::error::ControlError::invalid_request(
-                    "this window has no control identity to act with",
-                ));
-            };
-            let origin = origin(Box::new(actor));
-            access.invoke_local_action(desk.as_window(), capability_id, 1, input, origin)
-        })
-        .unwrap_or_else(not_installed)
-    }
-
     /// A hook's action as an agent, `origin` saying which kind of hook, its
     /// failure reported where a scripted run sees it: nothing else would.
     #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
@@ -187,8 +163,17 @@ pub(crate) trait GatewayPort {
         origin: fn(
             Box<quantick_control::envelope::ActorContext>,
         ) -> quantick_control_wire::local_invoke::ActionOrigin,
-    ) {
-        if let Err(error) = self.agent_action(capability_id, input, origin) {
+    ) -> HandResult {
+        let outcome = match self.gateway_slot().as_mut() {
+            None => not_installed(),
+            Some(access) => access.hook_agent_actor().ok_or_else(|| {
+                quantick_control::error::ControlError::invalid_request(
+                    "this window has no control identity to act with",
+                )
+            }),
+        }
+        .and_then(|actor| self.control_action(capability_id, 1, origin(Box::new(actor)), input));
+        if let Err(error) = &outcome {
             tracing::warn!(
                 target: "quantick::control",
                 event_code = "CONTROL_HOOK_ACTION_FAILED",
@@ -198,12 +183,16 @@ pub(crate) trait GatewayPort {
                 "a hook could not run its action"
             );
         }
+        outcome
     }
 
     /// The mark hotkey's body: `attention.mark.create` on what is under the
     /// pointer, as the trader's hand.
     fn take_mark(&mut self, note: Option<String>) {
-        match quantick_shell_runtime::hand_calls::mark(self.as_window(), note) {
+        match self
+            .as_window()
+            .invoke(quantick_control_handlers::attention::by_hand(note))
+        {
             Ok(result) => tracing::info!(
                 target: "quantick::control",
                 event_code = "CONTROL_MARK_TAKEN",
