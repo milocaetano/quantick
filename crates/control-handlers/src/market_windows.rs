@@ -95,14 +95,8 @@ pub fn register_scope<H: NativeWindowHost + ?Sized + 'static>(
         crate::ids::registry_id(quantick_control::id::ModuleId::new(quantick_control_wire::workspace::MODULE_ID))?,
         1, "Market windows",
         "Bounded windows, stable IDs, ordered tabs, independent selections, staged gesture state and observed native geometry. Join tab IDs with workspace.summary, chart.summary, health.summary and session.replay for runtime and processing continuity. Observations are independent of accepted requests.",
-        &["observe", "observe.workspace"], project,
+        &["observe", "observe.workspace"], |host, _| host.market_windows(),
     )
-}
-fn project<H: NativeWindowHost + ?Sized>(
-    host: &H,
-    _: quantick_control_host::projection::CaptureContext,
-) -> WindowsSnapshot {
-    host.market_windows()
 }
 
 pub const WINDOWS_SCOPE_ID: &str = "workspace.windows";

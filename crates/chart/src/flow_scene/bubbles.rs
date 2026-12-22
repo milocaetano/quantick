@@ -16,7 +16,6 @@ use super::lane::tape_path;
 use super::layer;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
-use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_orderflow::config::painting::label_font_px;

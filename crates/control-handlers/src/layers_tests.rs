@@ -1,9 +1,9 @@
 //! The layer switch through the fake window: a blocked layer is refused
 //! before anything switches, and every admitted switch is journaled.
 use super::*;
-use crate::chart_layer::LayerBlocked;
 use crate::test_support::{FakeAccess, FakePane, FakeTab, FakeWindow};
 use quantick_control_wire::layers::LayerSnapshot;
+use quantick_layers::LayerBlock;
 use serde_json::Value;
 
 fn layer(id: &str, requested: bool) -> LayerSnapshot {
@@ -22,7 +22,7 @@ fn layer(id: &str, requested: bool) -> LayerSnapshot {
 fn window() -> FakeWindow {
     let mut pane = FakePane::with_trades(2, 50, []);
     pane.layers.push((layer("grid", false), None));
-    let blocked = LayerBlocked {
+    let blocked = LayerBlock {
         code: "needs_order_flow",
         explanation: "the pane draws no order flow",
     };

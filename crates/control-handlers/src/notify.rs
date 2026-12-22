@@ -28,7 +28,6 @@ use quantick_control::{
 use quantick_control_host::{
     admission::known_error,
     authority::{NOTIFY_PERMISSION_ID, NOTIFY_SOUND_PERMISSION_ID},
-    journal::NewEvent,
     wire::actor_kind_name,
 };
 use quantick_control_wire::notify::{
@@ -69,12 +68,6 @@ impl<'a, T: Attention + 'a> From<T> for Box<dyn Attention + 'a> {
 /// hand does.
 pub fn toast<H: Lend<Notify> + ?Sized>(host: &mut H, message: String) {
     Lend::<Notify>::lend(host).show_toast(message);
-}
-
-/// What a notification needs of the control access it runs in.
-pub trait NotifyAccess {
-    /// Journal one event, stamped by the access's own clock.
-    fn record_event(&mut self, event: NewEvent);
 }
 
 /// Dock the three notification capabilities.

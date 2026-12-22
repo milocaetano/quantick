@@ -60,7 +60,7 @@ pub(crate) fn cursor_snapshot(
     CursorSnapshot {
         active_tab_id: WireU64::new(tab_id),
         focused_pane_id: WireU64::new(focused_pane.id),
-        focused_pane_side: quantick_control_handlers::tab_doors::pane_side_dto(focused_side),
+        focused_pane_side: quantick_control_handlers::pane_side_dto(focused_side),
         pointer,
         pointer_availability,
         semantic_scene: available(),
@@ -94,7 +94,7 @@ fn pointer_snapshot(
     PointerSnapshot {
         tab_id: WireU64::new(tab_id),
         pane_id: WireU64::new(pane.id),
-        pane_side: quantick_control_handlers::tab_doors::pane_side_dto(side),
+        pane_side: quantick_control_handlers::pane_side_dto(side),
         pane_focused: tab.focused_side() == side,
         feed_id: tab.core.feed_id.clone(),
         symbol: tab.core.symbol.clone(),
@@ -149,7 +149,7 @@ fn drawing_hit_snapshot(
 ) -> DrawingHitSnapshot {
     DrawingHitSnapshot {
         owner_pane_id: WireU64::new(owner.id),
-        owner_pane_side: quantick_control_handlers::tab_doors::pane_side_dto(owner_side),
+        owner_pane_side: quantick_control_handlers::pane_side_dto(owner_side),
         mirrored,
         drawing_id: WireU64::new(hit.id.0),
         tool_id: hit.tool_id.to_owned(),

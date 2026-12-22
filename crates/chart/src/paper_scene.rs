@@ -12,7 +12,7 @@
 //! press-time hit-test asks, so a ✕ is painted exactly where it is pressable.
 use std::cmp::Ordering;
 
-use quantick_appearance::color::{RgbaExt, with_opacity};
+use quantick_appearance::color::with_opacity;
 use quantick_appearance::paper::{self, LevelState};
 use quantick_appearance::scene::{Align, Ink, ScenePrim, SpanRun, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba, ResolvedTheme, Token};

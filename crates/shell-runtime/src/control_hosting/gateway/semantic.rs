@@ -10,8 +10,8 @@
 
 use quantick_control::annotation::PaneSideDto;
 use quantick_control_handlers::analysis::AnalysisPane;
+use quantick_control_handlers::pane_side_dto;
 use quantick_control_handlers::semantic::SemanticTab;
-use quantick_control_handlers::tab_doors::pane_side_dto;
 use quantick_session::{tab::Tab, tab_shell::TabShell};
 use quantick_workspace::arrangement::Arrangement;
 

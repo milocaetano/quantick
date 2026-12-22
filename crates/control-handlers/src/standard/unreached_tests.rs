@@ -86,12 +86,6 @@ impl JournalAccess for Unreached {
     }
 }
 
-impl crate::notify::NotifyAccess for Unreached {
-    fn record_event(&mut self, _: NewEvent) {
-        match *self {}
-    }
-}
-
 impl crate::lend::WorkspaceLender for Unreached {
     type Calls<'a> = Unreached;
     fn calls(&mut self) -> Unreached {

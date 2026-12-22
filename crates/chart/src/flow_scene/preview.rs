@@ -18,7 +18,7 @@ use super::bubble::{
 use super::{rgba, stroke};
 use crate::flow_geometry::FlowRect;
 use quantick_appearance::FontRole;
-use quantick_appearance::color::{PremultipliedRgba, RgbaExt as _};
+use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextMeasure, TextRun};
 use quantick_engine::Side;
 use quantick_orderflow::HeatmapConfig;

@@ -11,7 +11,6 @@ use crate::flow_execution::{
     place_quantity_labels_until_miss,
 };
 use crate::flow_geometry::FlowRect;
-use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::scene::{Align, Ink, Mesh, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba, ResolvedTheme, Token};
 use quantick_orderflow::TickLook;

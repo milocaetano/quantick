@@ -1,7 +1,7 @@
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
-use quantick_appearance::{Appearance, PremultipliedRgba, color::RgbaExt, contrast};
+use quantick_appearance::{Appearance, PremultipliedRgba, contrast};
 
 #[test]
 fn light_supporting_text_preserves_state_hierarchy() {
