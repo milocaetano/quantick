@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use quantick_appearance::scene::testkit::FixedMeasure;
-use quantick_appearance::scene::{Ink, ScenePrim};
+use quantick_appearance::scene::ScenePrim;
 use quantick_engine::{Side, Trade};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
@@ -365,7 +365,7 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
     seen
 }
 
-/// The pixel `layers` leave at `at` over `canvas`.
+/// The heat pixel `layers` leave at `at` over `canvas`.
 fn pixel(layers: &[SceneLayer], canvas: [u8; 4], at: [f32; 2]) -> [f32; 3] {
     let mut under = [canvas[0], canvas[1], canvas[2]].map(f32::from);
     let inside = |[x0, y0, x1, y1]: [f32; 4]| {
@@ -382,15 +382,13 @@ fn pixel(layers: &[SceneLayer], canvas: [u8; 4], at: [f32; 2]) -> [f32; 3] {
             continue;
         }
         for prim in &layer.prims {
-            match prim {
-                ScenePrim::Quads(quads) => (quads.0.iter())
-                    .filter(|quad| inside(quad.rect))
-                    .for_each(|quad| blend(quad.left.to_array())),
-                ScenePrim::Rect(rect, _, Ink::Rgba(fill)) if inside(*rect) => {
-                    blend(fill.to_array());
-                }
-                _ => {}
-            }
+            // Heat is quads; a grey band over a bar is a rectangle, no heat.
+            let ScenePrim::Quads(quads) = prim else {
+                continue;
+            };
+            (quads.0.iter())
+                .filter(|quad| inside(quad.rect))
+                .for_each(|quad| blend(quad.left.to_array()));
         }
     }
     under

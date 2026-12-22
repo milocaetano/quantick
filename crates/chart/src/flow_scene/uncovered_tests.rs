@@ -126,9 +126,8 @@ impl Asset {
 
     /// The book's moves over `bars`, two a bar.
     pub(super) fn feed(self, engine: &mut BookEngine, bars: std::ops::Range<usize>) {
-        let steps = bars.start * 2..bars.end * 2;
-        for step in steps.skip(usize::from(bars.start == 0)) {
-            let at_ms = BAR_MS + step as i64 * BAR_MS / 2;
+        for step in (bars.start * 2).saturating_sub(1)..bars.end * 2 - 1 {
+            let at_ms = BAR_MS * 3 / 2 + step as i64 * BAR_MS / 2;
             let id = 11 + step as u64;
             let quantity = 3 + (step as i64 % 5);
             let delta = BookDelta::new(id, id, vec![self.level(-1, quantity)], vec![]);

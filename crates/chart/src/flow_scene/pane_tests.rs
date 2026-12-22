@@ -276,6 +276,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
         HeatCells,
         Coverage,
         Coverage,
+        Coverage,
         HeatCells,
         BboLines,
         BboLines,
