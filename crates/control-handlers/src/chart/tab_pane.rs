@@ -30,7 +30,7 @@ use quantick_stores::config::AppConfig;
 
 use super::ChartPaneSource;
 use crate::axis_pane::NativeTape;
-use crate::chart_layer::{LayerBlocked, LayerRead};
+use crate::chart_layer::LayerRead;
 use crate::feed_source::{MarketDataProvenance, SideOrigin, market_data_provenance};
 
 /// One pane with the tab and config its reads consult.
@@ -79,13 +79,9 @@ where
     }
     fn layer(&self, layer_id: &str, style: &ChartStyle) -> Option<LayerRead> {
         let layer = self.pane.layers.registry().resolve(layer_id)?;
-        let blocked = (self.pane).layer_blocked(layer, self.tab.capabilities(self.config));
         Some(LayerRead {
             layer: self.layer_snapshot(layer, style),
-            blocked: blocked.map(|block| LayerBlocked {
-                code: block.code,
-                explanation: block.explanation,
-            }),
+            blocked: (self.pane).layer_blocked(layer, self.tab.capabilities(self.config)),
         })
     }
 }
