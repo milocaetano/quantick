@@ -204,3 +204,18 @@ default_symbols = ["WINFUT", "WINZ26"]
         "disabled plugin must not appear in market catalog"
     );
 }
+
+#[test]
+fn a_broken_state_file_is_kept_and_reported() {
+    let root = ScratchDir::new("plugins-state-kept");
+    write_plugin_manifest(&root.join("cedro-b3"), "cedro-b3", "Cedro", "CED", 'C');
+    crate::versioned_store::fixture::assert_kept_through_a_save(
+        &root.join(PLUGINS_STATE_FILE),
+        |_| {
+            let registry = PluginRegistry::discover(&root);
+            assert_eq!(registry.installed().len(), 1, "defaults still load");
+            assert_eq!(registry.diagnostics().len(), 1, "the trader is told");
+        },
+        |_| PluginRegistry::set_enabled(&root, "cedro-b3", false).unwrap(),
+    );
+}
