@@ -188,7 +188,7 @@ impl super::View<Model> for View {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.name)
                                 .id(egui::Id::unique("strategy_describe").with("filename"))
-                                .hint_text("my-alarm.pine")
+                                .hint_text("my-alarm.js")
                                 .char_limit(128),
                         );
                         if ui

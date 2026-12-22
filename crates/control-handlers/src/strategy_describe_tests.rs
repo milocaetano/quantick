@@ -27,7 +27,7 @@ fn every_command_sent_as_its_call_decodes_back_to_itself() {
         (
             Command::Save {
                 revision: 5,
-                id: "my-alarm.pine".into(),
+                id: "my-alarm.js".into(),
             },
             decoded::<Save>,
         ),

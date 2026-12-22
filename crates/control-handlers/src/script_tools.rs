@@ -512,7 +512,7 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
 }
 
 /// Why a `.pine` or other name is refused.
-const PINE_IS_FOR_IMPORT: &str = "scripts are written in JavaScript: name it .js. Pine is only for importing TradingView indicators, through indicator.script.attach";
+pub const PINE_IS_FOR_IMPORT: &str = "scripts are written in JavaScript: name it .js. Pine is only for importing TradingView indicators, through indicator.script.attach";
 
 const ENABLED_TWICE: &str = "Each enable arms new instances, so enabling twice rings twice; disabling names the script and removes every instance of it. Read strategy.script.list, or the script.enabled events after a cursor taken before the call, before retrying one whose answer was lost.";
 
