@@ -113,3 +113,32 @@ fn supplied_times_before_the_anchor_and_backwards_ticks_preserve_deadlines() {
         assert_eq!(surface.model_state.message(), None);
     }
 }
+
+#[test]
+fn a_toast_with_nothing_to_press_leaves_the_pointer_to_what_is_under_it() {
+    let now = Instant::now();
+    for (offers_undo, takes_pointer) in [(false, false), (true, true)] {
+        let ctx = egui::Context::default();
+        let mut toast = new();
+        if offers_undo {
+            note_with_undo(&mut toast, "Line deleted.", now, vec![(0, Default::default())]);
+        } else {
+            note(&mut toast, "Line deleted.", now);
+        }
+        // The first Area pass measures, the second paints.
+        let mut output = None;
+        for _ in 0..2 {
+            output = Some(ctx.test_pass(Default::default(), |ctx| {
+                toast.draw(ctx, &env(now));
+            }));
+        }
+        let shapes = output.expect("a painted pass").shapes;
+        let text = shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.visual_bounding_rect().center()),
+            _ => None,
+        });
+        let under = ctx.layer_id_at(text.expect("the toast's words"));
+        let toast_takes_it = under.is_some_and(|layer| layer.order == egui::Order::Foreground);
+        assert_eq!(toast_takes_it, takes_pointer, "{offers_undo}: {under:?}");
+    }
+}

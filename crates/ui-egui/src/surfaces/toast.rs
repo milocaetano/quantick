@@ -109,6 +109,8 @@ impl super::View<Model> for View {
                 egui::vec2(0.0, -BOTTOM_MARGIN_PX),
             )
             .order(egui::Order::Foreground)
+            // A notice with nothing to press leaves the chart under it usable.
+            .interactable(offers_undo)
             .show(ctx, |ui| {
                 crate::panel_chrome::stroke_inside(egui::Frame::NONE
                     .fill(palette.tag_bg())
