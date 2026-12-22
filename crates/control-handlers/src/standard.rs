@@ -19,6 +19,10 @@ use quantick_control_host::{
     evidence::EvidenceStore,
     projection::{ProjectionRegistry, ProjectionRegistryError},
 };
+use quantick_control_wire::{
+    interaction::{CursorSnapshot, SelectionSnapshot},
+    scene::SceneSnapshot,
+};
 
 use crate::{
     JournalAccess, OpenTabs, TabDirectory,
@@ -39,12 +43,11 @@ use crate::{
     desk::Desk,
     drawing_magnet::RailMagnet,
     drawing_position::DrawingDefaults,
-    feed_source::FeedLens,
+    feed_source::FeedSnapshot,
     flow_door::FlowConfigPane,
     health::{HealthScopePort, HealthTab},
     home_tab::Home,
     indicator_host::Indicators,
-    interaction::InteractionLens,
     journal_sessions::Ledger,
     layout::Layouts,
     lend::Lend,
@@ -58,7 +61,6 @@ use crate::{
     orderflow_settings::OrderflowSettings,
     pane_marks::PaneMarks,
     replay::Replay,
-    scene::SceneLens,
     script_strategy::ScriptStrategyHost,
     session::SessionTab,
     strategy_describe::StrategyDescribe,
@@ -133,11 +135,19 @@ standard_host! {
 
 /// What only the window can read for the scopes it paints: the scene, the
 /// feed tabs and the pointer, and the build it was compiled as.
-pub trait WindowLens<H: ?Sized>: SceneLens<H> + FeedLens<H> + InteractionLens<H> + BuiltBy {}
-
-impl<H: ?Sized, L> WindowLens<H> for L where
-    L: SceneLens<H> + FeedLens<H> + InteractionLens<H> + BuiltBy
-{
+///
+/// A type rather than methods on the host, so the window docks the scopes
+/// without growing an impl of its own.
+pub trait WindowLens<H: ?Sized>: BuiltBy + 'static {
+    /// What is on screen.
+    fn scene(host: &H) -> SceneSnapshot;
+    /// The tabs' feeds, stalls stated only when `now_ms` says when the
+    /// capture is.
+    fn feed(host: &H, now_ms: Option<i64>) -> FeedSnapshot;
+    /// What is under the pointer on the active tab.
+    fn cursor(host: &H) -> CursorSnapshot;
+    /// The selected drawing and paper-trade row.
+    fn selection(host: &H) -> SelectionSnapshot;
 }
 
 /// Every snapshot module an instance docks. Adding one is one line here.
@@ -153,14 +163,14 @@ where
     crate::appearance::register(&mut registry)?;
     crate::workspace::register(&mut registry)?;
     crate::market_windows::register_scope(&mut registry)?;
-    crate::feed_source::register_scope::<_, L>(&mut registry)?;
+    crate::feed_source::register_scope(&mut registry, L::feed)?;
     crate::chart::register(&mut registry)?;
     crate::health::register(&mut registry)?;
     crate::analysis::register(&mut registry)?;
-    crate::interaction::register::<_, L>(&mut registry)?;
+    crate::interaction::register(&mut registry, L::cursor, L::selection)?;
     crate::orderflow::register(&mut registry)?;
     crate::session::register(&mut registry)?;
-    crate::scene::register::<_, L>(&mut registry)?;
+    crate::scene::register(&mut registry, L::scene)?;
     crate::layers::register_scope(&mut registry)?;
     Ok(registry)
 }

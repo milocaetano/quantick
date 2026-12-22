@@ -145,22 +145,21 @@ impl SemanticSource for Source {
     }
 }
 
-#[derive(Default)]
-struct Journal(Vec<(String, Value)>);
-
-impl SemanticJournal for Journal {
-    fn record_observed(&mut self, _module: &str, kind: &str, payload: Value, now: i64) {
-        assert_eq!(now, 1_700_000_000_000, "the frame's clock, handed in");
-        self.0.push((kind.to_owned(), payload));
-    }
-}
-
 const NOW: i64 = 1_700_000_000_000;
 
 fn frame(baseline: &mut SemanticBaseline, source: &Source) -> Vec<(String, Value)> {
-    let mut journal = Journal::default();
+    let (mut journal, _ticks) = EventJournal::new();
     baseline.emit(source, &mut journal, NOW);
-    journal.0
+    let slice = journal.read(1, usize::MAX, usize::MAX);
+    let recorded = slice.events.into_iter().map(|event| {
+        assert_eq!(
+            event.recorded_at_unix_ms, NOW,
+            "the frame's clock, handed in"
+        );
+        assert_eq!(event.actor, None, "observed, not caused");
+        (event.kind.as_str().to_owned(), event.payload)
+    });
+    recorded.collect()
 }
 
 #[test]

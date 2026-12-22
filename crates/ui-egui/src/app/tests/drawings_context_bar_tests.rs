@@ -42,7 +42,7 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
     // the host's early returns clear it — so a stale value would answer
     // for a bar that stopped appearing, which is the regression this test
     // exists to catch. Blank it and let the frame fill it in.
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    app.surfaces.drawing_chrome.edit().forget_context_bar_rect();
     h.run_steps(2);
     assert_eq!(
         (h.state().surfaces.drawing_chrome.context_bar_rect())
@@ -74,7 +74,7 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
     let mut double = press_at(grip, true);
     double.extend([false, true, false].map(|pressed| pointer_button(grip, pressed)));
     step_with(&mut h, [vec![egui::Event::PointerMoved(grip)], double]);
-    (h.state_mut().surfaces.drawing_chrome).forget_context_bar_rect();
+    edit_chrome(h.state_mut()).forget_context_bar_rect();
     h.step();
     assert_eq!(
         (h.state().surfaces.drawing_chrome.context_bar()).manual_position(),

@@ -49,7 +49,9 @@ where
     fn settle(&mut self, act: SettingsAct) -> Result<(), SettleError> {
         match act {
             SettingsAct::OpenAppearance => {
-                self.layer_wiring().open_settings(ChartSettingsTab::Candles);
+                self.layer_wiring()
+                    .settings_host()
+                    .open_target_settings(ChartSettingsTab::Candles, None);
             }
             SettingsAct::Timezone(tz) => self.runtime.tz = tz,
             SettingsAct::PerfReadings(on) => *self.show_perf = on,

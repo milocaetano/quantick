@@ -21,11 +21,11 @@ fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
     let size = egui::vec2(1000.0, 360.0);
     let parked = egui::pos2(100.0, 150.0);
     (h.state_mut().surfaces.drawing_chrome.context_bar_mut()).set_manual(parked);
-    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(true);
-    (h.state_mut().surfaces.drawing_chrome).place_inspector_by_hand(egui::pos2(288.0, 96.0));
+    edit_chrome(h.state_mut()).set_inspector_open(true);
+    edit_chrome(h.state_mut()).place_inspector_by_hand(egui::pos2(288.0, 96.0));
     h.set_size(size);
     h.run_steps(30);
-    (h.state_mut().surfaces.drawing_chrome).forget_context_bar_rect();
+    edit_chrome(h.state_mut()).forget_context_bar_rect();
     let output = frame(&mut h);
     let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
@@ -48,7 +48,7 @@ fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
         (h.state_mut().surfaces.drawing_chrome.context_bar_mut()).manual_position(),
         Some(parked)
     );
-    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(false);
+    edit_chrome(h.state_mut()).set_inspector_open(false);
     h.run_steps(3);
     assert!(
         (h.state().surfaces.drawing_chrome.context_bar_rect()).is_some(),

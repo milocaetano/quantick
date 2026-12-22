@@ -1,7 +1,6 @@
-//! The access's answers to `quantick_control_handlers`' access traits: the
-//! journal every action records through, and getting the trader's attention,
-//! the per-connection budget and the journal the notify handlers in
-//! `quantick_control_handlers::notify` run through. The budget is
+//! The access's answers to [`JournalAccess`]: the journal every action records
+//! through, the clock that stamps it, and the per-connection budget the notify
+//! handlers in `quantick_control_handlers::notify` run through. The budget is
 //! `quantick_control_host::rate::TokenBucket`; the handlers are told only
 //! whether a call fits and how long until one would.
 //!

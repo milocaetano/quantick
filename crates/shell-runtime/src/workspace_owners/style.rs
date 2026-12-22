@@ -100,7 +100,7 @@ where
         &mut self,
         input: ChartSettingsInput,
     ) -> Result<ChartSettingsResult, PresetError> {
-        self.layer_wiring().chart_settings(input)
+        self.layer_wiring().settings_host().chart_settings(input)
     }
     fn switch_chart_layer(&mut self, tab_id: u64, pane_id: u64, layer_id: &str, visible: bool) {
         if let Some((index, side, layer)) =

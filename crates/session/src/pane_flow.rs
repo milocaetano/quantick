@@ -142,9 +142,8 @@ macro_rules! orderflow_pane {
             $vis tape_dots: RefCell<quantick_orderflow::projection::TapeDotMemory>,
             /// The tape's reconciliations too large for a frame, run beside it.
             pub(crate) tape_rebuilds: RefCell<TapeRebuilds<RebuildThread<T>>>,
-            /// Where the tape's right edge is held, and the frozen past it draws.
+            /// Where the tape's right edge is held.
             pub(crate) tape_end: quantick_orderflow::tape_view::TapeEnd,
-            $vis past_dots: RefCell<quantick_orderflow::projection::PastTapeMemory>,
             pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
             /// The tape's last dots, carried while a held tape moves.
             pub(crate) tape_motion: RefCell<quantick_orderflow::projection::MovingTape>,
@@ -205,7 +204,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_dots: Default::default(),
             tape_rebuilds: Default::default(),
             tape_end: Default::default(),
-            past_dots: Default::default(),
             past_heat: Default::default(),
             tape_motion: Default::default(),
             placed: Default::default(),
@@ -241,10 +239,10 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// The tape's memories the bubble painter places prints through: its
-    /// dots, its rebuilds and its held past, shared with [`Self::project_visible`].
+    /// dots, live and held, and its rebuilds, shared with [`Self::project_visible`].
     #[must_use]
     pub fn tape_memories(&self) -> TapeMemories<'_, T> {
-        (&self.tape_dots, &self.tape_rebuilds, &self.past_dots)
+        (&self.tape_dots, &self.tape_rebuilds)
     }
     /// The live lane's right edge as the last application frame published it, under the no-sync
     /// contract of [`Self::published`]. `None` when no flow layer is drawn: a chart
@@ -873,7 +871,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             self.tape_rebuilds
                 .get_mut()
                 .start_over(self.tape_dots.get_mut());
-            self.past_dots.get_mut().clear();
             self.published.past_tape = None;
         }
         if commit.restarts_tape {
@@ -957,7 +954,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     pub fn reset_pending_tape(&mut self) {
         self.tape_dots.get_mut().clear();
         self.tape_rebuilds.get_mut().discard();
-        self.past_dots.get_mut().clear();
         *self.past_heat.get_mut() = Default::default();
         self.tape_motion.get_mut().clear();
         self.set_tape_end(quantick_orderflow::tape_view::TapeEnd::Live);
@@ -1045,7 +1041,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 pub type TapeMemories<'a, T> = (
     &'a RefCell<quantick_orderflow::projection::TapeDotMemory>,
     &'a RefCell<TapeRebuilds<RebuildThread<T>>>,
-    &'a RefCell<quantick_orderflow::projection::PastTapeMemory>,
 );
 
 /// Shortcuts and doors for app's controller tests.

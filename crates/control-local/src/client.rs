@@ -233,17 +233,7 @@ impl LocalClient {
     /// to correlate the reply with; a connection multiplexes bounded in-flight
     /// work, so replies may arrive in any order.
     pub fn send(&mut self, capability_id: &str, payload: Value) -> Result<RequestId, ControlError> {
-        self.send_versioned(capability_id, FIRST_CAPABILITY_VERSION, payload)
-    }
-
-    /// [`Self::send`] for an explicit capability version.
-    pub fn send_versioned(
-        &mut self,
-        capability_id: &str,
-        capability_version: u32,
-        payload: Value,
-    ) -> Result<RequestId, ControlError> {
-        self.send_versioned_with_key(capability_id, capability_version, payload, None)
+        self.send_versioned_with_key(capability_id, FIRST_CAPABILITY_VERSION, payload, None)
     }
 
     /// Send with an optional key and an automatically allocated request ID.
@@ -259,7 +249,7 @@ impl LocalClient {
         let request_id = RequestId::new(raw)
             .map_err(|error| ControlError::invalid_request(error.to_string()))?;
         self.next_request = self.next_request.saturating_add(1);
-        self.dispatch(
+        self.send_with_request_id(
             request_id,
             capability_id,
             capability_version,
@@ -272,44 +262,17 @@ impl LocalClient {
     /// opaque to the gateway, but it must be unique while in flight on this
     /// connection: the gateway refuses a duplicate with
     /// `control.invalid_request` until the first reply has been sent.
-    pub fn send_with_request_id(
-        &mut self,
-        request_id: RequestId,
-        capability_id: &str,
-        capability_version: u32,
-        payload: Value,
-    ) -> Result<RequestId, ControlError> {
-        self.dispatch(request_id, capability_id, capability_version, payload, None)
-    }
-
-    /// Send under the idempotency key the capability's descriptor allows.
     ///
-    /// A capability declaring `IdempotencyPolicy::Optional` deduplicates the
+    /// `idempotency_key` is the key the capability's descriptor allows. A
+    /// capability declaring `IdempotencyPolicy::Optional` deduplicates the
     /// same key on this connection while its bounded record is retained.
     /// Records can expire or be evicted, so a missing mutation result needs
     /// readback even with a key.
     /// Transport loss ends that guarantee: reconcile instead of reconnecting
     /// and repeating the mutation, even with the same key.
-    /// Use `send_versioned_with_key` when the caller does not need to choose
-    /// its own correlation ID.
-    pub fn send_with_idempotency_key(
-        &mut self,
-        request_id: RequestId,
-        capability_id: &str,
-        capability_version: u32,
-        payload: Value,
-        idempotency_key: IdempotencyKey,
-    ) -> Result<RequestId, ControlError> {
-        self.dispatch(
-            request_id,
-            capability_id,
-            capability_version,
-            payload,
-            Some(idempotency_key),
-        )
-    }
-
-    fn dispatch(
+    /// Use [`Self::send_versioned_with_key`] when the caller does not need to
+    /// choose its own correlation ID.
+    pub fn send_with_request_id(
         &mut self,
         request_id: RequestId,
         capability_id: &str,

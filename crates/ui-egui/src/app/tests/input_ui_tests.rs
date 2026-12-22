@@ -293,7 +293,7 @@ fn button_manager_and_keyboard_send_the_same_delete_command() {
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    app.surfaces.drawing_chrome.set_manager_open(true);
+    app.surfaces.drawing_chrome.edit().set_manager_open(true);
     // Let the manager window settle its size before reading button rects.
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
