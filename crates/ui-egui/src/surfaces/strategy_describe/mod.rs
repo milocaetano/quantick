@@ -152,7 +152,7 @@ impl super::View<Model> for View {
                                     )
                                 ));
                             }
-                            ui.collapsing("Generated Pine source", |ui| {
+                            ui.collapsing("Generated JavaScript source", |ui| {
                                 ui.monospace(&draft.source);
                             });
                         }
@@ -188,7 +188,7 @@ impl super::View<Model> for View {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.name)
                                 .id(egui::Id::unique("strategy_describe").with("filename"))
-                                .hint_text("my-alarm.pine")
+                                .hint_text("my-alarm.js")
                                 .char_limit(128),
                         );
                         if ui
