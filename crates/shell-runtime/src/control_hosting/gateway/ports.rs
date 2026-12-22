@@ -12,20 +12,14 @@ use std::time::Duration;
 
 use quantick_control::envelope::{ActorContext, ActorKind};
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::{JournalAccess, notify::NotifyAccess};
+use quantick_control_handlers::JournalAccess;
 use quantick_control_host::journal::NewEvent;
 
 use super::ControlAccess;
 use crate::metrics;
 
-impl<W: ?Sized + 'static> NotifyAccess for ControlAccess<W> {
-    /// Journaled at the moment it is recorded, by the window's clock.
-    fn record_event(&mut self, event: NewEvent) {
-        ControlAccess::append_event(self, event);
-    }
-}
-
 impl<W: ?Sized + 'static> JournalAccess for ControlAccess<W> {
+    /// Journaled at the moment it is recorded, by the window's clock.
     fn record_event(&mut self, event: NewEvent) -> WireU64 {
         self.append_event(event)
     }

@@ -51,7 +51,7 @@ use crate::{
     market_palette::MarketPalette,
     market_tab::MarketTabHost,
     market_windows::NativeWindowHost,
-    notify::{Notify, NotifyAccess},
+    notify::Notify,
     observer::ObserverContract,
     opening_scale::OpeningScalePort,
     orderflow::OrderflowPort,
@@ -131,11 +131,6 @@ standard_host! {
     + 'static
 }
 
-/// Everything a standard action asks of the gateway's access between calls.
-pub trait StandardAccess: JournalAccess + NotifyAccess {}
-
-impl<T: JournalAccess + NotifyAccess + ?Sized> StandardAccess for T {}
-
 /// What only the window can read for the scopes it paints: the scene, the
 /// feed tabs and the pointer, and the build it was compiled as.
 pub trait WindowLens<H: ?Sized>: SceneLens<H> + FeedLens<H> + InteractionLens<H> + BuiltBy {}
@@ -177,7 +172,7 @@ pub fn standard_actions<H, A>(
 ) -> Result<ActionRegistry<H, A>, RegistryError>
 where
     H: StandardHost + ?Sized,
-    A: StandardAccess,
+    A: JournalAccess,
 {
     let mut registry = ActionRegistry::new();
     quantick_control_wire::control_families!(crate::register_family_actions, &mut registry);
@@ -229,7 +224,7 @@ pub fn standard_contract<H, A, L>(
 ) -> Result<ObserverContract<H, A>, ContractError>
 where
     H: StandardHost + ?Sized,
-    A: StandardAccess,
+    A: JournalAccess,
     L: WindowLens<H>,
 {
     let projections = standard_projections::<H, L>(clock)
