@@ -344,49 +344,45 @@ impl PaperAccount {
         }
     }
 
-    /// Round a pointer price to the mark's precision, so a dragged line lands on
-    /// a price the instrument can print. A broker route with a known tick snaps to
-    /// that grid instead: B3 refuses an off-grid stop or target (10016).
+    /// Round a pointer price to whole [`Self::tick`]s, so a dragged line lands on
+    /// a price the instrument can print: B3 refuses an off-grid stop or target
+    /// (10016).
     pub fn snap(&self, price: f64) -> Decimal {
-        if let Some(tick) = self.price_tick
-            && self.route_kind() != Route::Sim
-            && let Some(steps) =
-                Decimal::from_f64_retain(price).and_then(|price| price.checked_div(tick))
-        {
-            return steps
-                .round()
-                .saturating_mul(tick)
-                .round_dp(tick.scale())
-                .normalize();
+        let tick = self.tick();
+        Decimal::from_f64_retain(price)
+            .and_then(|price| price.checked_div(tick))
+            .map_or(Decimal::ZERO, |steps| {
+                steps
+                    .round()
+                    .saturating_mul(tick)
+                    .round_dp(tick.scale())
+                    .normalize()
+            })
+    }
+
+    /// One tick of the instrument, the grid [`Self::snap`] lands on: the
+    /// broker's tick on a broker route that knows one, else the precision
+    /// learned from the tape. Brackets, the ruler and the lock count in it.
+    #[must_use]
+    pub fn tick(&self) -> Decimal {
+        if let Some(tick) = self.broker_tick() {
+            return tick;
         }
         // The instrument's own precision learned from the tape, not the raw
         // scale of the last print (`79172.37000000` would put eight decimals
-        // on every level). The ruler and ladders step in the same tick.
-        let places = if self.venue.mark_price().is_some() {
-            self.tick_scale
-        } else {
-            SNAP_FALLBACK_DECIMALS
-        };
-        Decimal::from_f64_retain(price)
-            .unwrap_or_default()
-            .round_dp(places)
-            .normalize()
-    }
-
-    /// One tick of the instrument, read from the mark as [`Self::snap`] reads it,
-    /// so the ruler steps in the units a drag lands on.
-    #[must_use]
-    pub fn tick_size(&self) -> Decimal {
-        self.tick()
-    }
-
-    pub fn tick(&self) -> Decimal {
+        // on every level).
         let places = if self.venue.mark_price().is_some() {
             self.tick_scale
         } else {
             SNAP_FALLBACK_DECIMALS
         };
         Decimal::new(1, places)
+    }
+
+    /// The broker's tick, when a broker route knows one; the simulator
+    /// always prints at the tape's precision.
+    fn broker_tick(&self) -> Option<Decimal> {
+        self.price_tick.filter(|_| self.route_kind() != Route::Sim)
     }
 
     /// Tell the account its instrument's price tick (`None` when the host
