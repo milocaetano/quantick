@@ -408,7 +408,7 @@ impl QuantickApp {
             #[cfg(any(feature = "drawing-harness", test))]
             launch.toolrail,
         );
-        if let Some(notice) = crate::store_home::rescue_notice() {
+        if let Some(notice) = quantick_shell_runtime::store_home::rescue_notice() {
             app.runtime.tabs.runtime_mut(0).paper.show_toast(notice);
         }
         if let Some(notice) = set_aside_notices() {
