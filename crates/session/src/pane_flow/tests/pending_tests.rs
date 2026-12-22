@@ -1087,6 +1087,17 @@ fn recorded_tape(
     (view, stall, now)
 }
 
+/// A print every five seconds for an hour.
+fn hour_of_prints() -> Vec<Trade> {
+    (0..720_i64)
+        .map(|step| {
+            let id = u64::try_from(step).unwrap() + 1;
+            let price = 100 + step % 7;
+            print(id, 1_000 + step * 5_000, price, 1 + step % 3, Side::Buy)
+        })
+        .collect()
+}
+
 /// Trader 2026-12-21, BTCUSDT: every wheel notch, a zoom dragged on the
 /// time axis and a fast drag flashed the tape grey and dropped its dots.
 /// Forty frames of each over recorded trades and book, the worker stalled and
@@ -1095,13 +1106,7 @@ fn recorded_tape(
 /// those a fling has the carried book, and no dot is made up.
 #[test]
 fn zooming_and_flinging_never_paints_the_tape_grey_nor_drops_its_dots() {
-    let prints: Vec<_> = (0..720_i64)
-        .map(|step| {
-            let id = u64::try_from(step).unwrap() + 1;
-            let price = 100 + step % 7;
-            print(id, 1_000 + step * 5_000, price, 1 + step % 3, Side::Buy)
-        })
-        .collect();
+    let prints = hour_of_prints();
     type Gesture = fn(&mut OrderflowPane<TestThreads>, i64);
     let wheel: Gesture = |view, step| view.zoom_live_lane(if step % 10 < 5 { 1.25 } else { 0.8 });
     let axis: Gesture = |view, step| view.zoom_live_lane(if step % 20 < 10 { 1.03 } else { 0.97 });
@@ -1158,4 +1163,50 @@ fn zooming_and_flinging_never_paints_the_tape_grey_nor_drops_its_dots() {
         }
     }
     assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// While the worker still folds the held window in pieces, its past tape
+/// names whole blocks but holds only the prints nearest the edge, or none:
+/// the dots drawn on the rest of the window stay, at rest and dragged most
+/// of a window back.
+#[test]
+fn a_past_tape_still_folding_never_drops_the_dots_drawn() {
+    let prints = hour_of_prints();
+    for (row, folded_ms, step_px) in [
+        ("still, the edge folded", 60_000, 0.0),
+        ("still, a quiet edge", 0, 0.0),
+        ("dragged, the edge folded", 60_000, 96.0),
+        ("dragged, a quiet edge", 0, 96.0),
+    ] {
+        let (mut view, stall, now) = recorded_tape(&prints, (true, false));
+        let settled = tape_frame(&mut view, &prints, now);
+        let drawn = dots_painted(&view, &settled);
+        let whole = view.published.past_tape.clone().expect("a settled past");
+        let end_ms = now - 300_000 - if step_px > 0.0 { 540_000 } else { 0 };
+        let mut projection = (*whole.projection).clone();
+        (projection.aggressions)
+            .retain(|mark| (end_ms - folded_ms..end_ms).contains(&mark.last_timestamp_ms));
+        // As the worker publishes a fold going on ([`PastTape::is_partial`]).
+        let folding = Arc::new(PastTape {
+            settled_through_ms: i64::MIN,
+            from_ms: whole.from_ms - 2 * TAPE_MS,
+            projection: Arc::new(projection),
+            ..(*whole).clone()
+        });
+        assert!(folding.is_partial());
+        for step in 1..=8 {
+            let moves = step_px > 0.0 && step <= 4;
+            if moves {
+                view.pan_tape(step_px, 640.0);
+            }
+            let frame = tape_frame(&mut view, &prints, now);
+            // The mailbox of the stalled worker still holds the whole one.
+            view.published.past_tape = Some(Arc::clone(&folding));
+            let dots = dots_painted(&view, &frame);
+            // Four steps of 96 px leave 40 % of a 640 px window drawn.
+            let kept = if step_px > 0.0 { drawn * 3 / 10 } else { drawn };
+            assert!(dots >= kept, "{row}, frame {step}: {dots} dots of {drawn}");
+        }
+        stall.release();
+    }
 }

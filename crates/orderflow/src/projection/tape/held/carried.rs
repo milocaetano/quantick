@@ -7,7 +7,7 @@ use std::sync::Arc;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::projection::tape::position_tape_with;
-use crate::projection::{AggressionPrimitive, PriceWindow, TapeDotFrame};
+use crate::projection::{AggressionPrimitive, PastTape, PriceWindow, TapeDotFrame};
 
 /// A tape frame's dots and the market time `[from_ms, until_ms]` they cover.
 #[derive(Debug, Clone)]
@@ -114,6 +114,18 @@ impl CarriedTape {
         let mut frame = (*self.frame).clone();
         frame.marks.extend(kept);
         self.frame = Arc::new(frame);
+    }
+}
+
+impl PastTape {
+    /// [`Self::settled_through_ms`] of a tape published while it still folds.
+    pub(crate) const PARTIAL: i64 = i64::MIN;
+
+    /// Whether its marks are only those folded so far, while its blocks name
+    /// the whole stretch: no reason to drop a dot drawn on the rest.
+    #[must_use]
+    pub fn is_partial(&self) -> bool {
+        self.settled_through_ms == Self::PARTIAL
     }
 }
 

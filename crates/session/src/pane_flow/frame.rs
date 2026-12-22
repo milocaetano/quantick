@@ -18,7 +18,9 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
 use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks, StageReading};
 use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowTapeFrame};
-use quantick_orderflow::projection::{HeldHeat, PaneGeometry, PastHeat, PastTape, PriceWindow};
+use quantick_orderflow::projection::{
+    CarriedTape, HeldHeat, PaneGeometry, PastHeat, PastTape, PriceWindow,
+};
 use quantick_orderflow::tape_view::TapeEnd;
 
 use super::{OrderflowPane, VisibleBarTimeline};
@@ -171,17 +173,31 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             native_tape: self.config.native_tape(),
             tape_live: self.tape_end.is_live(),
             past_tape: self.published.past_tape.as_deref(),
-            carried: self.tape_motion.borrow().carry(
-                !self.tape_end.is_live() && self.config.native_tape(),
-                self.published
-                    .past_tape
-                    .as_ref()
-                    .zip(self.tape_edge(frame))
-                    .map(|(past, edge)| (past_key(past), held_span(past, edge))),
-                PriceWindow::from_f64_range(price_range),
-            ),
+            carried: self.carried_dots(self.tape_edge(frame), price_range),
             tape_edge: self.tape_edge(frame),
             feed_gaps: &self.feed_gaps,
+        }
+    }
+
+    /// The dots a held tape carries onto `edge`'s clock in place of a
+    /// projection. One whose past tape still folds carries them until none
+    /// shows on this clock: that tape holds only the prints folded so far.
+    fn carried_dots(
+        &self,
+        edge: Option<LiveEdge>,
+        price_range: (f64, f64),
+    ) -> Option<Arc<CarriedTape>> {
+        let held = !self.tape_end.is_live() && self.config.native_tape();
+        let motion = self.tape_motion.borrow();
+        let past = self.published.past_tape.as_ref().zip(edge);
+        let whole = past.filter(|(past, _)| !past.is_partial());
+        let ask = whole.map(|(past, edge)| (past_key(past), held_span(past, edge)));
+        let carried = motion.carry(held, ask, PriceWindow::from_f64_range(price_range));
+        match past {
+            Some((past, edge)) if past.is_partial() => {
+                carried.filter(|_| motion.last_carried(window_of(edge)).is_some())
+            }
+            _ => carried,
         }
     }
 
@@ -222,11 +238,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let folded = |window: (i64, i64)| {
             !pass.tape_live
                 && (self.published.past_tape.as_ref())
+                    .filter(|past| !past.is_partial())
                     .is_some_and(|past| past.from_ms <= window.0 && window.1 <= past.until_ms)
         };
         if pass.carried.is_none()
             && let Some(edge) = pass.tape_edge
-            && let window = (edge.now_ms.saturating_sub(edge.window_ms), edge.now_ms)
+            && let window = window_of(edge)
             && !folded(window)
             && !landed(&painted)
             && let Some(carried) = self.tape_motion.borrow().last_carried(window)
@@ -245,13 +262,16 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let Some(prices) = PriceWindow::from_f64_range(pass.price_range) else {
             return painted;
         };
-        let window = (edge.now_ms.saturating_sub(edge.window_ms), edge.now_ms);
         let past = self
             .published
             .past_tape
             .as_ref()
             .filter(|_| !pass.tape_live);
-        let covered = past.map_or(window, |past| held_span(past, edge));
+        if past.is_some_and(|past| past.is_partial()) {
+            // Kept, it would answer for the stretch it has not folded.
+            return painted;
+        }
+        let covered = past.map_or(window_of(edge), |past| held_span(past, edge));
         let carried = self.tape_motion.borrow_mut().projected(
             Arc::clone(tape),
             prices,
@@ -470,6 +490,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 /// bubbles never reach another's paint.
 fn frame_key(frame: &VisibleOrderflow) -> usize {
     std::ptr::from_ref(frame) as usize
+}
+
+/// The market time `edge`'s clock shows.
+fn window_of(edge: LiveEdge) -> (i64, i64) {
+    (edge.now_ms.saturating_sub(edge.window_ms), edge.now_ms)
 }
 
 /// The market time a held tape on `edge`'s clock asks dots for: its window

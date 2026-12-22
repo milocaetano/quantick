@@ -412,7 +412,7 @@ impl BookEngine {
             // is settled for a painter to keep.
             Arc::new(PastTape {
                 heat,
-                settled_through_ms: i64::MIN,
+                settled_through_ms: PastTape::PARTIAL,
                 ..tape.clone()
             })
         });
