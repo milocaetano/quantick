@@ -36,7 +36,7 @@ use quantick_control::{
         BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeGrant, HandshakeReply, ProtocolLimits,
         ProtocolVersionRange, accept_handshake,
     },
-    id::{ConnectionId, ErrorCode, InstanceId, PermissionId, PrincipalId, ProcessNonce, ProfileId},
+    id::{ConnectionId, InstanceId, PermissionId, PrincipalId, ProcessNonce, ProfileId},
     wire::WireU64,
 };
 use quantick_control_local::{
@@ -275,8 +275,8 @@ fn answer(instance_id: &InstanceId, request: &RequestEnvelope) -> ResponseOutcom
             }),
         },
         _ => ResponseOutcome::Failure {
-            error: ControlError::new(
-                ErrorCode::new(codes::CAPABILITY_UNKNOWN).unwrap(),
+            error: ControlError::known(
+                codes::CAPABILITY_UNKNOWN,
                 "capability ID or version is not registered",
                 false,
             ),

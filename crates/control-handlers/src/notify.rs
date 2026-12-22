@@ -26,7 +26,6 @@ use quantick_control::{
     registry::RegistryError,
 };
 use quantick_control_host::{
-    admission::known_error,
     authority::{NOTIFY_PERMISSION_ID, NOTIFY_SOUND_PERMISSION_ID},
     wire::actor_kind_name,
 };
@@ -185,7 +184,7 @@ fn raise<H: Lend<Notify> + ?Sized, A: JournalAccess>(
     // The budget is per actor, checked before anything is shown: a client
     // that floods is refused at the door rather than after the tenth popup.
     if let Err(retry_after) = cx.access.allow_notification(actor) {
-        let mut error = known_error(
+        let mut error = ControlError::known(
             codes::BACKPRESSURE,
             "this client's notification budget is spent",
             true,

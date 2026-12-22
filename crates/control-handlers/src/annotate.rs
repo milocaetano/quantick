@@ -61,7 +61,6 @@ use quantick_control_host::authority::{
     ANNOTATE_EFFECT_ID, ANNOTATE_PERMISSION_ID, DURABLE, Posture, Spec,
 };
 use quantick_control_host::{
-    admission::known_error,
     journal::NewEvent,
     wire::{acting_author, actor_kind_name, chart_resolved_anchor},
 };
@@ -1195,14 +1194,14 @@ fn refused(refusal: Refusal) -> ControlError {
 /// A capability that exists but cannot act right now — a pane that is not
 /// open, a chart with no bars yet. Retryable: the condition is the session's,
 /// not the request's.
-fn capability_unavailable(message: impl AsRef<str>) -> ControlError {
-    known_error(codes::CAPABILITY_UNAVAILABLE, message, true)
+fn capability_unavailable(message: impl Into<String>) -> ControlError {
+    ControlError::known(codes::CAPABILITY_UNAVAILABLE, message, true)
 }
 
 /// The refusal that keeps this tier under the cockpit: an operator asked for
 /// something only the trader's own hand may do.
-fn permission_denied(message: impl AsRef<str>) -> ControlError {
-    known_error(codes::PERMISSION_DENIED, message, false)
+fn permission_denied(message: impl Into<String>) -> ControlError {
+    ControlError::known(codes::PERMISSION_DENIED, message, false)
 }
 
 mod behaviours;

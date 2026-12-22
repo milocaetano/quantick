@@ -13,7 +13,6 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::EmptyInput;
 use quantick_control_wire::alerts::{self as schema, wire_price, wire_spec};
 use quantick_control_wire::command::Invoke;
-use quantick_control_wire::held::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
@@ -140,11 +139,7 @@ fn domain(error: AlertError) -> ControlError {
         AlertError::UnsupportedVersion(_) => codes::VERSION_UNSUPPORTED,
         _ => codes::INVALID_REQUEST,
     };
-    let mut result = ControlError::new(
-        quantick_control::id::ErrorCode::new(code).invariant("static code"),
-        format!("{error:?}"),
-        false,
-    );
+    let mut result = ControlError::known(code, format!("{error:?}"), false);
     result.context.details = Some(match error {
         AlertError::Invalid { field, reason } => json!({"field":field,"reason":reason}),
         AlertError::StaleRevision { actual } => json!({"actual_revision":actual}),
@@ -510,7 +505,7 @@ fn bounded_page(values: impl IntoIterator<Item = Value>) -> Result<Vec<Value>, C
             + 1;
         if bytes + size > BUDGET {
             if page.is_empty() {
-                return Err(quantick_control_host::admission::known_error(
+                return Err(ControlError::known(
                     quantick_control::error::codes::PAYLOAD_TOO_LARGE,
                     "one alert exceeds the response byte limit",
                     false,

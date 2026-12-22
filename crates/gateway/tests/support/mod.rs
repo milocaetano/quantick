@@ -31,7 +31,6 @@ use quantick_control_handlers::observer::{
     DeferredActionResult, ObserverContract, PreparedDispatch, UiReadExecution, UiReadPort,
 };
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{
     COCKPIT_PERMISSION_ID, COCKPIT_PERMISSIONS, COCKPIT_PROFILE_ID, DURABLE, EmptyInput, Spec,
     spec_descriptor,
@@ -174,7 +173,7 @@ impl UiReadPort for TestUi<'_> {
 }
 
 fn unavailable(message: &str) -> ControlError {
-    known_error(codes::CAPABILITY_UNAVAILABLE, message, false)
+    ControlError::known(codes::CAPABILITY_UNAVAILABLE, message, false)
 }
 
 /// The limits a test starts the gateway with: the reviewed defaults, with
