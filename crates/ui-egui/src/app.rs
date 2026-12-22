@@ -335,6 +335,9 @@ impl QuantickApp {
         tab.paper.restore_settings(&paper_state);
         restore_money(tab.paper.account_mut(), &paper_state, INSTRUMENTS, FILES);
         let mut runtime = workspace_runtime::open(tab, trades_dir, reach_span_minutes, &config);
+        runtime
+            .lock
+            .adopt_retired_risk_lock(paper_state.risk_per_trade_lock);
         let added_symbols = symbols_file::load(runtime.workspace.files.symbols_path());
         let presentation = workspace_runtime::WindowPresentation::first(&mut runtime);
         let mut app = Self {

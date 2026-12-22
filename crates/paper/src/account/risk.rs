@@ -16,9 +16,11 @@ use crate::format::fmt_decimal;
 use crate::pnl::{PnlBook, PnlSettings};
 use crate::risk_sizing::{self, Capital, InstrumentBook, RiskSettings};
 use crate::route::Route;
+use crate::trading_lock::LockMode;
 
-/// The risk lock refused an order. Typed so a non-human caller can branch
-/// without reading English; [`Self::sentence`] is the one wording.
+/// The risk per trade refused an order, the trading lock being in refuse
+/// mode. Typed so a non-human caller can branch without reading English;
+/// [`Self::sentence`] is the one wording.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RiskRefusal {
     /// What the order would lose at its stop went over the risk per trade,
@@ -36,14 +38,14 @@ impl RiskRefusal {
     pub fn sentence(&self) -> String {
         match self {
             Self::OverBudget { risk, budget } => format!(
-                "this order risks {} {} - over your {} {} risk per trade. Raise the risk, or turn the lock off.",
+                "this order risks {} {} - over your {} {} risk per trade. Raise the risk, or set the trading lock to warn.",
                 crate::format::fmt_decimal(risk.amount),
                 risk.currency.code(),
                 crate::format::fmt_decimal(budget.amount),
                 budget.currency.code(),
             ),
             Self::InAnotherCurrency { budget, instrument } => format!(
-                "{} - nothing here converts between currencies. Set a risk in {}, or turn the lock off.",
+                "{} - nothing here converts between currencies. Set a risk in {}, or set the trading lock to warn.",
                 risk_sizing::currency_mismatch(budget, instrument),
                 instrument.code()
             ),
@@ -111,7 +113,7 @@ impl PaperAccount {
     pub fn risk_report(&self, env: &AccountEnv) -> (risk_sizing::RiskState, bool) {
         let reference = self.mark_price().unwrap_or_default();
         let state = self.risk_state(Side::Buy, reference, env);
-        let blocks = state.blocks_entry(self.risk.lock);
+        let blocks = state.blocks_entry(self.lock_mode());
         (state, blocks)
     }
 
@@ -136,7 +138,7 @@ impl PaperAccount {
         env: &AccountEnv,
     ) -> Option<(Decimal, Bracket)> {
         let (state, resting) = self.risk_sized(side, reference, ticket, env);
-        if state.blocks_entry(self.risk.lock) {
+        if state.blocks_entry(self.lock_mode()) {
             let word = self.route_kind().word();
             self.set_toast(format!("{word}: {}", state.sentence()));
             return None;
@@ -163,7 +165,7 @@ impl PaperAccount {
     /// *own* protection and quantity, not the ticket's; an intent with a
     /// stop it can measure is refused against a budget in another currency.
     pub fn risk_refusal(&self, intent: &OrderIntent) -> Option<RiskRefusal> {
-        if !self.risk.lock || self.risk.basis == risk_sizing::RiskBasis::Off {
+        if self.lock_mode() == LockMode::Warn || self.risk.basis == risk_sizing::RiskBasis::Off {
             return None;
         }
         let reference = intent

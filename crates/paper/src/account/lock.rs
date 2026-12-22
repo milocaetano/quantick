@@ -25,8 +25,8 @@ use super::{PaperAccount, RiskRefusal};
 use crate::format::fmt_decimal;
 use crate::route::Route;
 use crate::trading_lock::{
-    Entry, LockHandle, LockMarks, LockRefusal, LockSeat, MarkBasis, MarkDisplay, RouteAsset,
-    Verdict,
+    Entry, LockHandle, LockMarks, LockMode, LockRefusal, LockSeat, MarkBasis, MarkDisplay,
+    RouteAsset, Verdict,
 };
 
 /// Why an armed strategy's entry is refused while the trading lock stands.
@@ -104,6 +104,16 @@ impl PaperAccount {
             route: self.route_kind(),
             asset: self.lock.as_ref().map_or("", LockSeat::asset),
         }
+    }
+
+    /// Whether this account's orders are refused or only warned, by the
+    /// trading lock's rules and by its risk per trade alike: the lock's mode
+    /// for its asset, refuse until the host hands a lock.
+    #[must_use]
+    pub fn lock_mode(&self) -> LockMode {
+        self.lock
+            .as_ref()
+            .map_or_else(LockMode::default, |seat| seat.handle().mode(seat.asset()))
     }
 
     /// The lock this account answers to, once the host handed one.
