@@ -35,7 +35,7 @@ Extend an existing hook with a defaulting struct field (`DrawingsDemo`, `FrvpDem
    First check `Get-PSDrive -PSProvider FileSystem` for space; ENOSPC resembles a compile error.
 2. **Fresh exe, proven**: run `cargo build -p quantick-ui-egui --features harness` before capture; compare `LastWriteTime` to the last edit.
    Tests do not rebuild it.
-3. **Launch with PowerShell `Start-Process`**, hooks set, `RUST_LOG=quantick=info`, stderr logged.
+3. **Launch with PowerShell `Start-Process`**, `QUANTICK_DATA_DIR` at a scratch folder (else it writes the trader's `Documents/Quantick`), hooks set, `RUST_LOG=quantick=info`, stderr logged.
    Bash background jobs produce white captures.
 4. **Capture by PID**, never window title: `tools/capture_window.ps1` (PrintWindow, PW_RENDERFULLCONTENT) filtered to your PID.
 5. **Gate on health**: `APP_HEALTH_SUMMARY` every 2 s.

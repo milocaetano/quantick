@@ -92,11 +92,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             ui_state: path(quantick_stores::ui_state::UI_STATE_FILE),
             bubble_assets: path(quantick_stores::bubble_assets::ASSETS_FILE),
         };
-        let library = quantick_stores::script_library::operator_dir(
-            crate::operator_home::operator_paths()
-                .indicators_dir
-                .as_deref(),
-        );
+        let library = crate::paper_home::indicators_dir();
         Self {
             alerts: crate::alerts_host::Runtime::new(path(alerts::ALERTS_FILE), wall_clock_ms()),
             chart_theme: Default::default(),
