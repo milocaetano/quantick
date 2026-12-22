@@ -194,24 +194,10 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
         &mut app,
         vec![
             egui::Event::PointerMoved(crosshair),
-            egui::Event::PointerButton {
-                pos: crosshair,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::default(),
-            },
+            pointer_button(crosshair, true),
         ],
     );
-    menu_frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::PointerButton {
-            pos: crosshair,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::default(),
-        }],
-    );
+    menu_frame(&ctx, &mut app, vec![pointer_button(crosshair, false)]);
     let calls = crate::app::canvas_wiring::settle_pane_asks(&mut app);
     quantick_shell_runtime::hand_calls::run_all(app.as_window(), calls);
     assert!(
@@ -282,21 +268,21 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
         .expect("the first frame laid out the chart")
         .egui()
         .center();
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: target,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
     run_frame_with_events(
         &mut app,
         &ctx,
-        vec![egui::Event::PointerMoved(target), secondary(true)],
+        vec![
+            egui::Event::PointerMoved(target),
+            secondary_button(target, true),
+        ],
     );
     run_frame_with_events(
         &mut app,
         &ctx,
-        vec![egui::Event::PointerMoved(target), secondary(false)],
+        vec![
+            egui::Event::PointerMoved(target),
+            secondary_button(target, false),
+        ],
     );
     let open = run_frame(&mut app, &ctx);
     let top_level = painted_text(&open);

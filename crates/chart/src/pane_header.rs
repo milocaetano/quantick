@@ -8,7 +8,7 @@ use quantick_engine::bar_registry::BarConfiguration;
 use quantick_layers::{ChartLayer, LayerBlock};
 use quantick_orderflow::{DEFAULT_BUBBLE_DISPLAY_SCALE, LaneSide, LaneView, LaneWindow};
 use quantick_orderflow::{MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE};
-use quantick_workspace::orderflow_panel::{OrderFlowPanel, PanelControl, PanelSection};
+use quantick_workspace::orderflow_panel::{PanelControl, PanelSection};
 
 pub mod layer_glyph;
 
@@ -578,20 +578,6 @@ pub const fn section_layer(section: PanelSection) -> LayerToggle {
     match section {
         PanelSection::L2 => LayerToggle::Heatmap,
         PanelSection::Bubbles => LayerToggle::Bubbles,
-    }
-}
-
-/// What the flow pane's gear and capsules asked its panel for: looking is not
-/// enabling, so no layer moves. Any other ask leaves the panel alone.
-pub fn settings_ask(panel: &mut OrderFlowPanel, ask: PaneAsk) {
-    match ask {
-        PaneAsk::ToggleFlowSettings => {
-            panel.toggle();
-        }
-        PaneAsk::LayerTab(layer) => {
-            panel.open_on(Some(layer_section(layer)));
-        }
-        _ => {}
     }
 }
 

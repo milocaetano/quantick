@@ -1,21 +1,25 @@
-//! The typed command vocabulary every UI surface sends.
+//! The trade command a UI surface sends, and what a pane's ask or a menu row
+//! stands for.
 //!
-//! Contract: a UI button or surface sends one [`UiCommand`] in one line through
-//! `shell-runtime`'s `ui_commands::execute`, which runs it against
-//! `control-handlers`. Actions go only through that call; `ui-egui` also
-//! implements `control-handlers`' ports, the control plane's host side.
+//! Contract: a surface sends a trade as one [`UiCommand`] through
+//! `shell-runtime`'s `ui_commands::execute`. Every other act is a named call
+//! (`quantick_control_wire::command::Invoke`) sent through its `hand_calls`,
+//! and takes no variant here.
 //! Owner: `quantick-ui-model` (command vocabulary);
 //! `quantick-shell-runtime` (execution).
 
+use quantick_chart::pane_header::layer_section;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
+use quantick_control_wire::command::Invoke;
+use quantick_control_wire::orderflow_settings::{open_by_hand, toggle_by_hand};
 use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
 use quantick_session::paper::TradeCommand;
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
 
-/// One typed command a UI surface sends to the shell runtime.
+/// The one act a surface sends as a command and not as a named call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiCommand {
     /// Execute one paper trade command on the active tab's desk (`trade.*`).
@@ -30,6 +34,18 @@ pub const fn of_pane_ask(ask: PaneAsk, focused: bool) -> Option<WindowAct> {
     match ask {
         PaneAsk::Discipline => Some(WindowAct::Open(windows::DISCIPLINE)),
         PaneAsk::IndicatorSettings(slot) if focused => Some(WindowAct::OpenIndicatorSettings(slot)),
+        _ => None,
+    }
+}
+
+/// The call an ask for the order-flow panel of tab `tab_id` stands for, if it
+/// is one: a layer opens the panel on its section, and the gear or the key
+/// closes it when it is `open`. Looking is not enabling, so no layer moves.
+#[must_use]
+pub fn flow_settings_call(ask: PaneAsk, tab_id: u64, open: bool) -> Option<Invoke> {
+    match ask {
+        PaneAsk::LayerTab(layer) => Some(open_by_hand(tab_id, layer_section(layer))),
+        PaneAsk::ToggleFlowSettings => Some(toggle_by_hand(tab_id, open)),
         _ => None,
     }
 }

@@ -57,18 +57,8 @@ fn the_drawing_section_of_the_menu_acts_on_the_clicked_object() {
             .center();
         vec![
             egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::default(),
-            },
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: egui::Modifiers::default(),
-            },
+            pointer_button(pos, true),
+            pointer_button(pos, false),
         ]
     };
 

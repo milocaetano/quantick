@@ -1,3 +1,0 @@
-# The script editor port gained write_library_script; the app's test editor
-# must implement it to compile. Its logic and tests live in control-handlers.
-crates/ui-egui +3

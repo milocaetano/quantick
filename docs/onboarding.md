@@ -27,7 +27,7 @@ sh tools/verify.sh --no-ci                # fmt, guards, clippy and the tests of
 | A Pine indicator | `crates/ui-egui/scripts/<name>.pine`, listed in `crates/stores/src/script_library/catalog.rs` |
 | A native indicator | `crates/indicators/src/native/`, one entry in `NATIVES` in its `mod.rs` |
 | A bar type | `crates/engine/src/bar_registry/definitions/`, one row in its `register!` block |
-| A toolbar button | a command in `crates/ui-model/src/command.rs`, run by `crates/shell-runtime/src/ui_commands.rs`, one line in `crates/ui-egui/src/app/chrome/toolbar.rs` |
+| A toolbar button | the named call it sends, run by `crates/shell-runtime/src/hand_calls.rs` ([how](architecture/docking-shape.md)), one line in `crates/ui-egui/src/app/chrome/toolbar.rs` |
 | A capability (control/MCP call) | one `impl Call` plus its `dock_call` line in `crates/control-handlers/src/` ([recipe](../.claude/skills/new-extension/references/control-call.md)) |
 | A feed | a `feed-*` crate and an entry in `crates/ui-egui/config/feeds.toml` |
 | A trading-lock rule | `crates/paper/src/trading_lock.rs` and its numbers in `trading_lock/rule_fields.rs` |

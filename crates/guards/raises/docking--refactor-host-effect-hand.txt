@@ -1,3 +1,0 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-host_effect_arm -3
-!budget -3

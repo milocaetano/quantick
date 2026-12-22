@@ -28,13 +28,6 @@ pub(crate) fn flow_pane_shown(tab: &Tab) -> bool {
     tab.canvas.layout.shows_flow() && !tab.canvas.folds().1
 }
 
-/// The panel's key: the gear's left click, wherever focus sits.
-pub(crate) fn toggle(tab: &mut Tab) {
-    if flow_pane_shown(tab) {
-        tab.tape_mut().settings_panel.toggle();
-    }
-}
-
 /// The panel at `chart`'s right end, when it is open and there is room for a
 /// chart beside it; answers the chart that is left.
 pub(crate) fn draw(

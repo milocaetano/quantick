@@ -2,6 +2,7 @@
 //! click on either asks for is applied by the layout adapter.
 
 use super::LayoutAdapter;
+use crate::app::{GatewayPort as _, QuantickApp};
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::pane::PaneSide;
 use crate::scene_painter::EguiRect;
@@ -11,15 +12,13 @@ use quantick_workspace::layout_document::{self, LayoutId};
 use smallvec::SmallVec;
 
 /// Draw one strip in every visible pane footer and apply their addressed
-/// actions after the shared catalogue borrow is released.
-pub(in crate::app) fn draw_layout_strips(app: &mut LayoutAdapter<'_>, ui: &mut eframe::egui::Ui) {
+/// actions after the shared catalogue borrow is released, the calls among
+/// them as the trader's hand.
+pub(in crate::app) fn draw_layout_strips(window: &mut QuantickApp, ui: &mut eframe::egui::Ui) {
+    let app = &mut window.layout_adapter();
     let (actions, effects) = pane_strip_actions(app, ui);
-    for effect in effects {
-        app.apply_dialog_effect(effect);
-    }
-    for (tab, pane, action) in actions {
-        app.apply_strip_action_at(tab, pane, action);
-    }
+    let calls = app.settle_strips(effects, actions);
+    quantick_shell_runtime::hand_calls::run_all(window.as_window(), calls);
 }
 
 /// The confirmation a delete waits on: the layout's name, what goes with

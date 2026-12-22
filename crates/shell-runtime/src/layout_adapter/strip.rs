@@ -5,7 +5,12 @@
 use std::path::Path;
 
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_control::wire::WireU64;
+use quantick_control_handlers::layout::{
+    CreateLayoutTabInput, LayoutOwner as _, RenameLayoutTabInput, TAB_RENAME_CAPABILITY_ID,
+};
+use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::workspace::{LayoutTabTarget, TAB_CREATE_CAPABILITY_ID, switch_layout};
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::market_settings;
 use quantick_ui_model::layout_dialogs::{Effects, Intent, StripAction};
@@ -14,6 +19,11 @@ use quantick_workspace::layout_document::{self, LayoutBook, LayoutError, LayoutI
 
 use super::{LayoutAdapter, LayoutChrome};
 use crate::metrics::instant_now;
+
+/// `layout.tab.create` by name, with the input it decodes.
+const CREATE_COMMAND: CommandId<CreateLayoutTabInput> = CommandId::new(TAB_CREATE_CAPABILITY_ID);
+/// `layout.tab.rename` by name, with the input it decodes.
+const RENAME_COMMAND: CommandId<RenameLayoutTabInput> = CommandId::new(TAB_RENAME_CAPABILITY_ID);
 
 impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
     /// See [`quantick_ui_model::layout_ops::LayoutOps::workspace_starter`].
@@ -85,16 +95,6 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
         self.begin_layout_rename_at(tab, pane, id);
     }
 
-    /// Add a layout and put it on the pane whose footer asked for it.
-    pub fn create_layout_at(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        name: Option<&str>,
-    ) -> Result<LayoutId, LayoutError> {
-        self.ops().create_at((tab, side), name)
-    }
-
     /// Open one pane footer's rename box on `id`.
     fn begin_layout_rename_at(&mut self, tab: u64, pane: PaneSide, id: LayoutId) {
         if self.pane_is_real(tab, pane)
@@ -112,63 +112,95 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
     }
 
     /// One door for the strip, the menu and the keyboard's rename box.
-    pub fn apply_strip_action(&mut self, action: StripAction) {
+    /// Answers the call the caller runs as the trader's hand, if any.
+    #[must_use = "a switch and a create are calls the caller runs"]
+    pub fn apply_strip_action(&mut self, action: StripAction) -> Option<Invoke> {
         let (tab, pane) = self.focused_at();
-        self.apply_strip_action_at(tab, pane, action);
+        self.apply_strip_action_at(tab, pane, action)
     }
 
-    /// Apply an action from the pane-local strip that produced it.
-    pub fn apply_strip_action_at(&mut self, tab: u64, pane: PaneSide, action: StripAction) {
+    /// Apply what one frame's strips asked, dialogs first: the calls the
+    /// caller runs as the trader's hand, in that order.
+    #[must_use = "these are calls the caller runs"]
+    pub fn settle_strips(
+        &mut self,
+        effects: Vec<Effects>,
+        actions: Vec<(u64, PaneSide, StripAction)>,
+    ) -> Vec<Invoke> {
+        let mut calls = Vec::new();
+        for effect in effects {
+            calls.extend(self.apply_dialog_effect(effect));
+        }
+        for (tab, pane, action) in actions {
+            calls.extend(self.apply_strip_action_at(tab, pane, action));
+        }
+        calls
+    }
+
+    /// Apply an action from the pane-local strip that produced it. A switch
+    /// and a create focus that pane and are answered as the call that lands
+    /// on it, and a committed name as the rename; opening the rename box and
+    /// the delete prompt are the dialogs' own.
+    #[must_use = "a switch and a create are calls the caller runs"]
+    pub fn apply_strip_action_at(
+        &mut self,
+        tab: u64,
+        pane: PaneSide,
+        action: StripAction,
+    ) -> Option<Invoke> {
         if !self.pane_is_real(tab, pane) {
             self.note_workspace(LayoutError::Unknown.to_string());
-            return;
+            return None;
         }
         if let Some(tab) = self.tabs.by_id_mut(tab) {
             tab.focus = pane;
         }
-        let outcome: Result<(), LayoutError> = match action {
-            StripAction::Switch(id) => self.switch_pane_layout(tab, pane, id).map(|_| ()),
-            StripAction::Create => self.create_layout_at(tab, pane, None).map(|_| ()),
-            StripAction::BeginRename(id) => {
-                self.begin_layout_rename_at(tab, pane, id);
-                Ok(())
+        match action {
+            StripAction::Switch(id) if self.layout_book().on_strip(id).is_none() => {
+                self.note_workspace(LayoutError::Unknown.to_string());
             }
+            StripAction::Switch(id) => return Some(switch_layout(id.0)),
+            StripAction::Create => {
+                return Some(Invoke::new(
+                    CREATE_COMMAND,
+                    &CreateLayoutTabInput::default(),
+                ));
+            }
+            StripAction::BeginRename(id) => self.begin_layout_rename_at(tab, pane, id),
             StripAction::CommitRename(id, name) => {
                 let effect = (self.chrome).layout_dialog(Intent::Commit { layout: id, name });
-                self.apply_dialog_effect(effect);
-                Ok(())
+                return self.apply_dialog_effect(effect);
             }
             StripAction::CancelRename => {
                 self.chrome.layout_dialog(Intent::CancelRename);
-                Ok(())
             }
             StripAction::Delete(id) => {
                 let exists = self.layout_book().get(id).is_some();
                 let intent = Intent::RequestDelete { layout: id, exists };
                 self.chrome.layout_dialog(intent);
-                Ok(())
             }
-        };
-        if let Err(error) = outcome {
-            self.note_workspace(error.to_string());
         }
+        None
     }
 
     /// The confirmed half of a delete: what the dialog's Delete button does.
     pub fn confirm_layout_delete(&mut self) {
         let effect = self.chrome.layout_dialog(Intent::AnswerDelete(true));
-        self.apply_dialog_effect(effect);
+        // A delete has no call.
+        _ = self.apply_dialog_effect(effect);
     }
 
-    /// Carry out what the layout dialogs asked; a refusal is told to the trader.
-    pub fn apply_dialog_effect(&mut self, effect: Effects) {
-        let result = match effect {
-            Effects::None => return,
+    /// Carry out what the layout dialogs asked; a refusal is told to the
+    /// trader. A name is answered as the call the caller runs as the trader's
+    /// hand, a blank one as none.
+    #[must_use = "a rename is a call the caller runs"]
+    pub fn apply_dialog_effect(&mut self, effect: Effects) -> Option<Invoke> {
+        match effect {
+            Effects::None => {}
             Effects::Focus { tab, pane } => {
                 if let Some(tab) = self.tabs.by_id_mut(tab) {
                     tab.focus = pane;
                 }
-                return;
             }
             Effects::Rename {
                 layout,
@@ -176,17 +208,28 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
                 target,
             } => {
                 if let Some((tab, pane)) = target {
-                    self.apply_dialog_effect(Effects::Focus { tab, pane });
+                    _ = self.apply_dialog_effect(Effects::Focus { tab, pane });
                 }
-                match layout_document::clean_name(&name) {
-                    Some(_) => self.rename_layout(layout, &name).map(|_| ()),
-                    None => Ok(()),
+                layout_document::clean_name(&name)?;
+                if self.layout_book().on_strip(layout).is_none() {
+                    self.note_workspace(LayoutError::Unknown.to_string());
+                    return None;
+                }
+                let input = RenameLayoutTabInput {
+                    target: LayoutTabTarget {
+                        layout_id: Some(WireU64::new(layout.0)),
+                        name: None,
+                    },
+                    new_name: name,
+                };
+                return Some(Invoke::new(RENAME_COMMAND, &input));
+            }
+            Effects::Delete(id) => {
+                if let Err(error) = self.delete_layout(id) {
+                    self.note_workspace(error.to_string());
                 }
             }
-            Effects::Delete(id) => self.delete_layout(id),
-        };
-        if let Err(error) = result {
-            self.note_workspace(error.to_string());
         }
+        None
     }
 }
