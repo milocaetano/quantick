@@ -25,8 +25,9 @@ fn captured_reads_in_a_headless_scenario_are_checked_against_declarations() {
         r#"fn launch() { read("QUANTICK_NEW"); }"#,
     )
     .unwrap();
-    assert!(read_hooks(&root).contains_key("QUANTICK_NEW"));
-    assert!(!declared_hooks(&root).contains_key("QUANTICK_NEW"));
+    let (sources, _) = hook_sources(&root);
+    assert!(read_hooks(&sources).contains_key("QUANTICK_NEW"));
+    assert!(!declared_hooks(&sources).contains_key("QUANTICK_NEW"));
 }
 
 /// The bare prefix is what the diagnostic filters on, not a hook.

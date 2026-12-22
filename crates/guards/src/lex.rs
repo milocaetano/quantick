@@ -1,8 +1,7 @@
 //! The masked view the lexical guards take of a Rust file: comments and
 //! literal contents blanked to spaces, newlines kept, so a banned word in a
 //! comment or a string is never a finding. [`is_test_file`] says which files
-//! those guards skip whole; [`production`] also blanks `#[cfg(test)]` items
-//! and [`files`] lists a tree's production files.
+//! those guards skip whole; [`production`] also blanks `#[cfg(test)]` items.
 
 /// `is_test_file`: a file only tests compile — under a `tests` directory, a
 /// `tests.rs` or `*_tests.rs` sidecar, or inside a `*_tests` directory.
@@ -131,39 +130,6 @@ pub(crate) fn mask(source: &[char]) -> Vec<char> {
         }
     }
     out
-}
-
-/// Every production `.rs` file under `dir`, sorted; directories that could
-/// not be listed go to `missed`, never read as empty.
-pub(crate) fn files(
-    root: &std::path::Path,
-    dir: &str,
-    found: &mut Vec<String>,
-    missed: &mut Vec<String>,
-) {
-    let listed = std::fs::read_dir(root.join(dir)).and_then(|entries| {
-        entries
-            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
-            .collect::<std::io::Result<Vec<_>>>()
-    });
-    let mut names = match listed {
-        Ok(names) => names,
-        Err(e) => {
-            missed.push(format!("  {dir}/: directory could not be listed: {e}"));
-            return;
-        }
-    };
-    names.sort();
-    for name in names {
-        let path = format!("{dir}/{name}");
-        if root.join(&path).is_dir() {
-            if !matches!(name.as_str(), "tests" | "target") {
-                files(root, &path, found, missed);
-            }
-        } else if name.ends_with(".rs") && !is_test_file(&path) {
-            found.push(path);
-        }
-    }
 }
 
 /// The items a bare `#[cfg(test)]` may stand on: blanking one of these

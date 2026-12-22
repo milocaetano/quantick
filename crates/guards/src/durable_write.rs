@@ -212,11 +212,11 @@ fn finding(path: &str, line: usize, raw: &RawWrite) -> Finding {
 pub fn check(root: &Path) -> Vec<Finding> {
     let (allowed, mut findings) = allowlist(root);
     let mut used = vec![false; allowed.len()];
-    let (paths, unlisted) = headless::rust_sources(root, SCANNED_CRATES, &in_scope);
-    for problem in unlisted {
-        findings.push(Finding::new(problem, REMEDY));
+    let listing = headless::rust_sources(root, SCANNED_CRATES, &in_scope);
+    for missed in &listing.missed {
+        findings.push(Finding::new(missed.to_string(), REMEDY));
     }
-    for path in &paths {
+    for path in &listing.files {
         let Ok(source) = fs::read_to_string(root.join(path)) else {
             findings.push(Finding::new(format!("{path}: could not be read"), REMEDY));
             continue;

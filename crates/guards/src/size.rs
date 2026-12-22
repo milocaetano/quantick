@@ -49,6 +49,7 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::ratchet;
+use crate::walk::{self, Links, Missed};
 
 /// Production lines a file may hold. Above it a file is absorbing a crate,
 /// and no baseline signs an exception.
@@ -201,69 +202,9 @@ pub struct Measured {
     /// no count. [`measure_under`] reports them as missed, so a ratchet over a
     /// slice never sums a smaller tree; the encoding guard says what is wrong.
     pub undecodable: Vec<String>,
-    /// Directory prefixes the walk could not list, with a trailing slash, so
+    /// Directory prefixes the walk could not see whole, with a trailing slash, so
     /// [`measure_under`] can tell an ancestor that hid its whole prefix.
     pub blind: Vec<String>,
-}
-
-/// Every tracked `.rs` file under `crates`, as workspace-relative paths with
-/// forward slashes so paths read the same on every platform.
-fn scan(dir: &Path, root: &Path, found: &mut Measured) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        // A directory that cannot be listed is not a directory that came back
-        // clean. The original guard panicked here; returning quietly would
-        // let a permission error or a locked tree produce a green run over
-        // sources nobody looked at, which is the outcome this whole family of
-        // guards exists to make impossible.
-        Err(e) => {
-            let relative = dir
-                .strip_prefix(root)
-                .unwrap_or(dir)
-                .to_string_lossy()
-                .replace('\\', "/");
-            found
-                .unreadable
-                .push(format!("  {relative}/: directory could not be listed: {e}"));
-            found.blind.push(format!("{relative}/"));
-            return;
-        }
-    };
-    for entry in entries {
-        let path = entry.expect("dir entry is readable").path();
-        let relative = path
-            .strip_prefix(root)
-            .expect("scanned path sits under the workspace root")
-            .to_string_lossy()
-            .replace('\\', "/");
-        if path.is_dir() {
-            if matches!(
-                path.file_name().and_then(|n| n.to_str()),
-                Some("tests" | "target")
-            ) {
-                continue;
-            }
-            scan(&path, root, found);
-            continue;
-        }
-        if !tracked(&relative) {
-            continue;
-        }
-        match fs::read(&path) {
-            // Not valid UTF-8 is the encoding guard's finding, not this
-            // one's, and it is skipped here rather than reported twice.
-            // This used to be an `.expect`, which aborted the whole process
-            // on the one input the encoding guard exists for — so the guard
-            // that would have explained the file never got to run.
-            Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(source) => found.counts.push((relative, production_lines(&source))),
-                Err(_) => found.undecodable.push(relative),
-            },
-            Err(e) => found
-                .unreadable
-                .push(format!("  {relative}: could not be read: {e}")),
-        }
-    }
 }
 
 /// Production-line counts for every file under one workspace-relative
@@ -284,7 +225,7 @@ pub fn measure_under(
         });
     }
     let walk = measure(root);
-    // `scan` writes an unlistable directory to `unreadable` as well as to
+    // `measure` writes an unlistable directory to `unreadable` as well as to
     // `blind`, so one inside the prefix is caught here, not below.
     let mut missed: Vec<String> = walk
         .unreadable
@@ -298,7 +239,7 @@ pub fn measure_under(
         walk.blind
             .iter()
             .filter(|dir| prefix.starts_with(dir.as_str()) && !dir.starts_with(prefix))
-            .map(|dir| format!("  {dir}: directory could not be listed")),
+            .map(|dir| format!("  {dir}: directory could not be read whole")),
     );
     missed.extend(
         walk.undecodable
@@ -316,16 +257,32 @@ pub fn measure_under(
         .collect())
 }
 
-/// Production-line counts for every scanned file, sorted by path.
+/// Production-line counts for every tracked `.rs` file under `crates`, sorted
+/// by path.
 pub fn measure(root: &Path) -> Measured {
+    let listing = walk::files(
+        root,
+        "crates",
+        Links::Follow,
+        &walk::outside_tests,
+        &tracked,
+    );
+    let blind = |missed: &Missed| format!("{}/", missed.path.trim_end_matches('/'));
     let mut found = Measured {
         counts: Vec::new(),
-        unreadable: Vec::new(),
+        unreadable: listing.missed.iter().map(Missed::line).collect(),
         undecodable: Vec::new(),
-        blind: Vec::new(),
+        blind: listing.missed.iter().map(blind).collect(),
     };
-    scan(&root.join("crates"), root, &mut found);
-    found.counts.sort();
+    for relative in listing.files {
+        match fs::read(root.join(&relative)).map(String::from_utf8) {
+            Ok(Ok(source)) => found.counts.push((relative, production_lines(&source))),
+            // Not valid UTF-8 is the encoding guard's finding, not this
+            // one's, and it is skipped here rather than reported twice.
+            Ok(Err(_)) => found.undecodable.push(relative),
+            Err(e) => found.unreadable.push(Missed::unread(&relative, &e).line()),
+        }
+    }
     found
 }
 

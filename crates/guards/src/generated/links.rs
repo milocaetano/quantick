@@ -7,6 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::walk::{self, Links, Missed};
 
 const REMEDY: &str = "Restore the linked instruction file or update its relative Markdown link in the same change. Paths resolve from the document containing the link.";
 const ROOT_FILES: [&str; 4] = [
@@ -21,56 +22,25 @@ const DIRS: [&str; 3] = [".claude/skills", ".agents", "docs"];
 pub fn check(root: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
     for file in ROOT_FILES {
-        scan_file(root, &root.join(file), &mut findings);
+        scan_file(root, file, &mut findings);
     }
     for dir in DIRS {
-        walk(root, &root.join(dir), &mut findings);
+        // Do not follow links or recurse into historical evidence.
+        let current = |dir: &str| dir != "docs/workflow/evidence";
+        let markdown = |path: &str| path.ends_with(".md");
+        let listing = walk::files(root, dir, Links::Skip, &current, &markdown);
+        findings.extend(listing.missed.iter().map(Missed::finding));
+        for file in &listing.files {
+            scan_file(root, file, &mut findings);
+        }
     }
     findings.sort_by(|a, b| a.line.cmp(&b.line));
     findings
 }
 
-fn walk(root: &Path, dir: &Path, findings: &mut Vec<Finding>) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) => {
-            findings.push(Finding::new(
-                format!("  {}: cannot inspect links: {error}", dir.display()),
-                REMEDY,
-            ));
-            return;
-        }
-    };
-    for entry in entries {
-        let result = entry.and_then(|entry| Ok((entry.path(), entry.file_type()?)));
-        match result {
-            Ok((path, kind)) if kind.is_dir() => {
-                // Do not follow symlinks or recurse into historical evidence.
-                if path != root.join("docs/workflow/evidence") {
-                    walk(root, &path, findings);
-                }
-            }
-            Ok((path, kind))
-                if kind.is_file() && path.extension().is_some_and(|ext| ext == "md") =>
-            {
-                scan_file(root, &path, findings)
-            }
-            Ok(_) => {}
-            Err(error) => findings.push(Finding::new(
-                format!("  {}: cannot inspect entry: {error}", dir.display()),
-                REMEDY,
-            )),
-        }
-    }
-}
-
-fn scan_file(root: &Path, path: &Path, findings: &mut Vec<Finding>) {
-    let relative = path
-        .strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/");
-    let source = match fs::read_to_string(path) {
+fn scan_file(root: &Path, relative: &str, findings: &mut Vec<Finding>) {
+    let path = root.join(relative);
+    let source = match fs::read_to_string(&path) {
         Ok(source) => source,
         Err(error) => {
             findings.push(Finding::new(

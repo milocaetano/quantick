@@ -30,6 +30,7 @@ use crate::Finding;
 use crate::error::GuardError;
 use crate::lex;
 use crate::ratchet::{self, Policy, Unmeasured};
+use crate::walk::{self, Links, Missed};
 
 /// The recorded counts and their budget.
 pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
@@ -694,10 +695,17 @@ fn host_effect_arms(text: &[u8]) -> usize {
 /// order; an error naming every path that could not be read, never a
 /// smaller count.
 pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
-    let (mut found, mut missed) = (Vec::new(), Vec::new());
-    lex::files(root, "crates", &mut found, &mut missed);
+    let production = |path: &str| path.ends_with(".rs") && !lex::is_test_file(path);
+    let listing = walk::files(
+        root,
+        "crates",
+        Links::Follow,
+        &walk::outside_tests,
+        &production,
+    );
+    let mut missed: Vec<String> = listing.missed.iter().map(Missed::line).collect();
     let mut counts: BTreeMap<&str, usize> = TOKENS.iter().map(|t| (t.label, 0)).collect();
-    for relative in &found {
+    for relative in &listing.files {
         let applies: Vec<&Token> = TOKENS
             .iter()
             .filter(|t| relative.starts_with(t.under) && t.except != Some(relative.as_str()))
@@ -728,30 +736,6 @@ pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
 /// path, never a smaller number.
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     inventory(root).map(|counts| ratchet::total(&counts))
-}
-
-/// Every `.rs` file under `dir`, test files included, sorted.
-fn all_sources(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<(), GuardError> {
-    let entries = fs::read_dir(root.join(dir))
-        .map_err(|error| GuardError::located(dir, format!("unreadable directory: {error}")))?;
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry
-            .map_err(|error| GuardError::located(dir, format!("unreadable entry: {error}")))?;
-        names.push(entry.file_name().to_string_lossy().into_owned());
-    }
-    names.sort();
-    for name in names {
-        let path = format!("{dir}/{name}");
-        if root.join(&path).is_dir() {
-            if name != "target" {
-                all_sources(root, &path, found)?;
-            }
-        } else if name.ends_with(".rs") {
-            found.push(path);
-        }
-    }
-    Ok(())
 }
 
 /// The finished ways one file's production code uses past what it may hold.
@@ -833,12 +817,12 @@ pub fn converted(root: &Path) -> Vec<Finding> {
             Finding::new(line, CONVERTED_REMEDY)
         })
         .collect();
-    let mut sources = Vec::new();
-    if let Err(error) = all_sources(root, "crates", &mut sources) {
-        findings.push(Finding::new(format!("  {error}"), UNMEASURED_REMEDY));
-        return findings;
-    }
-    for relative in sources {
+    let rust = |path: &str| path.ends_with(".rs");
+    let listing = walk::files(root, "crates", Links::Follow, &walk::outside_target, &rust);
+    findings.extend(
+        (listing.missed.iter()).map(|missed| Finding::new(missed.line(), UNMEASURED_REMEDY)),
+    );
+    for relative in listing.files {
         findings.extend(banned_in(root, &relative));
     }
     findings
