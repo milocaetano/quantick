@@ -4,7 +4,7 @@ Read [CLAUDE.md](CLAUDE.md) and the [Codex workflow](.agents/references/codex-co
 Load only relevant `.agents/skills/` adapters.
 [Checks](CONTRIBUTING.md); [rationale](docs/agentic-development.md); [index](docs/README.md).
 
-**App access:** connect over MCP as [crates/mcp/README.md](crates/mcp/README.md#running) says.
+**App access:** connect over MCP as [crates/mcp/README.md](crates/mcp/README.md#running) says; call `quantick_describe` first.
 
 ## The map
 
