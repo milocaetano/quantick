@@ -17,7 +17,9 @@
 //! one there. So the same window reads the same bands live or held, a pan
 //! builds only the chunks no read built before, and a vertical pan inside
 //! the band builds none. Tiles are a cache of at most [`MAX_KEPT_BANDS`],
-//! least recently read out first: the history's runs stay the store. Owner:
+//! least recently read out first, so a price zoom left behind goes before
+//! time still read: the history's runs stay the store, and a tile read again
+//! after it went is built from them. Owner:
 //! the live lane (`lane_heat`), which lends it to the held book
 //! (`tape/held/past_book.rs`).
 
@@ -31,8 +33,8 @@ use crate::cache_epoch::CacheEpoch;
 use crate::config::HeatmapConfig;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
 use crate::history::{CoverageSegment, RestingSide};
-use crate::projection::heat_blocks::{ColourKey, settled_settings};
-use crate::projection::heat_cells::{DraftCell, HeatKey, PriceRows, coloured, row_levels};
+use crate::projection::heat_blocks::{ColourKey, run_draft, settled_settings};
+use crate::projection::heat_cells::{HeatKey, PriceRows, coloured, row_levels};
 use crate::projection::model::{HeatmapCell, PriceWindow};
 
 /// A band's place in the order one sweep of the window lists its run in:
@@ -58,9 +60,10 @@ pub(crate) const CHUNK_MS: i64 = 30_000;
 /// back finds them.
 const TILES_PER_CHUNK: usize = 3;
 
-/// The bands kept over all tiles, about 24 MB: hours of a book drawn at the
-/// default cap, so a held tape dragged back over what was read reads tiles.
-const MAX_KEPT_BANDS: usize = 400_000;
+/// The bands kept over all tiles, about 70 MB: at one zoom, three hours of a
+/// full-depth WIN book (about 3,300 bands a chunk) and longer of a thinner
+/// one. The widest window (30 min) held beside live reads about half of it.
+const MAX_KEPT_BANDS: usize = 1_200_000;
 
 /// One band of a sealed chunk: a run cut at the chunk's edges, coloured.
 /// Its times are milliseconds after the chunk's start, which a
@@ -87,6 +90,8 @@ struct Tile {
     colour: ColourKey,
     bands: Vec<Band>,
     ranked: Vec<u32>,
+    /// The read that last placed it.
+    read: u64,
 }
 
 impl Tile {
@@ -218,21 +223,15 @@ pub(in crate::projection) struct ChunkRead {
     pub(in crate::projection) dropped: usize,
 }
 
-/// One chunk's tiles, newest first, and the read that last placed one.
-#[derive(Debug, Default)]
-struct Chunk {
-    tiles: Vec<Tile>,
-    read: u64,
-}
-
 /// The sealed chunks, by chunk start.
 #[derive(Debug, Default)]
 pub(crate) struct ChunkTiles {
     /// The grouping and prices new tiles are swept over: the window's, and
     /// as much again above and below, kept while the window stays inside.
     band: Option<(EffectiveGrouping, Decimal, Decimal)>,
-    chunks: BTreeMap<i64, Chunk>,
-    /// Reads made, which orders the chunks by when they were last placed.
+    /// Each chunk's tiles, newest first.
+    chunks: BTreeMap<i64, Vec<Tile>>,
+    /// Reads made, which orders the tiles by when they were last placed.
     reads: u64,
     /// Tiles built, ever.
     built: u64,
@@ -247,7 +246,7 @@ impl ChunkTiles {
     /// How many tiles are kept, and their approximate bytes.
     #[cfg(test)]
     pub(super) fn held(&self) -> (usize, usize) {
-        let tiles = self.chunks.values().flat_map(|chunk| &chunk.tiles);
+        let tiles = self.chunks.values().flatten();
         (tiles.clone().count(), tiles.map(Tile::bytes).sum())
     }
 
@@ -309,15 +308,15 @@ impl ChunkTiles {
             CacheEpoch::of(history, &settled_settings(cut.config())),
         );
         for chunk_ms in (first..last).step_by(CHUNK_MS as usize) {
-            let chunk = self.chunks.entry(chunk_ms).or_default();
-            let found = chunk.tiles.iter().position(|tile| {
+            let tiles = self.chunks.entry(chunk_ms).or_default();
+            let found = tiles.iter().position(|tile| {
                 tile.grouping == cut.grouping
                     && tile.colour == colour
                     && tile.band.0 <= cut.prices.low
                     && cut.prices.high <= tile.band.1
             });
-            let tile = match found {
-                Some(index) => chunk.tiles.remove(index),
+            let mut tile = match found {
+                Some(index) => tiles.remove(index),
                 None => {
                     self.built += 1;
                     build(cut, chunk_ms, (band, colour))
@@ -331,9 +330,9 @@ impl ChunkTiles {
                 cut.tile_cap(),
                 &mut read.cells,
             );
-            chunk.tiles.insert(0, tile);
-            chunk.tiles.truncate(TILES_PER_CHUNK);
-            chunk.read = self.reads;
+            tile.read = self.reads;
+            tiles.insert(0, tile);
+            tiles.truncate(TILES_PER_CHUNK);
         }
         self.evict(MAX_KEPT_BANDS);
         read
@@ -356,22 +355,34 @@ impl ChunkTiles {
         }
     }
 
-    /// Drop the chunks least recently read until at most `max_bands` bands
+    /// Drop the tiles least recently read until at most `max_bands` bands
     /// are kept; never one the newest read placed.
     fn evict(&mut self, max_bands: usize) {
-        let bands =
-            |chunk: &Chunk| -> usize { chunk.tiles.iter().map(|tile| tile.bands.len()).sum() };
-        let mut kept: usize = self.chunks.values().map(bands).sum();
-        while kept > max_bands {
-            let oldest = (self.chunks.iter())
-                .filter(|(_, chunk)| chunk.read < self.reads)
-                .min_by_key(|(_, chunk)| chunk.read)
-                .map(|(&chunk_ms, _)| chunk_ms);
-            let Some(chunk) = oldest.and_then(|chunk_ms| self.chunks.remove(&chunk_ms)) else {
-                break;
-            };
-            kept -= bands(&chunk);
+        let mut kept: usize = (self.chunks.values().flatten())
+            .map(|tile| tile.bands.len())
+            .sum();
+        if kept <= max_bands {
+            return;
         }
+        let mut ages: Vec<(u64, i64)> = (self.chunks.iter())
+            .flat_map(|(&chunk_ms, tiles)| tiles.iter().map(move |tile| (tile.read, chunk_ms)))
+            .filter(|&(read, _)| read < self.reads)
+            .collect();
+        ages.sort_unstable();
+        for (read, chunk_ms) in ages {
+            if kept <= max_bands {
+                break;
+            }
+            if let Some(tiles) = self.chunks.get_mut(&chunk_ms) {
+                // One read places one tile of a chunk.
+                tiles.retain(|tile| {
+                    let stays = tile.read != read;
+                    kept -= if stays { 0 } else { tile.bands.len() };
+                    stays
+                });
+            }
+        }
+        self.chunks.retain(|_, tiles| !tiles.is_empty());
     }
 }
 
@@ -410,26 +421,8 @@ fn build(
         .into_iter()
         .filter(|run| run.end_ms > run.start_ms)
         .map(|run| {
-            let cell = coloured(
-                DraftCell {
-                    generation: run.generation,
-                    side: run.side,
-                    price_bucket: run.price_bucket,
-                    quantity: run.quantity,
-                    peak: run.peak,
-                    x0: 0.0,
-                    x1: 0.0,
-                    y0: 0.0,
-                    y1: 0.0,
-                    at_ms: run.since_ms,
-                    carried: false,
-                    time_averaged: false,
-                    current_book: false,
-                    lead_span: None,
-                },
-                cut.heat_key(),
-                cut.config(),
-            );
+            let draft = run_draft(&run, (0.0, 0.0), (0.0, 0.0));
+            let cell = coloured(draft, cut.heat_key(), cut.config());
             Band {
                 generation: run.generation,
                 price_bucket: run.price_bucket,
@@ -459,6 +452,7 @@ fn build(
         colour,
         bands,
         ranked,
+        read: 0,
     }
 }
 

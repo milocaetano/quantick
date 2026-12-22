@@ -478,7 +478,7 @@ impl HeatBlocks {
                 ) && x1.normalized > x0.normalized
                 {
                     heat.drafts
-                        .push(run_draft(&run, x0.normalized, x1.normalized, y0, y1));
+                        .push(run_draft(&run, (x0.normalized, x1.normalized), (y0, y1)));
                 }
             }
             self.stats.cells_placed = self
@@ -825,7 +825,11 @@ fn stitch(ask: &HeatAsk<'_>, fresh: &[Fresh], restarted: i64) -> Vec<VisualLiqui
 }
 
 /// A run drawn where it happened, without a tape.
-fn run_draft(run: &VisualLiquidityRun, x0: f64, x1: f64, y0: f64, y1: f64) -> DraftCell {
+pub(super) fn run_draft(
+    run: &VisualLiquidityRun,
+    (x0, x1): (f64, f64),
+    (y0, y1): (f64, f64),
+) -> DraftCell {
     DraftCell {
         generation: run.generation,
         side: run.side,

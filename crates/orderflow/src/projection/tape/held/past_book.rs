@@ -9,7 +9,8 @@
 
 use crate::LiquidityHistory;
 use crate::grouping::EffectiveGrouping;
-use crate::projection::heat_cells::{DraftCell, PriceRows, book_gaps, coloured};
+use crate::projection::heat_blocks::run_draft;
+use crate::projection::heat_cells::{PriceRows, book_gaps, coloured};
 use crate::projection::lane_heat::chunk_tiles::{ChunkCut, ChunkTiles, Order, order_of};
 use crate::projection::model::{HISTORY_EVICTED, HeatmapCell, PriceWindow};
 use crate::projection::past_heat::{PastHeat, reason_gap};
@@ -53,25 +54,9 @@ pub(crate) fn read_book(
     let read = tiles.read(&cut, &mut rows, fraction);
     let mut bands: Vec<(Order, HeatmapCell)> = read.cells;
     bands.extend(read.fresh.into_iter().filter_map(|run| {
-        let (y0, y1) = rows.get(run.price_bucket)?;
+        let row = rows.get(run.price_bucket)?;
         let (x0, x1) = (fraction(run.start_ms), fraction(run.end_ms));
-        let draft = DraftCell {
-            generation: run.generation,
-            side: run.side,
-            price_bucket: run.price_bucket,
-            quantity: run.quantity,
-            peak: run.peak,
-            x0,
-            x1,
-            y0,
-            y1,
-            at_ms: run.since_ms,
-            carried: false,
-            time_averaged: false,
-            current_book: false,
-            lead_span: None,
-        };
-        let cell = coloured(draft, cut.heat_key(), config);
+        let cell = coloured(run_draft(&run, (x0, x1), row), cut.heat_key(), config);
         (x1 > x0).then(|| (order_of(&run), cell))
     }));
     bands.sort_unstable_by_key(|(order, _)| *order);

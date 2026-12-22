@@ -377,3 +377,40 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         "{case}: a continued held tape and book are what a fresh fold draws"
     );
 }
+
+/// A held tape dragged back and forth over time already read builds no tile
+/// while the live lane reads beside it: on the widest window, and once the
+/// price zooms left behind fill the store.
+#[test]
+fn a_drag_over_read_time_beside_the_live_lane_builds_no_tile() {
+    for (case, minutes, window_min, zooms) in [
+        ("the widest window", 75, 30, &[150][..]),
+        ("after two zooms", 50, 15, &[330, 700, 150][..]),
+    ] {
+        let mut session = session(minutes, false, window_min * 60_000);
+        let bars = session.bars.len();
+        let mut step = |end_back_ms: i64, half_height: i64| {
+            session.delta();
+            let mut ask = request(&session, bars - 1, bars, 2);
+            ask.price_range = ((MID - half_height) as f64, (MID + half_height) as f64);
+            let engine = &mut session.engine;
+            let before = engine.published().rebuilds.tape_tiles_built;
+            engine.set_tape_end(Some(session.latest_ms - end_back_ms));
+            engine.project_held(&ask, SettledAge::Recent);
+            engine.published().rebuilds.tape_tiles_built - before
+        };
+        let ends = [2 * 60_000, (window_min + 5) * 60_000];
+        for &zoom in zooms {
+            for end in ends {
+                step(end, zoom);
+            }
+        }
+        let zoom = zooms[zooms.len() - 1];
+        let built: Vec<u64> = (0..6).map(|at| step(ends[at % 2], zoom)).collect();
+        // The book may pass one chunk's end meanwhile.
+        assert!(
+            built.iter().sum::<u64>() <= 1,
+            "{case}: tiles built a step {built:?}"
+        );
+    }
+}

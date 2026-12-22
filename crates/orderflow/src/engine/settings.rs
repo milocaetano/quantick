@@ -91,8 +91,12 @@ impl BookEngine {
             }
             return;
         }
-        // Folded under other settings: drawn until the next fold, never reused.
-        self.stop_held_fold();
+        if config.same_tape_grouping(&self.config) {
+            self.stop_held_fold();
+        } else {
+            // Its marks and rows answer other settings: none of it may stay.
+            self.release_held();
+        }
         self.config = config;
         self.invalidate_projection(Invalidation::Config(changed));
         if !self.config.any_layer_enabled() {

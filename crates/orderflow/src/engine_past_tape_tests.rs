@@ -513,10 +513,9 @@ fn a_held_tape_without_volume_dots_moves_its_marks_with_the_held_end() {
     assert!(met > 10, "{met} marks met");
 }
 
-/// The engine alone keeps a held tape on screen: a setting or a rewritten
-/// history leaves the tape drawn published until the next fold replaces it,
-/// even past a request that draws none, and only live or hiding every layer
-/// drops it.
+/// The engine alone keeps a held tape on screen: a setting its marks do not
+/// answer to or a rewritten history leaves the tape drawn published until the
+/// next fold replaces it, even past a request that draws none. Live drops it.
 #[test]
 fn a_held_tape_stays_published_until_another_replaces_it() {
     let trades = tape();
@@ -527,7 +526,7 @@ fn a_held_tape_stays_published_until_another_replaces_it() {
     let rows: [(&str, Change); 2] = [
         ("a setting", |engine| {
             let mut config = engine.config.clone();
-            config.max_aggression_primitives /= 2;
+            config.live_lane.fold_market_closed ^= true;
             engine.apply_visual_config(config);
         }),
         ("a rewritten history", |engine| {
@@ -564,4 +563,35 @@ fn a_held_tape_stays_published_until_another_replaces_it() {
             "{row}: live drops it"
         );
     }
+}
+
+/// A setting the marks answer to, and a new symbol, drop the tape folded
+/// before them at once: no pass, however short, publishes its marks again.
+#[test]
+fn a_regroup_or_a_new_symbol_drops_the_held_tape() {
+    let trades = tape();
+    let end_ms = latest(&trades) - 90_000;
+    let held = || {
+        let mut engine = engine(&trades);
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&request(&trades), SettledAge::Due);
+        engine
+    };
+    let mut regrouped = held();
+    let mut config = regrouped.config.clone();
+    config.bubbles.min_quantity = 4.0;
+    regrouped.apply_visual_config(config.clone());
+    assert!(regrouped.published().past_tape.is_none(), "a regroup");
+    let mut fresh = engine(&trades);
+    fresh.apply_visual_config(config);
+    fresh.set_tape_end(Some(end_ms));
+    for engine in [&mut regrouped, &mut fresh] {
+        engine.project(&request(&trades), SettledAge::Due);
+    }
+    assert!(fresh.published().past_tape.is_some());
+    assert_eq!(regrouped.published().past_tape, fresh.published().past_tape);
+
+    let mut moved = held();
+    moved.reset_for_symbol("WDOF26");
+    assert!(moved.published().past_tape.is_none(), "a new symbol");
 }

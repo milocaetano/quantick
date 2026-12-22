@@ -123,7 +123,7 @@ impl Tiles {
                     since_ms: run.since_ms.max(restarted),
                     ..run.clone()
                 };
-                (x1 > x0).then(|| run_draft(&run, x0, x1, y0, y1))
+                (x1 > x0).then(|| run_draft(&run, (x0, x1), (y0, y1)))
             }));
             drafts
         };

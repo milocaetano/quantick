@@ -352,19 +352,33 @@ fn a_past_window_is_the_same_live_and_held() {
     }
 }
 
-/// The store keeps what was read last: past its size the chunk read longest
-/// ago goes, never one the newest read placed.
+/// The store keeps what was read last: past its size the tile read longest
+/// ago goes first, a zoom left behind before a chunk still read, and never
+/// one the newest read placed.
 #[test]
-fn the_store_drops_the_chunk_read_longest_ago() {
+fn the_store_drops_the_tile_read_longest_ago() {
     let history = book(12_000);
     let mut fold = LaneFold::default();
-    for now_ms in [90_000, 150_000, 210_000] {
-        lane(&history, &mut fold, now_ms, prices(0), grouping(1));
-    }
     let opens = |fold: &LaneFold| fold.tiles.chunks.keys().copied().collect::<Vec<_>>();
+    let read = |fold: &mut LaneFold, now_ms, multiple| {
+        lane(&history, fold, now_ms, prices(0), grouping(multiple));
+    };
+    // Two chunks under another grouping, then six under one, the first again.
+    read(&mut fold, 90_000, 2);
+    for now_ms in [90_000, 150_000, 210_000, 90_000] {
+        read(&mut fold, now_ms, 1);
+    }
     let all = opens(&fold);
-    assert_eq!(all.len(), 6);
-    lane(&history, &mut fold, 90_000, prices(0), grouping(1));
+    assert_eq!((all.len(), fold.tiles.held().0), (6, 8));
+    let bands = |fold: &LaneFold| -> usize {
+        (fold.tiles.chunks.values().flatten())
+            .map(|tile| tile.bands.len())
+            .sum()
+    };
+    let kept = bands(&fold);
+    fold.tiles.evict(kept - 1);
+    assert_eq!((opens(&fold), fold.tiles.held().0), (all.clone(), 7));
     fold.tiles.evict(0);
-    assert_eq!(opens(&fold), all[..2], "only the newest read's chunks stay");
+    assert_eq!(opens(&fold), all[..2], "only the newest read's tiles stay");
+    assert_eq!(fold.tiles.held().0, 2);
 }
