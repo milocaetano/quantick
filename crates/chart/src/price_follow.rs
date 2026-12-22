@@ -8,8 +8,9 @@
 //! mid-height, `±1` the pane's edges.
 
 use crate::constants::{
-    FOLLOW_EDGE, FOLLOW_EDGE_MAX, FOLLOW_EDGE_MIN_PT, FOLLOW_GUARD, FOLLOW_MAX_STEP_SECONDS,
-    FOLLOW_PULL, FOLLOW_QUIET_SECONDS, FOLLOW_SETTLED, FOLLOW_START, FOLLOW_URGENCY,
+    FOLLOW_EDGE, FOLLOW_EDGE_MAX, FOLLOW_EDGE_MIN_PT, FOLLOW_FIRST_STEP_SECONDS, FOLLOW_GUARD,
+    FOLLOW_MAX_STEP_SECONDS, FOLLOW_PULL, FOLLOW_QUIET_SECONDS, FOLLOW_SETTLED, FOLLOW_START,
+    FOLLOW_URGENCY,
 };
 
 /// Whose the range is now.
@@ -157,6 +158,12 @@ impl PriceFollow {
         // A critically damped spring toward the limit, solved implicitly, and
         // never so fast that it would carry the price past it.
         let pulled = over.copysign(at);
+        // The frame that starts a slide may follow a long idle one.
+        let dt = if self.speed == 0.0 {
+            dt.min(FOLLOW_FIRST_STEP_SECONDS)
+        } else {
+            dt
+        };
         let step = pull * dt;
         let sprung = (self.speed + pull * step * pulled) / (1.0 + 2.0 * step + step * step);
         let most = pull * over / (1.0 + step);

@@ -144,6 +144,9 @@ pub const FOLLOW_QUIET_SECONDS: f64 = 3.0;
 /// The most time one frame may move by, so a stalled frame does not leap.
 pub(crate) const FOLLOW_MAX_STEP_SECONDS: f64 = 0.05;
 
+/// The same for the frame that starts a slide: one frame at 60 Hz.
+pub(crate) const FOLLOW_FIRST_STEP_SECONDS: f64 = 1.0 / 60.0;
+
 // The held auto-fit (`price_view.rs`).
 
 /// A chart with fewer bars is still opening: its fit grows with them.
