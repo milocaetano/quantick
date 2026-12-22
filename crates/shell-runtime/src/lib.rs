@@ -25,6 +25,7 @@ pub mod demo_staging;
 #[cfg(any(feature = "drawing-harness", test))]
 pub mod drawing_demo;
 pub mod drawing_presets;
+pub mod frame_upkeep;
 pub mod hand_calls;
 pub mod health;
 pub mod indicator_ops;
@@ -45,7 +46,6 @@ pub mod store_home;
 pub mod strategy_describe;
 pub mod strategy_desk;
 pub mod threads;
-pub mod ui_commands;
 pub mod window_capture;
 pub mod workspace_bundle;
 pub mod workspace_owners;
