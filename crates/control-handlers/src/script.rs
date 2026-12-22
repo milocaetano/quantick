@@ -49,6 +49,9 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Attach {
         // Compile before touching the chart: the diagnostics are the point of
         // this capability, and a script that cannot run never becomes a slot the
         // trader has to clean up.
+        if quantick_indicators::script_runtime::is_javascript(&input.name) {
+            return Err(crate::invalid(JS_ATTACH));
+        }
         let declared_inputs = declared_inputs(&input.source, &input.name)?;
         // Attached *by an operator* when it was not the trader's own hand, which
         // is what the detach then checks before it removes anything. A rerun asks
@@ -71,6 +74,9 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Attach {
         json!({ "script": answer })
     }
 }
+
+/// A `.js` name is ours to write, not Pine to import.
+const JS_ATTACH: &str = "this call imports Pine indicators; save and attach JavaScript with script.save (role indicator, attach true)";
 
 /// `indicator.script.detach`: detach an operator's slot; journaled only when
 /// something was detached.
@@ -111,7 +117,7 @@ fn journal(
 
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.script.add",
-    title: "Load a Pine script from the library",
+    title: "Load a script from the library",
     reach: "toolbar indicator picker",
     keys: &[(Source::ToolbarAction, "AddScriptIndicator")],
     mapping: Mapping::Capabilities(&["indicator.script.attach"]),

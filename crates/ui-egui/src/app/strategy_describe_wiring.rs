@@ -7,7 +7,7 @@ use crate::surfaces::Surfaces;
 use quantick_control::error::ControlError;
 use quantick_shell_runtime::strategy_describe::{Focused, Worker};
 use quantick_ui_model::strategy_describe::{
-    Effects, Intent, Model, State, Status,
+    Intent, Model, State, Status,
     conversation::{self, Provider as _},
 };
 
@@ -25,18 +25,20 @@ pub(super) fn dispatch(
     })
 }
 
-pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost, effect: Option<Effects>) {
+/// Before the surfaces draw: whether this pass presents the focused window,
+/// the only pass whose buttons send.
+pub(super) fn prepare(surfaces: &mut Surfaces, tabs: &ArrangementHost) {
+    let windows = tabs.windows();
+    surfaces.strategy_describe.view.ready = windows.presented() == windows.focused();
+}
+
+/// After the surfaces drew: drop a stale chart and deliver a finished reply.
+pub(super) fn frame(surfaces: &mut Surfaces, tabs: &mut ArrangementHost) {
     let surface = &mut surfaces.strategy_describe;
-    if !surface.view.worker.available() || tabs.windows().presented() != tabs.windows().focused() {
-        return;
-    }
-    let command = surface.view.command.take();
-    let result = on_focused(surface, tabs, |state, worker, chart| {
-        conversation::frame(state, worker, chart, command, effect)
-    });
-    if let Err(error) = result {
-        let now = quantick_shell_runtime::metrics::instant_now();
-        crate::surfaces::toast::note(&mut surfaces.toast, error.message, now);
+    if surface.view.ready && surface.view.worker.available() {
+        on_focused(surface, tabs, |state, worker, chart| {
+            conversation::frame(state, worker, chart);
+        });
     }
 }
 

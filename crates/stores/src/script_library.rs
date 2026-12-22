@@ -172,8 +172,13 @@ impl ScriptLibrary {
                     .is_some_and(|ext| EXTENSIONS.iter().any(|ok| ext.eq_ignore_ascii_case(ok)))
             })
             .collect();
-        // Deterministic menu order whatever the OS returns.
-        files.sort();
+        // Deterministic menu order whatever the OS returns, JavaScript first.
+        files.sort_by_key(|path| {
+            (
+                !quantick_indicators::script_runtime::is_javascript(&path.to_string_lossy()),
+                path.clone(),
+            )
+        });
         for path in files {
             let name = path
                 .file_name()

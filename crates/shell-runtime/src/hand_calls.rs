@@ -15,13 +15,14 @@ use quantick_control_handlers::canvas::{self, Canvas};
 use quantick_control_handlers::deal_recording;
 use quantick_control_handlers::desk::{self, Desk};
 use quantick_control_handlers::lend::Lend;
-use quantick_control_handlers::market_palette;
-use quantick_control_handlers::market_switch::SwitchHost;
+use quantick_control_handlers::market_palette::{self, MarketPalette};
+use quantick_control_handlers::market_tab::MarketTabHost;
 use quantick_control_handlers::notify::{self, Notify};
 use quantick_control_handlers::replay;
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
+use quantick_control_handlers::workspace_book::Workspaces;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
@@ -69,7 +70,7 @@ pub fn show_palette<H: Hand + ?Sized>(host: &mut H) -> Result<(), ControlError> 
 ///
 /// # Errors
 /// The refusal the palette shows under its field.
-pub fn market_palette<H: Hand + SwitchHost + ?Sized>(
+pub fn market_palette<H: Hand + MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized>(
     host: &mut H,
     intent: PaletteIntent,
 ) -> Result<Option<String>, ModelError> {

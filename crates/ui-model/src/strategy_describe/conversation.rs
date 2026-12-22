@@ -1,12 +1,12 @@
 //! One chart conversation driven against its provider and its chart: which
 //! intents are admitted, when the pinned chart has gone stale, and the order
 //! a preview and a save take. The host supplies the two ports and paints.
-use crate::invariant::Invariant;
-use crate::error::ModelError;
 use super::{
     Command, Context, Draft, Effects, HistoricalClose, Intent, Phase, Reply, Request, State,
     Status, update,
 };
+use crate::error::ModelError;
+use crate::invariant::Invariant;
 use quantick_chart_interaction::drawing_model::DrawingId;
 use quantick_control::error::ControlError;
 use quantick_session::{
@@ -54,8 +54,10 @@ pub trait Chart {
     /// # Errors
     ///
     /// The pinned tab is no longer open.
-    fn strategies(&mut self, context: &Context)
-    -> Result<&mut TabStrategies<DrawingId>, ModelError>;
+    fn strategies(
+        &mut self,
+        context: &Context,
+    ) -> Result<&mut TabStrategies<DrawingId>, ModelError>;
 }
 
 fn retarget(state: &mut State, provider: &impl Provider, chart: &impl Chart) {
@@ -138,6 +140,8 @@ pub fn dispatch(
                     source: &source,
                     placement: context.placement,
                     history: &context.history,
+                    runtime: None,
+                    repeat: quantick_session::script_strategies::RepeatPolicy::OncePerBar,
                 })
                 .map(|markers| Draft {
                     source,
@@ -176,6 +180,8 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
         source,
         placement: context.placement,
         history: &warm,
+        runtime: None,
+        repeat: quantick_session::script_strategies::RepeatPolicy::OncePerBar,
     })
     .map_err(|errors| {
         ModelError::invalid(errors.first().map_or_else(
@@ -188,27 +194,12 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
     Ok(id)
 }
 
-/// One presented frame: drop a stale chart, run the view's or the model's
-/// queued command, then deliver a finished reply. Returns the command's refusal.
-pub fn frame(
-    state: &mut State,
-    provider: &mut impl Provider,
-    chart: &mut impl Chart,
-    command: Option<Command>,
-    effect: Option<Effects>,
-) -> Result<(), ControlError> {
+/// One presented frame: drop a stale chart, then deliver a finished reply.
+pub fn frame(state: &mut State, provider: &mut impl Provider, chart: &mut impl Chart) {
     retarget(state, provider, chart);
-    let command = command.or(match effect {
-        Some(Effects::Dispatch(c)) => Some(c),
-        _ => None,
-    });
-    let refused = command
-        .map(|command| dispatch(state, provider, chart, Intent::Command(command)))
-        .and_then(Result::err);
     if let Some((revision, reply)) = provider.poll() {
         let _ = dispatch(state, provider, chart, Intent::Replied { revision, reply });
     }
-    refused.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

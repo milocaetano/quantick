@@ -21,8 +21,8 @@
 //!   at 70% can stop qualifying by its close. The alarm reports that
 //!   outcome ([`AlarmEvent::Faded`]) instead of letting the trader believe
 //!   a signal held. Inferred data is labelled, never silently patched.
-//! - **It never repeats itself into noise.** One of the two
-//!   [`RepeatPolicy`] rules is always in force, so a mid-bar alarm cannot
+//! - **It never repeats itself into noise.** A [`RepeatPolicy`] rule is
+//!   always in force, so a mid-bar alarm cannot
 //!   sound once per print.
 //!
 //! Like the rest of the kernel this module reads no clock: the caller
@@ -70,6 +70,10 @@ pub enum RepeatPolicy {
     OncePerBar,
     /// At most one sound per `millis`, counted across bars.
     Cooldown { millis: u64 },
+    /// After a sound, the next `bars` closed bars stay quiet.
+    QuietBars { bars: u32 },
+    /// One sound, then never again until a reset.
+    Once,
 }
 
 /// What the alarm decided about one bar.
@@ -136,6 +140,9 @@ pub struct SignalAlarm {
     last_sound_ms: Option<u64>,
     /// Whether a preview alarm on the bar now forming is still outstanding.
     previewed_this_bar: bool,
+    /// Closed bars since the last sound, for [`RepeatPolicy::QuietBars`];
+    /// `None` before the first.
+    closes_since_sound: Option<u32>,
 }
 
 impl SignalAlarm {
@@ -146,6 +153,7 @@ impl SignalAlarm {
             sounded_this_bar: false,
             last_sound_ms: None,
             previewed_this_bar: false,
+            closes_since_sound: None,
         }
     }
 
@@ -200,6 +208,9 @@ impl SignalAlarm {
         };
         self.sounded_this_bar = false;
         self.previewed_this_bar = false;
+        self.closes_since_sound = self
+            .closes_since_sound
+            .map(|closes| closes.saturating_add(1));
         event
     }
 
@@ -211,6 +222,7 @@ impl SignalAlarm {
         self.sounded_this_bar = false;
         self.last_sound_ms = None;
         self.previewed_this_bar = false;
+        self.closes_since_sound = None;
     }
 
     /// Whether a provisional alarm is standing on the bar now forming.
@@ -246,12 +258,17 @@ impl SignalAlarm {
                 None => true,
                 Some(last) => now_ms.saturating_sub(last) >= millis,
             },
+            RepeatPolicy::QuietBars { bars } => {
+                !self.sounded_this_bar && self.closes_since_sound.is_none_or(|closes| closes > bars)
+            }
+            RepeatPolicy::Once => self.last_sound_ms.is_none(),
         }
     }
 
     fn mark_sounded(&mut self, now_ms: u64) {
         self.sounded_this_bar = true;
         self.last_sound_ms = Some(now_ms);
+        self.closes_since_sound = Some(0);
     }
 }
 

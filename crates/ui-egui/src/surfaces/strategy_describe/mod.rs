@@ -8,7 +8,12 @@ mod preview;
 #[derive(Default)]
 pub(crate) struct View {
     pub(crate) worker: quantick_shell_runtime::strategy_describe::Worker,
-    pub(crate) command: Option<Command>,
+    /// This pass presents the focused window: only then do its buttons
+    /// send, as the conversation only steps on the focused chart.
+    pub(crate) ready: bool,
+    /// A command clicked on a pass that could not send it, held for the
+    /// next pass that can, so a click and its typed text are never lost.
+    pending: Option<Command>,
     pub(crate) library: Option<std::path::PathBuf>,
     pub(crate) viewport: egui::ViewportId,
     text: String,
@@ -18,6 +23,19 @@ pub(crate) struct View {
     keys: Option<std::collections::HashSet<egui::Key>>,
 }
 impl View {
+    /// Send the latest command once the conversation can take it: a provider
+    /// is configured and this pass presents the focused window. Until then
+    /// the command waits, as the old queued command did.
+    pub(crate) fn send(&mut self, command: Option<Command>) -> Option<Intent> {
+        use quantick_ui_model::strategy_describe::conversation::Provider as _;
+        if command.is_some() {
+            self.pending = command;
+        }
+        if !(self.ready && self.worker.available()) {
+            return None;
+        }
+        self.pending.take().map(Intent::Send)
+    }
     pub(crate) fn open(&mut self, viewport: egui::ViewportId) {
         self.viewport = viewport;
         self.text.clear();
@@ -64,7 +82,7 @@ impl super::View<Model> for View {
         let status = &state.status;
         if let (Some(context), Some(env)) = (state.context(), env) {
             if context.tab != env.active_tab {
-                return None;
+                return self.send(None);
             }
             self.viewport = target.context().viewport_id();
         }
@@ -72,9 +90,10 @@ impl super::View<Model> for View {
             || matches!(status.phase, Phase::Unavailable | Phase::Closed)
             || self.hidden == Some(status.revision)
         {
-            return None;
+            return self.send(None);
         }
         let revision = status.revision;
+        let mut sent = None;
         let mut open = true;
         let ctx = target.context();
         let typing = self.keys.is_some();
@@ -154,7 +173,7 @@ impl super::View<Model> for View {
                             )
                             .clicked()
                         {
-                            self.command = Some(Command::Submit {
+                            sent = Some(Command::Submit {
                                 revision,
                                 text: std::mem::take(&mut self.text),
                             });
@@ -179,7 +198,7 @@ impl super::View<Model> for View {
                             )
                             .clicked()
                         {
-                            self.command = Some(Command::Save {
+                            sent = Some(Command::Save {
                                 revision,
                                 id: std::mem::take(&mut self.name),
                             });
@@ -188,12 +207,12 @@ impl super::View<Model> for View {
                     Phase::Failed | Phase::Saved | Phase::Cancelled
                         if ui.button("New conversation").clicked() =>
                     {
-                        self.command = Some(Command::Open);
+                        sent = Some(Command::Open);
                     }
                     _ => {}
                 }
                 if state.context().is_some() && ui.button("Cancel conversation").clicked() {
-                    self.command = Some(Command::Cancel { revision });
+                    sent = Some(Command::Cancel { revision });
                 }
             });
         if typing {
@@ -206,27 +225,24 @@ impl super::View<Model> for View {
             self.hidden = Some(revision);
             if state.context().is_some() {
                 self.hidden = Some(revision + 1);
-                self.command = Some(Command::Cancel { revision });
+                sent = Some(Command::Cancel { revision });
             }
         }
-        None
+        self.send(sent)
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        use quantick_ui_model::strategy_describe::conversation::Provider as _;
-        if self.worker.available()
-            && quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE").as_deref() == Some("1")
-        {
-            self.command = Some(Command::Open);
-        }
-        None
+        let asked = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE");
+        self.send((asked.as_deref() == Some("1")).then_some(Command::Open))
     }
 }
+/// A command the window sent, as the trader's `strategy.describe.*` call.
 pub(crate) fn effects(effect: Effects) -> SurfaceResponse {
-    SurfaceResponse::effect_if(
-        effect != Effects::None,
-        super::HostEffect::StrategyDescribe(effect),
-    )
+    let model_effects = match effect {
+        Effects::Dispatch(command) => vec![super::HostEffect::Hand(command.call())],
+        _ => Vec::new(),
+    };
+    SurfaceResponse { model_effects }
 }
 #[cfg(any(feature = "scenario-harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_DESCRIBE"];

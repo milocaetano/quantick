@@ -145,7 +145,7 @@ pub const ATTACH: Spec = Spec {
     id: ATTACH_CAPABILITY_ID,
     module: SCRIPT_MODULE_ID,
     title: "Attach a script indicator",
-    description: "Compiles Quantick Pine and attaches the indicator it produces to the focused pane. A script that does not compile is refused with its diagnostics as structured data — code, span, line, column, message and notes — never as a rendered string.",
+    description: "Imports a TradingView indicator: compiles Quantick Pine and attaches the indicator it produces to the focused pane. A script that does not compile is refused with its diagnostics as structured data — code, span, line, column, message and notes — never as a rendered string. A .js name is refused: write JavaScript with script.api, script.check and script.save.",
     permissions: SCRIPT_PERMISSIONS,
     stale_input_safety: SLOT_STALE,
     posture: SCRIPT,

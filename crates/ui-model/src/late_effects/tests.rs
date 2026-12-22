@@ -188,18 +188,16 @@ fn picker_and_editor_actions_keep_draw_order() {
 }
 
 #[test]
-fn the_first_bar_switch_wins() {
-    let config = quantick_engine::bar_registry::BUILTIN_BARS.quick_matches("1m")[0];
-    let request = |tab| crate::bar_switch::BarSwitchRequest {
-        tab,
-        side: quantick_chart_interaction::pane::PaneSide::Flow,
-        config,
+fn hand_calls_keep_draw_order() {
+    let call = |tab| {
+        let config = quantick_engine::bar_registry::BUILTIN_BARS.quick_matches("1m")[0];
+        let side = quantick_chart_interaction::pane::PaneSide::Flow;
+        crate::bar_switch::BarSwitchRequest { tab, side, config }.call()
     };
-    let first = request(1);
     let late = LateEffects::fold([
+        HostEffect::Hand(call(1)),
         HostEffect::BarSwitch(None),
-        HostEffect::BarSwitch(Some(request(1))),
-        HostEffect::BarSwitch(Some(request(2))),
+        HostEffect::Hand(call(2)),
     ]);
-    assert_eq!(late.bar_switch, Some(first));
+    assert_eq!(late.hand, [call(1), call(2)]);
 }

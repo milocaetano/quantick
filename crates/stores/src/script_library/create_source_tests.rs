@@ -50,3 +50,24 @@ fn create_source_reserves_case_variants_across_concurrent_writers() {
         winner.source.as_bytes()
     );
 }
+
+#[test]
+fn write_creates_javascript_and_replaces_only_its_own_files_when_asked() {
+    let directory = crate::scratch::ScratchDir::new("write-js");
+    let mut store = ScriptLibrary::open(&directory);
+    store.write("alarm.js", "a", false).unwrap();
+    assert!(
+        store.write("alarm.js", "b", false).is_err(),
+        "taken, no replace"
+    );
+    store.write("alarm.js", "b", true).unwrap();
+    assert_eq!(
+        ScriptLibraryPort::read(&store, "alarm.js").unwrap().source,
+        "b"
+    );
+    assert!(store.write("ema.pine", "x", true).is_err(), "a built-in");
+    assert!(
+        store.write("alarm.ts", "x", false).is_err(),
+        "neither .js nor .pine"
+    );
+}

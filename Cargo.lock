@@ -3466,6 +3466,7 @@ name = "quantick-platform"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "libc",
  "raw-window-handle",
  "rfd",
  "rodio",
@@ -3504,6 +3505,7 @@ dependencies = [
  "quantick-chart-interaction",
  "quantick-drawings",
  "quantick-engine",
+ "quantick-indicators",
  "quantick-layers",
  "quantick-operability",
  "quantick-orderbook",

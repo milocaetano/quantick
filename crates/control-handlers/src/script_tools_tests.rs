@@ -1,0 +1,275 @@
+use super::*;
+use crate::script_strategy::tests::{Window, call, window};
+use crate::strategy_desk::tests::docked;
+use crate::test_support::FakeAccess;
+use quantick_indicators::javascript::TEMPLATES;
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
+use serde_json::{Value, json};
+
+/// An engine that declares what the source names: `strategy("` a strategy,
+/// else an indicator; `const = ;` does not parse, on the wrapped body's line 3
+/// (the source's line 2). Only the shell links the real one.
+struct Engine;
+
+struct Declared(&'static str);
+
+impl ScriptRuntime for Engine {
+    fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        if source.contains("const = ;") {
+            return Err(ScriptFault::Syntax {
+                message: "unexpected token".into(),
+                lines: vec![3],
+            });
+        }
+        let kind = if source.contains("strategy(\"") {
+            "strategy"
+        } else {
+            "indicator"
+        };
+        Ok(Box::new(Declared(kind)))
+    }
+}
+
+impl Script for Declared {
+    fn call(&mut self, _: &str, _: &Value, _: u64) -> Result<Value, ScriptFault> {
+        Ok(json!({
+            "declared": {"kind": self.0, "title": "Ring", "overlay": false},
+            "inputs": [],
+            "plots": [],
+        }))
+    }
+}
+
+static ENGINE: Engine = Engine;
+
+/// A window lending the real engine over an empty strategy library.
+fn js_window(scratch: &crate::scratch::ScratchDir) -> Window {
+    let mut window = window();
+    window.runtime = Some(&ENGINE);
+    window.dir = Some(scratch.path().to_string_lossy().into_owned());
+    window
+}
+
+fn template(role: &str) -> &'static str {
+    (TEMPLATES.iter().find(|(name, _)| *name == role))
+        .map(|(_, source)| *source)
+        .expect(role)
+}
+
+fn refusal<C: Call<Window>>(input: Value) -> String {
+    let (mut window, mut access) = (window(), FakeAccess::default());
+    let error = call(docked::<C, Window>(), &mut window, &mut access, input).expect_err("refused");
+    error.message
+}
+
+#[test]
+fn the_api_answers_the_contract_and_one_template_per_role() {
+    let (mut window, mut access) = (window(), FakeAccess::default());
+    let api = call(docked::<ApiInput, _>(), &mut window, &mut access, json!({})).expect("reads");
+    assert_eq!(api["contract"], CONTRACT);
+    let roles: Vec<&Value> = (api["templates"].as_array().expect("templates").iter())
+        .map(|template| &template["role"])
+        .collect();
+    assert_eq!(
+        roles,
+        [&json!("indicator"), &json!("alarm"), &json!("strategy")]
+    );
+    assert_eq!(
+        api["steps"][0]
+            .as_str()
+            .map(|step| step.starts_with("script.check")),
+        Some(true)
+    );
+}
+
+/// What each call refuses before it touches a library or a chart.
+#[test]
+fn save_and_enable_refuse_what_they_cannot_take() {
+    let source = "indicator('x');";
+    let rows = [
+        (
+            "a Pine name",
+            refusal::<SaveInput>(json!({"name": "x.pine", "source": source, "role": "alarm"})),
+            "Pine is only for importing",
+        ),
+        (
+            "an alarm asked to attach",
+            refusal::<SaveInput>(
+                json!({"name": "x.js", "source": source, "role": "alarm", "attach": true}),
+            ),
+            "only an indicator attaches",
+        ),
+        (
+            "a window with no engine",
+            refusal::<SaveInput>(json!({"name": "x.js", "source": source, "role": "alarm"})),
+            "runs no JavaScript",
+        ),
+        (
+            "a Pine script to arm",
+            refusal::<EnableInput>(json!({"script": "renko_poc_flip.pine", "enabled": true})),
+            "Pine is only for importing",
+        ),
+        (
+            "a quiet of no bars",
+            refusal::<EnableInput>(json!({
+                "script": "x.js", "enabled": true, "repeat": {"kind": "quiet_bars", "bars": 0},
+            })),
+            "quiet takes",
+        ),
+        (
+            "a script the library lacks",
+            refusal::<EnableInput>(json!({"script": "missing.js", "enabled": true})),
+            "missing.js is not in the script library",
+        ),
+    ];
+    for (name, message, expected) in rows {
+        assert!(message.contains(expected), "{name}: {message}");
+    }
+}
+
+#[test]
+fn a_check_without_an_engine_answers_the_error_and_rings_nothing() {
+    let (mut window, mut access) = (window(), FakeAccess::default());
+    let input = json!({"source": "indicator('x');"});
+    let checked =
+        call(docked::<CheckInput, _>(), &mut window, &mut access, input).expect("a check answers");
+    assert_eq!(checked["ok"], false);
+    assert_eq!(checked["rings"], 0);
+    let error = checked["errors"][0].as_str().expect("an error");
+    assert!(
+        error.starts_with("JS_ONLY: ") && error.contains(". Fix: "),
+        "{error}"
+    );
+}
+
+#[test]
+fn disabling_a_script_nothing_armed_disarms_nothing() {
+    let (mut window, mut access) = (window(), FakeAccess::default());
+    let input = json!({"script": "alarm.js", "enabled": false});
+    let answer =
+        call(docked::<EnableInput, _>(), &mut window, &mut access, input).expect("disables");
+    assert_eq!(answer["enabled"], false);
+    assert_eq!(answer["disarmed"], json!([]));
+}
+
+/// Each role lands in its library; a role its declaration contradicts is refused.
+#[test]
+fn a_save_keeps_each_role_in_its_library() {
+    let scratch = crate::scratch::ScratchDir::new("script-save");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    let mut save = |name: &str, role: &str, source: &str, attach: bool| {
+        let input = json!({"name": name, "source": source, "role": role, "attach": attach});
+        call(docked::<SaveInput, _>(), &mut window, &mut access, input)
+    };
+    let indicator = save("line.js", "indicator", template("indicator"), true).expect("saves");
+    assert_eq!(
+        (
+            indicator["library"].as_str(),
+            indicator["attached"].as_bool()
+        ),
+        (Some("indicators"), Some(true))
+    );
+    let alarm = save("ring.js", "alarm", template("alarm"), false).expect("saves");
+    assert_eq!(alarm["library"], "strategies");
+    let strategy = save("trade.js", "strategy", template("strategy"), false).expect("saves");
+    assert_eq!(strategy["library"], "strategies");
+    let rows = [
+        (
+            "an alarm declaring strategy()",
+            "x.js",
+            "alarm",
+            template("strategy"),
+            "role strategy declares strategy()",
+        ),
+        (
+            "a strategy declaring indicator()",
+            "y.js",
+            "strategy",
+            template("alarm"),
+            "role strategy declares strategy()",
+        ),
+        (
+            "a name already taken",
+            "ring.js",
+            "alarm",
+            template("alarm"),
+            "already exists",
+        ),
+        (
+            "a source that does not load",
+            "z.js",
+            "alarm",
+            "indicator('x');\nconst = ;",
+            "JS_SYNTAX line 2",
+        ),
+    ];
+    for (row, name, role, source, needle) in rows {
+        let message = save(name, role, source, false).expect_err(row).message;
+        assert!(message.contains(needle), "{row}: {message}");
+    }
+    assert_eq!(
+        window.indicators.written.len(),
+        1,
+        "only the indicator went to its library"
+    );
+    assert_eq!(window.indicators.added, ["line.js"]);
+    for kept in ["ring.js", "trade.js"] {
+        assert!(
+            scratch.path().join(kept).is_file(),
+            "{kept} is in the strategy library"
+        );
+    }
+    assert!(
+        !scratch.path().join("x.js").exists(),
+        "a refused save writes nothing"
+    );
+}
+
+/// Enabling with no side arms one instance per side under the asked rule;
+/// disabling removes every instance of that script.
+#[test]
+fn enable_arms_each_side_under_its_rule_and_disable_removes_them() {
+    let scratch = crate::scratch::ScratchDir::new("script-enable");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    let input = json!({"name": "ring.js", "source": template("alarm"), "role": "alarm"});
+    call(docked::<SaveInput, _>(), &mut window, &mut access, input).expect("saves");
+    let input =
+        json!({"script": "ring.js", "enabled": true, "repeat": {"kind": "quiet_bars", "bars": 3}});
+    let armed = call(docked::<EnableInput, _>(), &mut window, &mut access, input).expect("arms");
+    let sides: Vec<&Value> = (armed["armed"].as_array().expect("armed").iter())
+        .map(|strategy| &strategy["side"])
+        .collect();
+    assert_eq!(sides, [&json!("buy"), &json!("sell")]);
+    let rules: Vec<_> = (window.strategies.script_readings().iter())
+        .map(|reading| (reading.script.clone(), reading.repeat))
+        .collect();
+    let quiet = RepeatPolicy::QuietBars { bars: 3 };
+    assert_eq!(
+        rules,
+        [("ring.js".to_owned(), quiet), ("ring.js".to_owned(), quiet)]
+    );
+    let input = json!({"script": "ring.js", "enabled": false});
+    let off = call(docked::<EnableInput, _>(), &mut window, &mut access, input).expect("disarms");
+    assert_eq!(off["disarmed"].as_array().map(Vec::len), Some(2));
+    assert!(
+        window.strategies.script_readings().is_empty(),
+        "nothing left armed"
+    );
+}
+
+/// Plot statistics cross the wire as decimal strings, never floats.
+#[test]
+fn plot_statistics_answer_decimal_strings() {
+    let plot = PlotStats {
+        title: "SMA".into(),
+        drawn: 2,
+        min: Some(125_430.5),
+        max: Some(0.1 + 0.2),
+        last: None,
+    };
+    let summary = serde_json::to_value(PlotSummary::from(plot)).expect("encodes");
+    assert_eq!(
+        (&summary["min"], &summary["max"], &summary["last"]),
+        (&json!("125430.5"), &json!("0.3"), &Value::Null)
+    );
+}

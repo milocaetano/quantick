@@ -394,9 +394,9 @@ fn draw_flow_header(
     chrome.surfaces.pane_header.scoped(pane.id).1.salt = pane.id;
     let ctx = ui.ctx().clone();
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
-    let response = chrome.surfaces.draw_slot_scoped(
+    let intent = crate::pane_header::draw(
+        chrome.surfaces,
         pane.id,
-        quantick_ui_model::Slot::PaneHeader,
         &mut crate::surfaces::ViewContext {
             ctx: &ctx,
             ui: Some(&mut child),
@@ -409,7 +409,6 @@ fn draw_flow_header(
         .1
         .painted
         .clone();
-    let intent = crate::pane_header::outcome(response);
     menu_button(
         tab,
         ui,
