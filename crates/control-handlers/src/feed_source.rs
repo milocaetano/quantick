@@ -733,11 +733,11 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 }
 
 /// Put tab `tab_id` on the configured pair, through the window's own switch,
-/// journaling nothing: the calls journal, the trader's hand does not.
+/// journaling nothing: the calls journal.
 ///
 /// # Errors
 /// An unknown tab, a recording, or a pair the config does not list.
-pub fn set_source<H: MarketTabHost + ?Sized>(
+fn set_source<H: MarketTabHost + ?Sized>(
     host: &mut H,
     tab_id: WireU64,
     feed_id: &str,

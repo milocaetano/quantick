@@ -15,6 +15,8 @@ use quantick_control_handlers::canvas::{self, Canvas};
 use quantick_control_handlers::deal_recording;
 use quantick_control_handlers::desk::{self, Desk};
 use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::market_palette;
+use quantick_control_handlers::market_switch::SwitchHost;
 use quantick_control_handlers::notify::{self, Notify};
 use quantick_control_handlers::replay;
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
@@ -28,7 +30,9 @@ use quantick_replay::clock::ReplayControl;
 use quantick_replay::recorder::DealRecordingAction;
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
+use quantick_ui_model::error::ModelError;
 use quantick_workspace::canvas::CanvasCommand;
+use quantick_workspace::market_list::PaletteIntent;
 
 /// What a call answers.
 pub type HandResult = Result<serde_json::Value, ControlError>;
@@ -58,6 +62,20 @@ pub fn show_palette<H: Hand + ?Sized>(host: &mut H) -> Result<(), ControlError> 
         host,
         quantick_control_wire::market_palette::show_palette(false),
     )
+}
+
+/// What the market palette asked: its calls as the trader's hand, or the
+/// owners for an act no call expresses. Answers the toast that closes it.
+///
+/// # Errors
+/// The refusal the palette shows under its field.
+pub fn market_palette<H: Hand + SwitchHost + ?Sized>(
+    host: &mut H,
+    intent: PaletteIntent,
+) -> Result<Option<String>, ModelError> {
+    let run = &mut |host: &mut H, call: Invoke| host.invoke(call.id, call.version, call.input);
+    market_palette::settle(host, intent, run)
+        .map_err(|refusal| ModelError::host(refusal.to_string()))
 }
 
 /// The mark hotkey: `attention.mark.create` on what is under the pointer.

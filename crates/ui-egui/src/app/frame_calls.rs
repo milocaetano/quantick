@@ -14,9 +14,7 @@ use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_session::window_act::WindowAct;
 use quantick_shell_runtime::hand_calls;
 use quantick_shell_runtime::metrics::instant_now;
-use quantick_shell_runtime::ui_commands::{
-    HandJournal, record_hand_event, settle_auto_rolls, settle_market_palette,
-};
+use quantick_shell_runtime::ui_commands::{HandJournal, record_hand_event, settle_auto_rolls};
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::tool_rail::Effect;
@@ -321,7 +319,7 @@ pub(super) trait FrameCalls: GatewayPort {
         }
     }
     fn apply_palette_intent(&mut self, intent: PaletteIntent) {
-        let outcome = settle_market_palette(self.as_window(), intent);
+        let outcome = hand_calls::market_palette(self.as_window(), intent);
         let owners = self.workspace_calls();
         let (palette, toast) = (
             &mut owners.surfaces.market_palette,

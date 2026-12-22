@@ -552,7 +552,11 @@ pub const CONVERTED: &[Converted] = &[
             "journal_answer",
             "spec_descriptor",
         ],
-        retired: &["MarketPaletteHost", "UiCommand::ShowMarketPalette"],
+        retired: &[
+            "MarketPaletteHost",
+            "UiCommand::ShowMarketPalette",
+            "settle_market_palette",
+        ],
     },
 ];
 

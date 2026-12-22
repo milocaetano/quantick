@@ -303,6 +303,33 @@ fn call<C: Call<Host>>(host: &mut Host, value: Value) -> Result<Value, ControlEr
     )
 }
 
+/// The window's registry over the calls the palette runs.
+fn registry() -> ActionRegistry<Host, FakeAccess> {
+    let mut actions = ActionRegistry::new();
+    register(&mut actions).unwrap();
+    crate::feed_source::register(&mut actions).unwrap();
+    actions
+}
+
+/// [`super::settle`] as the window runs it, its calls through the registry as
+/// the trader; keeps each call's id and what they journaled.
+fn settle_noting(
+    host: &mut Host,
+    intent: PaletteIntent,
+) -> (Result<Option<String>, MarketError>, Vec<&'static str>, FakeAccess) {
+    let (actions, mut access, mut ran) = (registry(), FakeAccess::with_budget(0), Vec::new());
+    let settled = super::settle(host, intent, &mut |host: &mut Host, call| {
+        ran.push(call.id);
+        let action = actions.lookup(call.id, call.version).unwrap();
+        (action.handler)(host, &mut access, &FakeWindow::trader(), &call.input)
+    });
+    (settled, ran, access)
+}
+
+fn settle(host: &mut Host, intent: PaletteIntent) -> Result<Option<String>, MarketError> {
+    settle_noting(host, intent).0
+}
+
 /// `market.palette.open` on `host` as `actor` asks it.
 fn palette_call(
     host: &mut Host,
@@ -923,7 +950,7 @@ fn calls_without_a_palette_refuse_and_move_nothing() {
         bar: Some("tick:77".to_owned()),
         ..switch_to("PEPEUSDT")
     };
-    assert!(crate::market_switch::switch(&mut host, &switch).is_err());
+    assert!(settle(&mut host, PaletteIntent::Switch(switch)).is_err());
     assert!(host.flow_bars.is_empty());
 }
 
@@ -1200,4 +1227,100 @@ fn each_palette_command_invokes_its_call_and_a_hand_journals_the_agents_row() {
             );
         }
     }
+}
+
+/// Each palette act runs the calls that say exactly it, in order; a focus by
+/// tab id and a roll run none. Only a switch that landed journals, the row an
+/// agent's `tab.market.set` writes, as `HumanUi`.
+#[test]
+fn each_palette_act_runs_its_calls_and_only_a_switch_journals() {
+    let choice = |symbol: &str| OpenChoice {
+        feed_id: "binance".to_owned(),
+        symbol: symbol.to_owned(),
+        bar: "tick:50".to_owned(),
+        context_bars: Vec::new(),
+        inherit_bar: false,
+        workspace: "Default".to_owned(),
+        background: false,
+    };
+    let add = SwitchChoice {
+        add: true,
+        ..switch_to("SOLUSDT")
+    };
+    let symbol = String::from("PEPEUSDT");
+    let remove = PaletteIntent::Remove {
+        feed_id: "binance".to_owned(),
+        symbol,
+    };
+    let (tab_id, btc) = (5, String::from("BTCUSDT"));
+    let focus = PaletteIntent::Focus {
+        tab_id,
+        symbol: btc.clone(),
+    };
+    let roll = PaletteIntent::Roll {
+        tab_id,
+        from_symbol: btc,
+    };
+    let rows: [(PaletteIntent, &[&str], usize); 8] = [
+        (PaletteIntent::Open(choice("PEPEUSDT")), &["market.open"], 0),
+        (
+            PaletteIntent::Add(choice("SOLUSDT")),
+            &["catalog.add", "market.open"],
+            0,
+        ),
+        (remove, &["catalog.remove"], 0),
+        (
+            PaletteIntent::Switch(switch_to("PEPEUSDT")),
+            &["tab.market.set"],
+            1,
+        ),
+        (
+            PaletteIntent::Switch(switch_to("BTCUSDT")),
+            &["tab.market.set"],
+            0,
+        ),
+        (
+            PaletteIntent::Switch(add),
+            &["catalog.add", "tab.market.set"],
+            1,
+        ),
+        (focus, &[], 0),
+        (roll, &[], 0),
+    ];
+    for (intent, calls, journaled) in rows {
+        let mut host = Host::new();
+        let (settled, ran, access) = settle_noting(&mut host, intent.clone());
+        assert!(settled.is_ok(), "{intent:?}: {settled:?}");
+        assert_eq!(ran, calls, "{intent:?}");
+        assert_eq!(access.events.len(), journaled, "{intent:?}");
+        for event in access.events {
+            let kind = event.actor.map(|actor| actor.kind);
+            assert_eq!(
+                (event.kind.as_str(), kind),
+                (
+                    crate::feed_source::FEED_SOURCE_EVENT_KIND,
+                    Some(quantick_control::envelope::ActorKind::HumanUi)
+                )
+            );
+        }
+    }
+}
+
+/// A market that names no bar opens on the inherited one, and its toast
+/// names the bar the open answered.
+#[test]
+fn a_pick_without_a_bar_leaves_the_bar_to_the_new_tab() {
+    let mut host = Host::new();
+    host.snapshot.venues[0].bar = None;
+    host.snapshot.inherited_bar = Some("volume:7".to_owned());
+    let picked = listed_markets(&mut host)
+        .choice(("binance", "PEPEUSDT"), None, None, true)
+        .unwrap();
+    assert!(picked.inherit_bar);
+    let toast = open_toast(&picked, None);
+    assert_eq!(
+        settle(&mut host, PaletteIntent::Open(picked)),
+        Ok(Some(toast))
+    );
+    assert_eq!(host.opened[0].2, INHERITED);
 }
