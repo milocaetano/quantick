@@ -1,6 +1,7 @@
 //! Smoke tests for each control door on a tab's pane over session's core.
 use quantick_control_wire::bubble_scale::BubbleScaleTarget;
 use quantick_drawings::DrawingBand;
+use quantick_orderflow::tape_view::TapeEnd;
 use quantick_session::pane_stack::{StackPane, TabPane};
 use quantick_session::tab::test_support::TestPane;
 
@@ -53,25 +54,33 @@ fn a_flow_pane_answers_from_its_core() {
 }
 
 /// The tape's live centre is its double click, the zoomed one its triple: it
-/// asks for the centred price and leaves the candles' view alone. A pane
-/// without a tape refuses both and moves nothing.
+/// returns a held tape to live, asks for the centred price and leaves the
+/// candles' view alone. A pane without a tape refuses both and moves nothing.
 #[test]
 fn the_live_centre_takes_the_tape_where_there_is_one() {
     let spec = quantick_chart::state::BarSpec::Time(60_000);
     let mut pane = TestPane::flow(3, spec, "BTC".into());
     pane.core_mut().model.viewport.pan_pixels(64.0, 100);
+    let flow = pane.core_mut().orderflow.as_mut().unwrap();
+    for second in [100, 200] {
+        flow.record_trade(&crate::test_support::trade(second, 100));
+    }
     for tape_shown in [false, true] {
         for zoom_in in [false, true] {
             let flow = pane.core_mut().orderflow.as_mut().unwrap();
             flow.switch_layer(quantick_layers::OrderflowSwitch::Tape, tape_shown);
+            flow.set_tape_end(TapeEnd::Past { end_ms: 150_000 });
             let window = flow.live_lane_window();
             let name = format!("tape {tape_shown}, zoom {zoom_in}");
+            assert_eq!(!flow.tape_end().is_live(), tape_shown, "{name}: held");
             assert_eq!(pane.centre_live(true, zoom_in), tape_shown, "{name}");
             let core = pane.core_mut();
             assert_eq!(core.model.take_live_centre(), tape_shown, "{name}");
             assert!(!core.model.viewport.follows_live(), "{name}: the candles");
-            let moved = core.orderflow.as_ref().unwrap().live_lane_window() != window;
-            assert_eq!(moved, tape_shown && zoom_in, "{name}");
+            let flow = core.orderflow.as_ref().unwrap();
+            assert!(flow.tape_end().is_live(), "{name}: the tape");
+            let zoomed = flow.live_lane_window() != window;
+            assert_eq!(zoomed, tape_shown && zoom_in, "{name}");
         }
     }
     let mut time = TestPane::time(7, 60_000);

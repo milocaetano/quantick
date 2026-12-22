@@ -2,15 +2,16 @@
 //! click that centres it, at every layout of the trail and the tape. The rule
 //! is `quantick_chart::price_view`'s; these hold the frame that feeds it.
 use super::*;
+use egui::Pos2;
 use rust_decimal::prelude::ToPrimitive as _;
 
 /// Native tape, tape only: the trail beside its tape, beside an ordinary
 /// lane, and the tape alone.
 const LAYOUTS: [(bool, bool); 3] = [(true, false), (false, false), (true, true)];
 
-/// The split at a layout and in a manual frame, and a point on its tape.
-fn framed((native, only): (bool, bool), (lo, hi): (f64, f64)) -> (AppHarness, egui::Pos2) {
-    let (mut h, tape, _) = tape_split();
+/// The split at a layout and in a manual frame, a point on its tape and one off it.
+fn framed((native, only): (bool, bool), (lo, hi): (f64, f64)) -> (AppHarness, Pos2, Pos2) {
+    let (mut h, tape, candles) = tape_split();
     let view = h.state_mut().active_tab_mut().tape_mut();
     view.edit_config(|config| config.live_lane.native_tape = native);
     view.switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, only);
@@ -19,7 +20,7 @@ fn framed((native, only): (bool, bool), (lo, hi): (f64, f64)) -> (AppHarness, eg
     h.run_steps(2);
     let config = h.state().active_tab().tape().cached_config();
     assert_eq!((config.native_tape(), config.tape_only()), (native, only));
-    (h, tape)
+    (h, tape, candles)
 }
 
 fn assert_shown(h: &AppHarness, name: &str) {
@@ -47,7 +48,7 @@ fn a_live_price_never_leaves_the_pane_at_any_layout() {
     for layout in LAYOUTS {
         for auto in [false, true] {
             for step in [Decimal::new(2, 1), Decimal::from(-3)] {
-                let (mut h, _) = framed(layout, (95.0, 107.0));
+                let (mut h, _, _) = framed(layout, (95.0, 107.0));
                 let pane = &mut h.state_mut().active_tab_mut().flow_pane;
                 if auto {
                     pane.price_view.reset();
@@ -77,7 +78,7 @@ fn a_vertical_drag_that_wobbles_leaves_the_candles_following_the_price() {
 /// order line in the hand keeps its price; let go, the price comes back.
 #[test]
 fn the_axis_stands_still_under_a_held_button() {
-    let (mut h, at) = framed(LAYOUTS[0], (95.0, 107.0));
+    let (mut h, _, at) = framed(LAYOUTS[0], (95.0, 107.0));
     step_with(&mut h, [press_at(at, true)]);
     run_price(&mut h, 105, Decimal::ONE, |_| {});
     let pane = &h.state().active_tab().flow_pane;
@@ -93,7 +94,7 @@ fn the_axis_stands_still_under_a_held_button() {
 fn a_double_click_on_a_live_tape_centres_the_price_at_every_layout() {
     for layout in LAYOUTS {
         for frame in [(95.0, 115.0), (900.0, 910.0)] {
-            let (mut h, tape) = framed(layout, frame);
+            let (mut h, tape, _) = framed(layout, frame);
             let before = candles_view(h.state());
             click_at(&mut h, tape);
             click_at(&mut h, tape);
