@@ -11,6 +11,9 @@ pub(crate) struct View {
     /// This pass presents the focused window: only then do its buttons
     /// send, as the conversation only steps on the focused chart.
     pub(crate) ready: bool,
+    /// A command clicked on a pass that could not send it, held for the
+    /// next pass that can, so a click and its typed text are never lost.
+    pending: Option<Command>,
     pub(crate) library: Option<std::path::PathBuf>,
     pub(crate) viewport: egui::ViewportId,
     text: String,
@@ -20,14 +23,18 @@ pub(crate) struct View {
     keys: Option<std::collections::HashSet<egui::Key>>,
 }
 impl View {
-    /// Send `command` only where the conversation can take it: a provider is
-    /// configured and this pass presents the focused window. Elsewhere the
-    /// click is dropped silently, as no call could answer it.
-    fn send(&self, command: Option<Command>) -> Option<Intent> {
+    /// Send the latest command once the conversation can take it: a provider
+    /// is configured and this pass presents the focused window. Until then
+    /// the command waits, as the old queued command did.
+    pub(crate) fn send(&mut self, command: Option<Command>) -> Option<Intent> {
         use quantick_ui_model::strategy_describe::conversation::Provider as _;
-        command
-            .filter(|_| self.ready && self.worker.available())
-            .map(Intent::Send)
+        if command.is_some() {
+            self.pending = command;
+        }
+        if !(self.ready && self.worker.available()) {
+            return None;
+        }
+        self.pending.take().map(Intent::Send)
     }
     pub(crate) fn open(&mut self, viewport: egui::ViewportId) {
         self.viewport = viewport;
@@ -75,7 +82,7 @@ impl super::View<Model> for View {
         let status = &state.status;
         if let (Some(context), Some(env)) = (state.context(), env) {
             if context.tab != env.active_tab {
-                return None;
+                return self.send(None);
             }
             self.viewport = target.context().viewport_id();
         }
@@ -83,7 +90,7 @@ impl super::View<Model> for View {
             || matches!(status.phase, Phase::Unavailable | Phase::Closed)
             || self.hidden == Some(status.revision)
         {
-            return None;
+            return self.send(None);
         }
         let revision = status.revision;
         let mut sent = None;
