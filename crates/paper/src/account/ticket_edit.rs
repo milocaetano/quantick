@@ -24,8 +24,6 @@ pub struct RiskEdit {
     pub amount: Option<Decimal>,
     /// The share of capital one trade may lose; `None` keeps the current one.
     pub percent: Option<Decimal>,
-    /// The lock; `None` keeps the current one.
-    pub lock: Option<bool>,
     /// The capital to declare and its currency. A zero or negative amount
     /// clears that currency's declaration.
     pub capital: Option<(Decimal, Currency)>,
@@ -43,7 +41,6 @@ pub struct RiskEditText<'a> {
     pub capital: Option<&'a str>,
     /// The capital's currency code.
     pub currency: Option<&'a str>,
-    pub lock: Option<bool>,
 }
 
 fn decimal(field: &str, text: Option<&str>) -> Result<Option<Decimal>, PaperError> {
@@ -99,7 +96,6 @@ impl RiskEdit {
             basis,
             amount,
             percent,
-            lock: text.lock,
             capital,
             currency,
         })
@@ -108,13 +104,13 @@ impl RiskEdit {
 
 impl RiskEdit {
     /// Why an agent may not make this edit over `risk` and `capital` on an
-    /// instrument priced in `instrument`: it takes the lock down, moves the
-    /// basis off the one in force, raises the amount or percent in force,
-    /// stamps the amount in force with another currency, or with one where
-    /// none was (it moves which instruments the amount sizes, and with the
-    /// lock off an amount in another currency sizes nothing), or raises or
-    /// clears a capital a percent risk is sized on. `None` while it only
-    /// tightens or leaves things be.
+    /// instrument priced in `instrument`: it moves the basis off the one in
+    /// force, raises the amount or percent in force, stamps the amount in
+    /// force with another currency, or with one where none was (it moves
+    /// which instruments the amount sizes, and in warn mode an amount in
+    /// another currency sizes nothing), or raises or clears a capital a
+    /// percent risk is sized on. `None` while it only tightens or leaves
+    /// things be.
     #[must_use]
     pub fn loosening(
         &self,
@@ -122,11 +118,6 @@ impl RiskEdit {
         capital: &Capital,
         instrument: Option<&Currency>,
     ) -> Option<String> {
-        if risk.lock && self.lock == Some(false) {
-            return Some(
-                "an agent may not take the risk lock down - only the trader can".to_owned(),
-            );
-        }
         if risk.basis != RiskBasis::Off && self.basis != risk.basis {
             return Some(format!(
                 "an agent may not change the risk per trade from {} - only the trader can",
@@ -202,9 +193,6 @@ impl PaperAccount {
         }
         if let Some(percent) = edit.percent {
             risk.percent = percent;
-        }
-        if let Some(lock) = edit.lock {
-            risk.lock = lock;
         }
         self.set_risk_settings(risk);
         if let Some((amount, currency)) = edit.capital {
@@ -341,7 +329,6 @@ impl PaperAccount {
             basis: risk.basis,
             amount: changed(risk.amount, was.amount),
             percent: changed(risk.percent, was.percent),
-            lock: (risk.lock != was.lock).then_some(risk.lock),
             capital,
             currency: None,
         };
@@ -377,7 +364,7 @@ impl MoneyEdit {
     /// feed the money the symbol is then read in (the declared, else that
     /// feed's catalog entry) sizes an entry's risk smaller than today's -
     /// none at all, another currency (a percent budget finds no capital
-    /// there, and with the lock off no budget in another currency sizes
+    /// there, and in warn mode no budget in another currency sizes
     /// anything), or a lower point value - or
     /// relaxes its size limits: a lower minimum, a higher or no maximum.
     /// A refusal earned on another feed than `book`'s names it. `None`

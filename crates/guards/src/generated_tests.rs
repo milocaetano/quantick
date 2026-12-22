@@ -1,4 +1,5 @@
 use super::*;
+use crate::lex::production_lines;
 
 /// A hook read but declared nowhere is the defect the whole guard exists
 /// for, and the first version of it could not see the case at all: it
@@ -25,8 +26,9 @@ fn captured_reads_in_a_headless_scenario_are_checked_against_declarations() {
         r#"fn launch() { read("QUANTICK_NEW"); }"#,
     )
     .unwrap();
-    assert!(read_hooks(&root).contains_key("QUANTICK_NEW"));
-    assert!(!declared_hooks(&root).contains_key("QUANTICK_NEW"));
+    let (sources, _) = hook_sources(&root);
+    assert!(read_hooks(&sources).contains_key("QUANTICK_NEW"));
+    assert!(!declared_hooks(&sources).contains_key("QUANTICK_NEW"));
 }
 
 /// The bare prefix is what the diagnostic filters on, not a hook.
@@ -109,13 +111,19 @@ fn also_real() -> bool {
     assert!(seen.iter().any(|l| l.contains("QUANTICK_AFTER_THE_MODULE")));
 }
 
-/// The two directories `crates/ui-egui` keeps whole test modules in.
+/// A brace in a fixture's string is not the module's. Counting it left the
+/// skip on to the end of the file, over every read below the module.
 #[test]
-fn test_sources_are_recognised_by_path() {
-    assert!(is_test_source(
-        "crates/ui-egui/src/app/tests/control_plane_tests.rs"
-    ));
-    assert!(is_test_source("crates/ui-egui/src/app/drawings_tests.rs"));
-    assert!(is_test_source("crates/ui-egui/src/hooks/tests.rs"));
-    assert!(!is_test_source("crates/ui-egui/src/frvp.rs"));
+fn a_brace_in_a_test_string_does_not_hide_the_reads_below_it() {
+    let source = "#[cfg(test)]
+mod tests {
+    const OPEN: &str = \"{\";
+}
+
+fn after() -> bool {
+    std::env::var(\"QUANTICK_BELOW_THE_BRACE\").is_ok()
+}
+";
+    let sources = [("crates/feed/src/probe.rs".to_owned(), source.to_owned())];
+    assert!(read_hooks(&sources).contains_key("QUANTICK_BELOW_THE_BRACE"));
 }

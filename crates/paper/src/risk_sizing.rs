@@ -3,7 +3,8 @@
 //! The trader says what one trade may lose and the stop says where the loss ends;
 //! this turns the pair into a quantity, and says plainly when it cannot.
 //! [`quantick_trading::size_for_risk`] owns the arithmetic; whether an entry may
-//! be placed is the trader's lock, decided here. One wording: [`RiskState::sentence`].
+//! be placed is decided here, by the trading lock's mode ([`LockMode`]): the one
+//! switch that refuses or only warns. One wording: [`RiskState::sentence`].
 
 use std::collections::BTreeMap;
 
@@ -12,6 +13,8 @@ use quantick_trading::{
     Bracket, Currency, InstrumentMoney, Money, MoneySource, SizeOutcome, SizeRefusal, size_for_risk,
 };
 use rust_decimal::Decimal;
+
+use crate::trading_lock::LockMode;
 
 /// How the risk per trade is expressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -61,8 +64,6 @@ pub struct RiskSettings {
     pub amount_currency: Option<Currency>,
     /// The percentage, when the basis is [`RiskBasis::PercentOfCapital`].
     pub percent: Decimal,
-    /// Refuse an entry whose risk exceeds the budget.
-    pub lock: bool,
 }
 
 impl Default for RiskSettings {
@@ -72,7 +73,6 @@ impl Default for RiskSettings {
             amount: Decimal::ZERO,
             amount_currency: None,
             percent: Decimal::ZERO,
-            lock: true,
         }
     }
 }
@@ -237,7 +237,6 @@ pub fn settings_from_sidecar(
     amount: Option<&str>,
     amount_currency: Option<&str>,
     percent: Option<&str>,
-    lock: Option<bool>,
 ) -> RiskSettings {
     let decimal = |text: Option<&str>| {
         text.and_then(|text| Decimal::from_str_exact(text.trim()).ok())
@@ -248,9 +247,6 @@ pub fn settings_from_sidecar(
         amount: decimal(amount),
         amount_currency: amount_currency.and_then(Currency::new),
         percent: decimal(percent),
-        // The lock stands until the trader takes it down. A risk per trade
-        // that could be exceeded by default would not be one.
-        lock: lock.unwrap_or(true),
     }
 }
 
@@ -413,14 +409,17 @@ impl RiskState {
         }
     }
 
-    /// Whether an entry in this state is refused, given the trader's lock:
-    /// over the budget, or measured against a budget in another currency,
-    /// which nothing here converts and the lock must not let by unjudged.
-    pub fn blocks_entry(&self, lock: bool) -> bool {
-        lock && matches!(
-            self,
-            Self::OverBudget { .. } | Self::NoBudget(BudgetRefusal::AmountInAnotherCurrency { .. })
-        )
+    /// Whether an entry in this state is refused under `mode`: over the
+    /// budget, or measured against a budget in another currency, which
+    /// nothing here converts and the lock must not let by unjudged. Warn
+    /// refuses nothing; the sentence still names the overage.
+    pub fn blocks_entry(&self, mode: LockMode) -> bool {
+        mode == LockMode::Refuse
+            && matches!(
+                self,
+                Self::OverBudget { .. }
+                    | Self::NoBudget(BudgetRefusal::AmountInAnotherCurrency { .. })
+            )
     }
 
     /// The line the trader reads, and the line an operator reads. One
@@ -699,21 +698,14 @@ pub struct RiskHook {
 /// - `100:0.20:1:BRL` — the same, with this symbol's point value, size step
 ///   and currency, so a derived size is on screen with no clicks.
 /// - `2%@10000:0.20:1:BRL` — a percentage of a declared capital instead.
-/// - a trailing `:unlocked` takes the lock down, which is the only way a
-///   capture reaches "over budget and still placeable".
+///
+/// "Over budget and still placeable" is the trading lock's warn mode, set in
+/// its rules file, never here.
 ///
 /// The money triple is all-or-nothing and its currency is required: there is no
 /// default currency to fall back on.
 pub fn parse_hook(spec: &str) -> Option<RiskHook> {
-    let mut fields: Vec<&str> = spec.split(':').map(str::trim).collect();
-    let mut lock = true;
-    if fields
-        .last()
-        .is_some_and(|last| last.eq_ignore_ascii_case("unlocked"))
-    {
-        lock = false;
-        fields.pop();
-    }
+    let fields: Vec<&str> = spec.split(':').map(str::trim).collect();
     let (risk, money_fields) = fields.split_first()?;
     let mut capital = Capital::new();
     let settings = if let Some((percent, rest)) = risk.split_once('%') {
@@ -728,7 +720,6 @@ pub fn parse_hook(spec: &str) -> Option<RiskHook> {
             amount: Decimal::ZERO,
             amount_currency: None,
             percent,
-            lock,
         }
     } else {
         let amount = Decimal::from_str_exact(risk).ok()?;
@@ -740,7 +731,6 @@ pub fn parse_hook(spec: &str) -> Option<RiskHook> {
             amount,
             amount_currency: None,
             percent: Decimal::ZERO,
-            lock,
         }
     };
     let money = match money_fields {
@@ -792,8 +782,7 @@ pub struct HookRejected {
 impl HookRejected {
     /// What the hook accepts, for the line that reports the refusal.
     pub const GRAMMAR: &'static str = "QUANTICK_PAPER_RISK wants `<amount>` or \
-         `<percent>%@<capital>`, optionally `:<point value>:<size step>:<currency>` \
-         and `:unlocked`";
+         `<percent>%@<capital>`, optionally `:<point value>:<size step>:<currency>`";
 }
 
 #[cfg(test)]

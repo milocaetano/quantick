@@ -33,6 +33,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::walk::{self, Links, Missed};
 
 /// Byte sequences a codepage round-trip leaves behind. Each is the UTF-8
 /// encoding of a character that cannot occur in this repo's sources on its
@@ -70,44 +71,6 @@ const ALLOWED: &[&str] = &[
     "crates/guards/src/language_tests.rs",
 ];
 
-fn scan(dir: &Path, root: &Path, violations: &mut Vec<String>) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        // Reported, not skipped. The guard this replaced panicked here; a
-        // quiet return would let a permission error or a locked tree produce
-        // a green encoding verdict over sources nobody opened, which is the
-        // one outcome this guard family exists to make impossible.
-        Err(e) => {
-            let relative = dir
-                .strip_prefix(root)
-                .unwrap_or(dir)
-                .to_string_lossy()
-                .replace('\\', "/");
-            violations.push(format!("{relative}/: directory could not be listed: {e}"));
-            return;
-        }
-    };
-    for entry in entries {
-        let path = entry.expect("dir entry is readable").path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|n| n == "target") {
-                continue;
-            }
-            scan(&path, root, violations);
-            continue;
-        }
-        let relative = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if !in_scope(&relative) {
-            continue;
-        }
-        inspect(&path, &relative, violations);
-    }
-}
-
 /// Whether a workspace-relative path is one this guard reads. The single
 /// owner of that question, called by the walker and by [`check_file`], so the
 /// suite and the edit-time hook can never disagree about what is in scope —
@@ -123,16 +86,18 @@ fn in_scope(relative: &str) -> bool {
 
 /// The per-file half of the scan, shared with [`check_file`] so the
 /// whole-repo run and the edit-time hook read the same file the same way.
-fn inspect(path: &Path, relative: &str, violations: &mut Vec<String>) {
-    let Ok(bytes) = fs::read(path) else {
-        return;
+fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
+    let bytes = match fs::read(root.join(relative)) {
+        Ok(bytes) => bytes,
+        Err(e) => return vec![Missed::unread(relative, &e).finding()],
     };
+    let mut violations = Vec::new();
     if bytes.starts_with(BOM) {
         violations.push(format!("{relative}: starts with a UTF-8 BOM"));
     }
     let Ok(text) = String::from_utf8(bytes) else {
         violations.push(format!("{relative}: is not valid UTF-8"));
-        return;
+        return as_findings(violations);
     };
     // Hoisted out of the loop: the answer cannot change within a file, and
     // asking per line was ~a million redundant slice scans across the repo.
@@ -164,6 +129,16 @@ fn inspect(path: &Path, relative: &str, violations: &mut Vec<String>) {
             }
         }
     }
+    as_findings(violations)
+}
+
+/// One class of violation, one remedy: every accident is fixed the same way,
+/// so the mapping is a wrap rather than a decision.
+fn as_findings(violations: Vec<String>) -> Vec<Finding> {
+    violations
+        .into_iter()
+        .map(|v| Finding::new(v, REMEDY))
+        .collect()
 }
 
 /// Whether `line` carries a second `///` after the first one's text.
@@ -190,14 +165,18 @@ pub const REMEDY: &str = "Source files were rewritten in the wrong encoding. Wri
 
 /// Every encoding accident found under `crates`.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let mut violations = Vec::new();
-    scan(&root.join("crates"), root, &mut violations);
-    // One class of violation, one remedy: every finding this guard raises is
-    // fixed the same way, so the mapping is a wrap rather than a decision.
-    violations
-        .into_iter()
-        .map(|v| Finding::new(v, REMEDY))
-        .collect()
+    let listing = walk::files(
+        root,
+        "crates",
+        Links::Follow,
+        &walk::outside_target,
+        &in_scope,
+    );
+    let mut findings: Vec<Finding> = listing.missed.iter().map(Missed::finding).collect();
+    for relative in &listing.files {
+        findings.extend(inspect(root, relative));
+    }
+    findings
 }
 
 /// The same check for one file. A path outside `crates/`, or with an
@@ -206,14 +185,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if !in_scope(relative) {
         return Vec::new();
     }
-    let mut violations = Vec::new();
-    inspect(&root.join(relative), relative, &mut violations);
-    // One class of violation, one remedy: every finding this guard raises is
-    // fixed the same way, so the mapping is a wrap rather than a decision.
-    violations
-        .into_iter()
-        .map(|v| Finding::new(v, REMEDY))
-        .collect()
+    inspect(root, relative)
 }
 
 #[cfg(test)]

@@ -343,11 +343,13 @@ the ruler's step and remembered the same way. Half a declaration is no
 declaration — the symbol goes back to unsized rather than being sized off a
 number still being typed.
 
-**The lock is on.** With a risk per trade set, there is no entry that
-exceeds it: the entry pair disables and the click is refused with the same
-sentence. Where even the smallest tradable size loses more than the budget,
-that is what happens — and the way past it is to raise the risk or turn the
-lock off, both deliberate acts. The kernel itself refuses nothing; it
+**The lock is on.** With a risk per trade set and the trading lock in
+refuse mode (its default), there is no entry that exceeds it: the entry pair
+disables and the click is refused with the same sentence. Where even the
+smallest tradable size loses more than the budget, that is what happens —
+and the way past it is to raise the risk or set the trading lock to warn,
+both deliberate acts. The trading lock's one mode decides for its own rules
+and for the risk per trade alike. The kernel itself refuses nothing; it
 *reports* the over-budget floor with the real number, and the lock is the
 policy that acts on it. That split is what lets a future account-level
 ceiling reuse the same arithmetic.
@@ -369,7 +371,7 @@ Named calls: `trade.risk.set` and `trade.instrument.set_money`, beside
 `risk_amount`, `risk_currency`, `risk_blocks_entry` and `risk_sentence` —
 the last produced by the same function that renders the line on screen, so
 an operator and a trader read one sentence. Launch hook:
-`QUANTICK_PAPER_RISK=<amount>[:<point value>:<size step>:<currency>][:unlocked]`,
+`QUANTICK_PAPER_RISK=<amount>[:<point value>:<size step>:<currency>]`,
 or `<percent>%@<capital>` in place of the amount.
 
 ### Named exit strategies

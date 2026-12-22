@@ -117,7 +117,7 @@ impl<F: FlowLayers> PaneLayerRead<'_, F> {
                 on = mask & (1 << slot) != 0, action = "persist_switch",
                 "a chart layer switch moved; recording it as the trader's choice");
         }
-        save(files.chart_layers_path(), &self.states(style));
+        let _ = save(files.chart_layers_path(), &self.states(style));
         // Preserve the existing best-effort save contract; retries are a separate policy change.
         files.layers_mut().record(mask);
     }

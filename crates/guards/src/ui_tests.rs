@@ -48,6 +48,7 @@ use std::path::Path;
 
 use crate::error::GuardError;
 use crate::ratchet::{Baseline, Policy, Unmeasured};
+use crate::walk::{self, Links, Missed};
 use crate::{Finding, app_lines, size};
 
 /// The recorded total and its budget.
@@ -154,68 +155,30 @@ fn unscoped(code: &str) -> &str {
 /// files with none included. An error naming everything the walk could not
 /// measure, never a shorter list.
 pub fn measure_lines(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
+    if !root.join(SOURCE).is_dir() {
+        return Err(Unmeasured {
+            missed: vec![format!("  {SOURCE}: not a readable directory")],
+        });
+    }
+    let listing = walk::files(root, ENTRY, Links::Follow, &walk::outside_target, &|path| {
+        path.ends_with(".rs")
+    });
     let mut counts = Vec::new();
-    let mut missed = Vec::new();
-    let dir = root.join(SOURCE);
-    if !dir.is_dir() {
-        missed.push(format!("  {SOURCE}: not a readable directory"));
-    } else {
-        walk(&dir, root, &mut counts, &mut missed);
-    }
-    if !missed.is_empty() {
-        return Err(Unmeasured { missed });
-    }
-    counts.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(counts)
-}
-
-fn walk(dir: &Path, root: &Path, counts: &mut Vec<(String, usize)>, missed: &mut Vec<String>) {
-    let relative = |path: &Path| {
-        path.strip_prefix(root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/")
-    };
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) => {
-            missed.push(format!(
-                "  {}/: directory could not be listed: {e}",
-                relative(dir)
-            ));
-            return;
-        }
-    };
-    for entry in entries {
-        let path = match entry {
-            Ok(entry) => entry.path(),
-            Err(e) => {
-                missed.push(format!(
-                    "  {}/: directory could not be listed: {e}",
-                    relative(dir)
-                ));
-                continue;
-            }
-        };
-        let name = relative(&path);
-        if path.is_dir() {
-            if path.file_name().and_then(|n| n.to_str()) != Some("target") {
-                walk(&path, root, counts, missed);
-            }
-            continue;
-        }
-        if !name.ends_with(".rs") {
-            continue;
-        }
-        match fs::read(&path).map(String::from_utf8) {
+    let mut missed: Vec<String> = listing.missed.iter().map(Missed::line).collect();
+    for name in listing.files {
+        match fs::read(root.join(&name)).map(String::from_utf8) {
             Ok(Ok(source)) => {
                 let lines = test_lines(&name, &source);
                 counts.push((name, lines));
             }
             Ok(Err(_)) => missed.push(format!("  {name}: does not decode as UTF-8")),
-            Err(e) => missed.push(format!("  {name}: could not be read: {e}")),
+            Err(e) => missed.push(Missed::unread(&name, &e).line()),
         }
     }
+    if !missed.is_empty() {
+        return Err(Unmeasured { missed });
+    }
+    Ok(counts)
 }
 
 /// The rationed total: the counted test lines under [`SOURCE`].

@@ -50,7 +50,9 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::lex;
 use crate::size::production_source;
+use crate::walk::{self, Links, Missed};
 
 /// What the guard asks for when a crate has a cycle. There is no exception
 /// list: breaking a cycle is the only way through.
@@ -102,14 +104,8 @@ pub fn module_of(relative: &str) -> Option<String> {
     }
     let mut segments = relative.split('/');
     let head = segments.next()?;
-    // A `tests/` directory anywhere below `src/`, and the `tests.rs` and
-    // `*_tests.rs` files a test module moved out of its host lands in. All
-    // are `#[cfg(test)]` modules; none ships.
-    let file = relative.rsplit('/').next().unwrap_or(relative);
-    if relative.split('/').any(|segment| segment == "tests")
-        || file == "tests.rs"
-        || file.ends_with("_tests.rs")
-    {
+    // Test modules are `#[cfg(test)]`; none ships.
+    if lex::is_test_file(relative) {
         return None;
     }
     Some(head.strip_suffix(".rs").unwrap_or(head).to_owned())
@@ -341,11 +337,9 @@ const FOLDED: &[(&str, &str)] = &[
     ("crates/drawings", "anchored"),
 ];
 
-/// The cycles in one crate, given its directory.
-fn measure_crate(crate_dir: &Path, crate_path: &str, unreadable: &mut Vec<String>) -> Vec<Cycle> {
-    let src = crate_dir.join("src");
-    let mut files: Vec<(String, String)> = Vec::new();
-    collect_sources(&src, &src, &mut files, crate_path, unreadable);
+/// The cycles in one crate, given its workspace-relative directory.
+fn measure_crate(root: &Path, crate_path: &str, unreadable: &mut Vec<String>) -> Vec<Cycle> {
+    let files = collect_sources(root, crate_path, unreadable);
     let mut cycles = components(&module_edges(&files, &format!("{crate_path}/src")));
     for (_, folded) in FOLDED.iter().filter(|(host, _)| *host == crate_path) {
         cycles.extend(components(&folded_edges(&files, crate_path, folded)));
@@ -419,73 +413,46 @@ fn folded_edges(
         .collect()
 }
 
-/// Every `.rs` file under `src`, as `(path relative to src, contents)`.
+/// Every `.rs` file under a crate's `src/`, as `(path relative to src,
+/// contents)`.
 fn collect_sources(
-    src: &Path,
-    dir: &Path,
-    out: &mut Vec<(String, String)>,
+    root: &Path,
     crate_path: &str,
     unreadable: &mut Vec<String>,
-) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        // A directory the guard cannot list is edges it never saw. Named
-        // rather than skipped: silence here is indistinguishable from clean.
-        unreadable.push(format!(
-            "  {crate_path}: {} could not be listed — edges inside it were not measured",
-            dir.display()
-        ));
-        return;
-    };
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        if path.is_dir() {
-            collect_sources(src, &path, out, crate_path, unreadable);
-            continue;
-        }
-        if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
-            continue;
-        }
-        let Ok(relative) = path.strip_prefix(src) else {
-            continue;
-        };
-        let relative = relative.to_string_lossy().replace('\\', "/");
-        match fs::read_to_string(&path) {
-            Ok(source) => out.push((relative, source)),
+) -> Vec<(String, String)> {
+    let src = format!("{crate_path}/src");
+    let rust = |path: &str| path.ends_with(".rs");
+    let listing = walk::files(root, &src, Links::Follow, &|_| true, &rust);
+    // A directory the guard cannot list is edges it never saw. Named rather
+    // than skipped: silence here is indistinguishable from clean.
+    unreadable.extend(listing.missed.iter().map(Missed::line));
+    let mut out = Vec::new();
+    for path in listing.files {
+        match fs::read_to_string(root.join(&path)) {
+            Ok(source) => out.push((path[src.len() + 1..].to_owned(), source)),
             // Not valid UTF-8 is the encoding guard's finding, not this
             // one's; unreadable for any other reason is still an unseen
             // edge, and both are named here rather than passed over.
-            Err(e) => unreadable.push(format!("  {crate_path}/src/{relative}: unreadable: {e}")),
+            Err(e) => unreadable.push(Missed::unread(&path, &e).line()),
         }
     }
+    out
 }
 
 /// The cycles in every crate of the workspace, by crate path.
 pub fn measure(root: &Path) -> Measured {
+    // Named rather than returned empty: an empty measurement is zero cycles,
+    // which is the best answer this guard can print.
+    let (crates, missed) = walk::folders(root, "crates");
     let mut found = Measured {
         cycles: BTreeMap::new(),
-        unreadable: Vec::new(),
+        unreadable: missed.iter().map(Missed::line).collect(),
     };
-    let entries = match fs::read_dir(root.join("crates")) {
-        Ok(entries) => entries,
-        // Named rather than returned empty: an empty measurement is zero
-        // cycles, which is the best answer this guard can print.
-        Err(e) => {
-            found
-                .unreadable
-                .push(format!("  crates/: directory could not be listed: {e}"));
-            return found;
-        }
-    };
-    let mut dirs: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    dirs.sort();
-    for dir in dirs {
-        if !dir.join("src").is_dir() {
+    for crate_path in crates {
+        if matches!(root.join(&crate_path).join("src").try_exists(), Ok(false)) {
             continue;
         }
-        let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        let crate_path = format!("crates/{name}");
-        let cycles = measure_crate(&dir, &crate_path, &mut found.unreadable);
+        let cycles = measure_crate(root, &crate_path, &mut found.unreadable);
         found.cycles.insert(crate_path, cycles);
     }
     found
@@ -556,11 +523,7 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     };
     let crate_path = format!("crates/{crate_name}");
     let mut unreadable = Vec::new();
-    let cycles = measure_crate(
-        &root.join("crates").join(&crate_name),
-        &crate_path,
-        &mut unreadable,
-    );
+    let cycles = measure_crate(root, &crate_path, &mut unreadable);
     let mut violations: Vec<Finding> = unreadable
         .into_iter()
         .map(|line| Finding::new(line, UNMEASURED_REMEDY))

@@ -132,7 +132,7 @@ fn a_broken_market_file_is_set_aside_and_never_written_over() {
             assert!(!opened.blocked);
             assert_eq!(opened.settings, MarketSettings::default());
         },
-        |path| assert!(save(path, &MarketSettings::default())),
+        |path| assert!(save(path, &MarketSettings::default()).is_ok()),
     );
 }
 
