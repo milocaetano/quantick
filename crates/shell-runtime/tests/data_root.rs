@@ -14,8 +14,8 @@ use quantick_ui_model::store_home::cockpit_stores;
 quantick_test_support::scratch!();
 
 /// Every cockpit store, the lock and its day, the journal, deals, indicator
-/// scripts and the replay folder resolve under the root, even with a configured journal
-/// folder and stored picks pointing elsewhere; the rescue writes nothing.
+/// scripts and the replay folder resolve under the root, the journal even
+/// with a configured and a stored folder elsewhere; the rescue writes nothing.
 #[test]
 fn a_data_root_holds_every_store_the_run_keeps() {
     let root = ScratchDir::new("data-root");
