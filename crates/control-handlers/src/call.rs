@@ -59,6 +59,16 @@ impl CallSpec {
         }
     }
 
+    /// This call, left off a replay's trace when the trader's hand makes it
+    /// ([`ReplayTrace::AgentsOnly`]).
+    #[must_use]
+    pub const fn untraced_by_hand(self) -> Self {
+        Self {
+            replay: ReplayTrace::AgentsOnly,
+            ..self
+        }
+    }
+
     /// A call outside every replay, journaling nothing of its own.
     #[must_use]
     pub const fn untraced(spec: Spec) -> Self {

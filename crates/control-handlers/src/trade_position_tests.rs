@@ -86,7 +86,7 @@ fn locked_day() -> LockHandle {
     lock
 }
 
-fn docked<H: PaperHost>() -> ActionRegistry<H, FakeAccess> {
+fn docked<H: Lend<Paper>>() -> ActionRegistry<H, FakeAccess> {
     let mut registry = ActionRegistry::new();
     register(&mut registry).unwrap();
     registry

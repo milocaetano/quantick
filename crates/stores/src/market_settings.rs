@@ -1,5 +1,6 @@
 //! Market settings persistence and the one-way move of drawings out of layouts.
 use crate::StoreError;
+use crate::error::report_unsaved;
 use crate::layouts;
 use crate::versioned_store;
 pub use quantick_workspace::drawing_identity::TargetResolveError;
@@ -60,27 +61,18 @@ pub(crate) fn load(path: &Path) -> Result<MarketSettings, ()> {
     }
 }
 
-/// Write the document durably (synced temp sibling + rename); returns whether
-/// it reached disk.
-pub fn save(path: &Path, settings: &MarketSettings) -> bool {
-    if versioned_store::guard(path).is_err() {
-        return false;
-    }
+/// Write the document durably (synced temp sibling + rename).
+pub fn save(path: &Path, settings: &MarketSettings) -> Result<(), StoreError> {
+    versioned_store::guard(path).map_err(StoreError::Io)?;
     let written = to_text(settings)
         .map_err(StoreError::parse)
         .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
-    if let Err(error) = &written {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "MARKET_SETTINGS_WRITE_FAILED",
-            path = %path.display(),
-            %error,
-            action = "market_settings_not_saved",
-            "could not save the market settings"
-        );
-    }
-    written.is_ok()
+    report_unsaved(
+        written,
+        path,
+        "MARKET_SETTINGS_WRITE_FAILED",
+        "market_settings_not_saved",
+    )
 }
 
 /// Read the market settings and move in whatever drawings `book` still holds.
@@ -196,7 +188,7 @@ fn write_layouts(store: &mut LayoutStore, decision: LayoutSave, now: Instant) {
         return;
     }
     let document = store.persistence_document();
-    if layouts::save(store.path(), &document) {
+    if layouts::save(store.path(), &document).is_ok() {
         store.note_saved(document);
     } else {
         store.note_write_failed(now);
@@ -212,7 +204,7 @@ pub fn reserve_layout_identities(store: &mut LayoutStore, now: Instant) -> Resul
         return Ok(());
     }
     let document = store.persistence_document();
-    if !store.is_blocked() && layouts::save(store.path(), &document) {
+    if !store.is_blocked() && layouts::save(store.path(), &document).is_ok() {
         store.note_saved(document);
         return Ok(());
     }
@@ -236,7 +228,7 @@ pub fn commit_layouts(store: &mut LayoutStore) -> Result<bool, StoreError> {
     }
     let changed = store.configuration_changed();
     let document = store.commit_document();
-    if !layouts::save(store.path(), &document) {
+    if layouts::save(store.path(), &document).is_err() {
         return Err(StoreError::invalid(format!(
             "{} could not be written",
             store.path().display()
@@ -406,7 +398,7 @@ fn write_committed(
             market.path().display()
         )));
     }
-    if !save(market.path(), &document) {
+    if save(market.path(), &document).is_err() {
         return Err(StoreError::invalid(format!(
             "{} could not be written",
             market.path().display()
@@ -424,7 +416,7 @@ pub fn act_on(market: &mut MarketSettingsStore, decision: LayoutSave, now: Insta
         LayoutSave::Wait => {}
         LayoutSave::Write => {
             let document = market.persistence_document();
-            if save(market.path(), &document) {
+            if save(market.path(), &document).is_ok() {
                 market.note_saved(document);
             } else {
                 market.note_write_failed(now);
@@ -463,8 +455,8 @@ pub fn migrate(
     let report = settings.absorb(book, asset);
     let durable = !market_blocked
         && keep_old_layouts(layouts_path)
-        && save(path, settings)
-        && layouts::save(layouts_path, book);
+        && save(path, settings).is_ok()
+        && layouts::save(layouts_path, book).is_ok();
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,

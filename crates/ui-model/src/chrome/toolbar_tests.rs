@@ -42,32 +42,36 @@ fn each_capsule_button_names_its_workspace_command_and_no_other_action_does() {
 fn each_trade_and_window_button_names_its_command_or_call_and_no_other_action_does() {
     use ToolbarAction as A;
     use serde_json::json;
-    let market = |side| Some(TradeCommand::Market { side });
+    let call = |id: &'static str, input| Some((id, input));
+    let market = |side| {
+        call(
+            "trade.order.place",
+            json!({ "side": side, "kind": "market" }),
+        )
+    };
     let rows = [
-        (A::PaperBuy, market(Side::Buy), None),
-        (A::PaperSell, market(Side::Sell), None),
-        (A::PaperClose, Some(TradeCommand::Close), None),
-        (A::PaperReverse, Some(TradeCommand::Reverse), None),
-        (A::ToggleDock, None, Some(("dock.toggle", json!({})))),
+        (A::PaperBuy, market("buy")),
+        (A::PaperSell, market("sell")),
+        (A::PaperClose, call("trade.position.close", json!({}))),
+        (A::PaperReverse, call("trade.position.reverse", json!({}))),
+        (A::LockNow, call("trade.lock.lock_now", json!({}))),
+        (A::ToggleDock, call("dock.toggle", json!({}))),
         (
             A::OpenIndicatorSettings(7),
-            None,
-            Some(("indicator.settings.open", json!({ "slot": "7" }))),
+            call("indicator.settings.open", json!({ "slot": "7" })),
         ),
         (
             A::OpenDiscipline,
-            None,
-            Some(("window.open", json!({ "id": "discipline" }))),
+            call("window.open", json!({ "id": "discipline" })),
         ),
         // Opens the Trading tab and presses the route list: its own arm.
-        (A::OpenAccountList, None, None),
-        (A::SaveWorkspace, None, None),
-        (A::AddNative("native.ema"), None, None),
+        (A::OpenAccountList, None),
+        (A::SaveWorkspace, None),
+        (A::AddNative("native.ema"), None),
         // No call fetches them: the window hands the act to its owner.
-        (A::LoadOlderCandles, None, None),
+        (A::LoadOlderCandles, None),
     ];
-    for (action, trade, call) in rows {
-        assert_eq!(action.trade_command(), trade, "{action:?} trade");
+    for (action, call) in rows {
         let named = action.invoke().map(|call| (call.id, call.input));
         assert_eq!(named, call, "{action:?} call");
     }

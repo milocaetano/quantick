@@ -59,6 +59,10 @@ pub const LADDER_NAMES_BOTH: &str = "the position's exits are a ladder - name bo
 pub const BREAKEVEN_OR_STOP: &str =
     "breakeven is a stop at the entry - name it or a stop_loss, not both";
 
+/// Why an order with no quantity was refused: only the ticket sizes one, and
+/// only a market order with no levels of its own.
+pub const TICKET_SIZES_A_BARE_MARKET: &str = "name the quantity, or leave it out on a market order with no price, stop or target for the ticket to size";
+
 /// Prices arrive as strings, not as JSON numbers.
 ///
 /// A price is a decimal, and a decimal that has been through an IEEE double
@@ -89,8 +93,11 @@ fn bracket(stop_loss: Option<&str>, take_profit: Option<&str>) -> Result<Bracket
 pub struct PlaceInput {
     pub side: ActionSide,
     pub kind: ActionEntryKind,
-    /// Size, as a decimal string.
-    pub quantity: String,
+    /// Size, as a decimal string. Left out on a `market` order with no
+    /// price, stop or target, the ticket sizes it as BUY and SELL do: its
+    /// quantity under the risk per trade, and its offsets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<String>,
     /// Limit price or stop trigger, as a decimal string. Required for
     /// `limit` and `stop`; refused for `market`, which has no price of its
     /// own by definition.
@@ -111,8 +118,16 @@ impl TryFrom<PlaceInput> for TradeCommand {
     type Error = SessionError;
 
     fn try_from(input: PlaceInput) -> Result<Self, SessionError> {
-        let quantity = decimal("quantity", &input.quantity)?;
         let side = input.side.into_engine();
+        let Some(quantity) = input.quantity.as_deref() else {
+            let levels = [&input.price, &input.stop_loss, &input.take_profit];
+            let bare = matches!(input.kind.into_engine(), EntryKind::Market)
+                && levels.iter().all(|level| level.is_none());
+            return bare
+                .then_some(Self::Market { side })
+                .ok_or_else(|| SessionError::input(TICKET_SIZES_A_BARE_MARKET));
+        };
+        let quantity = decimal("quantity", quantity)?;
         let price = optional("price", input.price.as_deref())?;
         let intent = match (input.kind.into_engine(), price) {
             (EntryKind::Market, None) => OrderIntent::market(side, quantity),
