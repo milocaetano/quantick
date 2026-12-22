@@ -1,12 +1,13 @@
 //! C0: alternate surface, control host and library share the docked contracts.
-use quantick_control_host::authority::spec_descriptor;
-use std::collections::BTreeMap;
-use std::time::Instant;
+use std::{collections::BTreeMap, time::Instant};
 
 use eframe::egui;
 use quantick_control::{envelope::ActorContext, error::ControlError};
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::{
+    actions::{ActionRegistry, ReplayTrace},
+    authority::spec_descriptor,
+};
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort, ScriptOrigin,
