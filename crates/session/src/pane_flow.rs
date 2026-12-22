@@ -153,9 +153,8 @@ macro_rules! orderflow_pane {
             /// The price axis the last depth pass painted the book on, so the
             /// pointer reads its rows where they were painted.
             pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,
-            /// The frames painted, for the bars a frame on screen was not
-            /// built over: kept through every setting, gone with the market.
-            pub(crate) heat_backdrop: quantick_chart::flow_scene::backdrop::HeatBackdrop,
+            /// What the pane keeps on screen until its replacement is there.
+            pub(crate) kept: quantick_orderflow::kept_screen::KeptScreen,
             /// Whether each side showed depth-only marks last frame.
             pub(crate) depth_only_zoom: quantick_chart::flow_scene::liquidity_events::DepthOnlyZoom,
             /// The lane divider's drag in progress, from press to release.
@@ -208,7 +207,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_motion: Default::default(),
             placed: Default::default(),
             painted_axis: Default::default(),
-            heat_backdrop: Default::default(),
+            kept: Default::default(),
             depth_only_zoom: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
@@ -605,7 +604,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// provider task only after the new feed handle is installed.
     pub fn reset_for_symbol(&mut self, symbol: impl Into<String>) {
         self.reset_flow_executions();
-        self.heat_backdrop.clear();
+        self.kept.clear(quantick_orderflow::kept_screen::Cleared::AnotherMarket);
         self.tape_motion.get_mut().clear();
         self.symbol = symbol.into();
         self.pane_tape.reset_clock();

@@ -7,7 +7,7 @@
 //! past the frame's newest book, while that book is current, the book is
 //! carried as it stands (a book is state that persists until it changes);
 //! a recorded bar the worker has not projected yet shows the heat an earlier
-//! frame drew for it, or its neighbour's book carried ([`super::backdrop`]);
+//! frame drew for it, or its neighbour's book carried ([`KeptScreen`]);
 //! and where no book exists — venue bars before capture, a gap open at the
 //! edge, a book no longer current — the band says why.
 
@@ -19,11 +19,12 @@ use quantick_appearance::scene::{Align, Quads, ScenePrim};
 use quantick_orderflow::HeatmapCell;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::kept_screen::{KeptScreen, Shows};
 use quantick_orderflow::projection::{
     BEFORE_CAPTURE, BOOK_NOT_CURRENT, forward_book_preview, gap_label,
 };
 
-use super::backdrop::HeatBackdrop;
+use super::kept_bars::{hand_over, paint_bars};
 use super::heatmap::{DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, palette_of, text_with_shadow};
 use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -49,7 +50,7 @@ pub enum Uncovered {
     /// carried, a light veil before any bar has one.
     Pending,
     /// Sealed bars the worker has not projected for this view, whose heat
-    /// an earlier frame drew: that heat, kept ([`HeatBackdrop`]).
+    /// an earlier frame drew: that heat, kept ([`KeptScreen`]).
     Remembered,
     /// No book exists here; the label says why.
     NoBook(&'static str),
@@ -68,11 +69,11 @@ impl Uncovered {
     }
 }
 
-/// The sealed bars' heat kept from earlier frames, and the `(low, high)`
-/// price axis painted now, which it is moved onto.
+/// What the pane keeps on screen, and the `(low, high)` price axis painted
+/// now, which it is moved onto.
 #[derive(Clone, Copy)]
 pub struct KeptHeat<'a> {
-    pub backdrop: &'a HeatBackdrop,
+    pub screen: &'a KeptScreen,
     pub axis: (f64, f64),
 }
 
@@ -86,13 +87,13 @@ pub struct UncoveredBand {
 /// Every stretch of the candles' pane the frame has no slot for, left to
 /// right: older than its first slot, newer than its last, and the forward
 /// space past the newest bar. Empty when the frame covers the whole pane.
-/// Of the bars not projected yet, those `kept` holds a tile for are
+/// Of the bars not projected yet, those `kept` holds are
 /// [`Uncovered::Remembered`].
 #[must_use]
 pub fn uncovered_bands(
     layout: ProjectedLayout<'_>,
     frame: &VisibleOrderflow,
-    kept: Option<&HeatBackdrop>,
+    kept: &KeptScreen,
 ) -> Vec<UncoveredBand> {
     let history = layout.history_rect();
     let Range { start: first, end } = framed_slots(frame);
@@ -124,15 +125,14 @@ pub fn uncovered_bands(
         (end..newest_bar, newer_bars),
     ] {
         let (from, to) = (edge(slots.start), edge(slots.end));
-        match (kind, kept) {
-            (Uncovered::Pending, Some(kept)) => {
+        match kind {
+            Uncovered::Pending => {
                 let shown = layout.slots_within(slots, layout.history_rect());
                 let mut runs = vec![(from, Uncovered::Pending)];
                 for slot in shown {
-                    let kind = if kept.holds(slot) {
-                        Uncovered::Remembered
-                    } else {
-                        Uncovered::Pending
+                    let kind = match kept.shows(slot) {
+                        Shows::Drawn(_) => Uncovered::Remembered,
+                        Shows::Carried(_) | Shows::NotYetRead => Uncovered::Pending,
                     };
                     if runs.last().is_some_and(|(_, last)| *last != kind) {
                         runs.push((edge(slot), kind));
@@ -167,14 +167,14 @@ pub fn uncovered_bands(
 }
 
 /// Over the frame's own heat: the price rows it was not built over, and the
-/// heat it replaced as that fades out ([`HeatBackdrop::hand_over`]). `None`
+/// heat it replaced as that fades out ([`hand_over`]). `None`
 /// when the candles draw no depth or nothing is being replaced.
 #[must_use]
 pub(super) fn replaced_heat(
     layout: ProjectedLayout<'_>,
     frame: &VisibleOrderflow,
     style: &OrderflowRenderStyle,
-    KeptHeat { backdrop, axis }: KeptHeat<'_>,
+    KeptHeat { screen, axis }: KeptHeat<'_>,
 ) -> Option<SceneLayer> {
     if !style.depth_layer {
         return None;
@@ -185,7 +185,8 @@ pub(super) fn replaced_heat(
         layout.slots_within(layout.prefix_len..layout.total_bars, history),
     );
     let mut mesh = Quads::default();
-    backdrop.hand_over(&mut mesh, slots, (layout, axis), &style.sanitized());
+    let on = (layout, axis);
+    hand_over(&mut mesh, screen, slots, on, &style.sanitized());
     (!mesh.0.is_empty()).then(|| layer(history, vec![ScenePrim::Quads(mesh)]))
 }
 
@@ -254,12 +255,12 @@ pub fn uncovered_depth(
     layout: ProjectedLayout<'_>,
     frame: &VisibleOrderflow,
     style: &OrderflowRenderStyle,
-    kept: Option<KeptHeat<'_>>,
+    KeptHeat { screen, axis }: KeptHeat<'_>,
 ) -> Option<SceneLayer> {
     if !style.depth_layer {
         return None;
     }
-    let bands = uncovered_bands(layout, frame, kept.map(|kept| kept.backdrop));
+    let bands = uncovered_bands(layout, frame, screen);
     if bands.is_empty() {
         return None;
     }
@@ -274,10 +275,13 @@ pub fn uncovered_depth(
         let rect = band.rect;
         match band.kind {
             Uncovered::Remembered | Uncovered::Pending
-                if kept.is_some_and(|KeptHeat { backdrop, axis }| {
-                    let slots = layout.slots_within(0..layout.total_bars, rect);
-                    backdrop.paint(&mut mesh, slots, (layout, axis), &style)
-                }) => {}
+                if paint_bars(
+                    &mut mesh,
+                    screen,
+                    layout.slots_within(0..layout.total_bars, rect),
+                    (layout, axis),
+                    &style,
+                ) => {}
             Uncovered::CarriedBook if previewed => {}
             Uncovered::CarriedBook => {
                 for cell in newest_book_cells(frame) {

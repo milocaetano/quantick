@@ -1,0 +1,127 @@
+//! The candles' bars as the pane keeps them ([`KeptScreen`]), painted: the
+//! ones the frame was not built over, and over the frame's own heat what each
+//! bar's picture replaced as it fades out.
+
+use std::ops::Range;
+
+use quantick_appearance::scene::Quads;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_orderflow::kept_screen::{BarPicture, KeptMarks, KeptScreen, Shows};
+use quantick_orderflow::projection::MarketTransform;
+
+use super::heatmap::push_heat_cell;
+use super::rgba;
+use crate::flow_geometry::{FlowRect, ProjectedLayout};
+
+/// Where a kept picture lands: the frame's layout, and the `(low, high)`
+/// price axis painted now, which its rows are moved onto.
+pub(super) type On<'a> = (ProjectedLayout<'a>, (f64, f64));
+
+/// `picture` onto `mesh` over `slots`: a bar's own, or the run of bars it is
+/// carried over. `rows_only` paints just the rows carried past its own.
+fn paint(
+    mesh: &mut Quads,
+    picture: &BarPicture,
+    slots: Range<usize>,
+    (layout, axis): On<'_>,
+    style: &OrderflowRenderStyle,
+    rows_only: bool,
+) {
+    let onto = MarketTransform::IDENTITY.onto_axis_from(picture.price_window(), axis);
+    let run = (layout.bars_only(slots.start, slots.len())).with_transform(onto);
+    if !rows_only {
+        for cell in picture.bands().iter() {
+            push_heat_cell(mesh, cell, run, style, (false, false));
+        }
+    }
+    for row in picture.outer_rows(axis) {
+        push_heat_cell(mesh, &row, run, style, (false, false));
+    }
+}
+
+/// The kept pictures of the bars in `slots` onto `mesh`. Whether every one
+/// had a picture.
+pub(super) fn paint_bars(
+    mesh: &mut Quads,
+    kept: &KeptScreen,
+    slots: Range<usize>,
+    on: On<'_>,
+    style: &OrderflowRenderStyle,
+) -> bool {
+    let mut slot = slots.start;
+    let mut whole = true;
+    while slot < slots.end {
+        let from = slot;
+        slot += 1;
+        let picture = match kept.shows(from) {
+            Shows::Drawn(picture) => picture,
+            Shows::Carried(picture) => {
+                let on = |slot| matches!(kept.shows(slot), Shows::Carried(next) if next.carried_with(picture));
+                while slot < slots.end && on(slot) {
+                    slot += 1;
+                }
+                picture
+            }
+            Shows::NotYetRead => {
+                whole = false;
+                continue;
+            }
+        };
+        paint(mesh, picture, from..slot, on, style, false);
+    }
+    whole
+}
+
+/// Over the frame's own heat: on the bars in `framed`, the price rows it was
+/// not built over; on those in `shown`, the picture each replaced as it fades.
+/// Under that one the canvas returns as far as it still shows, so neither
+/// picture shows through the other brighter than it settles.
+pub(super) fn hand_over(
+    mesh: &mut Quads,
+    kept: &KeptScreen,
+    (framed, shown): (Range<usize>, Range<usize>),
+    on: On<'_>,
+    style: &OrderflowRenderStyle,
+) {
+    for slot in framed {
+        if let Shows::Drawn(picture) = kept.shows(slot) {
+            paint(mesh, picture, slot..slot + 1, on, style, true);
+        }
+    }
+    if !kept.fading() {
+        return;
+    }
+    let (layout, history) = (on.0, on.0.history_rect());
+    let [red, green, blue, _] = style.canvas_background;
+    let mut faded = style.clone();
+    for slot in shown {
+        let Some(replaced) = kept.fading_at(slot) else {
+            continue;
+        };
+        let veil = rgba([red, green, blue], replaced.weight);
+        let left = layout.slot_edge_x(slot).max(history.left);
+        let right = layout.slot_edge_x(slot + 1).min(history.right);
+        mesh.gradient_rect([left, history.top, right, history.bottom], veil, veil);
+        if let Some(old) = replaced.old {
+            faded.heat_opacity = style.heat_opacity * replaced.weight;
+            paint(mesh, old, slot..slot + 1, on, &faded, false);
+        }
+    }
+}
+
+/// `layout` with `run`'s frame on the slots its bars have now, its rows moved
+/// onto the axis painted now.
+pub(super) fn marks_layout<'a>(run: &KeptMarks, (layout, axis): On<'a>) -> ProjectedLayout<'a> {
+    let onto = MarketTransform::IDENTITY.onto_axis_from(run.projection.price_window, axis);
+    (layout.bars_only(run.first_bar_index, run.slot_count)).with_transform(onto)
+}
+
+/// `run`'s bars on `layout`.
+pub(super) fn marks_band(run: &KeptMarks, layout: ProjectedLayout<'_>) -> FlowRect {
+    let history = layout.history_rect();
+    FlowRect {
+        left: layout.slot_edge_x(run.slots.start).max(history.left),
+        right: layout.slot_edge_x(run.slots.end).min(history.right),
+        ..history
+    }
+}

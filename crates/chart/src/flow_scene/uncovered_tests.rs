@@ -10,10 +10,10 @@ use quantick_engine::Bar;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
+use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk};
 use quantick_orderflow::projection::{BEFORE_CAPTURE, BOOK_NOT_CURRENT, gap_label};
 use rust_decimal::Decimal;
 
-use super::backdrop::HeatBackdrop;
 use super::bubble_support::rect;
 use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{DepthPass, KeptFlow, depth_layers};
@@ -21,22 +21,22 @@ use super::uncovered::{KeptHeat, Uncovered, newest_book_cells, uncovered_bands, 
 use crate::flow_geometry::{ProjectedLayout, overscan, overscan_reach};
 use crate::viewport::Viewport;
 
-const SYMBOL: &str = "TEST";
-const BAR_MS: i64 = 1_000;
-const BARS: usize = 120;
+pub(super) const SYMBOL: &str = "TEST";
+pub(super) const BAR_MS: i64 = 1_000;
+pub(super) const BARS: usize = 120;
 const WIDTH: f32 = 400.0;
 const PX_PER_BAR: f32 = 10.0;
 
 /// One instrument: its price, tick and how many levels rest each side.
 #[derive(Clone, Copy)]
-struct Asset {
-    price: i64,
+pub(super) struct Asset {
+    pub(super) price: i64,
     tick: Decimal,
     levels: i64,
 }
 
 /// A BTC-like book: tenths of a dollar around 47,000.
-fn btc() -> Asset {
+pub(super) fn btc() -> Asset {
     Asset {
         price: 47_000,
         tick: Decimal::new(1, 1),
@@ -45,7 +45,7 @@ fn btc() -> Asset {
 }
 
 /// A WIN-like book: five points around 165,500.
-fn win() -> Asset {
+pub(super) fn win() -> Asset {
     Asset {
         price: 165_500,
         tick: Decimal::from(5),
@@ -54,12 +54,12 @@ fn win() -> Asset {
 }
 
 impl Asset {
-    fn level(self, ticks: i64, quantity: i64) -> BookLevel {
+    pub(super) fn level(self, ticks: i64, quantity: i64) -> BookLevel {
         let price = Decimal::from(self.price) + self.tick * Decimal::from(ticks);
         BookLevel::new(price, Decimal::from(quantity)).expect("a positive level")
     }
 
-    fn price_range(self) -> (f64, f64) {
+    pub(super) fn price_range(self) -> (f64, f64) {
         let span: f64 = (self.tick * Decimal::from(self.levels + 2))
             .to_string()
             .parse()
@@ -67,7 +67,7 @@ impl Asset {
         (self.price as f64 - span, self.price as f64 + span)
     }
 
-    fn bars(self) -> Vec<Bar> {
+    pub(super) fn bars(self) -> Vec<Bar> {
         (0..BARS as i64)
             .map(|index| {
                 let open_time = BAR_MS * (index + 1);
@@ -89,6 +89,13 @@ impl Asset {
     /// A book captured at the first bar's open and moving every half bar
     /// through the last one.
     fn engine(self) -> BookEngine {
+        let mut engine = self.captured();
+        self.feed(&mut engine, 0..BARS);
+        engine
+    }
+
+    /// An engine whose capture opens with the first bar.
+    pub(super) fn captured(self) -> BookEngine {
         let mut engine = BookEngine::new(SYMBOL);
         engine.set_enabled(true, 1);
         let side = |sign: i64| -> Vec<BookLevel> {
@@ -114,11 +121,14 @@ impl Asset {
             },
             BAR_MS,
         );
-        let last_ms = BAR_MS * (BARS as i64 + 1) - 1;
-        for (step, at_ms) in (BAR_MS + BAR_MS / 2..=last_ms)
-            .step_by((BAR_MS / 2) as usize)
-            .enumerate()
-        {
+        engine
+    }
+
+    /// The book's moves over `bars`, two a bar.
+    pub(super) fn feed(self, engine: &mut BookEngine, bars: std::ops::Range<usize>) {
+        let steps = bars.start * 2..bars.end * 2;
+        for step in steps.skip(usize::from(bars.start == 0)) {
+            let at_ms = BAR_MS + step as i64 * BAR_MS / 2;
             let id = 11 + step as u64;
             let quantity = 3 + (step as i64 % 5);
             let delta = BookDelta::new(id, id, vec![self.level(-1, quantity)], vec![]);
@@ -130,7 +140,6 @@ impl Asset {
             };
             engine.handle_depth_event_at(update, at_ms);
         }
-        engine
     }
 }
 
@@ -168,6 +177,14 @@ fn frame_aged(
         .clone()
 }
 
+/// A pane that has drawn nothing yet.
+fn nothing_kept(screen: &KeptScreen, asset: Asset) -> KeptHeat<'_> {
+    KeptHeat {
+        screen,
+        axis: asset.price_range(),
+    }
+}
+
 fn viewport() -> Viewport {
     let mut viewport = Viewport::new();
     viewport.set_px_per_bar(PX_PER_BAR);
@@ -198,7 +215,7 @@ fn layout<'a>(
 /// holding cells or a gap nor in an uncovered band.
 fn unexplained(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<f32> {
     let history = layout.history_rect();
-    let bands = uncovered_bands(layout, frame, None);
+    let bands = uncovered_bands(layout, frame, &KeptScreen::default());
     let (first, slots) = (frame.first_bar_index, frame.slot_count);
     let projection = &frame.projection;
     let mut holes = Vec::new();
@@ -227,7 +244,7 @@ fn unexplained(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<f32
 }
 
 fn kinds(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<Uncovered> {
-    uncovered_bands(layout, frame, None)
+    uncovered_bands(layout, frame, &KeptScreen::default())
         .iter()
         .map(|band| band.kind)
         .collect()
@@ -292,7 +309,7 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
             let shown = layout(&viewport, BARS, &held);
             assert_eq!(kinds(shown, &held), [kind], "dx {dx}");
             let style = OrderflowRenderStyle::default();
-            let layer = uncovered_depth(shown, &held, &style, None).expect("a band");
+            let layer = uncovered_depth(shown, &held, &style, nothing_kept(&KeptScreen::default(), asset)).expect("a band");
             assert_eq!(texts(&layer.prims).count(), 0, "dx {dx}: no caption");
         }
     }
@@ -309,11 +326,11 @@ fn the_forward_space_carries_the_current_book() {
         let shown = layout(&viewport, BARS, &frame);
         assert_eq!(kinds(shown, &frame), [Uncovered::CarriedBook]);
         assert!(unexplained(shown, &frame).is_empty());
-        let band = uncovered_bands(shown, &frame, None)[0].rect;
+        let band = uncovered_bands(shown, &frame, &KeptScreen::default())[0].rect;
         assert!(band.width() > 150.0, "the band spans the margin: {band:?}");
         let style = OrderflowRenderStyle::default();
         let layer =
-            uncovered_depth(shown, &frame, &style, None).expect("the forward space is drawn");
+            uncovered_depth(shown, &frame, &style, nothing_kept(&KeptScreen::default(), asset)).expect("the forward space is drawn");
         let rows = match &layer.prims[0] {
             ScenePrim::Quads(quads) => quads.0.len(),
             other => panic!("the carried book is one mesh, got {other:?}"),
@@ -352,7 +369,11 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
                 price_range: asset.price_range(),
                 bubbles: None,
                 pixels_per_point: 1.0,
-                kept: KeptFlow::default(),
+                kept: KeptFlow {
+                    held: None,
+                    screen: &KeptScreen::default(),
+                    depth_only_zoom: None,
+                },
             },
             &mut (),
         );
@@ -378,7 +399,7 @@ fn a_book_no_longer_current_is_labelled_not_carried() {
         let shown = layout(&viewport, BARS, &frame);
         let not_current = Uncovered::NoBook(gap_label(BOOK_NOT_CURRENT));
         assert_eq!(kinds(shown, &frame), [not_current]);
-        let layer = uncovered_depth(shown, &frame, &OrderflowRenderStyle::default(), None).unwrap();
+        let layer = uncovered_depth(shown, &frame, &OrderflowRenderStyle::default(), nothing_kept(&KeptScreen::default(), asset)).unwrap();
         assert!(texts(&layer.prims).any(|text| text == gap_label(BOOK_NOT_CURRENT)));
     }
 }
@@ -452,18 +473,20 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
         (win(), SettledAge::Recent),
     ] {
         let mut engine = asset.engine();
-        let mut backdrop = HeatBackdrop::default();
+        let mut screen = KeptScreen::default();
         let mut viewport = viewport();
         let bars = asset.bars();
         // The view's request, and the frame on screen kept, as the pane does.
         let request =
-            |viewport: &Viewport, backdrop: &mut HeatBackdrop, shown: &Arc<VisibleOrderflow>| {
+            |viewport: &Viewport, screen: &mut KeptScreen, shown: &Arc<VisibleOrderflow>| {
                 let window = overscan_of(viewport);
-                backdrop.note_bars(
-                    window.0,
-                    bars[window.0..window.1].iter().map(|bar| bar.open_time),
-                );
-                backdrop.keep(shown);
+                let bars_asked = PaintAsk {
+                    first_slot: window.0,
+                    opens: bars[window.0..window.1].iter().map(|bar| bar.open_time),
+                    bucket: Decimal::ONE,
+                    axis: asset.price_range(),
+                };
+                screen.open_paint(bars_asked, Some(shown));
                 window
             };
         // A slow drag across the whole history first: every bar is drawn.
@@ -471,7 +494,7 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
         for dx in [100.0; 9].into_iter().chain([-100.0; 9]) {
             viewport.pan_pixels(dx, BARS);
             viewport.clamp_to_window(WIDTH, BARS);
-            let window = request(&viewport, &mut backdrop, &shown);
+            let window = request(&viewport, &mut screen, &shown);
             shown = Arc::new(frame(&mut engine, asset, window));
         }
         let before = engine.heat_block_stats();
@@ -479,14 +502,14 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
         for (step, dx) in drags.into_iter().enumerate() {
             viewport.pan_pixels(dx, BARS);
             viewport.clamp_to_window(WIDTH, BARS);
-            let window = request(&viewport, &mut backdrop, &shown);
+            let window = request(&viewport, &mut screen, &shown);
             let row = format!("{:?} {age:?} step {step}", asset.tick);
             let painted = layout(&viewport, BARS, &shown);
-            let bands = uncovered_bands(painted, &shown, Some(&backdrop));
+            let bands = uncovered_bands(painted, &shown, &screen);
             let kinds: Vec<_> = bands.iter().map(|band| band.kind).collect();
             assert!(!kinds.contains(&Uncovered::Pending), "{row}: {bands:?}");
             let kept = KeptHeat {
-                backdrop: &backdrop,
+                screen: &screen,
                 axis: asset.price_range(),
             };
             let kept_bands: Vec<_> = bands
@@ -495,7 +518,7 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
                 .map(|band| band.rect)
                 .collect();
             if !kept_bands.is_empty() {
-                let layer = uncovered_depth(painted, &shown, &style, Some(kept)).expect("drawn");
+                let layer = uncovered_depth(painted, &shown, &style, kept).expect("drawn");
                 let quads = match &layer.prims[0] {
                     ScenePrim::Quads(quads) => &quads.0,
                     other => panic!("{row}: the kept heat is one mesh, got {other:?}"),
@@ -534,7 +557,7 @@ fn a_drag_from_the_live_edge_never_shows_a_bar_loading() {
     use std::time::{Duration, Instant};
     for (asset, px) in [(btc(), 15.0), (btc(), 60.0), (btc(), 120.0), (win(), 60.0)] {
         let mut engine = asset.engine();
-        let mut backdrop = HeatBackdrop::default();
+        let mut screen = KeptScreen::default();
         let mut viewport = viewport();
         let bars = asset.bars();
         let mut cadence = SettledCadence::default();
@@ -564,13 +587,15 @@ fn a_drag_from_the_live_edge_never_shows_a_bar_loading() {
             viewport.pan_pixels(px, BARS);
             viewport.clamp_to_window(WIDTH, BARS);
             let window = overscan_of(&viewport);
-            backdrop.note_bars(
-                window.0,
-                bars[window.0..window.1].iter().map(|bar| bar.open_time),
-            );
-            backdrop.keep(&shown);
+            let bars_asked = PaintAsk {
+                    first_slot: window.0,
+                    opens: bars[window.0..window.1].iter().map(|bar| bar.open_time),
+                    bucket: Decimal::ONE,
+                    axis: asset.price_range(),
+                };
+                screen.open_paint(bars_asked, Some(&shown));
             let painted = layout(&viewport, BARS, &shown);
-            let bands = uncovered_bands(painted, &shown, Some(&backdrop));
+            let bands = uncovered_bands(painted, &shown, &screen);
             assert!(
                 bands.iter().all(|band| band.kind != Uncovered::Pending),
                 "{row}: {bands:?}"
