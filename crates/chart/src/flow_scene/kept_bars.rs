@@ -8,35 +8,35 @@ use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::Quads;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::kept_screen::{BarPicture, KeptMarks, KeptScreen, Shows};
-use quantick_orderflow::projection::MarketTransform;
+use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, MarketTransform};
 
 use super::heatmap::push_heat_cell;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
-use crate::indicator_scene::SceneLayer;
 
 /// Where a kept picture lands: the frame's layout, and the `(low, high)`
 /// price axis painted now, which its rows are moved onto.
 pub(super) type On<'a> = (ProjectedLayout<'a>, (f64, f64));
 
 /// `picture` onto `mesh` over `slots`: a bar's own, or the run of bars it is
-/// carried over. `rows_only` paints just the book carried past its own.
+/// carried over. `past_newest_only` paints just the book carried
+/// past its own.
 fn paint(
     mesh: &mut Quads,
     picture: &BarPicture,
     slots: Range<usize>,
     (layout, axis): On<'_>,
     style: &OrderflowRenderStyle,
-    rows_only: bool,
+    past_newest_only: bool,
 ) {
     let onto = MarketTransform::IDENTITY.onto_axis_from(picture.price_window(), axis);
     let run = (layout.bars_only(slots.start, slots.len())).with_transform(onto);
-    if !rows_only {
+    if !past_newest_only {
         for cell in picture.bands().iter() {
             push_heat_cell(mesh, cell, run, style, (false, false));
         }
     }
-    for row in picture.carried_bands(axis) {
-        push_heat_cell(mesh, &row, run, style, (false, false));
+    for cell in picture.carried_bands() {
+        push_heat_cell(mesh, &cell, run, style, (false, false));
     }
 }
 
@@ -68,7 +68,13 @@ pub(super) fn paint_bars(
                 continue;
             }
         };
+        let painted = mesh.0.len();
         paint(mesh, picture, from..slot, on, style, false);
+        // These bars are painted here only when the frame's book is no longer
+        // the book now, so a book that stood then is carried like any other.
+        if picture.stands_now() {
+            fade(mesh, painted, CARRIED_BOOK_ALPHA);
+        }
     }
     whole
 }
@@ -99,20 +105,23 @@ pub(super) fn hand_over(
         let Some(replaced) = kept.fading_at(slot) else {
             continue;
         };
-        // Scaled as painted: a colour given less alpha before it is
-        // premultiplied adds light, and the bar would flash mid-change.
         let veil = canvas.gamma_multiply(replaced.weight);
         let left = layout.slot_edge_x(slot).max(history.left);
         let right = layout.slot_edge_x(slot + 1).min(history.right);
         mesh.gradient_rect([left, history.top, right, history.bottom], veil, veil);
-        if let Some(old) = replaced.old {
-            let from = mesh.0.len();
-            paint(mesh, old, slot..slot + 1, on, style, false);
-            for quad in &mut mesh.0[from..] {
-                quad.left = quad.left.gamma_multiply(replaced.weight);
-                quad.right = quad.right.gamma_multiply(replaced.weight);
-            }
-        }
+        let from = mesh.0.len();
+        paint(mesh, replaced.old, slot..slot + 1, on, style, false);
+        fade(mesh, from, replaced.weight);
+    }
+}
+
+/// The bands pushed onto `mesh` since it held `from`, at `opacity`. Scaled as
+/// painted: a colour given less alpha before it is premultiplied adds light,
+/// and the bar would flash mid-change.
+fn fade(mesh: &mut Quads, from: usize, opacity: f32) {
+    for quad in &mut mesh.0[from..] {
+        quad.left = quad.left.gamma_multiply(opacity);
+        quad.right = quad.right.gamma_multiply(opacity);
     }
 }
 
@@ -123,72 +132,12 @@ pub(super) fn marks_layout<'a>(run: &KeptMarks, (layout, axis): On<'a>) -> Proje
     (layout.bars_only(run.first_bar_index, run.slot_count)).with_transform(onto)
 }
 
-/// `run`'s bars on `layout`.
+/// `run`'s bars on `layout`'s candle pane.
 pub(super) fn marks_band(run: &KeptMarks, layout: ProjectedLayout<'_>) -> FlowRect {
-    slots_band(&run.slots, layout)
-}
-
-/// The bars in `slots` on `layout`'s candle pane.
-pub(super) fn slots_band(slots: &Range<usize>, layout: ProjectedLayout<'_>) -> FlowRect {
     let history = layout.history_rect();
     FlowRect {
-        left: layout.slot_edge_x(slots.start).max(history.left),
-        right: layout.slot_edge_x(slots.end).min(history.right),
+        left: layout.slot_edge_x(run.slots.start).max(history.left),
+        right: layout.slot_edge_x(run.slots.end).min(history.right),
         ..history
     }
-}
-
-/// What a band draws while its marks change: the layers, each at its opacity.
-pub(super) struct Handover {
-    pub band: FlowRect,
-    pub parts: Vec<(Vec<SceneLayer>, f32)>,
-}
-
-/// `now`, but on each band whose marks change what its [`Handover`] says.
-pub(super) fn crossfaded(now: Vec<SceneLayer>, replaced: Vec<Handover>) -> Vec<SceneLayer> {
-    if replaced.is_empty() {
-        return now;
-    }
-    let part = |layer: &SceneLayer, band: FlowRect, opacity: f32| {
-        let clip = layer.clip.map_or(band, |own| band.intersect(own));
-        clip.is_positive().then(|| {
-            let mut layer = SceneLayer {
-                clip: Some(clip),
-                ..layer.clone()
-            };
-            if opacity < 1.0 {
-                layer.prims.iter_mut().for_each(|prim| prim.fade(opacity));
-            }
-            layer
-        })
-    };
-    let mut layers = vec![];
-    for layer in &now {
-        let mut from = f32::NEG_INFINITY;
-        for Handover { band, .. } in &replaced {
-            let untouched = FlowRect {
-                left: from,
-                right: band.left,
-                ..*band
-            };
-            layers.extend(part(layer, untouched, 1.0));
-            from = band.right;
-        }
-        let rest = replaced.last().map(|last| FlowRect {
-            left: from,
-            right: f32::INFINITY,
-            ..last.band
-        });
-        layers.extend(rest.and_then(|rest| part(layer, rest, 1.0)));
-    }
-    for Handover { band, parts } in &replaced {
-        for (drawn, opacity) in parts {
-            layers.extend(
-                drawn
-                    .iter()
-                    .filter_map(|layer| part(layer, *band, *opacity)),
-            );
-        }
-    }
-    layers
 }

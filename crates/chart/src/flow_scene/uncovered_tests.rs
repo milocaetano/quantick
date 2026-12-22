@@ -10,14 +10,14 @@ use quantick_engine::Bar;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
-use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk};
+use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk, Shows};
 use quantick_orderflow::projection::{BEFORE_CAPTURE, BOOK_NOT_CURRENT, gap_label};
 use rust_decimal::Decimal;
 
-use super::bubble_support::rect;
-use super::pane::{DepthPass, KeptFlow, depth_layers};
+use super::bubble_support::{kept_only, rect};
+use super::pane::{DepthPass, depth_layers};
 use super::uncovered::{
-    KeptHeat, PENDING_DEPTH_LABEL, Uncovered, uncovered_bands, uncovered_depth,
+    KeptHeat, PENDING_DEPTH_LABEL, Uncovered, uncovered_bands, uncovered_depth, uncovered_slots,
 };
 use crate::flow_geometry::{ProjectedLayout, overscan, overscan_reach};
 use crate::viewport::Viewport;
@@ -215,7 +215,7 @@ fn layout<'a>(
 /// holding cells or a gap nor in an uncovered band.
 fn unexplained(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<f32> {
     let history = layout.history_rect();
-    let bands = uncovered_bands(layout, frame, &KeptScreen::default());
+    let bands = uncovered_bands(layout, frame);
     let (first, slots) = (frame.first_bar_index, frame.slot_count);
     let projection = &frame.projection;
     let mut holes = Vec::new();
@@ -244,7 +244,7 @@ fn unexplained(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<f32
 }
 
 fn kinds(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Vec<Uncovered> {
-    uncovered_bands(layout, frame, &KeptScreen::default())
+    uncovered_bands(layout, frame)
         .iter()
         .map(|band| band.kind)
         .collect()
@@ -332,7 +332,7 @@ fn the_forward_space_carries_the_current_book() {
         let shown = layout(&viewport, BARS, &frame);
         assert_eq!(kinds(shown, &frame), [Uncovered::CarriedBook]);
         assert!(unexplained(shown, &frame).is_empty());
-        let band = uncovered_bands(shown, &frame, &KeptScreen::default())[0].rect;
+        let band = uncovered_bands(shown, &frame)[0].rect;
         assert!(band.width() > 150.0, "the band spans the margin: {band:?}");
         let style = OrderflowRenderStyle::default();
         let layer = uncovered_depth(
@@ -380,12 +380,7 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
                 price_range: asset.price_range(),
                 bubbles: None,
                 pixels_per_point: 1.0,
-                kept: KeptFlow {
-                    held: None,
-                    screen: &KeptScreen::default(),
-                    depth_only_zoom: None,
-                    bbo_fade: None,
-                },
+                kept: kept_only(&KeptScreen::default()),
             },
             &mut (),
         );
@@ -523,16 +518,15 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
             let window = request(&viewport, &mut screen, &shown);
             let row = format!("{:?} {age:?} step {step}", asset.tick);
             let painted = layout(&viewport, BARS, &shown);
-            let bands = uncovered_bands(painted, &shown, &screen);
-            let kinds: Vec<_> = bands.iter().map(|band| band.kind).collect();
-            assert!(!kinds.contains(&Uncovered::Pending), "{row}: {bands:?}");
+            let bands = uncovered_bands(painted, &shown);
+            assert_eq!(not_drawn(painted, &shown, &screen), [0_usize; 0], "{row}: {bands:?}");
             let kept = KeptHeat {
                 screen: &screen,
                 axis: asset.price_range(),
             };
             let kept_bands: Vec<_> = bands
                 .iter()
-                .filter(|band| band.kind == Uncovered::Remembered)
+                .filter(|band| band.kind == Uncovered::Pending)
                 .map(|band| band.rect)
                 .collect();
             if !kept_bands.is_empty() {
@@ -555,6 +549,18 @@ fn a_fast_drag_never_blanks_a_bar_already_drawn() {
         let built = engine.heat_block_stats().since(before);
         assert_eq!(built.tiles_built, 0, "{:?} {age:?}: {built:?}", asset.tick);
     }
+}
+
+/// The bars on screen neither `frame` nor an earlier one drew.
+fn not_drawn(
+    layout: ProjectedLayout<'_>,
+    frame: &VisibleOrderflow,
+    screen: &KeptScreen,
+) -> Vec<usize> {
+    let slots = uncovered_slots(layout, frame).into_iter().flatten();
+    slots
+        .filter(|&slot| !matches!(screen.shows(slot), Shows::Drawn(_)))
+        .collect()
 }
 
 /// The slots the pane requests for `viewport`'s view ([`overscan`]).
@@ -613,11 +619,7 @@ fn a_drag_from_the_live_edge_never_shows_a_bar_loading() {
             };
             screen.open_paint(bars_asked, Some(&shown));
             let painted = layout(&viewport, BARS, &shown);
-            let bands = uncovered_bands(painted, &shown, &screen);
-            assert!(
-                bands.iter().all(|band| band.kind != Uncovered::Pending),
-                "{row}: {bands:?}"
-            );
+            assert_eq!(not_drawn(painted, &shown, &screen), [0_usize; 0], "{row}");
             shown = ask(&mut engine, window, frame);
             assert_eq!(
                 (shown.first_bar_index, shown.slot_count),

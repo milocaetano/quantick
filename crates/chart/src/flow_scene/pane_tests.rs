@@ -15,7 +15,7 @@ use quantick_orderflow::{BubbleRenderMode, DotRungMemory, HeatmapCell, LiveEdge,
 use rust_decimal::Decimal;
 
 use super::bubble_support::{
-    cheap_dots, circles, empty_projection, mark, native_config, rect, shapes, style_for,
+    cheap_dots, circles, empty_projection, kept_only, mark, native_config, rect, shapes, style_for,
 };
 use super::context::RenderContext;
 use super::context::TapeProjector;
@@ -139,9 +139,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
                 style: &style,
                 kept: KeptFlow {
                     held,
-                    screen: &KeptScreen::default(),
-                    depth_only_zoom: None,
-                    bbo_fade: None,
+                    ..kept_only(&KeptScreen::default())
                 },
                 tape_live,
                 pointer: None,
@@ -197,9 +195,7 @@ fn a_stretch_a_read_just_added_never_paints_brighter_than_it_settles() {
                 style: &style,
                 kept: KeptFlow {
                     held: Some(&held),
-                    screen: &KeptScreen::default(),
-                    depth_only_zoom: None,
-                    bbo_fade: None,
+                    ..kept_only(&KeptScreen::default())
                 },
                 tape_live: false,
                 pointer: None,
@@ -256,9 +252,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
                     transform: quantick_orderflow::projection::MarketTransform::IDENTITY,
                     fading: None,
                 }),
-                screen: &KeptScreen::default(),
-                depth_only_zoom: None,
-                bbo_fade: None,
+                ..kept_only(&KeptScreen::default())
             },
             tape_live: false,
             pointer: None,
@@ -319,12 +313,7 @@ fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
                 price_range: (0.0, 1.0),
                 bubbles: None,
                 pixels_per_point: 1.0,
-                kept: KeptFlow {
-                    held: None,
-                    screen: &KeptScreen::default(),
-                    depth_only_zoom: None,
-                    bbo_fade: None,
-                },
+                kept: kept_only(&KeptScreen::default()),
             },
             &mut (),
         );
@@ -549,12 +538,7 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
                 price_range: (0.0, 1.0),
                 bubbles: None,
                 pixels_per_point: 1.0,
-                kept: KeptFlow {
-                    held: None,
-                    screen: &KeptScreen::default(),
-                    depth_only_zoom: None,
-                    bbo_fade: None,
-                },
+                kept: kept_only(&KeptScreen::default()),
             },
             &mut (),
         );

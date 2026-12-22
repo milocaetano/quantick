@@ -2,7 +2,8 @@
 //! only way any of it goes.
 //!
 //! The rule: nothing drawn is cleared. It stays, moved with the view, until
-//! what replaces it, and the old fades out as the new fades in. A late worker,
+//! what replaces it; heat and bubbles then fade out as the new fade in, and
+//! reductions and gaps change at once. A late worker,
 //! a pan, a zoom, a new bar, a setting or a tape started over is never a
 //! reason to blank a bar; [`Cleared`] lists the only two there are.
 //!
@@ -40,9 +41,6 @@ const EDGE_EPSILON: f64 = 1e-6;
 const SAME_PLACE: f64 = 1e-3;
 /// How far apart two band strengths may be and still paint one colour.
 const SAME_STRENGTH: f32 = 1.0 / 255.0;
-/// Price windows a frame's outermost row is carried past its rows: any axis
-/// a gesture reaches in one worker build.
-const ROW_CARRY_WINDOWS: f64 = 1_000.0;
 /// The share of a crossfade left past which a bar that changes again keeps
 /// fading out the picture it was fading: most of what shows is still that one.
 const STILL_THE_OLD: u32 = HELD_CROSSFADE_FRAMES / 2;
@@ -86,8 +84,7 @@ pub enum Shows<'a> {
 /// The picture a bar's own replaced, and the share of the change left to show.
 #[derive(Clone, Copy)]
 pub struct Replaced<'a> {
-    /// `None` for a bar that had no picture.
-    pub old: Option<&'a BarPicture>,
+    pub old: &'a BarPicture,
     /// In `(0, 1)`, falling by paint.
     pub weight: f32,
 }
@@ -156,28 +153,32 @@ pub struct KeptMarks {
 impl KeptMarks {
     /// These marks with only the bubbles whose [`mark_name`] `keep` takes.
     fn only(mut self, keep: impl Fn(u64) -> bool) -> Self {
-        let mut bubbles = std::mem::take(&mut self.projection.aggressions);
-        bubbles.retain(|mark| keep(mark_name(&self.projection, mark)));
-        self.projection.aggressions = bubbles;
+        retain_marks(&mut self.projection, keep);
         self
     }
 }
 
-/// A run of bars whose bubbles changed, while those gone fade out and those
-/// new fade in. One the change left alone is in neither.
+/// The bubbles that changed on a run of bars. One the change left alone is in
+/// neither half, and the frame paints it as ever.
 pub struct MarksFade {
-    pub slots: Range<usize>,
     /// The share of the change left to show, in `(0, 1)`.
     pub weight: f32,
-    pub stayed: Option<KeptMarks>,
     pub gone: Option<KeptMarks>,
     pub came: Option<KeptMarks>,
+}
+
+impl MarksFade {
+    /// The names ([`mark_name`]) of those fading in.
+    pub fn arriving(&self) -> impl Iterator<Item = u64> {
+        let came = self.came.iter().map(|came| &came.projection);
+        came.flat_map(|of| of.aggressions.iter().map(|mark| mark_name(of, mark)))
+    }
 }
 
 /// One bar's crossfade: the picture it had, the paints it still shows on, and
 /// which halves of it changed.
 struct Fade {
-    old: Option<BarPicture>,
+    old: BarPicture,
     left: u32,
     changed: Changed,
 }
@@ -189,7 +190,7 @@ impl Fade {
 
     /// The old picture when it was the bar's own: a carried book draws no mark.
     fn drew(&self) -> Option<&BarPicture> {
-        self.old.as_ref().filter(|old| old.carry.is_none())
+        Some(&self.old).filter(|old| old.carry.is_none())
     }
 }
 
@@ -237,6 +238,27 @@ fn mark_name(projection: &HeatmapProjection, mark: &AggressionPrimitive) -> u64 
     name.finish()
 }
 
+/// Drop from `projection` the candles' bubbles whose [`mark_name`] `keep`
+/// refuses.
+pub fn retain_marks(projection: &mut HeatmapProjection, keep: impl Fn(u64) -> bool) {
+    let mut bubbles = std::mem::take(&mut projection.aggressions);
+    bubbles.retain(|mark| mark.live || keep(mark_name(projection, mark)));
+    projection.aggressions = bubbles;
+}
+
+/// `frame` without its tape's prints, which nothing reads off a bar.
+fn without_tape(frame: &VisibleOrderflow) -> VisibleOrderflow {
+    let mut projection = HeatmapProjection::clone(&frame.projection);
+    projection.aggressions.retain(|mark| !mark.live);
+    projection.tape_facts = None;
+    projection.unbuilt_live_marks = None;
+    VisibleOrderflow {
+        projection: Arc::new(projection),
+        tape_overlay: None,
+        ..frame.clone()
+    }
+}
+
 /// Which bubbles `frame` drew on each of its bars, as one number a bar: the
 /// same marks give the same number in every frame.
 fn marks_drawn(frame: &VisibleOrderflow) -> Arc<[u64]> {
@@ -265,7 +287,7 @@ impl BarPicture {
             return self.held_bands();
         };
         // Past a live frame's newest bar the pane shows the book standing now.
-        if side == Side::Newer && self.forming && self.frame.current_book_live {
+        if self.stands_now() {
             let standing = self.frame.newest_book_cells();
             return (standing.map(|cell| HeatmapCell {
                 x0: 0.0,
@@ -286,6 +308,13 @@ impl BarPicture {
             .map(|cell| cell.carried_over((0.0, 1.0)))
             .collect::<Vec<_>>()
             .into()
+    }
+
+    /// Whether the bands are the newest book of a frame that reached the
+    /// newest bar, at the strength it stands at.
+    #[must_use]
+    pub fn stands_now(&self) -> bool {
+        self.carry == Some(Side::Newer) && self.forming
     }
 
     /// The price rows the bands' `y` were placed on.
@@ -325,17 +354,11 @@ impl BarPicture {
             .into()
     }
 
-    /// Whether this frame's rows end short of `axis`, above and below.
-    fn exposed(&self, axis: (f64, f64)) -> (bool, bool) {
-        let onto =
-            MarketTransform::IDENTITY.onto_axis_from(self.frame.projection.price_window, axis);
-        (onto.y(0.0) > EDGE_EPSILON, onto.y(1.0) < 1.0 - EDGE_EPSILON)
-    }
-
     /// Whether `axis` runs past the rows this picture was built over.
     fn is_exposed(&self, axis: (f64, f64)) -> bool {
-        let (above, below) = self.exposed(axis);
-        above || below
+        let onto =
+            MarketTransform::IDENTITY.onto_axis_from(self.frame.projection.price_window, axis);
+        onto.y(0.0) > EDGE_EPSILON || onto.y(1.0) < 1.0 - EDGE_EPSILON
     }
 
     /// Where in the bar's slot its newest book stands: its end, once sealed.
@@ -346,21 +369,21 @@ impl BarPicture {
         held.iter().map(|cell| cell.x1).fold(0.0, f64::max)
     }
 
-    /// The book carried to where the frame has none of this bar's: past its
-    /// newest book in a bar that went on since, and the outermost rows where
-    /// `axis` runs past the frame's.
+    /// The book carried past the frame's newest in a bar that went on since.
     #[must_use]
-    pub fn carried_bands(&self, axis: (f64, f64)) -> Vec<HeatmapCell> {
-        let mut carried = self.outer_rows(axis);
-        if self.cut_short && self.carry.is_none() && !self.has_gap() {
-            let held = self.held_bands();
-            let newest = self.newest_x(&held);
-            if newest < 1.0 - EDGE_EPSILON {
-                let edge = held.iter().filter(|cell| cell.x1 >= newest - EDGE_EPSILON);
-                carried.extend(edge.map(|cell| cell.carried_over((newest, 1.0))));
-            }
+    pub fn carried_bands(&self) -> Vec<HeatmapCell> {
+        if !self.cut_short || self.carry.is_some() || self.has_gap() {
+            return Vec::new();
         }
-        carried
+        let held = self.held_bands();
+        let newest = self.newest_x(&held);
+        if newest >= 1.0 - EDGE_EPSILON {
+            return Vec::new();
+        }
+        (held.iter())
+            .filter(|cell| cell.x1 >= newest - EDGE_EPSILON)
+            .map(|cell| cell.carried_over((newest, 1.0)))
+            .collect()
     }
 
     /// Whether the book was lost for part of this bar.
@@ -369,27 +392,6 @@ impl BarPicture {
         let (x0, x1) = (self.index as f64 / count, (self.index + 1) as f64 / count);
         let mut gaps = self.frame.projection.gaps.iter();
         gaps.any(|gap| gap.lead_span.is_none() && gap.x0 < x1 && gap.x1 > x0)
-    }
-
-    fn outer_rows(&self, axis: (f64, f64)) -> Vec<HeatmapCell> {
-        let (above, below) = self.exposed(axis);
-        if !above && !below {
-            return Vec::new();
-        }
-        let bands = self.bands();
-        let top = (bands.iter()).min_by(|a, b| a.y0.total_cmp(&b.y0));
-        let bottom = (bands.iter()).max_by(|a, b| a.y1.total_cmp(&b.y1));
-        let top = top.filter(|_| above).map(|cell| HeatmapCell {
-            y0: -ROW_CARRY_WINDOWS,
-            y1: cell.y0,
-            ..cell.carried_over((0.0, 1.0))
-        });
-        let bottom = bottom.filter(|_| below).map(|cell| HeatmapCell {
-            y0: cell.y1,
-            y1: ROW_CARRY_WINDOWS,
-            ..cell.carried_over((0.0, 1.0))
-        });
-        top.into_iter().chain(bottom).collect()
     }
 
     /// Whether `next` is the bar `bars` after this one in the same frame.
@@ -442,29 +444,26 @@ impl BarPicture {
                 .all(|window| window.low < cell.price_bucket && cell.price_bucket < window.high)
         };
         let (mine, theirs) = (self.held_bands(), other.held_bands());
-        (mine.iter().filter(shared)).eq_by_look(theirs.iter().filter(shared))
+        eq_by_look(mine.iter().filter(shared), theirs.iter().filter(shared))
     }
 }
 
-/// Two bars' bands compared by what they paint.
-trait EqByLook {
-    fn eq_by_look(self, other: Self) -> bool;
-}
-
-impl<'a, I: Iterator<Item = &'a HeatmapCell>> EqByLook for I {
-    fn eq_by_look(mut self, mut other: Self) -> bool {
-        loop {
-            match (self.next(), other.next()) {
-                (None, None) => return true,
-                (Some(a), Some(b))
-                    if a.side == b.side
-                        && a.price_bucket == b.price_bucket
-                        && (a.x0 - b.x0).abs() <= SAME_PLACE
-                        && (a.x1 - b.x1).abs() <= SAME_PLACE
-                        && (a.intensity - b.intensity).abs() <= SAME_STRENGTH
-                        && (a.alpha - b.alpha).abs() <= SAME_STRENGTH => {}
-                _ => return false,
-            }
+/// Whether two bars' bands paint alike.
+fn eq_by_look<'a>(
+    mut mine: impl Iterator<Item = &'a HeatmapCell>,
+    mut theirs: impl Iterator<Item = &'a HeatmapCell>,
+) -> bool {
+    loop {
+        match (mine.next(), theirs.next()) {
+            (None, None) => return true,
+            (Some(a), Some(b))
+                if a.side == b.side
+                    && a.price_bucket == b.price_bucket
+                    && (a.x0 - b.x0).abs() <= SAME_PLACE
+                    && (a.x1 - b.x1).abs() <= SAME_PLACE
+                    && (a.intensity - b.intensity).abs() <= SAME_STRENGTH
+                    && (a.alpha - b.alpha).abs() <= SAME_STRENGTH => {}
+            _ => return false,
         }
     }
 }
@@ -491,7 +490,18 @@ impl KeptScreen {
             self.keep(frame);
         }
         self.advance(ask.axis);
-        published.cloned().or_else(|| self.stand_in())
+        let Some(frame) = published else {
+            return self.stand_in();
+        };
+        // Older bars loaded in front move the bars of a frame read before.
+        let first = (self.frames.first()).and_then(|kept| usize::try_from(kept.base?).ok());
+        Some(match first {
+            Some(first) if first != frame.first_bar_index => Arc::new(VisibleOrderflow {
+                first_bar_index: first,
+                ..VisibleOrderflow::clone(frame)
+            }),
+            _ => Arc::clone(frame),
+        })
     }
 
     /// The pane paints no flow layer: nothing is fading on it.
@@ -525,9 +535,15 @@ impl KeptScreen {
     pub fn fading_at(&self, slot: usize) -> Option<Replaced<'_>> {
         let fade = self.fades.get(&self.pictured(slot)?.0)?;
         fade.changed.heat.then(|| Replaced {
-            old: fade.old.as_ref(),
+            old: &fade.old,
             weight: fade.weight(),
         })
+    }
+
+    /// The frame standing in for one the worker owes, once painted.
+    #[must_use]
+    pub fn standing_in(&self) -> Option<&Arc<VisibleOrderflow>> {
+        self.stand_in.as_ref().map(|(.., cut)| cut)
     }
 
     /// Whether a replaced picture still fades out, so the shell paints again.
@@ -578,6 +594,15 @@ impl KeptScreen {
                 !span.is_some_and(|span| span.0 <= older.0 && older.1 <= span.1)
             })
         });
+        // One the newer does not cover stays for its bars alone.
+        if let Some(older) = self.frames.first_mut() {
+            let mut bars = without_tape(&older.frame);
+            let edge = bar_slots(&bars) as f64 / bars.slot_count.max(1) as f64;
+            let projection = Arc::make_mut(&mut bars.projection);
+            let on_bars = |cell: &&HeatmapCell| cell.x0 < edge - EDGE_EPSILON || cell.current_book;
+            projection.cells = Arc::new(projection.cells.iter().filter(on_bars).cloned().collect());
+            older.frame = Arc::new(bars);
+        }
         self.frames.insert(0, kept);
         while self.frames.len() > KEPT_FRAMES {
             let gone = self.spare_frame();
@@ -623,22 +648,20 @@ impl KeptScreen {
     /// it names no bar requested.
     fn stand_in(&mut self) -> Option<Arc<VisibleOrderflow>> {
         let Kept { frame, base, .. } = self.frames.first()?;
-        let first = usize::try_from((*base)?).ok()?;
+        let first = base.and_then(|base| usize::try_from(base).ok());
+        let Some(first) = first else {
+            self.stand_in = None;
+            return None;
+        };
         if let Some((of, at, cut)) = &self.stand_in
             && Arc::ptr_eq(of, frame)
             && *at == first
         {
             return Some(Arc::clone(cut));
         }
-        let mut projection = HeatmapProjection::clone(&frame.projection);
-        projection.aggressions.retain(|mark| !mark.live);
-        projection.tape_facts = None;
-        projection.unbuilt_live_marks = None;
         let cut = Arc::new(VisibleOrderflow {
-            projection: Arc::new(projection),
             first_bar_index: first,
-            tape_overlay: None,
-            ..VisibleOrderflow::clone(frame)
+            ..without_tape(frame)
         });
         self.stand_in = Some((Arc::clone(frame), first, Arc::clone(&cut)));
         Some(cut)
@@ -669,13 +692,12 @@ impl KeptScreen {
             })
         });
         for (bar, was, now) in pairs() {
-            let changed = was.as_ref().map_or(
-                Changed {
-                    heat: true,
-                    marks: now.carry.is_none(),
-                },
-                |was| replaced(was, now, axis, restyled),
-            );
+            // A bar with no picture was painted by a frame of other bars, or
+            // by none: there is nothing of its own to fade.
+            let Some(was) = was else {
+                continue;
+            };
+            let changed = replaced(was, now, axis, restyled);
             if !changed.heat && !changed.marks {
                 continue;
             }
@@ -891,10 +913,8 @@ impl KeptScreen {
                 let (was, now) = (names(&old), names(&new));
                 MarksFade {
                     weight: fade.weight(),
-                    stayed: new.clone().map(|new| new.only(|name| was.contains(&name))),
                     came: new.map(|new| new.only(|name| !was.contains(&name))),
                     gone: old.map(|old| old.only(|name| !now.contains(&name))),
-                    slots,
                 }
             })
             .collect()

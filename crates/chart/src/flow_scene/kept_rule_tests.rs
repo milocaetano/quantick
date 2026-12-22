@@ -1,9 +1,9 @@
-//! The rule of [`KeptScreen`], held for every layer it keeps
-//! ([`FlowLayer::kept_by`]): through every gesture and event a trader makes on
-//! the trail, in every look its prints and its book have, on every surface, with
-//! a tape beside it or none, its right edge live or held, and a worker answering frames late, no bar already drawn is
-//! left blank, none flashes brighter than it settles, and each settles on the
-//! exact picture a pane that never moved draws.
+//! The rule of [`KeptScreen`]: through every gesture and event a trader makes
+//! on the trail, in every look its prints and its book have, on every surface,
+//! with a tape beside it or none, its right edge live or held, and a worker
+//! answering frames late, no bar already drawn is left blank, no bubble is
+//! lost or cut at a bar's edge, none flashes brighter than it settles, and
+//! each settles on the exact picture a pane that never moved draws.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,24 +11,24 @@ use std::sync::Arc;
 
 use quantick_appearance::scene::testkit::FixedMeasure;
 use quantick_appearance::scene::{Ink, ScenePrim};
-use quantick_engine::{Side, Trade};
+use quantick_engine::{Bar, Side, Trade};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
+use quantick_orderflow::frame_stages::FrameStage;
 use quantick_orderflow::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE};
 use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk};
 use quantick_orderflow::projection::{
     HELD_CROSSFADE_FRAMES, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
 };
 use quantick_orderflow::{
-    BubbleRenderMode, DisplayGrouping, DotRungMemory, HeatProfile, HeatmapConfig,
+    BubbleRenderMode, DisplayGrouping, DotRungMemory, HeatProfile, HeatmapConfig, HeatmapProjection,
 };
 use rust_decimal::Decimal;
 
-use super::bubble_support::rect;
+use super::bubble_support::{kept_only, rect};
 use super::context::TapeProjector;
 use super::pane::{
-    BubblePass, DepthPass, FlowLayer, KeptBy, KeptFlow, TapeMemory, bubble_layers,
-    named_depth_layers, painted_bubbles,
+    BubblePass, DepthPass, TapeMemory, bubble_layers, named_depth_layers, painted_bubbles,
 };
 use super::uncovered_tests::{Asset, BAR_MS, btc, win};
 use crate::flow_geometry::{ProjectedLayout, overscan, overscan_reach};
@@ -137,6 +137,20 @@ struct Seen {
     forming: usize,
 }
 
+impl Seen {
+    /// The same picture with `bars` more in front.
+    fn moved(self, bars: usize) -> Self {
+        let slots =
+            |of: BTreeMap<usize, f32>| of.into_iter().map(|(at, v)| (at + bars, v)).collect();
+        Self {
+            ink: slots(self.ink),
+            bubbles: self.bubbles.into_iter().map(|at| at + bars).collect(),
+            marks: slots(self.marks),
+            forming: self.forming + bars,
+        }
+    }
+}
+
 /// What happens to the pane before one paint.
 #[derive(Clone, Copy)]
 enum Step {
@@ -154,6 +168,10 @@ enum Step {
     /// The worker's frame withheld, as a tape started over does.
     FrameOwed,
     Surface([u8; 4]),
+    /// Older bars, as many, loaded in front of those held.
+    Prepend(usize),
+    /// The same trades in bars twice as long.
+    Regroup,
     /// Hidden while the market goes on, then shown again.
     TabAway(usize),
     Wait,
@@ -176,6 +194,12 @@ struct Pane {
     reading: Option<(Arc<VisibleOrderflow>, usize)>,
     published: Option<Arc<VisibleOrderflow>>,
     owed: bool,
+    /// Bars loaded in front of those the asset records.
+    older: usize,
+    /// The asset's bars in one of the pane's.
+    per_bar: usize,
+    /// The frame of other bars on screen until the worker reads these.
+    foreign: Option<Arc<VisibleOrderflow>>,
 }
 
 fn trade(asset: Asset, bar: usize) -> Trade {
@@ -224,6 +248,9 @@ impl Pane {
             reading: None,
             published: None,
             owed: false,
+            older: 0,
+            per_bar: 1,
+            foreign: None,
         };
         for _ in 0..HELD_CROSSFADE_FRAMES + 3 {
             pane.paint();
@@ -236,10 +263,28 @@ impl Pane {
         self.view.viewport.visible_range(TRAIL, self.view.total)
     }
 
+    fn bars(&self) -> Vec<Bar> {
+        let recorded = self.asset.bars();
+        let older = (0..self.older).map(|at| {
+            let open_time = recorded[0].open_time - BAR_MS * (self.older - at) as i64;
+            Bar {
+                open_time,
+                close_time: open_time + BAR_MS - 1,
+                ..recorded[0].clone()
+            }
+        });
+        let bars: Vec<_> = older.chain(recorded.iter().cloned()).collect();
+        let joined = bars.chunks(self.per_bar).map(|joined| Bar {
+            close_time: joined.last().expect("a bar").close_time,
+            ..joined[0].clone()
+        });
+        joined.collect()
+    }
+
     fn request(&self) -> ProjectionRequest {
         let (start, end) = self.visible();
         let (start, end) = overscan(start, end, self.view.total);
-        let bars = self.asset.bars();
+        let bars = self.bars();
         let newest = end == self.view.total;
         ProjectionRequest {
             timeline_revision: self.view.total as u64,
@@ -284,6 +329,16 @@ impl Pane {
                 feed(self.asset, &mut self.engine, new.clone());
                 feed(self.asset, &mut self.settled, new.clone());
                 view.total = new.end;
+            }
+            Step::Prepend(bars) => {
+                self.older += bars;
+                view.total += bars;
+            }
+            Step::Regroup => {
+                self.per_bar = 2;
+                view.total = view.total.div_ceil(2);
+                self.foreign = self.published.clone();
+                self.reading = None;
             }
             Step::Grouping(multiple) => {
                 self.config.display_grouping = DisplayGrouping::Multiple(multiple);
@@ -364,7 +419,7 @@ fn layers(
     config: &HeatmapConfig,
     frame: &VisibleOrderflow,
     kept: &KeptScreen,
-) -> Vec<(FlowLayer, SceneLayer)> {
+) -> Vec<(FrameStage, SceneLayer)> {
     let layout = layout(view, frame);
     let style = OrderflowRenderStyle::from_config(config, view.canvas);
     let mut layers = named_depth_layers(
@@ -372,12 +427,7 @@ fn layers(
             frame,
             layout,
             style: &style,
-            kept: KeptFlow {
-                held: None,
-                screen: kept,
-                depth_only_zoom: None,
-                bbo_fade: None,
-            },
+            kept: kept_only(kept),
             tape_live: view.tape_live,
             pointer: None,
             bbo_lines: false,
@@ -412,7 +462,7 @@ fn layers(
     layers.extend(
         bubbles
             .into_iter()
-            .map(|layer| (FlowLayer::CandleBubbles, layer)),
+            .map(|layer| (FrameStage::Bubbles, layer)),
     );
     layers
 }
@@ -421,23 +471,25 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
     let layout = layout(view, frame);
     let (heat, rest): (Vec<_>, Vec<_>) = layers(view, config, frame, kept)
         .into_iter()
-        .partition(|(named, _)| matches!(named, FlowLayer::CandleHeat | FlowLayer::KeptHeat));
+        .partition(|(named, _)| matches!(named, FrameStage::HeatCells | FrameStage::Coverage));
     let heat: Vec<_> = heat.into_iter().map(|(_, layer)| layer).collect();
     let marks: Vec<(f32, f32)> = (rest.iter())
         .flat_map(|(_, layer)| layer.prims.iter().map(move |prim| (layer.clip, prim)))
         .filter_map(|(clip, prim)| {
-            let ([x, y], color) = match prim {
-                ScenePrim::Circle(at, _, Ink::Rgba(fill)) => (*at, *fill),
+            let ([x, y], half, color) = match prim {
+                ScenePrim::Circle(at, radius, Ink::Rgba(fill)) => (*at, *radius, *fill),
                 ScenePrim::Mesh(mesh) => {
                     let xs = mesh.vertices.iter().map(|([x, _], _)| *x);
                     let (low, high) = (xs.clone().fold(f32::MAX, f32::min), xs.fold(0.0, f32::max));
                     let ([_, y], color) = *mesh.vertices.first()?;
-                    ([(low + high) / 2.0, y], color)
+                    ([(low + high) / 2.0, y], (high - low) / 2.0, color)
                 }
                 _ => return None,
             };
+            // Cut only by the pane, never at a bar's edge.
             let shown = clip.is_none_or(|clip| {
-                clip.left <= x && x < clip.right && clip.top <= y && y < clip.bottom
+                let whole = clip.left <= (x - half).max(0.0) && (x + half).min(TRAIL) <= clip.right;
+                whole && clip.left <= x && x < clip.right && clip.top <= y && y < clip.bottom
             });
             shown.then(|| (x, f32::from(color.to_array()[3]) / 255.0))
         })
@@ -556,6 +608,8 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
             vec![Surface(LIGHT), Pan(150.0), Surface(DARK), Surface(LIT)],
         ),
         ("tab away", vec![TabAway(8)]),
+        ("older bars loaded", vec![Pan(150.0), Prepend(50), Wait]),
+        ("other bars", vec![Regroup]),
     ]
 }
 
@@ -578,6 +632,19 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
         // through late may leave it on other rows than a fresh pane's.
         let own = pane.published.clone().expect("a frame");
         let own = see(&pane.view, &pane.config, &own, &KeptScreen::default());
+        if let Step::Prepend(bars) = step {
+            last = last.moved(bars);
+            drawn = drawn.into_iter().map(|slot| slot + bars).collect();
+        }
+        // Until the worker reads other bars, the pane shows those it had.
+        if let (Some(foreign), Some(shown)) = (&pane.foreign, &pane.published) {
+            if Arc::ptr_eq(foreign, shown) {
+                continue;
+            }
+            pane.foreign = None;
+            last = Seen::default();
+            drawn.clear();
+        }
         judged += 1;
         let restyled = matches!(
             step,
@@ -685,8 +752,7 @@ fn nothing_drawn_on_the_trail_is_ever_cleared() {
     );
 }
 
-/// Each layer the screen keeps is painted on the bars a frame lacks: a layer
-/// that says [`KeptBy::Screen`] and paints none there fails here.
+/// Each layer the screen keeps is painted on the bars a frame lacks.
 #[test]
 fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
     let mut pane = Pane::open((btc(), 0, (0.0, true), DARK), Look::Prints, HEATS[0]);
@@ -747,11 +813,19 @@ fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
         "{framed:?} covers {:?}",
         pane.visible()
     );
-    for layer in FlowLayer::ALL {
-        let own = matches!(layer, FlowLayer::CandleHeat);
-        if layer.kept_by() == KeptBy::Screen && !own {
-            let painted = (seen.iter()).any(|(named, at)| *named == layer && !at.prims.is_empty());
-            assert!(painted, "{layer:?} is not kept");
-        }
+    for stage in [
+        FrameStage::Coverage,
+        FrameStage::Bubbles,
+        FrameStage::LiquidityEvents,
+    ] {
+        let painted = (seen.iter()).any(|(named, at)| *named == stage && !at.prims.is_empty());
+        assert!(painted, "{stage:?}: nothing kept");
     }
+    let marks = pane.kept.marks(framed.end..pane.visible().1);
+    let kept = |held: fn(&HeatmapProjection) -> bool| marks.iter().any(|run| held(&run.projection));
+    assert!(kept(|of| !of.gaps.is_empty()), "no gap kept");
+    assert!(
+        kept(|of| of.liquidity_events.iter().next().is_some()),
+        "no reduction kept"
+    );
 }

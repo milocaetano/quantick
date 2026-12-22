@@ -30,12 +30,11 @@ settled and live halves took; their numbers reach the diagnostic counters and
 never an output.
 
 **Nothing drawn is ever cleared.** What a pane shows stays, moved with the
-view, until its replacement is there, and the old fades out as the new fades
-in. `kept_screen::KeptScreen` owns that for the candles' side and is the only
-way any of it goes (`Cleared`, two reasons). A new layer names itself in
-`quantick-chart`'s `FlowLayer` and says who keeps it (`kept_by`); the painters
-take the screen by reference, so a pane cannot paint without one. The tape
-still keeps its own (`PlacedPastHeat`, `MovingTape`).
+view, until its replacement is there; heat and bubbles then crossfade,
+reductions and gaps change at once. `kept_screen::KeptScreen` owns that for
+the candles' side and is the only way any of it goes (`Cleared`, two reasons);
+the painters take it by reference, so a pane cannot paint without one. The
+tape still keeps its own (`PlacedPastHeat`, `MovingTape`).
 
 Drawn heat never changes colour. A band is coloured on the book's heat
 scale (the core's `history/heat_scale.rs`) in force when it began: a step function of

@@ -1384,7 +1384,7 @@ fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
         bucket: Decimal::ONE,
         axis: (0.0, 1.0),
     };
-    let stays = |view: &mut OrderflowView| view.kept.open_paint(ask(), None).is_some();
+    let stays = |view: &mut OrderflowPane<TestThreads>| view.kept.open_paint(ask(), None).is_some();
     view.kept.open_paint(ask(), Some(&frame));
     assert!(
         stays(&mut view),

@@ -237,7 +237,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The frame the chart most recently painted ([`PaneTape::drawn`]).
     #[must_use]
     pub fn drawn_frame(&self) -> Option<&std::sync::Arc<VisibleOrderflow>> {
-        self.pane_tape.drawn(self.published.frame.as_ref())
+        let published = self.published.frame.as_ref();
+        (self.pane_tape).drawn(published.or_else(|| self.kept.standing_in()))
     }
 
     /// The tape's memories the bubble painter places prints through: its
