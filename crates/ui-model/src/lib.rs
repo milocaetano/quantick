@@ -249,6 +249,8 @@ macro_rules! models {
         $effects:path, $slot:ident $(| $additional_slot:ident)*, $dispatch:ident; )* }) => {
         $($(#[$model_attr])* #[path = $model_file] pub mod $model;)*
         /// Typed host effects can grow when a new catalog row docks.
+        /// One variant per row of `catalog.rs` (`field: Tag => ...`); grep `Tag =>`.
+        /// Hand-written extras: PaperPanel, Hand.
         #[non_exhaustive]
         #[derive(Debug, PartialEq)]
         pub enum HostEffect {

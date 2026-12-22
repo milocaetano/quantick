@@ -204,7 +204,7 @@ fn the_hosts_stop_check_ends_a_call_out_of_time_inside_a_builtin() {
     asks.set(Some(0));
     assert_eq!(
         script.call("spin", &Value::Null, LIMITS.fuel),
-        Err(ScriptFault::OutOfTime),
+        Err(ScriptFault::OutOfTime { measured: None }),
         "told while inside builtins"
     );
     asks.set(None);

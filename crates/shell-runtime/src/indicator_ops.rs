@@ -45,22 +45,17 @@ pub fn add_library_script_at<S: TabShell>(
     added.attachment.map(IndicatorEdit::Attached)
 }
 
-/// What a toolbar indicator act runs as the trader's hand.
-pub enum HandIndicator {
-    /// The call an agent reaches for the same act.
-    Call(Invoke),
-    /// The layout edit no call expresses, applied as before: a hide on a slot
-    /// that is not saved or not loaded, a removal of one neither saved nor
-    /// an operator's overlay.
-    Edit(IndicatorEdit),
-}
+/// The call an agent reaches for an act by hand, or the layout edit no call
+/// expresses, applied by its owner: a hide on a slot that is not saved or not
+/// loaded, a removal of one neither saved nor an operator's overlay.
+type CallOrEdit = Result<Invoke, IndicatorEdit>;
 
 /// What toolbar indicator act `action` runs, on the active tab's focused
 /// pane; `None` for any other act. A hide flips what the pane shows now.
 pub fn toolbar_act<S: TabShell>(
     runtime: &mut WorkspaceRuntime<S>,
     action: &ToolbarAction,
-) -> Option<HandIndicator> {
+) -> Option<CallOrEdit> {
     let at = (
         runtime.tabs.active_id(),
         runtime.active_tab().focused_side(),
@@ -69,7 +64,7 @@ pub fn toolbar_act<S: TabShell>(
     match *action {
         ToolbarAction::AddNative(id) => {
             let pane_id = runtime.active_tab().focused_pane().id;
-            Some(HandIndicator::Call(native::add(at.0, pane_id, id)))
+            Some(Ok(native::add(at.0, pane_id, id)))
         }
         ToolbarAction::ToggleIndicatorHidden(s) => {
             pane_act(runtime, at, LegendAction::ToggleHidden(slot(s)))
@@ -86,7 +81,7 @@ pub fn pane_act<S: TabShell>(
     runtime: &mut WorkspaceRuntime<S>,
     (tab, side): (u64, PaneSide),
     action: LegendAction,
-) -> Option<HandIndicator> {
+) -> Option<CallOrEdit> {
     let pane = runtime.tabs.by_id(tab)?.pane(side);
     let pane_id = pane.id;
     let registry = &runtime.indicators.registry;
@@ -110,7 +105,7 @@ pub fn pane_act<S: TabShell>(
                     else {
                         return None;
                     };
-                    return Some(HandIndicator::Edit(edit));
+                    return Some(Err(edit));
                 }
             }
         }
@@ -128,12 +123,12 @@ pub fn pane_act<S: TabShell>(
             } else if matches!(operator, Ok(Some(owner)) if owner == target) {
                 script::detach(slot)
             } else {
-                return Some(HandIndicator::Edit(IndicatorEdit::Remove(target)));
+                return Some(Err(IndicatorEdit::Remove(target)));
             }
         }
         _ => return None,
     };
-    Some(HandIndicator::Call(call))
+    Some(Ok(call))
 }
 
 /// What a legend action on pane `side` of `tab` does: the outcome the
@@ -145,8 +140,8 @@ pub fn legend_step<S: TabShell>(
     action: LegendAction,
 ) -> (LegendOutcome, Option<Invoke>) {
     match pane_act(runtime, at, action) {
-        Some(HandIndicator::Call(call)) => (LegendOutcome::None, Some(call)),
-        Some(HandIndicator::Edit(edit)) => (LegendOutcome::Edit(edit), None),
+        Some(Ok(call)) => (LegendOutcome::None, Some(call)),
+        Some(Err(edit)) => (LegendOutcome::Edit(edit), None),
         None => (apply_legend_action(runtime, at.0, at.1, action), None),
     }
 }

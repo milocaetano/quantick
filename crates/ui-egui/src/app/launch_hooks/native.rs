@@ -61,7 +61,7 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
         let tab = runtime.active_tab_mut();
         match op {
             Op::Call((id, input)) => {
-                desk.run_hook_action(
+                _ = desk.run_hook_action(
                     id,
                     input,
                     quantick_control_wire::local_invoke::ActionOrigin::LaunchHook,

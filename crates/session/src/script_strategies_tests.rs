@@ -9,7 +9,7 @@ use quantick_trading::{Command, EntryKind, Order, OrderId, OrderRole, VenueEvent
 use rust_decimal::Decimal;
 
 use crate::script_strategies::{
-    OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
+    ArmSpec, OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
 };
 use crate::strategies::{DRAWING_REMOVED, LiveClose, Print, TabStrategies};
 use crate::strategies_tests::{DrawingId, RecordingPort};
@@ -67,10 +67,10 @@ fn arm_side(
         script,
         source,
         runtime: None,
-        side,
-        place,
-        action: SignalAction::Alarm,
-        repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
+        spec: ArmSpec {
+            placement: place,
+            ..ArmSpec::alarm(side)
+        },
     };
     strategies.arm_script(request, |_| warmup)
 }
@@ -344,10 +344,10 @@ fn script_order_quantity_follows_its_setting() {
             script: "steady.pine",
             source: ALWAYS_RINGS,
             runtime: None,
-            side: Side::Buy,
-            place: ScriptPlacement::Anywhere,
-            action: SignalAction::Order(order),
-            repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
+            spec: ArmSpec {
+                action: SignalAction::Order(order),
+                ..ArmSpec::alarm(Side::Buy)
+            },
         };
         let reading = strategies.arm_script(request, |_| Vec::new());
         assert_eq!(
@@ -400,10 +400,10 @@ fn a_ticket_order_holds_while_the_ticket_says_nothing() {
         script: "steady.pine",
         source: ALWAYS_RINGS,
         runtime: None,
-        side: Side::Buy,
-        place: ScriptPlacement::Anywhere,
-        action: SignalAction::Order(order),
-        repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
+        spec: ArmSpec {
+            action: SignalAction::Order(order),
+            ..ArmSpec::alarm(Side::Buy)
+        },
     };
     strategies
         .arm_script(request, |_| Vec::new())
@@ -488,10 +488,11 @@ fn every_way_an_order_script_ends_sweeps_its_pending_entry() {
             script: "steady.pine",
             source: ALWAYS_RINGS,
             runtime: None,
-            side: Side::Buy,
-            place,
-            action: order,
-            repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
+            spec: ArmSpec {
+                placement: place,
+                action: order,
+                ..ArmSpec::alarm(Side::Buy)
+            },
         };
         strategies
             .arm_script(request, |_| Vec::new())
@@ -553,14 +554,14 @@ fn an_order_with_no_size_or_a_negative_distance_is_refused() {
             script: "steady.pine",
             source: ALWAYS_RINGS,
             runtime: None,
-            side: Side::Buy,
-            place: ScriptPlacement::Anywhere,
-            action: SignalAction::Order(SignalOrder {
-                quantity: OrderQuantity::Fixed(quantity),
-                stop,
-                gain: Decimal::ONE,
-            }),
-            repeat: crate::script_strategies::RepeatPolicy::OncePerBar,
+            spec: ArmSpec {
+                action: SignalAction::Order(SignalOrder {
+                    quantity: OrderQuantity::Fixed(quantity),
+                    stop,
+                    gain: Decimal::ONE,
+                }),
+                ..ArmSpec::alarm(Side::Buy)
+            },
         };
         let refused = strategies.arm_script(request, |_| Vec::new());
         assert!(refused.is_err(), "{quantity} / {stop}");

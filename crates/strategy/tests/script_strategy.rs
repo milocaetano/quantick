@@ -6,7 +6,7 @@
 use quantick_engine::{Bar, Side};
 use quantick_strategy::runner::StrategyPort;
 use quantick_strategy::script::{
-    ArmRefusal, ResolvedPlacement, Script, ScriptInstance, ScriptPlacement, ScriptState,
+    ArmRefusal, ArmSpec, ResolvedPlacement, Script, ScriptInstance, ScriptPlacement, ScriptState,
 };
 use quantick_strategy::{DisarmReason, Region, SignalAction};
 use quantick_trading::{Command, VenueEvent};
@@ -48,7 +48,11 @@ fn bull_flip() -> [(Bar, Option<Decimal>); 2] {
 
 fn arm(source: &str, side: Side, placement: ScriptPlacement<Drawing>) -> ScriptInstance<Drawing> {
     let script = Script::load("test.pine", source).expect("the script arms");
-    ScriptInstance::arm(1, &script, side, placement, &[], SignalAction::Alarm)
+    let spec = ArmSpec {
+        placement,
+        ..ArmSpec::alarm(side)
+    };
+    ScriptInstance::arm(1, &script, spec, &[])
 }
 
 /// Feed one closed bar, resolving a region placement to `region`; answers
@@ -58,7 +62,7 @@ fn ring(
     (bar, poc): &(Bar, Option<Decimal>),
     region: Region,
 ) -> bool {
-    let resolved = instance.placement.resolve(|_| Some((region, true)));
+    let resolved = instance.spec().placement.resolve(|_| Some((region, true)));
     instance
         .on_closed_bar(bar, *poc, resolved.as_ref(), &mut Account::default(), 0)
         .is_some()
@@ -87,14 +91,15 @@ fn script_instance_defaults_to_alarm_only() {
     let mut instance: ScriptInstance<Drawing> = ScriptInstance::arm(
         1,
         &script,
-        Side::Buy,
-        ScriptPlacement::Anywhere,
+        ArmSpec {
+            action: SignalAction::default(),
+            ..ArmSpec::alarm(Side::Buy)
+        },
         &[],
-        SignalAction::default(),
     );
     assert_eq!(instance.action(), SignalAction::Alarm);
     let mut account = Account::default();
-    let resolved = instance.placement.resolve(|_| None);
+    let resolved = instance.spec().placement.resolve(|_| None);
     let rang = instance.on_closed_bar(
         &brick(0, "100", "101"),
         None,
@@ -325,14 +330,8 @@ fn an_error_during_warmup_disarms_at_arm_time() {
     let history: Vec<_> = (0..4)
         .map(|index| (brick(index, "100", "101"), None))
         .collect();
-    let instance: ScriptInstance<Drawing> = ScriptInstance::arm(
-        1,
-        &script,
-        Side::Buy,
-        ScriptPlacement::Anywhere,
-        &history,
-        SignalAction::Alarm,
-    );
+    let instance: ScriptInstance<Drawing> =
+        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), &history);
     assert!(
         matches!(instance.state(), ScriptState::Disarmed { reason } if reason.starts_with("PINE_LOOP_BUDGET line 6:")),
         "{:?}",
@@ -346,14 +345,8 @@ fn warmup_feeds_the_script_without_ringing_for_history() {
     let history: Vec<_> = (0..3)
         .map(|index| (brick(index, "100", "101"), None))
         .collect();
-    let mut instance: ScriptInstance<Drawing> = ScriptInstance::arm(
-        1,
-        &script,
-        Side::Buy,
-        ScriptPlacement::Anywhere,
-        &history,
-        SignalAction::Alarm,
-    );
+    let mut instance: ScriptInstance<Drawing> =
+        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), &history);
     let unused = Region::new(Decimal::ZERO, Decimal::ONE);
     assert!(ring(&mut instance, &(brick(3, "100", "101"), None), unused));
 }
@@ -397,10 +390,8 @@ fn a_warmup_with_footprints_lets_the_first_live_brick_flip() {
     let mut warmed: ScriptInstance<Drawing> = ScriptInstance::arm(
         1,
         &script,
-        Side::Buy,
-        ScriptPlacement::Anywhere,
+        ArmSpec::alarm(Side::Buy),
         std::slice::from_ref(&down),
-        SignalAction::Alarm,
     );
     assert!(
         !warmed.armed().status_line().contains("Bull flip"),
@@ -415,10 +406,8 @@ fn a_warmup_with_footprints_lets_the_first_live_brick_flip() {
     let mut blind: ScriptInstance<Drawing> = ScriptInstance::arm(
         2,
         &script,
-        Side::Buy,
-        ScriptPlacement::Anywhere,
+        ArmSpec::alarm(Side::Buy),
         &[(down.0.clone(), None)],
-        SignalAction::Alarm,
     );
     assert!(
         !ring(&mut blind, &up, unused),
@@ -429,14 +418,8 @@ fn a_warmup_with_footprints_lets_the_first_live_brick_flip() {
 #[test]
 fn a_flip_during_warmup_is_not_the_status() {
     let script = Script::load("renko_poc_flip.pine", RENKO_POC_FLIP).expect("arms");
-    let instance: ScriptInstance<Drawing> = ScriptInstance::arm(
-        1,
-        &script,
-        Side::Buy,
-        ScriptPlacement::Anywhere,
-        &bull_flip(),
-        SignalAction::Alarm,
-    );
+    let instance: ScriptInstance<Drawing> =
+        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), &bull_flip());
     let status = instance.armed().status_line();
     assert!(status.contains("waiting for bars"), "{status}");
 }

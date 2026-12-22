@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use quantick_control::error::ControlError;
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
+use quantick_indicators::script_runtime::ScriptLanguage;
 use quantick_session::script_strategies::{
     OrderQuantity, ScriptPlacement, SignalAction, SignalOrder,
 };
@@ -345,7 +346,10 @@ impl StrategyWindow {
             id: row.id,
             asset,
             page,
-            save_name: format!("{} copy", row.name.trim_end_matches(".pine")),
+            save_name: format!(
+                "{} copy",
+                ScriptLanguage::stem(&row.name).unwrap_or(&row.name)
+            ),
             detail: None,
         }
     }
