@@ -1,12 +1,9 @@
-//! The trade command a UI surface sends, and what a pane's ask or a menu row
-//! stands for.
+//! What a pane's ask or a menu row stands for.
 //!
-//! Contract: a surface sends a trade as one [`UiCommand`] through
-//! `shell-runtime`'s `ui_commands::execute`. Every other act is a named call
-//! (`quantick_control_wire::command::Invoke`) sent through its `hand_calls`,
-//! and takes no variant here.
-//! Owner: `quantick-ui-model` (command vocabulary);
-//! `quantick-shell-runtime` (execution).
+//! Contract: every act by hand is a named call
+//! (`quantick_control_wire::command::Invoke`) sent through `shell-runtime`'s
+//! `hand_calls`, or a window act its owner runs.
+//! Owner: `quantick-ui-model`.
 
 use quantick_chart::pane_header::layer_section;
 use quantick_chart_interaction::pane_ask::PaneAsk;
@@ -15,16 +12,8 @@ use quantick_control_wire::command::Invoke;
 use quantick_control_wire::orderflow_settings::{open_by_hand, toggle_by_hand};
 use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
-use quantick_session::paper::TradeCommand;
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
-
-/// The one act a surface sends as a command and not as a named call.
-#[derive(Debug, Clone, PartialEq)]
-pub enum UiCommand {
-    /// Execute one paper trade command on the active tab's desk (`trade.*`).
-    Trade(TradeCommand),
-}
 
 /// The act a pane's ask stands for, if it is one of these. The settings
 /// act opens on the focused pane, so a slot asked from another pane

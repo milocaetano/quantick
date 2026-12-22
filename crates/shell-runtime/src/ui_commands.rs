@@ -1,11 +1,11 @@
-//! Execute typed [`UiCommand`]s from `ui-model` against `control-handlers`.
+//! The window's reads and settles over `control-handlers` that are not
+//! calls: the market list, automatic rolls, workspace prompts and the
+//! frame's hand journal.
 //!
-//! Contract: a trade is the one act a surface still sends as a [`UiCommand`],
-//! in one line through [`execute`]; every other act is a call sent through
-//! [`crate::hand_calls`].
+//! Contract: an act by hand is a call sent through [`crate::hand_calls`];
+//! nothing here sends one.
 //! Owner: `quantick-shell-runtime`.
 
-use quantick_control::error::ControlError;
 use quantick_control_handlers::{
     JournalAccess,
     contract_roll::{self, Settled},
@@ -13,8 +13,6 @@ use quantick_control_handlers::{
     market_palette::{self, MarketPalette},
     market_tab::MarketTabHost,
     recovery, script_alarms,
-    trade::PaperHost,
-    trade_kill,
     workspace_book::{self, Journal},
 };
 use quantick_control_wire::recovery::RecoveryResult;
@@ -23,31 +21,6 @@ use quantick_session::{
     workspace_menu::{WorkspaceCommand, WorkspaceMenuState},
 };
 use quantick_stores::{market_list::MarketSnapshot, script_alarms::ScriptAlarmEntry};
-use quantick_ui_model::command::UiCommand;
-
-/// Execute one [`UiCommand`] against `control-handlers` over `host`.
-///
-/// # Errors
-/// Returns any refusal or unavailability reported by the underlying handler.
-pub fn execute<H: PaperHost + ?Sized>(
-    host: &mut H,
-    command: UiCommand,
-) -> Result<bool, ControlError> {
-    match command {
-        UiCommand::Trade(command) => {
-            let mut paper = host.paper();
-            // The trader's hand, fanned out to every venue rather than one desk.
-            if let quantick_session::paper::TradeCommand::Kill { on } = command {
-                let trader = quantick_paper::route::Actor::Trader;
-                return trade_kill::kill(&mut *paper, on, trader).map(|()| true);
-            }
-            let Some(desk) = paper.active_desk_mut() else {
-                return Ok(false);
-            };
-            Ok(!desk.execute(command).events.is_empty())
-        }
-    }
-}
 
 /// Read the listed markets snapshot for the market palette surface.
 pub fn listed_markets<H: Lend<MarketPalette> + ?Sized>(host: &mut H) -> MarketSnapshot {
@@ -88,7 +61,3 @@ pub fn record_hand_event<A: JournalAccess>(
         HandJournal::ScriptAlarms(scripts) => script_alarms::journal(journal, scripts),
     }
 }
-
-#[cfg(test)]
-#[path = "ui_commands_tests.rs"]
-mod ui_commands_tests;

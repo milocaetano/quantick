@@ -1,8 +1,8 @@
 //! Report gestures docked outside replay; the paper owner resolves their scope.
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
-use crate::journal_sessions::Ledger;
 use crate::lend::Lend;
+use crate::trade::Paper;
 use quantick_control::{
     error::{ControlError, codes},
     registry::RegistryError,
@@ -37,14 +37,14 @@ use serde_json::json;
 /// The capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: Lend<Ledger> + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<ReportInput, H, A>(registry)
 }
 
 /// `session.report.open`: scope or read the active ledger's report.
-impl<H: Lend<Ledger> + ?Sized> Call<H> for ReportInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for ReportInput {
     type Input = Self;
     type Answer = ReportOutput;
     /// A report that changed journals itself; an inspection journals nothing.

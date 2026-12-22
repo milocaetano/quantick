@@ -54,6 +54,10 @@ pub enum ReplayTrace {
     /// Acts on something the tape does not own — the trader's own trades
     /// journal: never recorded, and never run from a trace that holds it.
     Excluded,
+    /// [`Self::Recorded`] when an agent calls it, never when the trader's
+    /// hand does: his own trades on a replay are practice, which a rerun
+    /// must not place again.
+    AgentsOnly,
 }
 
 /// One docked action: what `describe` publishes, what runs, and the three
@@ -74,14 +78,16 @@ impl<H: ?Sized, A> RegisteredAction<H, A> {
     /// Whether a replay's control trace records this call. `from_trace` is a
     /// call the trace itself makes: refused for an action no trace may hold,
     /// which a build from before the rule may still have written there.
+    /// `by_hand` is a call the trader's hand makes.
     ///
     /// # Errors
     ///
     /// `control.capability_unavailable` for a traced call to an
     /// [`ReplayTrace::Excluded`] action.
-    pub fn traced(&self, from_trace: bool) -> Result<bool, ControlError> {
+    pub fn traced(&self, from_trace: bool, by_hand: bool) -> Result<bool, ControlError> {
         match self.replay_trace {
             ReplayTrace::Recorded => Ok(true),
+            ReplayTrace::AgentsOnly => Ok(!by_hand),
             ReplayTrace::Excluded if from_trace => Err(crate::admission::known_error(
                 quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
                 "this action acts outside every replay and is never run from a control trace",
