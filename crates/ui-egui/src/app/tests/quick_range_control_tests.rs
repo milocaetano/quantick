@@ -254,7 +254,7 @@ fn quick_range_wire_round_trip_preserves_near_boundary_coordinates_for_all_actio
             assert!(request.anchors[1].time_ms.is_none());
             let mut input = quantick_control_handlers::annotate::quick_range_input(
                 &request,
-                quantick_control_handlers::annotate::annotated_side(crate::pane::PaneSide::Flow),
+                crate::pane::PaneSide::Flow,
             )
             .unwrap();
             if action.arms_placement() {

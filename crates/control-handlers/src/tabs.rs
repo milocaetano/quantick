@@ -1,6 +1,8 @@
 //! Which tab a call names: the one port every tab-scoped family shares.
 
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::{
+    annotation::PaneSideDto,
     envelope::{ActorContext, ActorKind},
     error::ControlError,
     wire::WireU64,
@@ -104,5 +106,14 @@ pub trait JournalAccess {
     /// it may. An access with no budget never refuses.
     fn allow_notification(&mut self, _actor: &ActorContext) -> Result<(), Duration> {
         Ok(())
+    }
+}
+
+/// The wire's word for `side`.
+#[must_use]
+pub fn pane_side_dto(side: PaneSide) -> PaneSideDto {
+    match side {
+        PaneSide::Flow => PaneSideDto::Flow,
+        PaneSide::Time(_) => PaneSideDto::Time,
     }
 }
