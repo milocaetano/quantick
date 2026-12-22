@@ -23,6 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::Finding;
+use crate::lex;
+use crate::walk::{self, Links, Missed};
 
 mod links;
 
@@ -86,7 +88,9 @@ fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
         ));
     }
     let described: BTreeSet<String> = hook_names(&prose);
-    let declared = declared_hooks(root);
+    let (sources, missed) = hook_sources(root);
+    findings.extend(missed.iter().map(Missed::finding));
+    let declared = declared_hooks(&sources);
 
     for (name, site) in &declared {
         if !described.contains(name) && !allowed.contains(name) {
@@ -102,7 +106,7 @@ fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
     // nothing, is described nowhere, and both comparisons above stay silent —
     // which is precisely the hook that exists and cannot be found, the defect
     // this whole guard was written against.
-    for (name, site) in read_hooks(root) {
+    for (name, site) in read_hooks(&sources) {
         if !declared.contains_key(&name) && !allowed.contains(&name) {
             findings.push(Finding::new(
                 format!(
@@ -128,6 +132,25 @@ fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
     }
 }
 
+/// Every Rust file under [`HOOK_SOURCE_DIRS`] with its source, sorted by path,
+/// and each path that could not be looked at.
+fn hook_sources(root: &Path) -> (Vec<(String, String)>, Vec<Missed>) {
+    let rust = |path: &str| path.ends_with(".rs");
+    let (mut sources, mut missed) = (Vec::new(), Vec::new());
+    for dir in HOOK_SOURCE_DIRS {
+        let listing = walk::files(root, dir, Links::Follow, &|_| true, &rust);
+        missed.extend(listing.missed);
+        for file in listing.files {
+            match std::fs::read_to_string(root.join(&file)) {
+                Ok(source) => sources.push((file, source)),
+                Err(error) => missed.push(Missed::unread(&file, &error)),
+            }
+        }
+    }
+    sources.sort();
+    (sources, missed)
+}
+
 /// Every `QUANTICK_*` the shipped application names, with where it names it.
 ///
 /// String literals in production code, which catches the two shapes a read
@@ -135,73 +158,21 @@ fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
 /// a `const FOO_ENV: &str = "QUANTICK_X"` that several modules prefer. A name
 /// appearing only in a comment is not a read and is not collected.
 ///
-/// `#[cfg(test)] mod` blocks are skipped whole. Three variables live in them
-/// and are not launch hooks; without this they would demand harness rows
+/// Test files and `#[cfg(test)]` items are skipped whole. The variables in them
+/// are fixtures, not launch hooks; without this they would demand harness rows
 /// describing hooks a release build never reads.
-fn read_hooks(root: &Path) -> BTreeMap<String, String> {
+fn read_hooks(sources: &[(String, String)]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut files = Vec::new();
-    for dir in HOOK_SOURCE_DIRS {
-        collect_rust_files(&root.join(dir), &mut files);
-    }
-    files.sort();
-    for file in files {
-        let Ok(source) = std::fs::read_to_string(&file) else {
-            continue;
-        };
-        let relative = file
-            .strip_prefix(root)
-            .unwrap_or(&file)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if is_test_source(&relative) {
+    for (relative, source) in sources {
+        if lex::is_test_file(relative) {
             continue;
         }
-        for (line_number, line) in production_lines(&source) {
+        for (line_number, line) in lex::production_lines(source) {
             for name in literal_hook_names(line) {
                 out.entry(name)
                     .or_insert_with(|| format!("{relative}:{line_number}"));
             }
         }
-    }
-    out
-}
-
-/// The lines of a source file that a release build compiles, numbered from 1.
-///
-/// Brace-counted rather than parsed: a `#[cfg(test)]` attribute opens a region
-/// that ends when the braces it opened close again. Crude, and right for the
-/// shape this repository actually writes — one `#[cfg(test)] mod tests` per
-/// file, at the end.
-fn production_lines(source: &str) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut depth: i32 = 0;
-    let mut skipping = false;
-    let mut opened = false;
-    for (index, line) in source.lines().enumerate() {
-        if !skipping && line.trim_start().starts_with("#[cfg(test)]") {
-            skipping = true;
-            opened = false;
-            depth = 0;
-            continue;
-        }
-        if skipping {
-            depth += line.matches('{').count() as i32;
-            depth -= line.matches('}').count() as i32;
-            if line.contains('{') {
-                opened = true;
-            }
-            // A braced item ends when its braces balance. A brace-less one --
-            // `#[cfg(test)] mod tests;`, `#[cfg(test)] use ...;` -- ends at its
-            // own semicolon, and treating it as if it opened a block would
-            // swallow the whole rest of the file, which is how a read below it
-            // would escape the scan entirely.
-            if (opened && depth <= 0) || (!opened && line.trim_end().ends_with(';')) {
-                skipping = false;
-            }
-            continue;
-        }
-        out.push((index + 1, line));
     }
     out
 }
@@ -260,37 +231,11 @@ fn not_hooks(root: &Path) -> BTreeSet<String> {
     out
 }
 
-/// Whether a source file holds tests rather than shipped code.
-///
-/// `crates/ui-egui` keeps whole modules of tests in `src/**/tests/`, in `tests.rs`
-/// files and in files suffixed `_tests.rs`, none of which a release build
-/// compiles. A `QUANTICK_*` named in one is a fixture, not a hook, and
-/// demanding a harness row for it would document something that does not
-/// exist.
-fn is_test_source(relative: &str) -> bool {
-    relative.contains("/tests/")
-        || relative.ends_with("/tests.rs")
-        || relative.ends_with("_tests.rs")
-}
-
 /// Every hook name a `declare_hooks!` or `MAIN_HOOKS` declaration carries,
 /// with the `path:line` of the declaration.
-fn declared_hooks(root: &Path) -> BTreeMap<String, String> {
+fn declared_hooks(sources: &[(String, String)]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let mut files = Vec::new();
-    for dir in HOOK_SOURCE_DIRS {
-        collect_rust_files(&root.join(dir), &mut files);
-    }
-    files.sort();
-    for file in files {
-        let Ok(source) = std::fs::read_to_string(&file) else {
-            continue;
-        };
-        let relative = file
-            .strip_prefix(root)
-            .unwrap_or(&file)
-            .to_string_lossy()
-            .replace('\\', "/");
+    for (relative, source) in sources {
         // A declaration may wrap across lines, so the scan runs over the whole
         // file and attributes each name to the line its literal sits on.
         let mut inside = false;
@@ -337,20 +282,6 @@ fn hook_names(text: &str) -> BTreeSet<String> {
         index = end;
     }
     out
-}
-
-fn collect_rust_files(directory: &Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_rust_files(&path, out);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
-            out.push(path);
-        }
-    }
 }
 
 #[cfg(test)]

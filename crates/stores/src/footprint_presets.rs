@@ -6,6 +6,7 @@
 //! switches the layer on, changes which pane draws what, or reaches the tape.
 
 use crate::StoreError;
+use crate::error::report_unsaved;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -94,7 +95,7 @@ impl PresetStore {
     }
 
     /// Write the store. See the [module docs](self).
-    pub fn save(&self, path: &Path) {
+    pub fn save(&self, path: &Path) -> Result<(), StoreError> {
         let file = PresetsFile {
             version: FORMAT_VERSION,
             presets: self
@@ -103,20 +104,15 @@ impl PresetStore {
                 .map(|(name, config)| (name.clone(), footprint_config::to_file(config)))
                 .collect(),
         };
-        let Ok(text) = toml::to_string_pretty(&file) else {
-            return;
-        };
-        if let Err(error) = crate::atomic_write::atomic_write(path, text) {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "FOOTPRINT_PRESETS_WRITE_FAILED",
-                path = %path.display(),
-                %error,
-                action = "presets_not_saved",
-                "could not save the footprint presets"
-            );
-        }
+        let written = toml::to_string_pretty(&file)
+            .map_err(StoreError::parse)
+            .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
+        report_unsaved(
+            written,
+            path,
+            "FOOTPRINT_PRESETS_WRITE_FAILED",
+            "presets_not_saved",
+        )
     }
 }
 

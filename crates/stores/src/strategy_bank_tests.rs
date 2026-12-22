@@ -21,7 +21,7 @@ fn a_file_the_old_store_wrote_loads_and_saves_back_unchanged() {
         ["BF compra", "sell alarm"]
     );
     let row = bank.get("BF compra").expect("loaded").clone();
-    bank.save("BF compra", row);
+    bank.save("BF compra", row).unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), OLD_FILE);
 }
 
@@ -31,8 +31,9 @@ fn saved_presets_reload_in_name_order() {
     let mut bank = StrategyBank::load_from(&path);
     assert_eq!(bank.names().count(), 0);
     let sell = StoredPreset::starting_point(Side::Sell);
-    bank.save("sell", sell.clone());
-    bank.save(" buy ", StoredPreset::starting_point(Side::Buy));
+    bank.save("sell", sell.clone()).unwrap();
+    bank.save(" buy ", StoredPreset::starting_point(Side::Buy))
+        .unwrap();
     let reloaded = StrategyBank::load_from(&path);
     let rows = reloaded.rows();
     let names: Vec<&str> = rows.iter().map(|(name, _)| name.as_str()).collect();
@@ -48,7 +49,8 @@ fn a_future_version_file_is_kept_and_not_overwritten() {
     std::fs::write(&path, future).unwrap();
     let mut bank = StrategyBank::load_from(&path);
     assert_eq!(bank.names().count(), 0, "a future file reads as empty");
-    bank.save("new", StoredPreset::starting_point(Side::Buy));
+    let refused = bank.save("new", StoredPreset::starting_point(Side::Buy));
+    assert!(refused.is_err(), "writes to it stay refused");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), future);
 }
 
@@ -74,7 +76,8 @@ fn a_loaded_vintage_preset_saves_without_its_old_key() {
     )
     .unwrap();
     let mut bank = StrategyBank::load_from(&path);
-    bank.save("Other", StoredPreset::starting_point(Side::Buy));
+    bank.save("Other", StoredPreset::starting_point(Side::Buy))
+        .unwrap();
     let written = std::fs::read_to_string(&path).unwrap();
     assert!(!written.contains("min_body"), "{written}");
     let preset = StrategyBank::load_from(&path)

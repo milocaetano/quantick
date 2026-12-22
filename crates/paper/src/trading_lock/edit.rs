@@ -143,14 +143,19 @@ impl LockRules {
     /// off, or a loss basis that may count less than
     /// today's (net to gross or peak, and peak to gross, count at least as
     /// much). A rule off today relaxes nothing. Each asset is weighed by
-    /// the rules that judge it, its own section's or these.
+    /// the rules that judge it, its own section's or these; its mode as
+    /// [`Self::mode_for`] reads it, rules off or on, since the mode also
+    /// decides the risk per trade.
     #[must_use]
     pub fn loosens(&self, today: &Self) -> bool {
-        let named = (self.assets.keys()).chain(today.assets.keys());
-        self.for_asset("").loosens_alone(today.for_asset(""))
-            || named
-                .into_iter()
-                .any(|asset| (self.for_asset(asset)).loosens_alone(today.for_asset(asset)))
+        let named = || (self.assets.keys()).chain(today.assets.keys());
+        let warns = |asset: &str| {
+            self.mode_for(asset) == LockMode::Warn && today.mode_for(asset) == LockMode::Refuse
+        };
+        warns("")
+            || named().any(|asset| warns(asset))
+            || self.for_asset("").loosens_alone(today.for_asset(""))
+            || named().any(|asset| (self.for_asset(asset)).loosens_alone(today.for_asset(asset)))
     }
 
     fn loosens_alone(&self, today: &Self) -> bool {

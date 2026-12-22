@@ -23,6 +23,8 @@ pub(super) fn open(
     let layouts = super::layout_wiring::open_layout_store(config);
     let files = crate::store_home::TRADER_FILES;
     let lock = quantick_shell_runtime::store_home::open_trading_lock(files);
+    let sidecar = crate::store_home::path(quantick_paper::state::STATE_FILE);
+    lock.adopt_retired_risk_lock(crate::paper_state::load(&sidecar).risk_per_trade_lock);
     let opening = (trades_dir, reach_span_minutes);
     let runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, config);
     // Only a capture build stages the account route.

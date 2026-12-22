@@ -61,7 +61,6 @@ pub(crate) fn draw_risk_block(ui: &mut eframe::egui::Ui, mut block: RiskBlock<'_
         RiskBasis::PercentOfCapital => changed |= block.percent_limit(ui, &currency_code),
     }
     if block.settings.basis != RiskBasis::Off {
-        changed |= block.lock_toggle(ui);
         changed |= InstrumentMoneySection {
             symbol: block.symbol,
             book: block.book,
@@ -172,25 +171,6 @@ impl RiskBlock<'_> {
             .color(palette.text_support()),
         );
         changed
-    }
-
-    /// Whether an entry over the limit is refused or only sized.
-    fn lock_toggle(&mut self, ui: &mut eframe::egui::Ui) -> bool {
-        use eframe::egui;
-
-        let mut lock = self.settings.lock;
-        if ui
-            .checkbox(&mut lock, egui::RichText::new("Refuse an entry over it"))
-            .on_hover_text(
-                "on: an entry whose stop risks more than this does not go out. Turn it off to \
-                 take one anyway.",
-            )
-            .changed()
-        {
-            self.settings.lock = lock;
-            return true;
-        }
-        false
     }
 }
 

@@ -84,7 +84,6 @@ fn a_risk_edit_stamps_its_amount_and_declares_its_capital() {
         amount: Some(" 50 "),
         capital: Some("1000"),
         currency: Some("brl"),
-        lock: Some(false),
         ..text("amount")
     })
     .expect("valid edit");
@@ -95,7 +94,6 @@ fn a_risk_edit_stamps_its_amount_and_declares_its_capital() {
     assert_eq!(risk.basis, RiskBasis::Amount);
     assert_eq!(risk.amount, dec("50"));
     assert_eq!(risk.amount_currency, Currency::new("BRL"));
-    assert!(!risk.lock);
     assert_eq!(account.capital().get("BRL"), Some(&dec("1000")));
 
     let clear = RiskEdit::parse(RiskEditText {
@@ -168,28 +166,10 @@ fn a_declaration_needs_a_symbol() {
 #[test]
 fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
     use crate::route::Actor;
-    // Each row starts from a risk of 50 or 1% (by `basis`), the lock on and
+    // Each row starts from a risk of 50 or 1% (by `basis`) and
     // 1000 BRL declared, then makes `edit`: `None` goes for anyone, a
     // sentence is what an agent is refused with; the trader's goes always.
-    let cases: [(&str, &str, RiskEditText<'_>, Option<&str>); 15] = [
-        (
-            "the lock left on",
-            "amount",
-            RiskEditText {
-                lock: Some(true),
-                ..text("amount")
-            },
-            None,
-        ),
-        (
-            "the lock off",
-            "amount",
-            RiskEditText {
-                lock: Some(false),
-                ..text("amount")
-            },
-            Some("an agent may not take the risk lock down - only the trader can"),
-        ),
+    let cases: [(&str, &str, RiskEditText<'_>, Option<&str>); 13] = [
         (
             "a lower amount",
             "amount",
@@ -323,7 +303,6 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
                 percent: Some("1"),
                 capital: Some("1000"),
                 currency: Some("BRL"),
-                lock: Some(true),
                 ..text(basis)
             })
             .expect("valid start");
@@ -568,7 +547,7 @@ fn a_first_declaration_keeps_the_strictest_catalog_minimum_of_any_feed() {
 }
 
 /// An amount typed on the ticket's draft is stamped with the currency of the
-/// instrument it was typed on; with the lock on, an entry on an instrument
+/// instrument it was typed on; in refuse mode, an entry on an instrument
 /// in another currency is then refused, not sized as if the amount were in
 /// that currency.
 #[test]
@@ -587,7 +566,6 @@ fn an_amount_typed_on_a_brl_instrument_is_stamped_brl_and_refused_on_usd() {
     account.apply_risk_draft(draft);
     let risk = account.risk_settings();
     assert_eq!(risk.amount_currency, Currency::new("BRL"));
-    assert!(risk.lock, "the lock stands by default");
 
     account.set_symbol("ESZ5");
     account.seed(&quantick_engine::Trade {
@@ -603,7 +581,7 @@ fn an_amount_typed_on_a_brl_instrument_is_stamped_brl_and_refused_on_usd() {
         account.risk_refusal_for(&intent).as_deref(),
         Some(
             "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
-             between currencies. Set a risk in USD, or turn the lock off."
+             between currencies. Set a risk in USD, or set the trading lock to warn."
         )
     );
 }
