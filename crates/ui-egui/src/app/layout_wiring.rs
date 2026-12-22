@@ -41,9 +41,9 @@ impl LayoutChrome<EguiShell> for LayoutLender<'_> {
     }
     fn leave_inline_edit(&mut self, tabs: &mut ArrangementHost, tab: u64, side: PaneSide) {
         if self.drawing_chrome.inline_edit_is_on(tab, side) {
-            self.drawing_chrome.commit_inline_text(tabs);
+            self.drawing_chrome.edit().commit_inline_text(tabs);
         }
-        self.drawing_chrome.drop_edit_baseline_on(tab, side);
+        self.drawing_chrome.edit().drop_edit_baseline_on(tab, side);
     }
     fn layout_dialog(&mut self, intent: Intent) -> Effects {
         <Model as quantick_ui_model::Model>::update(&mut self.dialogs.model_state, intent)

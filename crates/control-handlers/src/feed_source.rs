@@ -877,15 +877,10 @@ where
     dock_call::<TabMarketSetInput, _, _>(registry)
 }
 
-/// What the window reads the `feed.status` scope through: its tabs' feeds,
-/// stalls stated only when `now_ms` says when the capture is.
-pub trait FeedLens<H: ?Sized> {
-    fn feed(host: &H, now_ms: Option<i64>) -> FeedSnapshot;
-}
-
-/// Dock the recovery module and its `feed.status` scope, read through `L`.
-pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
+/// Dock the recovery module and its `feed.status` scope, read through `feed`.
+pub fn register_scope<H: ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
+    feed: fn(&H, Option<i64>) -> FeedSnapshot,
 ) -> Result<(), ProjectionRegistryError> {
     let module_id = crate::ids::registry_id(ModuleId::new(RECOVERY_MODULE_ID))?;
     registry.register_module(
@@ -894,7 +889,7 @@ pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
             title: "Feed".to_owned(),
             description: "Feed connection, capabilities, and market-data provenance.".to_owned(),
         },
-        |host: &H| L::feed(host, None),
+        move |host: &H| feed(host, None),
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(FEED_SCOPE_ID))?,
@@ -903,7 +898,7 @@ pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
         "Feed status",
         "Reports the selected and active markets, source health, capabilities, and provenance.",
         &["observe", "observe.market"],
-        |host: &H, context: CaptureContext| L::feed(host, Some(context.captured_at_unix_ms)),
+        move |host: &H, context: CaptureContext| feed(host, Some(context.captured_at_unix_ms)),
     )
 }
 

@@ -378,36 +378,28 @@ pub struct SceneParts<'a> {
     pub capability: Option<&'static str>,
 }
 
-/// A toolbar control drawn elsewhere that lists itself in the scene.
-pub trait SceneControlSource {
-    fn scene_parts(&self) -> SceneParts<'_>;
-
+impl SceneParts<'_> {
     /// The control as the scene lists it under the toolbar owner `owner`, at
     /// `bounds` when its rectangle is reportable: unavailable with its reason
     /// while a press would do nothing.
-    fn scene_control(
-        &self,
-        owner: &str,
-        bounds: Option<SceneBoundsSnapshot>,
-    ) -> SceneControlSnapshot {
-        let parts = self.scene_parts();
+    pub fn control(self, owner: &str, bounds: Option<SceneBoundsSnapshot>) -> SceneControlSnapshot {
         SceneControlSnapshot {
-            control_id: format!("{owner}.{}", parts.id),
-            label: parts.label.to_owned(),
-            description: parts.description,
+            control_id: format!("{owner}.{}", self.id),
+            label: self.label.to_owned(),
+            description: self.description,
             role: SceneRoleDto::Action,
             owner: SceneOwnerSnapshot {
                 kind: SceneOwnerKindDto::Toolbar,
                 id: owner.to_owned(),
             },
-            selected: parts.selected,
-            availability: parts.unavailable.map_or_else(available, unavailable),
+            selected: self.selected,
+            availability: self.unavailable.map_or_else(available, unavailable),
             bounds_availability: match bounds {
                 Some(_) => available(),
                 None => unavailable("the_control_rectangle_is_not_reportable"),
             },
             bounds,
-            capability_id: parts.capability.map(str::to_owned),
+            capability_id: self.capability.map(str::to_owned),
         }
     }
 }

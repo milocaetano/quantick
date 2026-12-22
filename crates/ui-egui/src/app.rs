@@ -396,9 +396,7 @@ impl QuantickApp {
             .quick_range()
             .queue_launch(launch.quick_range);
         #[cfg(any(feature = "drawing-harness", test))]
-        app.surfaces
-            .drawing_chrome
-            .queue_launch(launch.drawing_chrome);
+        (app.surfaces.drawing_chrome.edit()).queue_launch(launch.drawing_chrome);
         launch_hooks::apply_launch_phase(
             &mut app,
             #[cfg(any(feature = "scenario-harness", test))]

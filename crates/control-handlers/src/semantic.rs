@@ -5,9 +5,8 @@
 //! The window is read through [`SemanticSource`], one tab at a time as
 //! [`SemanticTab`]; the baseline is compared in place — a handful of integer
 //! and string comparisons — and refreshed only where something changed, so a
-//! quiet frame allocates nothing. The events go to a [`SemanticJournal`],
-//! which the control plane's event journal already is; the frame hands the
-//! time in, nothing here reads a clock.
+//! quiet frame allocates nothing. The events go to the control plane's
+//! [`EventJournal`]; the frame hands the time in, nothing here reads a clock.
 
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart_interaction::pane::PaneSide;
@@ -74,36 +73,23 @@ pub trait SemanticSource {
     fn visit_tabs(&self, visit: &mut dyn FnMut(&dyn SemanticTab));
 }
 
-/// Where the emitter's observations land.
-pub trait SemanticJournal {
-    /// Record one observed change, with no actor, at `now`.
-    fn record_observed(
-        &mut self,
-        module: &'static str,
-        kind: &'static str,
-        payload: Value,
-        now: i64,
+/// Record one observed change, with no actor, at `now`.
+fn record_observed(
+    journal: &mut EventJournal,
+    module: &'static str,
+    kind: &'static str,
+    payload: Value,
+    now: i64,
+) {
+    journal.record(
+        NewEvent {
+            module_id: quantick_control_wire::held::static_id(ModuleId::new(module)),
+            kind: quantick_control_wire::held::static_id(EventKind::new(kind)),
+            actor: None,
+            payload,
+        },
+        now,
     );
-}
-
-impl SemanticJournal for EventJournal {
-    fn record_observed(
-        &mut self,
-        module: &'static str,
-        kind: &'static str,
-        payload: Value,
-        now: i64,
-    ) {
-        self.record(
-            NewEvent {
-                module_id: quantick_control_wire::held::static_id(ModuleId::new(module)),
-                kind: quantick_control_wire::held::static_id(EventKind::new(kind)),
-                actor: None,
-                payload,
-            },
-            now,
-        );
-    }
 }
 
 /// What the frame emitter remembers between frames: owned copies of the
@@ -346,17 +332,17 @@ impl SemanticBaseline {
     /// selection, feed connection and market, replay state, and what each pane
     /// holds. The baseline is compared in place and refreshed only where
     /// something changed, so a quiet frame allocates nothing.
-    pub fn emit<S, J>(&mut self, source: &S, journal: &mut J, now: i64)
+    pub fn emit<S>(&mut self, source: &S, journal: &mut EventJournal, now: i64)
     where
         S: SemanticSource + ?Sized,
-        J: SemanticJournal + ?Sized,
     {
         let active_tab_id = source.active_tab_id();
         let focused_pane_id = source.focused_pane_id();
         let selection = source.selection();
         if self.active_tab_id != active_tab_id {
             self.active_tab_id = active_tab_id;
-            journal.record_observed(
+            record_observed(
+                journal,
                 "workspace",
                 "workspace.tab.activated",
                 json!({ "tab_id": active_tab_id.to_string() }),
@@ -365,7 +351,8 @@ impl SemanticBaseline {
         }
         if self.focused_pane_id != focused_pane_id {
             self.focused_pane_id = focused_pane_id;
-            journal.record_observed(
+            record_observed(
+                journal,
                 "workspace",
                 "workspace.focus.changed",
                 json!({
@@ -380,7 +367,8 @@ impl SemanticBaseline {
             // The owned snapshot is built only now, for the event: it is the
             // same projection the selection scope publishes, so "changed"
             // means the same thing to the journal and to a capture.
-            journal.record_observed(
+            record_observed(
+                journal,
                 "interaction",
                 "interaction.selection.changed",
                 json!({ "selection": source.selection_snapshot() }),
@@ -392,7 +380,8 @@ impl SemanticBaseline {
             match self.tabs.iter_mut().find(|old| old.tab_id == tab_id) {
                 None => {
                     let key = tab_key(tab);
-                    journal.record_observed(
+                    record_observed(
+journal,
                         "workspace",
                         "workspace.tab.opened",
                         json!({ "tab_id": key.tab_id.to_string(), "feed_id": key.feed_id, "symbol": key.symbol }),
@@ -406,7 +395,8 @@ impl SemanticBaseline {
                         old.feed_id.push_str(tab.feed_id());
                         old.symbol.clear();
                         old.symbol.push_str(tab.symbol());
-                        journal.record_observed(
+                        record_observed(
+journal,
                             "feed",
                             "feed.market.changed",
                             json!({ "tab_id": tab_id.to_string(), "feed_id": old.feed_id, "symbol": old.symbol }),
@@ -416,7 +406,8 @@ impl SemanticBaseline {
                     let connection = tab.connection();
                     if old.connection != connection {
                         old.connection = connection;
-                        journal.record_observed(
+                        record_observed(
+journal,
                             "feed",
                             "feed.connection.changed",
                             json!({ "tab_id": tab_id.to_string(), "state": connection }),
@@ -426,7 +417,8 @@ impl SemanticBaseline {
                     let replay = tab.replay();
                     if old.replay != replay {
                         old.replay = replay;
-                        journal.record_observed(
+                        record_observed(
+journal,
                             "replay",
                             "replay.state.changed",
                             json!({
@@ -454,7 +446,8 @@ impl SemanticBaseline {
             self.tabs.retain(|old| {
                 let open = tab_open(source, old.tab_id);
                 if !open {
-                    journal.record_observed(
+                    record_observed(
+                        journal,
                         "workspace",
                         "workspace.tab.closed",
                         json!({ "tab_id": old.tab_id.to_string() }),
@@ -477,8 +470,8 @@ impl SemanticBaseline {
 /// A slot is an address, not an identity — the pane hands it out again
 /// after a remove — so a slot whose kind changed is reported as the
 /// detach and the attach it really is, never as one instance mutating.
-fn record_analysis_changes<J: SemanticJournal + ?Sized>(
-    journal: &mut J,
+fn record_analysis_changes(
+    journal: &mut EventJournal,
     tab: &dyn SemanticTab,
     stored: &[PaneAnalysisKey],
     now: i64,
@@ -534,7 +527,8 @@ fn record_analysis_changes<J: SemanticJournal + ?Sized>(
                 Some(key) => {
                     let failing = view.error.is_some() || view.stale.is_some();
                     if key.failing != failing {
-                        journal.record_observed(
+                        record_observed(
+                            journal,
                             "analysis",
                             "analysis.indicator.compile_state.changed",
                             json!({
@@ -570,7 +564,8 @@ fn record_analysis_changes<J: SemanticJournal + ?Sized>(
         // what shows and journals nothing.
         for (_, drawing) in drawings.shown() {
             match previous_drawings.iter().find(|key| key.id == drawing.id.0) {
-                None => journal.record_observed(
+                None => record_observed(
+                    journal,
                     "analysis",
                     "analysis.drawing.created",
                     json!({
@@ -583,7 +578,8 @@ fn record_analysis_changes<J: SemanticJournal + ?Sized>(
                     }),
                     now,
                 ),
-                Some(key) if !key.matches(drawing) && key.reported => journal.record_observed(
+                Some(key) if !key.matches(drawing) && key.reported => record_observed(
+                    journal,
                     "analysis",
                     "analysis.drawing.edited",
                     json!({
@@ -639,8 +635,8 @@ fn record_analysis_changes<J: SemanticJournal + ?Sized>(
     }
 }
 
-fn record_indicator_attached<J: SemanticJournal + ?Sized>(
-    journal: &mut J,
+fn record_indicator_attached(
+    journal: &mut EventJournal,
     tab_id: &str,
     pane_id: &str,
     side: PaneSideDto,
@@ -648,7 +644,8 @@ fn record_indicator_attached<J: SemanticJournal + ?Sized>(
     kind: &str,
     now: i64,
 ) {
-    journal.record_observed(
+    record_observed(
+        journal,
         "analysis",
         "analysis.indicator.attached",
         json!({
@@ -662,8 +659,8 @@ fn record_indicator_attached<J: SemanticJournal + ?Sized>(
     );
 }
 
-fn record_indicator_detached<J: SemanticJournal + ?Sized>(
-    journal: &mut J,
+fn record_indicator_detached(
+    journal: &mut EventJournal,
     tab_id: &str,
     pane_id: &str,
     side: PaneSideDto,
@@ -671,7 +668,8 @@ fn record_indicator_detached<J: SemanticJournal + ?Sized>(
     kind: &str,
     now: i64,
 ) {
-    journal.record_observed(
+    record_observed(
+        journal,
         "analysis",
         "analysis.indicator.detached",
         json!({
@@ -685,15 +683,16 @@ fn record_indicator_detached<J: SemanticJournal + ?Sized>(
     );
 }
 
-fn record_drawing_removed<J: SemanticJournal + ?Sized>(
-    journal: &mut J,
+fn record_drawing_removed(
+    journal: &mut EventJournal,
     tab_id: &str,
     pane_id: &str,
     side: PaneSideDto,
     drawing_id: u64,
     now: i64,
 ) {
-    journal.record_observed(
+    record_observed(
+        journal,
         "analysis",
         "analysis.drawing.removed",
         json!({

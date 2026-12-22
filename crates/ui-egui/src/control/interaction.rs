@@ -6,7 +6,6 @@ use quantick_control::wire::{
     SCREEN_DECIMAL_PLACES, WireU64, available, canonical_f64, unavailable, wire_usize,
 };
 use quantick_control_handlers::chart::tab_pane::bar_snapshot;
-use quantick_control_handlers::interaction::InteractionLens;
 
 pub(crate) use quantick_control_wire::interaction::{
     CursorSnapshot, DrawingHitSnapshot, PointerSnapshot, SelectionSnapshot,
@@ -23,18 +22,9 @@ use super::{
     types::{finite_f32, visible_panes},
 };
 
-impl<P: TabsPort + ?Sized> InteractionLens<P> for super::registry::Lens {
-    fn cursor(host: &P) -> CursorSnapshot {
-        active_cursor(host)
-    }
-    fn selection(host: &P) -> SelectionSnapshot {
-        selection_snapshot(host)
-    }
-}
-
 const AXIS_DECIMAL_PLACES: u32 = 10;
 
-fn active_cursor<P: TabsPort + ?Sized>(app: &P) -> CursorSnapshot {
+pub(super) fn active_cursor<P: TabsPort + ?Sized>(app: &P) -> CursorSnapshot {
     let reads = app.tab_reads();
     cursor_snapshot(active_tab(app), reads.tabs().active_id(), reads.config())
 }

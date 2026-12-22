@@ -33,7 +33,7 @@ pub(crate) fn draw(
 ) -> DrawingChromeAsk {
     let mut ask = DrawingChromeAsk::default();
     let frame = read_frame(ctx, &chrome.view.bar.bar, env.facts.pane_id);
-    let scene = scene(env, chrome.manager_open() || chrome.surface_over);
+    let scene = scene(env, chrome.manager.open || chrome.surface_over);
     let show = chrome.view.bar.bar.state.step_frame(&frame, &scene);
     ask_pencil_flush(&mut ask, &mut chrome.view.bar.bar.state, env.presets);
     chrome.emit(super::Intent::SelectionChanged {

@@ -131,13 +131,13 @@ impl<'a> DrawingAccess<'a> {
         &mut self,
         chrome: &mut crate::surfaces::drawing_chrome::DrawingChromeSurface,
     ) {
-        chrome.commit_inline_text(self.tabs);
+        chrome.edit().commit_inline_text(self.tabs);
     }
     pub(super) fn sync_inline(
         &mut self,
-        chrome: &crate::surfaces::drawing_chrome::DrawingChromeSurface,
+        chrome: &mut crate::surfaces::drawing_chrome::DrawingChromeSurface,
     ) {
-        chrome.sync_content_editing(self.tabs);
+        chrome.edit().sync_content_editing(self.tabs);
     }
     pub(super) fn paste_ready(&self) -> bool {
         self.tabs[self.tabs.active_index()]

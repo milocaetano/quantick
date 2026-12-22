@@ -8,10 +8,9 @@
 //!
 //! Each row names the call that does what a press does
 //! ([`quantick_control_wire::workspace_calls`]) and lists itself in the scene
-//! through [`SceneControlSource`], so the handlers read the rows without
-//! owning them.
+//! as [`SceneParts`], so the handlers read the rows without owning them.
 
-use quantick_control_wire::scene::{SceneControlSource, SceneParts};
+use quantick_control_wire::scene::SceneParts;
 use quantick_control_wire::window_menu::{RowId, row_of};
 use quantick_control_wire::workspace_calls as calls;
 use quantick_control_wire::workspace_colour::WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID;
@@ -204,12 +203,11 @@ impl CellRow {
         let tip = self.tip.as_deref().or(self.hover);
         tip.or_else(|| cut.then_some(self.label.as_str()))
     }
-}
 
-impl SceneControlSource for CellRow {
     /// The row under the toolbar owner: its summary as its description,
     /// unavailable with its reason while a press would do nothing.
-    fn scene_parts(&self) -> SceneParts<'_> {
+    #[must_use]
+    pub fn scene_parts(&self) -> SceneParts<'_> {
         let marked = self.kind == RowKind::Current && self.dot;
         let summary = Some(self.summary.as_str()).filter(|said| !said.is_empty());
         let unsaved = marked.then_some(UNSAVED);

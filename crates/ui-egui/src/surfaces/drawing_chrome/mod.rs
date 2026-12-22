@@ -236,12 +236,6 @@ impl std::ops::Deref for Chrome<'_> {
 }
 pub(crate) type DrawingChromeSurface = Owner;
 pub(crate) type Owner = super::Adapter<quantick_ui_model::drawing_chrome::Model, View>;
-pub(crate) fn borrow(owner: &mut Owner) -> Chrome<'_> {
-    Chrome {
-        session: Session::Host(&mut owner.model_state),
-        view: &mut owner.view,
-    }
-}
 impl Chrome<'_> {
     fn state(&self) -> &quantick_ui_model::drawing_chrome::State {
         self.session.state()
@@ -302,18 +296,8 @@ impl Chrome<'_> {
     }
     // ---- What the host reads --------------------------------------------
 
-    /// Whether anything here is on screen or about to be, so the host knows
-    /// whether the env slices only an open surface reads are worth building.
-    ///
-    /// The manager alone, because it is the only piece whose slice costs an
-    /// allocation and whose visibility does not follow the selection: the
-    /// rest read borrowed fields the host has in hand either way.
-    pub fn manager_open(&self) -> bool {
-        self.manager.open
-    }
-
-    /// The same answer with the tab and pane that make it unambiguous: an
-    /// index alone names a different object on every pane.
+    /// Where the inline editor is open, with the tab and pane that make it
+    /// unambiguous: an index alone names a different object on every pane.
     pub fn content_editing_target(&self) -> Option<(u64, PaneSide, usize)> {
         self.inline.target()
     }
@@ -621,7 +605,7 @@ fn gesture_settled(ctx: &egui::Context) -> bool {
 /// stops matching its field stops compiling.
 #[cfg(any(feature = "quick-range-harness", feature = "drawing-harness", test))]
 pub(crate) fn apply_launch_hooks(owner: &mut Owner) {
-    let mut chrome = borrow(owner);
+    let mut chrome = owner.edit();
     #[cfg(any(feature = "quick-range-harness", test))]
     chrome.quick_range().apply_launch();
     #[cfg(any(feature = "drawing-harness", test))]

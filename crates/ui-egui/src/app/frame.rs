@@ -118,6 +118,7 @@ fn draw_home_canvas_stage(app: &mut QuantickApp, ui: &mut egui::Ui, scratch: &mu
     scratch.canvas = canvas::CanvasAnswers::seeded(app, popup_tab, &scratch.status);
     app.surfaces
         .drawing_chrome
+        .edit()
         .sync_content_editing(&mut app.runtime.tabs);
     if super::home_wiring::draw_stage(
         ui,

@@ -7,7 +7,6 @@
 
 mod addressed_pane;
 pub(crate) mod chart;
-mod feed;
 mod gateway;
 mod health;
 mod interaction;
