@@ -14,8 +14,9 @@
 //! match fold by bar. Clusters and dust merges chain from the first print a
 //! run reads, and correlation is greedy in time, so elsewhere a bar settled
 //! by another run could differ: the window is settled whole and kept whole
-//! ([`KeptWindow`]) until something it read changes ([`WindowInputs`]). The budget fold reads the whole window and is kept with
-//! it; the frame's safety cap and paint order are applied at assembly. Owner: the settled
+//! ([`KeptWindow`]) until something it read changes ([`WindowInputs`]). The
+//! budget fold reads the whole window and is kept with it; the frame's
+//! safety cap and paint order are applied at assembly. Owner: the settled
 //! half's build, through [`HeatBlocks::assemble_marks`].
 
 use crate::cache_epoch::CacheEpoch;
