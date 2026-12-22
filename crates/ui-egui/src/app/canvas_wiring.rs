@@ -11,7 +11,7 @@ use quantick_control_wire::{command::Invoke, indicator_guide};
 use quantick_shell_runtime::hand_calls as hand;
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_stores::candle_settings::ChartSettingsTab;
-use quantick_ui_model::command::of_pane_ask;
+use quantick_ui_model::command::{flow_settings_call, of_pane_ask};
 use quantick_workspace::canvas::{
     CanvasCommand, WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act,
 };
@@ -163,7 +163,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
 /// The one drain of the active tab's pane asks, in the frame that raised
 /// them. An act that means the focused pane is taken only from that pane;
 /// every other ask keeps the side that asked. Answers the guide switches
-/// asked for, as the calls the window invokes through its gateway.
+/// and order-flow panel asks as the calls the window invokes through its
+/// gateway.
 pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
     let calls = app.workspace_calls().bound();
     let (tab_id, tab) = (
@@ -171,19 +172,21 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
         calls.runtime.active_tab_mut(),
     );
     let focused = tab.focused_side();
+    let open = tab.tape().settings_panel.is_open();
     let asks: Vec<_> = tab
         .panes_with_sides_mut()
         .flat_map(|(p, s)| p.model.take_asks().into_iter().map(move |a| (s, p.id, a)))
         .collect();
-    let mut guides = Vec::new();
+    let mut invokes = Vec::new();
     for pane in tab.panes_mut() {
-        guides.extend(hand::layer_calls((tab_id, pane.id), &mut pane.menu_layers));
+        invokes.extend(hand::layer_calls((tab_id, pane.id), &mut pane.menu_layers));
     }
     for (side, pane_id, ask) in asks {
         if let Some(act) = of_pane_ask(ask, side == focused) {
             _ = hand::window_act(app.as_window(), act);
             continue;
         }
+        invokes.extend(flow_settings_call(ask, tab_id, open));
         let mut calls = app.workspace_calls().bound();
         match ask {
             PaneAsk::IndicatorSettings(slot) => calls.wiring().apply_indicator_legend_action(
@@ -198,7 +201,7 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
             ),
             PaneAsk::IndicatorPicker => calls.wiring().open_indicator_picker_on(side),
             PaneAsk::IndicatorGuide { slot, enabled } => {
-                guides.push(indicator_guide::set(tab_id, pane_id, slot, enabled));
+                invokes.push(indicator_guide::set(tab_id, pane_id, slot, enabled));
             }
             PaneAsk::FootprintSettings => {
                 layers(&mut calls).open_settings(ChartSettingsTab::Footprint)
@@ -207,18 +210,23 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
                 ChartSettingsTab::Candles,
                 Some(StyleTarget { tab_id, pane_id }),
             ),
-            PaneAsk::LayerTab(_) | PaneAsk::ToggleFlowSettings => {
-                quantick_chart::pane_header::settings_ask(
-                    &mut calls.runtime.active_tab_mut().tape_mut().settings_panel,
-                    ask,
-                );
-            }
-            // Always an act, above.
-            PaneAsk::Discipline => {}
+            // Always an act or a call, above.
+            PaneAsk::Discipline | PaneAsk::LayerTab(_) | PaneAsk::ToggleFlowSettings => {}
         }
     }
-    guides.append(&mut app.workspace_calls().bound().runtime.indicators.hand_calls);
-    guides
+    invokes.append(&mut app.workspace_calls().bound().runtime.indicators.hand_calls);
+    invokes
+}
+
+/// The order-flow panel's key: the gear's click, wherever focus sits. With no
+/// flow pane shown it is silent, where the call refuses.
+pub(super) fn toggle_flow_settings(app: &mut QuantickApp) {
+    let (id, tab) = (app.runtime.tabs.active_id(), app.active_tab());
+    if crate::orderflow_panel::flow_pane_shown(tab) {
+        let open = tab.tape().settings_panel.is_open();
+        let call = flow_settings_call(PaneAsk::ToggleFlowSettings, id, open);
+        hand::run_all(app.as_window(), call.into_iter().collect());
+    }
 }
 
 /// The chart-layer owner, reborrowed from calls the drain keeps.

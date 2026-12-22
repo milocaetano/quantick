@@ -6,7 +6,6 @@
 //! agent's call journal the same row.
 //! Owner: `quantick-shell-runtime`.
 
-use crate::ui_commands::UiCommandHost;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::TabDirectory;
@@ -223,8 +222,8 @@ pub fn deal_recording<H: Hand + Lend<Notify> + TabDirectory + ?Sized>(
 
 /// A host the Strategies tab and window run against: they read it, and send
 /// the trader's commands as calls.
-pub trait StrategyHand: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost {}
-impl<H: Hand + Lend<Notify> + StrategyDeskHost + UiCommandHost + ?Sized> StrategyHand for H {}
+pub trait StrategyHand: Hand + Lend<Notify> + StrategyDeskHost {}
+impl<H: Hand + Lend<Notify> + StrategyDeskHost + ?Sized> StrategyHand for H {}
 
 /// One command from the Strategies tab or window, sent as the trader's hand:
 /// its call when one is made, else the desk's own send. What the trader must

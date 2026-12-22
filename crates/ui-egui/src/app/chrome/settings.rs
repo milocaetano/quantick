@@ -21,7 +21,7 @@ pub(in crate::app) fn open(
 }
 
 /// Draw Settings, which is up, on the window that owns it; returns any row acts
-/// for the caller to send through [`quantick_shell_runtime::ui_commands::execute`].
+/// for the caller to send through [`quantick_shell_runtime::hand_calls::settings_row`].
 pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Vec<SettingsAct> {
     let readings = desk.owners_mut().readings();
     let access = desk.control.control_access.as_ref();
@@ -46,8 +46,8 @@ pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Ve
 }
 
 /// Carry out the Agent access acts, the window's own: the desk door a
-/// connection holds cannot reach them. A row act travels as
-/// `MenuCommand::Settings`, which [`draw`] returns.
+/// connection holds cannot reach them. The row acts are the ones [`draw`]
+/// returns.
 pub(in crate::app) fn settle(desk: &mut WorkspaceCalls, ctx: &egui::Context, action: Action) {
     match (action, desk.control.control_access.as_mut()) {
         (Action::OpenAgentAccess, Some(_)) => {

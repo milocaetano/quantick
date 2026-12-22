@@ -1,4 +1,0 @@
-# Drawing only: the Trades ledger paints one row per position with its exit lines and the
-# unit menu in the column heading. Grouping, words, scenes and press handling live below
-# ui-egui (trading, paper, ui-model).
-crates/ui-egui +56

@@ -1,7 +1,7 @@
 //! The canvas model decides what is drawn and who holds focus, in every
 //! layout and fold the canvas can take, with no window around it.
 use super::*;
-use quantick_workspace::canvas::seat_slot;
+use quantick_workspace::canvas::{CanvasRect, PRIMARY_MONITOR, seat_slot};
 
 const FLOW: PaneSide = PaneSide::Flow;
 const TOP: PaneSide = PaneSide::Time(0);
@@ -179,4 +179,28 @@ fn collapsing_never_spends_the_remembered_width() {
         model.split_fraction, 0.42,
         "the column came back at a width the trader never chose"
     );
+}
+
+/// The flow pane stands in its own window only while popped out: not docked,
+/// folded or floating over the canvas, nor when a context chart is out.
+#[test]
+fn only_a_popped_out_flow_pane_is_in_its_own_window() {
+    let area = CanvasRect::new(0.0, 0.0, 640.0, 420.0);
+    let split = |folded| arranged(CanvasLayout::TimeAndFlow, folded, false, &[false]);
+    let slot = |model: &mut CanvasModel, seat| {
+        seat_slot(&model.state, &mut model.seats, seat).expect("the canvas holds it")
+    };
+    assert!(!split(true).flow_in_own_window(), "folded");
+    let mut model = split(false);
+    let time = slot(&mut model, Some(0));
+    model.state.pop_out(time, PRIMARY_MONITOR, area).unwrap();
+    assert!(!model.flow_in_own_window(), "the context chart left");
+
+    let mut model = split(false);
+    assert!(!model.flow_in_own_window(), "docked");
+    let flow = slot(&mut model, None);
+    model.state.pop_out(flow, PRIMARY_MONITOR, area).unwrap();
+    assert!(model.flow_in_own_window());
+    model.state.float(flow, area).unwrap();
+    assert!(!model.flow_in_own_window(), "over the canvas");
 }

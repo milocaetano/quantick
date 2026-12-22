@@ -38,8 +38,8 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) audio: &'a mut super::replay_and_history::AlertState,
 }
 
-/// The window's write lend, over the workspace it shows: each family that
-/// writes is a blanket host over it, declared through `lent_host!` (lend.rs).
+/// The window's write lend, over the workspace it shows: the one `Lend`
+/// blanket (lend.rs) lends each family its part; trade alone is a `lent_host!`.
 impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
     type Calls<'a> = WorkspaceOwners<'a>;
     fn calls(&mut self) -> WorkspaceOwners<'_> {

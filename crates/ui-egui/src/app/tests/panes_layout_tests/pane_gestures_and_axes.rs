@@ -307,15 +307,12 @@ fn a_right_click_on_the_price_gutter_opens_the_axis_menu() {
         .expect("the draw published the gutter")
         .egui()
         .center();
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: target,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
-    let press = vec![egui::Event::PointerMoved(target), secondary(true)];
+    let press = vec![
+        egui::Event::PointerMoved(target),
+        secondary_button(target, true),
+    ];
     run_frame_with_events(&mut app, &ctx, press);
-    run_frame_with_events(&mut app, &ctx, vec![secondary(false)]);
+    run_frame_with_events(&mut app, &ctx, vec![secondary_button(target, false)]);
     // The menu is an egui Area: it lays out on the frame after the click
     // that opened it, so the settled frame is the one to read.
     let texts = painted_text(&run_frame(&mut app, &ctx));

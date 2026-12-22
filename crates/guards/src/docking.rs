@@ -2,20 +2,22 @@
 //!
 //! A family docks its commands as `Call`s over a host bound `H: Lend<F>`,
 //! registered by its free `register` fn and invoked by the UI through the
-//! same registry an agent reaches. The older mechanisms still dock most
-//! families: a hand-written host trait per family (`lent_host!`), a
-//! `UiCommand` variant with its `execute` arm, a hand-written handler
-//! registered outside `call.rs`, and a `HostEffect` arm settling a surface's
-//! ask. Each is a concept an agent learns per family, so each is rationed
-//! here and only goes down.
+//! same registry an agent reaches. The older mechanisms were a hand-written
+//! host trait per family (`lent_host!`), a `UiCommand` variant with its
+//! `execute` arm, a hand-written handler registered outside `call.rs`, and a
+//! `HostEffect` arm settling a surface's ask. Trade alone still docks through
+//! the first two; the host traits and effect arms left are kept on purpose,
+//! for the reasons in `docs/architecture/docking-shape.md`.
 //!
-//! Two halves. The ratchet keeps one recorded count per [`TOKENS`] entry in
+//! Three parts. The ratchet keeps one recorded count per [`TOKENS`] entry in
 //! the manifest's `[docking]` section, with a `!budget` over their sum:
 //! growth fails, a fall asks for `--tighten`, and a raise is a signed
-//! fragment like any other ratchet's. The ban holds every [`CONVERTED`]
-//! family at zero: its files may not hold the tokens it was converted away
-//! from, and its retired tokens may not appear anywhere under `crates/`,
-//! tests included. A converted family is one row; it never comes back off.
+//! fragment like any other ratchet's. The hold keeps each [`FINISHED`] way at
+//! zero outside the one file that may still use it, and no raise lifts it.
+//! The ban holds every [`CONVERTED`] family at zero: its files may not hold
+//! the tokens it was converted away from, and its retired tokens may not
+//! appear anywhere under `crates/`, tests included. A converted family is one
+//! row; it never comes back off.
 //!
 //! Comments and literal contents are masked before matching, so a doc
 //! comment naming a token is never a finding.
@@ -60,6 +62,11 @@ pub const CONVERTED_REMEDY: &str = "A family converted to the one docking shape 
     was converted away from. Write the capability as a `Call` bound `H: Lend<F>`, dock it from \
     the family's `register` fn with `dock_call`, and have the UI invoke it by its `CommandId`. \
     There is no exception list: a converted family stays converted.";
+
+/// What the guard asks for when a finished way of docking is used again.
+pub const FINISHED_REMEDY: &str = "This way of docking is finished: only the trade family's own \
+    file may still use it, and no raise allows another. Write the capability as a `Call` bound \
+    `H: Lend<F>`, dock it with `dock_call`, and have the UI invoke it by its `CommandId`.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
@@ -122,6 +129,29 @@ pub const TOKENS: [Token; 5] = [
         under: "crates/",
         except: None,
         count: host_effect_arms,
+    },
+];
+
+/// A counted way no family but trade may use again: its token's label, and
+/// the one file that may still hold it with how many it may hold there.
+pub struct Finished {
+    pub label: &'static str,
+    pub except: Option<(&'static str, usize)>,
+}
+
+/// Every finished way.
+pub const FINISHED: [Finished; 3] = [
+    Finished {
+        label: "lent_host",
+        except: Some(("crates/control-handlers/src/trade.rs", 1)),
+    },
+    Finished {
+        label: "ui_command_variant",
+        except: Some(("crates/ui-model/src/command.rs", 1)),
+    },
+    Finished {
+        label: "handler_registration",
+        except: None,
     },
 ];
 
@@ -594,6 +624,35 @@ pub const CONVERTED: &[Converted] = &[
         ],
         retired: &[],
     },
+    Converted {
+        family: "script_alarms",
+        files: &["crates/control-handlers/src/script_alarms.rs"],
+        refused: &["lent_host!", ".register("],
+        retired: &[],
+    },
+    Converted {
+        family: "pnl_display",
+        files: &["crates/control-handlers/src/pnl_display.rs"],
+        refused: &["lent_host!", ".register(", "PaperHost"],
+        retired: &[],
+    },
+    // The last untyped doors: what registered a handler by hand, and the host
+    // that let a window run a `UiCommand` of any family.
+    Converted {
+        family: "untyped doors",
+        files: &[],
+        refused: &[],
+        retired: &[
+            "register_typed",
+            "register_typed_outside_replay",
+            "run_typed",
+            "run_addressed_pane",
+            "journal_answer",
+            "UiCommandHost",
+            "UiCommandPort",
+            "ui_command_host!",
+        ],
+    },
 ];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each
@@ -695,6 +754,8 @@ fn registrations(text: &[u8]) -> usize {
             "register_outside_replay",
             "register_typed",
             "register_typed_outside_replay",
+            "register_resolved",
+            "register_resolved_outside_replay",
         ]
         .into_iter()
         .map(called)
@@ -776,6 +837,28 @@ fn all_sources(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<(), Gu
     Ok(())
 }
 
+/// The finished ways one file's production code uses past what it may hold.
+fn held_in(relative: &str, source: &str) -> Vec<Finding> {
+    if lex::is_test_file(relative) {
+        return Vec::new();
+    }
+    let text = lex::production(source);
+    let over = |way: &Finished| {
+        let token = TOKENS.iter().find(|token| token.label == way.label)?;
+        if !relative.starts_with(token.under) || token.except == Some(relative) {
+            return None;
+        }
+        let allowed = (way.except).map_or(0, |(file, most)| most * usize::from(file == relative));
+        let count = (token.count)(&text);
+        let line = format!(
+            "  {relative}: {count} {}, a finished way of docking ({allowed} allowed here)",
+            way.label
+        );
+        (count > allowed).then(|| Finding::new(line, FINISHED_REMEDY))
+    };
+    FINISHED.iter().filter_map(over).collect()
+}
+
 /// The bans one file breaks: a converted family's refused tokens in its
 /// production code, and any family's retired tokens anywhere in it.
 fn banned_in(root: &Path, relative: &str) -> Vec<Finding> {
@@ -783,7 +866,7 @@ fn banned_in(root: &Path, relative: &str) -> Vec<Finding> {
         let line = format!("  {relative}: unreadable");
         return vec![Finding::new(line, UNMEASURED_REMEDY)];
     };
-    let mut findings = Vec::new();
+    let mut findings = held_in(relative, &source);
     for family in CONVERTED
         .iter()
         .filter(|family| family.files.contains(&relative))

@@ -132,7 +132,8 @@ fn each_token_is_counted_in_its_tree_and_nowhere_else() {
         .collect();
     assert_eq!(counts, expected);
     assert_eq!(measured(root.path()), Ok(10));
-    assert!(check(root.path()).is_empty(), "{:?}", check(root.path()));
+    let findings = rationed(root.path());
+    assert!(findings.is_empty(), "{findings:?}");
 }
 
 #[test]
@@ -161,7 +162,8 @@ fn a_count_that_fell_asks_for_its_ceiling_to_follow_and_tighten_writes_it() {
         "{found}"
     );
     tighten(root.path()).expect("tighten runs");
-    assert!(check(root.path()).is_empty(), "{:?}", check(root.path()));
+    let findings = rationed(root.path());
+    assert!(findings.is_empty(), "{findings:?}");
 }
 
 #[test]
@@ -250,6 +252,87 @@ fn the_converted_handler_families_refuse_a_hand_registration() {
         assert!(
             found.contains(&format!("1 `.register(` in the converted {family} family")),
             "{found}"
+        );
+    }
+}
+
+/// Trade's own file may hold one lent host and the vocabulary one variant;
+/// anywhere else, and one more even there, is refused whatever is recorded.
+#[test]
+fn a_finished_way_is_refused_outside_trades_own_file_whatever_the_ceiling() {
+    let root = tree(EXACT);
+    let lent = "lent_host! {\n    pub trait PaperHost {}\n}\n";
+    let write = |path: &str, source: &str| fs::write(root.join(path), source).unwrap();
+    let trade = "crates/control-handlers/src/trade.rs";
+    write(trade, lent);
+    write(
+        "crates/ui-model/src/command.rs",
+        "pub enum UiCommand { Trade(T) }\n",
+    );
+    write(
+        "crates/control-handlers/src/lib.rs",
+        "pub fn register() {}\n",
+    );
+    assert!(converted(root.path()).is_empty());
+
+    write(trade, &lent.repeat(2));
+    write("crates/control-handlers/src/lib.rs", HANDLERS);
+    write("crates/ui-model/src/command.rs", COMMAND);
+    let found = crate::lines(&converted(root.path()));
+    for line in [
+        "trade.rs: 2 lent_host, a finished way of docking (1 allowed here)",
+        "lib.rs: 1 lent_host, a finished way of docking (0 allowed here)",
+        "lib.rs: 3 handler_registration, a finished way of docking (0 allowed here)",
+        "command.rs: 3 ui_command_variant, a finished way of docking (1 allowed here)",
+    ] {
+        assert!(found.contains(line), "{line} missing from {found}");
+    }
+    assert!(
+        !found.contains("control-handlers/src/call.rs"),
+        "the one erasure every call docks through registers: {found}"
+    );
+    let asked = crate::lines(&check_file(
+        root.path(),
+        "crates/control-handlers/src/lib.rs",
+    ));
+    assert!(asked.contains("a finished way of docking"), "{asked}");
+}
+
+/// Every registration door is refused in a handler file, the resolved ones
+/// among them, and a bare import of one is not a call.
+#[test]
+fn every_registration_door_is_refused_in_a_handler_file() {
+    let root = tree(EXACT);
+    let handler = "crates/control-handlers/src/lib.rs";
+    for door in [
+        "registry.register(",
+        "registry.register_outside_replay(",
+        "registry.register_resolved(",
+        "registry.register_resolved_outside_replay(",
+        "register_typed::<Input, Output>(",
+        "register_typed_outside_replay(",
+    ] {
+        let source = format!("pub fn add() {{\n    {door}spec, run);\n}}\n");
+        fs::write(root.join(handler), source).unwrap();
+        let found = crate::lines(&check_file(root.path(), handler));
+        let refused = "1 handler_registration, a finished way of docking";
+        assert!(found.contains(refused), "{door} passed: {found}");
+    }
+    let import = "use crate::call::register_resolved;\n";
+    fs::write(root.join(handler), import).unwrap();
+    let found = crate::lines(&check_file(root.path(), handler));
+    assert!(!found.contains("a finished way of docking"), "{found}");
+}
+
+/// Each finished way names a counted token, and a file under its tree.
+#[test]
+fn every_finished_way_is_a_counted_token() {
+    for way in &FINISHED {
+        let token = TOKENS.iter().find(|token| token.label == way.label);
+        let token = token.expect("a counted token");
+        assert!(
+            way.except
+                .is_none_or(|(file, _)| file.starts_with(token.under))
         );
     }
 }

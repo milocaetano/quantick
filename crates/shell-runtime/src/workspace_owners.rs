@@ -425,7 +425,7 @@ where
 
 /// The order-flow panel's calls resolve the tab among the workspace's own,
 /// read the lights from its theme and ask the chrome whether the flow pane
-/// was on screen.
+/// was on screen, or the canvas whether it stands in its own OS window.
 impl<S: TabShell + 'static, C: ArrangementChrome<S>> OrderflowSettingsOwner
     for WorkspaceOwners<'_, S, C>
 {
@@ -434,7 +434,7 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> OrderflowSettingsOwner
         let lights_offered = self.runtime.theme().has_lit_flow();
         let (tab, folds) = (self.runtime.tabs.with_panel_folds(index))
             .ok_or_else(|| ControlError::invalid_request("the tab closed while the call ran"))?;
-        let flow_shown = self.chrome.flow_band_drawn(tab);
+        let flow_shown = self.chrome.flow_band_drawn(tab) || tab.canvas.flow_in_own_window();
         let view = (tab.flow_pane.orderflow.as_mut())
             .ok_or_else(|| ControlError::invalid_request("the flow pane has no tape"))?;
         Ok(PanelSeat {

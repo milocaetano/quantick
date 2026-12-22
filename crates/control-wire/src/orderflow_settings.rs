@@ -48,6 +48,24 @@ pub fn open_by_hand(tab_id: u64, section: PanelSection) -> crate::command::Invok
     crate::command::Invoke::new(OPEN_COMMAND, &input)
 }
 
+/// `orderflow.settings.close` by name, with the input it decodes.
+pub const CLOSE_COMMAND: CommandId<SettingsCloseInput> = CommandId::new(CLOSE_CAPABILITY_ID);
+
+/// The gear's click and the panel's key on `tab_id`, as the trader's hand:
+/// close the panel when it is `open`, open it as it was left when not.
+#[must_use]
+pub fn toggle_by_hand(tab_id: u64, open: bool) -> crate::command::Invoke {
+    let tab_id = WireU64::new(tab_id);
+    if open {
+        return crate::command::Invoke::new(CLOSE_COMMAND, &SettingsCloseInput { tab_id });
+    }
+    let input = SettingsOpenInput {
+        tab_id,
+        section: None,
+    };
+    crate::command::Invoke::new(OPEN_COMMAND, &input)
+}
+
 impl From<PanelSection> for SettingsSection {
     fn from(section: PanelSection) -> Self {
         match section {
