@@ -60,12 +60,6 @@ impl super::HeatmapConfig {
             .map(|tick| (tick, self.palette))
     }
 
-    /// Native groups whose fixed scale must survive navigation.
-    #[must_use]
-    pub fn stable_tape_groups(&self) -> bool {
-        self.native_tape() && self.live_lane.stable_size && !self.volume_dots.auto_full
-    }
-
     /// Whether a change only navigates the tape: how much market time it
     /// shows and how wide it is, with every other setting the same. The
     /// wheel and the divider send one per notch or drag frame, so it must

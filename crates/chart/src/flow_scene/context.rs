@@ -6,8 +6,8 @@
 use crate::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::projection::{
-    CarriedTape, PastTape, PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
-    TapeOverlay, TapeRebuildRunner, TapeRebuilds,
+    CarriedTape, PastTape, TapeDotFrame, TapeDotMemory, TapeFrameInputs, TapeOverlay,
+    TapeRebuildRunner, TapeRebuilds,
 };
 use quantick_orderflow::{AggressionPrimitive, HeatmapProjection, LiveEdge, PriceWindow};
 use std::cell::RefCell;
@@ -44,7 +44,9 @@ pub struct RenderContext<'a> {
     pub tape_prices: Option<PriceWindow>,
     pub tape_memory: Option<&'a RefCell<TapeDotMemory>>,
     pub tape_rebuilds: Option<(&'a dyn TapeProjector, &'a Arc<HeatmapProjection>)>,
-    pub past_tape: Option<(&'a RefCell<PastTapeMemory>, &'a PastTape)>,
+    /// Set for a tape held in the past, with the cells the worker read there
+    /// once it has: its dots come from the groups of `tape_memory`.
+    pub past_tape: Option<Option<&'a PastTape>>,
     /// The dots last projected, moved onto this frame's clock and axis in
     /// place of a projection ([`CarriedTape::onto`]).
     pub carried: Option<&'a CarriedTape>,
@@ -90,12 +92,9 @@ impl<'a> RenderContext<'a> {
         }
     }
 
-    /// Draw the tape held in the past from its frozen blocks instead.
+    /// Draw the tape held in the past from the groups its memory keeps.
     #[must_use]
-    pub fn with_past_tape(
-        mut self,
-        past: Option<(&'a RefCell<PastTapeMemory>, &'a PastTape)>,
-    ) -> Self {
+    pub fn with_past_tape(mut self, past: Option<Option<&'a PastTape>>) -> Self {
         self.past_tape = past;
         self
     }

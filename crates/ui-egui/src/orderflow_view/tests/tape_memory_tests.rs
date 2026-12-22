@@ -4,7 +4,7 @@
 
 use super::*;
 use quantick_orderflow::projection::{
-    PastTape, PriceWindow, TapeDotFrame, TapeDotGeometry, TapeDotView, TapeHorizontalGeometry,
+    PriceWindow, TapeDotFrame, TapeDotGeometry, TapeDotView, TapeHorizontalGeometry,
 };
 use rust_decimal::prelude::FromPrimitive as _;
 
@@ -145,73 +145,15 @@ fn the_live_painter_keeps_closed_membership_when_a_large_print_arrives_on_this_f
     );
 }
 
-/// Freeze the block holding `shown`'s prints in the pane's past memory, as
-/// a held tape's paint does; returns the blocks it froze.
-fn freeze_past(view: &OrderflowView, shown: &VisibleOrderflow) -> usize {
-    let block_ms = 10_000;
-    let from_ms = WIN_TIME_MS.div_euclid(block_ms) * block_ms;
-    let past = PastTape {
-        end_ms: from_ms + block_ms,
-        window_ms: block_ms,
-        block_ms,
-        from_ms,
-        until_ms: from_ms + block_ms,
-        settled_through_ms: from_ms + block_ms,
-        retained_from_ms: Some(from_ms),
-        rungs: (100, 1),
-        projection: Arc::clone(&shown.projection),
-        heat: Arc::new(quantick_orderflow::projection::PastHeat {
-            from_ms,
-            until_ms: from_ms + block_ms,
-            lead_ms: 0,
-            lead_capped: false,
-            recorded_until_ms: from_ms + block_ms,
-            prices: PriceWindow::new(Decimal::ZERO, Decimal::ONE).unwrap(),
-            effective_grouping: shown.projection.effective_grouping,
-            cells: Vec::new(),
-            gaps: Vec::new(),
-            bbo_lines: Vec::new(),
-        }),
-    };
-    let scale = shown.volume_dots.as_ref().unwrap();
-    let sizing = view.dot_rungs.sizing(scale, 400.0).unwrap();
-    let mut memory = view.past_dots.borrow_mut();
-    let frame = memory.project(
-        &past.projection.aggressions,
-        &past,
-        TapeDotView {
-            now_ms: past.end_ms,
-            window_ms: block_ms,
-            dot_window_ms: scale.tape_window_ms,
-            evicted_through_ms: None,
-            prices: PriceWindow::new(
-                Decimal::from_f64(WIN_PRICES.0).unwrap(),
-                Decimal::from_f64(WIN_PRICES.1).unwrap(),
-            )
-            .unwrap(),
-            geometry: TapeDotGeometry {
-                left_x: 0.0,
-                right_x: 1.0,
-                width_px: 640.0,
-                height_px: 400.0,
-            },
-        },
-        sizing,
-        &view.config.bubbles,
-        &view.config.live_lane,
-        &[],
-    );
-    assert!(!frame.marks.is_empty(), "the frozen block draws the prints");
-    memory.cached_block_count()
-}
-
 #[test]
 fn tape_history_is_cleared_by_source_replay_mode_and_explicit_visual_changes() {
     for change in ["source", "replay", "mode", "side", "full", "style"] {
         let (mut view, hold) = memory_view();
         let shown = seed_closed_history(&mut view);
         let before_count = view.tape_dots.borrow().retained_group_count();
-        let frozen = freeze_past(&view, &shown);
+        // A tape that ran on seals the groups it leaves behind.
+        let _ = paint(&mut view, &shown, WIN_TIME_MS + 3 * WINDOW_MS, WIN_PRICES);
+        let sealed = view.tape_dots.borrow().sealed_chunk_count();
         match change {
             "source" => view.reset_for_symbol("WINV26"),
             "replay" => view.reset_pending_tape(),
@@ -228,15 +170,15 @@ fn tape_history_is_cleared_by_source_replay_mode_and_explicit_visual_changes() {
             }
         }
         let after_count = view.tape_dots.borrow().retained_group_count();
-        let past_after = view.past_dots.borrow().cached_block_count();
+        let past_after = view.tape_dots.borrow().sealed_chunk_count();
         hold.release();
         assert!(
             before_count > 0,
             "fixture has painted history before {change}"
         );
-        assert!(frozen > 0, "fixture has a frozen past before {change}");
+        assert!(sealed > 0, "fixture has a sealed past before {change}");
         assert_eq!(after_count, 0, "{change} starts a fresh display epoch");
-        assert_eq!(past_after, 0, "{change} forgets the frozen past too");
+        assert_eq!(past_after, 0, "{change} forgets the sealed past too");
     }
 }
 
@@ -298,7 +240,7 @@ fn hiding_a_side_cannot_repaint_its_retained_historical_members() {
     );
 }
 
-/// A visit to the past never touches the live tape's memory: back at live
+/// A visit to the past regroups none of the live tape's memory: back at live
 /// the tape paints exactly what a pane that never left it paints.
 #[test]
 fn a_visit_to_the_past_leaves_the_live_tape_exactly_as_it_was() {
@@ -317,7 +259,7 @@ fn a_visit_to_the_past_leaves_the_live_tape_exactly_as_it_was() {
     assert_eq!(
         view.tape_dots.borrow().retained_group_count(),
         retained,
-        "the past paints from a memory of its own"
+        "the past paints from the groups the live tape made"
     );
     view.set_tape_end(TapeEnd::Live);
     let live = paint(&mut view, &shown, WIN_TIME_MS + 2_100, WIN_PRICES);
@@ -349,10 +291,9 @@ fn stable_native_navigation_moves_one_group_memory_through_zoom_and_back_to_live
     view.set_tape_end(TapeEnd::Past {
         end_ms: WIN_TIME_MS + 900,
     });
-    assert_eq!(view.tape_dots.borrow().retained_group_count(), 0);
-    assert!(view.past_dots.borrow().cached_block_count() > 0);
+    assert_eq!(view.tape_dots.borrow().retained_group_count(), groups);
     view.zoom_live_lane(2.0);
-    assert!(view.past_dots.borrow().cached_block_count() > 0);
+    assert_eq!(view.tape_dots.borrow().retained_group_count(), groups);
     view.set_tape_end(TapeEnd::Live);
     let after = retained(&view, &shown, WIN_PRICES);
     hold.release();

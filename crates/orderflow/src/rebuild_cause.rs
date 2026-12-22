@@ -125,8 +125,8 @@ pub enum LiveCause {
 
 /// Why the live pass folded the native tape again from its start instead of
 /// continuing the last publication's seal (`projection/tape/seal/tape_reuse.rs`), or a
-/// held tape every block instead of continuing its last fold
-/// (`projection/tape/held/past_fold.rs`).
+/// held tape found none of its chunks sealed
+/// (`projection/tape/seal/bubble_chunks.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TapeRefold {
     /// No earlier publication sealed a native tape; for a held tape, none
@@ -152,8 +152,7 @@ pub enum TapeRefold {
     /// The depth evidence the last pass allocated no longer matches: switched
     /// on or off, another grid or price window, or its prints gone.
     Evidence,
-    /// A held tape moved to blocks its last fold shares none of; for its
-    /// book, to other blocks, lead, price rows or grouping.
+    /// A held tape moved to chunks none of which was sealed.
     Moved,
     /// A held tape's book was coloured with no heat scale, against a
     /// reference new bands move.
@@ -181,10 +180,10 @@ pub struct RebuildRecord {
     pub tape_continued: u64,
     /// Live passes that folded the native tape again, by cause.
     pub tape_refolded: BTreeMap<TapeRefold, u64>,
-    /// Folds of a held tape that continued its last fold, folding only the
-    /// new prints and the blocks a pan exposed.
+    /// Reads of a held tape out of sealed chunks, folding only the open one
+    /// and those a pan exposed.
     pub held_tape_continued: u64,
-    /// Folds of a held tape that folded every block again, by cause.
+    /// Reads of a held tape that found no chunk sealed, by cause.
     pub held_tape_refolded: BTreeMap<TapeRefold, u64>,
     /// What the newest fold of a held tape cost, by the caller's clock, in
     /// microseconds; zero before one or without a clock.
@@ -195,10 +194,10 @@ pub struct RebuildRecord {
     /// What the newest read of a held tape's book cost, as
     /// [`Self::held_tape_fold_us`].
     pub held_book_read_us: u64,
-    /// Pieces of market time the newest pass of a held tape's fold reached
+    /// Sealed chunks the newest pass of a held tape folded
     /// (`HELD_FOLD_PIECES_PER_PASS` at most).
     pub held_fold_pass_pieces: u64,
-    /// Pieces left before the held tape is whole and drawn; zero once it is,
+    /// Chunks left before the held tape is whole; zero once it is,
     /// and once a pass drops it ([`Self::held_dropped`]).
     pub held_fold_pending_pieces: u64,
     /// Passes that dropped the held tape's fold, its request drawing no

@@ -251,6 +251,18 @@ impl MovingTape {
         ((self.moving() && !outrun) || ask.is_none() || answered).then(|| Arc::clone(carried))
     }
 
+    /// Whether the dots carried cover less than half of the window on their
+    /// own zoom: the pane's kept groups may hold the rest of it.
+    #[must_use]
+    pub fn outrun(&self) -> bool {
+        let (Some(carried), Some((end_ms, window_ms, _))) = (&self.carried, self.key) else {
+            return false;
+        };
+        let from_ms = end_ms.saturating_sub(window_ms);
+        let shown = end_ms.min(carried.covered.1) - from_ms.max(carried.covered.0);
+        self.carried_zoom == self.zoom() && shown.max(0).saturating_mul(2) < window_ms
+    }
+
     /// The dots carried last, whatever the zoom or prices they were drawn
     /// on, when any stands in `[from_ms, until_ms]`: a projection that lands
     /// none paints these in its place.
