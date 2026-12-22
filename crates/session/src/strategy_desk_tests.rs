@@ -25,7 +25,7 @@ const ALWAYS_RINGS: &str = "//@version=5\n\
     alertcondition(close > open, title=\"Long up\")\n\
     plot(ta.sma(close, len))\n";
 
-const RENKO_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.pine");
+const RENKO_POC_FLIP: &str = include_str!("../../pine/tests/fixtures/alarms/renko_poc_flip.pine");
 
 fn panes() -> Vec<(u64, String)> {
     vec![(TICK, "tick(4)".to_owned()), (TIME, "time(1m)".to_owned())]
