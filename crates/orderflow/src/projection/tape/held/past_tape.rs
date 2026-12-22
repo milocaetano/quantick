@@ -12,11 +12,14 @@ use crate::grouping::EffectiveGrouping;
 use crate::interaction::AggressionCluster;
 use crate::projection::constants::{HELD_BOOK_PIECES_PER_FOLD_PIECE, HELD_FOLD_PIECE_MS};
 use crate::projection::dots::window_start;
+use crate::projection::fold::{FoldOrder, fold_to_budget, pane_budgets};
 use crate::projection::model::price_span;
 use crate::projection::past_book::BookRead;
 use crate::projection::past_fold::{self, FoldRead, HeldFold, Kept, PastFold};
 use crate::projection::past_heat::PastHeat;
-use crate::projection::tiers::{SizeScale, TapeExecutionGeometry, native_tape_primitives};
+use crate::projection::tiers::{
+    SizeScale, TapeExecutionGeometry, native_tape_primitives, tier_primitives,
+};
 use crate::projection::{
     DotHorizon, HeatmapProjection, NativeCells, PriceWindow, SettledProjection, TapeFacts, TapeKey,
     TierCut, TierGrouping, VolumeDots, cluster_tier, lane_grouping, refine_tier,
@@ -75,8 +78,8 @@ pub struct PastTape {
     /// The dot rungs the facts were folded on: tape window and level ticks;
     /// `(0, 0)` without volume dots.
     pub rungs: (i64, i64),
-    /// The native facts (`live` marks) and their exact tape facts; no marks
-    /// without volume dots.
+    /// The native facts (`live` marks) and their exact tape facts; without
+    /// volume dots, the live tape's own marks ([`past_prints`]).
     pub projection: Arc<HeatmapProjection>,
     pub heat: Arc<PastHeat>,
 }
@@ -108,6 +111,8 @@ impl PastTape {
     ) -> Option<Arc<Self>> {
         let rungs = rungs_of(dots);
         let (block_ms, from_ms, until_ms) = past_span(end_ms, window_ms, rungs.0);
+        // Marks without volume dots are placed on the lane ending at the
+        // held end ([`past_prints`]): a new end places them again.
         let same = (block_ms, from_ms, until_ms, window_ms, rungs)
             == (
                 self.block_ms,
@@ -115,7 +120,8 @@ impl PastTape {
                 self.until_ms,
                 self.window_ms,
                 self.rungs,
-            );
+            )
+            && (dots.is_some() || end_ms == self.end_ms);
         let frozen = self.settled_through_ms >= until_ms
             && retained_from_ms.is_none_or(|retained| retained <= from_ms);
         let (history, prices, grouping, lead) = book;
@@ -409,7 +415,14 @@ pub(crate) fn continue_past_tape(
             (projection, Some(HeldFold { fold, outcome }), marks)
         }
         None => (
-            Arc::new(HeatmapProjection::empty(true, settled.effective_grouping)),
+            Arc::new(past_prints(
+                history,
+                &bars,
+                (end_ms, window_ms, reference_ms),
+                lead,
+                book_prices,
+                settled,
+            )),
             None,
             FoldPass::default(),
         ),
@@ -453,6 +466,80 @@ pub(crate) fn continue_past_tape(
         held,
         pass,
     ))
+}
+
+/// The held tape without volume dots: the marks the live tape draws for the
+/// prints of the window ending at `end_ms`, placed on the lane as the live
+/// tape places them when its edge stood there, on the live half's rows
+/// `prices`, and folded to its budget.
+fn past_prints(
+    history: &LiquidityHistory,
+    bars: &PastBars<'_>,
+    (end_ms, window_ms, reference_ms): (i64, i64, i64),
+    (lead_ms, lead_capped): (i64, bool),
+    prices: PriceWindow,
+    settled: &SettledProjection,
+) -> HeatmapProjection {
+    let edge = LiveEdge {
+        now_ms: end_ms,
+        window_ms,
+        reference_ms,
+        on_newest_bar: false,
+    };
+    let timeline =
+        BarTimeline::from_bars(bars.first_bar_index, bars.closed, bars.partial, Some(edge))
+            .with_lane_lead_ms(lead_ms)
+            .with_lane_lead_capped(lead_capped)
+            .with_full_lane_coverage();
+    let mut projection = HeatmapProjection::empty(true, settled.effective_grouping);
+    let Some(lane_from_ms) = timeline.lane_start_ms() else {
+        return projection;
+    };
+    let config = history.config();
+    let coverage: Vec<_> = if config.depth_visible_anywhere() {
+        history.coverage_segments().cloned().collect()
+    } else {
+        Vec::new()
+    };
+    let tier = cluster_tier(
+        history,
+        &timeline,
+        prices,
+        &coverage,
+        TierGrouping {
+            slots: settled.effective_grouping,
+            lane: lane_grouping(config),
+        },
+        TierCut {
+            range: (Some(lane_from_ms), Some(end_ms.saturating_add(1))),
+            tape_from_ms: Some(lane_from_ms),
+            reach_ms: Some(end_ms.saturating_add(window_ms)),
+            dots: None,
+            match_before_tape: false,
+        },
+        false,
+    );
+    let scales = SizeScale::of(history, false);
+    let grouping = settled.effective_grouping;
+    let (tier, floored) = refine_tier(tier, config, scales.0, &timeline, grouping, false, None);
+    let mut marks: Vec<_> = tier_primitives(tier, &timeline, prices, scales, None)
+        .into_iter()
+        .filter(|mark| mark.live)
+        .collect();
+    let (_, lane_budget) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
+    fold_to_budget(
+        &mut marks,
+        lane_budget,
+        FoldOrder::OldestFirst,
+        scales.0,
+        None,
+    );
+    projection.aggressions = marks;
+    projection.price_window = Some(prices);
+    projection.floored_quantity = floored.iter().map(|(_, quantity)| quantity).sum();
+    projection.aggression_reference = settled.aggression_reference;
+    projection.summary_reference = settled.summary_reference;
+    projection
 }
 
 /// The native marks of the blocks `from_ms..until_ms`, folded on `dots`;
