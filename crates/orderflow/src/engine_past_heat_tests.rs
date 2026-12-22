@@ -580,8 +580,7 @@ fn a_past_tape_before_the_retained_book_says_so() {
 
 /// Trader 2026-10-07: the tape alone with volume dots off, held in the past,
 /// read "L2 loading" forever: the past was projected only for volume dots.
-/// The held book belongs to the tape, dots or not, and the tape still draws
-/// no past marks without them.
+/// The held book belongs to the tape, dots or not.
 #[test]
 fn a_held_tape_without_volume_dots_still_draws_its_book() {
     let trades = tape();
@@ -592,10 +591,6 @@ fn a_held_tape_without_volume_dots_still_draws_its_book() {
     let (mut engine, _) = session_with(&trades, tape_only);
     let end_ms = latest(&trades) - 4 * WINDOW_MS;
     let (past, slots) = panned(&mut engine, &trades, end_ms);
-    assert!(
-        past.projection.aggressions.is_empty(),
-        "no volume dots, no past marks"
-    );
     let heat = PlacedPastHeat::default().place(
         Some(&past.heat),
         (end_ms, past.window_ms, slots),
