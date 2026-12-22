@@ -230,13 +230,8 @@ fn health_saves_off(app: &QuantickApp) -> serde_json::Value {
 #[test]
 fn a_saves_off_session_neither_opens_a_workspace_nor_forgets_one() {
     let source = crate::scratch::thread_dir("ds7-import-source");
-    assert!(
-        quantick_stores::ui_state::save(
-            &source.join(quantick_stores::ui_state::UI_STATE_FILE),
-            &ui_state::Workspace::default()
-        )
-        .is_ok()
-    );
+    let saved = source.join(quantick_stores::ui_state::UI_STATE_FILE);
+    quantick_stores::ui_state::save(&saved, &Default::default()).unwrap();
     let stores = crate::store_home::COCKPIT_STORES;
     let bundle =
         quantick_stores::bundle::capture("other", stores, &|store| source.join(store.file))
