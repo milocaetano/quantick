@@ -8,7 +8,7 @@ use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy::Optional, RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Posture, Spec, TRADE_MODULE_ID};
-use quantick_control_wire::command::CommandId;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::route::{Actor, KillReport, Refusal};
@@ -27,6 +27,12 @@ pub const TRIPPED_EVENT_KIND: &str = "trade.kill.tripped";
 pub const CLEARED_EVENT_KIND: &str = "trade.kill.cleared";
 
 pub const TRIP_COMMAND: CommandId<KillInput> = CommandId::new(TRIP_CAPABILITY_ID);
+
+/// The kill key.
+#[must_use]
+pub fn trip() -> Invoke {
+    Invoke::new(TRIP_COMMAND, &KillInput {})
+}
 
 /// Both calls take nothing.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

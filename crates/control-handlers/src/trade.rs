@@ -123,6 +123,18 @@ pub fn market_by_ticket(side: quantick_engine::Side) -> Invoke {
     Invoke::new(PLACE_COMMAND, &input)
 }
 
+/// Shift+R and the toolbar's Reverse.
+#[must_use]
+pub fn reverse() -> Invoke {
+    Invoke::new(REVERSE_COMMAND, &ReverseInput {})
+}
+
+/// Shift+F.
+#[must_use]
+pub fn flatten() -> Invoke {
+    Invoke::new(FLATTEN_COMMAND, &FlattenInput {})
+}
+
 /// The order vocabulary the trade calls state, from its owner.
 pub use quantick_trading::{ActionEntryKind, ActionSide};
 

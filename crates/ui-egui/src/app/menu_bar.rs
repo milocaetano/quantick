@@ -402,10 +402,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     }
     let window = app as &mut ControlWindow;
     let refused = match ask {
-        MenuCommand::Trade(call) => {
-            _ = window.invoke(call);
-            None
-        }
+        MenuCommand::Trade(call) => window.invoke(call).err().and(None),
         MenuCommand::Window(act) => window_act(window, act).err(),
         MenuCommand::Invoke(c) => window.invoke(c).err(),
         MenuCommand::Workspace(row) => {

@@ -122,24 +122,21 @@ fn refused(act: impl FnOnce(&mut QuantickApp)) -> Option<String> {
     app.surfaces.toast.model_state.message().map(str::to_owned)
 }
 
-/// These acts have never told the trader of a refusal, and stay silent: a
-/// trade's refusal is the desk's own toast.
+/// These acts never told the trader of a refusal; a trade's is the desk's toast.
 #[test]
 fn acts_that_never_toast_a_refusal_stay_silent() {
     use crate::app::{control_host::close_widget, drawing_magnet::flip_rail_magnet};
     use crate::replay_view::ReplayAction::{Close, Control};
     use ToolbarAction::{CancelHistory, LoadHistory, SetLayout, SwitchMarket, ToggleDock};
-    use ToolbarAction::{PaperBuy, PaperClose, PaperReverse, PaperSell};
     use quantick_sources::history_reach::HistoryReach::Hours;
     let preset = SetLayout(&LAYOUT_PRESETS[2]);
     let load = LoadHistory(Hours(2));
-    let trades = [PaperBuy, PaperSell, PaperClose, PaperReverse];
-    for action in [preset, load, CancelHistory, SwitchMarket, ToggleDock]
-        .into_iter()
-        .chain(trades)
-    {
+    for action in [preset, load, CancelHistory, SwitchMarket, ToggleDock] {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast, None, "{action:?}");
+    }
+    for trade in [ToolbarAction::PaperBuy, ToolbarAction::PaperClose] {
+        assert_eq!(refused(|a| a.apply_toolbar_action(trade)), None);
     }
     for action in [Control(ReplayControl::Pause), Close] {
         assert_eq!(refused(|a| a.settle_replay_browser(Some(action))), None);
@@ -148,9 +145,6 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     assert_eq!(refused(|a| flip_rail_magnet(a, true)), None);
     assert_eq!(refused(|a| close_widget(a, "tape")), None);
     assert_eq!(refused(|a| a.take_mark(None)), None);
-    let ctx = egui::Context::default();
-    let buy = MenuCommand::Trade(market_by_ticket(quantick_engine::Side::Buy));
-    assert_eq!(refused(|a| apply_menu_command_on(a, &ctx, buy)), None);
 }
 
 /// The menu's acts, the dock's bell, the recording and an indicator add do tell

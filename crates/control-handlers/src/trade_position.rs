@@ -32,7 +32,7 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::Lend;
 use crate::trade::{Paper, PaperOwner, RISK_REDUCING, TRADE, no_chart_open};
-use quantick_control_wire::command::CommandId;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, snapshot};
 use quantick_control_wire::session::PAPER_SCOPE_ID;
 
@@ -44,6 +44,12 @@ pub const CANCEL_ALL_CAPABILITY_ID: &str = "trade.order.cancel_all";
 
 pub const CLOSE_COMMAND: CommandId<ClosePositionInput> = CommandId::new(CLOSE_CAPABILITY_ID);
 pub const CANCEL_ALL_COMMAND: CommandId<CancelAllInput> = CommandId::new(CANCEL_ALL_CAPABILITY_ID);
+
+/// Shift+X.
+#[must_use]
+pub fn cancel_all() -> Invoke {
+    Invoke::new(CANCEL_ALL_COMMAND, &CancelAllInput {})
+}
 
 /// Run the command `state` reads off the active desk's account, refusing
 /// what the tab refused, and answer what the desk shows after it.

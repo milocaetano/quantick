@@ -4,7 +4,7 @@ use quantick_control_handlers::trade_lock::{LOCK_NOW_COMMAND, LockNowInput};
 use quantick_control_handlers::trade_position::CLOSE_COMMAND;
 use quantick_control_wire::{command::Invoke, history, market_palette, workspace};
 use quantick_engine::Side;
-use quantick_session::paper::{ClosePositionInput, ReverseInput};
+use quantick_session::paper::ClosePositionInput;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_sources::candles::OlderCandles;
@@ -123,7 +123,7 @@ impl ToolbarAction {
             Self::PaperBuy => Some(trade::market_by_ticket(Side::Buy)),
             Self::PaperSell => Some(trade::market_by_ticket(Side::Sell)),
             Self::PaperClose => Some(Invoke::new(CLOSE_COMMAND, &ClosePositionInput::default())),
-            Self::PaperReverse => Some(Invoke::new(trade::REVERSE_COMMAND, &ReverseInput {})),
+            Self::PaperReverse => Some(trade::reverse()),
             Self::LockNow => Some(Invoke::new(LOCK_NOW_COMMAND, &LockNowInput::default())),
             _ => None,
         }

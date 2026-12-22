@@ -11,7 +11,6 @@ use quantick_control_handlers::{trade, trade_kill, trade_position};
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::workspace::apply_preset;
-use quantick_session::paper::{CancelAllInput, FlattenInput, ReverseInput};
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 
@@ -159,8 +158,7 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::Workspace(WorkspaceCommand::SaveTo));
     }
     if pressed(&PAPER_KILL_SHORTCUT) {
-        let trip = Invoke::new(trade_kill::TRIP_COMMAND, &trade_kill::KillInput {});
-        commands.push(MenuCommand::Invoke(trip));
+        commands.push(MenuCommand::Invoke(trade_kill::trip()));
     }
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,
@@ -170,18 +168,9 @@ pub(super) fn read_shortcuts(
         for (shortcut, call) in [
             (PAPER_BUY_SHORTCUT, market(quantick_engine::Side::Buy)),
             (PAPER_SELL_SHORTCUT, market(quantick_engine::Side::Sell)),
-            (
-                PAPER_REVERSE_SHORTCUT,
-                Invoke::new(trade::REVERSE_COMMAND, &ReverseInput {}),
-            ),
-            (
-                PAPER_FLATTEN_SHORTCUT,
-                Invoke::new(trade::FLATTEN_COMMAND, &FlattenInput {}),
-            ),
-            (
-                PAPER_CANCEL_SHORTCUT,
-                Invoke::new(trade_position::CANCEL_ALL_COMMAND, &CancelAllInput {}),
-            ),
+            (PAPER_REVERSE_SHORTCUT, trade::reverse()),
+            (PAPER_FLATTEN_SHORTCUT, trade::flatten()),
+            (PAPER_CANCEL_SHORTCUT, trade_position::cancel_all()),
         ] {
             if pressed(&shortcut) {
                 commands.push(MenuCommand::Trade(call));
