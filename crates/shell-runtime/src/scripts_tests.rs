@@ -4,7 +4,7 @@ use quantick_indicators::javascript::LIMITS;
 use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits};
 use serde_json::{Value, json};
 
-use super::script_runtime;
+use super::{DEADLINE, script_runtime};
 
 /// A runaway every branch of which is a long builtin: fuel alone let it run
 /// 39 s.
@@ -31,6 +31,21 @@ fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
         Err(ScriptFault::OutOfTime),
         "a script that missed stays out of time"
     );
+}
+
+/// A call given five loads' fuel, such as a batch of five bars, gets five
+/// deadlines of CPU time; CPU time never outruns the wall clock.
+#[test]
+fn a_call_given_more_fuel_gets_as_many_deadlines() {
+    let mut script = script_runtime()
+        .load(&format!("function spin() {{ {JOINS} }}"), LIMITS)
+        .expect("the source loads");
+    let start = Instant::now();
+    assert_eq!(
+        script.call("spin", &Value::Null, 5 * LIMITS.fuel),
+        Err(ScriptFault::OutOfTime)
+    );
+    assert!(start.elapsed() >= 5 * DEADLINE, "{:?}", start.elapsed());
 }
 
 /// The worst stop of a runaway under the hook limits, as the tab sees it,
