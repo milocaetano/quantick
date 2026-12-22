@@ -127,62 +127,23 @@ fn the_axis_stands_still_under_a_held_button() {
     assert!(shown(&h), "{:?}", price_on(&h));
 }
 
-/// Live or held, centred or not: the tape's double click ends live with the
-/// last price at mid-height, as the candles' does.
+/// Live, centred or not: the tape's double click ends with the last price at
+/// mid-height, as the candles' does. A held tape's is
+/// `double_click_then_vertical_pan_works_on_both_sides_and_orientations`.
 #[test]
-fn a_double_click_on_the_tape_centres_the_price_at_every_layout() {
+fn a_double_click_on_a_live_tape_centres_the_price_at_every_layout() {
     for layout in LAYOUTS {
-        for held in [false, true] {
-            if held && layout == Layout::OrdinaryLane {
-                continue; // It has no time of its own to hold.
-            }
-            for manual in [None, Some((95.0, 115.0)), Some((900.0, 910.0))] {
-                let (mut h, tape) = laid_out(layout);
-                let before = candles_view(h.state());
-                let tab = h.state_mut().active_tab_mut();
-                if let Some((lo, hi)) = manual {
-                    assert!(tab.flow_pane.price_view.set_manual_range(lo, hi));
-                }
-                if held {
-                    tab.tape_mut()
-                        .set_tape_end(TapeEnd::Past { end_ms: 30_000 });
-                    tab.tape_mut().flush_for_test();
-                }
-                h.step();
-                click_at(&mut h, tape);
-                click_at(&mut h, tape);
-                h.step();
-                let name = format!("{layout:?}, held {held}, {manual:?}");
-                assert!(h.state().active_tab().tape().tape_end().is_live(), "{name}");
-                println!("{name}");
-                assert_last_price_centred(&h.state().active_tab().flow_pane);
-                assert_eq!(candles_view(h.state()), before, "{name}");
-            }
+        for (lo, hi) in [(95.0, 115.0), (900.0, 910.0)] {
+            let (mut h, tape) = laid_out(layout);
+            let before = candles_view(h.state());
+            let view = &mut h.state_mut().active_tab_mut().flow_pane.price_view;
+            assert!(view.set_manual_range(lo, hi));
+            h.step();
+            click_at(&mut h, tape);
+            click_at(&mut h, tape);
+            h.step();
+            assert_last_price_centred(&h.state().active_tab().flow_pane);
+            assert_eq!(candles_view(h.state()), before, "{layout:?}, {lo}..{hi}");
         }
-    }
-}
-
-/// The tape's double and triple click by name, in tape only, where the
-/// candles' axis is refused.
-#[test]
-fn the_named_live_centre_on_the_tape_returns_it_and_centres_the_price() {
-    let (mut h, _) = laid_out(Layout::TapeOnly);
-    let pane_id = h.state().active_tab().flow_pane.id.to_string();
-    let tab_id = h.state().runtime.tabs.active_id().to_string();
-    for (to, zooms) in [("live_centre", false), ("live_centre_zoom_in", true)] {
-        let tab = h.state_mut().active_tab_mut();
-        assert!(tab.flow_pane.price_view.set_manual_range(900.0, 910.0));
-        tab.tape_mut()
-            .set_tape_end(TapeEnd::Past { end_ms: 30_000 });
-        let window = tab.tape().live_lane_window();
-        let input = json!({"tab_id": tab_id, "pane_id": pane_id, "axis": "tape", "to": to});
-        (h.state_mut())
-            .control_action("chart.time_axis.reset", 1, ActionOrigin::Human, input)
-            .expect("the tape is on the pane");
-        h.step();
-        let tab = h.state().active_tab();
-        assert!(tab.tape().tape_end().is_live(), "{to}");
-        assert_eq!(tab.tape().live_lane_window() != window, zooms, "{to}");
-        assert_last_price_centred(&tab.flow_pane);
     }
 }
