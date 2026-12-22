@@ -11,7 +11,7 @@ use egui_phosphor::regular as icons;
 use quantick_paper::report::ledger_rows::{LedgerPage, RowNest, ledger_rows, nesting, saved_items};
 use quantick_paper::report::ledger_state::{LedgerEdit, PositionRef};
 use quantick_paper::report::readout::LedgerScopeTotals;
-use quantick_paper::report::sessions::{JournaledTrade, SessionKey, TradeRef, live_keys};
+use quantick_paper::report::sessions::{SessionKey, TradeRef, live_keys};
 use quantick_ui_model::paper_report::{Intent, LedgerIntent, Picks, RowInput, RowPick};
 
 use super::rows::{
@@ -47,7 +47,7 @@ impl Paint<'_, '_> {
 
         crate::panel_chrome::filter_bar(ui, |ui| {
             self.draw_scope_row(ui, env);
-            // The source and date filters fold behind what they read.
+            self.draw_source_row(ui);
             let summary = self.sessions().view.filter.summary();
             egui::CollapsingHeader::new(egui::RichText::new(summary).small())
                 .id_salt("paper_ledger_filters")
@@ -149,7 +149,9 @@ impl Paint<'_, '_> {
                     .small(),
             );
         }
-        let target = self.sessions().tag_target(self.live_pick(env), cache);
+        let target = self
+            .sessions()
+            .tag_target(self.live_pick(env.session_trade_at), cache);
         let delete_key = self.sessions().key_press(false, &live_keys, cache);
         // Small native input buffers; authoritative edit and focus request remain in the model.
         let mut edit = self.sessions().edit.clone();
@@ -241,13 +243,6 @@ impl Paint<'_, '_> {
                     .map(|edit| (std::mem::discriminant(edit), edit.session()))
             ),
         ))
-    }
-
-    /// The selected live trade's journal entry — `Some(None)` for one no
-    /// file holds — or `None` when no live trade is selected.
-    fn live_pick<'e>(&self, env: &ReportEnv<'e>) -> Option<Option<&'e JournaledTrade>> {
-        let index = self.selected_trade()?;
-        Some(env.session_trade_at.get(index).and_then(Option::as_ref))
     }
 
     /// Scope row: which instrument's saved history the ledger lists, the

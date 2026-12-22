@@ -24,15 +24,15 @@ use quantick_control_host::{admission::known_error, journal::NewEvent};
 use quantick_control_wire::journal_sessions::{
     JOURNAL_DELETE, JOURNAL_DELETE_CAPABILITY_ID, JOURNAL_EXPAND, JOURNAL_EXPAND_CAPABILITY_ID,
     JOURNAL_PICK, JOURNAL_PICK_CAPABILITY_ID, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
-    JOURNAL_SESSIONS_CAPABILITY_ID, JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput,
-    JournalExpandInput, JournalLedgerView, JournalOpenedTrade, JournalPickInput, JournalPickResult,
-    JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult, JournalSourceFilter,
+    JOURNAL_SESSIONS_CAPABILITY_ID, JOURNAL_SESSIONS_EVENT_KIND, JOURNAL_SOURCES,
+    JOURNAL_SOURCES_CAPABILITY_ID, JournalDeleteInput, JournalExpandInput, JournalLedgerView,
+    JournalOpenedTrade, JournalPickInput, JournalPickResult, JournalSessionSnapshot,
+    JournalSessionsInput, JournalSessionsResult, JournalSourceFilter, JournalSourcesInput,
     JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
 };
 use quantick_control_wire::session::MODULE_ID;
 use quantick_engine::civil::{DateRange, parse_iso_date};
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use quantick_paper::report::SourceFilter;
 use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::journals::load as load_history;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange, PositionRef};
@@ -40,6 +40,7 @@ use quantick_paper::report::session_edit::{JournalEdit, JournalEditOutcome, Sess
 use quantick_paper::report::sessions::{
     LedgerFilter, SessionInfo, SessionKey, TradeRef, live_keys, source_word, summarize_sessions,
 };
+use quantick_paper::report::{SourceFilter, SourceSelection};
 
 use serde_json::json;
 
@@ -51,7 +52,7 @@ impl Family for Ledger {
     type Lent<'a> = Box<dyn PaperOwner + 'a>;
 }
 
-/// Dock the four calls. They act on the trader's trades journal, which no
+/// Dock the five calls. They act on the trader's trades journal, which no
 /// tape owns: a replay's control trace never records them, and a replay
 /// never renames, tags, deletes or picks by itself.
 ///
@@ -65,6 +66,7 @@ where
     dock_call::<JournalSessionsInput, H, A>(registry)?;
     dock_call::<JournalDeleteInput, H, A>(registry)?;
     dock_call::<JournalExpandInput, H, A>(registry)?;
+    dock_call::<JournalSourcesInput, H, A>(registry)?;
     dock_call::<JournalPickInput, H, A>(registry)
 }
 
@@ -163,7 +165,7 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
                 symbol,
             } => {
                 let filter = LedgerFilter {
-                    source: source_filter(source.unwrap_or_default()),
+                    source: source_filter(source.unwrap_or_default()).into(),
                     range: date_range(from.as_deref(), to.as_deref())?,
                     search: search.unwrap_or_default(),
                 };
@@ -179,7 +181,7 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
             } => {
                 let change = LedgerViewChange {
                     clear,
-                    source: source.map(source_filter),
+                    source: source.map(|source| source_filter(source).into()),
                     range: date_range(from.as_deref(), to.as_deref())?.map(Some),
                     search,
                     fold: fold
@@ -232,6 +234,30 @@ impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalExpandInput {
         };
         let change = LedgerViewChange {
             expand: vec![(position, input.expanded)],
+            ..LedgerViewChange::default()
+        };
+        view(&mut *host.lend(), cx, &change)
+    }
+}
+
+/// `session.journal.sources`: the source pills.
+impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSourcesInput {
+    type Input = Self;
+    type Answer = JournalSessionsResult;
+    const SPEC: CallSpec = CallSpec::untraced(JOURNAL_SOURCES);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<JournalSessionsResult, ControlError> {
+        if input.sources.len() > SourceFilter::PILLS.len() {
+            let mut error = ControlError::invalid_request("at most five sources");
+            error.context.details = Some(json!({"code": "invalid_sources"}));
+            return Err(error);
+        }
+        let change = LedgerViewChange {
+            source: Some(union_of(input.sources)),
             ..LedgerViewChange::default()
         };
         view(&mut *host.lend(), cx, &change)
@@ -421,14 +447,12 @@ fn snapshot(
 }
 
 fn ledger_view(view: &LedgerView) -> JournalLedgerView {
+    let selected = view.filter.source;
     JournalLedgerView {
-        source: match view.filter.source {
-            SourceFilter::Real => JournalSourceFilter::Real,
-            SourceFilter::Broker => JournalSourceFilter::Broker,
-            SourceFilter::Simulator => JournalSourceFilter::Simulator,
-            SourceFilter::Replay => JournalSourceFilter::Replay,
-            SourceFilter::All => JournalSourceFilter::Both,
-        },
+        source: selected
+            .single()
+            .map_or_else(Default::default, source_word_of),
+        sources: selected.parts().map(source_word_of).collect(),
         from: view.filter.range.map(|range| range.start.iso()),
         to: view.filter.range.map(|range| range.end.iso()),
         search: view.filter.search.clone(),
@@ -449,6 +473,24 @@ fn ledger_view(view: &LedgerView) -> JournalLedgerView {
 
 fn wire_count(count: usize) -> WireU64 {
     WireU64::new(u64::try_from(count).unwrap_or(u64::MAX))
+}
+
+fn source_word_of(source: SourceFilter) -> JournalSourceFilter {
+    match source {
+        SourceFilter::Real => JournalSourceFilter::Real,
+        SourceFilter::Broker => JournalSourceFilter::Broker,
+        SourceFilter::Simulator => JournalSourceFilter::Simulator,
+        SourceFilter::Replay => JournalSourceFilter::Replay,
+        SourceFilter::All => JournalSourceFilter::Both,
+    }
+}
+
+pub(crate) fn union_of(sources: Vec<JournalSourceFilter>) -> SourceSelection {
+    sources
+        .into_iter()
+        .fold(SourceSelection::default(), |selection, source| {
+            selection.union(source_filter(source))
+        })
 }
 
 pub(crate) fn source_filter(source: JournalSourceFilter) -> SourceFilter {
@@ -564,6 +606,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         reach: "a grouped trade row's click in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab grouped trade row click")],
         mapping: Mapping::Capabilities(&[JOURNAL_EXPAND_CAPABILITY_ID]),
+    },
+    UiBehaviour {
+        id: "trade.journal.sources",
+        title: "Toggle which execution origins the Trades ledger lists",
+        reach: "the source pills over the Trades tab",
+        keys: &[(Source::Authored, "the Trades tab source pills")],
+        mapping: Mapping::Capabilities(&[JOURNAL_SOURCES_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.rename",

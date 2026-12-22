@@ -11,11 +11,13 @@ use rust_decimal::Decimal;
 
 use super::*;
 use crate::pnl::{PnlReader, SymbolPnl};
+use crate::report::SourceSelection;
 use crate::report::session_edit::{
     DELETED_DIR, SessionEditError, delete_session, rename_session, tag_trade,
 };
 use crate::report::{SourceFilter, load_history};
 use crate::scratch::ScratchDir;
+use quantick_trading::TradeMode;
 
 const UTC: TzOffset = TzOffset::new(0);
 
@@ -237,7 +239,7 @@ fn the_filter_ands_source_dates_tags_and_session_words() {
     let trade = trade_at(DAY_START, 3);
     let day = CivilDate::from_ms(DAY_START, UTC);
     let filter = |source, range, search: &str| LedgerFilter {
-        source,
+        source: SourceSelection::from(source),
         range,
         search: search.to_owned(),
     };
@@ -336,6 +338,41 @@ fn the_filter_ands_source_dates_tags_and_session_words() {
         "a lone # is still being typed"
     );
     assert!(filter(SourceFilter::All, None, " # ").is_default());
+}
+
+#[test]
+fn the_ledger_filter_admits_the_union_of_its_sources() {
+    let trade = trade_at(DAY_START, 3);
+    let demo = Some(SessionSource::Broker(TradeMode::Demo));
+    let (live, replay) = (Some(SessionSource::Live), Some(SessionSource::Replay));
+    let none = SourceSelection::default();
+    let broker = none.union(SourceFilter::Broker);
+    for (row, selection, kept) in [
+        (
+            "broker + sim live",
+            broker.union(SourceFilter::Real),
+            [true, true, false],
+        ),
+        (
+            "broker + replay",
+            broker.union(SourceFilter::Replay),
+            [true, false, true],
+        ),
+        (
+            "broker + simulator",
+            broker.union(SourceFilter::Simulator),
+            [true, true, true],
+        ),
+        ("nothing", none, [false, false, false]),
+    ] {
+        let filter = LedgerFilter {
+            source: selection,
+            ..LedgerFilter::default()
+        };
+        let matcher = filter.matcher(UTC);
+        let admitted = [demo, live, replay].map(|source| matcher.admits(source, &trade, &[], None));
+        assert_eq!(admitted, kept, "{row}");
+    }
 }
 
 #[test]

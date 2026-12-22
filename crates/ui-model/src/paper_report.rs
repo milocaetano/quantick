@@ -18,7 +18,7 @@ use quantick_paper::report::positions::{admitted, journal_of, of_rows};
 use quantick_paper::report::readout::LedgerTotals;
 use quantick_paper::report::scope::{PreparedReport, ReportReceipt, ReportRequest};
 use quantick_paper::report::session_edit::JournalEdit;
-use quantick_paper::report::sessions::{SessionKey, TradeRef};
+use quantick_paper::report::sessions::{JournaledTrade, SessionKey, TradeRef};
 use quantick_paper::report::snapshot::ReportSnapshot;
 use quantick_paper::report::{
     LoadedHistory, ReportPeriod, ReportView, SourceFilter, SourceSelection, parse_period,
@@ -596,6 +596,16 @@ impl State {
     }
     pub fn selected_trade(&self) -> Option<usize> {
         self.selected_trade
+    }
+    /// The selected live trade's journal entry — `Some(None)` for one no
+    /// file holds — or `None` when no live trade is selected.
+    #[must_use]
+    pub fn live_pick<'t>(
+        &self,
+        journaled: &'t [Option<JournaledTrade>],
+    ) -> Option<Option<&'t JournaledTrade>> {
+        let index = self.selected_trade?;
+        Some(journaled.get(index).and_then(Option::as_ref))
     }
     /// Moves on every journal write, edit, import or folder change this
     /// report hears of, for what reads the journals beside it.
