@@ -195,7 +195,7 @@ impl Paint<'_, '_> {
     /// The result column's heading, which is also the unit its figures read
     /// in: a small menu (`session.pnl_display.set`).
     fn draw_unit_menu(&mut self, ui: &mut egui::Ui, env: &ReportEnv<'_>) {
-        let (current, label, modes) = env.pnl.heading(env.symbol);
+        let (current, label, modes) = env.pnl.heading(env.symbol, self.ledger_scope());
         let heading = egui::RichText::new(format!("{label} {}", icons::CARET_DOWN)).small();
         let mut picked = None;
         ui.menu_button(heading, |ui| {
