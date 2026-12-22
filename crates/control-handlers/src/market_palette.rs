@@ -41,9 +41,6 @@ pub(super) use crate::contract_roll::UNAVAILABLE;
 /// The new tab's id, or why it did not open.
 pub type TabOpening = Result<u64, OwnerFault>;
 
-/// The palette on screen, or why it is not.
-pub type PaletteShowing = Result<(), ControlError>;
-
 /// The palette's owners, built from what the window lends for one call.
 pub trait MarketPaletteOwner {
     /// What "Open a market" lists now: the config's markets and the open tabs.
