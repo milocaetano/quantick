@@ -225,7 +225,7 @@ pub(super) fn toggle_flow_settings(app: &mut QuantickApp) {
     if crate::orderflow_panel::flow_pane_shown(tab) {
         let open = tab.tape().settings_panel.is_open();
         let call = flow_settings_call(PaneAsk::ToggleFlowSettings, id, open);
-        hand::run_all(app.as_window(), call.into_iter().collect());
+        hand::run_all(app.as_window(), call);
     }
 }
 

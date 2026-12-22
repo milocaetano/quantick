@@ -7,7 +7,7 @@ Every capability is one named call. An agent reaches it through the gateway and 
 1. **Name it** in `crates/control-wire/src/<family>.rs`: the input type, the id, and a `CommandId<Input>` const if a surface will send it. The const ties the id to the input its call decodes, so a surface cannot send the wrong one.
 2. **Write the call** in `crates/control-handlers/src/<family>.rs`: `impl<H: Lend<MyFamily> + ?Sized> Call<H> for MyInput`, with a `CallSpec` and `run`. `CallSpec::traced` puts the call in a replay's control trace, `journaled` does that and leaves one journal row for each success, and `untraced` does neither. A call that journals only when something moved records its own row inside `run`.
 3. **Dock it** in the family's free `register` fn with `dock_call`. Use `dock_command` when it has a `CommandId`, so the two cannot name different calls.
-4. **Send it by hand** as an `Invoke`: a surface returns `HostEffect::Hand(invoke)`, a menu row or shortcut records `MenuCommand::Invoke`, and window code calls `shell_runtime::hand_calls::run` or `run_all`, which toasts a refusal. If the hand may do what an agent may not, check `cx.by_hand()` in the call and test both.
+4. **Send it by hand** as an `Invoke`: a surface returns `HostEffect::Hand(invoke)`, a menu row or shortcut records `MenuCommand::Invoke`, and window code calls `Hand::invoke`, or `hand_calls::run_all` when a refusal should be toasted. If the hand may do what an agent may not, check `cx.by_hand()` in the call and test both.
    Every one of these is the same path; see [One path from the hand](#one-path-from-the-hand).
 5. **List what an agent reads**: `READBACKS` and `BEHAVIOURS` beside the call.
 
@@ -22,14 +22,28 @@ It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs
 
 ## One path from the hand
 
-A hand write that has a call takes one path: the `Invoke` goes through `hand_calls` to the window's `control_action`, which runs the registered handler as `Human`. The other names a reader meets are parts of that path or not on it:
+Every act by hand that has an exact call goes through one entry: `Hand::invoke(Invoke)`, in `crates/shell-runtime/src/hand_calls.rs`. A call is exact when it does what the click did, journal and trace rows included. The window's implementation runs `control_action` as `Human`, which lends the gateway and runs the registered handler. `Hand` takes no origin, so code holding it can only act as the trader.
 
-- `HostEffect::Hand` only carries an `Invoke` from a surface that is still painting; the frame hands it to `hand_calls::run_all` once painting ends. It is not a second path.
-- `hand_calls` is the thin layer in front of `control_action`, which its `Hand::invoke` runs. Its helpers pick the call for an act, or the owner when no call expresses the act, and `run_all` toasts a refusal.
-- Some window code calls `control_action` itself with the same `Invoke`: `MenuCommand::Invoke`, the layout rows, and callers that need the answer, such as the alert editor. That skips the helper and nothing else: the admission, handler and journal are the same.
-- `UiCommand::Trade` is the one leftover. It goes through `ui_commands::execute` to the paper desk and reaches no call; [Trade](#what-stays-and-why) says why it stays.
+Two exceptions remain:
 
-A write with no call goes straight to its owner. Those are listed under [What stays, and why](#what-stays-and-why).
+- **The discipline window** calls `control_action` itself, with the same `Human` origin, for its Save and Restore. A refusal falls back to the lock and is not toasted.
+- **`UiCommand::Trade`** goes through `ui_commands::execute` to the paper desk and reaches no call; [Trade](#what-stays-and-why) says why it stays.
+
+The caller decides what becomes of the answer, and the code shows which it chose:
+
+- **The trader is told.** `run_all` runs calls and toasts each refusal. `toast_refusal` does the same for one answer, for a caller that also uses it.
+- **The caller stays silent.** It writes `_ = window.invoke(call)`. Most toolbar buttons, replay transport, the palette's shortcuts and Esc on a running history drop the answer, refusal included. Silence is a choice at that call, not something the entry does.
+- **Another place shows it.** The alert editor and the Settings window's theme row show their own refusal; the canvas and the mark log theirs.
+
+The other names a reader meets are not second paths:
+
+- `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
+- `window_act`, `canvas_command`, `desk_act`, `settings_row`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it.
+- A launch hook, an agent's request and a replayed trace are not the hand. A hook goes through `run_hook_action` to `control_action` as an agent; the other two already hold the gateway and call its `invoke_local_action`, where every origin meets.
+
+Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
+
+A write with no exact call goes straight to its owner. Those are listed under [What stays, and why](#what-stays-and-why).
 
 ## Why it has this shape
 

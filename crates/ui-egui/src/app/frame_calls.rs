@@ -10,9 +10,8 @@ use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
-use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_session::window_act::WindowAct;
-use quantick_shell_runtime::hand_calls;
+use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_shell_runtime::ui_commands::{HandJournal, record_hand_event, settle_auto_rolls};
 use quantick_ui_model::error::ModelError;
@@ -38,7 +37,7 @@ pub(super) trait FrameCalls: GatewayPort {
     fn service_indicator_requests(&mut self) {
         let mut wiring = self.workspace_calls().bound().into_wiring();
         for call in wiring.service_indicator_requests() {
-            _ = self.control_action(call.id, call.version, Human, call.input);
+            _ = self.as_window().invoke(call);
         }
     }
     /// The gateway's frame work, lent the window, when it has any.
@@ -92,7 +91,7 @@ pub(super) trait FrameCalls: GatewayPort {
             &mut surfaces.toolrail,
         );
         if cancel_history {
-            _ = hand_calls::run(self.as_window(), quantick_control_wire::history::cancel());
+            _ = (self.as_window()).invoke(quantick_control_wire::history::cancel());
         }
     }
     /// The tail's leftover responses; its popup Reload, journaled as the trader's hand.
@@ -162,7 +161,7 @@ pub(super) trait FrameCalls: GatewayPort {
     /// Each alert command as the trader's hand, answered to the editor.
     fn alert_invokes(&mut self, invokes: Vec<quantick_control_wire::command::Invoke>) {
         for call in invokes {
-            let answer = self.control_action(call.id, call.version, Human, call.input);
+            let answer = self.as_window().invoke(call);
             self.workspace_calls().surfaces.alerts.settle_call(answer);
         }
     }
@@ -183,7 +182,10 @@ pub(super) trait FrameCalls: GatewayPort {
                     .open_replay(calls.config, *request);
             }
             Some(Close) => _ = hand_calls::window_act(self.as_window(), WindowAct::CloseReplay),
-            Some(Control(control)) => _ = hand_calls::replay_control(self.as_window(), control),
+            Some(Control(control)) => {
+                let call = quantick_control_handlers::replay::by_hand(control);
+                _ = self.as_window().invoke(call);
+            }
             None => {}
         }
         let browser = &mut self.workspace_calls().surfaces.replay_browser;
@@ -240,15 +242,7 @@ pub(super) trait FrameCalls: GatewayPort {
             calls.runtime.route(calls.config).press(press);
         }
         if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
-            let open = quantick_control_wire::alerts::open();
-            if let Err(refused) = self.control_action(open.id, open.version, Human, open.input) {
-                let calls = self.workspace_calls();
-                crate::surfaces::toast::note(
-                    &mut calls.surfaces.toast,
-                    refused.message,
-                    instant_now(),
-                );
-            }
+            hand_calls::run_all(self.as_window(), [quantick_control_wire::alerts::open()]);
         }
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);

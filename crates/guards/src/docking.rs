@@ -653,6 +653,28 @@ pub const CONVERTED: &[Converted] = &[
             "ui_command_host!",
         ],
     },
+    // The hand's one entry is `Hand::invoke`: window code that sends an act by
+    // hand never reaches past it to `control_action`.
+    Converted {
+        family: "hand's one entry",
+        files: &[
+            "crates/ui-egui/src/app/chrome/toolbar.rs",
+            "crates/ui-egui/src/app/control_host/app_adapter.rs",
+            "crates/ui-egui/src/app/demo_hooks.rs",
+            "crates/ui-egui/src/app/drawing_magnet.rs",
+            "crates/ui-egui/src/app/frame_calls.rs",
+            "crates/ui-egui/src/app/launch_hooks/native.rs",
+            "crates/ui-egui/src/app/menu_bar.rs",
+        ],
+        refused: &[".control_action("],
+        retired: &[
+            "HandIndicator",
+            "agent_action",
+            "hand_calls::run",
+            "hand_calls::toolbar",
+            "hand_calls::deal_recording",
+        ],
+    },
 ];
 
 /// Every offset where `token` stands in `text`, bounded as a word at each

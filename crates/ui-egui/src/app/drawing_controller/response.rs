@@ -32,7 +32,7 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
         }
     }
     fn invoke(&mut self, call: Invoke) -> Result<(), quantick_control::error::ControlError> {
-        quantick_shell_runtime::hand_calls::run(self.0.as_window(), call)
+        quantick_shell_runtime::hand_calls::Hand::invoke(self.0.as_window(), call).map(drop)
     }
     fn open_alert_target(&mut self, selector: quantick_control_wire::alerts::DrawingSelector) {
         let wiring = self.0.workspace_calls().bound().into_wiring();
