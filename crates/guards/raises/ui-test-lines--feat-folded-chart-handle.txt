@@ -1,2 +1,2 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/ui-egui -335
+# The rail paint and drag-to-close tests shrank by more than the handle tests add.
+crates/ui-egui -171

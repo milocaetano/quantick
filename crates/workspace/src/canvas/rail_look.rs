@@ -19,11 +19,6 @@ pub const HANDLE_LIT_PX: (f32, f32) = (6.0, 52.0);
 pub const HANDLE_COUNT_PX: (f32, f32) = (14.0, 36.0);
 /// The outline around the handle, outside its fill.
 pub const HANDLE_OUTLINE_PX: f32 = 1.0;
-/// What an upright line leaves at each end to the neighbours' headers and
-/// layout strips, whose buttons keep their presses.
-const PRESS_CLEAR_PX: f32 = 56.0;
-/// Between two handles on one line.
-const HANDLES_GAP_PX: f32 = 4.0;
 
 /// Whether a handle lights this frame, one rule for every painter: while the
 /// pointer is on its press area (`hovered`), and while a drag it began is held
@@ -133,8 +128,47 @@ impl Rail {
         format!("pane_menu.{slot}.rail")
     }
 
-    /// The handle on a canvas of `area`: centred on the line, shifted and at
-    /// last shortened to stay inside with its outline.
+    /// The stretch of its line, on a canvas of `area`, that a handle stands in
+    /// and takes its press on, clear of everything `taken` beside it: headers,
+    /// layout strips, another handle. The free one nearest the line's middle
+    /// with room for a lit handle, else the longest. A flat line lies between a
+    /// strip and a header all along, and keeps `area`.
+    #[must_use]
+    pub fn stretch(&self, area: CanvasRect, taken: &[CanvasRect]) -> CanvasRect {
+        if self.flat {
+            return area;
+        }
+        let across = self.across();
+        let mut spans: Vec<_> = (taken.iter())
+            .filter(|at| at.x < across.1 && at.right() > across.0)
+            .map(|at| (at.y, at.bottom()))
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let end = self.line.bottom().min(area.bottom());
+        spans.push((end, end));
+        let middle = self.line.y + self.line.h / 2.0;
+        let room = HANDLE_LIT_PX.1 + 2.0 * HANDLE_OUTLINE_PX;
+        let mut from = self.line.y.max(area.y);
+        let mut best: Option<((f32, f32), (f32, f32))> = None;
+        for (top, bottom) in spans {
+            let to = top.min(end);
+            if to > from {
+                let short = (room - (to - from)).max(0.0);
+                let low = from + room / 2.0;
+                let off = (middle - middle.min(to - room / 2.0).max(low)).abs();
+                let key = (short, if short > 0.0 { 0.0 } else { off });
+                if best.is_none_or(|(held, _)| key < held) {
+                    best = Some((key, (from, to)));
+                }
+            }
+            from = from.max(bottom);
+        }
+        let (from, to) = best.map_or((area.y, area.bottom()), |(_, at)| at);
+        CanvasRect::new(area.x, from, area.w, to - from)
+    }
+
+    /// The handle in `area`, its [`Self::stretch`]: centred on the line,
+    /// shifted and at last shortened to stay inside with its outline.
     #[must_use]
     pub fn handle(&self, area: CanvasRect, lit: bool) -> RailHandle {
         let panes = self.holds.panes();
@@ -144,61 +178,59 @@ impl Rail {
             (false, false) => HANDLE_PX,
         };
         let radius = if panes > 1 { 4.0 } else { thick / 2.0 };
-        let (w, h) = if self.flat {
-            (long, thick)
-        } else {
-            (thick, long)
-        };
         let rim = HANDLE_OUTLINE_PX;
-        let place = |from: f32, length: f32, low: f32, room: f32, want: f32| {
-            let size = want.min(room - 2.0 * rim).max(0.0);
-            let at = from + (length - size) / 2.0;
-            let last = (low + room - rim - size).max(low);
-            (at.max(low + rim).min(last), size)
+        // Along the line it moves by its lit length, so lighting keeps its centre.
+        let place = |(from, length): (f32, f32), (low, room): (f32, f32), want: f32, most: f32| {
+            let fit = |want: f32| want.min(room - 2.0 * rim).max(0.0);
+            let last = (low + room - rim - fit(most)).max(low);
+            let at = (from + (length - fit(most)) / 2.0).max(low + rim).min(last);
+            (at + (fit(most) - fit(want)) / 2.0, fit(want))
         };
-        let (x, w) = place(self.line.x, self.line.w, area.x, area.w, w);
-        let (y, h) = place(self.line.y, self.line.h, area.y, area.h, h);
+        let (line, most) = (self.line, long.max(HANDLE_LIT_PX.1));
+        let wide = ((line.x, line.w), (area.x, area.w));
+        let tall = ((line.y, line.h), (area.y, area.h));
+        let rect = if self.flat {
+            let (x, w) = place(wide.0, wide.1, long, most);
+            let (y, h) = place(tall.0, tall.1, thick, thick);
+            CanvasRect::new(x, y, w, h)
+        } else {
+            let (x, w) = place(wide.0, wide.1, thick, thick);
+            let (y, h) = place(tall.0, tall.1, long, most);
+            CanvasRect::new(x, y, w, h)
+        };
         RailHandle {
-            rect: CanvasRect::new(x, y, w, h),
+            rect,
             radius,
             count: (panes > 1).then_some(panes),
             lit,
         }
     }
 
-    /// Where a press takes it, to click or to drag, on a canvas of `area`:
-    /// [`COLLAPSED_HIT_PX`] across the line, centred between two standing
-    /// panes, else all of it on the standing one's side; along it, clear of the
-    /// buttons it runs over. A flat line lies under a strip of tabs and over a
-    /// header, so there it is the handle's own length. Never less than the
-    /// handle.
+    /// Where a press takes it, to click or to drag, in `area`, its
+    /// [`Self::stretch`]: [`COLLAPSED_HIT_PX`] across the line and all along
+    /// the stretch, or a flat handle's own length. Never less than the handle.
     #[must_use]
     pub fn press(&self, area: CanvasRect) -> CanvasRect {
-        let (hit, at, line) = (COLLAPSED_HIT_PX, self.at(), self.line);
         let handle = self.handle(area, true).rect;
+        let (start, end) = self.across();
+        if self.flat {
+            let (top, bottom) = (start.min(handle.y), end.max(handle.bottom()));
+            return CanvasRect::new(handle.x, top, handle.w, bottom - top);
+        }
+        let (left, right) = (start.min(handle.x), end.max(handle.right()));
+        CanvasRect::new(left, area.y, right - left, area.h)
+    }
+
+    /// Its press across the line: centred between two standing panes, else all
+    /// of it on the standing one's side.
+    fn across(&self) -> (f32, f32) {
+        let (hit, at) = (COLLAPSED_HIT_PX, self.at());
         let start = match self.reach {
             [true, false] => at - hit,
             [false, true] => at,
             _ => at - hit / 2.0,
         };
-        if self.flat {
-            let top = start.min(handle.y);
-            let bottom = (start + hit).max(handle.bottom());
-            return CanvasRect::new(handle.x, top, handle.w, bottom - top);
-        }
-        let (left, right) = (start.min(handle.x), (start + hit).max(handle.right()));
-        let top = (line.y + PRESS_CLEAR_PX).max(area.y).min(handle.y);
-        let bottom = (line.bottom() - PRESS_CLEAR_PX).max(handle.bottom());
-        CanvasRect::new(left, top, right - left, bottom - top)
-    }
-
-    /// The part of `area` left to this handle when another one, at `held`,
-    /// already stands on its line: below it, clear of it lit.
-    #[must_use]
-    pub fn below(area: CanvasRect, held: CanvasRect) -> CanvasRect {
-        let top = held.y + held.h / 2.0 + HANDLE_LIT_PX.1 / 2.0 + HANDLES_GAP_PX;
-        let top = top.clamp(area.y, area.bottom());
-        CanvasRect::new(area.x, top, area.w, area.bottom() - top)
+        (start, start + hit)
     }
 
     /// Where the line stands across its split.

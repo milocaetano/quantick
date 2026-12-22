@@ -89,12 +89,15 @@ pub struct SeamDrag {
 /// slot, the partner's, and the two shares they had before the fold. A
 /// restore puts those two back and leaves the split's other children alone;
 /// the fold had to grow the partner's share, in their units, to fill the
-/// space.
+/// space. `part` is the folded node's part of the split's open width then,
+/// 0 in a fold saved without it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Reopen {
     pub(super) folded: PaneSlot,
     partner: PaneSlot,
     shares: [f32; 2],
+    #[serde(default)]
+    part: f32,
 }
 
 impl SeamDrag {
@@ -343,6 +346,8 @@ impl CanvasState {
                 folded: slots(folded)[0],
                 partner: slots([&one, &two][partner])[0],
                 shares: [drag.open[kept], drag.open[partner]],
+                part: drag.open[kept]
+                    / (open_share + drag.open[kept] + drag.open[partner]).max(f32::EPSILON),
             });
             let rail = extent(bounds(folded, &next.rects(area)), axis);
             let open = paid(pair_px - rail, open_press);
@@ -425,7 +430,7 @@ impl CanvasState {
                         let partner = (children.iter())
                             .position(|child| child.holds(kept.partner))
                             .filter(|partner| *partner != index)?;
-                        Some((at, partner, kept.shares))
+                        Some((at, partner, kept.shares, kept.part))
                     });
                 let share = |at: usize| shares.get(at).map_or(0.0, |share| share.max(0.0));
                 let open: f32 = (0..children.len())
@@ -440,11 +445,11 @@ impl CanvasState {
                 let even = part_of(1.0 / children.len() as f32);
                 let own = Some(share(index)).filter(|share| *share > f32::EPSILON);
                 let (partner, pair) = match back {
-                    Some((_, partner, [one, two])) if !pinned(self, &children[partner]) => {
+                    Some((_, partner, [one, two], _)) if !pinned(self, &children[partner]) => {
                         (partner, (one, two))
                     }
-                    Some((_, partner, [one, _])) => {
-                        let opened = part_of(one).or(own).or(even).unwrap_or(1.0);
+                    Some((_, partner, _, part)) => {
+                        let opened = part_of(part).or(own).or(even).unwrap_or(1.0);
                         (partner, (opened, share(partner)))
                     }
                     None => {

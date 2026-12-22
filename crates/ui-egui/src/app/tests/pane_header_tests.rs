@@ -331,7 +331,11 @@ fn a_fold_and_a_closed_trail_on_one_edge_each_open() {
         handles.sort_by(|a, b| a.top().total_cmp(&b.top()));
         assert_eq!(handles.len(), 2, "{handles:?}");
         assert!(handles[0].bottom() < handles[1].top(), "{handles:?}");
-        click(&mut h, handles[usize::from(!trail)].center());
+        let lane = crate::pane::lane_rail::painted_rail(&h.state().active_tab().flow_pane);
+        let lane = lane.expect("the Trail's handle").1;
+        let find = |at: &&egui::Rect| at.intersects(lane) == trail;
+        let at = handles.iter().find(find).expect("each its own").center();
+        click(&mut h, at);
         h.step();
         let tab = h.state_mut().active_tab_mut();
         assert_eq!(tab.canvas.folds().0, trail, "the chart");

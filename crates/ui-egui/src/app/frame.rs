@@ -16,6 +16,7 @@
 
 use super::layout_wiring::{draw_layout_delete_confirm as delete_confirm, draw_layout_strips};
 use super::{FrameCalls as _, GatewayPort as _, resolve_drawing_response};
+use crate::shell::canvas::draw_canvas;
 use crate::strategy_desk;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
@@ -393,18 +394,12 @@ impl QuantickApp {
                     settings: self.runtime.workspace.files.canvas_settings(),
                     panel_folds,
                 };
-                let lines =
-                    crate::shell::canvas::draw_canvas(tab, popup_tab, ui, area, &mut chrome);
+                let lines = draw_canvas(tab, popup_tab, ui, area, &mut chrome);
                 // Each visible pane published its own reserved footer during
                 // the canvas split. Draw the shared catalogue into every one
                 // now, while their exact same-frame rectangles are available.
                 draw_layout_strips(&mut self.layout_adapter(), ui);
-                let drawn = self.runtime.tabs.with_panel_folds(active);
-                if let (Some((tab, _)), Some(lines)) = (drawn, lines) {
-                    let surfaces = &mut self.surfaces;
-                    crate::shell::canvas::draw_canvas_lines(tab, popup_tab, ui, &lines, surfaces);
-                }
-                super::canvas_wiring::settle_canvas(self, ui.ctx());
+                super::canvas_wiring::finish_canvas(self, ui, lines);
                 // The grid, the indicator state and the price tag's progress
                 // belong to the window or the market, not to the pane whose
                 // menu switched them.

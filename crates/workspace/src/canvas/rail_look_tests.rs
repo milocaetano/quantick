@@ -83,11 +83,10 @@ fn the_handle_never_leaves_the_canvas() {
     }
 }
 
-/// The press is 24 px across the line whatever stands beside it. It
-/// stays off the headers and strips an upright line runs past, and on a flat
-/// one, under tabs all along, takes the handle's own length.
+/// The press is 24 px across the line whatever stands beside it, all along an
+/// upright handle's stretch and the handle's own length on a flat one.
 #[test]
-fn a_press_is_24_px_across_and_leaves_the_chrome_its_own() {
+fn a_press_is_24_px_across() {
     for flat in [false, true] {
         let (low, high) = if flat {
             (CANVAS.y, CANVAS.bottom())
@@ -106,22 +105,47 @@ fn a_press_is_24_px_across_and_leaves_the_chrome_its_own() {
                 (press.x, press.w, press.h)
             };
             assert_eq!((at, across), (from, COLLAPSED_HIT_PX), "{reach:?} {flat}");
-            assert_eq!(along, if flat { HANDLE_LIT_PX.1 } else { 610.0 });
+            assert_eq!(along, if flat { HANDLE_LIT_PX.1 } else { CANVAS.h });
         }
     }
 }
 
-/// A handle sent below another on its line clears it lit, and its press too.
+/// An upright handle stands clear of what is drawn beside its line, as near
+/// the middle as that leaves it, and lights without moving; what is out of
+/// its reach moves nothing.
 #[test]
-fn two_handles_on_one_line_never_overlap() {
-    let rail = rail(1, false, 44.0, [false, true]);
-    let first = rail.handle(CANVAS, true).rect;
-    let left = Rail::below(CANVAS, rail.handle(CANVAS, false).rect);
-    let second = rail.handle(left, true).rect;
-    assert!(second.y > first.bottom(), "{second:?} under {first:?}");
-    let press = rail.press(left);
-    assert!(press.y > first.bottom() && press.bottom() == rail.press(CANVAS).bottom());
-    assert_eq!(press.w, COLLAPSED_HIT_PX);
+fn a_handle_stands_clear_of_the_chrome_beside_its_line() {
+    let right = CANVAS.right();
+    let rail = rail(1, false, right, [true, false]);
+    let middle = CANVAS.y + CANVAS.h / 2.0;
+    let band = |y: f32, h: f32| CanvasRect::new(CANVAS.x, y, CANVAS.w, h);
+    let (head, foot) = (band(CANVAS.y, 28.0), band(CANVAS.bottom() - 28.0, 28.0));
+    for (name, inner, centred) in [
+        ("one chart", vec![], true),
+        ("two stacked", vec![band(middle - 28.0, 56.0)], false),
+        ("off the middle", vec![band(middle + 90.0, 56.0)], true),
+        (
+            "far from the line",
+            vec![CanvasRect::new(CANVAS.x, middle - 28.0, 200.0, 56.0)],
+            true,
+        ),
+    ] {
+        let taken: Vec<_> = [head, foot].into_iter().chain(inner).collect();
+        let area = rail.stretch(CANVAS, &taken);
+        let press = rail.press(area);
+        let clear = |at: &CanvasRect| {
+            at.right() <= press.x || at.bottom() <= press.y || at.y >= press.bottom()
+        };
+        assert!(taken.iter().all(clear), "{name}: {press:?}");
+        let [rest, lit] = [false, true].map(|lit| rail.handle(area, lit).rect);
+        let centre = |at: CanvasRect| at.y + at.h / 2.0;
+        assert!((centre(rest) - centre(lit)).abs() < 1e-3, "{name}");
+        assert_eq!((rest.h, lit.h), (36.0, 52.0), "{name}: whole");
+        assert!(lit.y >= press.y && lit.bottom() <= press.bottom(), "{name}");
+        let off = (centre(rest) - middle).abs();
+        assert_eq!(off < 1e-3, centred, "{name}: {off} off the middle");
+        assert!(off < 60.0, "{name}: {off} off the middle");
+    }
 }
 
 /// One, two and three charts folded side by side: one line, one handle that

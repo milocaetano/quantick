@@ -25,8 +25,6 @@ const ROW_PX: f32 = 26.0;
 const RULE_PX: f32 = 9.0;
 /// How far in from its door's right end a ⋯ sits.
 const DOOR_INSET_PX: f32 = 4.0;
-/// How far from its handle the list of folded charts hangs.
-const FOLDS_GAP_PX: f32 = 8.0;
 
 /// One tab's chart menus: a ⋯ dragged this frame to lift its chart, and
 /// every ⋯, row, restore and dialog button as drawn, for the scene.
@@ -213,7 +211,12 @@ pub(crate) fn folds(
     };
     if click.clicked() {
         session.update(Intent::ToggleFolds(*key));
-    } else if drag.drag_started() && session.state().folds_open().is_some() {
+    } else if drag.dragged()
+        && drag
+            .ctx
+            .input(|input| input.pointer.is_decidedly_dragging())
+        && session.state().folds_open().is_some()
+    {
         session.update(Intent::DismissMenu);
     }
     if session.state().folds_open() != Some(*key) {
@@ -224,36 +227,30 @@ pub(crate) fn folds(
     let measure = FontMeasure(ctx, &palette);
     let names = rows.iter().map(|(_, name)| name.as_str());
     let width = pane_menu_scene::fold_list_width(names, &measure);
-    let (at, pivot) = if handle.right() + width + 2.0 * FOLDS_GAP_PX < canvas.right() {
-        (
-            handle.right_center() + vec2(FOLDS_GAP_PX, 0.0),
-            Align2::LEFT_CENTER,
-        )
-    } else {
-        (
-            handle.left_center() - vec2(FOLDS_GAP_PX, 0.0),
-            Align2::RIGHT_CENTER,
-        )
-    };
-    popup(ctx, *key, (at, pivot), 4, click, session, |ui, session| {
-        let all = (order, "Open all", format!("pane_menu.{key}.open_all"));
-        let each = rows.iter().map(|(slot, name)| {
-            let id = format!("pane_menu.{slot}.{}", Item::Restore.id());
-            (std::slice::from_ref(slot), name.as_str(), id)
-        });
-        for (slots, name, id) in each.chain([all]) {
-            let size = vec2(width, pane_menu_scene::FOLD_ROW_PX);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            let prims = pane_menu_scene::fold_row(boxed(rect), response.hovered(), name);
-            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-            let restores = (slots.len() == 1).then(|| item_capability(Item::Restore));
-            menus.publish(id, name, rect, restores);
-            if response.clicked() {
-                menus.opens.extend(slots);
-                session.update(Intent::DismissMenu);
+    let (at, after) = pane_menu_scene::fold_list_at(boxed(handle), canvas.right(), width);
+    let pivot = [Align2::RIGHT_CENTER, Align2::LEFT_CENTER][usize::from(after)];
+    popup(
+        ctx,
+        *key,
+        (at.into(), pivot),
+        4,
+        click,
+        session,
+        |ui, session| {
+            for (slots, name, id) in pane_menu_scene::fold_rows(rows, order) {
+                let size = vec2(width, pane_menu_scene::FOLD_ROW_PX);
+                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                let prims = pane_menu_scene::fold_row(boxed(rect), response.hovered(), name);
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+                let restores = (slots.len() == 1).then(|| item_capability(Item::Restore));
+                menus.publish(id, name, rect, restores);
+                if response.clicked() {
+                    menus.opens.extend_from_slice(slots);
+                    session.update(Intent::DismissMenu);
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 /// A popup of rows under `slot`'s door, its `pivot` at `at`. A press outside

@@ -586,6 +586,26 @@ fn a_click_opens_a_fold_at_the_size_it_had() {
     }
 }
 
+/// So does a click in a split whose shares do not sum to one, the presets',
+/// with the neighbour it traded with folded since.
+#[test]
+fn a_click_opens_at_its_size_whatever_the_shares_sum_to() {
+    for first in [1.0, 0.8] {
+        let mut state = canvas("charts-3");
+        if let PaneTree::Split { shares, .. } = state.tree_mut() {
+            *shares.to_mut() = vec![first, 2.0 - first, 1.0];
+        }
+        let slot = state.tree().panes()[0].0;
+        let was = part(&state, slot);
+        drag(&mut state, &root(0), -AREA.w);
+        drag(&mut state, &root(1), -AREA.w);
+        assert_eq!(state.railed().len(), 2);
+        click(&mut state, slot);
+        let now = part(&state, slot);
+        assert!((now - was).abs() < 1e-3, "{now} was {was}");
+    }
+}
+
 /// A fold with nothing left of its size opens at an even part of its split,
 /// and one whose size is under a pane's least opens at that least.
 #[test]

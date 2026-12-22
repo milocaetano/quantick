@@ -85,6 +85,13 @@ fn column_app(preset: &'static str, source: &str) -> AppHarness {
 /// The one fold of the window, as whichever painter draws it lays it, and the
 /// area its handle stays in.
 fn fold(h: &AppHarness) -> (Rail, CanvasRect) {
+    let (rail, canvas) = laid(h);
+    let tab = h.state().active_tab();
+    let area = crate::shell::canvas::rail_area(tab, &rail, screen_rect(canvas));
+    (rail, area)
+}
+
+fn laid(h: &AppHarness) -> (Rail, CanvasRect) {
     let app = h.state();
     let (tab, area) = (app.active_tab(), whole(app));
     let canvas = &tab.canvas;
@@ -444,6 +451,10 @@ fn a_handle_of_several_charts_lists_them() {
     assert_eq!(row(&h, &one), None, "Esc closes it");
 
     click(&mut h, at, 0.0);
+    click(&mut h, at, 1.0);
+    assert_eq!(row(&h, &one), None, "a second click closes it");
+
+    click(&mut h, at, 0.0);
     assert!(row(&h, &one).is_some());
     let outside = at + egui::vec2(500.0, 200.0);
     step_with(
@@ -478,12 +489,23 @@ fn a_handle_of_several_charts_lists_them() {
 /// stacked: the handle's press area stands clear of the headers.
 #[test]
 fn a_fold_leaves_the_buttons_beside_it_their_clicks() {
-    let flow = flow_folded();
     let mut stack = column_app("stack2+flow", DARK);
     let canvas = &mut stack.state_mut().active_tab_mut().canvas;
     canvas.on_stack(|stack| stack.fold_one(true));
-    stack.run_steps(2);
-    for (name, mut h) in [("upright", flow), ("stacked", stack)] {
+    let beside = |preset, source| {
+        let mut h = tree_app(preset, source);
+        assert!(h.state_mut().active_tab_mut().canvas.fold(true, true));
+        h
+    };
+    let cases = [
+        ("upright", flow_folded()),
+        ("stacked", stack),
+        ("beside two", beside("stack2+flow", DARK)),
+        ("beside three", beside("stack3+flow", DARK)),
+        ("beside a grid", beside("grid4+flow", DARK)),
+    ];
+    for (name, mut h) in cases {
+        h.run_steps(2);
         let line = screen_rect(fold(&h).0.line).expand(28.0);
         let menus = &h.state().active_tab().ui.menus;
         let doors: Vec<_> = (menus.drawn.iter())

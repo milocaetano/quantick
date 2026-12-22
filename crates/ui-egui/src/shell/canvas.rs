@@ -17,7 +17,9 @@ use quantick_chart_interaction::pane_focus::{
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::layout::TabCanvas;
-use quantick_workspace::canvas::{Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, seat_slot, slot_seat};
+use quantick_workspace::canvas::{
+    CanvasRect, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, seat_slot, slot_seat,
+};
 use smallvec::SmallVec;
 
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES};
@@ -929,15 +931,7 @@ pub(super) fn draw_rail(
     id: egui::Id,
     surfaces: &mut Surfaces,
 ) -> egui::Response {
-    // The flow pane's own closed Trail may have left its handle on this line.
-    let lane = (tab.drawn_panes().shows(PaneSide::Flow))
-        .then(|| crate::pane::lane_rail::painted_rail(&tab.flow_pane))
-        .flatten()
-        .map(|(_, at)| model_rect(at))
-        .filter(|at| {
-            !rail.flat && (at.x - rail.at()).abs() < canvas_layout::COLLAPSED_HIT_PX / 2.0
-        });
-    let area = lane.map_or(model_rect(canvas), |at| Rail::below(model_rect(canvas), at));
+    let area = rail_area(tab, rail, canvas);
     let names: Vec<String> = (rail.slots.iter())
         .filter_map(|slot| slot_name(tab, *slot))
         .collect();
@@ -983,6 +977,21 @@ pub(super) fn draw_rail(
         );
     }
     drag
+}
+
+/// Where on `canvas` the handle of `rail` stands: clear of the headers and
+/// layout strips drawn beside its line, and of a closed Trail's handle there.
+pub(crate) fn rail_area(tab: &Tab, rail: &Rail, canvas: egui::Rect) -> CanvasRect {
+    let mut taken = Vec::new();
+    for (side, band) in &tab.ui.drawn_bands {
+        let pane = tab.pane(*side);
+        let below = pane.frame.area.map_or(band.top(), |area| area.top);
+        taken.push(model_rect(band.with_max_y(below)));
+        taken.extend((pane.frame.layout_strip).map(|at| model_rect(at.egui())));
+        let lane = crate::pane::lane_rail::painted_rail(pane);
+        taken.extend(lane.map(|(_, at)| model_rect(at.expand2(egui::vec2(0.0, 12.0)))));
+    }
+    rail.stretch(model_rect(canvas), &taken)
 }
 
 /// What the strip of the chart in `slot` calls it.

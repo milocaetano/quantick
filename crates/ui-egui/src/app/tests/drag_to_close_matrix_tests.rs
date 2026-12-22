@@ -489,6 +489,16 @@ fn divider(tab: &crate::shell::Tab, seam: &SeamAddress) -> Option<egui::Rect> {
 fn rail_of(
     tab: &crate::shell::Tab,
     seam: &SeamAddress,
+    folded: (PaneSlot, PaneSide),
+) -> Option<(Rail, CanvasRect)> {
+    let (rail, canvas) = laid_rail(tab, seam, folded)?;
+    let area = crate::shell::canvas::rail_area(tab, &rail, screen_rect(canvas));
+    Some((rail, area))
+}
+
+fn laid_rail(
+    tab: &crate::shell::Tab,
+    seam: &SeamAddress,
     (slot, side): (PaneSlot, PaneSide),
 ) -> Option<(Rail, CanvasRect)> {
     let (canvas, whole) = (&tab.canvas, tab.canvas.last_canvas);
@@ -916,7 +926,9 @@ fn a_stacked_fold_outlives_the_column_dragged_edge_to_edge() {
     assert_eq!(rig.tab(app).canvas.folds(), (true, false), "the column");
     let area = rig.tab(app).canvas.last_canvas;
     let rail = rig.tab(app).canvas.state.side_rail(false, area);
+    let area = crate::shell::canvas::rail_area(rig.tab(app), &rail, canvas);
     let rail = screen_rect(rail.handle(area, false).rect);
+    let y = rail.center().y;
     let right = egui::pos2(canvas.right() - 1.0, y);
     rig.drag(app, egui::pos2(rail.center().x, y), right);
     let tab = rig.tab(app);

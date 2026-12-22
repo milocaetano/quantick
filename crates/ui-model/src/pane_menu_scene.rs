@@ -3,6 +3,7 @@
 //! points. Icon glyph strings come from the caller's icon font.
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
 use quantick_appearance::{FontFamily, FontRole, Token};
+use quantick_workspace::canvas::{PaneMenuItem, PaneSlot};
 
 /// Hover patch corner radius shared by the ⋯ door, menu rows and strip restore.
 const HOVER_ROUNDING_PX: f32 = 4.0;
@@ -121,7 +122,24 @@ pub fn menu_row(
 /// width.
 pub const FOLD_ROW_PX: f32 = 30.0;
 const FOLD_LIST_PX: f32 = 120.0;
+const FOLD_LIST_GAP_PX: f32 = 8.0;
 const FOLD_LABEL_INSET_PX: f32 = 8.0;
+
+/// The list's rows for the folded charts `rows`, in their handle's order: each
+/// opens its own chart, then the last opens them all in `order`, the one that
+/// gives each its size back. A row is what it opens, its words and its control id.
+pub fn fold_rows<'a>(
+    rows: &'a [(PaneSlot, String)],
+    order: &'a [PaneSlot],
+) -> impl Iterator<Item = (&'a [PaneSlot], &'a str, String)> {
+    let each = rows.iter().map(|(slot, name)| {
+        let id = format!("pane_menu.{slot}.{}", PaneMenuItem::Restore.id());
+        (std::slice::from_ref(slot), name.as_str(), id)
+    });
+    let all = rows.first();
+    let all = all.map(|(key, _)| (order, "Open all", format!("pane_menu.{key}.open_all")));
+    each.chain(all)
+}
 
 /// How wide the list stands for these `names`.
 #[must_use]
@@ -131,6 +149,20 @@ pub fn fold_list_width<'a>(names: impl Iterator<Item = &'a str>, measure: &dyn T
     (widest + 2.0 * FOLD_LABEL_INSET_PX)
         .max(FOLD_LIST_PX)
         .ceil()
+}
+
+/// Where that list hangs, `width` wide, beside the `handle` it names: its
+/// middle's near end, and whether it stands after the handle, where there is
+/// room up to `right`, or before it.
+#[must_use]
+pub fn fold_list_at(handle: [f32; 4], right: f32, width: f32) -> ([f32; 2], bool) {
+    let after = handle[2] + width + 2.0 * FOLD_LIST_GAP_PX < right;
+    let x = if after {
+        handle[2] + FOLD_LIST_GAP_PX
+    } else {
+        handle[0] - FOLD_LIST_GAP_PX
+    };
+    ([x, (handle[1] + handle[3]) / 2.0], after)
 }
 
 /// One row of that list: hover patch and label.
