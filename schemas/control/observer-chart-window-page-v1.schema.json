@@ -417,7 +417,7 @@
           "type": "boolean"
         },
         "price_follows_live": {
-          "description": "Whether market movement keeps the last price inside `price_range`:\n`false` while the view is held in the past, or once a manual framing\nleft the price off screen. Optional on the wire, as\n`price_axis_flip_on_drag` is.",
+          "description": "Whether market movement keeps the last price inside `price_range`:\n`false` while the view is held in the past, or once the pane drew a\nmanual framing that left the price off screen. Optional on the wire, as\n`price_axis_flip_on_drag` is.",
           "type": [
             "boolean",
             "null"
