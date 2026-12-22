@@ -102,7 +102,7 @@ pub enum ScriptFault {
 pub enum ScriptLanguage {
     /// Runs on the [`ScriptRuntime`] the shell lends.
     JavaScript,
-    /// Compiled by `quantick-pine`; only for importing TradingView scripts.
+    /// Compiled by `quantick-pine`; a fallback for indicators only.
     Pine,
 }
 

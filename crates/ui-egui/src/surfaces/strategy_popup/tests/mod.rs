@@ -1,5 +1,5 @@
-use crate::panel_test_support::TestPass as _;
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surface;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
@@ -269,7 +269,7 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         // The app's rows: 0.38's bare defaults are taller and scroll the bank away.
         crate::theme::apply(&ctx);
         let mut surface = surface();
-        surface.view.bank = presets::StrategyBank::load_from(path.clone());
+        surface.view.bank = StrategyBank::load_from(path.clone());
         open(&mut surface);
         frame(&mut surface, &ctx, vec![]);
         let (painted, _) = frame(&mut surface, &ctx, vec![]);
@@ -293,7 +293,7 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         );
         if !refused {
             assert!(
-                presets::StrategyBank::load_from(path.clone())
+                StrategyBank::load_from(path.clone())
                     .get("remembered")
                     .is_some()
             );
@@ -310,11 +310,7 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         let (painted, _) = frame(&mut surface, &ctx, vec![]);
         click(&mut surface, &ctx, text_center(&painted, "Delete preset"));
         assert!(surface.model_state.rows().is_empty());
-        assert!(
-            presets::StrategyBank::load_from(path)
-                .get("remembered")
-                .is_none()
-        );
+        assert!(StrategyBank::load_from(path).get("remembered").is_none());
         assert!(surface.model_state.is_open());
     }
 }
