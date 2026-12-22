@@ -172,3 +172,55 @@ fn a_run_is_encoded_and_journaled_and_a_refusal_or_bad_input_is_not() {
     (quiet.handler)(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(access.events.len(), 1, "no event kind, no event");
 }
+
+/// A resolved call whose spec names its replay posture.
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct Settled {}
+
+macro_rules! settled_call {
+    ($name:ident, $id:literal, $replay:expr) => {
+        struct $name;
+        impl Call<Host> for $name {
+            type Input = Settled;
+            type Answer = Ran;
+            const SPEC: CallSpec = CallSpec {
+                spec: Spec {
+                    id: $id,
+                    ..Probe::SPEC.spec
+                },
+                event: None,
+                replay: $replay,
+            };
+            fn run<A: JournalAccess>(
+                _: Settled,
+                host: &mut Host,
+                _: &mut CallCx<'_, A>,
+            ) -> Result<Ran, ControlError> {
+                Ok(Ran { runs: host.runs })
+            }
+        }
+        impl Resolved<Host> for $name {
+            type Asked = Settled;
+            fn resolve(asked: Settled, _: &Host) -> Result<Settled, ControlError> {
+                Ok(asked)
+            }
+        }
+    };
+}
+settled_call!(
+    OutsideReplay,
+    "test.call.resolved_outside",
+    ReplayTrace::Excluded
+);
+settled_call!(InReplay, "test.call.resolved_inside", ReplayTrace::Recorded);
+
+#[test]
+fn a_resolved_call_is_traced_only_when_its_spec_says_so() {
+    let mut registry = ActionRegistry::<Host, FakeAccess>::new();
+    dock_resolved::<OutsideReplay, _, _>(&mut registry).unwrap();
+    dock_resolved::<InReplay, _, _>(&mut registry).unwrap();
+    let version = quantick_control_host::authority::CAPABILITY_VERSION;
+    let posture = |id| registry.lookup(id, version).unwrap().replay_trace;
+    assert_eq!(posture("test.call.resolved_outside"), ReplayTrace::Excluded);
+    assert_eq!(posture("test.call.resolved_inside"), ReplayTrace::Recorded);
+}

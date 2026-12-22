@@ -189,7 +189,7 @@ fn settle_paper_panels_where(
 }
 
 /// What the tail leaves the window: the responses no stage took, and the popup's reload if it ran.
-pub(super) type TailOutcome = (Vec<SurfaceResponse>, Option<RecoveryResult>);
+pub(super) type TailOutcome = (Vec<SurfaceResponse>, Option<RecoveryResult>, bool);
 
 /// Run the fixed tail while lending each stage its owners only until it returns.
 pub(super) fn run(
@@ -199,16 +199,16 @@ pub(super) fn run(
     spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
     stages: impl IntoIterator<Item = FrameTailStage>,
 ) -> TailOutcome {
-    let (mut unsupported, mut reload) = (Vec::new(), None);
+    let (mut unsupported, mut reload, mut close) = (Vec::new(), None, false);
     for stage in stages {
         let settle = settle_active_paper_panel;
         let response = owners.execute_settling(input, spawn, stage, settle, &mut reload);
         // Temporary owners/domain borrows have ended before host execution.
         match begin_paper_panel_effects(owners.tabs, &mut owners.surfaces.replay_browser, response)
         {
-            Ok(paper) => finish_paper_panel_effects(owners.tabs, owners.config, workspace, paper),
+            Ok(paper) => close |= finish_paper_panel_effects(owners.tabs, workspace, paper),
             Err(response) => unsupported.push(*response),
         }
     }
-    (unsupported, reload)
+    (unsupported, reload, close)
 }
