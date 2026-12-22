@@ -449,18 +449,6 @@ pub fn spoken_ago(ms: i64) -> String {
     }
 }
 
-/// A duration on the status bar's clock: `0:42`, `1:02:09`.
-#[must_use]
-pub fn clock_age(ms: i64) -> String {
-    let seconds = ms.max(0) / 1_000;
-    let (hours, minutes, seconds) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
-}
-
 #[cfg(test)]
 #[path = "connection_state_tests.rs"]
 mod connection_state_tests;

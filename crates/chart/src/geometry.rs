@@ -470,11 +470,10 @@ impl TimeLabelFormat {
         }
     }
 
-    #[must_use]
-    pub fn write(self, hours: i64, minutes: i64, seconds: i64) -> String {
+    fn precision(self) -> quantick_engine::civil::ClockPrecision {
         match self {
-            Self::Full => format!("{hours:02}:{minutes:02}:{seconds:02}"),
-            Self::Short => format!("{hours:02}:{minutes:02}"),
+            Self::Full => quantick_engine::civil::ClockPrecision::Second,
+            Self::Short => quantick_engine::civil::ClockPrecision::Minute,
         }
     }
 }
@@ -487,9 +486,7 @@ pub fn time_label(
     tz: quantick_engine::civil::TzOffset,
     format: TimeLabelFormat,
 ) -> String {
-    let local = ms.saturating_add(tz.offset_ms());
-    let secs = local.div_euclid(1000).rem_euclid(86_400);
-    format.write(secs / 3600, (secs % 3600) / 60, secs % 60)
+    quantick_engine::civil::fmt_clock(ms, tz, format.precision())
 }
 
 /// Bar slots to advance between two time labels so that neighbours can never

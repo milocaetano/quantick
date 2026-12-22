@@ -1,14 +1,6 @@
 use super::*;
 
 #[test]
-fn durations_format_by_magnitude() {
-    assert_eq!(fmt_duration_ms(38_000), "38s");
-    assert_eq!(fmt_duration_ms(258_000), "4m 18s");
-    assert_eq!(fmt_duration_ms(3_720_000), "1h 02m");
-    assert_eq!(fmt_duration_ms(-5), "0s", "clock skew never explodes");
-}
-
-#[test]
 fn only_a_signed_number_is_a_signed_figure() {
     assert_eq!(signed_figure("+24.77 "), Some(Decimal::new(2477, 2)));
     assert_eq!(signed_figure("-3"), Some(Decimal::from(-3)));
