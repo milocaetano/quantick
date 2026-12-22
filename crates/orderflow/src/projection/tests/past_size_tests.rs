@@ -42,8 +42,7 @@ fn record(
 
 #[test]
 fn later_prints_never_resize_a_drawn_bubble() {
-    // The shipped `default` look (crates/ui-egui/config/bubbles.toml): the
-    // candle summary on, half-second clusters, dust merged over 1.5 s, the
+    // The look that first showed the bug, since removed: the candle summary on, half-second clusters, dust merged over 1.5 s, the
     // preset's radii and the default primitive budget.
     let default_look = |candle_summary| HeatmapConfig {
         bubble_candle_summary: candle_summary,

@@ -97,6 +97,27 @@ impl AppConfig {
         })
     }
 
+    /// The asset whose saved look lives under `key`: an offered symbol's when
+    /// one is filed there, mode included; else what the key's own symbol
+    /// declares, with no mode, for a key no offered symbol reads any more.
+    pub(crate) fn asset_saved_under(&self, key: &str) -> BubbleAsset {
+        let offered = self.feeds.iter().find_map(|feed| {
+            let assets = feed
+                .symbols
+                .iter()
+                .map(|symbol| self.bubble_asset(&feed.id, symbol));
+            assets.into_iter().find(|asset| asset.key == key)
+        });
+        offered.unwrap_or_else(|| {
+            let (feed, symbol) = key.split_once(':').unwrap_or(("", key));
+            let named = self.bubble_asset(feed, symbol);
+            BubbleAsset {
+                mode: named.mode.filter(|_| named.key == key),
+                ..named
+            }
+        })
+    }
+
     /// Every saved-look key a mode moved: `(mode key, key without the mode)` for each
     /// offered symbol whose two differ; a store migrates each move once.
     #[must_use]

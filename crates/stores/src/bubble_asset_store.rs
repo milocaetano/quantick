@@ -114,8 +114,7 @@ impl AssetBubblesStore {
             if settings.look.name != RETIRED_LOOK {
                 continue;
             }
-            let (feed, symbol) = key.split_once(':').unwrap_or(("", key));
-            let asset = config.bubble_asset(feed, symbol);
+            let asset = config.asset_saved_under(key);
             let mut look = asset
                 .preset
                 .as_deref()
@@ -128,7 +127,7 @@ impl AssetBubblesStore {
             tracing::info!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "ASSET_BUBBLES_LOOK_REPLACED", asset = key.as_str(),
                 from = RETIRED_LOOK, to = settings.look.name.as_str(),
-                action = "keep_view_and_sizes",
+                action = "keep_view_and_display_scale",
                 "a removed bubble look gave way to the asset's current one");
             self.unwritten.insert(key.clone());
             self.pending = true;
@@ -458,7 +457,7 @@ pub fn export_caveat<'a>(
 impl AssetBinding {
     /// Bind to the asset `symbol` belongs to in a tab on `feed_id`
     /// ([`AppConfig::bubble_asset`]). Settings: stored, else declared preset,
-    /// else the presets file's active look, else code defaults. An unknown
+    /// else the presets file's active look, else the shipped one. An unknown
     /// declared name is logged and falls through: a typo must not restyle.
     #[must_use]
     pub fn bind(
@@ -472,7 +471,7 @@ impl AssetBinding {
         if let Some(name) = asset
             .preset
             .as_deref()
-            .filter(|name| presets.get(name).is_none())
+            .filter(|name| presets.pick(name).is_none())
         {
             tracing::warn!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "FEED_BUBBLE_PRESET_UNKNOWN", symbol, preset = name,

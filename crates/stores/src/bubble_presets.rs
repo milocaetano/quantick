@@ -258,7 +258,7 @@ impl BubblePreset {
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BubblePresetFile {
-    /// Name of the preset the panel opens on. Empty means "none".
+    /// Name of the preset the panel opens on. Empty means the shipped one.
     #[serde(default)]
     pub active: String,
     /// In file order.
@@ -274,15 +274,20 @@ impl BubblePresetFile {
         preset.is_some_and(|preset| std::mem::take(&mut preset.live_lane.old_tape_fold.0))
     }
 
-    /// The preset called `name`; the active one for the retired look's name.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&BubblePreset> {
-        let name = if name == RETIRED_LOOK {
+        self.presets.iter().find(|preset| preset.name == name)
+    }
+
+    /// The preset a pick or a config means by `name`: the active one for the
+    /// retired look's name, else [`Self::get`].
+    #[must_use]
+    pub fn pick(&self, name: &str) -> Option<&BubblePreset> {
+        self.get(if name == RETIRED_LOOK {
             &self.active
         } else {
             name
-        };
-        self.presets.iter().find(|preset| preset.name == name)
+        })
     }
 
     /// Store `preset`, replacing any with the same name.
@@ -313,8 +318,14 @@ impl BubblePresetFile {
         let mut seen: Vec<String> = Vec::with_capacity(self.presets.len());
         self.presets.retain_mut(|preset| {
             preset.name = preset.name.trim().to_owned();
-            if preset.name.is_empty() || preset.name == RETIRED_LOOK || seen.contains(&preset.name)
-            {
+            if preset.name == RETIRED_LOOK {
+                tracing::info!(target: "quantick::app", schema_version = 1_u8,
+                    event_code = "BUBBLE_PRESET_RETIRED", preset = RETIRED_LOOK,
+                    action = "drop_preset",
+                    "the presets file still holds a removed bubble look; it is not offered");
+                return false;
+            }
+            if preset.name.is_empty() || seen.contains(&preset.name) {
                 return false;
             }
             seen.push(preset.name.clone());

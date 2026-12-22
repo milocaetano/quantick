@@ -51,8 +51,8 @@ pub struct BubbleLook {
     name_draft: String,
     /// Last preset action (or failure), shown verbatim in the panel.
     status: Option<String>,
-    /// The preset the look on screen started from; empty once the panel's
-    /// defaults replaced it. `presets.active` stays the file's own.
+    /// The preset the look on screen started from. `presets.active` stays the
+    /// file's own.
     look_name: String,
     asset: Option<AssetBinding>,
     old_tape: OldTape,
@@ -83,7 +83,7 @@ impl BubbleLook {
             active = presets.active.as_str(),
             "bubble presets resolved"
         );
-        let name_draft = presets.active.clone();
+        let name_draft = look_name.clone();
         Self {
             presets,
             source,
@@ -368,11 +368,11 @@ impl BubbleLook {
         spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> bool {
-        let Some(preset) = self.presets.get(name).cloned() else {
+        let Some(preset) = self.presets.pick(name).cloned() else {
             return false;
         };
         dress(&preset, config, spheres, appearance);
-        if self.spend_old_tape_fold(name) {
+        if self.spend_old_tape_fold(&preset.name) {
             config.live_lane.set_view(LaneView::CandlesOnly);
         }
         self.look_name = preset.name.clone();

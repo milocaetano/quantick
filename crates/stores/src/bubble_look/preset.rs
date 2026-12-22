@@ -51,7 +51,7 @@ impl BubbleLook {
         spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, StoreError> {
-        let preset = match self.presets.get(name) {
+        let preset = match self.presets.pick(name) {
             Some(preset) if !name.trim().is_empty() => preset.clone(),
             _ => return Err(StoreError::invalid("Unknown or empty bubble preset name")),
         };

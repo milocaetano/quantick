@@ -43,7 +43,8 @@ fn a_file_with_the_retired_look_loses_it_and_keeps_the_rest() {
     assert_eq!(read.presets.len(), old.presets.len() - 1);
     assert_eq!(read.get("mine"), old.get("mine"));
     assert_eq!(read.active, "mini index regions");
-    assert_eq!(read.get(RETIRED_LOOK), read.get("mini index regions"));
+    assert_eq!(read.get(RETIRED_LOOK), None);
+    assert_eq!(read.pick(RETIRED_LOOK), read.get("mini index regions"));
 
     let alone = parse("active = 'default'\n[[presets]]\nname = 'default'\n").unwrap();
     assert!(alone.presets.is_empty() && alone.active.is_empty());

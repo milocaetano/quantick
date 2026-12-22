@@ -28,7 +28,7 @@ the chart over a bad colour triple would be the worse failure.
 ## bubbles.toml
 
 ```toml
-active = "mini index regions"        # the look an undeclared asset opens on ("" = none)
+active = "mini index regions"        # the look an undeclared asset opens on ("" = the shipped one)
 
 [[presets]]
 name = "my tape"
