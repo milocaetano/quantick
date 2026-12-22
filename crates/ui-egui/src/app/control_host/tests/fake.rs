@@ -138,8 +138,8 @@ impl Lend<StrategyDescribe> for FakeWindow {
 }
 
 impl quantick_control_handlers::market_windows::NativeWindowHost for FakeWindow {}
-impl quantick_control_handlers::market_palette::MarketPaletteHost for FakeWindow {
-    fn market_palette(
+impl Lend<quantick_control_handlers::market_palette::MarketPalette> for FakeWindow {
+    fn lend(
         &mut self,
     ) -> Option<Box<dyn quantick_control_handlers::market_palette::MarketPaletteOwner + '_>> {
         None

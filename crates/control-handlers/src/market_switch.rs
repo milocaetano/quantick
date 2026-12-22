@@ -6,7 +6,7 @@
 use crate::contract_roll::{self, MarketError};
 use crate::feed_source::{check_source, set_source};
 use crate::lend::Lend;
-use crate::market_palette::MarketPaletteHost;
+use crate::market_palette::{MarketPalette, listed_markets};
 use crate::market_tab::{MarketTabHost, market};
 use crate::workspace_book::switch::ask_unjournaled;
 use crate::workspace_book::{WorkspaceOwner, Workspaces, set_tab_workspace, unavailable};
@@ -19,8 +19,8 @@ use quantick_stores::market_list::{
 
 /// What a switch host can do: the window's switch, its roll, its palette and
 /// the lend of its workspace book.
-pub trait SwitchHost: MarketTabHost + MarketPaletteHost + Lend<Workspaces> {}
-impl<H: MarketTabHost + MarketPaletteHost + Lend<Workspaces> + ?Sized> SwitchHost for H {}
+pub trait SwitchHost: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> {}
+impl<H: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized> SwitchHost for H {}
 
 /// The active tab as the switch palette opens on it, with the roll its feed
 /// config names.
@@ -33,7 +33,7 @@ pub fn target<H: SwitchHost + ?Sized>(app: &mut H) -> Result<SwitchTarget, Marke
         refusal: refusal.map(str::to_owned),
     });
     let tab = app.tab_id_at(app.active_tab_index());
-    SwitchTarget::of(&app.listed_markets(), tab, roll).ok_or(MarketError::RecordedSession)
+    SwitchTarget::of(&listed_markets(app), tab, roll).ok_or(MarketError::RecordedSession)
 }
 
 /// What a flow pane can cut bars from the moment its tab lands on another
@@ -57,7 +57,7 @@ pub fn switch<H: SwitchHost + ?Sized>(
 ) -> Result<String, MarketError> {
     let bar = choice.bar.as_deref().map(arrival_bar).transpose()?;
     if let Some(name) = &choice.workspace {
-        (app.listed_markets().check_workspace(name))
+        (listed_markets(app).check_workspace(name))
             .map_err(|error| MarketError::owner(error.to_string()))?;
         let mut book =
             (Lend::<Workspaces>::lend(app)).ok_or_else(|| MarketError::control(unavailable()))?;
@@ -68,7 +68,7 @@ pub fn switch<H: SwitchHost + ?Sized>(
     check_source(&*app, tab, &choice.feed_id, listed).map_err(MarketError::control)?;
     // Whether the sidecar stood before the add: a take-back leaves the same.
     let added = if choice.add {
-        let mut palette = app.market_palette().ok_or(MarketError::Unavailable)?;
+        let mut palette = Lend::<MarketPalette>::lend(app).ok_or(MarketError::Unavailable)?;
         let mut catalog = palette.market_catalog();
         let sidecar_existed = catalog.sidecar_exists();
         catalog.add(&choice.feed_id, &choice.symbol)?;
@@ -99,7 +99,7 @@ pub fn switch<H: SwitchHost + ?Sized>(
         set_tab_workspace(&mut *book, choice.tab_id, name).map_err(MarketError::control)?;
     }
     if let Some(bar) = bar {
-        (app.market_palette())
+        (Lend::<MarketPalette>::lend(app))
             .ok_or(MarketError::Unavailable)?
             .market_tabs()
             .set_flow_bar(choice.tab_id, bar)?;
@@ -120,7 +120,7 @@ fn take_back<H: SwitchHost + ?Sized>(
 ) -> MarketError {
     match crate::market_palette::remove(app, &choice.feed_id, &choice.symbol) {
         Ok(()) => {
-            if !sidecar_existed && let Some(mut palette) = app.market_palette() {
+            if !sidecar_existed && let Some(mut palette) = Lend::<MarketPalette>::lend(app) {
                 palette.market_catalog().restore_absent_sidecar();
             }
             cause

@@ -21,7 +21,7 @@ use quantick_control_wire::widget::WidgetRead;
 use quantick_engine::civil::TzOffset;
 use quantick_feed::FeedHandle;
 use quantick_session::workspace_menu::WorkspaceMenuState;
-use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture, StripAsk};
+use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture};
 use quantick_shell_runtime::layout_adapter::LayoutChrome;
 use quantick_shell_runtime::workspace_owners::{
     DeskChrome, ThemeChrome, TradingChrome, WindowChrome,
@@ -119,8 +119,8 @@ impl ArrangementChrome<EguiShell> for ArrangementLender<'_> {
             inspector: &self.layout.drawing_chrome.model_state.inspector,
         }
     }
-    fn settle_strip(&mut self, asked: StripAsk<EguiShell>, tz: TzOffset) {
-        super::menu_bar::settle_strip(self.palette, tz, asked);
+    fn settle_strip(&mut self, closed: Option<Tab>, tz: TzOffset) {
+        super::menu_bar::settle_strip(self.palette, tz, closed);
     }
     fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {
         &mut self.window_menu.tab_workspace
