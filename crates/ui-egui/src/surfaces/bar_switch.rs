@@ -175,8 +175,12 @@ fn switch_body(
     clicked
 }
 
+/// The chosen rule, sent as the trader's `layout.pane.set_bar_spec` call.
 pub(crate) fn effects(request: Option<BarSwitchRequest>) -> SurfaceResponse {
-    SurfaceResponse::effect_if(request.is_some(), super::HostEffect::BarSwitch(request))
+    let model_effects = request.map(|request| super::HostEffect::Hand(request.call()));
+    SurfaceResponse {
+        model_effects: model_effects.into_iter().collect(),
+    }
 }
 
 #[cfg(any(feature = "scenario-harness", test))]

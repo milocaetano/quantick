@@ -67,7 +67,7 @@ impl Session<'_> {
             );
             std::thread::sleep(Duration::from_millis(5));
             let mut chart = Focused::<TestShell>::new(self.tabs, Some(self.library));
-            conversation::frame(&mut self.state, &mut self.worker, &mut chart, None, None).unwrap();
+            conversation::frame(&mut self.state, &mut self.worker, &mut chart);
         }
     }
     fn submit(&mut self, text: &str) {

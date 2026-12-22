@@ -4,46 +4,26 @@ use std::path::PathBuf;
 
 use crate::paper_account::PaperAccount as HostAccount;
 use quantick_control_handlers::{
-    OpenTabs, TabDirectory,
     deal_recorder::{DealRecorder, DealRecordingPort},
     desk::{Desk, DeskOwner},
     lend::Lend,
-    market_palette::{MarketPalette, MarketPaletteOwner, MarketTabs, TabOpening},
-    market_tab::{FeedSelection, LentTab, MarketTab, MarketTabHost, RecoveredFeed, SourceOutcome},
     notify::{Attention, Notify},
-    owner_fault::OwnerFault,
-    session::{ReplayReading, SessionTab},
     settings::{SettingsOwner, SettleError},
     trade::{PaperHost, PaperOwner, TradeDesk},
-    workspace_book::{WorkspaceOwner, Workspaces},
 };
 use quantick_control_wire::notify::AgentPopup;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsReadings};
-use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::{
     PaperAccount,
     report::session_edit::{JournalEdit, JournalEditOutcome, JournalScope, SessionEditError},
 };
 use quantick_session::paper::{SharedChange, TabPaper, TradeCommand};
-use quantick_session::tab::test_support::test_config;
-use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
-use quantick_sources::recovery::{AutoRoll, Recovery};
-use quantick_stores::{
-    config::AppConfig,
-    market_list::{MarketSnapshot, OpenChoice, SwitchTarget},
-    symbol_catalog::SymbolCatalog,
-    symbols_file::AddedSymbols,
-};
 use quantick_ui_model::command::UiCommand;
 
 use super::execute;
 
 struct FakeHost {
-    config: AppConfig,
-    added: AddedSymbols,
-    symbols_path: PathBuf,
-    palette_present: bool,
     toasts: Vec<String>,
     desk_present: bool,
     desk_acts: Vec<DeskAct>,
@@ -56,10 +36,6 @@ struct FakeHost {
 impl Default for FakeHost {
     fn default() -> Self {
         Self {
-            config: test_config(),
-            added: AddedSymbols::default(),
-            symbols_path: PathBuf::new(),
-            palette_present: false,
             toasts: Vec::new(),
             desk_present: true,
             desk_acts: Vec::new(),
@@ -165,131 +141,6 @@ impl PaperHost for FakeHost {
     }
 }
 
-struct NoTabs;
-impl MarketTabs for NoTabs {
-    fn focus_tab(&mut self, _: usize) {}
-    fn open_tab(&mut self, _: &OpenChoice, _: Option<BarConfiguration>) -> TabOpening {
-        Err(OwnerFault::new("unused"))
-    }
-    fn set_flow_bar(&mut self, _: u64, _: BarConfiguration) -> Result<(), OwnerFault> {
-        Err(OwnerFault::new("unused"))
-    }
-}
-
-struct FakePalette<'a>(&'a mut FakeHost);
-
-impl MarketPaletteOwner for FakePalette<'_> {
-    fn listed_markets(&self) -> MarketSnapshot {
-        MarketSnapshot::default()
-    }
-    fn market_tabs(&mut self) -> Box<dyn MarketTabs + '_> {
-        Box::new(NoTabs)
-    }
-    fn market_catalog(&mut self) -> SymbolCatalog<'_> {
-        SymbolCatalog {
-            config: &mut self.0.config,
-            added: &mut self.0.added,
-            path: &self.0.symbols_path,
-        }
-    }
-    fn show_market_palette(&mut self, _: &str, _: Option<SwitchTarget>) {}
-}
-
-impl Lend<MarketPalette> for FakeHost {
-    fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
-        self.palette_present
-            .then(|| Box::new(FakePalette(self)) as Box<dyn MarketPaletteOwner + '_>)
-    }
-}
-
-enum NoMarketTab {}
-
-impl MarketTab for NoMarketTab {
-    fn market(&self) -> FeedSelection {
-        match *self {}
-    }
-    fn switch_market(&mut self, _: &AppConfig, _: &str, _: &str) -> SourceOutcome {
-        match *self {}
-    }
-    fn paper_open(&self) -> bool {
-        match *self {}
-    }
-    fn unlisted(&self) -> Option<String> {
-        match *self {}
-    }
-    fn roll_memory(&mut self) -> &mut AutoRoll {
-        match *self {}
-    }
-    fn recover(&mut self, _: &AppConfig, _: Recovery) -> RecoveredFeed {
-        match *self {}
-    }
-    fn pages_history(&self, _: &AppConfig) -> bool {
-        match *self {}
-    }
-    fn history(&mut self, _: &AppConfig, _: HistoryAct) -> HistoryOutcome {
-        match *self {}
-    }
-    fn session(&self) -> SessionSnapshot {
-        match *self {}
-    }
-}
-
-impl TabDirectory for FakeHost {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, _: u64) -> Option<usize> {
-        None
-    }
-    fn tab_id_at(&self, _: usize) -> u64 {
-        1
-    }
-}
-
-impl OpenTabs for FakeHost {
-    type Tab = NoMarketTab;
-    type Workspace = Self;
-    fn tab_count(&self) -> usize {
-        0
-    }
-    fn open_tab(&self, _: usize) -> Option<&Self::Tab> {
-        None
-    }
-    fn config(&self) -> &AppConfig {
-        &self.config
-    }
-    fn rail_magnet(&self) -> bool {
-        false
-    }
-    fn workspace_reads(&self) -> &Self::Workspace {
-        self
-    }
-}
-
-impl MarketTabHost for FakeHost {
-    fn market_tab_mut(&mut self, _: usize) -> Option<LentTab<'_>> {
-        None
-    }
-    fn drawing_gesture_on(&self, _: &str, _: &str, _: &str) -> bool {
-        false
-    }
-    fn carry_market_drawings(&mut self, _: &str, _: &str, _: &str) -> usize {
-        0
-    }
-}
-
-impl SessionTab for NoMarketTab {
-    fn symbol(&self) -> &str {
-        match *self {}
-    }
-    fn desk(&self) -> &dyn TradeDesk {
-        match *self {}
-    }
-    fn replay(&self) -> Option<ReplayReading<'_>> {
-        match *self {}
-    }
-}
-
 struct FakeAttention<'a>(&'a mut Vec<String>);
 
 impl Attention for FakeAttention<'_> {
@@ -305,12 +156,6 @@ impl Attention for FakeAttention<'_> {
 impl Lend<Notify> for FakeHost {
     fn lend(&mut self) -> Box<dyn Attention + '_> {
         Box::new(FakeAttention(&mut self.toasts))
-    }
-}
-
-impl Lend<Workspaces> for FakeHost {
-    fn lend(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
-        None
     }
 }
 

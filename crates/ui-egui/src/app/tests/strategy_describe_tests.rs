@@ -484,3 +484,15 @@ fn named_calls_share_ui_state_and_retry_safely() {
         2
     );
 }
+
+#[test]
+fn a_command_clicked_off_the_focused_pass_waits_for_one() {
+    let fixture = http::provider(vec![]);
+    let mut view = crate::surfaces::strategy_describe::View::default();
+    view.worker = configured(&fixture.endpoint, "key_env='TEST_KEY'");
+    let cancel = Command::Cancel { revision: 3 };
+    assert_eq!(view.send(Some(cancel.clone())), None);
+    view.ready = true;
+    assert_eq!(view.send(None), Some(Intent::Send(cancel)));
+    assert_eq!(view.send(None), None);
+}

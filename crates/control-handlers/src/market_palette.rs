@@ -8,7 +8,9 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_command, write_failed};
 use crate::contract_roll::MarketError;
 use crate::lend::{Family, Lend};
+use crate::market_tab::MarketTabHost;
 use crate::owner_fault::OwnerFault;
+use crate::workspace_book::Workspaces;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
@@ -86,7 +88,7 @@ pub trait MarketTabs {
 ///
 /// # Errors
 /// The refusal, or a host without a palette.
-pub fn show<H: crate::market_switch::SwitchHost + ?Sized>(
+pub fn show<H: MarketTabHost + Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     query: &str,
     switch: bool,
@@ -258,7 +260,7 @@ pub(crate) fn by_hand<H: ?Sized, I: Serialize, R: DeserializeOwned>(
 ///
 /// # Errors
 /// The refusal the palette shows under its field.
-pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
+pub fn settle<H: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized>(
     app: &mut H,
     intent: PaletteIntent,
     run: RunByHand<'_, H>,
@@ -333,7 +335,7 @@ fn open_by_hand<H: Lend<MarketPalette> + ?Sized>(
 ///
 /// # Errors
 /// A capability is already docked.
-pub fn register<H: crate::market_switch::SwitchHost + ?Sized, A: JournalAccess>(
+pub fn register<H: MarketTabHost + Lend<MarketPalette> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_command::<MarketOpenInput, H, A>(registry, OPEN_COMMAND, |_| {})?;
@@ -385,7 +387,7 @@ impl<H: Lend<MarketPalette> + ?Sized> Call<H> for MarketOpenInput {
 
 /// `market.palette.open`: show the palette, journaling that it came up with
 /// its query and mode.
-impl<H: crate::market_switch::SwitchHost + ?Sized> Call<H> for MarketPaletteOpenInput {
+impl<H: MarketTabHost + Lend<MarketPalette> + ?Sized> Call<H> for MarketPaletteOpenInput {
     type Input = Self;
     type Answer = MarketPaletteOpenResult;
 

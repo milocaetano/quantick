@@ -1,5 +1,9 @@
 //! Quick bar-switch presentation; bar parsing and candidate policy belong to engine.
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_control::wire::WireU64;
+use quantick_control_handlers::layout::BarSpecInput;
+use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::workspace::{BAR_SPEC_CAPABILITY_ID, TabTarget};
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration, quick_query_text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +11,22 @@ pub struct BarSwitchRequest {
     pub tab: u64,
     pub side: PaneSide,
     pub config: BarConfiguration,
+}
+
+impl BarSwitchRequest {
+    /// The `layout.pane.set_bar_spec` call that applies this choice to the
+    /// pane the switch opened over, as an agent would send it.
+    #[must_use]
+    pub fn call(self) -> Invoke {
+        let input = BarSpecInput {
+            target: TabTarget {
+                tab_id: Some(WireU64::new(self.tab)),
+            },
+            pane: WireU64::new(self.side.index() as u64),
+            spec: self.config.to_config_string(),
+        };
+        Invoke::new(CommandId::new(BAR_SPEC_CAPABILITY_ID), &input)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

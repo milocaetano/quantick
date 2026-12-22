@@ -22,17 +22,14 @@ use quantick_stores::market_list::{
     RollOffer, SwitchChoice, SwitchTarget, roll_toast, switch_toast,
 };
 
-/// What a switch host can do: the window's switch, its roll, its palette and
-/// the lend of its workspace book.
-pub trait SwitchHost: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> {}
-impl<H: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized> SwitchHost for H {}
-
 /// The active tab as the switch palette opens on it, with the roll its feed
 /// config names.
 ///
 /// # Errors
 /// The active tab is a recording, which has no market to switch.
-pub fn target<H: SwitchHost + ?Sized>(app: &mut H) -> Result<SwitchTarget, MarketError> {
+pub fn target<H: MarketTabHost + Lend<MarketPalette> + ?Sized>(
+    app: &mut H,
+) -> Result<SwitchTarget, MarketError> {
     let roll = contract_roll::offer(app).map(|(target, refusal)| RollOffer {
         target,
         refusal: refusal.map(str::to_owned),
@@ -56,7 +53,7 @@ const ON_ARRIVAL: BarInputAvailability = BarInputAvailability::PRINTS;
 /// # Errors
 /// The refusal the palette shows under its field, naming the source owner's
 /// reason when it refused the switch.
-pub fn switch<H: SwitchHost + ?Sized>(
+pub fn switch<H: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized>(
     app: &mut H,
     choice: &SwitchChoice,
     run: RunByHand<'_, H>,
@@ -127,7 +124,7 @@ pub fn switch<H: SwitchHost + ?Sized>(
 /// they were: absent again when the add created it. Answers `toast`, and
 /// says so when the take-back is refused: the market then stays listed,
 /// never silently.
-fn take_back<H: SwitchHost + ?Sized>(
+fn take_back<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     choice: &SwitchChoice,
     sidecar_existed: bool,
@@ -169,11 +166,14 @@ fn arrival_bar(text: &str) -> Result<BarConfiguration, MarketError> {
 }
 
 /// Roll tab `tab_id` from `from_symbol` to the contract its feed names next,
-/// asking the roll's own rule and running its own act.
+/// asking the roll's own rule and running its own act. Not the call: off a
+/// contract the feed reports unlisted, `feed.contract.roll` leaves the note
+/// "no longer listed; rolled to" in the status bar, and a retry on the
+/// target answers instead of refusing. The palette does neither.
 ///
 /// # Errors
 /// The roll's refusal, or the tab moved on since the palette opened.
-pub fn roll<H: SwitchHost + ?Sized>(
+pub fn roll<H: MarketTabHost + ?Sized>(
     app: &mut H,
     tab_id: u64,
     from_symbol: &str,
