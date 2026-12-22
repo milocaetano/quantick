@@ -8,10 +8,9 @@
 //! the panes — and performs them through [`LiveTradeOwners`].
 
 use quantick_engine::{Bar, Trade};
-use quantick_strategy::sound::Cue;
 use rust_decimal::Decimal;
 
-use crate::strategies::{LiveClose, TabStrategies};
+use crate::strategies::{Evaluation, LiveClose, TabStrategies};
 
 /// What folding one print into one pane reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,10 +56,11 @@ pub trait LiveTradeOwners {
     /// once with `None` for the print itself.
     fn observe_alert(&mut self, pane: usize, trade: &Trade, close: Option<&LiveClose>);
     /// Run `strategies` against the print, alarms judged at `now_ms` (0
-    /// without one); answers with the alarm sounds raised, oldest first.
+    /// without one); answers with the alarm sounds and the script rings,
+    /// each tagged with its pane's market, oldest first.
     fn evaluate_strategies(
         &mut self,
         strategies: &mut TabStrategies<Self::Drawing>,
         now_ms: u64,
-    ) -> Vec<Cue>;
+    ) -> Evaluation;
 }

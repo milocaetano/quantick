@@ -246,7 +246,7 @@ mod on_a_tape {
                 |_, _, _| None,
                 |_| None,
             );
-            if !answer.alarms.is_empty() {
+            if !answer.rings.is_empty() {
                 rang.push(slot);
             }
         }
@@ -339,6 +339,44 @@ mod on_a_tape {
             let rang = run_with_poc(&mut strategies, &mut port, &bricks);
             assert_eq!(rang, expected, "{side:?}");
             assert_eq!(reading(&strategies, armed.id).disarm_reason, None);
+        }
+    }
+
+    /// Armed live after warming on the tape's bricks up to its first mark,
+    /// as `script.enable` warms on the chart's bars, the POC flip rings on
+    /// the rest exactly where `script.check` marks it.
+    #[test]
+    fn an_alarm_armed_after_its_warmup_rings_where_its_check_marks() {
+        let dir = ScratchDir::new("js-check-agrees");
+        let bricks = bricks_with_poc();
+        let marks = check(&history(), POC_FLIP, RepeatPolicy::OncePerBar)
+            .expect("checks")
+            .markers;
+        let split = marks.iter().map(|mark| mark.slot).min().expect("it rings");
+        assert!(split > 0, "the first flip reads a warmed brick");
+        for side in [Side::Buy, Side::Sell] {
+            let expected: Vec<usize> = (marks.iter())
+                .filter(|mark| mark.side == side)
+                .map(|mark| mark.slot - split)
+                .collect();
+            assert!(!expected.is_empty(), "{side:?}: the tape flips");
+            let mut strategies = TabStrategies::default();
+            let request = ScriptArm {
+                pane_id: PANE,
+                script: "renko_poc_flip.js",
+                source: POC_FLIP,
+                runtime: Some(script_runtime()),
+                side,
+                place: ScriptPlacement::Anywhere,
+                action: SignalAction::Alarm,
+                repeat: RepeatPolicy::OncePerBar,
+            };
+            let warmup = bricks[..split].to_vec();
+            (strategies.arm_script(request, |_| warmup)).expect("the example arms");
+            let mut account = account(&dir, LockRules::default());
+            let mut port = TabPaper::new(&mut account);
+            let rang = run_with_poc(&mut strategies, &mut port, &bricks[split..]);
+            assert_eq!(rang, expected, "{side:?}");
         }
     }
 

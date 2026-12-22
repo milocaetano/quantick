@@ -111,7 +111,7 @@ fn sweep(
             |_, _, _| Some((region, true)),
             |_| None,
         );
-        if !answer.alarms.is_empty() {
+        if !answer.rings.is_empty() {
             rang.push(slot);
         }
     }
