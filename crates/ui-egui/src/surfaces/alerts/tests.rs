@@ -1,3 +1,4 @@
+use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::TestPass as _;
 use crate::panel_test_support::ShowInRoot as _;
 use super::super::Surface as _;
@@ -91,18 +92,8 @@ mod confirmation {
             ctx,
             vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::NONE,
-                },
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers: egui::Modifiers::NONE,
-                },
+                pointer_button(pos, true),
+                pointer_button(pos, false),
             ],
         )
         .1
@@ -121,13 +112,7 @@ mod confirmation {
         let (_, response) = frame(
             &mut surface,
             &ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
+            vec![key_press(egui::Key::Escape)],
         );
         assert!(response.late().alerts.is_none());
         assert!(!draft(&surface).confirming_delete);
@@ -325,13 +310,7 @@ fn alert_surface_harness() {
             assert_eq!(draft(&surface).spec.market, context.market);
             let _ = ctx.test_pass(
                 egui::RawInput {
-                    events: vec![egui::Event::Key {
-                        key: egui::Key::Escape,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers::NONE,
-                    }],
+                    events: vec![key_press(egui::Key::Escape)],
                     ..Default::default()
                 },
                 |ctx| {
@@ -451,18 +430,8 @@ fn alert_manager_actions_match_status() {
             egui::RawInput {
                 events: vec![
                     egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed: true,
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed: false,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    pointer_button(pos, true),
+                    pointer_button(pos, false),
                 ],
                 ..Default::default()
             },

@@ -65,6 +65,7 @@ scenario-harness = []
 drawing-harness = []
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The fake script engine (`javascript::fake`).

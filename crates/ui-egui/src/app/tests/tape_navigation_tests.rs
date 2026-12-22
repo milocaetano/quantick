@@ -78,12 +78,7 @@ fn wheel(h: &mut AppHarness, at: egui::Pos2) {
 /// A press and release of the middle button at `from` and `to`, moving
 /// between them in one frame.
 fn middle_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
-    let middle = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Middle,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let middle = |position: egui::Pos2, pressed: bool| middle_button(position, pressed);
     let frames = [
         vec![egui::Event::PointerMoved(from), middle(from, true)],
         vec![egui::Event::PointerMoved(to)],

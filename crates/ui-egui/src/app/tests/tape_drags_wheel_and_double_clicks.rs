@@ -63,12 +63,7 @@ fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
     assert_eq!(tape.tape_end(), TapeEnd::Live);
     assert_eq!(tape.live_lane_window(), window);
 
-    let middle = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Middle,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let middle = |position: egui::Pos2, pressed: bool| middle_button(position, pressed);
     let end = candles + egui::vec2(0.0, 60.0);
     step_events(
         &mut h,

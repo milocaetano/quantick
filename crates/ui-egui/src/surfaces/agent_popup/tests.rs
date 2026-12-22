@@ -1,3 +1,5 @@
+use crate::event_test_support::pointer_button;
+use crate::paint_test_support::painted_text_center;
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surfaces;
@@ -23,22 +25,6 @@ fn frame(
             );
         },
     )
-}
-
-fn text_center(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
-    fn find(shape: &egui::Shape, wanted: &str) -> Option<egui::Pos2> {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text() == wanted => {
-                Some(text.visual_bounding_rect().center())
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, wanted)),
-            _ => None,
-        }
-    }
-    output
-        .shapes
-        .iter()
-        .find_map(|shape| find(&shape.shape, wanted))
 }
 
 /// Locate the actual painted X, whose two diagonal strokes share a center.
@@ -94,12 +80,12 @@ fn painted_dismiss_and_window_close_clear_the_registered_popup() {
             frame(&mut registry, &ctx, vec![]);
         }
         let painted = frame(&mut registry, &ctx, vec![]);
-        assert!(text_center(&painted, "Inspect the latest volume").is_some());
-        assert!(text_center(&painted, "Sent by popup regression").is_some());
+        assert!(painted_text_center(&painted, "Inspect the latest volume").is_some());
+        assert!(painted_text_center(&painted, "Sent by popup regression").is_some());
         let pos = if close_window {
             close_center(&painted)
         } else {
-            text_center(&painted, "Dismiss").expect("the populated popup paints Dismiss")
+            painted_text_center(&painted, "Dismiss").expect("the populated popup paints Dismiss")
         };
         for pressed in [true, false] {
             frame(
@@ -107,18 +93,13 @@ fn painted_dismiss_and_window_close_clear_the_registered_popup() {
                 &ctx,
                 vec![
                     egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    pointer_button(pos, pressed),
                 ],
             );
         }
         assert!(registry.agent_popup.model_state.pending().is_none());
         let after = frame(&mut registry, &ctx, vec![]);
-        assert!(text_center(&after, "Inspect the latest volume").is_none());
-        assert!(text_center(&after, "Dismiss").is_none());
+        assert!(painted_text_center(&after, "Inspect the latest volume").is_none());
+        assert!(painted_text_center(&after, "Dismiss").is_none());
     }
 }

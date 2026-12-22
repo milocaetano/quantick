@@ -2,15 +2,6 @@
 
 use super::*;
 
-pub(super) fn secondary_button(position: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
 pub(super) fn drag_quick_range(
     app: &mut QuantickApp,
     ctx: &egui::Context,
@@ -55,23 +46,9 @@ pub(super) fn click_quick_range_action(
     // input before pressing a button outside the original one-button width.
     run_frame(app, ctx);
     let pressed_at = quick_range_action(app, action).rect.center();
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(pressed_at),
-            pointer_button(pressed_at, true),
-        ],
-    );
+    run_frame_with_events(app, ctx, press_at(pressed_at, true));
     let released_at = quick_range_action(app, action).rect.center();
-    run_frame_with_events(
-        app,
-        ctx,
-        vec![
-            egui::Event::PointerMoved(released_at),
-            pointer_button(released_at, false),
-        ],
-    );
+    run_frame_with_events(app, ctx, press_at(released_at, false));
 }
 
 /// Where a secondary drag starts and ends on the flow pane: bar 80.5 and bar

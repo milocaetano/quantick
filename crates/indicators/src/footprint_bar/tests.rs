@@ -1,10 +1,6 @@
 use super::*;
+use quantick_engine::test_support::dec;
 use quantick_engine::{DEFAULT_LEVEL_CAP, FootprintBuilder, Side, Trade};
-use std::str::FromStr as _;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 fn trade(id: u64, price: &str, qty: &str) -> Trade {
     Trade {

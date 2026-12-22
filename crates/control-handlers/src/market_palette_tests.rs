@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::unreachable)]
+use crate::test_support::call_as_assistant;
 use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::feed_source::SourceSwitchRefusal;
@@ -301,12 +302,7 @@ const INHERITED: &str = "inherited";
 
 /// Call `C` on `host` as an agent, decoded and encoded as the dock does.
 fn call<C: Call<Host>>(host: &mut Host, value: Value) -> Result<Value, ControlError> {
-    crate::call::handler::<C, Host, FakeAccess>()(
-        host,
-        &mut FakeAccess::with_budget(0),
-        &FakeWindow::assistant(),
-        &value,
-    )
+    call_as_assistant::<C, _>(host, &value)
 }
 
 /// The window's registry over the calls the palette runs.
