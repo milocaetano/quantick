@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use crate::StoreError;
 use quantick_orderflow::HeatProfile;
 use quantick_orderflow::heat_profile::{BUILT_IN_HEAT_PROFILES, BandRanks};
+use quantick_workspace::workspace_colour::parse_hex;
 use serde::{Deserialize, Deserializer};
 
 use super::{AppConfig, FeedConfig, declared};
@@ -33,15 +34,6 @@ struct DefinedProfile {
     ramp: Option<[String; 9]>,
 }
 
-fn rgb(colour: &str) -> Option<[u8; 3]> {
-    let hex = colour.strip_prefix('#')?;
-    if hex.len() != 6 || !hex.is_ascii() {
-        return None;
-    }
-    let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
-    Some([byte(0)?, byte(2)?, byte(4)?])
-}
-
 /// `[heat_profiles]`, each profile checked as it is read: rising cuts
 /// inside the book, a ramp of nine colours, and no name a built-in holds.
 pub(super) fn read_defined<'de, D: Deserializer<'de>>(
@@ -63,7 +55,7 @@ pub(super) fn read_defined<'de, D: Deserializer<'de>>(
             Some(colours) => {
                 let mut ramp = [[0; 3]; 9];
                 for (slot, colour) in ramp.iter_mut().zip(&colours) {
-                    *slot = rgb(colour).ok_or_else(|| {
+                    *slot = parse_hex(colour).ok_or_else(|| {
                         D::Error::custom(format!(
                             "heat profile '{name}' has the ramp colour '{colour}', which is not \
                              #RRGGBB"

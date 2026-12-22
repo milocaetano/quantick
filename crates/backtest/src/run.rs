@@ -291,7 +291,7 @@ pub struct SessionRun {
 /// # Panics
 ///
 /// On a deal-count (`trades:N`) spec: a recorded session carries no deal
-/// counter to cut it on. [`crate::bars::parse_runnable`] refuses that spec
+/// counter to cut it on. [`crate::bars::parse_configuration`] refuses that spec
 /// with a typed error before any run, so reaching this is a caller's bug.
 pub fn run_session(
     session: &Session,
@@ -319,7 +319,7 @@ pub fn run_session_with_costs(
             .refusal(spec.requirements())
             .is_none(),
         "{} needs the venue's deal counter, which a recorded session does not carry; \
-         bars::parse_runnable refuses it before a run",
+         bars::parse_configuration refuses it before a run",
         spec.to_config_string()
     );
     let mut builder = spec.build();

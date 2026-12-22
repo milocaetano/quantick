@@ -25,6 +25,8 @@ pub mod preview;
 pub mod uncovered;
 
 #[cfg(test)]
+mod bbo_lines_tests;
+#[cfg(test)]
 mod bubble_support;
 #[cfg(test)]
 mod bubble_tests;

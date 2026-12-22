@@ -180,17 +180,6 @@ fn the_lines_are_purely_additive_to_the_frame() {
     );
 }
 
-#[test]
-fn a_carried_line_is_as_faint_as_a_carried_band() {
-    let path = |carried| BboPath {
-        side: RestingSide::Ask,
-        carried,
-        points: Vec::new(),
-    };
-    assert_eq!(path(false).alpha(), 1.0);
-    assert_eq!(path(true).alpha(), CARRIED_BOOK_ALPHA);
-}
-
 fn level(price: i64) -> quantick_orderbook::BookLevel {
     quantick_orderbook::BookLevel::new(price.into(), Decimal::ONE).unwrap()
 }
@@ -429,93 +418,46 @@ fn an_inverted_axis_keeps_each_side_outward() {
 }
 
 #[test]
-fn every_halo_is_laid_before_any_line_and_each_line_sits_outward() {
-    use crate::config::painting::{BBO_HALO_PX, BBO_LINE_WIDTH_PX};
-    let path = |side, y| BboPath {
+fn each_line_sits_outward_of_its_price_and_fainter_while_carried() {
+    let path = |side, carried| BboPath {
         side,
-        carried: false,
-        points: vec![[0.0, y], [1.0, y]],
+        carried,
+        points: vec![[0.0, 0.5], [1.0, 0.5]],
     };
-    let paths = [path(RestingSide::Ask, 0.5), path(RestingSide::Bid, 0.5)];
+    let paths = [path(RestingSide::Ask, false), path(RestingSide::Bid, true)];
     let strokes = bbo_strokes(&paths, |[x, y]| [x as f32 * 100.0, y as f32 * 100.0], true);
-    let sides: Vec<_> = strokes.iter().map(|stroke| stroke.side).collect();
-    assert_eq!(
-        sides,
-        vec![None, None, Some(RestingSide::Ask), Some(RestingSide::Bid)]
-    );
-    assert_eq!(strokes[0].width, BBO_LINE_WIDTH_PX + 2.0 * BBO_HALO_PX);
-    assert_eq!(strokes[2].width, BBO_LINE_WIDTH_PX);
     let half = BBO_LINE_WIDTH_PX / 2.0;
+    let drawn: Vec<_> = (strokes.iter())
+        .map(|stroke| (stroke.side, stroke.points[0][1], stroke.alpha))
+        .collect();
     assert_eq!(
-        strokes[2].points[0][1],
-        50.0 - half,
-        "the ask above its price"
+        drawn,
+        [
+            (RestingSide::Ask, 50.0 - half, BBO_LINE_ALPHA),
+            (
+                RestingSide::Bid,
+                50.0 + half,
+                BBO_LINE_ALPHA * CARRIED_BOOK_ALPHA
+            ),
+        ]
     );
-    assert_eq!(
-        strokes[3].points[0][1],
-        50.0 + half,
-        "the bid below its price"
-    );
-    assert!(
-        strokes.iter().all(|stroke| stroke.alpha == 1.0),
-        "full opacity"
-    );
-}
-
-/// A bid path stepping one tick down every `span` of the tape, `steps` times.
-fn stepped(steps: usize, span: f64) -> BboPath {
-    let mut points = vec![[0.0, 0.5]];
-    for step in 1..=steps {
-        let (x, y) = (step as f64 * span, 0.5 + step as f64 * 0.001);
-        points.extend([[x, y - 0.001], [x, y]]);
-    }
-    BboPath {
-        side: RestingSide::Bid,
-        carried: false,
-        points,
-    }
 }
 
 #[test]
-fn bbo_lines_hide_when_their_median_held_price_is_narrower_than_the_floor() {
-    use crate::config::painting::BBO_MIN_STEP_SPAN_PX;
-    let on_px = |px: f32| move |[x, y]: [f64; 2]| [x as f32 * px, y as f32 * px];
-    // (row, paths, tape width px, zoom further expected)
-    let rows: [(&str, Vec<BboPath>, f32, Option<f32>); 5] = [
-        ("no line", vec![], 2_400.0, None),
-        (
-            "a flat book is one wide span",
-            vec![stepped(0, 1.0)],
-            100.0,
-            None,
-        ),
-        (
-            "100 steps on 2400 px: 24 px each",
-            vec![stepped(100, 0.01)],
-            2_400.0,
-            None,
-        ),
-        (
-            "exactly at the floor still draws",
-            vec![stepped(8, 0.125)],
-            BBO_MIN_STEP_SPAN_PX * 8.0,
-            None,
-        ),
-        // 14 min of a busy top on a 2,400 px tape: 4 px a held price.
-        (
-            "600 steps on 2400 px",
-            vec![stepped(600, 1.0 / 600.0)],
-            2_400.0,
-            Some(3.0),
-        ),
-    ];
-    for (row, paths, width, expected) in rows {
-        let further = bbo_zoom_needed(&paths, on_px(width));
-        match (further, expected) {
-            (None, None) => {}
-            (Some(got), Some(want)) => assert!((got - want).abs() < 1e-3, "{row}: {got}"),
-            _ => panic!("{row}: {further:?} vs {expected:?}"),
-        }
+fn the_zoom_alone_says_whether_the_lines_show() {
+    // (tape width in points, seconds of tape, zoom further expected)
+    for (lane_px, seconds, expected) in [
+        (600.0, 15, None),
+        (600.0, 75, None),
+        (600.0, 150, Some(2.0)),
+        (300.0, 75, Some(2.0)),
+        (0.0, 15, Some(120.0)),
+    ] {
+        assert_eq!(
+            bbo_zoom_needed(lane_px, seconds * 1_000),
+            expected,
+            "{seconds} s on {lane_px} pt"
+        );
     }
 }
 

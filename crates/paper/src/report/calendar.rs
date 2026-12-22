@@ -161,7 +161,7 @@ impl DaySelection {
 
 /// The ledger calendar's widget state between frames: which month is on
 /// screen, what is picked, and whether the panel is expanded at all.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CalendarState {
     pub open: bool,
     /// First day of the month on screen; `None` until the first draw picks

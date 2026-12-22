@@ -71,18 +71,17 @@ pub const PREVIEW_SUMMARY_BUY_SHARE: f32 = 0.62;
 pub const PATH_WIDTH_PX: f32 = 0.8;
 pub const PATH_RGBA: [u8; 4] = [142, 166, 177, 95];
 
-/// The tape's best bid and best ask lines stand out over the book: bold,
-/// in the side's own colour at full opacity ([`crate::projection::BboPath`]),
-/// each laid on its own side of the spread
+/// The tape's best bid and best ask lines: a hairline in the side's own
+/// colour, with no casing, at [`BBO_LINE_ALPHA`] of it
+/// ([`crate::projection::BboPath`]), each laid on its own side of the spread
 /// ([`crate::projection::bbo_outward_offset_px`]).
-pub const BBO_LINE_WIDTH_PX: f32 = 3.0;
-/// The dark halo under each BBO line past the stroke on either side, in the
-/// theme's label-shadow colour.
-pub const BBO_HALO_PX: f32 = 1.0;
-/// The median held-price span, in pixels, below which the BBO lines are
-/// hidden ([`crate::projection::bbo_zoom_needed`]): four stroke widths, so a
-/// held price reads as a step and not as a blot of its own verticals.
-pub const BBO_MIN_STEP_SPAN_PX: f32 = 4.0 * BBO_LINE_WIDTH_PX;
+pub const BBO_LINE_WIDTH_PX: f32 = 1.0;
+/// The share of its side's colour a line is drawn at: the book reads through.
+pub const BBO_LINE_ALPHA: f32 = 0.7;
+/// Points a second of tape must span for the BBO lines to show
+/// ([`crate::projection::bbo_zoom_needed`]): a 600-point tape shows them up
+/// to 75 seconds of market time.
+pub const BBO_SHOWN_FROM_PT_PER_S: f32 = 8.0;
 
 /// Chart width below which the chart legend hides, in pixels.
 pub const LEGEND_MIN_CHART_WIDTH_PX: f32 = 150.0;

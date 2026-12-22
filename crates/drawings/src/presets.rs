@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use quantick_appearance::{ChartSurface, Ground};
+use quantick_workspace::workspace_colour::parse_hex;
 
 use crate::{DrawingStyle, PresetHost};
 
@@ -49,12 +50,8 @@ impl StoredStyle {
         let color = if let Some(rgba) = self.color_premultiplied {
             quantick_appearance::PremultipliedRgba::from_premultiplied(rgba)
         } else {
-            let hex = self.color.as_ref()?.strip_prefix('#')?;
-            if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return None;
-            }
-            let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
-            quantick_appearance::PremultipliedRgba::from_rgb(channel(0)?, channel(2)?, channel(4)?)
+            let [red, green, blue] = parse_hex(self.color.as_ref()?)?;
+            quantick_appearance::PremultipliedRgba::from_rgb(red, green, blue)
         };
         Some(DrawingStyle {
             color,

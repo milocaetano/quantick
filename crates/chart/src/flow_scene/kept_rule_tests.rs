@@ -376,6 +376,7 @@ fn layers(
                 held: None,
                 screen: kept,
                 depth_only_zoom: None,
+                bbo_fade: None,
             },
             tape_live: view.tape_live,
             pointer: None,

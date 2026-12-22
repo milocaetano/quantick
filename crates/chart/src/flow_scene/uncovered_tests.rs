@@ -384,6 +384,7 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
                     held: None,
                     screen: &KeptScreen::default(),
                     depth_only_zoom: None,
+                    bbo_fade: None,
                 },
             },
             &mut (),

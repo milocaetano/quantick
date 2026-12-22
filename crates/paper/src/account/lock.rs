@@ -161,12 +161,7 @@ impl PaperAccount {
                 quantity: ticket_quantity?,
             },
         };
-        // The grid a broker prints on, as `snap` reads it; the tape's
-        // precision on the simulator.
-        let tick = (self.price_tick)
-            .filter(|_| self.route_kind() != Route::Sim)
-            .unwrap_or_else(|| self.tick());
-        lock.marks(self.lock_at(), &basis, tick)
+        lock.marks(self.lock_at(), &basis, self.tick())
     }
 
     /// How the trader wants the marks drawn.

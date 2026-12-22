@@ -960,6 +960,18 @@ fn the_tape_held_out_of_live_keeps_the_live_lanes_bands() {
             (live.intensity.to_bits(), live.alpha.to_bits())
         );
     }
+    // The best bid and ask lines carry with them.
+    let (was, now) = (&live.projection.bbo_lines, &switch.projection.bbo_lines);
+    assert!(!was.is_empty(), "the live lane draws its lines");
+    assert_eq!(now.len(), was.len(), "every line carries");
+    for (now, was) in now.iter().zip(was.iter()) {
+        assert_eq!((now.side, now.carried), (was.side, was.carried));
+        assert_eq!(now.points.len(), was.points.len());
+        for (now, was) in now.points.iter().zip(&was.points) {
+            let x = switch.transform.line_x(now[0]);
+            assert!((x - was[0]).abs() < 1e-3 && (now[1] - was[1]).abs() < 1e-6);
+        }
+    }
     let pan_ms = window_ms / 3;
     let panned = placed.place(None, (until_ms - pan_ms, window_ms, slots), grouping);
     assert!(!drawn(&panned).is_empty(), "a pan keeps the bands");

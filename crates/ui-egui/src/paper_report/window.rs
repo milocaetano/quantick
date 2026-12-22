@@ -12,13 +12,14 @@ use quantick_paper::report::calendar::{DayPreset, DaySet};
 use quantick_ui_model::paper_report::Intent;
 
 use super::curve::draw_equity_curve;
+use super::sessions::source_pills;
 use super::tables::{
     draw_exit_reason_grid, draw_report_grid, draw_report_tiles, draw_side_grid, draw_trade_list,
 };
 use super::{
     CALENDAR_CELL_H_PX, CALENDAR_CELL_W_PX, CURVE_MIN_H_PX, CUSTOM_PERIOD_FIELD_PX, Paint,
     REPORT_DEFAULT_H_PX, REPORT_DEFAULT_W_PX, REPORT_FOOTER_RESERVE_PX, REPORT_GRID_MIN_H_PX,
-    REPORT_MIN_HEIGHT_PX, REPORT_MIN_WIDTH_PX, ReportEnv, SourceFilter,
+    REPORT_MIN_HEIGHT_PX, REPORT_MIN_WIDTH_PX, ReportEnv,
 };
 use crate::paper_calendar::{CivilDate, DayFace, draw_month, today};
 use crate::paper_chrome::{pill_toggle, pnl_mode_switch};
@@ -204,11 +205,8 @@ impl Paint<'_, '_> {
                     .color(palette.text_muted())
                     .small(),
             );
-            for source in SourceFilter::PILLS {
-                let on = self.report_source().contains(source);
-                if pill_toggle(ui, source.label(), on, source.hover()).clicked() {
-                    self.update(Intent::Source(self.report_source().toggled(source)));
-                }
+            if let Some(sources) = source_pills(ui, self.report_source()) {
+                self.update(Intent::Source(sources));
             }
             ui.separator();
             ui.label(
