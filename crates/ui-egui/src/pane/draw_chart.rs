@@ -126,14 +126,18 @@ impl ChartPane {
             return;
         };
         let chart_rect = frame.chart_rect;
-        let (press, dt) = (painter.ctx()).input(|i| (i.pointer.press_origin(), i.stable_dt));
-        let held = press.is_some_and(|at| area.contains(at));
+        // Any release clears the press origin, even with another button down.
+        let (held, dt) = painter.ctx().input(|i| {
+            let press = i.pointer.press_origin();
+            let here = press.is_none_or(|at| area.contains(at));
+            (i.pointer.any_down() && here, i.stable_dt)
+        });
         let edge = self.core.live_frame(centre, held, dt);
         let view = &mut self.core.price_view;
         if view.follow(newest, auto_range, edge) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
         }
-        if view.is_sliding() {
+        if view.is_sliding() && !held {
             painter.ctx().request_repaint();
         }
 

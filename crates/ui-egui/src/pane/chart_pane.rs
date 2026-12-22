@@ -339,7 +339,7 @@ impl ChartPane {
     }
 
     /// Handle mouse navigation, TradingView-style:
-    /// - drag the candles → pan time (x, moves the whole chart) and price (y);
+    /// - drag the candles → pan time (x; from live, a sideways drag) and price (y);
     /// - scroll over them → zoom time;
     /// - drag the bottom time strip left/right → zoom time (spread candles);
     /// - drag the right price gutter up/down → zoom the price scale;

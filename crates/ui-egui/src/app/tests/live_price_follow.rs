@@ -101,8 +101,9 @@ fn shown(h: &AppHarness) -> bool {
 fn a_vertical_drag_that_wobbles_leaves_the_candles_following_the_price() {
     for wobble in [-3.0, 3.0] {
         let (mut h, _, candles) = tape_split();
-        drag_on(&mut h, candles, candles + egui::vec2(wobble, 90.0));
+        drag_on(&mut h, candles, candles + egui::vec2(wobble, -90.0));
         h.step();
+        assert!(shown(&h), "{wobble}: the drag left the price on the pane");
         let pane = &h.state().active_tab().flow_pane;
         assert!(!pane.price_view.is_auto() && pane.model.viewport.follows_live());
         climb(&mut h);

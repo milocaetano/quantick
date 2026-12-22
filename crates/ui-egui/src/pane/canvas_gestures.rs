@@ -145,9 +145,8 @@ impl ChartPane {
         !tape || (self.orderflow.is_some() && self.frame.lane_time_strip.is_some())
     }
 
-    /// Up and down pans the shared price axis wherever the drag is; sideways
-    /// it pans the candles, or over the tape the tape's own time: rightward
-    /// reveals older prints.
+    /// Up and down pans the shared price axis; sideways, where `Model::drag_moves_time`
+    /// lets it, the candles or the tape's own time: rightward reveals older prints.
     fn pan_canvas(&mut self, delta: egui::Vec2, total: usize, tape: bool) {
         let height = self.frame.chart_height;
         let span_px = self
