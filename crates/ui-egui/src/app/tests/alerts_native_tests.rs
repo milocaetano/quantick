@@ -292,7 +292,7 @@ fn the_context_bar_yields_to_the_open_alert_surface() {
 
     app.surfaces.alerts.open_drawing(None);
     assert!(app.surfaces.alerts.is_editing());
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    app.surfaces.drawing_chrome.edit().forget_context_bar_rect();
     h.run_steps(2);
     let app = h.state_mut();
     assert!(

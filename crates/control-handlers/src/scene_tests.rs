@@ -65,7 +65,7 @@ impl SceneSource for Fake {
     fn visit_quick_range(&self, _: &mut dyn FnMut(QuickRangeRow)) {}
     fn visit_pane_headers(&self, _: &mut dyn FnMut(HeaderRow<'_>)) {}
     fn visit_toolbar(&self, _: &mut dyn FnMut(DrawnRow<'_>)) {}
-    fn visit_cell_menu(&self, _: &mut dyn FnMut(&dyn SceneControlSource, ScreenRect)) {}
+    fn visit_cell_menu(&self, _: &mut dyn FnMut(SceneParts<'_>, ScreenRect)) {}
     fn visit_rail(&self, visit: &mut dyn FnMut(&RailControl)) {
         self.rail.iter().for_each(visit);
     }

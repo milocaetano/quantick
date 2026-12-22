@@ -481,7 +481,7 @@ fn escape_drops_the_selection_and_leaves_the_parked_bar_parked() {
     let parked = egui::pos2(320.0, 240.0);
     let chrome = &mut h.state_mut().surfaces.drawing_chrome;
     chrome.context_bar_mut().set_manual(parked);
-    chrome.forget_context_bar_rect();
+    chrome.edit().forget_context_bar_rect();
     h.step();
     let drawn = h
         .state()
@@ -517,7 +517,7 @@ fn escape_drops_the_selection_and_leaves_the_parked_bar_parked() {
     // against the parked point itself, so the test says "unchanged" and
     // not "happens to need no repair at this window size".
     app.drawing_pane_mut().drawings.select(Some(other));
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    app.surfaces.drawing_chrome.edit().forget_context_bar_rect();
     h.run_steps(2);
     assert_eq!(
         h.state()

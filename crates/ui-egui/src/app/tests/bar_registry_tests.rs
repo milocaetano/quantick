@@ -221,7 +221,7 @@ fn remote_bar_call(
     payload: serde_json::Value,
 ) -> quantick_control::envelope::ResponseEnvelope {
     let request_id = client
-        .send_versioned("layout.pane.set_bar_spec", 2, payload)
+        .send_versioned_with_key("layout.pane.set_bar_spec", 2, payload, None)
         .unwrap();
     wait_for_bar_response(app, ctx, client, &request_id);
     let response = client.read().unwrap();
@@ -422,10 +422,11 @@ fn delayed_bar_response_fixture(unwind: bool) {
             .unwrap();
     let config = BUILTIN_BARS.parse("dollar:500").unwrap();
     let request_id = client
-        .send_versioned(
+        .send_versioned_with_key(
             "layout.pane.set_bar_spec",
             2,
             serde_json::json!({"pane":"0", "spec":"dollar:500"}),
+            None,
         )
         .unwrap();
     gate.arm(&mut app, &request_id);

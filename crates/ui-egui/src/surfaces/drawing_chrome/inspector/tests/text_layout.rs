@@ -3,7 +3,7 @@
 use super::*;
 use crate::drawings::{Drawings, StyleColor32};
 use crate::panel_test_support::TestPass as _;
-use crate::surfaces::drawing_chrome::SelectedDrawing;
+use crate::surfaces::drawing_chrome::{DrawingChromeExt as _, SelectedDrawing};
 use quantick_drawings::{ChartPoint, DrawingTool};
 use quantick_drawings::{FontFamily, NullPresetHost, TextPayload, text::MAX_WRAP_PX};
 use quantick_ui_model::drawing_chrome::InspectorTab;
@@ -57,7 +57,7 @@ fn inspect_long_text(pinned: bool) {
                 (env.facts.pane_id, env.facts.tab) = (1, 1);
                 (env.facts.chart_area, env.facts.focused_chart_area) = (Some(screen), Some(screen));
                 let mut owner = crate::surfaces::drawing_chrome::new_owner();
-                let mut chrome = crate::surfaces::drawing_chrome::borrow(&mut owner);
+                let mut chrome = owner.edit();
                 chrome.set_inspector_open(true);
                 chrome.set_inspector_pinned(pinned);
                 chrome.set_inspector_tab(InspectorTab::Extra);

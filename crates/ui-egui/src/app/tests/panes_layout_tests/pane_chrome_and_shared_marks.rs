@@ -244,7 +244,7 @@ fn a_parked_context_bar_is_repaired_into_the_pane_it_reappears_on() {
     // `show`, and every early return leaves the previous frame's value —
     // here the full-width rect, which would satisfy the assertion below
     // with the repair never having run.
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    app.surfaces.drawing_chrome.edit().forget_context_bar_rect();
     h.run_steps(2);
 
     let app = h.state();

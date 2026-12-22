@@ -107,7 +107,9 @@ impl ArrangementChrome<EguiShell> for ArrangementLender<'_> {
         self.toolrail.set_favorites(tools)
     }
     fn restore_inspector(&mut self, position: Option<[f32; 2]>) {
-        (self.layout.drawing_chrome).restore_inspector_position(position);
+        (self.layout.drawing_chrome)
+            .edit()
+            .restore_inspector_position(position);
     }
     fn flow_band_drawn(&self, tab: &Tab) -> bool {
         crate::orderflow_panel::flow_pane_shown(tab)
