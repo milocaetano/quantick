@@ -15,9 +15,10 @@ use quantick_orderflow::projection::{BEFORE_CAPTURE, BOOK_NOT_CURRENT, gap_label
 use rust_decimal::Decimal;
 
 use super::bubble_support::rect;
-use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{DepthPass, KeptFlow, depth_layers};
-use super::uncovered::{KeptHeat, Uncovered, newest_book_cells, uncovered_bands, uncovered_depth};
+use super::uncovered::{
+    KeptHeat, PENDING_DEPTH_LABEL, Uncovered, newest_book_cells, uncovered_bands, uncovered_depth,
+};
 use crate::flow_geometry::{ProjectedLayout, overscan, overscan_reach};
 use crate::viewport::Viewport;
 
@@ -308,7 +309,13 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
             let shown = layout(&viewport, BARS, &held);
             assert_eq!(kinds(shown, &held), [kind], "dx {dx}");
             let style = OrderflowRenderStyle::default();
-            let layer = uncovered_depth(shown, &held, &style, nothing_kept(&KeptScreen::default(), asset)).expect("a band");
+            let layer = uncovered_depth(
+                shown,
+                &held,
+                &style,
+                nothing_kept(&KeptScreen::default(), asset),
+            )
+            .expect("a band");
             assert_eq!(texts(&layer.prims).count(), 0, "dx {dx}: no caption");
         }
     }
@@ -328,8 +335,13 @@ fn the_forward_space_carries_the_current_book() {
         let band = uncovered_bands(shown, &frame, &KeptScreen::default())[0].rect;
         assert!(band.width() > 150.0, "the band spans the margin: {band:?}");
         let style = OrderflowRenderStyle::default();
-        let layer =
-            uncovered_depth(shown, &frame, &style, nothing_kept(&KeptScreen::default(), asset)).expect("the forward space is drawn");
+        let layer = uncovered_depth(
+            shown,
+            &frame,
+            &style,
+            nothing_kept(&KeptScreen::default(), asset),
+        )
+        .expect("the forward space is drawn");
         let rows = match &layer.prims[0] {
             ScenePrim::Quads(quads) => quads.0.len(),
             other => panic!("the carried book is one mesh, got {other:?}"),
@@ -398,7 +410,13 @@ fn a_book_no_longer_current_is_labelled_not_carried() {
         let shown = layout(&viewport, BARS, &frame);
         let not_current = Uncovered::NoBook(gap_label(BOOK_NOT_CURRENT));
         assert_eq!(kinds(shown, &frame), [not_current]);
-        let layer = uncovered_depth(shown, &frame, &OrderflowRenderStyle::default(), nothing_kept(&KeptScreen::default(), asset)).unwrap();
+        let layer = uncovered_depth(
+            shown,
+            &frame,
+            &OrderflowRenderStyle::default(),
+            nothing_kept(&KeptScreen::default(), asset),
+        )
+        .unwrap();
         assert!(texts(&layer.prims).any(|text| text == gap_label(BOOK_NOT_CURRENT)));
     }
 }
@@ -587,12 +605,12 @@ fn a_drag_from_the_live_edge_never_shows_a_bar_loading() {
             viewport.clamp_to_window(WIDTH, BARS);
             let window = overscan_of(&viewport);
             let bars_asked = PaintAsk {
-                    first_slot: window.0,
-                    opens: bars[window.0..window.1].iter().map(|bar| bar.open_time),
-                    bucket: Decimal::ONE,
-                    axis: asset.price_range(),
-                };
-                screen.open_paint(bars_asked, Some(&shown));
+                first_slot: window.0,
+                opens: bars[window.0..window.1].iter().map(|bar| bar.open_time),
+                bucket: Decimal::ONE,
+                axis: asset.price_range(),
+            };
+            screen.open_paint(bars_asked, Some(&shown));
             let painted = layout(&viewport, BARS, &shown);
             let bands = uncovered_bands(painted, &shown, &screen);
             assert!(

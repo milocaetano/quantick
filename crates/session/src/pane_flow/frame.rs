@@ -198,9 +198,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// the shell paints again soon after one.
     #[must_use]
     pub fn tape_moving(&self) -> bool {
-        self.tape_motion.borrow().moving()
-            || self.past_heat.borrow().fading()
-            || self.kept.fading()
+        self.tape_motion.borrow().moving() || self.past_heat.borrow().fading() || self.kept.fading()
     }
 
     /// The shell's word that a pointer is down, which keeps a held tape

@@ -19,11 +19,11 @@ use super::bubble_support::{
 };
 use super::context::RenderContext;
 use super::context::TapeProjector;
-use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{
     BubblePass, DepthPass, KeptFlow, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
     painted_bubbles,
 };
+use super::uncovered::PENDING_DEPTH_LABEL;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 use crate::viewport::Viewport;
@@ -258,7 +258,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
                     fading: None,
                 }),
                 screen: &KeptScreen::default(),
-                    depth_only_zoom: None,
+                depth_only_zoom: None,
             },
             tape_live: false,
             pointer: None,

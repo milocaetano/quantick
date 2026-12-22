@@ -1386,7 +1386,10 @@ fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
     };
     let stays = |view: &mut OrderflowView| view.kept.open_paint(ask(), None).is_some();
     view.kept.open_paint(ask(), Some(&frame));
-    assert!(stays(&mut view), "the bar stays while the worker owes a frame");
+    assert!(
+        stays(&mut view),
+        "the bar stays while the worker owes a frame"
+    );
     view.reset_for_symbol("NEXT");
     assert!(!stays(&mut view), "nothing kept for the next market");
 }

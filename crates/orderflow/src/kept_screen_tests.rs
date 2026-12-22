@@ -68,7 +68,11 @@ fn a_kept_bar_is_shown_only_on_its_own_slot() {
     ];
     for (row, slot, requested, shown) in rows {
         let mut screen = KeptScreen::default();
-        paint(&mut screen, (0, &opens(10..20)), Some(&frame(10..20, false)));
+        paint(
+            &mut screen,
+            (0, &opens(10..20)),
+            Some(&frame(10..20, false)),
+        );
         paint(&mut screen, (100, &requested), None);
         assert_eq!(drawn(&screen, slot), shown, "{row}");
     }
@@ -100,11 +104,17 @@ fn a_long_follow_keeps_the_bars_it_left_behind() {
     for newest in 10..bars {
         let shown = newest - 10..newest;
         let asked = opens(shown.start..shown.end + 1);
-        paint(&mut screen, (shown.start as usize, &asked), Some(&frame(shown, true)));
+        paint(
+            &mut screen,
+            (shown.start as usize, &asked),
+            Some(&frame(shown, true)),
+        );
         assert!(screen.frames.len() <= KEPT_FRAMES);
     }
     paint(&mut screen, (0, &opens(0..bars)), None);
-    let lost: Vec<_> = (0..bars as usize - 1).filter(|&slot| !drawn(&screen, slot)).collect();
+    let lost: Vec<_> = (0..bars as usize - 1)
+        .filter(|&slot| !drawn(&screen, slot))
+        .collect();
     assert_eq!(lost, Vec::<usize>::new(), "bars lost");
 }
 

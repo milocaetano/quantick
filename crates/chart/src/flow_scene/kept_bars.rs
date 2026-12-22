@@ -12,6 +12,7 @@ use quantick_orderflow::projection::MarketTransform;
 use super::heatmap::push_heat_cell;
 use super::rgba;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
+use crate::indicator_scene::SceneLayer;
 
 /// Where a kept picture lands: the frame's layout, and the `(low, high)`
 /// price axis painted now, which its rows are moved onto.
@@ -118,10 +119,70 @@ pub(super) fn marks_layout<'a>(run: &KeptMarks, (layout, axis): On<'a>) -> Proje
 
 /// `run`'s bars on `layout`.
 pub(super) fn marks_band(run: &KeptMarks, layout: ProjectedLayout<'_>) -> FlowRect {
+    slots_band(&run.slots, layout)
+}
+
+/// The bars in `slots` on `layout`'s candle pane.
+pub(super) fn slots_band(slots: &Range<usize>, layout: ProjectedLayout<'_>) -> FlowRect {
     let history = layout.history_rect();
     FlowRect {
-        left: layout.slot_edge_x(run.slots.start).max(history.left),
-        right: layout.slot_edge_x(run.slots.end).min(history.right),
+        left: layout.slot_edge_x(slots.start).max(history.left),
+        right: layout.slot_edge_x(slots.end).min(history.right),
         ..history
     }
+}
+
+/// What a band draws while its marks change: the layers, each at its opacity.
+pub(super) struct Handover {
+    pub band: FlowRect,
+    pub parts: Vec<(Vec<SceneLayer>, f32)>,
+}
+
+/// `now`, but on each band whose marks change what its [`Handover`] says.
+pub(super) fn crossfaded(now: Vec<SceneLayer>, replaced: Vec<Handover>) -> Vec<SceneLayer> {
+    if replaced.is_empty() {
+        return now;
+    }
+    let part = |layer: &SceneLayer, band: FlowRect, opacity: f32| {
+        let clip = layer.clip.map_or(band, |own| band.intersect(own));
+        clip.is_positive().then(|| {
+            let mut layer = SceneLayer {
+                clip: Some(clip),
+                ..layer.clone()
+            };
+            if opacity < 1.0 {
+                layer.prims.iter_mut().for_each(|prim| prim.fade(opacity));
+            }
+            layer
+        })
+    };
+    let mut layers = vec![];
+    for layer in &now {
+        let mut from = f32::NEG_INFINITY;
+        for Handover { band, .. } in &replaced {
+            let untouched = FlowRect {
+                left: from,
+                right: band.left,
+                ..*band
+            };
+            layers.extend(part(layer, untouched, 1.0));
+            from = band.right;
+        }
+        let rest = replaced.last().map(|last| FlowRect {
+            left: from,
+            right: f32::INFINITY,
+            ..last.band
+        });
+        layers.extend(rest.and_then(|rest| part(layer, rest, 1.0)));
+    }
+    for Handover { band, parts } in &replaced {
+        for (drawn, opacity) in parts {
+            layers.extend(
+                drawn
+                    .iter()
+                    .filter_map(|layer| part(layer, *band, *opacity)),
+            );
+        }
+    }
+    layers
 }

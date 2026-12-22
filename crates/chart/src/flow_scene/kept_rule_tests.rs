@@ -1,6 +1,6 @@
 //! The rule of [`KeptScreen`], held for every layer it keeps
 //! ([`FlowLayer::kept_by`]): through every gesture and event a trader makes on
-//! the trail, on every surface, with a tape beside it or none, its right edge
+//! the trail, in every look its prints and its book have, on every surface, with a tape beside it or none, its right edge
 //! live or held, and a worker answering frames late, no bar already drawn is
 //! left blank, none flashes brighter than it settles, and each settles on the
 //! exact picture a pane that never moved draws.
@@ -10,13 +10,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use quantick_appearance::scene::testkit::FixedMeasure;
-use quantick_appearance::scene::ScenePrim;
+use quantick_appearance::scene::{Ink, ScenePrim};
 use quantick_engine::{Side, Trade};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
+use quantick_orderflow::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE};
 use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk};
-use quantick_orderflow::projection::{HELD_CROSSFADE_FRAMES, TapeDotFrame, TapeDotMemory, TapeFrameInputs};
-use quantick_orderflow::{DisplayGrouping, DotRungMemory, HeatmapConfig};
+use quantick_orderflow::projection::{
+    HELD_CROSSFADE_FRAMES, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
+};
+use quantick_orderflow::{
+    BubbleRenderMode, DisplayGrouping, DotRungMemory, HeatProfile, HeatmapConfig,
+};
 use rust_decimal::Decimal;
 
 use super::bubble_support::rect;
@@ -46,6 +51,56 @@ const BLANK: f32 = 0.2;
 /// before flashes.
 const FLASH: f32 = 1.15;
 
+/// Every look the candles' prints are drawn in.
+#[derive(Debug, Clone, Copy)]
+enum Look {
+    Prints,
+    FlatPrints,
+    /// One pie a closed bar.
+    SummaryPies,
+    VolumeDots,
+}
+
+impl Look {
+    const ALL: [Self; 4] = [
+        Self::Prints,
+        Self::FlatPrints,
+        Self::SummaryPies,
+        Self::VolumeDots,
+    ];
+
+    fn config(self, (averaged, heat_profile): Heat) -> HeatmapConfig {
+        let mut config = HeatmapConfig {
+            enabled: true,
+            heat_profile,
+            show_aggressions: true,
+            bubble_candle_summary: matches!(self, Self::SummaryPies),
+            ..HeatmapConfig::default()
+        };
+        config.live_lane.depth_time_averaging = averaged;
+        config.volume_dots.enabled = matches!(self, Self::VolumeDots);
+        if matches!(self, Self::FlatPrints) {
+            config.bubbles.render_mode = BubbleRenderMode::Flat;
+        }
+        config
+    }
+}
+
+/// A look of the book: whether the tape's depth is averaged over time, and
+/// its colours.
+type Heat = (bool, HeatProfile);
+
+const HEATS: [Heat; 4] = [
+    (false, DEFAULT_HEAT_PROFILE),
+    (false, CALM_HEAT_PROFILE),
+    (true, DEFAULT_HEAT_PROFILE),
+    (true, CALM_HEAT_PROFILE),
+];
+
+/// The share of a bar's bubbles one paint may change: a crossfade moves a
+/// tenth of both looks.
+const JUMP: f32 = 0.25;
+
 struct NoRebuilds;
 
 impl TapeProjector for NoRebuilds {
@@ -53,6 +108,10 @@ impl TapeProjector for NoRebuilds {
         None
     }
 }
+
+/// The asset, how late its worker is, the tape's width and whether it is
+/// live, and the canvas.
+type Case = (Asset, usize, (f32, bool), [u8; 4]);
 
 /// The view a trader moves.
 #[derive(Clone)]
@@ -71,6 +130,8 @@ struct Seen {
     /// Mean distance of the bar's pixels from the canvas.
     ink: BTreeMap<usize, f32>,
     bubbles: BTreeSet<usize>,
+    /// The opacities of the bubbles on each bar, added up.
+    marks: BTreeMap<usize, f32>,
 }
 
 /// What happens to the pane before one paint.
@@ -84,6 +145,8 @@ enum Step {
     PriceShift(f64),
     NewBar,
     Grouping(u32),
+    /// The prints and the book drawn in other looks.
+    Looks(Look, Heat),
     /// The worker's frame withheld, as a tape started over does.
     FrameOwed,
     Surface([u8; 4]),
@@ -129,11 +192,8 @@ fn feed(asset: Asset, engine: &mut BookEngine, bars: std::ops::Range<usize>) {
 }
 
 impl Pane {
-    fn open(asset: Asset, late: usize, (lane_px, tape_live): (f32, bool), canvas: [u8; 4]) -> Self {
-        let config = HeatmapConfig {
-            show_aggressions: true,
-            ..HeatmapConfig::default()
-        };
+    fn open((asset, late, (lane_px, tape_live), canvas): Case, look: Look, heat: Heat) -> Self {
+        let config = look.config(heat);
         let mut engines = [asset.captured(), asset.captured()];
         for engine in &mut engines {
             engine.apply_visual_config(config.clone());
@@ -211,7 +271,11 @@ impl Pane {
                 view.axis = (view.axis.0 + shift, view.axis.1 + shift);
             }
             Step::NewBar | Step::TabAway(_) => {
-                let bars = if let Step::TabAway(bars) = step { bars } else { 1 };
+                let bars = if let Step::TabAway(bars) = step {
+                    bars
+                } else {
+                    1
+                };
                 let new = view.total..view.total + bars;
                 feed(self.asset, &mut self.engine, new.clone());
                 feed(self.asset, &mut self.settled, new.clone());
@@ -219,8 +283,11 @@ impl Pane {
             }
             Step::Grouping(multiple) => {
                 self.config.display_grouping = DisplayGrouping::Multiple(multiple);
-                self.engine.apply_visual_config(self.config.clone());
-                self.settled.apply_visual_config(self.config.clone());
+                self.configure();
+            }
+            Step::Looks(look, heat) => {
+                self.config = look.config(heat);
+                self.configure();
             }
             Step::FrameOwed => self.owed = true,
             Step::Surface(canvas) => view.canvas = canvas,
@@ -228,6 +295,11 @@ impl Pane {
         }
         let view = &mut self.view;
         view.viewport.clamp_to_window(TRAIL, view.total);
+    }
+
+    fn configure(&mut self) {
+        self.engine.apply_visual_config(self.config.clone());
+        self.settled.apply_visual_config(self.config.clone());
     }
 
     /// One paint as the pane makes it: the worker's newest answer taken, the
@@ -255,13 +327,18 @@ impl Pane {
             let built = self.engine.project(&request, SettledAge::Due);
             self.reading = built.map(|frame| (frame, self.late));
         }
-        frame.map_or_else(Seen::default, |frame| see(&self.view, &self.config, &frame, &self.kept))
+        frame.map_or_else(Seen::default, |frame| {
+            see(&self.view, &self.config, &frame, &self.kept)
+        })
     }
 
     /// What this view settles on: a fresh pane's paint of a frame just built.
     fn settles_on(&mut self) -> Seen {
         let request = self.request();
-        let frame = self.settled.project(&request, SettledAge::Due).expect("a frame");
+        let frame = self
+            .settled
+            .project(&request, SettledAge::Due)
+            .expect("a frame");
         see(&self.view, &self.config, &frame, &KeptScreen::default())
     }
 }
@@ -327,7 +404,11 @@ fn layers(
         feed_gaps: &[],
     };
     let bubbles = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
-    layers.extend(bubbles.into_iter().map(|layer| (FlowLayer::CandleBubbles, layer)));
+    layers.extend(
+        bubbles
+            .into_iter()
+            .map(|layer| (FlowLayer::CandleBubbles, layer)),
+    );
     layers
 }
 
@@ -337,10 +418,18 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
         .into_iter()
         .partition(|(named, _)| matches!(named, FlowLayer::CandleHeat | FlowLayer::KeptHeat));
     let heat: Vec<_> = heat.into_iter().map(|(_, layer)| layer).collect();
-    let centers: Vec<f32> = (rest.iter().flat_map(|(_, layer)| &layer.prims))
-        .filter_map(|prim| match prim {
-            ScenePrim::Circle([x, _], ..) => Some(*x),
-            _ => None,
+    let marks: Vec<(f32, f32)> = (rest.iter())
+        .flat_map(|(_, layer)| layer.prims.iter().map(move |prim| (layer.clip, prim)))
+        .filter_map(|(clip, prim)| {
+            let ([x, y], color) = match prim {
+                ScenePrim::Circle(at, _, Ink::Rgba(fill)) => (*at, *fill),
+                ScenePrim::Mesh(mesh) => *mesh.vertices.first()?,
+                _ => return None,
+            };
+            let shown = clip.is_none_or(|clip| {
+                clip.left <= x && x < clip.right && clip.top <= y && y < clip.bottom
+            });
+            shown.then(|| (x, f32::from(color.to_array()[3]) / 255.0))
         })
         .collect();
     let (start, end) = view.viewport.visible_range(TRAIL, view.total);
@@ -358,9 +447,12 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
             })
             .sum::<f32>();
         seen.ink.insert(slot, ink / ROWS as f32);
-        if centers.iter().any(|&at| left <= at && at < right) {
+        let here = marks.iter().filter(|(at, _)| left <= *at && *at < right);
+        let drawn: f32 = here.map(|(_, opacity)| opacity).sum();
+        if drawn > 0.0 {
             seen.bubbles.insert(slot);
         }
+        seen.marks.insert(slot, drawn);
     }
     seen
 }
@@ -368,9 +460,8 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
 /// The heat pixel `layers` leave at `at` over `canvas`.
 fn pixel(layers: &[SceneLayer], canvas: [u8; 4], at: [f32; 2]) -> [f32; 3] {
     let mut under = [canvas[0], canvas[1], canvas[2]].map(f32::from);
-    let inside = |[x0, y0, x1, y1]: [f32; 4]| {
-        x0 <= at[0] && at[0] < x1 && y0 <= at[1] && at[1] < y1
-    };
+    let inside =
+        |[x0, y0, x1, y1]: [f32; 4]| x0 <= at[0] && at[0] < x1 && y0 <= at[1] && at[1] < y1;
     let mut blend = |over: [u8; 4]| {
         let left = 1.0 - f32::from(over[3]) / 255.0;
         for (under, over) in under.iter_mut().zip(over) {
@@ -395,7 +486,9 @@ fn pixel(layers: &[SceneLayer], canvas: [u8; 4], at: [f32; 2]) -> [f32; 3] {
 }
 
 fn distance(pixel: [f32; 3], canvas: [u8; 4]) -> f32 {
-    (pixel.iter().zip(canvas)).map(|(a, b)| (a - f32::from(b)).abs()).sum::<f32>()
+    (pixel.iter().zip(canvas))
+        .map(|(a, b)| (a - f32::from(b)).abs())
+        .sum::<f32>()
 }
 
 fn repeat(step: Step, times: usize) -> Vec<Step> {
@@ -410,18 +503,44 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
         ("slow pan", repeat(Pan(15.0), 20)),
         ("fast pan", repeat(Pan(90.0), 6)),
         ("fling", vec![Pan(380.0), Pan(200.0), Pan(90.0), Pan(30.0)]),
-        ("pan and back", vec![Pan(300.0), Wait, Wait, Pan(-300.0), Pan(250.0)]),
+        (
+            "pan and back",
+            vec![Pan(300.0), Wait, Wait, Pan(-300.0), Pan(250.0)],
+        ),
         ("bar zoom out", zoom(&[9.0, 8.0, 7.0, 6.0, 5.0, 4.5])),
         ("bar zoom in", zoom(&[11.0, 13.0, 16.0, 20.0, 26.0])),
         ("price zoom out", repeat(PriceZoom(1.25), 8)),
         ("price zoom in", repeat(PriceZoom(0.8), 6)),
-        ("auto-fit step", vec![PriceShift(0.3), Wait, PriceShift(-0.5)]),
+        (
+            "auto-fit step",
+            vec![PriceShift(0.3), Wait, PriceShift(-0.5)],
+        ),
         ("price pan", repeat(PriceShift(0.1), 6)),
         ("new bar", vec![NewBar, Wait, Wait, NewBar, NewBar]),
         ("setting", vec![Grouping(4), Wait, Wait, Grouping(2)]),
+        (
+            "other bubbles",
+            vec![
+                Looks(Look::SummaryPies, HEATS[0]),
+                Wait,
+                Looks(Look::Prints, HEATS[0]),
+            ],
+        ),
+        (
+            "volume dots",
+            vec![
+                Looks(Look::VolumeDots, HEATS[1]),
+                Wait,
+                Wait,
+                Looks(Look::Prints, HEATS[2]),
+            ],
+        ),
         ("setting mid-pan", vec![Pan(150.0), Grouping(4), Pan(150.0)]),
         ("tape started over", repeat(FrameOwed, 6)),
-        ("surface", vec![Surface(LIGHT), Pan(150.0), Surface(DARK), Surface(LIT)]),
+        (
+            "surface",
+            vec![Surface(LIGHT), Pan(150.0), Surface(DARK), Surface(LIT)],
+        ),
         ("tab away", vec![TabAway(8)]),
     ]
 }
@@ -432,30 +551,51 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
     let (mut judged, mut broken, mut first) = (0, 0, None);
     let mut last = pane.paint();
     drawn.extend(last.bubbles.iter().copied());
+    assert!(!drawn.is_empty(), "{name}: no bubble drawn to keep");
+    let heat = last.ink.values().copied().fold(0.0, f32::max);
+    assert!(heat > 1.0, "{name}: no heat drawn to keep");
     // Long enough for the last answer and its fade.
     let after = 2 * (pane.late + 1) + HELD_CROSSFADE_FRAMES as usize + 4;
     let paints = steps.iter().copied().chain(repeat(Step::Wait, after));
     for (paint, step) in paints.enumerate() {
         pane.step(step);
         let (seen, settles) = (pane.paint(), pane.settles_on());
+        let newest = pane.view.total;
         judged += 1;
-        let restyled = matches!(step, Step::Surface(_) | Step::PriceZoom(_) | Step::PriceShift(_));
+        let restyled = matches!(
+            step,
+            Step::Surface(_) | Step::PriceZoom(_) | Step::PriceShift(_)
+        );
         let faults: Vec<String> = (settles.ink.iter())
             .filter_map(|(slot, &settled)| {
                 let shown = seen.ink.get(slot).copied().unwrap_or(0.0);
                 let before = last.ink.get(slot).copied().unwrap_or(0.0);
                 let blank = shown < BLANK * settled;
                 let flash = !restyled && shown > FLASH * settled.max(before) + 2.0;
-                (blank || flash).then(|| format!("bar {slot} {shown:.0} of {settled:.0}, {before:.0} before"))
+                (blank || flash)
+                    .then(|| format!("bar {slot} {shown:.0} of {settled:.0}, {before:.0} before"))
             })
-            .chain((settles.bubbles.intersection(&drawn))
-                .filter(|slot| !seen.bubbles.contains(slot))
-                .map(|slot| format!("bar {slot} lost its bubble")))
+            .chain((seen.marks.iter()).filter_map(|(slot, &now)| {
+                // The forming bar still draws; an axis moved cuts bubbles off.
+                let before = *last.marks.get(slot)?;
+                let step = (now - before).abs();
+                let jumped = !restyled && slot + 2 < newest && step > JUMP * now.max(before) + 0.02;
+                jumped.then(|| format!("bar {slot} bubbles jump {before:.2} to {now:.2}"))
+            }))
+            .chain(
+                (settles.bubbles.intersection(&drawn))
+                    .filter(|slot| !seen.bubbles.contains(slot))
+                    .map(|slot| format!("bar {slot} lost its bubble")),
+            )
             .collect();
         drawn.extend(seen.bubbles.iter().copied());
         if !faults.is_empty() {
             broken += 1;
-            first.get_or_insert(format!("{name}, paint {paint}: {} faults, {}", faults.len(), faults[0]));
+            first.get_or_insert(format!(
+                "{name}, paint {paint}: {} faults, {}",
+                faults.len(),
+                faults[0]
+            ));
         }
         last = seen;
     }
@@ -464,7 +604,9 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
         let shown = last.ink[slot];
         if (shown - settled).abs() > 0.5 {
             broken += 1;
-            first.get_or_insert(format!("{name}: bar {slot} settled on {shown}, not {settled}"));
+            first.get_or_insert(format!(
+                "{name}: bar {slot} settled on {shown}, not {settled}"
+            ));
         }
     }
     (judged, broken, first)
@@ -480,23 +622,33 @@ fn nothing_drawn_on_the_trail_is_ever_cleared() {
         (btc(), LATE, (200.0, false), LIGHT),
         (win(), LATE, (0.0, true), DARK),
     ];
-    for (asset, late, tape, canvas) in panes {
+    // Every look of the prints meets every look of the book on some pane.
+    let looks = panes.iter().enumerate().flat_map(|(at, pane)| {
+        [0, 1, 2, 3].map(|look| (*pane, Look::ALL[look], HEATS[(at + look) % HEATS.len()]))
+    });
+    for (case, look, heat) in looks {
+        let (_, late, tape, _) = case;
         for (name, steps) in events() {
-            let (paints, bad, first) = run(Pane::open(asset, late, tape, canvas), name, &steps);
+            let (paints, bad, first) = run(Pane::open(case, look, heat), name, &steps);
             judged += paints;
             broken += bad;
-            faults.extend(first.map(|f| format!("{bad} broken: tape {tape:?}, {late} late: {f}")));
+            faults.extend(
+                first.map(|f| format!("{bad} broken: {look:?}, tape {tape:?}, {late} late: {f}")),
+            );
         }
     }
     let list = faults.join("\n");
-    assert!(faults.is_empty(), "{broken} of {judged} paints broken\n{list}");
+    assert!(
+        faults.is_empty(),
+        "{broken} of {judged} paints broken\n{list}"
+    );
 }
 
 /// Each layer the screen keeps is painted on the bars a frame lacks: a layer
 /// that says [`KeptBy::Screen`] and paints none there fails here.
 #[test]
 fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
-    let mut pane = Pane::open(btc(), 0, (0.0, true), DARK);
+    let mut pane = Pane::open((btc(), 0, (0.0, true), DARK), Look::Prints, HEATS[0]);
     // The feed lost its book for a bar, so there is a gap to keep too.
     let lost = quantick_orderbook::DepthEvent::Status {
         symbol: "TEST".to_owned(),
@@ -518,10 +670,19 @@ fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
     }
     // The frame of the past, drawn on the newest bars.
     pane.view.viewport = on_newest;
-    pane.reading = Some((Arc::clone(pane.published.as_ref().expect("a frame")), usize::MAX));
+    pane.reading = Some((
+        Arc::clone(pane.published.as_ref().expect("a frame")),
+        usize::MAX,
+    ));
     pane.paint();
     let frame = pane.published.clone().expect("a frame");
+    let framed = frame.first_bar_index..frame.first_bar_index + frame.slot_count;
     let seen = layers(&pane.view, &pane.config, &frame, &pane.kept);
+    assert!(
+        framed.end < pane.visible().1,
+        "{framed:?} covers {:?}",
+        pane.visible()
+    );
     for layer in FlowLayer::ALL {
         let own = matches!(layer, FlowLayer::CandleHeat);
         if layer.kept_by() == KeptBy::Screen && !own {

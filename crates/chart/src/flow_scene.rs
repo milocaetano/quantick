@@ -9,7 +9,6 @@ use quantick_appearance::color::rgba_unmultiplied;
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
 use quantick_orderflow::config::theme::finite_unit;
 
-mod kept_bars;
 pub mod bbo_lines;
 pub mod bubble;
 pub mod bubbles;
@@ -17,6 +16,7 @@ pub mod cell_hit;
 pub mod context;
 pub mod execution;
 pub mod heatmap;
+mod kept_bars;
 pub mod lane;
 pub mod legend;
 pub mod liquidity_events;
@@ -39,11 +39,11 @@ mod execution_tests;
 #[cfg(test)]
 mod heatmap_tests;
 #[cfg(test)]
+mod kept_rule_tests;
+#[cfg(test)]
 mod lane_tests;
 #[cfg(test)]
 mod legend_tests;
-#[cfg(test)]
-mod kept_rule_tests;
 #[cfg(test)]
 mod pane_tests;
 #[cfg(test)]

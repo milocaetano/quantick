@@ -23,8 +23,8 @@ use quantick_orderflow::{DotRungMemory, LiveEdge};
 use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
-use super::heatmap::{arriving_veil, fading_bands, gap_layer, heatmap_background, pending_depth};
-use super::kept_bars::{marks_band, marks_layout};
+use super::heatmap::{arriving_veil, fading_bands, gap_layer, heatmap_background};
+use super::kept_bars::{Handover, crossfaded, marks_band, marks_layout, slots_band};
 use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
@@ -47,7 +47,6 @@ pub enum FlowLayer {
     TapeHeat,
     BestPrices,
     LaneMarks,
-    CatchingUp,
 }
 
 /// Who keeps a layer on screen where the frame has none of it.
@@ -62,7 +61,7 @@ pub enum KeptBy {
 }
 
 impl FlowLayer {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::CandleHeat,
         Self::KeptHeat,
         Self::CandleGaps,
@@ -71,7 +70,6 @@ impl FlowLayer {
         Self::TapeHeat,
         Self::BestPrices,
         Self::LaneMarks,
-        Self::CatchingUp,
     ];
 
     /// Who keeps this layer on screen.
@@ -84,7 +82,7 @@ impl FlowLayer {
             | Self::CandleBubbles
             | Self::Reductions => KeptBy::Screen,
             Self::TapeHeat | Self::BestPrices => KeptBy::Tape,
-            Self::LaneMarks | Self::CatchingUp => KeptBy::Nobody,
+            Self::LaneMarks => KeptBy::Nobody,
         }
     }
 
@@ -92,7 +90,7 @@ impl FlowLayer {
     fn stage(self) -> FrameStage {
         match self {
             Self::CandleHeat | Self::TapeHeat => FrameStage::HeatCells,
-            Self::KeptHeat | Self::CatchingUp => FrameStage::Coverage,
+            Self::KeptHeat => FrameStage::Coverage,
             Self::CandleGaps | Self::Reductions => FrameStage::LiquidityEvents,
             Self::CandleBubbles => FrameStage::Bubbles,
             Self::BestPrices => FrameStage::BboLines,
@@ -179,13 +177,6 @@ pub(super) fn named_depth_layers(
     layers.mark(marks, FlowLayer::KeptHeat, uncovered, depth);
     let replaced = replaced_heat(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FlowLayer::KeptHeat, replaced, depth);
-    let bar_slots = pass
-        .frame
-        .slot_count
-        .saturating_sub(usize::from(pass.frame.live_edge.is_some()));
-    let catching_up = pass.frame.on_newest_bar;
-    let pending = pending_depth(layout, bar_slots, pass.style).filter(|_| catching_up);
-    layers.mark(marks, FlowLayer::CatchingUp, pending, depth);
     if let Some(heat) = pass.kept.held {
         let tape = OrderflowRenderStyle {
             depth_layer: false,
@@ -341,16 +332,45 @@ pub fn bubble_layers(
     let held = !pass.tape_live && pass.native_tape;
     with_bubble_context(pass, Some(painted), |context, past| {
         let mut layers = aggression_bubbles(context, measure, fold_glyph);
-        // Over the bars this frame was not built over, the bubbles earlier
-        // frames drew there stay until one replaces them.
         let sizes = painted.sizes_only();
-        for run in kept_marks(pass.screen, pass.layout, pass.frame) {
-            let layout = marks_layout(&run, (pass.layout, pass.price_range));
-            let kept = RenderContext::new(&run.projection, layout, context.style)
+        let drawn_before = |run: &KeptMarks| {
+            let layout = marks_layout(run, (pass.layout, pass.price_range));
+            let mut style = context.style.clone();
+            // Dots a look without them replaced keep the scale they had.
+            style.dot_sizing = (style.dot_sizing).or_else(|| {
+                let scale = run.volume_dots.as_ref()?;
+                pass.dot_rungs.sizing(scale, layout.chart_rect.height())
+            });
+            let kept = RenderContext::new(&run.projection, layout, &style)
                 .with_tape_price_range(pass.price_range)
                 .with_painted(Some(&sizes));
-            layers.extend(aggression_bubbles(&kept, measure, fold_glyph));
+            aggression_bubbles(&kept, measure, fold_glyph)
+        };
+        // Over the bars this frame was not built over, the bubbles earlier
+        // frames drew there stay until one replaces them.
+        for run in kept_marks(pass.screen, pass.layout, pass.frame) {
+            layers.extend(drawn_before(&run));
         }
+        let shown =
+            (pass.layout).slots_within(0..pass.layout.total_bars, pass.layout.history_rect());
+        let replaced = (pass.screen.fading_marks(shown).iter())
+            .map(|fade| {
+                let drawn = |run: &Option<KeptMarks>| run.as_ref().map(&drawn_before);
+                let parts = [
+                    (drawn(&fade.stayed), 1.0),
+                    (drawn(&fade.gone), fade.weight),
+                    (drawn(&fade.came), 1.0 - fade.weight),
+                ];
+                let parts = parts.into_iter();
+                Handover {
+                    band: slots_band(&fade.slots, pass.layout),
+                    parts: parts
+                        .map(|(on, part)| (on.unwrap_or_default(), part))
+                        .collect(),
+                }
+            })
+            .collect();
+        layers = crossfaded(layers, replaced);
         let edge = context.tape_time.map(|(edge, _)| edge);
         let retained = held.then(|| past.and_then(|past| past.retained_from_ms));
         layers.extend(past_tape_edge(context.heat_frame(), edge, retained));

@@ -17,15 +17,16 @@
 //! the pane that sends requests and receives frames.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::ops::Range;
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
-use crate::HeatmapCell;
 use crate::engine::VisibleOrderflow;
 use crate::projection::{HELD_CROSSFADE_FRAMES, HeatmapProjection, MarketTransform, PriceWindow};
+use crate::{AggressionPrimitive, DotScale, HeatmapCell};
 
 /// The most frames kept. One stays only for bars no other holds, so a pan
 /// of overlapping frames keeps many screens.
@@ -104,6 +105,8 @@ struct Kept {
     /// was kept: what names a frame of a market with no book, which has no
     /// sealed bar's heat to name it.
     anchor: Option<(usize, (i64, i64))>,
+    /// Which bubbles it drew on each bar ([`marks_drawn`]).
+    marks: Arc<[u64]>,
 }
 
 /// From the first bar's open to the last sealed one's end, and whether the
@@ -127,9 +130,12 @@ pub struct BarPicture {
     tile: Option<usize>,
     /// Set when the bar held stands in for a bar on that side of it.
     carry: Option<Side>,
+    /// Which bubbles the frame drew on it ([`marks_drawn`]).
+    marks: u64,
 }
 
 /// The marks of a run of bars, as the frame kept for them drew them.
+#[derive(Clone)]
 pub struct KeptMarks {
     /// Only the run's bubbles, reductions and gaps.
     pub projection: HeatmapProjection,
@@ -138,6 +144,55 @@ pub struct KeptMarks {
     pub slot_count: usize,
     /// The run's bars.
     pub slots: Range<usize>,
+    /// The scales its volume dots were built on, when it holds dots.
+    pub volume_dots: Option<DotScale>,
+}
+
+impl KeptMarks {
+    /// These marks with only the bubbles whose [`mark_name`] `keep` takes.
+    fn only(mut self, keep: impl Fn(u64) -> bool) -> Self {
+        let mut bubbles = std::mem::take(&mut self.projection.aggressions);
+        bubbles.retain(|mark| keep(mark_name(&self.projection, mark)));
+        self.projection.aggressions = bubbles;
+        self
+    }
+}
+
+/// A run of bars whose bubbles changed, while those gone fade out and those
+/// new fade in. One the change left alone is in neither.
+pub struct MarksFade {
+    pub slots: Range<usize>,
+    /// The share of the change left to show, in `(0, 1)`.
+    pub weight: f32,
+    pub stayed: Option<KeptMarks>,
+    pub gone: Option<KeptMarks>,
+    pub came: Option<KeptMarks>,
+}
+
+/// One bar's crossfade: the picture it had, the paints it still shows on, and
+/// which halves of it changed.
+struct Fade {
+    old: Option<BarPicture>,
+    left: u32,
+    changed: Changed,
+}
+
+impl Fade {
+    fn weight(&self) -> f32 {
+        self.left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32
+    }
+
+    /// The old picture when it was the bar's own: a carried book draws no mark.
+    fn drew(&self) -> Option<&BarPicture> {
+        self.old.as_ref().filter(|old| old.carry.is_none())
+    }
+}
+
+/// Which halves of a bar's picture one paint replaced.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Changed {
+    heat: bool,
+    marks: bool,
 }
 
 /// A bar's name from one request to the next: its open, and which of the bars
@@ -156,9 +211,8 @@ pub struct KeptScreen {
     removed: bool,
     /// Each requested bar and its picture, in slot order.
     pictures: Vec<(BarName, Option<BarPicture>)>,
-    /// Each bar whose picture was replaced: the one before, and the paints
-    /// it still shows on.
-    fades: BTreeMap<BarName, (Option<BarPicture>, u32)>,
+    /// Each bar whose picture was replaced.
+    fades: BTreeMap<BarName, Fade>,
     /// [`Self::stand_in`], cut once from the frame and the slot it names.
     stand_in: Option<(Arc<VisibleOrderflow>, usize, Arc<VisibleOrderflow>)>,
 }
@@ -166,6 +220,30 @@ pub struct KeptScreen {
 /// How many of `frame`'s regions are bars.
 fn bar_slots(frame: &VisibleOrderflow) -> usize {
     (frame.slot_count).saturating_sub(usize::from(frame.live_edge.is_some()))
+}
+
+/// What names a bubble from one frame to the next: the prints it stands for
+/// and how it is drawn, not where the frame's slots put it.
+fn mark_name(projection: &HeatmapProjection, mark: &AggressionPrimitive) -> u64 {
+    let mut name = DefaultHasher::new();
+    (projection.summarized, projection.volume_dots).hash(&mut name);
+    (&mark.agg_ids, mark.quantity, mark.folded_marks).hash(&mut name);
+    (mark.price, mark.price_bucket, mark.price_span).hash(&mut name);
+    name.finish()
+}
+
+/// Which bubbles `frame` drew on each of its bars, as one number a bar: the
+/// same marks give the same number in every frame.
+fn marks_drawn(frame: &VisibleOrderflow) -> Arc<[u64]> {
+    let projection = &frame.projection;
+    let mut drawn = vec![0_u64; bar_slots(frame)];
+    for mark in projection.aggressions.iter().filter(|mark| !mark.live) {
+        let bar = (mark.x * frame.slot_count as f64).max(0.0) as usize;
+        if let Some(bar) = drawn.get_mut(bar) {
+            *bar = bar.wrapping_add(mark_name(projection, mark));
+        }
+    }
+    drawn.into()
 }
 
 /// The bar, counted from `frame`'s first, its tile `tile` is drawn in.
@@ -230,7 +308,8 @@ impl BarPicture {
 
     /// Whether this frame's rows end short of `axis`, above and below.
     fn exposed(&self, axis: (f64, f64)) -> (bool, bool) {
-        let onto = MarketTransform::IDENTITY.onto_axis_from(self.frame.projection.price_window, axis);
+        let onto =
+            MarketTransform::IDENTITY.onto_axis_from(self.frame.projection.price_window, axis);
         (onto.y(0.0) > EDGE_EPSILON, onto.y(1.0) < 1.0 - EDGE_EPSILON)
     }
 
@@ -261,6 +340,39 @@ impl BarPicture {
             ..cell.carried_over((0.0, 1.0))
         });
         top.into_iter().chain(bottom).collect()
+    }
+
+    /// Whether `next` is the bar `bars` after this one in the same frame.
+    fn runs_on(&self, bars: usize, next: &Self) -> bool {
+        Arc::ptr_eq(&self.frame, &next.frame) && self.index + bars == next.index
+    }
+
+    /// The marks its frame drew on this bar and those after it, on `slots`.
+    fn marks_on(&self, slots: Range<usize>) -> Option<KeptMarks> {
+        let (from, count) = (&self.frame.projection, self.frame.slot_count);
+        let edge = |bar: usize| bar as f64 / count as f64;
+        let (x0, x1) = (edge(self.index), edge(self.index + slots.len()));
+        let within = |x: f64| x0 <= x && x < x1;
+        let mut projection = HeatmapProjection::empty(true, from.effective_grouping);
+        projection.summarized = from.summarized;
+        projection.volume_dots = from.volume_dots;
+        projection.aggression_reference = from.aggression_reference;
+        projection.summary_reference = from.summary_reference;
+        projection.price_window = from.price_window;
+        let bubbles = (from.aggressions.iter()).filter(|mark| !mark.live && within(mark.x));
+        projection.aggressions = bubbles.cloned().collect();
+        let events = (from.liquidity_events.iter()).filter(|event| within(event.x));
+        projection.liquidity_events = events.cloned().collect::<Vec<_>>().into();
+        let gaps =
+            (from.gaps.iter()).filter(|gap| gap.lead_span.is_none() && gap.x0 < x1 && gap.x1 > x0);
+        projection.gaps = Arc::new(gaps.cloned().collect());
+        Some(KeptMarks {
+            projection,
+            first_bar_index: slots.start.checked_sub(self.index)?,
+            slot_count: count,
+            slots,
+            volume_dots: self.frame.volume_dots.clone(),
+        })
     }
 
     /// Whether `other` paints the bar's bands as this does, on the price rows
@@ -317,7 +429,11 @@ impl KeptScreen {
         ask: PaintAsk<impl IntoIterator<Item = i64>>,
         published: Option<&Arc<VisibleOrderflow>>,
     ) -> Option<Arc<VisibleOrderflow>> {
-        if self.bucket.replace(ask.bucket).is_some_and(|last| last != ask.bucket) {
+        if self
+            .bucket
+            .replace(ask.bucket)
+            .is_some_and(|last| last != ask.bucket)
+        {
             self.clear(Cleared::DataRemoved);
         }
         self.note_bars(ask.first_slot, ask.opens);
@@ -354,13 +470,13 @@ impl KeptScreen {
         }
     }
 
-    /// The picture the bar `slot` draws still fades out, if it does.
+    /// The heat the bar `slot` draws still fades out, if it does.
     #[must_use]
     pub fn fading_at(&self, slot: usize) -> Option<Replaced<'_>> {
-        let (old, left) = self.fades.get(&self.pictured(slot)?.0)?;
-        Some(Replaced {
-            old: old.as_ref(),
-            weight: *left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32,
+        let fade = self.fades.get(&self.pictured(slot)?.0)?;
+        fade.changed.heat.then(|| Replaced {
+            old: fade.old.as_ref(),
+            weight: fade.weight(),
         })
     }
 
@@ -405,6 +521,7 @@ impl KeptScreen {
             frame: Arc::clone(frame),
             span,
             anchor,
+            marks: marks_drawn(frame),
         };
         self.frames.retain(|older| {
             older.span.is_some_and(|older| {
@@ -478,11 +595,15 @@ impl KeptScreen {
     }
 
     fn advance(&mut self, axis: (f64, f64)) {
-        self.fades.retain(|_, (_, left)| {
-            *left -= 1;
-            *left > 0
+        self.fades.retain(|_, fade| {
+            fade.left -= 1;
+            fade.left > 0
         });
-        let next: Vec<_> = self.bar_names().into_iter().zip(self.name_pictures()).collect();
+        let next: Vec<_> = self
+            .bar_names()
+            .into_iter()
+            .zip(self.name_pictures())
+            .collect();
         let before: BTreeMap<_, _> = std::mem::take(&mut self.pictures).into_iter().collect();
         let pairs = || {
             next.iter()
@@ -498,14 +619,29 @@ impl KeptScreen {
             })
         });
         for (bar, was, now) in pairs() {
-            if !(was.as_ref()).is_none_or(|was| replaced(was, now, axis, restyled)) {
+            let changed = was.as_ref().map_or(
+                Changed {
+                    heat: true,
+                    marks: now.carry.is_none(),
+                },
+                |was| replaced(was, now, axis, restyled),
+            );
+            if !changed.heat && !changed.marks {
                 continue;
             }
-            let mid = self.fades.get(bar).is_some_and(|(_, left)| *left > STILL_THE_OLD);
-            if !mid {
-                let fade = (was.clone(), HELD_CROSSFADE_FRAMES);
-                self.fades.insert(*bar, fade);
+            if let Some(mid) = self.fades.get_mut(bar)
+                && mid.left > STILL_THE_OLD
+            {
+                mid.changed.heat |= changed.heat;
+                mid.changed.marks |= changed.marks;
+                continue;
             }
+            let fade = Fade {
+                old: was.clone(),
+                left: HELD_CROSSFADE_FRAMES,
+                changed,
+            };
+            self.fades.insert(*bar, fade);
         }
         self.pictures = next;
     }
@@ -574,15 +710,18 @@ impl KeptScreen {
     fn held(&self, slot: usize) -> Option<BarPicture> {
         let at = slot.checked_sub(self.first_slot)?;
         let bar = (*self.opens.get(at)?, self.opens.get(at + 1).copied());
-        self.frames.iter().find_map(|Kept { frame, base, .. }| {
+        self.frames.iter().find_map(|kept| {
+            let Kept { frame, base, .. } = kept;
             let index = usize::try_from(slot as i64 - (*base)?).ok()?;
             if index >= bar_slots(frame) {
                 return None;
             }
             let tiles = &frame.projection.tiles;
             let middle = (index as f64 + 0.5) / frame.slot_count as f64;
-            let tile = (tiles.partition_point(|tile| tile.slot.0 < middle).checked_sub(1))
-                .filter(|&tile| tile_index(frame, tile) == index);
+            let tile = (tiles
+                .partition_point(|tile| tile.slot.0 < middle)
+                .checked_sub(1))
+            .filter(|&tile| tile_index(frame, tile) == index);
             let ours = match tile {
                 Some(tile) => {
                     let (open, end) = tiles[tile].bar_ms;
@@ -595,6 +734,7 @@ impl KeptScreen {
                 index,
                 tile,
                 carry: None,
+                marks: kept.marks.get(index).copied().unwrap_or(0),
             })
         })
     }
@@ -611,9 +751,12 @@ impl KeptScreen {
                 continue;
             }
             let after = held.partition_point(|&held| held < at);
-            let older = after.checked_sub(1).map(|before| (held[before], Side::Newer));
+            let older = after
+                .checked_sub(1)
+                .map(|before| (held[before], Side::Newer));
             let newer = held.get(after).map(|&held| (held, Side::Older));
-            let nearest = (older.into_iter().chain(newer)).min_by_key(|(held, _)| at.abs_diff(*held));
+            let nearest =
+                (older.into_iter().chain(newer)).min_by_key(|(held, _)| at.abs_diff(*held));
             named[at] = nearest.and_then(|(from, side)| {
                 Some(BarPicture {
                     carry: Some(side),
@@ -634,65 +777,105 @@ impl KeptScreen {
                 continue;
             };
             match runs.last_mut() {
-                Some((first, run))
-                    if run.end == slot
-                        && Arc::ptr_eq(&first.frame, &picture.frame)
-                        && first.index + run.len() == picture.index =>
-                {
+                Some((first, run)) if run.end == slot && first.runs_on(run.len(), picture) => {
                     run.end += 1;
                 }
                 _ => runs.push((picture, slot..slot + 1)),
             }
         }
+        let kept = runs.into_iter();
+        kept.filter_map(|(first, slots)| first.marks_on(slots))
+            .collect()
+    }
+
+    /// The bars in `slots` whose bubbles were replaced, one entry per run of
+    /// them fading together.
+    #[must_use]
+    pub fn fading_marks(&self, slots: Range<usize>) -> Vec<MarksFade> {
+        let mut runs: Vec<(&Fade, Range<usize>)> = vec![];
+        for slot in slots {
+            let fade = self.pictured(slot).and_then(|(bar, _)| self.fades.get(bar));
+            let Some(fade) = fade.filter(|fade| fade.changed.marks) else {
+                continue;
+            };
+            match runs.last_mut() {
+                Some((first, run))
+                    if run.end == slot
+                        && first.left == fade.left
+                        && match (self.shows(slot - 1), self.shows(slot)) {
+                            (Shows::Drawn(before), Shows::Drawn(next)) => before.runs_on(1, next),
+                            _ => false,
+                        }
+                        && match (first.drew(), fade.drew()) {
+                            (Some(first), Some(next)) => first.runs_on(run.len(), next),
+                            (first, next) => first.is_none() && next.is_none(),
+                        } =>
+                {
+                    run.end += 1;
+                }
+                _ => runs.push((fade, slot..slot + 1)),
+            }
+        }
         (runs.into_iter())
-            .filter_map(|(first, slots)| {
-                let (from, count) = (&first.frame.projection, first.frame.slot_count);
-                let edge = |bar: usize| bar as f64 / count as f64;
-                let (x0, x1) = (edge(first.index), edge(first.index + slots.len()));
-                let within = |x: f64| x0 <= x && x < x1;
-                let mut projection = HeatmapProjection::empty(true, from.effective_grouping);
-                projection.summarized = from.summarized;
-                projection.volume_dots = from.volume_dots;
-                projection.aggression_reference = from.aggression_reference;
-                projection.summary_reference = from.summary_reference;
-                projection.price_window = from.price_window;
-                let bubbles = (from.aggressions.iter()).filter(|mark| !mark.live && within(mark.x));
-                projection.aggressions = bubbles.cloned().collect();
-                let events = (from.liquidity_events.iter()).filter(|event| within(event.x));
-                projection.liquidity_events = events.cloned().collect::<Vec<_>>().into();
-                let gaps = (from.gaps.iter())
-                    .filter(|gap| gap.lead_span.is_none() && gap.x0 < x1 && gap.x1 > x0);
-                projection.gaps = Arc::new(gaps.cloned().collect());
-                Some(KeptMarks {
-                    projection,
-                    first_bar_index: slots.start.checked_sub(first.index)?,
-                    slot_count: count,
+            .map(|(fade, slots)| {
+                let old = fade.drew().and_then(|old| old.marks_on(slots.clone()));
+                let new = match self.shows(slots.start) {
+                    Shows::Drawn(new) => new.marks_on(slots.clone()),
+                    _ => None,
+                };
+                let names = |marks: &Option<KeptMarks>| -> BTreeSet<u64> {
+                    let marks = marks.iter().map(|marks| &marks.projection);
+                    marks
+                        .flat_map(|of| of.aggressions.iter().map(|mark| mark_name(of, mark)))
+                        .collect()
+                };
+                let (was, now) = (names(&old), names(&new));
+                MarksFade {
+                    weight: fade.weight(),
+                    stayed: new.clone().map(|new| new.only(|name| was.contains(&name))),
+                    came: new.map(|new| new.only(|name| !was.contains(&name))),
+                    gone: old.map(|old| old.only(|name| !now.contains(&name))),
                     slots,
-                })
+                }
             })
             .collect()
     }
 }
 
-/// Whether `now` paints a bar otherwise than `was` did on `axis`.
-/// `restyled` when this paint changed a sealed bar's own bands.
-fn replaced(was: &BarPicture, now: &BarPicture, axis: (f64, f64), restyled: bool) -> bool {
+/// What `now` paints of a bar otherwise than `was` did on `axis`. `restyled`
+/// when this paint changed a sealed bar's own bands.
+fn replaced(was: &BarPicture, now: &BarPicture, axis: (f64, f64), restyled: bool) -> Changed {
+    let sealed = was.tile.and(now.tile).is_some();
+    let nothing = Changed {
+        heat: false,
+        marks: false,
+    };
     match (was.carry, now.carry) {
-        (_, Some(_)) => false,
+        (_, Some(_)) => nothing,
         // The bar that just opened, which the live book was carried onto.
         (Some(Side::Newer), None)
-            if was.frame.on_newest_bar && now.tile.is_none() && !restyled =>
+            if was.frame.on_newest_bar
+                && now.tile.is_none()
+                && !restyled
+                && was.index + 1 == bar_slots(&was.frame) =>
         {
-            was.index + 1 != bar_slots(&was.frame)
+            nothing
         }
-        (Some(_), None) => true,
-        (None, None) if Arc::ptr_eq(&was.frame, &now.frame) => false,
+        (Some(_), None) => Changed {
+            heat: true,
+            marks: true,
+        },
+        (None, None) if Arc::ptr_eq(&was.frame, &now.frame) => nothing,
         (None, None) => {
             let rows = was.is_exposed(axis) && !now.is_exposed(axis);
-            // A bar still forming draws on; only a restyle replaces it.
-            rows || match (was.tile, now.tile) {
-                (None, None) => restyled,
-                _ => !was.same_bands(now),
+            Changed {
+                // A bar still forming draws on; only a restyle replaces it.
+                heat: rows
+                    || match (was.tile, now.tile) {
+                        (None, None) => restyled,
+                        _ => !was.same_bands(now),
+                    },
+                marks: sealed && was.marks != now.marks,
             }
         }
     }

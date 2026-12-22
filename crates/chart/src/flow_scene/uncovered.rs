@@ -14,18 +14,18 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use quantick_appearance::color::with_opacity;
+use quantick_appearance::color::{PremultipliedRgba, with_opacity};
 use quantick_appearance::scene::{Align, Quads, ScenePrim};
 use quantick_orderflow::HeatmapCell;
-use quantick_orderflow::config::theme::{OrderflowRenderStyle, heat_fill_parts};
+use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::kept_screen::{KeptScreen, Shows};
 use quantick_orderflow::projection::{
     BEFORE_CAPTURE, BOOK_NOT_CURRENT, forward_book_preview, gap_label,
 };
 
-use super::kept_bars::{hand_over, paint_bars};
 use super::heatmap::{DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, palette_of, text_with_shadow};
+use super::kept_bars::{hand_over, paint_bars};
 use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -39,6 +39,11 @@ const CAPTION_MIN_PX: f32 = 72.0;
 /// computed yet: lighter than the canvas, so the stretch reads as loading,
 /// never as an empty book, and far fainter than any heat.
 const PENDING_VEIL_OPACITY: u8 = 22;
+/// What reads over bars newer than a frame built on the newest bar.
+pub(super) const PENDING_DEPTH_LABEL: &str = "depth catching up";
+/// The fewest such bars that are marked: one is a bar that has just opened,
+/// which the next published frame covers.
+const PENDING_DEPTH_MIN_BARS: usize = 2;
 
 /// What a stretch of the candles' pane outside the frame shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -327,8 +332,41 @@ pub fn uncovered_depth(
             }
         }
     }
+    if frame.on_newest_bar {
+        mark_catching_up(&mut prims, layout, frame, &palette);
+    }
     if !mesh.0.is_empty() {
         prims.insert(0, ScenePrim::Quads(mesh));
     }
     Some(layer(layout.history_rect(), prims))
+}
+
+/// A dashed edge where a frame built on the newest bar stops short of it, and
+/// a caption: the book there is carried, not read yet.
+fn mark_catching_up(
+    prims: &mut Vec<ScenePrim>,
+    layout: ProjectedLayout<'_>,
+    frame: &VisibleOrderflow,
+    palette: &Palette<PremultipliedRgba>,
+) {
+    let Some((band, _)) = (layout.uncovered_newest(framed_slots(frame).len()))
+        .filter(|(_, missing)| *missing >= PENDING_DEPTH_MIN_BARS)
+    else {
+        return;
+    };
+    let edge = stroke(1.0, palette.gap_boundary);
+    dashed_vertical(prims, band.left, [band.top, band.bottom], GAP_DASH_PX, edge);
+    // Right-aligned on the band and clipped to the candles' pane, so a narrow
+    // band still reads whole.
+    let at = [
+        band.right - DEPTH_CAPTION_OFFSET[0],
+        band.top + DEPTH_CAPTION_OFFSET[1],
+    ];
+    text_with_shadow(
+        prims,
+        at,
+        Align::TopRight,
+        PENDING_DEPTH_LABEL,
+        palette.muted_text,
+    );
 }
