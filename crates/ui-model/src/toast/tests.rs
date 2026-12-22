@@ -223,3 +223,12 @@ fn the_undo_carries_the_panes_of_the_offer_that_is_showing() {
         "a newer offer replaces the older one's panes"
     );
 }
+
+#[test]
+fn only_a_toast_with_something_to_press_takes_the_pointer() {
+    let mut state = State::default();
+    note(&mut state, "Saved.", 0);
+    assert!(!state.takes_pointer());
+    undo_note(&mut state, "Line deleted.", 0);
+    assert!(state.takes_pointer());
+}

@@ -31,19 +31,6 @@ fn granted(name: &str) -> (QuantickApp, egui::Context, std::path::PathBuf) {
     (app, ctx, directory)
 }
 
-fn journal_kinds(app: &QuantickApp) -> Vec<String> {
-    app.control
-        .control_access
-        .as_ref()
-        .unwrap()
-        .journal()
-        .read(1, 256, 1 << 20)
-        .events
-        .iter()
-        .map(|event| event.kind.as_str().to_owned())
-        .collect()
-}
-
 #[test]
 fn settings_open_needs_a_grant_shows_each_section_and_the_scene_says_which() {
     const CAPABILITY: &str = "settings.open";

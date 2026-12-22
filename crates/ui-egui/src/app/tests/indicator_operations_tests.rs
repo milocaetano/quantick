@@ -22,11 +22,17 @@ fn assert_one_indicator_save(app: &mut QuantickApp) {
 #[test]
 fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
     let (mut app, _commands) = split_state(40);
+    // The hand's own add: the legend unfolds, one save, and no journal row.
+    let journal = journal_kinds(&app);
+    app.runtime.workspace.files.layouts_mut().take_flush();
+    app.focused_pane_mut().legend_collapsed = true;
     app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(0));
+    assert!(!app.focused_pane().legend_collapsed);
     settle_indicators(&mut app);
+    assert_eq!(journal_kinds(&app), journal);
     let saved = app.runtime.layout_state().layouts().clone();
     let human_targets = app.runtime.indicators.registry.slot_kinds().to_vec();
-    app.runtime.workspace.files.layouts_mut().take_flush();
+    assert_one_indicator_save(&mut app);
     let attached = app
         .run_agent_action(
             "indicator.script.attach",
@@ -68,10 +74,8 @@ fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
         refused.code.as_str(),
         quantick_control::error::codes::PERMISSION_DENIED
     );
-    assert_eq!(
-        app.runtime.workspace.files.layouts_mut().take_flush(),
-        LayoutSave::Wait
-    );
+    let save = app.runtime.workspace.files.layouts_mut().take_flush();
+    assert_eq!(save, LayoutSave::Wait);
     assert_eq!(app.runtime.indicators.registry.slot_kinds(), human_targets);
     assert_eq!(*app.runtime.layout_state().layouts(), saved);
 }
@@ -107,10 +111,8 @@ fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
         assert_eq!(*app.runtime.layout_state().layouts(), before);
         assert_eq!(app.runtime.indicators.registry.slot_kinds(), slots);
         assert_eq!(*app.runtime.indicators.registry.operator_slots(), owners);
-        assert_eq!(
-            app.runtime.workspace.files.layouts_mut().take_flush(),
-            LayoutSave::Wait
-        );
+        let save = app.runtime.workspace.files.layouts_mut().take_flush();
+        assert_eq!(save, LayoutSave::Wait);
         for side in [PaneSide::Flow, PaneSide::Time(0)] {
             assert_eq!(app.active_tab().pane(side).indicators.all().len(), 1);
         }
