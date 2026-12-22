@@ -15,7 +15,7 @@ fn depth_session() -> Session {
 
 /// Record until the forming bar is 10 to 50 seconds old: every closed bar
 /// is past its seal, and many events fit before the bar closes.
-fn inside_open_bar(session: &mut Session) {
+pub(super) fn inside_open_bar(session: &mut Session) {
     loop {
         let age = session.latest_ms - session.bars.last().expect("bars").open_time;
         if (10_000..50_000).contains(&age) {
@@ -28,7 +28,7 @@ fn inside_open_bar(session: &mut Session) {
 /// Project `request` on the session's engine, asking for fresh history, and
 /// return the settled half it holds beside the same half built with no block
 /// at all.
-fn settled_against_cold(
+pub(super) fn settled_against_cold(
     session: &mut Session,
     request: &ProjectionRequest,
 ) -> (SettledProjection, SettledProjection) {
