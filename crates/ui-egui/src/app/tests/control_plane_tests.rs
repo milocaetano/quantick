@@ -62,8 +62,10 @@ fn evidence_gateway(
 /// `late_prints`; the byte ceiling keeps the same few hundred bytes of room.
 /// 1458 allocations, 97720 bytes on Windows once the heat took per-asset
 /// profiles and a band its date; 98062 bytes once health counted held book reads; 98398 with the worker's duty cycle.
+/// 1450 allocations, 98478 bytes on Windows once each paper session published its
+/// `closed_position_count`.
 const CORE_CAPTURE_MAX_ALLOCS: u64 = 1480;
-const CORE_CAPTURE_MAX_ALLOC_BYTES: u64 = 98450;
+const CORE_CAPTURE_MAX_ALLOC_BYTES: u64 = 98600;
 
 /// Heap work one capture of the largest allowed chart-window page may do.
 /// Readings: 481 allocations, 7973 bytes, on Windows and Linux.
