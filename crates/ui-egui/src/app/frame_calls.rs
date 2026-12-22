@@ -320,11 +320,8 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     fn apply_palette_intent(&mut self, intent: PaletteIntent) {
         let outcome = hand_calls::market_palette(self.as_window(), intent);
-        let owners = self.workspace_calls();
-        let (palette, toast) = (
-            &mut owners.surfaces.market_palette,
-            &mut owners.surfaces.toast,
-        );
+        let surfaces = self.workspace_calls().surfaces;
+        let (palette, toast) = (&mut surfaces.market_palette, &mut surfaces.toast);
         quantick_ui_model::market_palette::apply_palette_intent(
             outcome,
             |intent| {

@@ -316,7 +316,11 @@ fn registry() -> ActionRegistry<Host, FakeAccess> {
 fn settle_noting(
     host: &mut Host,
     intent: PaletteIntent,
-) -> (Result<Option<String>, MarketError>, Vec<&'static str>, FakeAccess) {
+) -> (
+    Result<Option<String>, MarketError>,
+    Vec<&'static str>,
+    FakeAccess,
+) {
     let (actions, mut access, mut ran) = (registry(), FakeAccess::with_budget(0), Vec::new());
     let settled = super::settle(host, intent, &mut |host: &mut Host, call| {
         ran.push(call.id);

@@ -125,7 +125,8 @@ impl<H: MarketTabHost + ?Sized> Call<H> for Cancel {
     ) -> Result<HistoryCancelResult, ControlError> {
         let index = tab_index(host, input.tab_id)?;
         let tab_id = host.tab_id_at(index);
-        let (outcome, session) = dispatch(host, index, HistoryAct::Cancel).ok_or_else(tab_closed)?;
+        let (outcome, session) =
+            dispatch(host, index, HistoryAct::Cancel).ok_or_else(tab_closed)?;
         let cancelled = match outcome {
             HistoryOutcome::Cancelled(Cancelled::Run(_)) => "run",
             HistoryOutcome::Cancelled(Cancelled::Queued(_)) => "queued",

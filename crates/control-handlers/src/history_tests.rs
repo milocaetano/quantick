@@ -13,10 +13,7 @@ fn window() -> FakeWindow {
     FakeWindow::new(vec![FakeTab::new(3, "WIN")])
 }
 
-fn call<C: Call<FakeWindow>>(
-    window: &mut FakeWindow,
-    input: Value,
-) -> Result<Value, ControlError> {
+fn call<C: Call<FakeWindow>>(window: &mut FakeWindow, input: Value) -> Result<Value, ControlError> {
     let mut access = FakeAccess::with_budget(0);
     run_call::<C, _>(window, &mut access, &FakeWindow::assistant(), &input)
 }
