@@ -90,6 +90,7 @@ publish = false
 base64 = "0.22"
 crossbeam-channel = "0.5"
 dirs = "6"
+libc = "0.2"
 eframe = { version = "0.38", default-features = false, features = [
     "glow",
     "wayland",

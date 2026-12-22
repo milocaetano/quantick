@@ -28,11 +28,11 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 
 ## Addendum, 2026-12-21: a deadline on every load and hook call
 
-**Choice.** Each loaded script runs on its own thread, owned by `shell-runtime`, and a load or hook call that runs 20 ms past its start answers `OutOfTime` (`JS_OUT_OF_TIME`) and disarms the script. The engine's interrupt handler also asks a stop check from the host, so an abandoned thread ends at its next poll.
+**Choice.** Each loaded script runs on its own thread, owned by `shell-runtime`, and a load or hook call that spends 20 ms of its thread's CPU time answers `OutOfTime` (`JS_OUT_OF_TIME`) and disarms the script. The engine's interrupt handler also asks a stop check from the host, so an abandoned thread ends at its next poll.
 
 **Why not a shorter poll interval.** Fuel counts polls. The join loop polls about once per join, so stopping it in 20 ms by fuel would leave a hook about 40 branches, far below the 80,000 a hook walking 500 bars needs. And no poll interval reaches inside one builtin: `'a'.repeat(1 << 20).indexOf('a'.repeat(1 << 19) + 'b')` fits the 4 MiB heap and runs for minutes in one call. Patching QuickJS would also be a lasting fork. A deadline bounds every case with no change to the engine.
 
-**What stays deterministic.** `strategy` reads no clock; the deadline lives in the shell. A script that finishes well inside its fuel gives the same results as before. Only a runaway's fault, out of fuel or out of time, may depend on the machine, and a heavily loaded machine can stall a well-behaved call past the deadline; that ends labelled `JS_OUT_OF_TIME`, never silently. At most four abandoned threads may still be inside a builtin before a new load is refused.
+**What stays deterministic.** `strategy` reads no clock; the deadline lives in the shell. A script that finishes well inside its fuel gives the same results as before. Only a runaway's fault, out of fuel or out of time, may depend on the machine, The deadline counts CPU time so a busy machine's preemption does not disarm a well-behaved script; a thread left without a core for 1 s still ends labelled `JS_OUT_OF_TIME`, never silently. At most four abandoned threads may still be inside a builtin before a new load is refused.
 
 **Measured.** Release build, Windows, a machine busy with other builds, through `script_runtime()`: the join loop stops in 20.4 to 20.9 ms (it ran 39 to 50 s), the one long search in 20.6 ms, and every other runaway in 20.6 ms or less. A small hook call costs 13 to 16 µs p50, the thread crossing included (5 to 9 µs before).
 

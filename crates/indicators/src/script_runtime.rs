@@ -86,6 +86,10 @@ pub enum ScriptFault {
     /// A value could not cross between the host and the script.
     #[error("a value could not cross the script boundary: {message}")]
     BadValue { message: String },
+    /// The host could not run the script: the fault is the host's, not the
+    /// script's.
+    #[error("the host could not run the script: {message}")]
+    Host { message: String },
 }
 
 /// Whether `name` is a JavaScript file: its extension is `js`, any case.
@@ -118,6 +122,7 @@ impl ScriptFault {
             Self::OutOfMemory => "JS_OUT_OF_MEMORY",
             Self::MissingHook { .. } => "JS_MISSING_HOOK",
             Self::BadValue { .. } => "JS_BAD_VALUE",
+            Self::Host { .. } => "JS_HOST",
         }
     }
 }

@@ -3,7 +3,8 @@
 //! such a window; [`dialog`] shows each on its own thread. The sound device
 //! is the other native surface `app` needs: [`sound`] beeps and plays clips.
 //! [`ClientProbe`] reads the root window's client area and [`folders`] names
-//! the user's well-known folders.
+//! the user's well-known folders. [`thread_cpu_time`] reads how long another
+//! thread has run.
 //!
 //! `CLAUDE.md` keeps native APIs out of every crate below `app`; this crate is
 //! the one place they are bound for it, the way `feed` is the one place that
@@ -26,6 +27,7 @@ mod monitors;
 mod motion;
 mod pump;
 pub mod sound;
+mod thread_time;
 
 pub use client_area::ClientProbe;
 pub use exposed::{window_at, window_title};
@@ -35,6 +37,7 @@ pub use pump::HiddenRootPump;
 /// The bound `ClientProbe::new` and `HiddenRootPump::attach` take, so a caller
 /// names the surface handle without a dependency of its own.
 pub use raw_window_handle::HasWindowHandle;
+pub use thread_time::thread_cpu_time;
 
 /// Give one market child window the Windows 11 DPI-transition rectangle fix.
 ///
