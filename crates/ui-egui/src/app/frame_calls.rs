@@ -87,11 +87,15 @@ pub(super) trait FrameCalls: GatewayPort {
             now,
             crate::dock::holds_pointer(&surfaces.dock.model_state, ctx, alerts_open),
         );
+        let cancel_history = effects.cancel_history;
         super::drawing_controller::apply_effects(
             effects,
             &mut surfaces.toast,
             &mut surfaces.toolrail,
         );
+        if cancel_history {
+            _ = hand_calls::run(self.as_window(), quantick_control_wire::history::cancel());
+        }
     }
     /// The tail's leftover responses; its popup Reload, journaled as the trader's hand.
     fn settle_tail(&mut self, (unsupported, reload, close): TailOutcome) -> Vec<SurfaceResponse> {

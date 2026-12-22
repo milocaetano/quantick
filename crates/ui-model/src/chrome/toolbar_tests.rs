@@ -67,17 +67,26 @@ fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
 }
 
 #[test]
-fn a_history_press_and_a_window_act_are_ui_commands_and_a_row_is_not() {
-    use crate::command::UiCommand;
+fn the_history_button_invokes_its_calls_and_older_candles_stay_a_window_act() {
+    use quantick_control_wire::history::{CANCEL_COMMAND, LOAD_COMMAND};
+    use serde_json::json;
     let reach = HistoryReach::Hours(2);
-    let press = UiCommand::History(quantick_session::HistoryAct::Press(reach));
-    assert_eq!(ToolbarAction::LoadHistory(reach).ui_command(), Some(press));
+    let press = ToolbarAction::LoadHistory(reach);
+    assert_eq!(press.ui_command(), None);
+    let press = press.invoke().expect("a press is a call");
+    assert_eq!(
+        (press.id, press.input),
+        (LOAD_COMMAND.id, json!({ "reach": "hours:2" }))
+    );
     assert_eq!(ToolbarAction::SaveWorkspace.ui_command(), None);
     assert_eq!(ToolbarAction::LoadOlderCandles.ui_command(), None);
     let older = Some(WindowAct::LoadOlderCandles);
     assert_eq!(ToolbarAction::LoadOlderCandles.window_act(), older);
-    let cancel = UiCommand::History(quantick_session::HistoryAct::Cancel);
-    assert_eq!(ToolbarAction::CancelHistory.ui_command(), Some(cancel));
+    assert_eq!(ToolbarAction::CancelHistory.ui_command(), None);
+    let cancel = ToolbarAction::CancelHistory
+        .invoke()
+        .expect("a cancel is a call");
+    assert_eq!((cancel.id, cancel.input), (CANCEL_COMMAND.id, json!({})));
 }
 
 #[test]

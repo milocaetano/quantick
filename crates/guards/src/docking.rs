@@ -349,6 +349,32 @@ pub const CONVERTED: &[Converted] = &[
         retired: &[],
     },
     Converted {
+        family: "history",
+        files: &["crates/control-handlers/src/history.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "journal_answer",
+            "spec_descriptor",
+        ],
+        retired: &["UiCommand::History"],
+    },
+    Converted {
+        family: "feed_source",
+        files: &["crates/control-handlers/src/feed_source.rs"],
+        refused: &[
+            "lent_host!",
+            ".register(",
+            "register_outside_replay",
+            "register_typed",
+            "journal_answer",
+            "spec_descriptor",
+        ],
+        retired: &[],
+    },
+    Converted {
         family: "strategy_describe",
         files: &["crates/control-handlers/src/strategy_describe.rs"],
         refused: &["lent_host!", ".register(", "register_outside_replay"],

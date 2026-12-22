@@ -6,7 +6,7 @@
 //! and disarms its strategies, so the switch is journaled with who made it and
 //! the pair it left: an assistant's switch never reads as the trader's own.
 
-use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call, dock_command};
 use quantick_control::id::{ModuleId, SnapshotScopeId};
 use quantick_control::registry::ModuleDescriptor;
 use quantick_control_host::actions::ActionRegistry;
@@ -34,6 +34,7 @@ use crate::{
     },
     tabs::{tab_closed, tab_index},
 };
+use quantick_control_wire::command::CommandId;
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use quantick_control_wire::recovery::{
     FEED_SCOPE_ID, REBUILD, REBUILD_PERMISSIONS, REBUILD_STALE, RECOVERY_MODULE_ID,
@@ -49,6 +50,10 @@ pub const FEED_SOURCE_CAPABILITY_ID: &str = "feed.source.set";
 pub const FEED_SOURCE_EVENT_KIND: &str = "feed.source.changed";
 
 pub const TAB_MARKET_SET_CAPABILITY_ID: &str = "tab.market.set";
+/// The switch the palette runs as the trader's hand, named with its input.
+/// `feed.source.set` has none: no control of the window invokes it.
+pub const TAB_MARKET_SET_COMMAND: CommandId<TabMarketSetInput> =
+    CommandId::new(TAB_MARKET_SET_CAPABILITY_ID);
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FeedSnapshot {
@@ -869,7 +874,7 @@ where
     A: JournalAccess,
 {
     dock_call::<FeedSourceInput, _, _>(registry)?;
-    dock_call::<TabMarketSetInput, _, _>(registry)
+    dock_command::<TabMarketSetInput, _, _>(registry, TAB_MARKET_SET_COMMAND, |_| {})
 }
 
 /// What the window reads the `feed.status` scope through: its tabs' feeds,

@@ -13,7 +13,6 @@ use quantick_control_handlers::{
     lend::Lend,
     market_palette,
     market_switch::SwitchHost,
-    market_tab::run_history,
     notify::{Notify, NotifyAccess},
     recovery, script_alarms,
     trade::PaperHost,
@@ -73,10 +72,6 @@ pub fn execute<H: UiCommandHost + ?Sized>(
                 return Ok(false);
             };
             Ok(!desk.execute(command).events.is_empty())
-        }
-        UiCommand::History(act) => {
-            let lent = host.market_tab_mut(host.active_tab_index());
-            Ok(lent.map(|lent| run_history(lent, act)).is_some())
         }
     }
 }

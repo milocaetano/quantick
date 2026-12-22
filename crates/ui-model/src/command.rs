@@ -12,7 +12,6 @@ use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control_wire::market_palette::MarketPaletteOpenInput;
 use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
-use quantick_session::HistoryAct;
 use quantick_session::paper::TradeCommand;
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
@@ -24,8 +23,6 @@ pub enum UiCommand {
     ShowMarketPalette(MarketPaletteOpenInput),
     /// Execute one paper trade command on the active tab's desk (`trade.*`).
     Trade(TradeCommand),
-    /// The History button's press or cancel on the active tab (`feed.history.*`).
-    History(HistoryAct),
 }
 
 impl UiCommand {
