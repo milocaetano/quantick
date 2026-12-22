@@ -31,7 +31,8 @@ pub enum ScriptState {
 }
 
 /// Everything an arm asks of one script instance. Callers carry it whole, so
-/// a new arm field touches this struct and [`ScriptInstance::arm`] only.
+/// a new arm field touches this struct and [`ScriptInstance::arm`], plus
+/// any reading or wire call that shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArmSpec<D> {
     /// The side it hunts.
@@ -88,8 +89,8 @@ impl<D> std::fmt::Debug for ScriptInstance<D> {
 }
 
 impl<D: Copy> ScriptInstance<D> {
-    /// Arm `script` as `spec` asks, its run warmed on `warmup` — closed bars with their footprint POC, oldest
-    /// first, that ring and place nothing. A script that fails while warming
+    /// Arm `script` as `spec` asks, its run warmed on `warmup` — closed bars
+    /// with their footprint POC, oldest first, that ring and place nothing. A script that fails while warming
     /// is armed already disarmed, with the reason.
     ///
     /// An order sized by the ticket places nothing until

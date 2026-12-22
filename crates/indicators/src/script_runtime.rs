@@ -94,7 +94,7 @@ pub enum ScriptFault {
 }
 
 /// The languages a library script is written in, told apart by file
-/// extension. Every site that cares about the language reads this table.
+/// extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptLanguage {
     /// Runs on the [`ScriptRuntime`] the shell lends.

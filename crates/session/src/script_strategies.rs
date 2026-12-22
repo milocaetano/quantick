@@ -78,8 +78,8 @@ impl<D: Copy> ScriptReading<D> {
 impl<D: Copy + PartialEq> TabStrategies<D> {
     /// Load `request.source` and arm it on `request.pane_id` as
     /// `request.spec` asks, warmed on `warmup(depth)` — closed bars with
-    /// their footprint POC, oldest first. A script that fails while warming is armed already
-    /// disarmed, and its reading says why.
+    /// their footprint POC, oldest first. A script that fails while warming
+    /// is armed already disarmed, and its reading says why.
     ///
     /// # Errors
     ///
