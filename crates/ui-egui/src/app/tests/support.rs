@@ -123,6 +123,9 @@ pub(super) fn test_config() -> AppConfig {
                 max_connecting_ms: i64::MAX,
                 ..Default::default()
             },
+            // Discs on the candles, no native tape beside them until a test
+            // turns one on.
+            bubble_preset: Some("dense tape".to_owned()),
             ..FeedConfig::new(
                 "binance",
                 "Binance",
