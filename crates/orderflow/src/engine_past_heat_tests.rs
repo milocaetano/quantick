@@ -984,7 +984,9 @@ fn a_read_over_other_bands_crossfades_in() {
     let grouping = past.heat.effective_grouping;
     let clock = (end_ms, past.window_ms, slots);
     let mut narrow = (*past.heat).clone();
-    narrow.from_ms += 1;
+    // Read from a quarter of its span on: the reply adds that quarter.
+    let quarter = (narrow.until_ms - narrow.from_ms) / 4;
+    narrow.from_ms += quarter;
     let mut coarse = (*past.heat).clone();
     coarse.effective_grouping.bucket_width *= rust_decimal::Decimal::TWO;
     for (row, before, fades, regrouped) in [
@@ -1013,6 +1015,18 @@ fn a_read_over_other_bands_crossfades_in() {
             let held = placed.place(Some(&past.heat), clock, grouping);
             if let Some(fading) = held.fading {
                 assert_eq!(fading.regrouped, regrouped, "{row}");
+                if !regrouped {
+                    // Only the added stretch, once, whatever the price shown.
+                    let cells = &fading.heat.projection.cells;
+                    assert_eq!(cells.len(), 1, "{row}");
+                    let added = cells[0].lead_span.expect("placed on the clock");
+                    let expected = -(quarter as f64) / past.window_ms as f64;
+                    assert!(
+                        (added.0 - expected).abs() < 1e-9 && added.1.abs() < 1e-9,
+                        "{row}: {added:?}, not from {expected}"
+                    );
+                    assert!(cells[0].y0 < 0.0 && cells[0].y1 > 1.0, "{row}");
+                }
                 weights.push(fading.weight);
             }
             placed.advance_frame();

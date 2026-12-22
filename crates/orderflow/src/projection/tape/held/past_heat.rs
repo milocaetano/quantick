@@ -478,16 +478,18 @@ pub struct HeldHeat {
     pub fading: Option<Arc<FadingHeat>>,
 }
 
-/// The bands a new read replaced on the clock painted now, and the share of
-/// their opacity left: the replacement crossfades in under them.
+/// The book a new read replaced on the clock painted now, and the share of
+/// the change left to show.
 #[derive(Debug, Clone)]
 pub struct FadingHeat {
-    /// Their bands alone, no gap nor line, placed as [`HeldHeat`] places its own.
+    /// Placed as [`HeldHeat`] places its own, no gap nor line. `regrouped`,
+    /// the replaced bands, which fade out as the new ones, on other rows, fade
+    /// in; else one full-height cell per stretch the read added, where the bands carried
+    /// there were faint and the new ones come up from as faint: both painted
+    /// would flash.
     pub heat: HeldHeat,
     /// In `(0, 1)`, falling by frame.
     pub weight: f32,
-    /// The replacement is on other rows, so it fades in as these fade out:
-    /// both at full opacity would flash where they overlap.
     pub regrouped: bool,
 }
 
@@ -495,16 +497,13 @@ pub struct FadingHeat {
 #[derive(Debug)]
 struct Fade {
     book: Arc<PastHeat>,
-    /// All its bands fade, not only those it carried: its rows changed.
-    regrouped: bool,
+    /// `None` when the new read is on other rows; else the fractions of
+    /// `book` it reaches to.
+    added: Option<(f64, f64)>,
     frames_left: u32,
-    /// Its bands placed for `(window_ms, slot_count)`: a drag places none.
+    /// Its cells placed for `(window_ms, slot_count)`: a drag places none.
     placed: Option<((i64, usize), Arc<HeatmapProjection>)>,
 }
-
-/// The opacity the edges a read replaced start fading from: they were faint,
-/// and the read now under them is not, so more would flash.
-const EDGE_FADE_WEIGHT: f32 = 0.5;
 
 /// [`PastHeat`]'s bands placed once per book and window, its gaps and lines
 /// once per clock: a drag places no band.
@@ -572,7 +571,11 @@ impl PlacedPastHeat {
                 if regrouped || widened {
                     self.fading = Some(Fade {
                         book: Arc::clone(last),
-                        regrouped,
+                        added: (!regrouped).then(|| {
+                            let span = (last.until_ms - last.from_ms).max(1) as f64;
+                            let at = |time_ms: i64| (time_ms - last.from_ms) as f64 / span;
+                            (at(heat.from_ms), at(heat.until_ms))
+                        }),
                         frames_left: HELD_CROSSFADE_FRAMES,
                         placed: None,
                     });
@@ -634,9 +637,7 @@ impl PlacedPastHeat {
         self.fading.is_some()
     }
 
-    /// The replaced book's fading bands on `clock`: all of them when it was
-    /// on other rows, else only those it carried past its read, which the
-    /// new read now draws observed.
+    /// The replaced book on `clock` as it fades ([`FadingHeat`]).
     fn fading_at(
         &mut self,
         (end_ms, window_ms, slot_count): (i64, i64, usize),
@@ -647,13 +648,30 @@ impl PlacedPastHeat {
         let projection = match &fade.placed {
             Some((at, placed)) if *at == frame => Arc::clone(placed),
             _ => {
-                let edges: Vec<_> = book.edge_carry().collect();
-                let own = book.cells.iter().filter(|_| fade.regrouped);
+                let mut fading: Vec<_> = book.edge_carry().collect();
+                if let Some((from, until)) = fade.added {
+                    // One carried row a side, as tall as any pane, stands for
+                    // its stretch.
+                    let before = fading.iter().find(|cell| cell.x1 <= 0.0);
+                    let after = fading.iter().find(|cell| cell.x0 >= 1.0);
+                    fading = [(before, (from, 0.0)), (after, (1.0, until))]
+                        .into_iter()
+                        .filter(|(_, (x0, x1))| x1 > x0)
+                        .filter_map(|(cell, span)| {
+                            Some(HeatmapCell {
+                                y0: -EDGE_CARRY_SPANS,
+                                y1: EDGE_CARRY_SPANS,
+                                ..cell?.carried_over(span)
+                            })
+                        })
+                        .collect();
+                } else {
+                    fading.extend(book.cells.iter().cloned());
+                }
                 let mut placed = HeatmapProjection::empty(true, book.effective_grouping);
                 placed.lane_ms = Some(reference);
                 placed.price_window = Some(book.prices);
-                placed.cells =
-                    Arc::new(book.on_reference(own.chain(&edges), window_ms, slot_count));
+                placed.cells = Arc::new(book.on_reference(fading.iter(), window_ms, slot_count));
                 let placed = Arc::new(placed);
                 fade.placed = Some((frame, Arc::clone(&placed)));
                 placed
@@ -669,15 +687,10 @@ impl PlacedPastHeat {
             ),
             fading: None,
         };
-        let from = if fade.regrouped {
-            1.0
-        } else {
-            EDGE_FADE_WEIGHT
-        };
         Some(Arc::new(FadingHeat {
             heat,
-            weight: from * fade.frames_left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32,
-            regrouped: fade.regrouped,
+            weight: fade.frames_left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32,
+            regrouped: fade.added.is_none(),
         }))
     }
 

@@ -23,7 +23,7 @@ use super::backdrop::HeatBackdrop;
 use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
-use super::heatmap::{fading_bands, heatmap_background, pending_depth};
+use super::heatmap::{arriving_veil, fading_bands, heatmap_background, pending_depth};
 use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
@@ -127,7 +127,6 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
             heatmap_background(held, pass.pointer),
             None,
         );
-        // The bands a new read replaced, over it while they fade out.
         if let Some(fading) = &heat.fading {
             let faded = OrderflowRenderStyle {
                 heat_opacity: tape.heat_opacity * fading.weight,
@@ -135,7 +134,12 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
             };
             let on = layout.on_held(&fading.heat, Some(pass.price_range));
             let frame = RenderContext::new(&fading.heat.projection, on, &faded).heat_frame();
-            layers.mark(marks, FrameStage::HeatCells, fading_bands(frame), None);
+            let faded = if fading.regrouped {
+                fading_bands(frame)
+            } else {
+                arriving_veil(frame, fading.weight)
+            };
+            layers.mark(marks, FrameStage::HeatCells, faded, None);
         }
         layers.mark(
             marks,

@@ -12,7 +12,7 @@ use quantick_orderflow::config::painting::GAP_HOVER_PX;
 use quantick_orderflow::config::theme::{
     OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
 };
-use quantick_orderflow::projection::{GapMarks, drawn_gaps};
+use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, drawn_gaps};
 use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
 use super::{dashed_vertical, layer, rgba, stroke};
@@ -93,6 +93,23 @@ pub(super) fn fading_bands(frame: FlowFrame<'_>) -> Option<SceneLayer> {
     let style = frame.style.sanitized();
     let clip = (frame.layout).layer_clip(style.depth_layer, style.lane_depth_layer)?;
     let mesh = heat_mesh(frame, &style);
+    (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
+}
+
+/// The canvas over each stretch a read just added, thinning with `weight`:
+/// its bands come up from as faint as the ones carried there
+/// ([`CARRIED_BOOK_ALPHA`]) and never flash brighter than they settle.
+#[must_use]
+pub(super) fn arriving_veil(frame: FlowFrame<'_>, weight: f32) -> Option<SceneLayer> {
+    let (style, layout) = (frame.style, frame.layout);
+    let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
+    let [red, green, blue, _] = style.canvas_background;
+    let veil = rgba([red, green, blue], (1.0 - CARRIED_BOOK_ALPHA) * weight);
+    let mut mesh = Quads::default();
+    for cell in frame.projection.cells.iter() {
+        let rect = layout.heat_cell_rect(cell, 1.0, false);
+        mesh.gradient_rect([rect.left, rect.top, rect.right, rect.bottom], veil, veil);
+    }
     (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
 }
 
