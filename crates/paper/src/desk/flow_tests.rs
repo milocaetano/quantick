@@ -2,7 +2,7 @@
 //! asked for carried out through the account, and the order, leg or position
 //! it produced read back.
 //!
-//! Moved here from `app`'s window tests, which drove the same desk through
+//! Moved here from `ui-egui`'s window tests, which drove the same desk through
 //! window-typed input. The geometry is the one `tests` uses: an 800×400
 //! chart over 80..120, so price 100 sits at y 200 and every 10 px is a point.
 

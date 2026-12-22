@@ -23,7 +23,7 @@ after the tag. Nothing is published until a human does it.
 
 Windows only; Linux and macOS users build from source. The workflow can only be exercised by a real tag push; its first run is the first proof.
 
-## Five ways the build or CI breaks
+## Four ways the build or CI breaks
 
 1. **The toolchain moved or is the wrong one.** `rust-toolchain.toml` outranks
    `rustup default`, so `rustup default nightly` does nothing. Nightly-only
@@ -32,22 +32,15 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    says how). A new warning is a denied error through `[workspace.lints]` in
    `Cargo.toml`.
 2. **A guard fails.** `cargo run -q -p quantick-guards` names the file, the
-   rule and the fix. If you made something smaller, run it with `--tighten`
-   and commit what it writes. If you must raise a limit, add a fragment in the
-   baseline's `.d/` folder; never edit the baseline file
-   ([CONTRIBUTING.md](../CONTRIBUTING.md#a-guard-failed-what-now)).
-3. **"baseline changed outside a downward fold".** The aggregate ratchet
-   (`tools/ci/ratchet_delta.py --base <sha>`, CI step "Aggregate ratchet
-   delta") compares the raw bytes of a baseline that has `.d` fragments, so
-   even a header-only edit fails. Undo the edit, or fold downward with
-   `cargo run -q -p quantick-guards -- --tighten --fold`.
-4. **Generated files drift after a merge.** The schemas committed under
+   rule and the fix; tightening and raises are in
+   [CONTRIBUTING.md](../CONTRIBUTING.md#a-guard-failed-what-now).
+3. **Generated files drift after a merge.** The schemas committed under
    `schemas/control` are generated from code; a clean text merge can still leave them stale.
    Never hand-merge them: `sh tools/merge_main.sh` merges `origin/main` and
    regenerates, and `sh tools/merge_main.sh --continue` finishes after you
    resolve the hand-written conflicts. Drift tests: the "Generated-file drift"
    step in [ci.yml](../.github/workflows/ci.yml).
-5. **A dependency advisory or duplicate appears.** `cargo deny check bans
+4. **A dependency advisory or duplicate appears.** `cargo deny check bans
    licenses advisories` runs in the `ci` job; the daily `advisories` job in
    [supply-chain.yml](../.github/workflows/supply-chain.yml) catches new
    advisories against unchanged code. Fix by bumping in `Cargo.lock`; an
@@ -64,9 +57,7 @@ in `ui-egui`, and `a_reconnect_withdraws_the_last_sessions_settlement` in
 
 ## Who or what owns each gate
 
-No `CODEOWNERS` file is tracked (`git ls-files | grep -i codeowners` is empty), although
-[CLAUDE.md](../CLAUDE.md#workflow) mentions owner-gated paths: check the
-repository's GitHub settings for them. The settings that make a
+No `CODEOWNERS` file is tracked. The settings that make a
 check required (branch protection, required reviews) live in GitHub, not in
 files here, so read them in the repository settings; this page cannot prove
 them. What the repository itself defines:

@@ -58,18 +58,17 @@ Crate names are the folder names with a `quantick-` prefix. Unit tests sit besid
 
 ## The crate map
 
-Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes it: **a higher crate may use a lower one, never the reverse**, and the guards enforce it. [The crates](README.md#the-crates) in the README groups them by job. [docs/architecture.md](docs/architecture.md) shows the ranks and says where a new feature goes.
+Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes it: **a higher crate may use a lower one, never the reverse**, and the guards enforce it. Each crate's rank is `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs); [AGENTS.md](AGENTS.md) says what each crate owns.
 
 ## Your first change: add an indicator
 
-An indicator written as a Pine script is the smallest real change, and it shows the pattern every feature follows: **a new file plus a few catalog entries**, not edits spread through the app. Here that is the script, two catalog entries (step 2) and whatever a counting test names (step 3).
+A feature is **a new file plus one registration line**, not edits spread through the app. Scripts are JavaScript first, Pine a fallback ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)), so a JavaScript indicator is the smallest real change:
 
-1. Create `crates/ui-egui/scripts/<name>.pine`. Copy `ema.pine` next to it and change the logic.
-2. Register it in `crates/stores/src/script_library/catalog.rs`: one `(name, include_str!(...))` pair in `EMBEDDED_SCRIPTS`, and one `ScriptMetadata` (title, category, description) in `POPULAR_INDICATORS`.
-3. Run `cargo test -p quantick-stores -p quantick-pine`. A test that counts the catalog or checks a script's corpus entry names whatever else needs the new name.
-4. Run `cargo run --release -p quantick-ui-egui` and add it from the **INDICATORS** menu.
+1. Create `crates/ui-egui/scripts/<name>.js`. Copy `renko_poc_flip.js` and change the logic; the script API is `crates/indicators/src/quantick.d.ts`.
+2. Add one `(name, include_str!(...))` pair to `EMBEDDED_SCRIPTS` in `crates/stores/src/script_library/catalog.rs`. The menu title comes from the script's `indicator("...")` line.
+3. Run `cargo test -p quantick-stores`, then `cargo run --release -p quantick-ui-egui` and add it from the **INDICATORS** menu; the `script.check` call reports a script's errors by line.
 
-A new bar type, a native indicator or a UI surface follows the same shape in a different place; the list is in [docs/architecture.md](docs/architecture.md#where-a-feature-goes). If no existing spot fits, say so in the PR rather than editing across the app.
+Every other kind of feature (bar type, native indicator, feed, UI surface, control call) has its port in [new-extension](.claude/skills/new-extension/SKILL.md). If no port fits, say so in the PR rather than editing across the app.
 
 ## Making a change
 
