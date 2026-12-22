@@ -411,9 +411,7 @@ impl PaperTrading {
             ui.label(
                 egui::RichText::new(format!(
                     "realized · {} trades",
-                    quantick_paper::report::positions::count(
-                        self.paper.account().venue().closed_trades()
-                    )
+                    self.paper.account().session_positions().len()
                 ))
                 .color(palette.text_muted()),
             );

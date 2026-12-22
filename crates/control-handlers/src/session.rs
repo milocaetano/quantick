@@ -23,7 +23,7 @@ use quantick_control_host::{
 };
 use quantick_paper::{format::PositionSummary, risk_sizing::RiskState};
 use quantick_replay::Session;
-use quantick_trading::{Order, Positions};
+use quantick_trading::Order;
 
 use crate::OpenTabs;
 use crate::trade::TradeDesk;
@@ -306,9 +306,7 @@ fn tab_paper_snapshot(tab_id: u64, tab: &dyn SessionTab) -> TabPaperSnapshot {
             .map(closed_trade_snapshot)
             .collect(),
         closed_trade_count: wire_usize(trades.len()),
-        closed_position_count: Some(wire_usize(
-            Positions::group(trades.iter().map(|trade| ((), trade))).len(),
-        )),
+        closed_position_count: Some(wire_usize(account.session_positions().len())),
         closed_trades_truncated: trade_page_start > 0,
         closed_trades_page_start: wire_usize(trade_page_start),
         selected_trade_row: desk.selected_trade_index().map(wire_usize),

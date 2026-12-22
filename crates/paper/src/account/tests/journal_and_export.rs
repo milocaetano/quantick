@@ -557,6 +557,11 @@ fn three_runs_of_one_tape_are_three_session_files() {
         paths.iter().cloned().map(Some).collect::<Vec<_>>(),
         "one trade per file"
     );
+    assert_eq!(
+        account.session_positions().len(),
+        3,
+        "a rewound tape never merges two runs' positions"
+    );
     let rows = account.session_history_rows();
     let keys: Vec<_> = rows.iter().map(|row| row.session.clone()).collect();
     assert!(keys.iter().all(Option::is_some));

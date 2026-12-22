@@ -38,9 +38,3 @@ pub fn admitted<'a>(
         .flat_map(|position| position.exits.iter().map(|&exit| among[exit]))
         .collect()
 }
-
-/// How many positions one journal's closes are.
-#[must_use]
-pub fn count(trades: &[quantick_trading::ClosedTrade]) -> usize {
-    Positions::group(trades.iter().map(|trade| ((), trade))).len()
-}

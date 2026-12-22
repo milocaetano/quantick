@@ -69,11 +69,21 @@ impl PaperAccount {
         self.pnl_reader().of(&self.symbol)
     }
 
+    /// This session's closes as positions, each file session its own: a
+    /// rewound tape repeats opening times without repeating a position.
+    #[must_use]
+    pub fn session_positions(&self) -> Positions {
+        let closed = self.venue.closed_trades().iter().enumerate();
+        Positions::group(closed.map(|(index, trade)| {
+            let at = self.session_trade_at.get(index).and_then(Option::as_ref);
+            (at.map(|at| &at.session), trade)
+        }))
+    }
+
     fn realized_total(&self) -> PnlTotal {
         let symbol = self.symbol.as_str();
         // One figure a position, as the ledger sums them.
-        let closed = self.venue.closed_trades();
-        let positions = Positions::group(closed.iter().map(|trade| ((), trade)));
+        let positions = self.session_positions();
         self.pnl_reader().sum(
             positions
                 .all()
