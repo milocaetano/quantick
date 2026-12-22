@@ -596,3 +596,41 @@ fn a_stall_names_its_first_recovery_and_publishes_none_of_its_words() {
     assert!(stall.needs_attention);
     assert_eq!(stall.text_availability, "redacted_pending_attention_scope");
 }
+
+/// Each switch call is docked under the name it is asked by, and the
+/// trader's hand gets the agent's answer and journals the agent's row.
+#[test]
+fn each_switch_call_runs_alike_for_the_hand_and_an_agent() {
+    use quantick_control_wire::command::Invoke;
+    let mut actions = ActionRegistry::<Window, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let set = TabMarketSetInput {
+        tab: WireU64::new(7),
+        feed: "futures".to_owned(),
+        symbol: "BTCUSDT.p".to_owned(),
+    };
+    let set = Invoke::new(TAB_MARKET_SET_COMMAND, &set);
+    let source = json!({"tab_id": "7", "feed_id": "futures", "symbol": "BTCUSDT.p"});
+    let rows = [
+        (set.id, set.version, set.input, "tab.market.set"),
+        (FEED_SOURCE_CAPABILITY_ID, 1, source, "feed.source.set"),
+    ];
+    for (id, version, input, named) in rows {
+        let action = actions.lookup(id, version).unwrap();
+        assert_eq!(action.descriptor.id.as_str(), named);
+        let [agent, hand] = [FakeWindow::assistant(), FakeWindow::trader()].map(|actor| {
+            let mut window = Window::on("spot", "BTCUSDT");
+            let mut access = FakeAccess::with_budget(0);
+            let answer = (action.handler)(&mut window, &mut access, &actor, &input).unwrap();
+            let [event] = &access.events[..] else {
+                unreachable!("{named} journals one row")
+            };
+            let who = event.actor.clone();
+            assert_eq!(who, Some(EventActor::from(&actor)), "{named}");
+            let row = (event.module_id.clone(), event.kind.clone());
+            (answer, row, event.payload.clone())
+        });
+        assert_eq!(agent, hand, "{named}");
+        assert_eq!(agent.0["changed"], true, "{named}");
+    }
+}

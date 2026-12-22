@@ -13,6 +13,7 @@ use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::market_palette::{
     CATALOG_ADD, CATALOG_ADD_COMMAND, CATALOG_REMOVE, CATALOG_REMOVE_COMMAND,
     CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE, CatalogAddInput, CatalogAddResult,
@@ -30,6 +31,8 @@ use quantick_stores::market_list::{
     tab_refusal,
 };
 use quantick_stores::symbol_catalog::{CatalogRefusal, SymbolCatalog};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
 
 pub(super) use crate::contract_roll::UNAVAILABLE;
 
@@ -111,7 +114,7 @@ pub struct Opened {
 ///
 /// # Errors
 /// The reason, in the trader's words.
-pub fn open<H: Lend<MarketPalette> + ?Sized>(
+fn open<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     asked: &OpenChoice,
 ) -> Result<Opened, MarketError> {
@@ -185,7 +188,7 @@ fn focus<H: Lend<MarketPalette> + ?Sized>(
 ///
 /// # Errors
 /// The refusal, or the sidecar write the catalog could not make.
-pub fn remove<H: Lend<MarketPalette> + ?Sized>(
+fn remove<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     feed: &str,
     symbol: &str,
@@ -205,7 +208,7 @@ pub fn remove<H: Lend<MarketPalette> + ?Sized>(
 /// # Errors
 /// The catalog's refusal, its failed sidecar write, or a host without a
 /// palette.
-pub fn add<H: Lend<MarketPalette> + ?Sized>(
+fn add<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     feed: &str,
     symbol: &str,
@@ -234,14 +237,31 @@ fn catalog_refusal(refusal: CatalogRefusal) -> ControlError {
     }
 }
 
+/// The host's own registry, running one named call as the trader's hand.
+pub type RunByHand<'a, H> = &'a mut dyn FnMut(&mut H, Invoke) -> Result<Value, ControlError>;
+
+/// `command` through `run`, its answer decoded.
+pub(crate) fn by_hand<H: ?Sized, I: Serialize, R: DeserializeOwned>(
+    app: &mut H,
+    run: RunByHand<'_, H>,
+    command: CommandId<I>,
+    input: &I,
+) -> Result<R, MarketError> {
+    let answer = run(app, Invoke::new(command, input)).map_err(MarketError::control)?;
+    serde_json::from_value(answer).map_err(|error| MarketError::owner(error.to_string()))
+}
+
 /// Do what the palette asked: `Some(toast)` when it opened something and
-/// closes, `None` when it stays open.
+/// closes, `None` when it stays open. An open, an add, a removal and a
+/// switch are their calls, sent through `run`; a focus by tab id and the
+/// roll have no call that says exactly that, and run on their owners.
 ///
 /// # Errors
 /// The refusal the palette shows under its field.
 pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
     app: &mut H,
     intent: PaletteIntent,
+    run: RunByHand<'_, H>,
 ) -> Result<Option<String>, MarketError> {
     let choice = match intent {
         PaletteIntent::Open(choice) => choice,
@@ -251,23 +271,60 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
             named_bar(&choice)?;
             (listed_markets(app).check_workspace(&choice.workspace))
                 .map_err(|error| MarketError::owner(error.to_string()))?;
-            add(app, &choice.feed_id, &choice.symbol)?;
+            let added = CatalogAddInput {
+                feed: choice.feed_id.clone(),
+                symbol: choice.symbol.clone(),
+            };
+            let _: CatalogAddResult = by_hand(app, run, CATALOG_ADD_COMMAND, &added)?;
             choice
         }
         PaletteIntent::Focus { tab_id, symbol } => return focus(app, tab_id, &symbol).map(Some),
         PaletteIntent::Remove { feed_id, symbol } => {
-            return (remove(app, &feed_id, &symbol).map(|()| None)).map_err(MarketError::from);
+            let feed = feed_id;
+            let removed = CatalogRemoveInput { feed, symbol };
+            let _: CatalogRemoveResult = by_hand(app, run, CATALOG_REMOVE_COMMAND, &removed)?;
+            return Ok(None);
         }
         PaletteIntent::Switch(choice) => {
-            return crate::market_switch::switch(app, &choice).map(Some);
+            return crate::market_switch::switch(app, &choice, run).map(Some);
         }
         PaletteIntent::Roll {
             tab_id,
             from_symbol,
         } => return crate::market_switch::roll(app, tab_id, &from_symbol).map(Some),
     };
-    let opened = open(app, &choice)?;
-    Ok(Some(open_toast(&opened.choice, opened.focused)))
+    open_by_hand(app, choice, run).map(Some)
+}
+
+/// `market.open` on the row's `choice`; answers the toast. The bar is asked
+/// first, so its refusal comes before the market's.
+fn open_by_hand<H: Lend<MarketPalette> + ?Sized>(
+    app: &mut H,
+    choice: OpenChoice,
+    run: RunByHand<'_, H>,
+) -> Result<String, MarketError> {
+    named_bar(&choice)?;
+    let asked = MarketOpenInput {
+        feed: choice.feed_id.clone(),
+        symbol: choice.symbol.clone(),
+        bar: (!choice.inherit_bar).then(|| choice.bar.clone()),
+        workspace: Some(choice.workspace.clone()),
+        background: choice.background,
+    };
+    let opened: MarketOpenResult = by_hand(app, run, OPEN_COMMAND, &asked)?;
+    // The answer says which tab came forward; its place is on the strip.
+    let focused = (opened.focused)
+        .then(|| listed_markets(app))
+        .and_then(|listed| {
+            let mut open = listed.open.iter();
+            open.find(|tab| tab.tab_id == opened.tab_id.get())
+                .map(|tab| tab.position)
+        });
+    let shown = OpenChoice {
+        bar: opened.bar,
+        ..choice
+    };
+    Ok(open_toast(&shown, focused))
 }
 
 /// Outside the replay trace: a recorded call must not open tabs or edit the
