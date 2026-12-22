@@ -121,16 +121,15 @@ pub(super) fn remote_call_with_key(
     payload: serde_json::Value,
     key: &str,
 ) -> quantick_control::envelope::ResponseEnvelope {
+    let key = quantick_control::id::IdempotencyKey::new(key.to_owned())
+        .expect("test idempotency key is valid");
     let sent = client
         .send_with_request_id(
             quantick_control::id::RequestId::new(request_id).expect("test request ID is valid"),
             capability,
             1,
             payload,
-            Some(
-                quantick_control::id::IdempotencyKey::new(key.to_owned())
-                    .expect("test idempotency key is valid"),
-            ),
+            Some(key),
         )
         .expect("the request is sent");
     for _ in 0..400 {

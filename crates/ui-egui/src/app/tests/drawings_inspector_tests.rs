@@ -11,9 +11,7 @@ fn the_style_tab_offers_line_width_only_to_tools_that_have_a_stroke() {
     let mut h = canvas_harness();
 
     let style_tab_labels = |h: &mut AppHarness| -> Vec<String> {
-        (h.state_mut().surfaces.drawing_chrome)
-            .edit()
-            .set_inspector_tab(InspectorTab::Style);
+        edit_chrome(h.state_mut()).set_inspector_tab(InspectorTab::Style);
         open_inspector(h);
         painted_text(&frame(h))
     };
@@ -58,9 +56,7 @@ fn the_style_tab_offers_line_width_only_to_tools_that_have_a_stroke() {
 fn the_coordinates_tab_offers_sharing_across_charts() {
     let mut h = armed_harness("horizontal-line");
     click_at(&mut h, egui::pos2(700.0, 300.0));
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .set_inspector_tab(InspectorTab::Coordinates);
+    edit_chrome(h.state_mut()).set_inspector_tab(InspectorTab::Coordinates);
     open_inspector(&mut h);
     let texts = painted_text(&frame(&mut h));
     assert!(
@@ -90,12 +86,8 @@ fn a_pinned_inspector_cannot_wipe_the_selection_that_opened_it() {
 
     // Pinned, and the user has expressed the preference — the exact
     // state the report was in.
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .set_inspector_pinned(true);
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .set_inspector_pin_touched(true);
+    edit_chrome(h.state_mut()).set_inspector_pinned(true);
+    edit_chrome(h.state_mut()).set_inspector_pin_touched(true);
     (h.state_mut().active_tab_mut().flow_pane.drawings).select(None);
     h.step();
     let wide = ((h.state().active_tab().flow_pane.frame.chart_area)
@@ -147,17 +139,11 @@ fn a_press_on_the_inspector_never_grabs_the_stroke_beneath_it() {
     let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
         .expect("placing the selected line opens its inspector");
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .set_inspector_moved(true);
-    h.state_mut()
-        .surfaces
-        .drawing_chrome
-        .edit()
-        .set_inspector_pos(Some(egui::pos2(
-            inspector.left(),
-            anchor.y - inspector.height() / 2.0,
-        )));
+    edit_chrome(h.state_mut()).set_inspector_moved(true);
+    edit_chrome(h.state_mut()).set_inspector_pos(Some(egui::pos2(
+        inspector.left(),
+        anchor.y - inspector.height() / 2.0,
+    )));
     h.step();
     let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
@@ -414,10 +400,7 @@ fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file()
         .set_ui_state_path(scratch_ui_state("popup-clamp"));
     // The auto-pin owns a chart this narrow until the trader touches the
     // pin; this test is about the floating window, so say they have.
-    app.surfaces
-        .drawing_chrome
-        .edit()
-        .set_inspector_pin_touched(true);
+    edit_chrome(&mut app).set_inspector_pin_touched(true);
     run_sized_frame(&mut app, &ctx, MIN_WINDOW, Vec::new());
     app.surfaces
         .toolrail
@@ -474,17 +457,11 @@ fn hovering_the_inspector_sets_no_chart_cursor() {
         .expect("the inspector is open");
     // Parked over the stroke by hand: automatic placement now clears the
     // object on purpose, and this proof needs the overlap.
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .set_inspector_moved(true);
-    h.state_mut()
-        .surfaces
-        .drawing_chrome
-        .edit()
-        .set_inspector_pos(Some(egui::pos2(
-            inspector.left(),
-            300.0 - inspector.height() / 2.0,
-        )));
+    edit_chrome(h.state_mut()).set_inspector_moved(true);
+    edit_chrome(h.state_mut()).set_inspector_pos(Some(egui::pos2(
+        inspector.left(),
+        300.0 - inspector.height() / 2.0,
+    )));
     h.step();
     let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
@@ -620,9 +597,7 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
         "the tool-owned tab is offered by name; painted: {texts:?}"
     );
 
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .set_inspector_tab(InspectorTab::Extra);
+    edit_chrome(h.state_mut()).set_inspector_tab(InspectorTab::Extra);
     h.step();
     // The level editor is taller than the window. Everything in it must
     // still be *reachable* — which is what the panel's scroll is for, and
@@ -695,9 +670,7 @@ fn an_inspector_edit_commits_on_the_pane_it_started_on() {
     // the object (the store records an entry only if something moved).
     let before = (h.state().active_tab().pane(PaneSide::Time(0)).drawings).items()[0].clone();
     let tab_id = h.state().runtime.tabs.active_id();
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .open_edit_gesture(tab_id, PaneSide::Time(0), 0, before);
+    edit_chrome(h.state_mut()).open_edit_gesture(tab_id, PaneSide::Time(0), 0, before);
     (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0)))
         .drawings
         .select(Some(0));

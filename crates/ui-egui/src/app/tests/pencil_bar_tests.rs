@@ -83,9 +83,7 @@ fn each_finished_stroke_gets_its_own_selection_and_bar() {
     let second_from = egui::pos2(640.0, 420.0);
     let second_to = egui::pos2(780.0, 460.0);
     // The rect is only recorded when a bar draws: forget the first one.
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .forget_context_bar_rect();
+    edit_chrome(h.state_mut()).forget_context_bar_rect();
     drag_on(&mut h, second_from, second_to);
     h.step();
     assert_eq!(
@@ -115,9 +113,7 @@ fn an_armed_line_tool_still_hides_the_bar() {
         (h.state().surfaces.drawing_chrome.context_bar_rect()).is_some(),
         "the armed pencil has the bar"
     );
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .forget_context_bar_rect();
+    edit_chrome(h.state_mut()).forget_context_bar_rect();
     (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
     h.step();
     assert!(
@@ -235,9 +231,7 @@ fn a_selected_rectangle_hands_its_bar_to_the_armed_pencils() {
     let rectangle = h.state().surfaces.drawing_chrome.context_bar_rect();
     let rectangle = rectangle.expect("the finished rectangle has its bar");
 
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .forget_context_bar_rect();
+    edit_chrome(h.state_mut()).forget_context_bar_rect();
     h.state_mut().surfaces.toolrail.arm(brush());
     h.step();
     let pencil = h.state().surfaces.drawing_chrome.context_bar_rect();
@@ -260,9 +254,7 @@ fn the_armed_pencil_opens_its_bar_and_a_right_click_brings_it_back() {
         chrome(h.state()).is_some(),
         "arming the pencil opens its bar"
     );
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .forget_context_bar_rect();
+    edit_chrome(h.state_mut()).forget_context_bar_rect();
     click_at(&mut h, STROKE_FROM);
     h.step();
     assert!(chrome(h.state()).is_none(), "a chart click hides it");

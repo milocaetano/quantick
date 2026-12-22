@@ -338,16 +338,15 @@ fn exact_range_remote_calls_preserve_grants_authorship_and_idempotency_policy() 
                         .author
                         .is_some()
                 );
+                let key = quantick_control::id::IdempotencyKey::new(format!("range-key-{index}"));
+                let key = key.unwrap();
                 client
                     .send_with_request_id(
                         quantick_control::id::RequestId::new(format!("key-{index}")).unwrap(),
                         capability,
                         version,
                         input,
-                        Some(
-                            quantick_control::id::IdempotencyKey::new(format!("range-key-{index}"))
-                                .unwrap(),
-                        ),
+                        Some(key),
                     )
                     .unwrap();
                 let refused = receive(&mut app, &ctx, &mut client);

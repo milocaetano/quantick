@@ -1,5 +1,10 @@
 use super::*;
 
+/// The window's drawing chrome, borrowed to change it.
+pub(super) fn edit_chrome(app: &mut QuantickApp) -> crate::surfaces::drawing_chrome::Chrome<'_> {
+    app.surfaces.drawing_chrome.edit()
+}
+
 /// What the gear on the context bar does, in one line.
 ///
 /// Selecting a drawing raises the bar, not the panel, so a test that is
@@ -7,9 +12,7 @@ use super::*;
 /// trader does. `the_gear_on_the_context_bar_opens_the_inspector` is the
 /// test that proves this shortcut matches the real button.
 pub(super) fn open_inspector(h: &mut AppHarness) {
-    (h.state_mut().surfaces.drawing_chrome)
-        .edit()
-        .set_inspector_open(true);
+    edit_chrome(h.state_mut()).set_inspector_open(true);
     // Two frames: the first opens the window, the second lets it settle
     // its size and automatic placement before anything reads its rect.
     h.run_steps(2);

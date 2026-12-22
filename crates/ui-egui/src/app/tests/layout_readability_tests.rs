@@ -260,19 +260,13 @@ fn drawing_text_and_forms_remain_readable_inspector() {
                 app.drawing_pane_mut().drawings.select(Some(index));
                 let locked = id == "trend-line";
                 app.drawing_pane_mut().drawings.set_locked_at(index, locked);
-                app.surfaces
-                    .drawing_chrome
-                    .edit()
-                    .set_inspector_pinned(true);
+                edit_chrome(app).set_inspector_pinned(true);
                 app.surfaces.drawing_chrome.edit().set_inspector_open(true);
-                app.surfaces
-                    .drawing_chrome
-                    .edit()
-                    .set_inspector_tab(if locked {
-                        InspectorTab::Coordinates
-                    } else {
-                        InspectorTab::Extra
-                    });
+                edit_chrome(app).set_inspector_tab(if locked {
+                    InspectorTab::Coordinates
+                } else {
+                    InspectorTab::Extra
+                });
                 let needle = if locked {
                     "Unlock the drawing to edit its coordinates."
                 } else {
@@ -390,12 +384,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                 let drawing = app.active_tab().drawing_pane().drawings.items()[index].clone();
                 let tab = app.runtime.tabs.active_id();
                 let side = app.active_tab().focused_side();
-                assert!(
-                    app.surfaces
-                        .drawing_chrome
-                        .edit()
-                        .begin_inline_text_edit(tab, side, index, &drawing)
-                );
+                assert!(edit_chrome(app).begin_inline_text_edit(tab, side, index, &drawing));
                 // Let the foreground Area's opening fade settle before measuring its ink.
                 h.run_steps(4 + 16);
                 let (app, output) = (h.state(), h.output());
@@ -455,11 +444,7 @@ fn drawing_text_and_forms_remain_readable_authored_notes() {
                         .color,
                     authored
                 );
-                h.state_mut()
-                    .surfaces
-                    .drawing_chrome
-                    .edit()
-                    .end_inline_text_edit();
+                edit_chrome(h.state_mut()).end_inline_text_edit();
             }
         }
     }

@@ -3,6 +3,7 @@
 //! points, and the named call — all landing on the one window.
 use super::*;
 use crate::style::{CandlePreset, ChartStyle};
+use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_layers::OrderflowSwitch;
 use quantick_stores::candle_settings::ChartSettingsTab;
 
@@ -16,13 +17,14 @@ fn settings_call(
     unkeyed_call(app, client, CAPABILITY, input).0
 }
 
+/// The settings call as the window itself makes it.
+fn local_call(app: &mut QuantickApp, input: ChartSettingsInput) -> ChartSettingsResult {
+    let result = app.layers().settings_host().chart_settings(input);
+    result.expect("the call lands")
+}
+
 fn addressed_style(app: &mut QuantickApp) -> ChartStyle {
-    use quantick_control_wire::chart_settings::ChartSettingsInput;
-    let inspected = app
-        .layers()
-        .settings_host()
-        .chart_settings(ChartSettingsInput::Inspect { target: None })
-        .unwrap();
+    let inspected = local_call(app, ChartSettingsInput::Inspect { target: None });
     quantick_control_wire::chart_settings::style_wire::decode(
         inspected.effective_style.expect("live pane style"),
     )
@@ -73,13 +75,7 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
             .is_open_on(ChartSettingsTab::Candles),
         "the double click at {at:?} opened the chart settings"
     );
-    let inspected = app
-        .layers()
-        .settings_host()
-        .chart_settings(
-            quantick_control_wire::chart_settings::ChartSettingsInput::Inspect { target: None },
-        )
-        .unwrap();
+    let inspected = local_call(app, ChartSettingsInput::Inspect { target: None });
     assert_eq!(
         inspected.target.expect("live pane target").pane_id.0,
         pane_id,
@@ -144,7 +140,6 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
 #[test]
 fn a_named_style_change_leaves_the_appearance_log_line() {
     use super::control_hook_wiring_tests::RecordedEvents;
-    use quantick_control_wire::chart_settings::ChartSettingsInput;
     use tracing_subscriber::prelude::*;
     // Keep the general callsite-interest path while subscriber-less test threads
     // register this same log site. This dispatcher is never installed.
@@ -155,13 +150,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
     tracing::subscriber::with_default(subscriber, || {
         let (mut app, _commands) = app_with_history(20);
         let original = addressed_style(&mut app);
-        let call = |app: &mut QuantickApp, input| {
-            app.layers()
-                .settings_host()
-                .chart_settings(input)
-                .expect("the call lands")
-        };
-        call(
+        local_call(
             &mut app,
             ChartSettingsInput::Open {
                 target: None,
@@ -169,7 +158,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
             },
         );
         assert!(recorded.named("CANDLE_STYLE_CHANGED").is_empty());
-        let changed = call(
+        let changed = local_call(
             &mut app,
             ChartSettingsInput::ApplyCandlePreset {
                 target: None,
@@ -185,7 +174,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert_eq!(lines[0]["preset"], CandlePreset::Glass.log_value());
         assert_eq!(lines[0]["revision"], app.runtime.style_revision.to_string());
-        let unchanged = call(
+        let unchanged = local_call(
             &mut app,
             ChartSettingsInput::ApplyCandlePreset {
                 target: None,
@@ -194,7 +183,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
         );
         assert!(!unchanged.changed);
         assert_eq!(recorded.named("CANDLE_STYLE_CHANGED").len(), 1);
-        assert!(call(&mut app, ChartSettingsInput::ResetCandles { target: None }).changed);
+        assert!(local_call(&mut app, ChartSettingsInput::ResetCandles { target: None }).changed);
         assert_eq!(addressed_style(&mut app), original);
         assert_eq!(
             recorded.named("CANDLE_STYLE_CHANGED").len(),
