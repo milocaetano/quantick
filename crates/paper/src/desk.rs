@@ -384,7 +384,7 @@ impl Desk {
         // it: the risk per trade at this price first, then the typed field.
         // A refused entry sends nothing, so it has no size.
         let (state, _) = account.risk_sized(side, price, ticket, &env);
-        let quantity = if state.blocks_entry(account.risk_settings().lock) {
+        let quantity = if state.blocks_entry(account.lock_mode()) {
             None
         } else {
             state

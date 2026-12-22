@@ -18,18 +18,26 @@ use quantick_paper::route::Actor;
 ///
 /// # Errors
 ///
-/// `invalid_request` with the account's sentence for any refused field.
+/// `invalid_request` with the account's sentence for any refused field,
+/// and for any `lock`: the trading lock's mode decides now.
 pub fn risk_edit(input: &SetRiskInput) -> Result<RiskEdit, ControlError> {
+    if input.lock.is_some() {
+        return Err(invalid(RETIRED_LOCK));
+    }
     RiskEdit::parse(RiskEditText {
         basis: &input.basis,
         amount: input.amount.as_deref(),
         percent: input.percent.as_deref(),
         capital: input.capital.as_deref(),
         currency: input.currency.as_deref(),
-        lock: input.lock,
     })
     .map_err(invalid)
 }
+
+/// Why `trade.risk.set` refuses its retired `lock` field.
+pub const RETIRED_LOCK: &str = "`lock` is retired: the trading lock's mode decides whether an \
+     entry over the risk per trade is refused (refuse) or only warned (warn) - set it with \
+     trade.lock.set";
 
 /// Apply a `trade.set_instrument_money` input to `account` by `actor`.
 ///

@@ -84,6 +84,7 @@ pub mod size;
 #[cfg(test)]
 mod strategy_describe_tests;
 pub mod ui_tests;
+pub(crate) mod walk;
 #[cfg(test)]
 mod wire_reach_tests;
 

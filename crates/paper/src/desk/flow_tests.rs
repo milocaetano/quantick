@@ -980,7 +980,6 @@ fn win_account(dir: &ScratchDir) -> PaperAccount {
         amount: Decimal::from(100),
         amount_currency: None,
         percent: Decimal::ZERO,
-        lock: true,
     });
     account
 }
@@ -1026,9 +1025,9 @@ fn the_wheel_and_a_saved_ladder_size_one_entry_alike() {
 }
 
 /// A stop wider than the budget blocks the entry and names the number;
-/// taking the lock down lets that entry, and a named one, through.
+/// the trading lock in warn mode lets that entry, and a named one, through.
 #[test]
-fn a_stop_past_the_budget_blocks_until_the_lock_comes_down() {
+fn a_stop_past_the_budget_blocks_until_the_lock_warns() {
     let dir = ScratchDir::new("flow-risk-lock");
     let mut account = win_account(&dir);
     let mut desk = Desk::default();
@@ -1054,13 +1053,14 @@ fn a_stop_past_the_budget_blocks_until_the_lock_comes_down() {
         .risk_refusal_for(&named)
         .expect("the lock names the over-budget order");
     assert!(refusal.contains("8000 BRL"), "{refusal}");
-    assert!(refusal.contains("turn the lock off"), "{refusal}");
+    assert!(
+        refusal.contains("set the trading lock to warn"),
+        "{refusal}"
+    );
 
-    let mut risk = account.risk_settings().clone();
-    risk.lock = false;
-    account.set_risk_settings(risk);
+    account.set_trading_lock(crate::scratch::warn_lock());
     let (state, blocks) = desk.risk_report(&account);
     assert_eq!(state.code(), "clamped_at_minimum", "still over budget");
-    assert!(!blocks, "but no longer refused");
+    assert!(!blocks, "but in warn mode no longer refused");
     assert_eq!(account.risk_refusal_for(&named), None);
 }

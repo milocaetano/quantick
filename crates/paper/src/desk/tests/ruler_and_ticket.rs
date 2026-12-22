@@ -262,7 +262,6 @@ fn the_trade_bar_says_why_it_is_locked_and_keeps_faces_short() {
     );
     account.set_instrument_money(book);
     let mut risk = account.risk_settings().clone();
-    risk.lock = true;
     risk.basis = crate::risk_sizing::RiskBasis::Amount;
     risk.amount = Decimal::from(1);
     account.set_risk_settings(risk);
