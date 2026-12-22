@@ -200,6 +200,19 @@ where
     }
 }
 
+/// The palette lent to a call: this window's, always.
+impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>>
+    for Option<Box<dyn MarketPaletteOwner + 'a>>
+where
+    S::Pane: PaneRecordRead,
+    S::Flow: ConfigDoor,
+    C: WindowChrome<S> + ArrangementChrome<S> + 'a,
+{
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        Some(Box::new(owners))
+    }
+}
+
 /// The palette's tab moves, over the workspace's own arrangement.
 impl<S: TabShell + 'static, C> MarketTabs for &mut WorkspaceOwners<'_, S, C>
 where
