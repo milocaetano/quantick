@@ -49,6 +49,31 @@ fn a_bad_colour_a_long_glyph_or_a_key_matching_nothing_is_refused() {
     }
 }
 
+/// Every malformed colour is refused by name; a good one reads the same in
+/// either case.
+#[test]
+fn an_icon_colour_is_a_hash_and_six_hex_digits() {
+    let coloured = |colour: &str| {
+        feed(&format!(
+            "{{ \"WIN*\" = {{ glyph = \"W\", colour = \"{colour}\" }} }}"
+        ))
+    };
+    for bad in [
+        "#+1+2+3", "#zz3031", "#d6303", "#d630311", "d63031", "#d63é1",
+    ] {
+        let feed = coloured(bad);
+        assert_eq!(feed.asset_icon("WINZ26"), None, "{bad}");
+        let error = feed.validate_icons().unwrap_err().to_string();
+        let refusal = format!("the icon colour '{bad}', which is not #RRGGBB");
+        assert!(error.contains(&refusal), "{error}");
+    }
+    for good in ["#AB12EF", "#ab12ef"] {
+        let feed = coloured(good);
+        assert!(feed.validate_icons().is_ok(), "{good}");
+        assert_eq!(feed.asset_icon("WINZ26"), Some(("W", [0xAB, 0x12, 0xEF])));
+    }
+}
+
 /// A searched market the feed does not list, BTCBRL beside BTCUSDT,
 /// wears its asset's icon from the shipped family key.
 #[test]
