@@ -10,6 +10,7 @@ use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::*;
+use crate::report::SourceFilter;
 use crate::report::sessions::SessionInfo;
 use crate::report::{HistoryRow, LoadedHistory};
 
@@ -118,14 +119,14 @@ fn a_view_change_sets_what_it_names_and_says_whether_anything_moved() {
     let mut view = LedgerView::default();
     let day = CivilDate::from_ms(DAY_START, UTC);
     let change = LedgerViewChange {
-        source: Some(SourceFilter::Replay),
+        source: Some(SourceFilter::Replay.into()),
         range: Some(Some(DateRange::new(day, day))),
         search: Some("#msc".to_owned()),
         fold: vec![(key("a.csv"), true)],
         ..LedgerViewChange::default()
     };
     assert!(view.apply(&change));
-    assert_eq!(view.filter.source, SourceFilter::Replay);
+    assert_eq!(view.filter.source, SourceFilter::Replay.into());
     assert_eq!(view.filter.search, "#msc");
     assert!(view.folded.contains(&key("a.csv")));
     assert!(!view.apply(&change), "the same change again moves nothing");
