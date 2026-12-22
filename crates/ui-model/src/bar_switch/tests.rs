@@ -226,3 +226,29 @@ fn invalid_click_and_empty_enter_are_noops_and_abandonment_closes() {
     );
     assert!(state.open().is_none());
 }
+
+/// Every rule the switch can offer reaches its pane through the call's
+/// spelling: the spec it sends parses back to the row the trader picked.
+#[test]
+fn every_offered_rule_survives_the_call_spec_round_trip() {
+    let suffixes = ["", "s", "m", "h", "d", "w", "mo", "r", "t", "v", "k"];
+    for number in [1, 2, 5, 15, 30, 50, 60, 100, 500, 2000, 100_000] {
+        for suffix in suffixes {
+            let query = format!("{number}{suffix}");
+            for config in BUILTIN_BARS.quick_matches(&query) {
+                let request = BarSwitchRequest {
+                    tab: 7,
+                    side: PaneSide::Time(1),
+                    config,
+                };
+                let call = request.call();
+                assert_eq!(call.id, BAR_SPEC_CAPABILITY_ID, "{query}");
+                let input: BarSpecInput = serde_json::from_value(call.input).unwrap();
+                assert_eq!(input.target.tab_id, Some(WireU64::new(7)), "{query}");
+                assert_eq!(input.pane.get(), 2, "{query}");
+                let parsed = BUILTIN_BARS.parse(&input.spec);
+                assert_eq!(parsed.ok(), Some(config), "{query} as {}", input.spec);
+            }
+        }
+    }
+}

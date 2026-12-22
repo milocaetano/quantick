@@ -188,27 +188,12 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
     Ok(id)
 }
 
-/// One presented frame: drop a stale chart, run the view's or the model's
-/// queued command, then deliver a finished reply. Returns the command's refusal.
-pub fn frame(
-    state: &mut State,
-    provider: &mut impl Provider,
-    chart: &mut impl Chart,
-    command: Option<Command>,
-    effect: Option<Effects>,
-) -> Result<(), ControlError> {
+/// One presented frame: drop a stale chart, then deliver a finished reply.
+pub fn frame(state: &mut State, provider: &mut impl Provider, chart: &mut impl Chart) {
     retarget(state, provider, chart);
-    let command = command.or(match effect {
-        Some(Effects::Dispatch(c)) => Some(c),
-        _ => None,
-    });
-    let refused = command
-        .map(|command| dispatch(state, provider, chart, Intent::Command(command)))
-        .and_then(Result::err);
     if let Some((revision, reply)) = provider.poll() {
         let _ = dispatch(state, provider, chart, Intent::Replied { revision, reply });
     }
-    refused.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]
