@@ -11,22 +11,23 @@
 //! click takes, so the chart marks and centres on it as it does for a click.
 
 use crate::JournalAccess;
-use crate::call::parse;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::{Family, Lend};
+use crate::trade::PaperOwner;
 use quantick_control::{
-    envelope::ActorContext,
     error::{ControlError, codes},
     registry::RegistryError,
     wire::{WireU64, canonical_decimal},
 };
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::{admission::known_error, journal::NewEvent};
 use quantick_control_wire::journal_sessions::{
-    JOURNAL_DELETE, JOURNAL_EXPAND, JOURNAL_PICK, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
-    JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput, JournalExpandInput, JournalLedgerView,
-    JournalOpenedTrade, JournalPickInput, JournalPickResult, JournalSessionSnapshot,
-    JournalSessionsInput, JournalSessionsResult, JournalSourceFilter, JournalTaggedTrade,
-    MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
+    JOURNAL_DELETE, JOURNAL_DELETE_CAPABILITY_ID, JOURNAL_EXPAND, JOURNAL_EXPAND_CAPABILITY_ID,
+    JOURNAL_PICK, JOURNAL_PICK_CAPABILITY_ID, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
+    JOURNAL_SESSIONS_CAPABILITY_ID, JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput,
+    JournalExpandInput, JournalLedgerView, JournalOpenedTrade, JournalPickInput, JournalPickResult,
+    JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult, JournalSourceFilter,
+    JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
 };
 use quantick_control_wire::session::MODULE_ID;
 use quantick_engine::civil::{DateRange, parse_iso_date};
@@ -40,79 +41,81 @@ use quantick_paper::report::sessions::{
     LedgerFilter, SessionInfo, SessionKey, TradeRef, live_keys, source_word, summarize_sessions,
 };
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::notify::NotifyAccess;
-use crate::trade::{PaperHost, PaperOwner};
-use quantick_control_host::actions::ActionRegistry;
+/// The Trades ledger family: these calls and `session.report.open` borrow
+/// the window's [`PaperOwner`] for their length.
+pub struct Ledger;
 
-/// Dock both capabilities. An edit journals through the access the notify
-/// handlers journal through, on its clock. Both act on the trader's trades
-/// journal, which no tape owns: a replay's control trace never records them,
-/// and a replay never renames, tags or deletes a session by itself.
-pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
-where
-    H: PaperHost + ?Sized,
-    A: NotifyAccess,
-{
-    registry.register_outside_replay(
-        spec_descriptor::<JournalSessionsInput, JournalSessionsResult>(&JOURNAL_SESSIONS),
-        journal_sessions,
-    )?;
-    registry.register_outside_replay(
-        spec_descriptor::<JournalDeleteInput, JournalSessionsResult>(&JOURNAL_DELETE),
-        journal_delete,
-    )?;
-    dock_call::<JournalExpandInput, _, _>(registry)?;
-    // A pick is the trader's view of the ledger: no tape owns it either.
-    registry.register_outside_replay(
-        spec_descriptor::<JournalPickInput, JournalPickResult>(&JOURNAL_PICK),
-        journal_pick,
-    )
+impl Family for Ledger {
+    type Lent<'a> = Box<dyn PaperOwner + 'a>;
 }
 
-fn journal_pick<H: PaperHost + ?Sized, A: NotifyAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: JournalPickInput = parse(value)?;
-    if input.journaled_trade.is_some() && input.paper_trade_row.is_some() {
-        return Err(ControlError::invalid_request(
-            "name either journaled_trade or paper_trade_row, not both",
+/// Dock the four calls. They act on the trader's trades journal, which no
+/// tape owns: a replay's control trace never records them, and a replay
+/// never renames, tags, deletes or picks by itself.
+///
+/// # Errors
+/// A capability already docked.
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    H: Lend<Ledger> + ?Sized,
+    A: JournalAccess,
+{
+    dock_call::<JournalSessionsInput, H, A>(registry)?;
+    dock_call::<JournalDeleteInput, H, A>(registry)?;
+    dock_call::<JournalExpandInput, H, A>(registry)?;
+    dock_call::<JournalPickInput, H, A>(registry)
+}
+
+/// `session.journal.pick`: a ledger row picked through the transition a row
+/// click takes.
+impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalPickInput {
+    type Input = Self;
+    type Answer = JournalPickResult;
+    const SPEC: CallSpec = CallSpec::untraced(JOURNAL_PICK);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<JournalPickResult, ControlError> {
+        if input.journaled_trade.is_some() && input.paper_trade_row.is_some() {
+            return Err(ControlError::invalid_request(
+                "name either journaled_trade or paper_trade_row, not both",
+            ));
+        }
+        let trade = input.journaled_trade.as_ref();
+        let session = trade.map(|trade| key(&trade.session)).transpose()?;
+        let pick = match (trade.zip(session.as_ref()), input.paper_trade_row) {
+            (Some((trade, session)), _) => Some(ChartPick::Journaled(
+                session,
+                TradeRef {
+                    opened_ms: trade.opened_unix_ms,
+                    closed_ms: trade.closed_unix_ms,
+                    nth: trade.nth,
+                },
+            )),
+            (None, Some(row)) => Some(ChartPick::Session(
+                usize::try_from(row.get()).map_err(|_| pick_refusal(PickRefusal::UnknownTrade))?,
+            )),
+            (None, None) => None,
+        };
+        let centred = host.lend().pick_ledger_trade(pick).map_err(pick_refusal)?;
+        let result = JournalPickResult {
+            journaled_trade: input.journaled_trade,
+            paper_trade_row: input.paper_trade_row,
+            centred,
+        };
+        let payload = json!({ "journal_pick": crate::call::answer(&result)? });
+        cx.access.record_event(NewEvent::by(
+            MODULE_ID,
+            JOURNAL_PICK_EVENT_KIND,
+            cx.actor,
+            payload,
         ));
+        Ok(result)
     }
-    let trade = input.journaled_trade.as_ref();
-    let session = trade.map(|trade| key(&trade.session)).transpose()?;
-    let pick = match (trade.zip(session.as_ref()), input.paper_trade_row) {
-        (Some((trade, session)), _) => Some(ChartPick::Journaled(
-            session,
-            TradeRef {
-                opened_ms: trade.opened_unix_ms,
-                closed_ms: trade.closed_unix_ms,
-                nth: trade.nth,
-            },
-        )),
-        (None, Some(row)) => Some(ChartPick::Session(
-            usize::try_from(row.get()).map_err(|_| pick_refusal(PickRefusal::UnknownTrade))?,
-        )),
-        (None, None) => None,
-    };
-    let centred = host.paper().pick_ledger_trade(pick).map_err(pick_refusal)?;
-    let result = JournalPickResult {
-        journaled_trade: input.journaled_trade,
-        paper_trade_row: input.paper_trade_row,
-        centred,
-    };
-    let payload = json!({ "journal_pick": crate::call::answer(&result)? });
-    access.record_event(NewEvent::by(
-        MODULE_ID,
-        JOURNAL_PICK_EVENT_KIND,
-        actor,
-        payload,
-    ));
-    crate::call::answer(&result)
 }
 
 /// A pick's refusal, its stable `details.code` beside the control code.
@@ -137,8 +140,82 @@ fn pick_refusal(refusal: PickRefusal) -> ControlError {
     error
 }
 
-/// A grouped row's click: the view it changes belongs to no tape.
-impl<H: PaperHost + ?Sized> Call<H> for JournalExpandInput {
+/// `session.journal.set`: list through the ledger's filter, set its view,
+/// rename or tag.
+impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalSessionsInput {
+    type Input = Self;
+    type Answer = JournalSessionsResult;
+    const SPEC: CallSpec = CallSpec::untraced(JOURNAL_SESSIONS);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<JournalSessionsResult, ControlError> {
+        let mut owner = host.lend();
+        let paper = &mut *owner;
+        let edit = match input {
+            Self::List {
+                source,
+                from,
+                to,
+                search,
+                symbol,
+            } => {
+                let filter = LedgerFilter {
+                    source: source_filter(source.unwrap_or_default()),
+                    range: date_range(from.as_deref(), to.as_deref())?,
+                    search: search.unwrap_or_default(),
+                };
+                return Ok(list(paper, &filter, symbol.as_deref()));
+            }
+            Self::View {
+                clear,
+                source,
+                from,
+                to,
+                search,
+                fold,
+            } => {
+                let change = LedgerViewChange {
+                    clear,
+                    source: source.map(source_filter),
+                    range: date_range(from.as_deref(), to.as_deref())?.map(Some),
+                    search,
+                    fold: fold
+                        .iter()
+                        .map(|fold| Ok((key(&fold.session)?, fold.folded)))
+                        .collect::<Result<_, ControlError>>()?,
+                    ..LedgerViewChange::default()
+                };
+                return view(paper, cx, &change);
+            }
+            Self::Rename { session, name } => JournalEdit::Rename {
+                session: key(&session)?,
+                name,
+            },
+            Self::Tag {
+                session,
+                opened_unix_ms,
+                closed_unix_ms,
+                nth,
+                tags,
+            } => JournalEdit::Tag {
+                session: key(&session)?,
+                trade: TradeRef {
+                    opened_ms: opened_unix_ms,
+                    closed_ms: closed_unix_ms,
+                    nth,
+                },
+                tags,
+            },
+        };
+        run_edit(paper, cx, &edit)
+    }
+}
+
+/// `session.journal.expand`: a grouped row's click.
+impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalExpandInput {
     type Input = Self;
     type Answer = JournalSessionsResult;
     const SPEC: CallSpec = CallSpec::untraced(JOURNAL_EXPAND);
@@ -157,100 +234,34 @@ impl<H: PaperHost + ?Sized> Call<H> for JournalExpandInput {
             expand: vec![(position, input.expanded)],
             ..LedgerViewChange::default()
         };
-        view(&mut *host.paper(), cx.access, cx.actor, &change)
+        view(&mut *host.lend(), cx, &change)
     }
 }
 
-fn journal_sessions<H: PaperHost + ?Sized, A: NotifyAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let mut owner = host.paper();
-    let paper = &mut *owner;
-    let input: JournalSessionsInput = parse(value)?;
-    let edit = match input {
-        JournalSessionsInput::List {
-            source,
-            from,
-            to,
-            search,
-            symbol,
-        } => {
-            let filter = LedgerFilter {
-                source: source_filter(source.unwrap_or_default()),
-                range: date_range(from.as_deref(), to.as_deref())?,
-                search: search.unwrap_or_default(),
-            };
-            return crate::call::answer(&list(paper, &filter, symbol.as_deref()));
-        }
-        JournalSessionsInput::View {
-            clear,
-            source,
-            from,
-            to,
-            search,
-            fold,
-        } => {
-            let change = LedgerViewChange {
-                clear,
-                source: source.map(source_filter),
-                range: date_range(from.as_deref(), to.as_deref())?.map(Some),
-                search,
-                fold: fold
-                    .iter()
-                    .map(|fold| Ok((key(&fold.session)?, fold.folded)))
-                    .collect::<Result<_, ControlError>>()?,
-                ..LedgerViewChange::default()
-            };
-            return crate::call::answer(&view(paper, access, actor, &change)?);
-        }
-        JournalSessionsInput::Rename { session, name } => JournalEdit::Rename {
-            session: key(&session)?,
-            name,
-        },
-        JournalSessionsInput::Tag {
-            session,
-            opened_unix_ms,
-            closed_unix_ms,
-            nth,
-            tags,
-        } => JournalEdit::Tag {
-            session: key(&session)?,
-            trade: TradeRef {
-                opened_ms: opened_unix_ms,
-                closed_ms: closed_unix_ms,
-                nth,
-            },
-            tags,
-        },
-    };
-    run_edit(paper, access, actor, &edit)
-}
+/// `session.journal.delete`: move a saved session out of the journal.
+impl<H: Lend<Ledger> + ?Sized> Call<H> for JournalDeleteInput {
+    type Input = Self;
+    type Answer = JournalSessionsResult;
+    const SPEC: CallSpec = CallSpec::untraced(JOURNAL_DELETE);
 
-fn journal_delete<H: PaperHost + ?Sized, A: NotifyAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let mut owner = host.paper();
-    let paper = &mut *owner;
-    let input: JournalDeleteInput = parse(value)?;
-    let edit = JournalEdit::Delete {
-        session: key(&input.session)?,
-    };
-    run_edit(paper, access, actor, &edit)
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<JournalSessionsResult, ControlError> {
+        let edit = JournalEdit::Delete {
+            session: key(&input.session)?,
+        };
+        run_edit(&mut *host.lend(), cx, &edit)
+    }
 }
 
 /// One edit through the window, read back and journaled.
-fn run_edit<A: NotifyAccess>(
+fn run_edit<A: JournalAccess>(
     paper: &mut dyn PaperOwner,
-    access: &mut A,
-    actor: &ActorContext,
+    cx: &mut CallCx<'_, A>,
     edit: &JournalEdit,
-) -> Result<Value, ControlError> {
+) -> Result<JournalSessionsResult, ControlError> {
     let outcome = paper.edit_journal(edit).map_err(refusal)?;
     let scope = paper.journal_scope();
     let tz = paper.journal_timezone();
@@ -286,15 +297,14 @@ fn run_edit<A: NotifyAccess>(
             }
         }
     };
-    journal_event(access, actor, &result)?;
-    crate::call::answer(&result)
+    journal_event(cx, &result)?;
+    Ok(result)
 }
 
 /// Set or read the active ledger's view; a change that moved it journals.
 fn view<A: JournalAccess>(
     paper: &mut dyn PaperOwner,
-    access: &mut A,
-    actor: &ActorContext,
+    cx: &mut CallCx<'_, A>,
     change: &LedgerViewChange,
 ) -> Result<JournalSessionsResult, ControlError> {
     let ledger = paper.active_desk_mut().map(|desk| desk.ledger_view(change));
@@ -313,21 +323,20 @@ fn view<A: JournalAccess>(
         ..answer("view", changed)
     };
     if changed {
-        journal_event(access, actor, &result)?;
+        journal_event(cx, &result)?;
     }
     Ok(result)
 }
 
 fn journal_event<A: JournalAccess>(
-    access: &mut A,
-    actor: &ActorContext,
+    cx: &mut CallCx<'_, A>,
     result: &JournalSessionsResult,
 ) -> Result<(), ControlError> {
     let payload = json!({ "journal_session": crate::call::answer(result)? });
-    access.record_event(NewEvent::by(
+    cx.access.record_event(NewEvent::by(
         MODULE_ID,
         JOURNAL_SESSIONS_EVENT_KIND,
-        actor,
+        cx.actor,
         payload,
     ));
     Ok(())
@@ -530,7 +539,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             Source::Authored,
             "the Trades tab source pills, date picker and search box",
         )],
-        mapping: Mapping::Capabilities(&["session.journal.set"]),
+        mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.delete",
@@ -540,21 +549,21 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             Source::Authored,
             "the Trades tab session menu and Del over the ledger",
         )],
-        mapping: Mapping::Capabilities(&["session.journal.delete"]),
+        mapping: Mapping::Capabilities(&[JOURNAL_DELETE_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.fold",
         title: "Fold a trading session shut inside its day, or open it",
         reach: "a session row's caret in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab session row caret")],
-        mapping: Mapping::Capabilities(&["session.journal.set"]),
+        mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.expand",
         title: "Open a trade with several exits to one line per exit, or close it",
         reach: "a grouped trade row's click in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab grouped trade row click")],
-        mapping: Mapping::Capabilities(&["session.journal.expand"]),
+        mapping: Mapping::Capabilities(&[JOURNAL_EXPAND_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.rename",
@@ -564,14 +573,14 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             Source::Authored,
             "the Trades tab session menu and F2 over the ledger",
         )],
-        mapping: Mapping::Capabilities(&["session.journal.set"]),
+        mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.pick",
         title: "Pick a trade in the ledger: the chart marks it and centres on it",
         reach: "a trade row's click in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab trade row click")],
-        mapping: Mapping::Capabilities(&["session.journal.pick"]),
+        mapping: Mapping::Capabilities(&[JOURNAL_PICK_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.tag",
@@ -581,7 +590,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             Source::Authored,
             "the Trades tab tag strip and # over the ledger",
         )],
-        mapping: Mapping::Capabilities(&["session.journal.set"]),
+        mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
 ];
 

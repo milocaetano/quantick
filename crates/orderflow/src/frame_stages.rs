@@ -20,7 +20,8 @@ pub enum FrameStage {
     Request,
     /// Unpublished prints overlaid on the published frame
     /// ([`PaneTape::complete_frame`](crate::pane_tape::PaneTape::complete_frame)).
-    /// Its primitives are the pending prints.
+    /// It counts no primitives: a pending print the worker publishes leaves
+    /// for the frame that draws it, which a count would read as a blink.
     PendingTape,
     /// The frame's bubbles placed once, for the depth pass to carve around.
     BubblePlacement,

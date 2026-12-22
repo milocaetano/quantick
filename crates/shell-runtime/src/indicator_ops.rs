@@ -2,6 +2,7 @@
 //! [`WorkspaceRuntime`].
 use std::sync::mpsc::Receiver;
 
+use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart_interaction::pane::PaneSide;
@@ -60,19 +61,43 @@ pub fn toolbar_act<S: TabShell>(
     runtime: &mut WorkspaceRuntime<S>,
     action: &ToolbarAction,
 ) -> Option<HandIndicator> {
-    let (tab, side) = (
+    let at = (
         runtime.tabs.active_id(),
         runtime.active_tab().focused_side(),
     );
-    let pane = runtime.active_tab().focused_pane();
+    let slot = SlotId;
+    match *action {
+        ToolbarAction::AddNative(id) => {
+            let pane_id = runtime.active_tab().focused_pane().id;
+            Some(HandIndicator::Call(native::add(at.0, pane_id, id)))
+        }
+        ToolbarAction::ToggleIndicatorHidden(s) => {
+            pane_act(runtime, at, LegendAction::ToggleHidden(slot(s)))
+        }
+        ToolbarAction::RemoveIndicator(s) => pane_act(runtime, at, LegendAction::Remove(slot(s))),
+        _ => None,
+    }
+}
+
+/// What a legend row's eye or close, or the pane menu's hide row, runs on
+/// pane `side` of `tab`: the call an agent reaches for the same act, or the
+/// layout edit no call expresses. `None` for any other legend action.
+pub fn pane_act<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    (tab, side): (u64, PaneSide),
+    action: LegendAction,
+) -> Option<HandIndicator> {
+    let pane = runtime.tabs.by_id(tab)?.pane(side);
     let pane_id = pane.id;
     let registry = &runtime.indicators.registry;
     let saved = |slot: u64| registry.layout_slots_at(tab, side).contains(&SlotId(slot));
-    let call = match *action {
-        ToolbarAction::AddNative(id) => native::add(tab, pane_id, id),
-        ToolbarAction::ToggleIndicatorHidden(slot) => {
-            let mut views = pane.indicators.all().iter();
-            let view = views.find(|view| view.slot.0 == slot);
+    let call = match action {
+        LegendAction::ToggleHidden(SlotId(slot)) => {
+            let view = pane
+                .indicators
+                .all()
+                .iter()
+                .find(|view| view.slot.0 == slot);
             match view {
                 Some(view) if saved(slot) && view.error.is_none() => {
                     let op = SlotOp::SetHidden {
@@ -81,17 +106,22 @@ pub fn toolbar_act<S: TabShell>(
                     native::set_slot(tab, pane_id, slot, op)
                 }
                 _ => {
-                    let hide = LegendAction::ToggleHidden(SlotId(slot));
-                    let outcome = apply_legend_action(runtime, tab, side, hide);
-                    let LegendOutcome::Edit(edit) = outcome else {
+                    let LegendOutcome::Edit(edit) = apply_legend_action(runtime, tab, side, action)
+                    else {
                         return None;
                     };
                     return Some(HandIndicator::Edit(edit));
                 }
             }
         }
-        ToolbarAction::RemoveIndicator(slot) => {
-            let target = runtime.target_slot(SlotId(slot));
+        LegendAction::Remove(SlotId(slot)) => {
+            let target = TabSlot {
+                workspace: runtime.id(),
+                pane: pane_id,
+                tab,
+                side,
+                slot: SlotId(slot),
+            };
             let operator = registry.operator_target(slot);
             if saved(slot) {
                 native::set_slot(tab, pane_id, slot, SlotOp::Remove {})
@@ -104,6 +134,21 @@ pub fn toolbar_act<S: TabShell>(
         _ => return None,
     };
     Some(HandIndicator::Call(call))
+}
+
+/// What a legend action on pane `side` of `tab` does: the outcome the
+/// window settles, and the call an eye or a close runs as the trader's hand,
+/// in place of the layout edit it would otherwise make directly.
+pub fn legend_step<S: TabShell>(
+    runtime: &mut WorkspaceRuntime<S>,
+    at: (u64, PaneSide),
+    action: LegendAction,
+) -> (LegendOutcome, Option<Invoke>) {
+    match pane_act(runtime, at, action) {
+        Some(HandIndicator::Call(call)) => (LegendOutcome::None, Some(call)),
+        Some(HandIndicator::Edit(edit)) => (LegendOutcome::Edit(edit), None),
+        None => (apply_legend_action(runtime, at.0, at.1, action), None),
+    }
 }
 
 /// Validate `change`'s target, forward any worker command, and return any

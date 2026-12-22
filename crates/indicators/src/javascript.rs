@@ -1,18 +1,34 @@
-//! A JavaScript indicator: `meta`, `params` and an `onBar` hook that returns
-//! plot values, run on the engine the shell lends through [`ScriptRuntime`].
+//! The one host for JavaScript indicators, alarms and strategies: Pine's
+//! model, written in plain JavaScript, run on the engine the shell lends
+//! through [`ScriptRuntime`].
 //!
-//! The contract is `quantick.d.ts`, beside the port. Prices cross as decimal
-//! strings, and so do the plot values coming back, so no JSON float parse
-//! rounds them; the state crosses as the JSON text the script's own engine
-//! wrote, which the host keeps and never parses.
+//! # Contract
 //!
-//! History is committed in batches: one hook call runs `onBar` over up to
-//! [`BATCH_BARS`] bars inside the engine, so a warmup over thousands of bars
-//! crosses to the engine's thread once per batch, not once per bar. A batch
-//! that faults is run again one bar per call on a fresh load, and the
-//! indicator stays at one bar per call: a script too heavy for a batch still
-//! gets each bar's whole budget and deadline, and a fault names its bar.
+//! The script is `quantick.d.ts`, beside the port. The host wraps its source
+//! in one function and loads it before `javascript/prelude.js`, which gives it
+//! Pine's names: `indicator()` or `strategy()`, `input.*`, the series, `state`,
+//! `plot`, `alert` and `ta.*`. The body runs once with an empty window to read
+//! the declaration, the inputs and the plots, then once per closed bar.
+//!
+//! - **The series live in the JS heap.** Each call pushes only its new bars
+//!   onto a 500-bar window; the host keeps a copy and resends it after a fresh
+//!   load, so a reload gives the same rows.
+//! - **The host owns the state.** `state` crosses as JSON text on every bar.
+//! - **Bounded work.** Each bar of a call gets [`BAR_FUEL`]; history commits
+//!   in batches of [`BATCH_BARS`], and a batch that faults is run again one
+//!   bar per call on a fresh load, so a heavy script still gets each bar's
+//!   whole budget and the shell's deadline.
+//! - **Faults name the trader's line** when the engine knows it: [`JsError`]
+//!   reads `CODE line N: ...`. A runaway names none.
+//!
+//! [`JsScript`] is the run every consumer shares; [`JsIndicator`] draws it on
+//! the chart, and `strategy` arms it as an alarm or a strategy.
 
+use std::collections::VecDeque;
+use std::fmt;
+use std::str::FromStr;
+
+use quantick_engine::Side;
 use serde_json::{Map, Value, json};
 
 use crate::bar::IndicatorBar;
@@ -22,140 +38,489 @@ use crate::native::{AVWAP_COLOR, CVD_COLOR, EMA_COLOR, PLOT_WIDTH_PT};
 use crate::output::{PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame, Rgba8};
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
-/// What one load or one hook call may spend: the alarm and strategy hooks'
-/// budget, which ADR 0005 measured, once for each bar of a [`BATCH_BARS`]
-/// batch, so a batch never runs out of fuel where its bars one by one would
-/// not. Every call keeps the host's deadline.
-pub const INDICATOR_LIMITS: ScriptLimits = ScriptLimits {
-    fuel: 8 * BATCH_BARS as u64,
+/// The work one bar may spend. QuickJS polls its fuel once every ten
+/// thousand branches and calls, so this is about 80,000: room for a body that
+/// walks its 500 bars a few times. On a release build the slowest interpreted
+/// runaway measured spends it in about 20 ms; ADR 0005's addenda record the
+/// numbers.
+pub const BAR_FUEL: u64 = 8;
+
+/// What a load may spend, and the heap every script gets, which holds a
+/// 500-bar window many times over.
+pub const LIMITS: ScriptLimits = ScriptLimits {
+    fuel: BAR_FUEL,
     memory_bytes: 4 * 1024 * 1024,
 };
 
-/// The most bars one hook call commits. A plain moving average spends a few
-/// microseconds a bar, so a batch stays far inside the 20 ms deadline and the
-/// fuel; a heavier script falls back to one bar per call.
+/// The most bars one call commits. A plain moving average spends a few
+/// microseconds a bar, so a batch stays far inside the 20 ms deadline.
 pub const BATCH_BARS: usize = 64;
+
+/// How many bars back a series reaches: `close[499]` is the oldest.
+pub const WINDOW_BARS: usize = 500;
+
+const PRELUDE: &str = include_str!("javascript/prelude.js");
+
+/// The wrapper's first line, so the trader's line `N` is loaded line `N + 1`.
+const BODY_OPEN: &str = "function __quantickBody() { \"use strict\";\n";
+
+const DECLARE: &str = "__quantickDeclare";
+const RUN: &str = "__quantickRun";
 
 /// The plot colours, in declaration order, repeating.
 const PLOT_COLORS: [Rgba8; 3] = [EMA_COLOR, CVD_COLOR, AVWAP_COLOR];
 
-const DECLARATIONS: &str = "__quantickIndicatorDeclarations";
-const RUN: &str = "__quantickIndicatorRun";
+/// What a script declares itself as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptKind {
+    /// `indicator()`: draws, and its alerts only ring.
+    Indicator,
+    /// `strategy()`: an alert's side is an entry intent.
+    Strategy,
+}
 
-/// The host's hooks, appended to every source. A top-level `const` is not a
-/// property of the global object, so the host asks functions compiled in the
-/// same scope. Numbers come back as text, which Rust parses exactly.
-const HOST_SOURCE: &str = r"
-;function __quantickIndicatorDeclarations() {
-  const declared = typeof params === 'undefined' ? null : params;
-  const listed = declared !== null && typeof declared === 'object' && !Array.isArray(declared);
-  return {
-    meta: typeof meta === 'undefined' ? null : meta,
-    params: !listed ? declared : Object.keys(declared).map((name) => {
-      const value = declared[name];
-      const kind = Number.isInteger(value) ? 'integer' : typeof value;
-      return [name, kind, typeof value === 'number' ? String(value) : value];
-    }),
-    onBar: typeof onBar === 'function',
-  };
+/// What the body declared on its first run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Declaration {
+    pub kind: ScriptKind,
+    pub title: String,
+    pub overlay: bool,
+    /// Each `input.*`, in call order: the edit form.
+    pub inputs: Vec<InputSpec>,
+    /// Each `plot` title, in call order.
+    pub plots: Vec<String>,
 }
-function __quantickIndicatorPlots(plots) {
-  if (plots === null || typeof plots !== 'object' || Array.isArray(plots)) return plots;
-  return Object.fromEntries(Object.entries(plots).map(([name, value]) => [
-    name,
-    typeof value === 'number' ? String(value)
-      : value === null || value === undefined ? null : { not: typeof value },
-  ]));
-}
-function __quantickIndicatorRun(input) {
-  let state = input.state === null ? null : JSON.parse(input.state);
-  const results = input.bars.map(({ index, bar }) => {
-    const result = onBar({ index, time: bar.closeTime, bar, params: input.params, state });
-    const isObject = result !== null && typeof result === 'object' && !Array.isArray(result);
-    if (isObject && 'state' in result) state = result.state;
-    // Through JSON on every bar, as a live bar's state crosses, even one
-    // `onBar` only mutated, so a batch and one bar per call give the same rows.
-    const text = JSON.stringify(state === undefined ? null : state);
-    if (text === undefined) throw new TypeError('the state is not JSON: return an object, array, number, string or boolean');
-    state = JSON.parse(text);
-    if (result === null || result === undefined) return null;
-    if (!isObject) return { not: typeof result };
-    const { state: _, plots, ...rest } = result;
-    return { plots: __quantickIndicatorPlots(plots), rest: Object.keys(rest) };
-  });
-  return { state: JSON.stringify(state === undefined ? null : state), results };
-}
-";
 
-/// Why a JavaScript indicator does not load: a stable code and the reason.
+/// One `alert(message, { side })`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alert {
+    pub message: String,
+    pub side: Side,
+}
+
+/// What the body left for one committed bar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarOutput {
+    /// One value per declared plot; NaN draws nothing.
+    pub plots: Vec<f64>,
+    pub alerts: Vec<Alert>,
+}
+
+/// Why a script does not load or a bar does not run.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{code}: {message}")]
-pub struct LoadError {
+pub struct JsError {
+    /// The stable code: the engine's `JS_*`, or `JS_DECLARATION`.
     pub code: &'static str,
+    /// The trader's line, when the engine names one inside the body.
+    pub line: Option<usize>,
     pub message: String,
 }
 
-fn declaration(message: impl Into<String>) -> LoadError {
-    LoadError {
-        code: "JS_DECLARATION",
-        message: message.into(),
+impl fmt::Display for JsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.line {
+            Some(line) => write!(f, "{} line {line}: {}", self.code, self.message),
+            None => write!(f, "{}: {}", self.code, self.message),
+        }
     }
 }
 
-fn fault_message(hook: &str, fault: &ScriptFault) -> String {
-    format!("{}: {hook}: {fault}", fault.code())
-}
-
-/// One JavaScript indicator instance. The host keeps its state.
-pub struct JsIndicator {
+/// One loaded script and its window.
+pub struct JsScript {
     runtime: &'static dyn ScriptRuntime,
-    /// The script with [`HOST_SOURCE`] appended: what every load runs.
+    /// The wrapped body and the prelude: what every load runs.
     source: String,
-    loaded: Box<dyn Script>,
-    descriptor: IndicatorDescriptor,
-    values: Vec<InputValue>,
-    plots: PlotBuffer,
+    /// The body's line count, to tell its lines from the prelude's.
+    lines: usize,
+    /// `None` after a fault, which may leave the engine unusable.
+    loaded: Option<Box<dyn Script>>,
+    /// Whether the loaded engine's window differs from [`Self::window`].
+    resend: bool,
+    declaration: Declaration,
+    /// The inputs the body reads, by title.
+    inputs: Value,
+    window: VecDeque<Value>,
     /// The state after the last committed bar, as the script's JSON text.
     state: Option<String>,
-    /// Bars per hook call: [`BATCH_BARS`], or 1 once a batch faulted.
+    /// Bars per call: [`BATCH_BARS`], or 1 once a batch faulted.
     batch: usize,
 }
 
-impl JsIndicator {
-    /// Run `source` once on `runtime` and read what it declares, with the
-    /// params' declared values. `name` titles it when `meta.title` is absent.
+impl JsScript {
+    /// Load `source` on `runtime` and read its declaration, with every input
+    /// at its default.
     ///
     /// # Errors
     ///
-    /// The engine's fault while loading, or the first declaration the
-    /// contract does not allow.
-    pub fn load(
-        runtime: &'static dyn ScriptRuntime,
-        name: &str,
-        source: &str,
-    ) -> Result<Self, LoadError> {
-        let source = format!("{source}{HOST_SOURCE}");
-        let engine = |fault: ScriptFault| LoadError {
-            code: fault.code(),
-            message: format!("load: {fault}"),
-        };
-        let mut loaded = runtime.load(&source, INDICATOR_LIMITS).map_err(engine)?;
-        let declared = loaded.call(DECLARATIONS, &Value::Null).map_err(engine)?;
-        let descriptor = descriptor(name, &declared)?;
-        let values = descriptor
-            .inputs
-            .iter()
-            .map(InputSpec::default_value)
-            .collect();
-        Ok(Self {
+    /// The engine's fault while loading or on the declaring run, or a script
+    /// that declares neither `indicator()` nor `strategy()`.
+    pub fn load(runtime: &'static dyn ScriptRuntime, source: &str) -> Result<Self, JsError> {
+        let wrapped = format!("{BODY_OPEN}{source}\n}}\n{PRELUDE}");
+        let lines = source.lines().count().max(1);
+        let (loaded, declared) = start(runtime, &wrapped).map_err(|fault| error(&fault, lines))?;
+        let declaration = declaration(&declared)?;
+        let mut script = Self {
             runtime,
-            source,
-            loaded,
-            plots: PlotBuffer::for_plots(&descriptor.plots),
-            descriptor,
-            values,
+            source: wrapped,
+            lines,
+            loaded: Some(loaded),
+            resend: false,
+            inputs: Value::Null,
+            declaration,
+            window: VecDeque::new(),
             state: None,
             batch: BATCH_BARS,
+        };
+        let defaults: Vec<_> = (script.declaration.inputs.iter())
+            .map(InputSpec::default_value)
+            .collect();
+        script.set_inputs(&defaults);
+        Ok(script)
+    }
+
+    #[must_use]
+    pub fn declaration(&self) -> &Declaration {
+        &self.declaration
+    }
+
+    /// The body reads `values`, one per declared input in order, as
+    /// [`crate::bind_by_position`] binds them.
+    pub fn set_inputs(&mut self, values: &[InputValue]) {
+        let inputs = (self.declaration.inputs.iter().zip(values))
+            .map(|(spec, value)| (spec.name().to_owned(), input_json(value)))
+            .collect::<Map<_, _>>();
+        self.inputs = Value::Object(inputs);
+    }
+
+    /// Commit `bars`, oldest first, handing `each` every bar's output in
+    /// order. `account` is the `position` and `fills` a strategy reads, as
+    /// JSON; `Null` reads flat. The fills reach the first bar only.
+    ///
+    /// # Errors
+    ///
+    /// The offset in `bars` of the bar that faulted, and why; the bars before
+    /// it stay committed.
+    pub fn run(
+        &mut self,
+        bars: &[IndicatorBar],
+        account: &Value,
+        mut each: impl FnMut(BarOutput),
+    ) -> Result<(), (usize, JsError)> {
+        let later = json!({ "position": account.get("position") });
+        let mut done = 0;
+        while done < bars.len() {
+            let take = self.batch.min(bars.len() - done);
+            let rows: Vec<Value> = bars[done..done + take].iter().map(row).collect();
+            // Only the call that runs the first bar reads the account's fills.
+            let account = if done == 0 { account } else { &later };
+            let (outputs, state) = match self.call(&rows, account, false) {
+                Ok(ran) => ran,
+                Err(_) if take > 1 => {
+                    self.batch = 1;
+                    continue;
+                }
+                Err(error) => return Err((done, error)),
+            };
+            for (row, output) in rows.into_iter().zip(outputs) {
+                self.window.push_back(row);
+                if self.window.len() > WINDOW_BARS {
+                    self.window.pop_front();
+                }
+                each(output);
+            }
+            self.state = Some(state);
+            done += take;
+        }
+        Ok(())
+    }
+
+    /// The plots the body draws for the forming bar `bar`, which is not kept.
+    ///
+    /// # Errors
+    ///
+    /// Why the body did not run.
+    pub fn preview(&mut self, bar: &IndicatorBar) -> Result<Vec<f64>, JsError> {
+        let (outputs, _) = self.call(&[row(bar)], &Value::Null, true)?;
+        Ok(outputs
+            .into_iter()
+            .next()
+            .map(|output| output.plots)
+            .unwrap_or_default())
+    }
+
+    /// The series was rebuilt: no bar is committed.
+    pub fn reset(&mut self) {
+        self.window.clear();
+        self.state = None;
+        self.resend = true;
+        self.batch = BATCH_BARS;
+    }
+
+    /// One call over `rows` from the committed state; a fresh load first
+    /// when the last call faulted.
+    fn call(
+        &mut self,
+        rows: &[Value],
+        account: &Value,
+        preview: bool,
+    ) -> Result<(Vec<BarOutput>, String), JsError> {
+        let mut loaded = match self.loaded.take() {
+            Some(loaded) => loaded,
+            None => {
+                self.resend = true;
+                start(self.runtime, &self.source)
+                    .map_err(|fault| error(&fault, self.lines))?
+                    .0
+            }
+        };
+        let mut input = json!({
+            "bars": rows,
+            "state": self.state,
+            "inputs": self.inputs,
+            "position": account.get("position"),
+            "fills": account.get("fills"),
+            "preview": preview,
+        });
+        if self.resend {
+            input["window"] = Value::Array(self.window.iter().cloned().collect());
+        }
+        let bars = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+        let fuel = BAR_FUEL.saturating_mul(bars + u64::from(self.resend));
+        let output = loaded
+            .call(RUN, &input, fuel)
+            .map_err(|fault| error(&fault, self.lines))?;
+        let ran = ran(&output).ok_or_else(|| JsError {
+            code: "JS_BAD_VALUE",
+            line: None,
+            message: "the host prelude answered in a shape the host does not read".to_owned(),
+        })?;
+        self.loaded = Some(loaded);
+        self.resend = false;
+        Ok(ran)
+    }
+}
+
+/// A fresh load of the wrapped source and its declaring run.
+fn start(
+    runtime: &'static dyn ScriptRuntime,
+    source: &str,
+) -> Result<(Box<dyn Script>, Value), ScriptFault> {
+    let mut loaded = runtime.load(source, LIMITS)?;
+    let declared = loaded.call(DECLARE, &Value::Null, BAR_FUEL)?;
+    Ok((loaded, declared))
+}
+
+/// An engine fault at the trader's line: the innermost frame inside the
+/// body, or the body's end for a syntax error past it, such as a missing `}`.
+fn error(fault: &ScriptFault, lines: usize) -> JsError {
+    let body = 2..=lines + 1;
+    let inside = fault.lines().iter().find(|line| body.contains(line));
+    let line = match (inside, fault) {
+        (Some(line), _) => Some(line - 1),
+        (None, ScriptFault::Syntax { .. }) if !fault.lines().is_empty() => Some(lines),
+        (None, _) => None,
+    };
+    JsError {
+        code: fault.code(),
+        line,
+        message: fault.to_string(),
+    }
+}
+
+/// The outputs and the state text `__quantickRun` returned.
+fn ran(output: &Value) -> Option<(Vec<BarOutput>, String)> {
+    let state = output.get("state")?.as_str()?.to_owned();
+    let outputs = (output.get("results")?.as_array()?.iter())
+        .map(|result| {
+            let [plots, alerts] = result.as_array()?.as_slice() else {
+                return None;
+            };
+            let plots = (plots.as_array()?.iter())
+                .map(|text| {
+                    let value = text.as_str()?.parse::<f64>().ok()?;
+                    Some(if value.is_finite() { value } else { f64::NAN })
+                })
+                .collect::<Option<_>>()?;
+            let alerts = (alerts.as_array()?.iter())
+                .map(|alert| {
+                    let [message, side] = alert.as_array()?.as_slice() else {
+                        return None;
+                    };
+                    let side = match side.as_str()? {
+                        "buy" => Side::Buy,
+                        "sell" => Side::Sell,
+                        _ => return None,
+                    };
+                    let message = message.as_str()?.to_owned();
+                    Some(Alert { message, side })
+                })
+                .collect::<Option<_>>()?;
+            Some(BarOutput { plots, alerts })
+        })
+        .collect::<Option<_>>()?;
+    Some((outputs, state))
+}
+
+/// What the declaring run read, or the sentence the trader reads.
+fn declaration(declared: &Value) -> Result<Declaration, JsError> {
+    let refused = |message: &str| JsError {
+        code: "JS_DECLARATION",
+        line: None,
+        message: message.to_owned(),
+    };
+    let opened = (declared.get("declared").and_then(Value::as_object)).ok_or_else(|| {
+        refused("the script opens with neither indicator(\"Title\") nor strategy(\"Title\")")
+    })?;
+    let unread = || refused("the host prelude declared in a shape the host does not read");
+    let kind = match opened.get("kind").and_then(Value::as_str) {
+        Some("indicator") => ScriptKind::Indicator,
+        Some("strategy") => ScriptKind::Strategy,
+        _ => return Err(unread()),
+    };
+    let list = |key: &str| {
+        declared
+            .get(key)
+            .and_then(Value::as_array)
+            .ok_or_else(unread)
+    };
+    Ok(Declaration {
+        kind,
+        title: (opened.get("title").and_then(Value::as_str))
+            .ok_or_else(unread)?
+            .to_owned(),
+        overlay: (opened.get("overlay").and_then(Value::as_bool)).ok_or_else(unread)?,
+        inputs: (list("inputs")?.iter())
+            .map(input_spec)
+            .collect::<Option<_>>()
+            .ok_or_else(unread)?,
+        plots: (list("plots")?.iter())
+            .map(|title| title.as_str().map(str::to_owned))
+            .collect::<Option<_>>()
+            .ok_or_else(unread)?,
+    })
+}
+
+/// One `input.*` call as the edit form's input: the one mapping every
+/// script's form goes through. Numbers arrive as text, which parses exactly.
+fn input_spec(declared: &Value) -> Option<InputSpec> {
+    let title = declared.get("title")?.as_str()?.to_owned();
+    let name = title.clone();
+    let default = declared.get("default")?;
+    Some(match declared.get("type")?.as_str()? {
+        "int" => InputSpec::Int {
+            name,
+            title,
+            default: default.as_str()?.parse().ok()?,
+            min: bound(declared, "min")?,
+            max: bound(declared, "max")?,
+            step: None,
+            options: Vec::new(),
+        },
+        "float" => InputSpec::Float {
+            name,
+            title,
+            default: default.as_str()?.parse().ok()?,
+            min: bound(declared, "min")?,
+            max: bound(declared, "max")?,
+            step: None,
+            options: Vec::new(),
+        },
+        "bool" => InputSpec::Bool {
+            name,
+            title,
+            default: default.as_bool()?,
+        },
+        "string" => InputSpec::Str {
+            name,
+            title,
+            default: default.as_str()?.to_owned(),
+            options: Vec::new(),
+        },
+        _ => return None,
+    })
+}
+
+/// An input's `min` or `max`: `Some(None)` when absent.
+fn bound<T: FromStr>(declared: &Value, key: &str) -> Option<Option<T>> {
+    match declared.get(key) {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::String(text)) => text.parse().ok().map(Some),
+        Some(_) => None,
+    }
+}
+
+fn input_json(value: &InputValue) -> Value {
+    match value {
+        InputValue::Int(value) => json!(value),
+        InputValue::Float(value) => json!(value),
+        InputValue::Bool(value) => json!(value),
+        InputValue::Str(value) => json!(value),
+        // Never declared by a script.
+        InputValue::Color(_) | InputValue::Source(_) => Value::Null,
+    }
+}
+
+/// A bar as the prelude pushes it, in the series' order; `null` is `NaN`.
+fn row(bar: &IndicatorBar) -> Value {
+    json!([
+        bar.open,
+        bar.high,
+        bar.low,
+        bar.close,
+        bar.volume(),
+        bar.buy_volume,
+        bar.sell_volume,
+        bar.trade_count,
+        bar.open_time,
+        bar.poc,
+    ])
+}
+
+/// A JavaScript script drawn on the chart.
+pub struct JsIndicator {
+    script: JsScript,
+    descriptor: IndicatorDescriptor,
+    values: Vec<InputValue>,
+    plots: PlotBuffer,
+}
+
+impl JsIndicator {
+    /// Load `source` on `runtime`, its inputs at their defaults.
+    ///
+    /// # Errors
+    ///
+    /// Why [`JsScript::load`] refused it.
+    pub fn load(runtime: &'static dyn ScriptRuntime, source: &str) -> Result<Self, JsError> {
+        let script = JsScript::load(runtime, source)?;
+        let declared = script.declaration();
+        let plots = (declared.plots.iter().enumerate())
+            .map(|(index, title)| PlotSpec {
+                id: PlotId::new(index),
+                title: title.clone(),
+                style: PlotStyle::Line,
+                base_color: PLOT_COLORS[index % PLOT_COLORS.len()],
+                width: PLOT_WIDTH_PT,
+                offset: 0,
+                marker: None,
+            })
+            .collect::<Vec<_>>();
+        let descriptor = IndicatorDescriptor {
+            title: declared.title.clone(),
+            short_title: None,
+            overlay: declared.overlay,
+            plots,
+            inputs: declared.inputs.clone(),
+            fills: Vec::new(),
+        };
+        Ok(Self {
+            values: descriptor
+                .inputs
+                .iter()
+                .map(InputSpec::default_value)
+                .collect(),
+            plots: PlotBuffer::for_plots(&descriptor.plots),
+            descriptor,
+            script,
         })
     }
 
@@ -163,129 +528,10 @@ impl JsIndicator {
     /// [`crate::bind_by_position`] binds them.
     #[must_use]
     pub fn with_inputs(mut self, values: Vec<InputValue>) -> Self {
+        self.script.set_inputs(&values);
         self.values = values;
         self
     }
-
-    /// The params as `onBar` reads them, by name.
-    fn params(&self) -> Value {
-        let params = (self.descriptor.inputs.iter().zip(&self.values))
-            .map(|(spec, value)| {
-                let value = match value {
-                    InputValue::Int(value) => json!(value),
-                    InputValue::Float(value) => json!(value),
-                    InputValue::Bool(value) => json!(value),
-                    InputValue::Str(value) => json!(value),
-                    // Never declared by a script.
-                    InputValue::Color(_) | InputValue::Source(_) => Value::Null,
-                };
-                (spec.name().to_owned(), value)
-            })
-            .collect::<Map<_, _>>();
-        Value::Object(params)
-    }
-
-    /// One hook call over `bars`, the first at index `first`, from the
-    /// committed state: each bar's row or the reason its result is refused,
-    /// and the state after the last.
-    fn call(&mut self, bars: &[IndicatorBar], first: usize) -> Result<Ran, ScriptFault> {
-        let bars = (bars.iter().enumerate())
-            .map(|(offset, bar)| json!({ "index": first + offset, "bar": bar_json(bar) }))
-            .collect();
-        let input = json!({
-            "params": self.params(),
-            "state": self.state,
-            "bars": Value::Array(bars),
-        });
-        let output = self.loaded.call(RUN, &input)?;
-        let bad = |why: &str| ScriptFault::BadValue {
-            message: why.to_owned(),
-        };
-        let state = (output.get("state").and_then(Value::as_str))
-            .ok_or_else(|| bad("the state did not come back as JSON text"))?
-            .to_owned();
-        let rows = (output.get("results").and_then(Value::as_array))
-            .ok_or_else(|| bad("the results did not come back"))?
-            .iter()
-            .map(|result| self.row(result))
-            .collect();
-        Ok(Ran { rows, state })
-    }
-
-    /// One bar's plot values from what `onBar` returned.
-    fn row(&self, result: &Value) -> Result<Vec<f64>, BadResult> {
-        let mut row = vec![f64::NAN; self.descriptor.plots.len()];
-        let result = match result {
-            Value::Null => return Ok(row),
-            Value::Object(result) => result,
-            _ => return Err(BadResult("the results did not come back".to_owned())),
-        };
-        if let Some(kind) = result.get("not").and_then(Value::as_str) {
-            return Err(BadResult(format!(
-                "onBar returns an object, null or nothing, not a {kind}"
-            )));
-        }
-        let extra = result.get("rest").and_then(Value::as_array);
-        if let Some(key) = extra.and_then(|keys| keys.first()).and_then(Value::as_str) {
-            return Err(BadResult(format!(
-                "{key} is not a result key: return state and plots"
-            )));
-        }
-        let plots = match result.get("plots") {
-            None | Some(Value::Null) => return Ok(row),
-            Some(Value::Object(plots)) => plots,
-            Some(_) => {
-                return Err(BadResult(
-                    "plots must be an object of plot names".to_owned(),
-                ));
-            }
-        };
-        for (name, value) in plots {
-            let at = (self.descriptor.plots.iter())
-                .position(|plot| plot.title == *name)
-                .ok_or_else(|| {
-                    BadResult(format!("plots.{name} is not a plot meta.plots declares"))
-                })?;
-            row[at] = match value {
-                Value::Null => f64::NAN,
-                Value::String(text) => text
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|value| value.is_finite())
-                    .unwrap_or(f64::NAN),
-                other => {
-                    let kind = other.get("not").and_then(Value::as_str).unwrap_or("value");
-                    return Err(BadResult(format!(
-                        "plots.{name} must be a number or null, not a {kind}"
-                    )));
-                }
-            };
-        }
-        Ok(row)
-    }
-
-    /// A fresh load, after a fault that may have left the loaded script
-    /// unusable.
-    fn reload(&mut self, at: usize) -> Result<(), EvalError> {
-        self.loaded = (self.runtime)
-            .load(&self.source, INDICATOR_LIMITS)
-            .map_err(|fault| EvalError {
-                bar_index: at,
-                message: fault_message("load", &fault),
-            })?;
-        Ok(())
-    }
-}
-
-/// Why one bar's result is refused.
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-struct BadResult(String);
-
-/// What one hook call gave back.
-struct Ran {
-    rows: Vec<Result<Vec<f64>, BadResult>>,
-    state: String,
 }
 
 impl Indicator for JsIndicator {
@@ -307,35 +553,13 @@ impl Indicator for JsIndicator {
         first: usize,
         _cvd: &[f64],
     ) -> Result<(), EvalError> {
-        let mut done = 0;
-        while done < bars.len() {
-            let take = self.batch.min(bars.len() - done);
-            let at = first + done;
-            let ran = match self.call(&bars[done..done + take], at) {
-                Ok(ran) => ran,
-                Err(_) if take > 1 => {
-                    self.batch = 1;
-                    self.reload(at)?;
-                    continue;
-                }
-                Err(fault) => {
-                    return Err(EvalError {
-                        bar_index: at,
-                        message: fault_message("onBar", &fault),
-                    });
-                }
-            };
-            for (offset, row) in ran.rows.into_iter().enumerate() {
-                let row = row.map_err(|why| EvalError {
-                    bar_index: at + offset,
-                    message: format!("JS_BAD_RESULT: onBar: {why}"),
-                })?;
-                self.plots.push_row(&row);
-            }
-            self.state = Some(ran.state);
-            done += take;
-        }
-        Ok(())
+        let plots = &mut self.plots;
+        (self.script)
+            .run(bars, &Value::Null, |output| plots.push_row(&output.plots))
+            .map_err(|(offset, error)| EvalError {
+                bar_index: first + offset,
+                message: error.to_string(),
+            })
     }
 
     fn preview(
@@ -343,176 +567,19 @@ impl Indicator for JsIndicator {
         partial: &IndicatorBar,
         ctx: &mut Ctx<'_>,
     ) -> Result<PreviewFrame, EvalError> {
-        let failed = |message: String| EvalError {
+        let row = self.script.preview(partial).map_err(|error| EvalError {
             bar_index: ctx.bar_index,
-            message,
-        };
-        let ran = (self.call(std::slice::from_ref(partial), ctx.bar_index))
-            .map_err(|fault| failed(fault_message("onBar", &fault)))?;
-        let row = (ran.rows.into_iter().next())
-            .unwrap_or_else(|| Err(BadResult("the results did not come back".to_owned())))
-            .map_err(|why| failed(format!("JS_BAD_RESULT: onBar: {why}")))?;
+            message: error.to_string(),
+        })?;
         Ok(PreviewFrame::new(row))
     }
 
     fn reset(&mut self) {
         self.plots.clear();
-        self.state = None;
+        self.script.reset();
     }
 
     fn input_values(&self) -> Vec<InputValue> {
         self.values.clone()
     }
 }
-
-/// The descriptor `declared` asks for, as the contract allows it.
-fn descriptor(name: &str, declared: &Value) -> Result<IndicatorDescriptor, LoadError> {
-    let meta = (declared.get("meta").and_then(Value::as_object))
-        .ok_or_else(|| declaration("the script declares no `meta` object"))?;
-    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    let mut descriptor = IndicatorDescriptor {
-        title: stem.to_owned(),
-        short_title: None,
-        overlay: false,
-        plots: Vec::new(),
-        inputs: Vec::new(),
-        fills: Vec::new(),
-    };
-    let mut kind = false;
-    for (key, value) in meta {
-        match key.as_str() {
-            "kind" => kind = value.as_str() == Some("indicator"),
-            "title" => {
-                descriptor.title = (value.as_str())
-                    .ok_or_else(|| declaration("meta.title must be a string"))?
-                    .to_owned();
-            }
-            "overlay" => {
-                descriptor.overlay = (value.as_bool())
-                    .ok_or_else(|| declaration("meta.overlay must be true or false"))?;
-            }
-            "plots" => descriptor.plots = plots(value)?,
-            other => {
-                return Err(declaration(format!(
-                    "meta.{other} is not part of an indicator's contract"
-                )));
-            }
-        }
-    }
-    if !kind {
-        return Err(declaration(
-            "meta.kind must be \"indicator\" for a script in the indicator library",
-        ));
-    }
-    if descriptor.plots.is_empty() {
-        return Err(declaration("meta.plots must name one plot at least"));
-    }
-    descriptor.inputs = match declared.get("params") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(params)) => params.iter().map(input).collect::<Result<_, _>>()?,
-        Some(_) => return Err(declaration("params must be an object")),
-    };
-    if declared.get("onBar") != Some(&Value::Bool(true)) {
-        return Err(declaration("an indicator defines onBar"));
-    }
-    Ok(descriptor)
-}
-
-/// `meta.plots`: distinct, non-empty names.
-fn plots(value: &Value) -> Result<Vec<PlotSpec>, LoadError> {
-    let refused = || declaration("meta.plots must be a list of distinct plot names");
-    let names = value.as_array().ok_or_else(refused)?;
-    let mut plots: Vec<PlotSpec> = Vec::with_capacity(names.len());
-    for (index, name) in names.iter().enumerate() {
-        let name = name
-            .as_str()
-            .filter(|name| !name.is_empty())
-            .ok_or_else(refused)?;
-        if plots.iter().any(|plot| plot.title == name) {
-            return Err(refused());
-        }
-        plots.push(PlotSpec {
-            id: PlotId::new(index),
-            title: name.to_owned(),
-            style: PlotStyle::Line,
-            base_color: PLOT_COLORS[index % PLOT_COLORS.len()],
-            width: PLOT_WIDTH_PT,
-            offset: 0,
-            marker: None,
-        });
-    }
-    Ok(plots)
-}
-
-/// One param, `[name, kind, value]` as the host hook lists it, as an input.
-fn input(param: &Value) -> Result<InputSpec, LoadError> {
-    let (name, kind, value) = match param.as_array().map(Vec::as_slice) {
-        Some([Value::String(name), Value::String(kind), value]) => (name.clone(), kind, value),
-        _ => return Err(declaration("params must be an object")),
-    };
-    let title = name.clone();
-    let text = value.as_str().unwrap_or_default();
-    let spec = match (kind.as_str(), value) {
-        ("integer", _) if text.parse::<i64>().is_ok() => InputSpec::Int {
-            name,
-            title,
-            default: text.parse().unwrap_or_default(),
-            min: None,
-            max: None,
-            step: None,
-            options: Vec::new(),
-        },
-        ("integer" | "number", _) => InputSpec::Float {
-            default: (text.parse::<f64>().ok())
-                .filter(|value| value.is_finite())
-                .ok_or_else(|| declaration(format!("params.{name} must be a finite number")))?,
-            name,
-            title,
-            min: None,
-            max: None,
-            step: None,
-            options: Vec::new(),
-        },
-        ("boolean", Value::Bool(default)) => InputSpec::Bool {
-            name,
-            title,
-            default: *default,
-        },
-        ("string", Value::String(default)) => InputSpec::Str {
-            default: default.clone(),
-            name,
-            title,
-            options: Vec::new(),
-        },
-        _ => {
-            return Err(declaration(format!(
-                "params.{name} must be a number, a boolean or a string"
-            )));
-        }
-    };
-    Ok(spec)
-}
-
-/// A bar as a script reads it: prices and volumes as decimal strings.
-fn bar_json(bar: &IndicatorBar) -> Value {
-    let decimal = |value: f64| Value::String(value.to_string());
-    let mut fields = json!({
-        "openTime": bar.open_time,
-        "closeTime": bar.close_time,
-        "open": decimal(bar.open),
-        "high": decimal(bar.high),
-        "low": decimal(bar.low),
-        "close": decimal(bar.close),
-        "buyVolume": decimal(bar.buy_volume),
-        "sellVolume": decimal(bar.sell_volume),
-        "trades": bar.trade_count,
-    });
-    if let (Some(poc), Some(fields)) = (bar.poc, fields.as_object_mut()) {
-        fields.insert("poc".into(), decimal(poc));
-    }
-    fields
-}
-
-#[cfg(test)]
-#[path = "javascript_tests.rs"]
-mod javascript_tests;

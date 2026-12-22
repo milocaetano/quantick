@@ -17,7 +17,7 @@ use quantick_control::{
     id::ErrorCode,
     registry::{CapabilityDescriptor, RegistryError},
 };
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::{ActionRegistry, ActionResolver, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::CommandId;
@@ -76,6 +76,17 @@ impl CallSpec {
 pub struct CallCx<'a, A> {
     pub actor: &'a ActorContext,
     pub access: &'a mut A,
+}
+
+impl<A: JournalAccess> CallCx<'_, A> {
+    /// Whether the trader's own hand runs the call: a rerun asks the recorded
+    /// run whose hand it was, so a replayed hand act stays the trader's and is
+    /// not automation's.
+    #[must_use]
+    pub fn by_hand(&self) -> bool {
+        let kind = (self.access.recorded_actor()).map_or(self.actor.actor_kind, |(kind, _)| kind);
+        kind == quantick_control::envelope::ActorKind::HumanUi
+    }
 }
 
 /// One call over host `H`.
@@ -238,8 +249,8 @@ pub trait Resolved<H: ?Sized>: Call<H> {
     fn resolve(asked: Self::Asked, host: &H) -> Result<Self::Input, ControlError>;
 }
 
-/// Dock `C`, publishing [`Resolved::Asked`] as its input and recording the
-/// settled input in the control trace.
+/// Dock `C`, publishing [`Resolved::Asked`] as its input and, when the spec
+/// records in a replay's trace, recording the settled input there.
 ///
 /// # Errors
 ///
@@ -250,12 +261,21 @@ where
     H: ?Sized,
     A: JournalAccess,
 {
-    registry.register_resolved(
-        spec_descriptor::<C::Asked, C::Answer>(&C::SPEC.spec),
-        erased::<C, H, A>,
-        |host, _actor, input| answer(&C::resolve(parse(&input)?, host)?),
-        quantick_control::schema::generated_schema::<C::Input>(),
-    )
+    let descriptor = spec_descriptor::<C::Asked, C::Answer>(&C::SPEC.spec);
+    let resolve: ActionResolver<H> =
+        |host, _actor, input| answer(&C::resolve(parse(&input)?, host)?);
+    let schema = quantick_control::schema::generated_schema::<C::Input>();
+    match C::SPEC.replay {
+        ReplayTrace::Recorded => {
+            registry.register_resolved(descriptor, erased::<C, H, A>, resolve, schema)
+        }
+        ReplayTrace::Excluded => registry.register_resolved_outside_replay(
+            descriptor,
+            erased::<C, H, A>,
+            resolve,
+            schema,
+        ),
+    }
 }
 
 /// The handler [`dock_call`] docks for `C`, for a test that drives one call.

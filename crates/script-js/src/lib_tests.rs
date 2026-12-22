@@ -1,4 +1,4 @@
-use quantick_strategy::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use serde_json::{Value, json};
 
 use crate::QuickJs;
@@ -15,7 +15,7 @@ fn load(source: &str) -> Box<dyn Script> {
 }
 
 fn call(source: &str, hook: &str, input: Value) -> Result<Value, ScriptFault> {
-    load(source).call(hook, &input)
+    load(source).call(hook, &input, LIMITS.fuel)
 }
 
 #[test]
@@ -25,20 +25,22 @@ fn a_runaway_loop_is_stopped_by_fuel_and_cannot_catch_it() {
                   function ok() { return 1; }";
     let mut script = load(source);
     for hook in ["spin", "hide"] {
-        assert_eq!(
-            script.call(hook, &Value::Null),
-            Err(ScriptFault::OutOfFuel),
-            "{hook}"
+        let fault = script.call(hook, &Value::Null, LIMITS.fuel);
+        assert!(
+            matches!(&fault, Err(ScriptFault::OutOfFuel)),
+            "{hook}: {fault:?}"
         );
     }
     assert_eq!(
-        script.call("ok", &Value::Null),
+        script.call("ok", &Value::Null, LIMITS.fuel),
         Ok(json!(1)),
         "the next call gets its fuel back"
     );
-    assert_eq!(
-        QuickJs.load("while (true) {}", LIMITS).err(),
-        Some(ScriptFault::OutOfFuel),
+    assert!(
+        matches!(
+            QuickJs.load("while (true) {}", LIMITS).err(),
+            Some(ScriptFault::OutOfFuel)
+        ),
         "a runaway top level"
     );
 }
@@ -62,7 +64,7 @@ fn an_allocation_bomb_is_stopped_by_the_memory_cap() {
         let source = format!("function bomb() {{ {body} }}");
         let mut script = QuickJs.load(&source, limits).expect(row);
         assert_eq!(
-            script.call("bomb", &Value::Null),
+            script.call("bomb", &Value::Null, LIMITS.fuel),
             Err(ScriptFault::OutOfMemory),
             "{row}"
         );
@@ -107,12 +109,12 @@ fn the_same_input_gives_the_same_output_and_state_is_the_hosts() {
     let first = call(source, "onBar", input.clone()).expect("first");
     let mut again = load(source);
     assert_eq!(
-        again.call("onBar", &input),
+        again.call("onBar", &input, LIMITS.fuel),
         Ok(first.clone()),
         "a second load"
     );
     assert_eq!(
-        again.call("onBar", &input),
+        again.call("onBar", &input, LIMITS.fuel),
         Ok(first.clone()),
         "a second call on one load"
     );
@@ -138,7 +140,7 @@ fn errors_become_typed_faults() {
         let fault = QuickJs.load(source, LIMITS).err().expect(row);
         let matched = match &fault {
             ScriptFault::Syntax { .. } => kind == "SyntaxError",
-            ScriptFault::Thrown { message } => kind == "Thrown" && message.contains("boom"),
+            ScriptFault::Thrown { message, .. } => kind == "Thrown" && message.contains("boom"),
             _ => false,
         };
         assert!(matched, "{row}: {fault:?}");
@@ -161,8 +163,8 @@ fn errors_become_typed_faults() {
         ),
     ];
     for (row, hook, needle) in at_call {
-        match script.call(hook, &Value::Null) {
-            Err(ScriptFault::Thrown { message }) => {
+        match script.call(hook, &Value::Null, LIMITS.fuel) {
+            Err(ScriptFault::Thrown { message, .. }) => {
                 assert!(message.contains(needle), "{row}: {message}");
             }
             other => panic!("{row}: {other:?}"),
@@ -170,7 +172,7 @@ fn errors_become_typed_faults() {
     }
     for hook in ["absent", "notAFunction"] {
         assert_eq!(
-            script.call(hook, &Value::Null),
+            script.call(hook, &Value::Null, LIMITS.fuel),
             Err(ScriptFault::MissingHook {
                 hook: hook.to_owned()
             }),
@@ -189,11 +191,36 @@ fn the_hosts_stop_check_ends_a_call_out_of_time_at_the_next_poll() {
     let source = "function ok() { return 1; }
                   function joins() { const a = Array(1 << 16).fill('ab'); while (true) { a.join(''); } }";
     let mut script = QuickJs::load_until(source, LIMITS, move || check.get()).expect("loads");
-    assert_eq!(script.call("ok", &Value::Null), Ok(json!(1)), "not told");
+    assert_eq!(
+        script.call("ok", &Value::Null, LIMITS.fuel),
+        Ok(json!(1)),
+        "not told"
+    );
     told.set(true);
     assert_eq!(
-        script.call("joins", &Value::Null),
+        script.call("joins", &Value::Null, LIMITS.fuel),
         Err(ScriptFault::OutOfTime),
         "told while inside builtins"
     );
+}
+
+#[test]
+fn a_fault_names_the_lines_of_the_loaded_source_its_stack_ran_through() {
+    let mut script = load(
+        "function outer() {\n  return inner();\n}\nfunction inner() {\n  throw new TypeError('bad');\n}\nfunction built() {\n  return Function('\\n\\nnull.x')();\n}",
+    );
+    let rows = [
+        ("a throw two calls deep", "outer", vec![5, 2]),
+        ("code the script built itself is left out", "built", vec![8]),
+    ];
+    for (row, hook, expected) in rows {
+        let fault = script.call(hook, &Value::Null, LIMITS.fuel).expect_err(row);
+        assert_eq!(fault.lines(), expected.as_slice(), "{row}: {fault:?}");
+    }
+    let fault = QuickJs
+        .load("let a = 1;\nlet = = 2;", LIMITS)
+        .err()
+        .expect("syntax");
+    assert!(matches!(fault, ScriptFault::Syntax { .. }), "{fault:?}");
+    assert_eq!(fault.lines(), [2], "the line a syntax error stopped at");
 }

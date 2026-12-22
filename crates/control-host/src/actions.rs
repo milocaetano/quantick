@@ -159,6 +159,24 @@ impl<H: ?Sized, A> ActionRegistry<H, A> {
         )
     }
 
+    /// [`Self::register_resolved`] for an action that acts outside every
+    /// replay: its trace never records it, so what it resolves is never
+    /// handed back.
+    pub fn register_resolved_outside_replay(
+        &mut self,
+        descriptor: CapabilityDescriptor,
+        handler: ActionHandler<H, A>,
+        resolve: ActionResolver<H>,
+        canonical_schema: Value,
+    ) -> Result<(), RegistryError> {
+        self.dock(
+            descriptor,
+            (handler, resolve),
+            canonical_schema,
+            ReplayTrace::Excluded,
+        )
+    }
+
     fn dock(
         &mut self,
         descriptor: CapabilityDescriptor,

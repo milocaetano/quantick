@@ -45,6 +45,7 @@ use crate::{
     home_tab::Home,
     indicator_host::Indicators,
     interaction::InteractionLens,
+    journal_sessions::Ledger,
     layout::Layouts,
     lend::Lend,
     market_switch::SwitchHost,
@@ -110,6 +111,7 @@ standard_host! {
     + Lend<Home>
     + Lend<Indicators>
     + Lend<Layouts>
+    + Lend<Ledger>
     + MarketTabHost
     + NativeWindowHost
     + Lend<OrderflowSettings>

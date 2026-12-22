@@ -672,11 +672,8 @@ fn a_frame_marks_its_request_and_pending_tape_and_reports_closed_frames() {
     let _ = marked_frame(&mut view, &prints, &mut marks);
     assert_eq!(
         marks,
-        [
-            (FrameStage::Request, None),
-            (FrameStage::PendingTape, Some(1))
-        ],
-        "one pending print"
+        [(FrameStage::Request, None), (FrameStage::PendingTape, None)],
+        "the pending tape counts no primitives"
     );
 
     let mut laps = FrameLaps::default();
@@ -694,6 +691,57 @@ fn a_frame_marks_its_request_and_pending_tape_and_reports_closed_frames() {
         (stages[0].stage, stages[0].primitives),
         (FrameStage::Paint, Some(9))
     );
+}
+
+/// Trader 2026-12-21, BTCUSDT: each drag of a held tape counted pending
+/// tape blinks. A print the worker publishes leaves the pending tape for the
+/// frame that draws it, so no mark goes: forty frames of a held drag with
+/// thirty prints a frame count none, the worker stalled and replying mid-drag.
+#[test]
+fn a_held_drag_counts_no_pending_tape_blink() {
+    for replying in [false, true] {
+        let (mut view, _, hold) = held_view(true);
+        let mut prints: Vec<Trade> = Vec::new();
+        let mut hold = Some(hold);
+        for step in 0..40_i64 {
+            for _ in 0..30 {
+                let id = prints.len() as u64 + 1;
+                let at = 1_000 + i64::try_from(id).unwrap() * 10;
+                prints.push(print(id, at, 100 + at % 7, 1, Side::Buy));
+                view.record_trade(prints.last().unwrap());
+            }
+            if step == 1 {
+                view.set_tape_end(TapeEnd::Past { end_ms: 1_200 });
+            } else if step > 1 {
+                view.pan_tape(if step % 10 < 5 { 4.0 } else { -4.0 }, 640.0);
+            }
+            if replying && step == 20 {
+                hold.take().unwrap().release();
+                let replied = (0..500).any(|_| {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    view.sync_published();
+                    view.pane_tape.pending().len() < prints.len()
+                });
+                assert!(replied, "the worker replies mid-drag");
+            }
+            let mut marks: Vec<(FrameStage, Option<usize>)> = Vec::new();
+            let _ = marked_frame(&mut view, &prints, &mut marks);
+            let mut laps = FrameLaps::default();
+            for (stage, primitives) in marks {
+                laps.add(stage, std::time::Duration::ZERO, primitives);
+            }
+            view.record_stages(&laps);
+        }
+        let _ = frame(&mut view, &prints);
+        let pending = (view.frame_stages().into_iter())
+            .find(|reading| reading.stage == FrameStage::PendingTape)
+            .expect("the pending tape stage ran");
+        assert_eq!(pending.frames, 40, "replying {replying}");
+        assert_eq!(pending.blinks, 0, "replying {replying}: no blink");
+        if let Some(hold) = hold {
+            hold.release();
+        }
+    }
 }
 
 /// A past tape stands for `frame`'s prints over `[from_ms, until_ms)`.

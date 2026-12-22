@@ -5,8 +5,9 @@ use crate::TabDirectory;
 use crate::contract_roll::AutoRoll;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
+use crate::test_support::run_call;
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
-use quantick_control::{envelope::ActorContext, registry::RevisionPolicy};
+use quantick_control::registry::RevisionPolicy;
 use quantick_control_host::{actions::ActionRegistry, journal::EventActor};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
@@ -131,17 +132,8 @@ impl MarketTabHost for Window {
         0
     }
 }
-/// `feed.source.set` as `dock_call` docks it.
-fn select(
-    window: &mut Window,
-    access: &mut FakeAccess,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    crate::call::handler::<FeedSourceInput, Window, FakeAccess>()(window, access, actor, input)
-}
 fn call(window: &mut Window, input: Value) -> Result<Value, ControlError> {
-    select(
+    run_call::<FeedSourceInput, _>(
         window,
         &mut FakeAccess::with_budget(0),
         &FakeWindow::assistant(),
@@ -250,8 +242,10 @@ fn a_changed_source_journals_who_switched_it_from_what_to_what() {
         let mut window = Window::on("spot", "BTCUSDT");
         let mut access = FakeAccess::with_budget(0);
         let input = json!({"tab_id":"7","feed_id":"futures","symbol":"BTCUSDT.p"});
-        let result = select(&mut window, &mut access, &actor, &input).expect("the switch answers");
-        select(&mut window, &mut access, &actor, &input).expect("the repeat answers");
+        let result = run_call::<FeedSourceInput, _>(&mut window, &mut access, &actor, &input)
+            .expect("the switch answers");
+        run_call::<FeedSourceInput, _>(&mut window, &mut access, &actor, &input)
+            .expect("the repeat answers");
         assert_eq!(window.tab.switches, 1);
         assert_eq!(access.events.len(), 1, "one switch, one record");
         let event = &access.events[0];
@@ -351,7 +345,8 @@ fn a_switch_the_source_owner_does_not_apply_says_why_and_claims_nothing() {
         let mut access = FakeAccess::with_budget(0);
         let actor = FakeWindow::assistant();
         let input = json!({"tab_id":"7","feed_id":"futures","symbol":"BTCUSDT.p"});
-        let result = select(&mut window, &mut access, &actor, &input).expect(row);
+        let result =
+            run_call::<FeedSourceInput, _>(&mut window, &mut access, &actor, &input).expect(row);
         let expected = json!({
             "tab_id": "7",
             "feed_id": "spot",

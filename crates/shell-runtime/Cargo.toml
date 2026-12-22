@@ -51,7 +51,7 @@ quantick-paper = { path = "../paper" }
 # The OS exception: the documents and home folders, file dialogs and sound.
 quantick-platform = { path = "../platform" }
 quantick-replay = { path = "../replay" }
-# The JavaScript engine behind `strategy`'s `ScriptRuntime` port.
+# The JavaScript engine behind the `ScriptRuntime` port.
 quantick-script-js = { path = "../script-js" }
 quantick-session = { path = "../session" }
 quantick-stores = { path = "../stores" }
