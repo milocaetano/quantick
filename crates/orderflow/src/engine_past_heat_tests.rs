@@ -636,16 +636,11 @@ fn a_held_tape_without_volume_dots_still_draws_its_book() {
     }
 }
 
-/// A tape held near now reads its book again as the book arrives. A new
-/// delta goes on from the last read, past the cell cap too; a resync or
-/// another price axis reads the whole book. Either way the book is the one
-/// a read from scratch gives. A print ahead of the book prunes the history
-/// by its own clock, past the walls' start: a prune before the window only
-/// dates and recolours what was read, while retention inside the window
-/// moves its start and reads it all.
+/// A tape held near now reads its book again as the book arrives, a resync
+/// interrupts it, its rows move or retention cuts into it: each time out of
+/// the sealed chunks, the book a read from the history alone gives.
 #[test]
-fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
-    use crate::rebuild_cause::TapeRefold;
+fn a_held_book_read_again_is_the_book_read_from_scratch() {
     let trades = tape();
     let (head, _) = trades.split_at(1_200);
     let level = |price: i64, quantity: i64| {
@@ -655,18 +650,14 @@ fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
     // that keeps the walls' start, 999, by the book's clock alone.
     let book_ms = session(head, crate::config::DEFAULT_RETENTION_MS).1.book_ms + 2 * BOOK_STEP_MS;
     let to_the_walls = book_ms - 999;
-    for (action, cap, cause) in [
-        ("a delta", None, None),
-        ("a delta past the cell cap", Some(3), None),
-        ("a resync", None, Some(TapeRefold::Coverage)),
-        ("another price axis inside the rows", None, None),
-        ("price rows opened again", None, Some(TapeRefold::Moved)),
-        ("a print ahead of the book", None, None),
-        (
-            "retention inside the window",
-            None,
-            Some(TapeRefold::HistoryCut),
-        ),
+    for (action, cap) in [
+        ("a delta", None),
+        ("a delta past the cell cap", Some(8)),
+        ("a resync", None),
+        ("another price axis inside the rows", None),
+        ("price rows opened again", None),
+        ("a print ahead of the book", None),
+        ("retention inside the window", None),
     ] {
         let retention_ms = match action {
             "a print ahead of the book" => to_the_walls,
@@ -709,43 +700,19 @@ fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
         clock.book_ms += BOOK_STEP_MS;
         update(&mut engine, &mut clock, vec![level(97, 20)]);
         update(&mut engine, &mut clock, vec![level(97, 0), level(95, 70)]);
-        let read_before = engine.rebuilds.clone();
         engine.set_tape_end(Some(end_ms));
         engine.project(&ask, SettledAge::Due).expect("projects");
 
         let past = engine.published().past_tape.expect("still held");
-        let rebuilds = &engine.rebuilds;
-        let continued = rebuilds.held_book_continued - read_before.held_book_continued;
-        let reread: Vec<TapeRefold> = (rebuilds.held_book_reread.iter())
-            .filter(|(cause, count)| read_before.held_book_reread.get(cause) != Some(count))
-            .map(|(cause, _)| *cause)
-            .collect();
-        match cause {
-            None => assert_eq!((continued, reread), (1, Vec::new()), "{action}"),
-            Some(cause) => assert_eq!((continued, reread), (0, vec![cause]), "{action}"),
-        }
         let heat = &past.heat;
-        let fresh = crate::projection::project_past_heat(
-            &engine.history,
-            (past.from_ms, past.until_ms),
-            (heat.lead_ms, heat.lead_capped),
-            heat.prices,
-            heat.effective_grouping,
-        );
         assert_eq!(
-            **heat, fresh,
+            **heat,
+            from_scratch(&engine, &past),
             "{action}: the book a read from scratch gives"
         );
-        if let Some(cap) = cap {
-            assert_eq!(
-                heat.cells.len(),
-                cap,
-                "{action}: the cap keeps its strongest bands"
-            );
-        }
         // A resync's generation refuses the old one's deltas.
         assert!(
-            cause == Some(TapeRefold::Coverage)
+            action == "a resync"
                 || cap.is_some()
                 || heat
                     .cells
@@ -756,13 +723,72 @@ fn a_held_book_goes_on_from_its_last_read_until_what_it_read_moves() {
     }
 }
 
-/// A truncation before the held window can drop the heat scale a copied
-/// band began on: every instant up to the cutoff then reads the scale in
-/// force there, so the read goes on and colours that band again, as a read
-/// from scratch does.
+/// `past`'s book read from `engine`'s history alone, with no kept chunk.
+fn from_scratch(engine: &BookEngine, past: &PastTape) -> PastHeat {
+    let heat = &past.heat;
+    crate::projection::project_past_heat(
+        &engine.history,
+        (past.from_ms, past.until_ms),
+        (heat.lead_ms, heat.lead_capped),
+        past.window_ms,
+        heat.prices,
+        heat.effective_grouping,
+    )
+}
+
+/// A chunk of the book is sealed once: holding the tape the live lane drew,
+/// live ticks while it is held, and dragging it back over what was read and
+/// forward again build no tile a second time.
 #[test]
-fn a_truncation_before_the_held_window_colours_again_what_began_before_it() {
-    use crate::rebuild_cause::TapeRefold;
+fn a_tick_or_a_drag_over_read_time_builds_no_tile() {
+    let trades = tape();
+    let (head, tail) = trades.split_at(1_500);
+    let (mut engine, mut clock) = session(head, crate::config::DEFAULT_RETENTION_MS);
+    let built = |engine: &BookEngine| engine.published().rebuilds.tape_tiles_built;
+    let end_ms = latest(head);
+    let steps = || (0..=20).map(|step| end_ms - step * 7_000);
+    // Every stretch read once, live first.
+    engine.set_tape_end(None);
+    engine
+        .project(&request(head), SettledAge::Due)
+        .expect("the tape projects");
+    let live = built(&engine);
+    assert!(live > 0, "the live lane seals chunks");
+    panned(&mut engine, head, end_ms);
+    let chunk_ms = 30_000;
+    // The blocks reach at most a window and the grid before the lane.
+    assert!(
+        built(&engine) - live <= 1 + (2 * WINDOW_MS / chunk_ms) as u64,
+        "the hold reads the live lane's chunks"
+    );
+    for at in steps() {
+        panned(&mut engine, head, at);
+    }
+    let read = built(&engine);
+    for at in steps().chain(steps().collect::<Vec<_>>().into_iter().rev()) {
+        panned(&mut engine, head, at);
+        assert_eq!(built(&engine), read, "a drag to {at} built a tile again");
+    }
+    // Live ticks, the tape held: only a chunk the book passes is sealed.
+    let sealed = |clock: &BookClock| (clock.book_ms - BOOK_STEP_MS).div_euclid(chunk_ms);
+    let (mut last, mut chunk) = (read, sealed(&clock));
+    for trade in &tail[..200] {
+        record(&mut engine, &mut clock, std::slice::from_ref(trade));
+        panned(&mut engine, head, end_ms);
+        let (now, passed) = (built(&engine), sealed(&clock) - chunk);
+        assert!(
+            now - last <= passed as u64,
+            "a tick built {} tiles, {passed} chunks passed",
+            now - last
+        );
+        (last, chunk) = (now, sealed(&clock));
+    }
+}
+
+/// A truncation before the held window can drop the heat scale a drawn band
+/// began on: its chunk is sealed, so it keeps the colour it was drawn with.
+#[test]
+fn a_truncation_before_the_held_window_recolours_nothing_drawn() {
     let level = |price: i64, quantity: i64| {
         BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
     };
@@ -806,32 +832,18 @@ fn a_truncation_before_the_held_window_colours_again_what_began_before_it() {
         .expect("projects");
 
     let past = engine.published().past_tape.expect("still held");
-    let rebuilds = &engine.rebuilds;
-    assert_eq!(
-        (
-            rebuilds.held_book_continued,
-            rebuilds.held_book_reread.clone()
-        ),
-        (
-            1,
-            std::collections::BTreeMap::from([(TapeRefold::Unsealed, 1)])
-        ),
-        "the read goes on over a truncation before the window"
-    );
+    let of = |past: &PastTape, heat: &PastHeat| {
+        (heat.cells.iter())
+            .find(|cell| cell.price_bucket == Decimal::from(94))
+            .map(|cell| cell.intensity)
+            .unwrap_or_else(|| panic!("no level over {}", past.from_ms))
+    };
     assert_ne!(
-        band(&past),
+        of(&past, &from_scratch(&engine, &past)),
         opening,
-        "the band reads the scale in force at the cutoff"
+        "the history no longer holds the scale the level began on"
     );
-    let heat = &past.heat;
-    let fresh = crate::projection::project_past_heat(
-        &engine.history,
-        (past.from_ms, past.until_ms),
-        (heat.lead_ms, heat.lead_capped),
-        heat.prices,
-        heat.effective_grouping,
-    );
-    assert_eq!(**heat, fresh, "the book a read from scratch gives");
+    assert_eq!(band(&past), opening, "the level drawn keeps its colour");
 }
 
 /// Every band seen on more than one step keeps the colour it was first

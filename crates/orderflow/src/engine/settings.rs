@@ -91,12 +91,18 @@ impl BookEngine {
             }
             return;
         }
-        self.release_held();
+        if config.same_tape_grouping(&self.config) {
+            self.stop_held_fold();
+        } else {
+            // Its marks and rows answer other settings: none of it may stay.
+            self.release_held();
+        }
         self.config = config;
         self.invalidate_projection(Invalidation::Config(changed));
         if !self.config.any_layer_enabled() {
             // Nothing left to draw: release the frame instead of publishing a stale one.
             self.last_frame = None;
+            self.release_held();
         }
         self.apply_non_grouping_config();
         self.log_config_changed(false, "reproject", changed.code());

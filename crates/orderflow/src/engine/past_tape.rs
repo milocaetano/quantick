@@ -7,11 +7,12 @@ use rust_decimal::Decimal;
 
 use super::project::Stopwatch;
 use super::{BookEngine, ProjectionRequest, typical_bar_ms};
+use crate::LiquidityHistory;
 use crate::duty_cycle::DutyStage;
+use crate::grouping::EffectiveGrouping;
 use crate::projection::{
-    BookRead, FoldPass, FoldStep, HELD_FOLD_PIECES_PER_PASS, HeldBook, HeldFold, PastBars,
-    PastBook, PastFold, PastHeat, PastTape, PriceWindow, SettledProjection, VolumeDots,
-    continue_past_tape, read_near_end,
+    FoldPass, FoldStep, HELD_FOLD_PIECES_PER_PASS, HeldFold, LaneFold, PastBars, PastFold,
+    PastHeat, PastTape, PriceWindow, SettledProjection, VolumeDots, continue_past_tape, read_book,
 };
 
 /// What the view last asked of the engine beside its frame.
@@ -25,8 +26,9 @@ pub(super) struct ViewAsk {
     /// The native tape at `tape_end_ms`, with what it was folded and read
     /// from: dropped as one.
     pub(super) held: Option<HeldTape>,
-    /// The averaged lane of the view's requests, folded once per closed run.
-    pub(super) lane_fold: crate::projection::LaneFold,
+    /// What the lane of the view's requests keeps between them: an averaged
+    /// lane's fold, and the book's sealed chunks, which a held tape reads too.
+    pub(super) lane_fold: LaneFold,
     /// Engine tests keep a sealed native tape's marks unless they ask
     /// otherwise, so their complete-path oracle can read them.
     #[cfg(test)]
@@ -40,8 +42,8 @@ pub(super) struct ViewAsk {
     pub(super) rows: Option<super::price_rows::PriceRows>,
 }
 
-/// The held tape and what the next fold and read go on from. Its fold and
-/// book describe its tape only: a tape no longer held takes them with it.
+/// The held tape and what the next fold goes on from, which describes its
+/// tape only: a tape no longer held takes it along.
 #[derive(Debug)]
 pub(super) struct HeldTape {
     /// The newest fold: folded again only when its blocks or what they were
@@ -53,8 +55,6 @@ pub(super) struct HeldTape {
     epoch: u64,
     /// What its marks were folded from (`projection/tape/held/past_fold.rs`).
     fold: Option<PastFold>,
-    /// What its book was read from (`projection/tape/held/past_book.rs`).
-    book: Option<PastBook>,
     /// Where its fold stopped, and the pieces left.
     pass: FoldPass,
     /// The newest whole tape: `tape` once whole, else the tape before it
@@ -63,10 +63,8 @@ pub(super) struct HeldTape {
     /// share ([`FoldStep::whole`]).
     shown: Option<(Arc<PastTape>, Option<PastFold>)>,
     /// While `tape` folds and `shown` does not reach its right edge, the
-    /// one published instead: its marks so far, folded nearest the edge
-    /// first, beside the book nearest the edge ([`read_near_end`]). What
-    /// neither reached yet the pane marks as book still loading, never as
-    /// an empty book.
+    /// one published instead: its whole book beside its marks so far, folded
+    /// nearest the edge first.
     partial: Option<Arc<PastTape>>,
     /// Its fold was stopped by a request that drew no held tape
     /// ([`HeldTape::kept`]): the next request that draws one folds again.
@@ -74,18 +72,21 @@ pub(super) struct HeldTape {
 }
 
 /// The held tape so far, what its marks were folded from, where its fold
-/// stopped, the last whole tape with its fold, and the book nearest the
-/// edge the last pass read.
+/// stopped, and the last whole tape, with its fold while a fold goes on.
 type HeldSoFar<'a> = (
     Option<Arc<PastTape>>,
     Option<&'a PastFold>,
-    FoldPass,
-    (
-        Option<(&'a PastTape, &'a PastFold)>,
-        Option<&'a PastTape>,
-        Option<&'a Arc<PastHeat>>,
-    ),
+    (Option<(&'a PastTape, &'a PastFold)>, Option<&'a PastTape>),
 );
+
+/// Reads a held tape's book over blocks, a lead, a window and a grouping.
+type ReadBook<'a> = &'a mut dyn FnMut(
+    &LiquidityHistory,
+    (i64, i64),
+    (i64, bool),
+    i64,
+    EffectiveGrouping,
+) -> PastHeat;
 
 /// A held tape drawn: the tape, what its fold did, where it stopped, and
 /// the tape published while it folds.
@@ -116,8 +117,8 @@ impl HeldTape {
         self.folding() || self.stopped
     }
 
-    /// A hold whose fold and book were dropped, keeping the tapes it
-    /// published in `epoch`: the next pass folds again from the one drawn
+    /// A hold whose fold was dropped, keeping the tapes it published: the
+    /// next pass folds again from the one drawn
     /// and the pane never goes blank meanwhile. A partial tape kept stays
     /// partial, so no pass reuses it as whole.
     fn kept(
@@ -130,7 +131,6 @@ impl HeldTape {
             tape: Arc::clone(tape),
             epoch,
             fold: None,
-            book: None,
             pass: FoldPass::default(),
             shown: shown.map(|(tape, _)| (tape, None)),
             partial,
@@ -169,8 +169,7 @@ impl BookEngine {
         }
     }
 
-    /// Let the held tape go with its hold, live again or drawn on other
-    /// settings, journalling a fold in pieces it abandons.
+    /// Let the held tape go with its hold, journalling a fold in pieces it abandons.
     pub(super) fn release_held(&mut self) {
         self.view.held = None;
         self.rebuilds.held_shown_end_ms = None;
@@ -180,11 +179,9 @@ impl BookEngine {
     /// Stop the held tape's fold in pieces, keeping the tape it publishes
     /// ([`HeldTape::kept`]): a drop.
     pub(super) fn stop_held_fold(&mut self) {
-        let kept = self.view.held.take().and_then(|held| {
-            let epoch = held.epoch;
-            HeldTape::kept(held.shown, held.partial, epoch)
-        });
-        self.drop_held(kept);
+        if let Some(held) = self.view.held.take() {
+            self.drop_held(HeldTape::kept(held.shown, held.partial, held.epoch));
+        }
     }
 
     /// Drop the held tape's fold, journalling a fold in pieces it abandons
@@ -233,17 +230,16 @@ impl BookEngine {
         let stopped = held.as_ref().is_some_and(|held| held.stopped);
         // A tape from another epoch is gone on from, never reused whole.
         let frozen = held.as_ref().is_some_and(|held| held.epoch == epoch);
-        let (tape, fold, book, pass, shown, partial) = held.map_or_else(Default::default, |held| {
-            // The book nearest the edge is read in this epoch only.
-            let partial = held.partial.filter(|_| held.epoch == epoch);
-            (
-                Some(held.tape),
-                held.fold,
-                held.book,
-                held.pass,
-                held.shown,
+        let (tape, fold, pass, shown, partial) = held.map_or_else(Default::default, |held| {
+            let HeldTape {
+                tape,
+                fold,
+                pass,
+                shown,
                 partial,
-            )
+                ..
+            } = held;
+            (Some(tape), fold, pass, shown, partial)
         });
         // The last whole tape is a source of its own only while the newest
         // fold is partial: once whole, the newest is that tape.
@@ -251,37 +247,47 @@ impl BookEngine {
             .as_ref()
             .filter(|_| pass.pending > 0)
             .and_then(|(tape, fold)| Some((&**tape, fold.as_ref()?)));
-        let book = tape.as_ref().map(|tape| Arc::clone(&tape.heat)).zip(book);
-        let mut tick = || clock.start();
-        let mut reads = BookRead::new(book, &mut tick);
+        let mut lane = std::mem::take(&mut self.view.lane_fold);
+        let mut read = Duration::ZERO;
         let drawn = PriceWindow::from_f64_range(request.price_range).and_then(|visible| {
             let ask = (request, settled, dots, (visible, rows));
             let last = shown.as_ref().map(|(tape, _)| &**tape);
-            let near = partial.as_ref().map(|partial| &partial.heat);
-            let previous = (tape, fold.as_ref(), pass, (whole, last, near));
-            self.project_past(ask, previous, (refolds_the_same, frozen), &mut reads)
+            // A tape kept from a stopped fold, or whose fold stopped short,
+            // is gone on from, never reused.
+            let reusable = frozen && !stopped && pass.pending == 0;
+            let previous = (tape, fold.as_ref(), (whole, last));
+            let mut book = |history: &_, blocks, lead, window_ms, grouping| {
+                let started = clock.start();
+                let on = (rows, grouping);
+                let heat = read_book(history, &mut lane.tiles, blocks, lead, window_ms, on);
+                read = clock.since(started);
+                heat
+            };
+            self.project_past(ask, previous, (refolds_the_same, reusable), &mut book)
         });
-        let (book, read) = reads.finish();
+        self.rebuilds.note_tape_tiles(lane.tiles.built());
+        self.view.lane_fold = lane;
         // A fold going on from a stopped one journals only its start and end.
         let resumed = pass.pending > 0;
-        let book_us = read.as_ref().map_or(0, |read| read.cost_us);
-        if let Some(HeldBook { outcome, cost_us }) = read
-            && self.rebuilds.note_held_book(outcome, cost_us)
-            && !resumed
-        {
-            super::live_tape::journal_tape_fold(&self.symbol, "held_book", outcome);
+        if !read.is_zero() {
+            self.rebuilds.held_book_read_us = u64::try_from(read.as_micros()).unwrap_or(u64::MAX);
         }
         let spent = clock.since(started);
         let cost_us = u64::try_from(spent.as_micros()).unwrap_or(u64::MAX);
         let Some((tape, folded, next, partial)) = drawn else {
-            // Only a tape folded in this epoch stays published.
+            // The tape drawn stays published until another replaces it, but
+            // never on other price rows than the frame's.
             if holding {
-                let kept = frozen.then(|| HeldTape::kept(shown, partial, epoch));
+                let grouping = settled.effective_grouping;
+                let kept = HeldTape::kept(shown, partial, epoch).filter(|held| {
+                    held.shown()
+                        .is_some_and(|tape| tape.heat.effective_grouping == grouping)
+                });
                 if stopped {
                     // Stopped already: nothing more is dropped.
-                    self.view.held = kept.flatten();
+                    self.view.held = kept;
                 } else {
-                    self.drop_held(kept.flatten());
+                    self.drop_held(kept);
                 }
             }
             return;
@@ -290,9 +296,8 @@ impl BookEngine {
             Some(HeldFold { fold, outcome }) => {
                 if let Some(ended) = clock.start() {
                     let duty = &mut self.rebuilds.duty;
-                    let book = Duration::from_micros(book_us);
-                    duty.busy(DutyStage::HeldBook, ended, book);
-                    duty.busy(DutyStage::HeldTape, ended, spent.saturating_sub(book));
+                    duty.busy(DutyStage::HeldBook, ended, read);
+                    duty.busy(DutyStage::HeldTape, ended, spent.saturating_sub(read));
                 }
                 if self.rebuilds.note_held_tape(outcome, cost_us) && !resumed {
                     super::live_tape::journal_tape_fold(&self.symbol, "held", outcome);
@@ -311,7 +316,6 @@ impl BookEngine {
             tape,
             epoch,
             fold,
-            book,
             pass: next,
             shown,
             partial,
@@ -334,9 +338,9 @@ impl BookEngine {
             Option<&VolumeDots>,
             (PriceWindow, PriceWindow),
         ),
-        (held, fold, pass, (whole, last, near)): HeldSoFar<'_>,
+        (held, fold, (whole, last)): HeldSoFar<'_>,
         (refolds_the_same, reusable): (bool, bool),
-        reads: &mut BookRead<'_>,
+        book: ReadBook<'_>,
     ) -> Option<Drawn> {
         let end_ms = self
             .view
@@ -355,17 +359,13 @@ impl BookEngine {
             .as_ref()
             .map_or(0, |zoom| zoom.tape_lead_ms(window_ms));
         let lead = (lead_ms, request.tape_lead_capped());
-        // A tape whose fold stopped short is gone on from, never reused, and
-        // so is a partial tape a dropped fold left published.
-        let reusable = held
-            .as_ref()
-            .filter(|_| reusable && pass.pending == 0 && near.is_none());
-        if let Some(reused) = reusable.and_then(|held| {
+        let grouping = settled.effective_grouping;
+        if let Some(reused) = held.as_ref().filter(|_| reusable).and_then(|held| {
             held.reused_at(
                 (latest_end, window_ms),
                 dots,
                 retained,
-                (&self.history, prices.1, settled.effective_grouping, lead),
+                (&self.history, prices.1, grouping, lead),
                 refolds_the_same,
             )
         }) {
@@ -389,14 +389,17 @@ impl BookEngine {
             dots,
             lead,
             previous,
-            reads,
+            |blocks| {
+                let heat = book(&self.history, blocks, lead, window_ms, grouping);
+                // The same bands keep their address, so nothing downstream
+                // places them again.
+                let same = held.as_ref().filter(|held| *held.heat == heat);
+                same.map_or_else(|| Arc::new(heat), |held| Arc::clone(&held.heat))
+            },
             Some(step),
         )?;
         // While the tape folds, the last whole one is drawn if it reaches
-        // the stretch nearest the edge, else the marks so far beside the
-        // book nearest the edge, read at once.
-        // The book is read as far as the first pass folds marks, so no
-        // stretch shows book without its prints.
+        // the stretch nearest the edge, else the marks so far.
         let budget_ms = FoldStep::marks_ms(step, tape.rungs);
         let anchor_ms = tape.fold_anchor_ms();
         let reaches = |last: &PastTape| {
@@ -404,14 +407,9 @@ impl BookEngine {
                 && last.until_ms >= anchor_ms
         };
         let partial = (pass.pending > 0 && !last.is_some_and(reaches)).then(|| {
-            // No lead: the insets hold no folded marks yet, so they show
-            // the edges carried rather than observed book without its prints.
-            let book = ((0, lead.1), prices.1, settled.effective_grouping);
-            let heat = read_near_end(&self.history, &tape, book, budget_ms, near);
             // Its marks cover only what is folded so far: no block of it
             // is settled for a painter to keep.
             Arc::new(PastTape {
-                heat,
                 settled_through_ms: PastTape::PARTIAL,
                 ..tape.clone()
             })

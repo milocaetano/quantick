@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 
 use quantick_orderbook::OrderBook;
 
-use super::heat_blocks::{ColourKey, settled_settings};
 use super::heat_cells::{
     DraftCell, HeatKey, PriceRows, book_gaps, finish_capped, finish_coloured, finish_with_priority,
 };
@@ -20,12 +19,11 @@ use super::model::{
     BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BookSource, GapPrimitive, HeatmapCell, PriceWindow,
 };
 use crate::LiquidityHistory;
-use crate::cache_epoch::CacheEpoch;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, bucket_for_price};
 use crate::history::{HistoryStatus, RestingSide};
 use crate::timeline::BarTimeline;
 
-mod chunk_tiles;
+pub(in crate::projection) mod chunk_tiles;
 mod lane_fold;
 
 use lane_fold::DepthRun;
@@ -351,12 +349,16 @@ pub(super) fn project_lane_heat_scaled(
         scales: history,
         row_levels: super::heat_cells::row_levels(config, grouping),
     };
+    let x = |time_ms: i64| {
+        timeline
+            .locate_in_lane_clamped(time_ms)
+            .map(|position| position.normalized)
+    };
     let mut rows = PriceRows::new(grouping, prices);
     let (runs, lead, sealed) = if averaging {
         // Only the averaged native book is drawn on the dots' inset clock, so
         // only it reads the older depth under the inset left of the oldest
         // dot, on the bins and in the mode the window chose without it.
-        fold.tiles = chunk_tiles::ChunkTiles::default();
         let lead_start_ms = lane_start_ms.saturating_sub(timeline.lane_lead_ms());
         let (runs, lead) = fold.project_with_lead(
             history,
@@ -371,47 +373,21 @@ pub(super) fn project_lane_heat_scaled(
                 .retention_start_ms()
                 .map_or(lead_start_ms, |retained| retained.max(lead_start_ms)),
         );
-        (runs, lead, chunk_tiles::Sealed::default())
+        (runs, lead, chunk_tiles::ChunkRead::default())
     } else {
         fold.clear();
-        let cut = chunk_tiles::ChunkCut {
+        let cut = chunk_tiles::ChunkCut::new(
             history,
-            config,
-            timeline,
-            grouping,
-            prices,
-            key: heat_key,
-            colour: ColourKey::of(history, CacheEpoch::of(history, &settled_settings(config))),
-            start_ms,
-            end_ms: lane_end_ms,
-        };
-        let mut sealed = fold.tiles.place(&cut, &mut rows);
-        let runs = (sealed.fresh.iter())
-            .flat_map(|&(from_ms, to_ms)| {
-                chunk_tiles::sweep(
-                    history,
-                    grouping,
-                    GroupingWindow {
-                        start_ms: from_ms,
-                        end_ms: to_ms,
-                        ..window
-                    },
-                )
-            })
-            .collect();
-        let runs = if config.show_liquidity {
-            let (runs, dropped) = chunk_tiles::cap_fresh(&cut, runs, &mut rows);
-            sealed.dropped += dropped;
-            runs
-        } else {
-            runs
-        };
-        (depth_runs(runs), Vec::new(), sealed)
-    };
-    let x = |time_ms: i64| {
-        timeline
-            .locate_in_lane_clamped(time_ms)
-            .map(|position| position.normalized)
+            (grouping, prices),
+            lane_end_ms - lane_start_ms,
+            (lane_start_ms, lane_end_ms),
+            open_run_end_ms,
+        );
+        let mut sealed = fold
+            .tiles
+            .read(&cut, &mut rows, |time_ms| x(time_ms).unwrap_or_default());
+        let runs = depth_runs(std::mem::take(&mut sealed.fresh));
+        (runs, Vec::new(), sealed)
     };
     // The lead keeps its x clamped to the opening and carries its span on
     // the lane's own clock, which runs on below zero there.
@@ -504,14 +480,7 @@ pub(super) fn project_lane_heat_scaled(
     let mut drafts = Vec::with_capacity(runs.len() + current.len());
     let mut orders: Vec<chunk_tiles::Order> = Vec::with_capacity(runs.len());
     for depth in &runs {
-        let run = &depth.run;
-        let order = (
-            run.start_ms,
-            run.end_ms,
-            run.generation,
-            run.side == quantick_orderbook::BookSide::Ask,
-            run.price_bucket,
-        );
+        let order = chunk_tiles::order_of(&depth.run);
         for (_, _, draft) in bands(depth, false, &mut rows) {
             drafts.push(draft);
             orders.push(order);

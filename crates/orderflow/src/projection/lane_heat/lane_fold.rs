@@ -530,20 +530,14 @@ pub struct LaneFold {
     /// The current book's rows, kept apart from the fold: a lane that only
     /// previews the book reads them too.
     pub(super) current: super::CurrentRows,
-    /// The exact lane's sealed chunks, when it is not averaged.
-    pub(super) tiles: super::chunk_tiles::ChunkTiles,
+    /// The book's sealed chunks: the exact lane's, and a held tape's on any.
+    pub(crate) tiles: super::chunk_tiles::ChunkTiles,
 }
 
 impl LaneFold {
     /// Forget the fold: the lane is not averaged. The current rows stay.
     pub(crate) fn clear(&mut self) {
         self.fold = None;
-    }
-
-    /// How many chunk tiles the exact lane ever built.
-    #[cfg(test)]
-    pub(crate) fn tiles_built(&self) -> u64 {
-        self.tiles.built()
     }
 
     /// How many chunk tiles the exact lane keeps, and their approximate bytes.

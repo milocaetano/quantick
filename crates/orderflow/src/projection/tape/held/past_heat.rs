@@ -807,9 +807,10 @@ impl Placement {
         self.x(self.time_unit(time_ms).clamp(0.0, 1.0))
     }
 
-    /// [`Self::time_unit`] of a fraction of the blocks.
+    /// [`Self::time_unit`] of a fraction of the blocks: of the whole
+    /// millisecond it stands for, so a band lands where the live lane put it.
     fn unit(&self, x: f64) -> f64 {
-        self.time_unit(self.from_ms + x * self.span_ms)
+        self.time_unit((self.from_ms + x * self.span_ms).round())
     }
 
     /// The window units `[u0, u1]` cut into lead, window and trail, each only
@@ -835,20 +836,22 @@ impl Placement {
     }
 }
 
-/// Read the book kept over `[from_ms, until_ms)` plus `lead`'s milliseconds a
-/// side ([`PastHeat::lead_ms`]), as the live frame does ([`crate::projection::heat_cells`]).
-/// The blocks alone set the colour reference and keep the whole cell cap; the
-/// inset bands take their own cap, past which are [`BOOK_BEYOND_LEAD`] gaps.
-/// A read before the retained book is marked before capture.
+/// The book of `blocks` and `lead`'s milliseconds a side
+/// ([`PastHeat::lead_ms`]) for a tape showing `window_ms`, read from the
+/// history alone, as the held tape's is out of the chunks it shares with the
+/// live lane (`past_book.rs`).
 #[must_use]
 pub fn project_past_heat(
     history: &LiquidityHistory,
     blocks: (i64, i64),
     lead: (i64, bool),
+    window_ms: i64,
     prices: PriceWindow,
     grouping: EffectiveGrouping,
 ) -> PastHeat {
-    crate::projection::past_book::read_book(history, (blocks, None), lead, prices, grouping, None).0
+    let tiles = &mut Default::default();
+    let on = (prices, grouping);
+    crate::projection::past_book::read_book(history, tiles, blocks, lead, window_ms, on)
 }
 
 /// A stretch of the tape, `[x0, x1]`, with no book read for `reason`.
