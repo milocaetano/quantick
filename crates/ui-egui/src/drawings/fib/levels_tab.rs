@@ -1,6 +1,6 @@
 //! The Levels tab both Fib tools mount in the inspector.
 //!
-//! One view component per section, each owning its own inputs and reporting
+//! One view per section, each taking its own inputs and reporting
 //! what it changed: the preset rows, the level list, the display options and
 //! the "new objects" defaults. [`draw_levels_tab`] lays them out in order and
 //! folds their results into the single `edited` flag the inspector coalesces
@@ -33,10 +33,7 @@ pub(in crate::drawings) fn draw_levels_tab(
         return false;
     };
 
-    let mut edited = BuiltinPresetRow {
-        payload: &mut *payload,
-    }
-    .show(ui);
+    let mut edited = builtin_preset_row(ui, payload);
     edited |= CustomPresetRows {
         payload: &mut *payload,
         host: presets.host_mut(),
@@ -79,24 +76,18 @@ pub(in crate::drawings) fn draw_levels_tab(
 }
 
 /// Built-in presets: read-only ratio sets, applied as one edit.
-struct BuiltinPresetRow<'a> {
-    payload: &'a mut FibPayload,
-}
-
-impl BuiltinPresetRow<'_> {
-    fn show(self, ui: &mut egui::Ui) -> bool {
-        let mut edited = false;
-        ui.horizontal(|ui| {
-            ui.label("Preset");
-            for preset in builtin_presets(self.payload.kind) {
-                if ui.small_button(preset.name).clicked() {
-                    self.payload.apply_preset(preset);
-                    edited = true;
-                }
+fn builtin_preset_row(ui: &mut egui::Ui, payload: &mut FibPayload) -> bool {
+    let mut edited = false;
+    ui.horizontal(|ui| {
+        ui.label("Preset");
+        for preset in builtin_presets(payload.kind) {
+            if ui.small_button(preset.name).clicked() {
+                payload.apply_preset(preset);
+                edited = true;
             }
-        });
-        edited
-    }
+        }
+    });
+    edited
 }
 
 /// Custom presets via the host: apply, save (with explicit overwrite),
