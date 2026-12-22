@@ -2,7 +2,25 @@ use super::*;
 use crate::script_strategy::tests::{Window, call, window};
 use crate::strategy_desk::tests::docked;
 use crate::test_support::FakeAccess;
+use quantick_indicators::javascript::TEMPLATES;
+use quantick_script_js::QuickJs;
 use serde_json::{Value, json};
+
+static ENGINE: QuickJs = QuickJs;
+
+/// A window lending the real engine over an empty strategy library.
+fn js_window(scratch: &crate::scratch::ScratchDir) -> Window {
+    let mut window = window();
+    window.runtime = Some(&ENGINE);
+    window.dir = Some(scratch.path().to_string_lossy().into_owned());
+    window
+}
+
+fn template(role: &str) -> &'static str {
+    (TEMPLATES.iter().find(|(name, _)| *name == role))
+        .map(|(_, source)| *source)
+        .expect(role)
+}
 
 fn refusal<C: Call<Window>>(input: Value) -> String {
     let (mut window, mut access) = (window(), FakeAccess::default());
@@ -98,4 +116,109 @@ fn disabling_a_script_nothing_armed_disarms_nothing() {
         call(docked::<EnableInput, _>(), &mut window, &mut access, input).expect("disables");
     assert_eq!(answer["enabled"], false);
     assert_eq!(answer["disarmed"], json!([]));
+}
+
+/// Each role lands in its library; a role its declaration contradicts is refused.
+#[test]
+fn a_save_keeps_each_role_in_its_library() {
+    let scratch = crate::scratch::ScratchDir::new("script-save");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    let mut save = |name: &str, role: &str, source: &str, attach: bool| {
+        let input = json!({"name": name, "source": source, "role": role, "attach": attach});
+        call(docked::<SaveInput, _>(), &mut window, &mut access, input)
+    };
+    let indicator = save("line.js", "indicator", template("indicator"), true).expect("saves");
+    assert_eq!(
+        (
+            indicator["library"].as_str(),
+            indicator["attached"].as_bool()
+        ),
+        (Some("indicators"), Some(true))
+    );
+    let alarm = save("ring.js", "alarm", template("alarm"), false).expect("saves");
+    assert_eq!(alarm["library"], "strategies");
+    let strategy = save("trade.js", "strategy", template("strategy"), false).expect("saves");
+    assert_eq!(strategy["library"], "strategies");
+    let rows = [
+        (
+            "an alarm declaring strategy()",
+            "x.js",
+            "alarm",
+            template("strategy"),
+            "role strategy declares strategy()",
+        ),
+        (
+            "a strategy declaring indicator()",
+            "y.js",
+            "strategy",
+            template("alarm"),
+            "role strategy declares strategy()",
+        ),
+        (
+            "a name already taken",
+            "ring.js",
+            "alarm",
+            template("alarm"),
+            "already exists",
+        ),
+        (
+            "a source that does not load",
+            "z.js",
+            "alarm",
+            "indicator('x');\nconst = ;",
+            "JS_SYNTAX line 2",
+        ),
+    ];
+    for (row, name, role, source, needle) in rows {
+        let message = save(name, role, source, false).expect_err(row).message;
+        assert!(message.contains(needle), "{row}: {message}");
+    }
+    assert_eq!(
+        window.indicators.written.len(),
+        1,
+        "only the indicator went to its library"
+    );
+    assert_eq!(window.indicators.added, ["line.js"]);
+    for kept in ["ring.js", "trade.js"] {
+        assert!(
+            scratch.path().join(kept).is_file(),
+            "{kept} is in the strategy library"
+        );
+    }
+    assert!(
+        !scratch.path().join("x.js").exists(),
+        "a refused save writes nothing"
+    );
+}
+
+/// Enabling with no side arms one instance per side under the asked rule;
+/// disabling removes every instance of that script.
+#[test]
+fn enable_arms_each_side_under_its_rule_and_disable_removes_them() {
+    let scratch = crate::scratch::ScratchDir::new("script-enable");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    let input = json!({"name": "ring.js", "source": template("alarm"), "role": "alarm"});
+    call(docked::<SaveInput, _>(), &mut window, &mut access, input).expect("saves");
+    let input =
+        json!({"script": "ring.js", "enabled": true, "repeat": {"kind": "quiet_bars", "bars": 3}});
+    let armed = call(docked::<EnableInput, _>(), &mut window, &mut access, input).expect("arms");
+    let sides: Vec<&Value> = (armed["armed"].as_array().expect("armed").iter())
+        .map(|strategy| &strategy["side"])
+        .collect();
+    assert_eq!(sides, [&json!("buy"), &json!("sell")]);
+    let rules: Vec<_> = (window.strategies.script_readings().iter())
+        .map(|reading| (reading.script.clone(), reading.repeat))
+        .collect();
+    let quiet = RepeatPolicy::QuietBars { bars: 3 };
+    assert_eq!(
+        rules,
+        [("ring.js".to_owned(), quiet), ("ring.js".to_owned(), quiet)]
+    );
+    let input = json!({"script": "ring.js", "enabled": false});
+    let off = call(docked::<EnableInput, _>(), &mut window, &mut access, input).expect("disarms");
+    assert_eq!(off["disarmed"].as_array().map(Vec::len), Some(2));
+    assert!(
+        window.strategies.script_readings().is_empty(),
+        "nothing left armed"
+    );
 }

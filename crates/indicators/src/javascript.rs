@@ -125,14 +125,6 @@ impl fmt::Display for JsError {
     }
 }
 
-impl JsError {
-    /// How to fix it, as one sentence an author acts on.
-    #[must_use]
-    pub fn fix(&self) -> &'static str {
-        fix(self.code)
-    }
-}
-
 /// How to fix an error of stable `code`, as one sentence.
 #[must_use]
 pub fn fix(code: &str) -> &'static str {

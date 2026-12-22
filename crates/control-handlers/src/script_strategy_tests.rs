@@ -32,8 +32,9 @@ impl Pane {
 }
 
 pub(crate) struct Window {
-    dir: Option<String>,
-    strategies: TabStrategies<DrawingId>,
+    pub(crate) dir: Option<String>,
+    pub(crate) runtime: Option<&'static dyn quantick_indicators::script_runtime::ScriptRuntime>,
+    pub(crate) strategies: TabStrategies<DrawingId>,
     panes: Vec<Pane>,
     pub(crate) indicators: crate::test_support::FakeIndicators,
 }
@@ -59,7 +60,7 @@ impl TabDirectory for Window {
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
         (index == 0).then(|| ScriptTab {
-            runtime: None,
+            runtime: self.runtime,
             library: self.dir.as_deref(),
             strategies: &mut self.strategies,
             panes: (self.panes.iter())
@@ -80,6 +81,7 @@ impl ScriptStrategyHost for Window {
 pub(crate) fn window() -> Window {
     Window {
         dir: Some(BUNDLED.to_owned()),
+        runtime: None,
         strategies: TabStrategies::default(),
         panes: vec![Pane::new(FLOW), Pane::new(CONTEXT)],
         indicators: crate::test_support::FakeIndicators::default(),

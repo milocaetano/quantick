@@ -50,6 +50,7 @@ pub struct ScriptReading<D> {
     pub side: Side,
     pub place: ScriptPlacement<D>,
     pub action: SignalAction,
+    pub repeat: RepeatPolicy,
     /// Why it stopped — `line N: <CODE> <message>` for a script that failed,
     /// else the disarm reason; `None` while it watches.
     pub disarm_reason: Option<String>,
@@ -66,6 +67,7 @@ impl<D: Copy> ScriptReading<D> {
             side: instance.side(),
             place: instance.placement,
             action: instance.action(),
+            repeat: instance.repeat(),
             disarm_reason: match instance.state() {
                 ScriptState::Watching => None,
                 ScriptState::Disarmed { reason } => Some(reason),

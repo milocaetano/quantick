@@ -145,7 +145,7 @@ impl ScriptLibrary {
         }
         // The temporary file is exclusive: never follow an existing link or overwrite a
         // concurrent writer's temporary data. Rename leaves the old source on failure.
-        let temporary = path.with_extension("saving");
+        let temporary = path.with_added_extension("saving");
         write_source(&temporary, &document.source, true)?;
         let result = std::fs::rename(&temporary, path)
             .map_err(|e| StoreError::io("cannot replace script", e));
