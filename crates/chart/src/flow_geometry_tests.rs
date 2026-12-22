@@ -513,7 +513,7 @@ const HELD_BANDS: [HeldBand; 6] = [
     ((0.0, 1.0), (150, 160), 6),
 ];
 
-/// The fixture book over `[0, 60 s)` with `lead_ms` read each side, its
+/// The fixture book over `[0, 60 s)`, one sequence gap in it, with `lead_ms` read each side, its
 /// rows on `prices`.
 fn held_book(
     prices: quantick_orderflow::projection::PriceWindow,
@@ -551,6 +551,14 @@ fn held_book(
             lead_span: None,
         })
         .collect();
+    heat.gaps = vec![quantick_orderflow::GapPrimitive {
+        from_generation: Some(1),
+        to_generation: Some(2),
+        x0: 0.2,
+        x1: 0.25,
+        reason: "sequence_gap".to_owned(),
+        lead_span: None,
+    }];
     heat
 }
 
@@ -681,7 +689,7 @@ fn a_held_book_moved_at_paint_lands_where_one_placed_on_the_clock_does() {
         }
         assert!(
             gaps_seen > 0,
-            "averaging {averaging}: the pan outran the read"
+            "averaging {averaging}: the pan crossed the gap"
         );
         assert_eq!(
             placed.placed_cells(),

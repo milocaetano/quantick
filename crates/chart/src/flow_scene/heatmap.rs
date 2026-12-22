@@ -12,7 +12,7 @@ use quantick_orderflow::config::painting::GAP_HOVER_PX;
 use quantick_orderflow::config::theme::{
     OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
 };
-use quantick_orderflow::projection::{GapMarks, drawn_gaps};
+use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, drawn_gaps};
 use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
 use super::{dashed_vertical, layer, rgba, stroke};
@@ -86,6 +86,33 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     Some(layer(clip, prims))
 }
 
+/// The bands alone of a book fading out: its caption and gaps are the
+/// replacing book's.
+#[must_use]
+pub(super) fn fading_bands(frame: FlowFrame<'_>) -> Option<SceneLayer> {
+    let style = frame.style.sanitized();
+    let clip = (frame.layout).layer_clip(style.depth_layer, style.lane_depth_layer)?;
+    let mesh = heat_mesh(frame, &style);
+    (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
+}
+
+/// The canvas over each stretch a read just added, thinning with `weight`:
+/// its bands come up from as faint as the ones carried there
+/// ([`CARRIED_BOOK_ALPHA`]) and never flash brighter than they settle.
+#[must_use]
+pub(super) fn arriving_veil(frame: FlowFrame<'_>, weight: f32) -> Option<SceneLayer> {
+    let (style, layout) = (frame.style, frame.layout);
+    let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
+    let [red, green, blue, _] = style.canvas_background;
+    let veil = rgba([red, green, blue], (1.0 - CARRIED_BOOK_ALPHA) * weight);
+    let mut mesh = Quads::default();
+    for cell in frame.projection.cells.iter() {
+        let rect = layout.heat_cell_rect(cell, 1.0, false);
+        mesh.gradient_rect([rect.left, rect.top, rect.right, rect.bottom], veil, veil);
+    }
+    (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
+}
+
 /// What reads over bars newer than the drawn frame's last slot.
 pub const PENDING_DEPTH_LABEL: &str = "depth catching up";
 /// The fewest bars past the frame that are marked: one is a bar that has just
@@ -145,6 +172,12 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
     let mut mesh = Quads::default();
     mesh.0
         .reserve(frame.projection.heat_cell_count().saturating_mul(2));
+    // Only a zoom-out asks where the frame's own bands begin.
+    let read_from = layout.transform.opens_before().then(|| {
+        (frame.projection.cells.iter())
+            .filter_map(|cell| cell.lead_span)
+            .fold(0.0, |from: f64, span| from.min(span.0))
+    });
     for cell in frame.projection.heat_cells() {
         let cell = cell.as_ref();
         push_heat_cell(
@@ -154,6 +187,13 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
             style,
             (previews, frame.current_book_live),
         );
+        if let Some(read_from) = read_from
+            && let Some(strip) = layout.transform.before_opening(cell, read_from)
+        {
+            // Placed on the clock painted now; its rows still move.
+            let placed = layout.with_transform(layout.transform.price_only());
+            push_heat_cell(&mut mesh, &strip, placed, style, (false, false));
+        }
     }
     mesh
 }

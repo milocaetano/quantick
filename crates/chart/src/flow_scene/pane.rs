@@ -23,7 +23,7 @@ use super::backdrop::HeatBackdrop;
 use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
-use super::heatmap::{heatmap_background, pending_depth};
+use super::heatmap::{arriving_veil, fading_bands, heatmap_background, pending_depth};
 use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
@@ -111,14 +111,36 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
             depth_layer: false,
             ..pass.style.clone()
         };
-        let layout = layout.on_held(heat, Some(pass.price_range));
-        let held = RenderContext::new(&heat.projection, layout, &tape).heat_frame();
+        let held_layout = layout.on_held(heat, Some(pass.price_range));
+        let faded_in = match heat.fading.as_deref() {
+            Some(fading) if fading.regrouped => 1.0 - fading.weight,
+            _ => 1.0,
+        };
+        let arriving = OrderflowRenderStyle {
+            heat_opacity: tape.heat_opacity * faded_in,
+            ..tape.clone()
+        };
+        let held = RenderContext::new(&heat.projection, held_layout, &arriving).heat_frame();
         layers.mark(
             marks,
             FrameStage::HeatCells,
             heatmap_background(held, pass.pointer),
             None,
         );
+        if let Some(fading) = &heat.fading {
+            let faded = OrderflowRenderStyle {
+                heat_opacity: tape.heat_opacity * fading.weight,
+                ..tape.clone()
+            };
+            let on = layout.on_held(&fading.heat, Some(pass.price_range));
+            let frame = RenderContext::new(&fading.heat.projection, on, &faded).heat_frame();
+            let faded = if fading.regrouped {
+                fading_bands(frame)
+            } else {
+                arriving_veil(frame, fading.weight)
+            };
+            layers.mark(marks, FrameStage::HeatCells, faded, None);
+        }
         layers.mark(
             marks,
             FrameStage::BboLines,
@@ -184,7 +206,8 @@ pub struct BubblePass<'a> {
     /// The frozen past of a held tape, once the pane has one.
     pub past_tape: Option<&'a PastTape>,
     /// The tape's last dots, carried onto this frame in place of a
-    /// projection: a held tape moving, or one with no past tape yet.
+    /// projection: a held tape moving, or one with no past tape yet, and any
+    /// tape whose projection landed none of the dots it drew.
     pub carried: Option<Arc<CarriedTape>>,
     /// The native tape's clock.
     pub tape_edge: Option<LiveEdge>,
@@ -250,7 +273,8 @@ fn with_bubble_context<R>(
         .as_ref()
         .and_then(|scale| pass.dot_rungs.sizing(scale, layout.chart_rect.height()));
     let held = !pass.tape_live && pass.native_tape;
-    let carried = pass.carried.as_deref().filter(|_| held);
+    // A held tape moving, or a live one whose projection landed no dot.
+    let carried = pass.carried.as_deref();
     let past = match pass.past_tape {
         _ if !held => None,
         Some(past) => Some(past),

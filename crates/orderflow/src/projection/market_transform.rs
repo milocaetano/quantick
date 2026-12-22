@@ -234,6 +234,19 @@ impl MarketTransform {
         }
     }
 
+    /// The same price half, painting every cell where it was placed.
+    #[must_use]
+    pub fn price_only(self) -> Self {
+        Self { time: None, ..self }
+    }
+
+    /// Whether a zoom-out opened a stretch before the live lane placed
+    /// ([`Self::before_opening`]).
+    #[must_use]
+    pub fn opens_before(self) -> bool {
+        self.time.is_some_and(TimeMap::opened)
+    }
+
     /// Whether the time half moves anything.
     #[must_use]
     pub fn moves_time(self) -> bool {
@@ -295,17 +308,28 @@ impl MarketTransform {
     /// maps it.
     #[must_use]
     pub fn cell(self, cell: &HeatmapCell) -> Option<Cow<'_, HeatmapCell>> {
+        self.cell_on(cell, false)
+    }
+
+    /// [`Self::cell`] on a tape that has an inset beside its lane when
+    /// `inset`: what the clock or a zoom-in moved past a live lane's opening
+    /// reaches into it ([`HeatmapCell::lead_span`]), which would otherwise
+    /// stay bare until the worker reads its lead.
+    #[must_use]
+    pub fn cell_on(self, cell: &HeatmapCell, inset: bool) -> Option<Cow<'_, HeatmapCell>> {
         let Some(time) = self.time else {
             return Some(Cow::Borrowed(cell));
         };
         let to_now = |x: f64| (cell.carried || cell.current_book) && time.now_x == Some(x);
         let pinned = (to_now(cell.x0), to_now(cell.x1));
+        let spilled = inset.then(|| time.spilled(cell, pinned.1)).flatten();
         let (x0, x1, lead_span) = time.interval(
             (cell.x0, cell.x1),
             cell.lead_span,
-            cell.current_book,
+            cell.current_book || spilled.is_some(),
             pinned,
         )?;
+        let lead_span = spilled.or(lead_span);
         let lead_span = match (time.clip, lead_span) {
             (Some((low, high)), Some((from, to))) => {
                 let cut = (from.max(low), to.min(high));
@@ -324,8 +348,29 @@ impl MarketTransform {
         }))
     }
 
+    /// The stretch a zoom-out opened before the window a live lane was placed
+    /// on, wearing `cell` carried back over it until the worker reads its
+    /// book. `read_from` is the placed lane fraction the frame's bands begin
+    /// at, below zero with a lead, whose bands already cover up to the
+    /// opening. `None` when no such stretch is open, `cell` does not start at the
+    /// placed opening, or the book is a held tape's, which carries its own
+    /// edges.
+    #[must_use]
+    pub fn before_opening(self, cell: &HeatmapCell, read_from: f64) -> Option<HeatmapCell> {
+        let time = self.time.filter(|time| time.opened())?;
+        let to = time.fraction(read_from.min(0.0));
+        (cell.lead_span.is_none() && cell.x1 > cell.x0 && time.at_opening(cell.x0)).then(|| {
+            HeatmapCell {
+                current_book: false,
+                lead_span: Some((f64::NEG_INFINITY, to)),
+                ..cell.carried_over((time.x(0.0), time.x(to)))
+            }
+        })
+    }
+
     /// `gap` on the current window, copied only when it moved; `None` once it
-    /// left the lane's.
+    /// left the lane's. One at the opening the window was placed on reaches
+    /// back over what a zoom-out opened before it: no book was there either.
     #[must_use]
     pub fn gap(self, gap: Cow<'_, GapPrimitive>) -> Option<Cow<'_, GapPrimitive>> {
         let Some(time) = self.time else {
@@ -333,6 +378,11 @@ impl MarketTransform {
         };
         let (x0, x1, lead_span) =
             time.interval((gap.x0, gap.x1), gap.lead_span, false, (false, false))?;
+        let x0 = if time.opened() && gap.x1 > gap.x0 && time.at_opening(gap.x0) {
+            time.x(0.0)
+        } else {
+            x0
+        };
         let moved @ (x0, x1, lead_span) = (x0, x1, time.held_lead(lead_span));
         if moved == (gap.x0, gap.x1, gap.lead_span) {
             return Some(gap);
@@ -349,6 +399,26 @@ impl MarketTransform {
 impl TimeMap {
     fn fraction(self, fraction: f64) -> f64 {
         fraction * self.scale + self.offset
+    }
+
+    /// The span of a live lane's band that now starts before the opening.
+    fn spilled(self, cell: &HeatmapCell, to_now: bool) -> Option<(f64, f64)> {
+        if self.clip.is_some() || cell.lead_span.is_some() || cell.current_book {
+            return None;
+        }
+        let from = self.lane_fraction(cell.x0).filter(|from| *from < 0.0)?;
+        let to = self.fraction(cell.x1 * self.regions - (self.regions - 1.0));
+        Some((from, if to_now { 1.0 } else { to }))
+    }
+
+    /// Whether a live lane's window now opens before the one placed.
+    fn opened(self) -> bool {
+        self.clip.is_none() && self.offset > 0.0
+    }
+
+    /// Whether normalized `x` stands at the opening of the window placed.
+    fn at_opening(self, x: f64) -> bool {
+        (x * self.regions - (self.regions - 1.0)).abs() <= LANE_EDGE_TOLERANCE
     }
 
     /// Normalized `x` as a lane fraction on the current window; `None` for a

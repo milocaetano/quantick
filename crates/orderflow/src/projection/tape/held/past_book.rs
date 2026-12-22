@@ -412,8 +412,8 @@ pub(in crate::projection) fn read_book(
 /// The book nearest `tape`'s right edge, read at once over `budget_ms` of
 /// its blocks back from [`PastTape::fold_anchor_ms`] and its lead, while the
 /// whole book is still read piece by piece: drawn in its place, every
-/// stretch it does not reach is a [`BOOK_PENDING`](crate::projection::model::BOOK_PENDING)
-/// gap ([`PastHeat::placed`]). `previous` is returned again while it was read
+/// stretch it does not reach shows its edge bands carried
+/// ([`PastHeat::placed`]). `previous` is returned again while it was read
 /// over the same stretch, lead, rows and grouping and no book was recorded
 /// since that it ended short of ([`PastHeat::fits`]), so a fold going on
 /// reads it once. Its bands are dated and coloured as the whole read's are: the

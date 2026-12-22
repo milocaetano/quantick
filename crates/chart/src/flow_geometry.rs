@@ -601,7 +601,8 @@ impl<'a> ProjectedLayout<'a> {
     /// The native tape's book spans its whole lane (`book_span_px`).
     #[must_use]
     pub fn heat_cell_rect(self, cell: &HeatmapCell, min: f32, live: bool) -> FlowRect {
-        let Some(cell) = self.transform.cell(cell) else {
+        let inset = self.tape_geometry.is_some();
+        let Some(cell) = self.transform.cell_on(cell, inset) else {
             return FlowRect::NOTHING;
         };
         let cell = cell.as_ref();
@@ -614,7 +615,10 @@ impl<'a> ProjectedLayout<'a> {
                 min,
                 self.lane_rect(),
             ),
-            None if cell.current_book && cell.x1 <= cell.x0 => FlowRect::NOTHING,
+            // Nor does a band wholly in an inset this tape does not have.
+            None if cell.x1 <= cell.x0 && (cell.current_book || cell.lead_span.is_some()) => {
+                FlowRect::NOTHING
+            }
             None => self.band(cell.x0, cell.x1, cell.y0, cell.y1, min),
         }
     }

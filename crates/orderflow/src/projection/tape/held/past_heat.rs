@@ -16,6 +16,15 @@ use crate::projection::model::{
     HISTORY_EVICTED, HeatmapCell, HeatmapProjection, PriceWindow,
 };
 
+/// Book spans a held book's edge bands are carried past what was read
+/// ([`PastHeat::edge_carry`]): any drag or zoom one worker read outruns.
+const EDGE_CARRY_SPANS: f64 = 1_000.0;
+/// How near a band must end to the read's edge to be carried past it.
+const EDGE_EPSILON: f64 = 1e-9;
+/// Frames the book a new read replaces fades out over: about 150 ms at 60
+/// frames a second, counted by frame so the fade reads no clock.
+pub const HELD_CROSSFADE_FRAMES: u32 = 9;
+
 /// The recorded book over a past tape's blocks. Horizontal positions are
 /// fractions of `[from_ms, until_ms]`, not chart positions: see
 /// [`placed`](Self::placed).
@@ -132,8 +141,8 @@ impl PastHeat {
     /// The bands on a frame of `slot_count` regions whose last region is the
     /// tape, showing the `window_ms` of market time that ends at `end_ms`:
     /// clipped to that window, and to nothing else. A stretch of the window
-    /// these blocks do not reach — a drag outran them — is a
-    /// [`BOOK_PENDING`] gap, never an empty book.
+    /// these blocks do not reach — a drag outran them — shows their edge
+    /// bands carried ([`Self::edge_carry`]), never a pending band.
     ///
     /// Every `x` is at or right of the lane's opening: the caller places them
     /// on the tape alone, the divider included. What the bands hold beyond
@@ -152,15 +161,15 @@ impl PastHeat {
             return projection;
         };
         projection.cells = Arc::new(
-            self.cells
-                .iter()
+            (self.cells.iter().map(std::borrow::Cow::Borrowed))
+                .chain(self.edge_carry().map(std::borrow::Cow::Owned))
                 .flat_map(|cell| {
                     place.pieces(place.unit(cell.x0), place.unit(cell.x1)).map(
                         move |(x0, x1, lead_span)| HeatmapCell {
                             x0,
                             x1,
                             lead_span,
-                            ..cell.clone()
+                            ..cell.as_ref().clone()
                         },
                     )
                 })
@@ -168,6 +177,76 @@ impl PastHeat {
         );
         self.lines_and_gaps(&mut projection, &place, (end_ms, window_ms));
         projection
+    }
+
+    /// The reason no book stands before these bands: they open on a stretch
+    /// before capture or past retention. `None` when the book read reaches
+    /// their left edge.
+    fn before_read(&self) -> Option<&'static str> {
+        self.gaps
+            .iter()
+            .filter(|gap| gap.precedes_capture() && gap.x0 <= 0.0)
+            // The reason nearest the read, where the stretch beyond it begins.
+            .max_by(|a, b| a.x1.total_cmp(&b.x1))
+            .map(|gap| {
+                if gap.reason == HISTORY_EVICTED {
+                    HISTORY_EVICTED
+                } else {
+                    BEFORE_CAPTURE
+                }
+            })
+    }
+
+    /// The bands at these blocks' edges carried past them, [`EDGE_CARRY_SPANS`]
+    /// a side, as the book stood there ([`HeatmapCell::carried_over`]). A held tape dragged or zoomed
+    /// past what the worker read shows the book it last saw there until the
+    /// reply lands, never a pending band. None on the left before capture or
+    /// past retention, nor past a right edge not current: no book is there.
+    fn edge_carry(&self) -> impl Iterator<Item = HeatmapCell> + '_ {
+        let left = self.before_read().is_none();
+        let right = self.current();
+        self.cells.iter().flat_map(move |cell| {
+            let before = (left && cell.x0 <= EDGE_EPSILON)
+                .then(|| cell.carried_over((-EDGE_CARRY_SPANS, 0.0)));
+            let after = (right && cell.x1 >= 1.0 - EDGE_EPSILON)
+                .then(|| cell.carried_over((1.0, 1.0 + EDGE_CARRY_SPANS)));
+            before.into_iter().chain(after)
+        })
+    }
+
+    /// Whether these blocks end no later than the newest book recorded.
+    fn current(&self) -> bool {
+        self.recorded_until_ms >= self.until_ms
+    }
+
+    /// Why no band shows before and after these blocks; `None` where one is
+    /// carried ([`Self::edge_carry`]). With none at the edge to carry, a hole
+    /// in the record or a row cap, the stretch is [`BOOK_PENDING`]: bare
+    /// canvas would read as an empty book.
+    fn past_edges(&self) -> (Option<&'static str>, Option<&'static str>) {
+        let carried = |at_edge: fn(&HeatmapCell) -> bool| self.cells.iter().any(at_edge);
+        let unread = |carried: bool| (!carried).then_some(BOOK_PENDING);
+        (
+            self.before_read()
+                .or_else(|| unread(carried(|cell| cell.x0 <= EDGE_EPSILON))),
+            if self.current() {
+                unread(carried(|cell| cell.x1 >= 1.0 - EDGE_EPSILON))
+            } else {
+                Some(BOOK_NOT_CURRENT)
+            },
+        )
+    }
+
+    /// Lane fractions of a window of `window_ms` these bands paint in: past
+    /// the window, both insets to the pane's edge, or as far as the read's
+    /// lead when it stopped at its cap.
+    fn painted_span(&self, window_ms: i64) -> (f64, f64) {
+        let lead = if self.lead_capped {
+            self.lead_ms.max(0) as f64 / window_ms.max(1) as f64
+        } else {
+            f64::INFINITY
+        };
+        (-lead, 1.0 + lead)
     }
 
     /// These bands with `older`'s beside them where `older` was read and these
@@ -265,11 +344,21 @@ impl PastHeat {
     /// on that span. No pan moves them; the painter's shift
     /// ([`MarketTransform::held`]) does, cutting each to the lead read.
     fn reference_cells(&self, window_ms: i64, slot_count: usize) -> Vec<HeatmapCell> {
+        let edges: Vec<_> = self.edge_carry().collect();
+        self.on_reference(self.cells.iter().chain(&edges), window_ms, slot_count)
+    }
+
+    /// `cells`, fractions of these blocks, placed as [`Self::reference_cells`] places them.
+    fn on_reference<'c>(
+        &self,
+        cells: impl Iterator<Item = &'c HeatmapCell>,
+        window_ms: i64,
+        slot_count: usize,
+    ) -> Vec<HeatmapCell> {
         let regions = slot_count.max(1) as f64;
         let (lane_x0, lane_width) = ((regions - 1.0) / regions, 1.0 / regions);
         let unit = (self.until_ms - self.from_ms) as f64 / window_ms.max(1) as f64;
-        self.cells
-            .iter()
+        cells
             .map(|cell| {
                 let span = (cell.x0 * unit, cell.x1 * unit);
                 HeatmapCell {
@@ -322,11 +411,15 @@ impl PastHeat {
             .time_unit(self.recorded_until_ms.max(self.from_ms) as f64)
             .max(1.0)
             .min(read_until);
+        let (before, after) = self.past_edges();
         for (from, to, reason) in [
-            (f64::NEG_INFINITY, read_from, BOOK_PENDING),
-            (recorded, read_until, BOOK_NOT_CURRENT),
-            (read_until, f64::INFINITY, BOOK_PENDING),
+            (f64::NEG_INFINITY, read_from, before),
+            (recorded, read_until, Some(BOOK_NOT_CURRENT)),
+            (read_until, f64::INFINITY, after),
         ] {
+            let Some(reason) = reason else {
+                continue;
+            };
             gaps.extend(
                 place
                     .pieces(from, to)
@@ -339,19 +432,7 @@ impl PastHeat {
         if self.lead_capped {
             // Beyond the read: before capture on the left where the read
             // began before it, not current on the right past the newest book.
-            let before_read = self
-                .gaps
-                .iter()
-                .filter(|gap| gap.precedes_capture() && gap.x0 <= 0.0)
-                // The reason nearest the read, where the stretch beyond it begins.
-                .max_by(|a, b| a.x1.total_cmp(&b.x1))
-                .map(|gap| {
-                    if gap.reason == HISTORY_EVICTED {
-                        HISTORY_EVICTED
-                    } else {
-                        BEFORE_CAPTURE
-                    }
-                });
+            let before_read = self.before_read();
             for (from, to, edge, reason) in [
                 (
                     f64::NEG_INFINITY,
@@ -392,6 +473,36 @@ pub struct HeldHeat {
     /// Onto the held tape's clock now ([`MarketTransform::held`]); the
     /// identity paints the projection where it is, as with no book read yet.
     pub transform: MarketTransform,
+    /// The book a new read replaced, painted over this one while it fades
+    /// out ([`HELD_CROSSFADE_FRAMES`]).
+    pub fading: Option<Arc<FadingHeat>>,
+}
+
+/// The book a new read replaced on the clock painted now, and the share of
+/// the change left to show.
+#[derive(Debug, Clone)]
+pub struct FadingHeat {
+    /// Placed as [`HeldHeat`] places its own, no gap nor line. `regrouped`,
+    /// the replaced bands, which fade out as the new ones, on other rows, fade
+    /// in; else one full-height cell per stretch the read added, where the bands carried
+    /// there were faint and the new ones come up from as faint: both painted
+    /// would flash.
+    pub heat: HeldHeat,
+    /// In `(0, 1)`, falling by frame.
+    pub weight: f32,
+    pub regrouped: bool,
+}
+
+/// A replaced book fading out ([`HELD_CROSSFADE_FRAMES`]).
+#[derive(Debug)]
+struct Fade {
+    book: Arc<PastHeat>,
+    /// `None` when the new read is on other rows; else the fractions of
+    /// `book` it reaches to.
+    added: Option<(f64, f64)>,
+    frames_left: u32,
+    /// Its cells placed for `(window_ms, slot_count)`: a drag places none.
+    placed: Option<((i64, usize), Arc<HeatmapProjection>)>,
 }
 
 /// [`PastHeat`]'s bands placed once per book and window, its gaps and lines
@@ -405,7 +516,9 @@ pub struct PlacedPastHeat {
     last: Option<Arc<PastHeat>>,
     /// The book [`Self::last`] was last widened for, so a book is joined once.
     joined: Option<Arc<PastHeat>>,
-    /// Bands placed since the pane opened: a drag adds none.
+    fading: Option<Fade>,
+    /// Bands read and placed since the pane opened, the carried edges not
+    /// counted: a drag adds none.
     placed_cells: u64,
 }
 
@@ -420,9 +533,12 @@ impl PlacedPastHeat {
     /// placed again only for another book, window or frame, its gaps and
     /// lines for another clock. A new book keeps the bands the last one drew
     /// beside it ([`PastHeat::beside`]): a reply read for another stretch
-    /// never turns drawn bands back to pending. With no book for this clock
-    /// the last one on `grouping` is carried onto it, its unread part
-    /// [`BOOK_PENDING`]; with none ever, the whole held window is.
+    /// never turns drawn bands back to pending, and the bands it replaces
+    /// fade out over [`HELD_CROSSFADE_FRAMES`] frames. With no book for this
+    /// clock the last one is carried onto it, on whatever rows it was read:
+    /// a zoom squeezes the bands drawn until the worker reads its own; past
+    /// what it read its edges are carried ([`PastHeat::edge_carry`]). With
+    /// none ever, the whole held window is [`BOOK_PENDING`].
     pub fn place(
         &mut self,
         heat: Option<&Arc<PastHeat>>,
@@ -430,6 +546,7 @@ impl PlacedPastHeat {
         grouping: EffectiveGrouping,
     ) -> HeldHeat {
         if let Some(((held, at, on), placed)) = &self.held
+            && self.fading.is_none()
             && (*at, *on) == (clock, grouping)
             && match (held, heat) {
                 (Some(held), Some(heat)) => Arc::ptr_eq(held, heat),
@@ -447,15 +564,32 @@ impl PlacedPastHeat {
                 .is_some_and(|joined| Arc::ptr_eq(joined, heat))
         {
             let beside = (self.last.as_deref()).and_then(|last| heat.beside(last));
+            if let Some(last) = self.last.as_ref().filter(|_| self.held.is_some()) {
+                // Same rows over the same stretch replace nothing drawn.
+                let regrouped = last.effective_grouping != heat.effective_grouping;
+                let widened = heat.from_ms < last.from_ms || heat.until_ms > last.until_ms;
+                if regrouped || widened {
+                    self.fading = Some(Fade {
+                        book: Arc::clone(last),
+                        added: (!regrouped).then(|| {
+                            let span = (last.until_ms - last.from_ms).max(1) as f64;
+                            let at = |time_ms: i64| (time_ms - last.from_ms) as f64 / span;
+                            (at(heat.from_ms), at(heat.until_ms))
+                        }),
+                        frames_left: HELD_CROSSFADE_FRAMES,
+                        placed: None,
+                    });
+                }
+            }
             self.last = Some(beside.map_or_else(|| Arc::clone(heat), Arc::new));
             self.joined = Some(Arc::clone(heat));
         }
-        let carried = self
-            .last
-            .clone()
-            .filter(|last| heat.is_some() || last.effective_grouping == grouping);
+        let carried = self.last.clone();
         let placed = match carried.as_ref() {
-            Some(heat) => self.held_at(heat, clock),
+            Some(heat) => HeldHeat {
+                fading: self.fading_at(clock),
+                ..self.held_at(heat, clock)
+            },
             None => {
                 let mut unread = HeatmapProjection::empty(true, grouping);
                 if let Some(place) =
@@ -467,6 +601,7 @@ impl PlacedPastHeat {
                 HeldHeat {
                     projection: Arc::new(unread),
                     transform: MarketTransform::IDENTITY,
+                    fading: None,
                 }
             }
         };
@@ -481,9 +616,85 @@ impl PlacedPastHeat {
         self.last = Some(Arc::new(heat));
         self.joined = None;
         self.held = None;
+        self.fading = None;
     }
 
-    /// Bands placed since the pane opened ([`Self::place`]).
+    /// One frame painted: the book a read replaced fades one step further.
+    pub fn advance_frame(&mut self) {
+        if let Some(fade) = &mut self.fading {
+            fade.frames_left -= 1;
+            if fade.frames_left == 0 {
+                // The last frame placed still wore the fade.
+                self.fading = None;
+                self.held = None;
+            }
+        }
+    }
+
+    /// Whether a replaced book still fades out, so the shell paints again.
+    #[must_use]
+    pub fn fading(&self) -> bool {
+        self.fading.is_some()
+    }
+
+    /// The replaced book on `clock` as it fades ([`FadingHeat`]).
+    fn fading_at(
+        &mut self,
+        (end_ms, window_ms, slot_count): (i64, i64, usize),
+    ) -> Option<Arc<FadingHeat>> {
+        let fade = self.fading.as_mut()?;
+        let (book, frame) = (&fade.book, (window_ms, slot_count));
+        let reference = book.reference(window_ms);
+        let projection = match &fade.placed {
+            Some((at, placed)) if *at == frame => Arc::clone(placed),
+            _ => {
+                let mut fading: Vec<_> = book.edge_carry().collect();
+                if let Some((from, until)) = fade.added {
+                    // One carried row a side, as tall as any pane, stands for
+                    // its stretch.
+                    let before = fading.iter().find(|cell| cell.x1 <= 0.0);
+                    let after = fading.iter().find(|cell| cell.x0 >= 1.0);
+                    fading = [(before, (from, 0.0)), (after, (1.0, until))]
+                        .into_iter()
+                        .filter(|(_, (x0, x1))| x1 > x0)
+                        .filter_map(|(cell, span)| {
+                            Some(HeatmapCell {
+                                y0: -EDGE_CARRY_SPANS,
+                                y1: EDGE_CARRY_SPANS,
+                                ..cell?.carried_over(span)
+                            })
+                        })
+                        .collect();
+                } else {
+                    fading.extend(book.cells.iter().cloned());
+                }
+                let mut placed = HeatmapProjection::empty(true, book.effective_grouping);
+                placed.lane_ms = Some(reference);
+                placed.price_window = Some(book.prices);
+                placed.cells = Arc::new(book.on_reference(fading.iter(), window_ms, slot_count));
+                let placed = Arc::new(placed);
+                fade.placed = Some((frame, Arc::clone(&placed)));
+                placed
+            }
+        };
+        let heat = HeldHeat {
+            projection,
+            transform: MarketTransform::held(
+                reference,
+                (end_ms, window_ms),
+                slot_count,
+                book.painted_span(window_ms),
+            ),
+            fading: None,
+        };
+        Some(Arc::new(FadingHeat {
+            heat,
+            weight: fade.frames_left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32,
+            regrouped: fade.added.is_none(),
+        }))
+    }
+
+    /// Bands read and placed since the pane opened ([`Self::place`]).
     #[must_use]
     pub fn placed_cells(&self) -> u64 {
         self.placed_cells
@@ -499,7 +710,7 @@ impl PlacedPastHeat {
             Some((of, at, cells)) if Arc::ptr_eq(of, heat) && *at == frame => Arc::clone(cells),
             _ => {
                 let cells = Arc::new(heat.reference_cells(window_ms, slot_count));
-                self.placed_cells += cells.len() as u64;
+                self.placed_cells += heat.cells.len() as u64;
                 self.cells = Some((Arc::clone(heat), frame, Arc::clone(&cells)));
                 cells
             }
@@ -508,25 +719,25 @@ impl PlacedPastHeat {
         let mut projection = HeatmapProjection::empty(true, heat.effective_grouping);
         projection.lane_ms = Some(reference);
         projection.price_window = Some(heat.prices);
+        let painted = heat.painted_span(window_ms);
         let place = Placement::new(
             (heat.from_ms, heat.until_ms),
             (end_ms, window_ms),
             (heat.lead_ms, Some(reference.0)),
             slot_count,
-        );
+        )
+        .map(|place| Placement {
+            lead: -painted.0,
+            ..place
+        });
         if let Some(place) = &place {
             projection.cells = cells;
             heat.lines_and_gaps(&mut projection, place, (end_ms, window_ms));
         }
-        let lead = place.as_ref().map_or(0.0, |place| place.lead);
         HeldHeat {
             projection: Arc::new(projection),
-            transform: MarketTransform::held(
-                reference,
-                (end_ms, window_ms),
-                slot_count,
-                (-lead, 1.0 + lead),
-            ),
+            transform: MarketTransform::held(reference, (end_ms, window_ms), slot_count, painted),
+            fading: None,
         }
     }
 }
