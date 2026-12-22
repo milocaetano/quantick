@@ -25,16 +25,11 @@ use crate::protocol::{Tool, ToolAnnotations};
 /// contract §8 for the ceiling, because a cached tool list must never promise
 /// less caution than the strongest capability it could reach.
 pub fn tools(profile_ceiling: &str) -> Vec<Tool> {
-    tools_with_recovery(profile_ceiling, false)
-}
-
-/// Recovery is an explicit cockpit opt-in, so its cached generic tool hint
-/// must include timeline rebuilds and paper-position closure even before a grant.
-pub fn tools_with_recovery(profile_ceiling: &str, allow_recovery: bool) -> Vec<Tool> {
-    tools_with_sensitive_edits(profile_ceiling, allow_recovery)
+    tools_with_sensitive_edits(profile_ceiling, false)
 }
 
 /// Sensitive opt-ins include recovery and native indicator changes without undo.
+/// The client caches the generic tool's hint, so it names them even before a grant.
 pub fn tools_with_sensitive_edits(profile_ceiling: &str, allow_sensitive_edits: bool) -> Vec<Tool> {
     let mut invoke_annotations = match profile_ceiling {
         // Both read-only ceilings answer the same way: the analyst reads
