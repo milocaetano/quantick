@@ -408,8 +408,7 @@ impl QuantickApp {
             #[cfg(any(feature = "drawing-harness", test))]
             launch.toolrail,
         );
-        // One toast, since a later note replaces an earlier one. A silent
-        // rescue would look like the app moved files on its own.
+        // One toast: a later note would replace an earlier one.
         let rescued = consolidated.filter(|summary| summary.imported() > 0);
         let notices = [
             set_aside_notices(),
