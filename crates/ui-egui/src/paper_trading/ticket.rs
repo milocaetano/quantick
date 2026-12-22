@@ -10,6 +10,7 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::Side;
 use quantick_paper::EntryKind;
+use quantick_paper::Positions;
 use quantick_session::paper::{SharedChange, TradeCommand};
 use rust_decimal::Decimal;
 
@@ -411,7 +412,11 @@ impl PaperTrading {
             ui.label(
                 egui::RichText::new(format!(
                     "realized · {} trades",
-                    self.paper.account().venue().closed_trades().len()
+                    Positions::group(
+                        (self.paper.account().venue().closed_trades().iter())
+                            .map(|trade| ((), trade))
+                    )
+                    .len()
                 ))
                 .color(palette.text_muted()),
             );
@@ -499,8 +504,14 @@ impl PaperTrading {
         live: &[std::path::PathBuf],
     ) -> Option<LedgerAction> {
         let (report, env) = self.paper.account_mut().report_parts();
-        self.report_window
-            .draw_trades_tab(report, ui, tz, &env, live)
+        let asked = self
+            .report_window
+            .draw_trades_tab(report, ui, tz, &env, live);
+        if let Some(pick) = asked.pnl_pick {
+            self.paper.account_mut().pick_pnl(pick);
+            self.paper.desk.note_pnl_pick();
+        }
+        asked.ledger
     }
 
     /// The performance report window, computed from what is on disk.

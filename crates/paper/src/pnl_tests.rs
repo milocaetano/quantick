@@ -495,7 +495,7 @@ fn the_report_footnote_names_the_chosen_figure_and_the_catalog() {
     let auto = b3_reader(&declared, &catalog, &unchosen).footnote();
     assert_eq!(
         auto,
-        "Displayed P&L · money where a point value is known, else pts/ct. \
+        "Displayed P&L · money where a point value is known, else Avg pts. \
          Point values come from instruments.toml or a declared value."
     );
     let chosen = PnlSettings {
@@ -503,7 +503,7 @@ fn the_report_footnote_names_the_chosen_figure_and_the_catalog() {
         ..PnlSettings::default()
     };
     let footnote = b3_reader(&declared, &catalog, &chosen).footnote();
-    assert!(footnote.contains("pts/ct first"), "{footnote}");
+    assert!(footnote.contains("Avg pts first"), "{footnote}");
     assert!(
         !footnote.contains("no per-instrument currency"),
         "{footnote}"

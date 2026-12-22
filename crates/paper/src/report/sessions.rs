@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use quantick_engine::civil::{CivilDate, DateRange, TzOffset, civil_utc};
 use quantick_sim::history::{self, SessionSource};
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 
 use super::SourceFilter;
@@ -162,7 +162,7 @@ impl SessionInfo {
             source,
             name: parsed.name.clone(),
             live,
-            trades: parsed.trades.len(),
+            trades: Positions::group(parsed.trades.iter().map(|trade| ((), trade))).len(),
             net: parsed.trades.iter().fold(Decimal::ZERO, |net, trade| {
                 net.saturating_add(trade.net_points())
             }),
@@ -379,6 +379,21 @@ impl Default for LedgerFilter {
 }
 
 impl LedgerFilter {
+    /// The one line the folded filter row reads: source, dates and search.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let dates = self
+            .range
+            .map_or_else(|| "any date".to_owned(), DateRange::label);
+        let search = self.search.trim();
+        let search = if search.is_empty() {
+            String::new()
+        } else {
+            format!(" · {search}")
+        };
+        format!("{} · {dates}{search}", self.source.label())
+    }
+
     /// Whether this filter keeps every row.
     #[must_use]
     pub fn is_default(&self) -> bool {
@@ -408,6 +423,23 @@ pub struct LedgerMatcher {
 }
 
 impl LedgerMatcher {
+    /// Whether the position `total`, left by the rows `exits` of `history`,
+    /// stays in the list: kept or hidden whole, on any exit's source, every
+    /// exit's tags and its last exit's day.
+    #[must_use]
+    pub fn admits_position(
+        &self,
+        history: &super::LoadedHistory,
+        exits: &[usize],
+        total: &ClosedTrade,
+        label: Option<&SessionLabel>,
+    ) -> bool {
+        let rows = exits.iter().map(|&at| &history.rows[at]);
+        let tags: Vec<String> = rows.clone().flat_map(|row| row.tags.clone()).collect();
+        let mut sources = rows.map(|row| row.source);
+        sources.any(|source| self.admits(source, total, &tags, label))
+    }
+
     /// Whether one trade stays in the list. `label` is its session's; a
     /// trade no session file holds is matched by its source's word.
     #[must_use]
@@ -456,27 +488,29 @@ pub fn session_labels<'t>(
         .collect()
 }
 
-/// The positions in `history.rows` of every row `filter` keeps, in row order
-/// (oldest first), with `labels` from [`session_labels`]. Cut once per
-/// filter or reload, never per frame.
+/// The saved positions `filter` keeps, each as its rows in `history.rows`,
+/// oldest last exit first, with `labels` from [`session_labels`]; and how many
+/// positions `history` holds. Cut once per filter change.
 #[must_use]
-pub fn kept_rows(
+pub fn kept_positions(
     history: &super::LoadedHistory,
     labels: &BTreeMap<SessionKey, SessionLabel>,
     filter: &LedgerFilter,
     tz: TzOffset,
-) -> Vec<usize> {
+) -> (Vec<Vec<usize>>, usize) {
     let matcher = filter.matcher(tz);
-    history
-        .rows
+    let grouped = super::positions::of_rows(&history.rows);
+    let kept = grouped
+        .all()
         .iter()
-        .enumerate()
-        .filter(|(_, row)| {
-            let label = row.session.as_ref().and_then(|key| labels.get(key));
-            matcher.admits(row.source, &row.trade, &row.tags, label)
+        .filter(|position| {
+            let session = history.rows[position.exits[0]].session.as_ref();
+            let label = session.and_then(|key| labels.get(key));
+            matcher.admits_position(history, &position.exits, &position.total, label)
         })
-        .map(|(index, _)| index)
-        .collect()
+        .map(|position| position.exits.clone())
+        .collect();
+    (kept, grouped.len())
 }
 
 /// Every tag in `history`, on saved rows and the live sessions' trades, with how many
@@ -485,10 +519,15 @@ pub fn kept_rows(
 pub fn tag_counts(history: &super::LoadedHistory) -> Vec<(String, usize)> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for info in history.sessions.values() {
-        for tags in info.tags.values() {
-            for tag in tags {
-                *counts.entry(tag.as_str()).or_default() += 1;
-            }
+        // Exits of one position carry its opening time: a tag on two of
+        // them is one trade's.
+        let tagged: BTreeSet<(&str, i64)> = info
+            .tags
+            .iter()
+            .flat_map(|(trade, tags)| tags.iter().map(|tag| (tag.as_str(), trade.opened_ms)))
+            .collect();
+        for (tag, _) in tagged {
+            *counts.entry(tag).or_default() += 1;
         }
     }
     let mut counts: Vec<(String, usize)> = counts
@@ -528,18 +567,18 @@ pub fn summarize_sessions<'a>(
     let matcher = filter.matcher(tz);
     let mut kept: BTreeMap<&SessionKey, (usize, Decimal, i64)> = BTreeMap::new();
     let mut hidden = 0usize;
-    for row in &history.rows {
-        let Some(key) = row.session.as_ref() else {
+    for position in super::positions::of_rows(&history.rows).all() {
+        let Some(key) = history.rows[position.exits[0]].session.as_ref() else {
             continue;
         };
-        if !matcher.admits(row.source, &row.trade, &row.tags, labels.get(key)) {
+        if !matcher.admits_position(history, &position.exits, &position.total, labels.get(key)) {
             hidden += 1;
             continue;
         }
         let entry = kept.entry(key).or_insert((0, Decimal::ZERO, i64::MIN));
         entry.0 += 1;
-        entry.1 = entry.1.saturating_add(row.trade.net_points());
-        entry.2 = entry.2.max(row.trade.closed_ms);
+        entry.1 = entry.1.saturating_add(position.total.net_points());
+        entry.2 = entry.2.max(position.total.closed_ms);
     }
     let mut sessions: Vec<SessionSummary<'a>> = kept
         .into_iter()

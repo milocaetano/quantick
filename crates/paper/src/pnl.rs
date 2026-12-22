@@ -228,7 +228,7 @@ impl PnlReader<'_> {
             .chosen
             .or_else(|| self.settings.catalog.default_primary())
             .map_or_else(
-                || "money where a point value is known, else pts/ct".to_owned(),
+                || "money where a point value is known, else Avg pts".to_owned(),
                 |primary| format!("{} first, as the P&L switch reads", primary.label(None)),
             );
         format!(
@@ -590,9 +590,8 @@ pub fn split_trade(
 }
 
 /// One figure as a trade row inside the ledger writes it: money without
-/// its currency, which the day and session totals above it carry, and the
-/// quantity tight against its sign - `-70.40`, `-58.67 pts ×6`. An unset
-/// point value still says so.
+/// its currency, which the day and session totals above it carry -
+/// `-70.40`, `-58.67 pts`. An unset point value still says so.
 #[must_use]
 pub fn fmt_row_figure(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary) -> String {
     match primary {
@@ -600,11 +599,11 @@ pub fn fmt_row_figure(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary)
             .money
             .as_ref()
             .map_or_else(|| UNSET_MONEY.to_owned(), |money| cents(money.amount)),
+        // The row already heads with the quantity.
         PnlPrimary::PointsPerContract => format!(
-            "{} {} ×{}",
+            "{} {}",
             signed(pnl.per_unit, fmt_decimal(pnl.per_unit)),
-            units.unit_suffix(),
-            fmt_decimal(pnl.quantity)
+            units.unit_suffix()
         ),
         PnlPrimary::PointsTimesQty => fmt_grouped(pnl, units),
     }

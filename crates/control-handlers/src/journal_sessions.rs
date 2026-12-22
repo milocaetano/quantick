@@ -10,7 +10,9 @@
 //! `session.journal.pick` picks a ledger row through the transition a row
 //! click takes, so the chart marks and centres on it as it does for a click.
 
+use crate::JournalAccess;
 use crate::call::parse;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::{
     envelope::ActorContext,
     error::{ControlError, codes},
@@ -20,10 +22,11 @@ use quantick_control::{
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{admission::known_error, journal::NewEvent};
 use quantick_control_wire::journal_sessions::{
-    JOURNAL_DELETE, JOURNAL_PICK, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
-    JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput, JournalLedgerView, JournalPickInput,
-    JournalPickResult, JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult,
-    JournalSourceFilter, JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
+    JOURNAL_DELETE, JOURNAL_EXPAND, JOURNAL_PICK, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
+    JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput, JournalExpandInput, JournalLedgerView,
+    JournalOpenedTrade, JournalPickInput, JournalPickResult, JournalSessionSnapshot,
+    JournalSessionsInput, JournalSessionsResult, JournalSourceFilter, JournalTaggedTrade,
+    MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
 };
 use quantick_control_wire::session::MODULE_ID;
 use quantick_engine::civil::{DateRange, parse_iso_date};
@@ -31,7 +34,7 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::report::SourceFilter;
 use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::journals::load as load_history;
-use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
+use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange, PositionRef};
 use quantick_paper::report::session_edit::{JournalEdit, JournalEditOutcome, SessionEditError};
 use quantick_paper::report::sessions::{
     LedgerFilter, SessionInfo, SessionKey, TradeRef, live_keys, source_word, summarize_sessions,
@@ -60,6 +63,7 @@ where
         spec_descriptor::<JournalDeleteInput, JournalSessionsResult>(&JOURNAL_DELETE),
         journal_delete,
     )?;
+    dock_call::<JournalExpandInput, _, _>(registry)?;
     // A pick is the trader's view of the ledger: no tape owns it either.
     registry.register_outside_replay(
         spec_descriptor::<JournalPickInput, JournalPickResult>(&JOURNAL_PICK),
@@ -133,6 +137,30 @@ fn pick_refusal(refusal: PickRefusal) -> ControlError {
     error
 }
 
+/// A grouped row's click: the view it changes belongs to no tape.
+impl<H: PaperHost + ?Sized> Call<H> for JournalExpandInput {
+    type Input = Self;
+    type Answer = JournalSessionsResult;
+    const SPEC: CallSpec = CallSpec::untraced(JOURNAL_EXPAND);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<JournalSessionsResult, ControlError> {
+        let position = PositionRef {
+            session: Some(key(&input.session)?),
+            opened_ms: input.opened_unix_ms,
+            long: input.long,
+        };
+        let change = LedgerViewChange {
+            expand: vec![(position, input.expanded)],
+            ..LedgerViewChange::default()
+        };
+        view(&mut *host.paper(), cx.access, cx.actor, &change)
+    }
+}
+
 fn journal_sessions<H: PaperHost + ?Sized, A: NotifyAccess>(
     host: &mut H,
     access: &mut A,
@@ -174,8 +202,9 @@ fn journal_sessions<H: PaperHost + ?Sized, A: NotifyAccess>(
                     .iter()
                     .map(|fold| Ok((key(&fold.session)?, fold.folded)))
                     .collect::<Result<_, ControlError>>()?,
+                ..LedgerViewChange::default()
             };
-            return view(paper, access, actor, &change);
+            return crate::call::answer(&view(paper, access, actor, &change)?);
         }
         JournalSessionsInput::Rename { session, name } => JournalEdit::Rename {
             session: key(&session)?,
@@ -262,12 +291,12 @@ fn run_edit<A: NotifyAccess>(
 }
 
 /// Set or read the active ledger's view; a change that moved it journals.
-fn view<A: NotifyAccess>(
+fn view<A: JournalAccess>(
     paper: &mut dyn PaperOwner,
     access: &mut A,
     actor: &ActorContext,
     change: &LedgerViewChange,
-) -> Result<Value, ControlError> {
+) -> Result<JournalSessionsResult, ControlError> {
     let ledger = paper.active_desk_mut().map(|desk| desk.ledger_view(change));
     let (view, changed) = ledger.ok_or_else(|| {
         let mut error = known_error(
@@ -286,10 +315,10 @@ fn view<A: NotifyAccess>(
     if changed {
         journal_event(access, actor, &result)?;
     }
-    crate::call::answer(&result)
+    Ok(result)
 }
 
-fn journal_event<A: NotifyAccess>(
+fn journal_event<A: JournalAccess>(
     access: &mut A,
     actor: &ActorContext,
     result: &JournalSessionsResult,
@@ -395,6 +424,17 @@ fn ledger_view(view: &LedgerView) -> JournalLedgerView {
         to: view.filter.range.map(|range| range.end.iso()),
         search: view.filter.search.clone(),
         folded_sessions: view.folded.iter().map(SessionKey::to_string).collect(),
+        expanded_trades: view
+            .expanded
+            .iter()
+            .filter_map(|position| {
+                Some(JournalOpenedTrade {
+                    session: position.session.as_ref()?.to_string(),
+                    opened_unix_ms: position.opened_ms,
+                    long: position.long,
+                })
+            })
+            .collect(),
     }
 }
 
@@ -508,6 +548,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         reach: "a session row's caret in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab session row caret")],
         mapping: Mapping::Capabilities(&["session.journal.set"]),
+    },
+    UiBehaviour {
+        id: "trade.journal.trade.expand",
+        title: "Open a trade with several exits to one line per exit, or close it",
+        reach: "a grouped trade row's click in the Trades tab",
+        keys: &[(Source::Authored, "the Trades tab grouped trade row click")],
+        mapping: Mapping::Capabilities(&["session.journal.expand"]),
     },
     UiBehaviour {
         id: "trade.journal.session.rename",

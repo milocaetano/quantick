@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::*;
+use crate::call::{Call, CallCx};
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
 use quantick_engine::civil::TzOffset;
@@ -408,6 +409,37 @@ fn the_ledger_view_is_set_and_read_by_name() {
         error.context.details.expect("details")["code"],
         "invalid_session"
     );
+}
+
+/// A trade with several exits is opened and closed by its position, and the
+/// answer reads it back.
+#[test]
+fn an_opened_trade_is_set_and_read_by_name() {
+    let mut window = FakeJournal::answering(Err(SessionEditError::Io("unreached".to_owned())));
+    let mut events = events();
+    let mut ask = |expanded: bool| {
+        let input = json!({
+            "session": session().to_string(), "opened_unix_ms": 1_000,
+            "long": false, "expanded": expanded,
+        });
+        let actor = FakeWindow::assistant();
+        let mut cx = CallCx {
+            actor: &actor,
+            access: &mut events,
+        };
+        let input = crate::call::parse(&input)?;
+        let answered = JournalExpandInput::run(input, &mut window, &mut cx)?;
+        crate::call::answer::<_>(&answered)
+    };
+    let opened = ask(true).expect("opened");
+    assert_eq!(opened["changed"], true);
+    assert_eq!(
+        opened["view"]["expanded_trades"],
+        json!([{ "session": session().to_string(), "opened_unix_ms": 1_000, "long": false }])
+    );
+    assert_eq!(ask(true).expect("again")["changed"], false);
+    let closed = ask(false).expect("closed");
+    assert!(closed["view"].get("expanded_trades").is_none());
 }
 
 /// Both journal calls act on the trader's own trades journal, which no tape

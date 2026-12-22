@@ -154,12 +154,13 @@ fn the_strip_sums_what_is_in_scope_and_says_what_is_held_back() {
     let whole = LedgerScopeTotals::Whole {
         symbol: "WINZ26",
         own: &own,
+        at: &[],
     };
     let all = saved.in_scope(world.reader(), Some(&rows), whole);
     assert_eq!((all.trades, all.wins), (3, 2));
     assert_eq!(all.summary(false, 3), "3 trades · 66% win");
     let cut = LedgerScopeTotals::Cut {
-        kept: &[1],
+        kept: &[vec![1]],
         live: Vec::new(),
     };
     let kept = saved.in_scope(world.reader(), Some(&rows), cut);
@@ -560,4 +561,39 @@ fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
         let [.., (text, cell_ink)] = view.trade_cells(ordinal);
         assert_eq!((text.as_str(), cell_ink), (source, ink), "row {ordinal}");
     }
+}
+
+/// A short left in two exits is one trade to the strip and the calendar, on
+/// the day of its last exit; the same opening time under another symbol is
+/// another trade.
+#[test]
+fn partial_exits_are_one_trade_to_the_strip_and_the_calendar() {
+    let day = 86_400_000_i64;
+    let exit = |symbol: &str, closed_ms: i64, pnl_points: &str, quantity: &str| {
+        let mut row = row(symbol, closed_ms, pnl_points, quantity);
+        row.trade.opened_ms = 1_000;
+        row
+    };
+    let rows = vec![
+        exit("WINZ26", 2_000, "300", "2"),
+        exit("WINZ26", day + 3_000, "-100", "1"),
+        exit("WDOZ26", 4_000, "5", "1"),
+    ];
+    let world = World::new(Some(PnlPrimary::PointsPerContract));
+    let totals = LedgerTotals::of_rows(world.reader(), &rows[..2]);
+    assert_eq!((totals.trades, totals.wins), (1, 1));
+    let positions = crate::report::positions::of_rows(&rows);
+    assert_eq!(positions.len(), 2);
+    let utc = quantick_engine::civil::TzOffset::new(0);
+    let index = crate::report::calendar::DayIndex::build(
+        rows.iter()
+            .map(|row| (crate::report::positions::journal_of(row), &row.trade)),
+        utc,
+    );
+    let day_of = |ms| quantick_engine::civil::CivilDate::from_ms(ms, utc);
+    assert_eq!(
+        index.stat(day_of(day + 3_000)).map(|stat| stat.trades),
+        Some(1)
+    );
+    assert_eq!(index.stat(day_of(2_000)).map(|stat| stat.trades), Some(1));
 }

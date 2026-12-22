@@ -8,11 +8,11 @@
 
 use quantick_engine::Side;
 use quantick_engine::civil::CivilDate;
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use super::sessions::clock_second;
+use super::sessions::{JournaledTrade, SessionKey, clock_second};
 use super::{HistoryRow, ReportView, SessionSource};
 use crate::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
 use crate::pnl::{PnlKey, PnlPrimary, PnlReader, PnlTotal, SymbolPnl, fmt_amount};
@@ -102,6 +102,7 @@ impl EquityWalks {
     /// and says why. `total` is `pnl`'s sum of the same rows.
     #[must_use]
     pub fn read(rows: &[HistoryRow], pnl: PnlReader<'_>, total: &PnlTotal) -> Self {
+        let positions = super::positions::of_rows(rows);
         let chosen = pnl.settings.primary(total.money().is_some());
         let mut keys: Vec<UnitKey> = Vec::new();
         let of_row: Vec<usize> = rows
@@ -134,12 +135,22 @@ impl EquityWalks {
                             .map(|(row, _)| (row.symbol.as_str(), &row.trade)),
                     )
                     .unit_label(key.primary);
-                let values = rows.iter().zip(&of_row).map(|(row, at)| {
-                    mine(at)
-                        .then(|| pnl.value(&row.symbol, &row.trade, key.primary))
-                        .flatten()
-                        .unwrap_or_default()
-                });
+                let values = rows
+                    .iter()
+                    .zip(&of_row)
+                    .enumerate()
+                    .map(|(exit, (row, at))| {
+                        // An exit's share of its position: the average per
+                        // contract is over everything the position closed.
+                        let share = ClosedTrade {
+                            quantity: positions.holding(exit).total.quantity,
+                            ..row.trade.clone()
+                        };
+                        mine(at)
+                            .then(|| pnl.value(&row.symbol, &share, key.primary))
+                            .flatten()
+                            .unwrap_or_default()
+                    });
                 let mut walk = EquityWalk::walk(values, key.primary, unit);
                 walk.fallback = key.fallback;
                 if several {
@@ -305,11 +316,10 @@ impl ReportView {
     /// walk in the figure the trader reads P&L by.
     #[must_use]
     pub fn with_pnl(mut self, pnl: PnlReader<'_>) -> Self {
-        let total = pnl.sum(
-            self.rows
-                .iter()
-                .map(|row| (row.symbol.as_str(), &row.trade)),
-        );
+        let total = pnl.sum(self.positions.all().iter().map(|position| {
+            let symbol = self.rows[position.exits[0]].symbol.as_str();
+            (symbol, &position.total)
+        }));
         self.equity = EquityWalks::read(&self.rows, pnl, &total);
         self.pnl_rows = self
             .rows
@@ -353,7 +363,11 @@ impl ReportView {
         let trade = &row.trade;
         let index = ordinal + 1;
         [
-            (format!("{index}"), CellInk::Faint),
+            // Exits of one position share its number.
+            (
+                format!("{}", self.positions.ordinal(ordinal) + 1),
+                CellInk::Faint,
+            ),
             (
                 CivilDate::from_ms(trade.closed_ms, self.tz).iso(),
                 CellInk::Primary,
@@ -400,7 +414,7 @@ impl ReportView {
         let trade = &row.trade;
         format!(
             "#{} · {} {} · {} to {} · {} · {} · held {} · {}",
-            ordinal + 1,
+            self.positions.ordinal(ordinal) + 1,
             position_word(trade.side),
             fmt_decimal(trade.quantity),
             fmt_decimal(trade.entry_price),
@@ -458,15 +472,24 @@ pub struct LedgerTotals {
 }
 
 impl LedgerTotals {
-    /// Each trade with the symbol it is worded by.
-    pub fn of<'s, 't>(trades: impl IntoIterator<Item = (SymbolPnl<'s>, &'t ClosedTrade)>) -> Self {
+    /// Each exit, in closing order, with the symbol it is worded by and the
+    /// session file it is in; a position's exits count as one trade.
+    pub fn of<'s, 't>(
+        exits: impl IntoIterator<Item = (SymbolPnl<'s>, Option<&'s SessionKey>, &'t ClosedTrade)>,
+    ) -> Self {
+        let exits: Vec<_> = exits.into_iter().collect();
+        let journals = exits
+            .iter()
+            .map(|&(pnl, session, trade)| ((pnl.symbol, session), trade));
         let mut totals = Self::default();
-        for (pnl, trade) in trades {
+        for position in Positions::group(journals).all() {
             totals.trades += 1;
-            if trade.net_points() > Decimal::ZERO {
+            if position.total.net_points() > Decimal::ZERO {
                 totals.wins += 1;
             }
-            pnl.add_to(&mut totals.net, trade);
+            exits[position.exits[0]]
+                .0
+                .add_to(&mut totals.net, &position.total);
         }
         totals
     }
@@ -475,7 +498,7 @@ impl LedgerTotals {
     pub fn of_rows<'r>(pnl: PnlReader<'_>, rows: impl IntoIterator<Item = &'r HistoryRow>) -> Self {
         let mut totals = Self::of(
             rows.into_iter()
-                .map(|row| (pnl.of(&row.symbol), &row.trade)),
+                .map(|row| (pnl.of(&row.symbol), row.session.as_ref(), &row.trade)),
         );
         totals.worded = Some(pnl.key());
         totals
@@ -491,13 +514,17 @@ impl LedgerTotals {
         self
     }
 
-    /// One symbol's trades — this session's, on the chart's instrument.
+    /// One symbol's exits of one journal.
     pub fn of_trades<'t>(
-        pnl: PnlReader<'_>,
-        symbol: &str,
+        pnl: PnlReader<'t>,
+        symbol: &'t str,
         trades: impl IntoIterator<Item = &'t ClosedTrade>,
     ) -> Self {
-        Self::of(trades.into_iter().map(|trade| (pnl.of(symbol), trade)))
+        Self::of(
+            trades
+                .into_iter()
+                .map(|trade| (pnl.of(symbol), None, trade)),
+        )
     }
 
     /// The two sets the strip adds up: what is saved on disk and what this
@@ -540,18 +567,23 @@ impl LedgerTotals {
     /// session's own closes; a filter narrows the scope, and the strip follows it.
     pub fn in_scope<'t>(
         &mut self,
-        pnl: PnlReader<'_>,
+        pnl: PnlReader<'t>,
         rows: Option<&[HistoryRow]>,
         scope: LedgerScopeTotals<'_, 't>,
     ) -> Self {
         match scope {
-            LedgerScopeTotals::Whole { symbol, own } => {
-                let own = Self::of_trades(pnl, symbol, own);
+            LedgerScopeTotals::Whole { symbol, own, at } => {
+                // Each close counts within the session file it was written to.
+                let own = Self::of(own.iter().enumerate().map(|(index, trade)| {
+                    let session = at.get(index).and_then(Option::as_ref);
+                    (pnl.of(symbol), session.map(|at| &at.session), trade)
+                }));
                 self.reworded(pnl, rows).plus(&own)
             }
             LedgerScopeTotals::Cut { kept, live } => {
                 let rows = rows.unwrap_or_default();
-                let kept = Self::of_rows(pnl, kept.iter().filter_map(|&index| rows.get(index)));
+                let kept = kept.iter().flatten();
+                let kept = Self::of_rows(pnl, kept.filter_map(|&index| rows.get(index)));
                 kept.plus(&Self::of(live))
             }
         }
@@ -562,14 +594,15 @@ impl LedgerTotals {
 pub enum LedgerScopeTotals<'a, 't> {
     /// No filter: this session's closes, all on the chart's `symbol`.
     Whole {
-        symbol: &'a str,
+        symbol: &'t str,
         own: &'t [ClosedTrade],
+        at: &'t [Option<JournaledTrade>],
     },
-    /// A filter cut the list: the saved rows it `kept` and the `live`
-    /// closes it let through, each with the symbol it is worded by.
+    /// A filter cut the list: the saved positions it `kept`, as their rows,
+    /// and the `live` exits it let through, as [`LedgerTotals::of`] takes them.
     Cut {
-        kept: &'a [usize],
-        live: Vec<(SymbolPnl<'a>, &'t ClosedTrade)>,
+        kept: &'a [Vec<usize>],
+        live: Vec<(SymbolPnl<'a>, Option<&'a SessionKey>, &'t ClosedTrade)>,
     },
 }
 
