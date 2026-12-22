@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use super::lane_heat::{CARRIED_BOOK_ALPHA, book_carry};
 use super::model::PriceWindow;
 use crate::LiquidityHistory;
+use crate::config::painting::{BBO_LINE_ALPHA, BBO_LINE_WIDTH_PX, BBO_SHOWN_FROM_PT_PER_S};
 use crate::history::{BboStep, BboTrail, RestingSide};
 use crate::timeline::BarTimeline;
 
@@ -32,14 +33,15 @@ pub struct BboLine<P> {
 pub type BboPath = BboLine<[f64; 2]>;
 
 impl<P> BboLine<P> {
-    /// The share of its side's colour the line is drawn at: a carried line
-    /// as faint as a carried band ([`CARRIED_BOOK_ALPHA`]).
+    /// The share of its side's colour the line is drawn at
+    /// ([`BBO_LINE_ALPHA`]): a carried line as much fainter as a carried
+    /// band ([`CARRIED_BOOK_ALPHA`]).
     #[must_use]
     pub fn alpha(&self) -> f32 {
         if self.carried {
-            CARRIED_BOOK_ALPHA
+            BBO_LINE_ALPHA * CARRIED_BOOK_ALPHA
         } else {
-            1.0
+            BBO_LINE_ALPHA
         }
     }
 
@@ -226,15 +228,12 @@ pub fn bbo_outward_offset_px(side: RestingSide, stroke_px: f32, high_price_up: b
     }
 }
 
-/// One stroke the painter lays, in paint order: a halo (`side` `None`, the
-/// theme's shadow colour) or a side's line (its side colour).
+/// One line the painter lays, [`BBO_LINE_WIDTH_PX`] wide.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BboStroke {
-    /// Whose colour: `None` is the halo.
-    pub side: Option<RestingSide>,
-    /// Stroke width, pixels.
-    pub width: f32,
-    /// Share of the colour: dimmed on the carried stretch only.
+    /// Whose colour.
+    pub side: RestingSide,
+    /// Share of the colour ([`BboLine::alpha`]).
     pub alpha: f32,
     /// Screen vertices, decimated to the pixel column.
     pub points: Vec<[f32; 2]>,
@@ -242,17 +241,14 @@ pub struct BboStroke {
 
 /// The strokes of `paths` on screen: each placed by `place`, moved outward
 /// off the spread ([`bbo_outward_offset_px`]) and decimated
-/// ([`decimate_columns`]); every halo first, so no halo covers the other
-/// side's colour, then every line at
-/// [`BBO_LINE_WIDTH_PX`](crate::config::painting::BBO_LINE_WIDTH_PX).
+/// ([`decimate_columns`]).
 #[must_use]
 pub fn bbo_strokes(
     paths: &[BboPath],
     place: impl Fn([f64; 2]) -> [f32; 2],
     high_price_up: bool,
 ) -> Vec<BboStroke> {
-    use crate::config::painting::{BBO_HALO_PX, BBO_LINE_WIDTH_PX};
-    let lines: Vec<(&BboPath, Vec<[f32; 2]>)> = paths
+    paths
         .iter()
         .map(|path| {
             let lift = bbo_outward_offset_px(path.side, BBO_LINE_WIDTH_PX, high_price_up);
@@ -260,43 +256,25 @@ pub fn bbo_strokes(
                 let [x, y] = place(point);
                 [x, y + lift]
             };
-            (path, decimate_columns(path.points.iter().map(at)))
+            BboStroke {
+                side: path.side,
+                alpha: path.alpha(),
+                points: decimate_columns(path.points.iter().map(at)),
+            }
         })
-        .collect();
-    let stroke = |(path, points): &(&BboPath, Vec<[f32; 2]>), halo: bool| BboStroke {
-        side: (!halo).then_some(path.side),
-        width: BBO_LINE_WIDTH_PX + if halo { 2.0 * BBO_HALO_PX } else { 0.0 },
-        alpha: path.alpha(),
-        points: points.clone(),
-    };
-    let halos = lines.iter().map(|line| stroke(line, true));
-    halos
-        .chain(lines.iter().map(|line| stroke(line, false)))
         .collect()
 }
 
-/// How many times further the tape must zoom in before `paths`, placed by
-/// `place`, read as steps: `None` when their median held-price span (a
-/// horizontal leg, in pixels) is at least
-/// [`BBO_MIN_STEP_SPAN_PX`](crate::config::painting::BBO_MIN_STEP_SPAN_PX),
-/// or when there is no leg to measure. Zoomed out, a busy top of the book is
-/// a scribble over the price path; the shell hides the lines and says so
-/// with [`bbo_hidden_caption`].
+/// How many times further a tape `lane_px` points wide showing `window_ms` of
+/// market time must zoom in before its BBO lines show: `None` while a second
+/// spans at least [`BBO_SHOWN_FROM_PT_PER_S`]. The zoom alone decides, never
+/// the quotes: at an unchanged zoom the lines neither come nor go. Hidden,
+/// the shell says so with [`bbo_hidden_caption`].
 #[must_use]
-pub fn bbo_zoom_needed(paths: &[BboPath], place: impl Fn([f64; 2]) -> [f32; 2]) -> Option<f32> {
-    use crate::config::painting::BBO_MIN_STEP_SPAN_PX;
-    let mut spans: Vec<f32> = paths
-        .iter()
-        .flat_map(|path| path.points.windows(2))
-        .filter(|leg| leg[1][0] > leg[0][0])
-        .map(|leg| place(leg[1])[0] - place(leg[0])[0])
-        .collect();
-    if spans.is_empty() {
-        return None;
-    }
-    spans.sort_by(f32::total_cmp);
-    let median = spans[spans.len() / 2];
-    (median < BBO_MIN_STEP_SPAN_PX).then(|| BBO_MIN_STEP_SPAN_PX / median.max(0.01))
+pub fn bbo_zoom_needed(lane_px: f32, window_ms: i64) -> Option<f32> {
+    let seconds = window_ms.max(1) as f32 / 1_000.0;
+    let further = BBO_SHOWN_FROM_PT_PER_S * seconds / lane_px.max(1.0);
+    (further > 1.0).then_some(further)
 }
 
 /// What a tape hiding its BBO lines says in their place: they are hidden,

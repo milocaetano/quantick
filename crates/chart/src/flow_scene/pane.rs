@@ -20,7 +20,7 @@ use quantick_orderflow::projection::{
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
 use super::backdrop::HeatBackdrop;
-use super::bbo_lines::bbo_lines;
+use super::bbo_lines::{BboFade, bbo_lines};
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
 use super::heatmap::{arriving_veil, fading_bands, heatmap_background, pending_depth};
@@ -67,6 +67,9 @@ pub struct KeptFlow<'a> {
     /// Whether each side showed depth-only marks last frame; `None`
     /// decides from this frame's zoom alone.
     pub depth_only_zoom: Option<&'a DepthOnlyZoom>,
+    /// How far the best bid and ask lines have faded in; `None` shows or
+    /// hides them by this frame's zoom alone.
+    pub bbo_fade: Option<&'a BboFade>,
 }
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
@@ -86,6 +89,10 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
     )
     .with_current_book_live(pass.frame.current_book_live)
     .heat_frame();
+    let bbo = (pass.kept.bbo_fade)
+        .unwrap_or(&BboFade::default())
+        .step(layout.lane_width_px, pass.frame.live_edge)
+        .filter(|_| pass.bbo_lines);
     let mut layers = Layers::default();
     layers.mark(
         marks,
@@ -144,14 +151,14 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
         layers.mark(
             marks,
             FrameStage::BboLines,
-            bbo_lines(held, pass.bbo_lines),
+            bbo.map(|view| bbo_lines(held, view)),
             None,
         );
     }
     layers.mark(
         marks,
         FrameStage::BboLines,
-        bbo_lines(book, pass.bbo_lines),
+        bbo.map(|view| bbo_lines(book, view)),
         depth,
     );
     layers.mark(marks, FrameStage::LaneMarks, live_lane_marks(book), None);

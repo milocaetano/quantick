@@ -236,7 +236,7 @@ impl ChartLayer {
     pub const TapeBboLines: Self = Self(&LayerDescriptor {
         id: "tape_bbo_lines",
         label: "best bid/ask lines",
-        hint: "the best ask (sell colour) and the best bid (buy colour) as bold stepped lines \
+        hint: "the best ask (sell colour) and the best bid (buy colour) as thin stepped lines \
                over the tape's book, from the recorded top of the book. A gap or an empty side \
                breaks the line rather than bridging it, and the book carried past its last \
                confirmation is drawn dimmed; with no book recorded there is nothing to draw. \

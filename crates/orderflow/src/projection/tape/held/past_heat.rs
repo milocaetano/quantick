@@ -7,6 +7,9 @@
 
 use std::sync::Arc;
 
+use rust_decimal::Decimal;
+use rust_decimal::prelude::FromPrimitive;
+
 use crate::LiquidityHistory;
 use crate::grouping::EffectiveGrouping;
 use crate::projection::MarketTransform;
@@ -79,12 +82,11 @@ impl PastHeat {
         }
     }
 
-    /// The live lane's bands and gaps as a past book over the market time
+    /// The live lane's bands, gaps and best-price lines as a past book over the market time
     /// its lane was placed on ([`HeatmapProjection::lane_ms`]), for the tape
     /// held out of live to carry until the worker reads its own: the cells
-    /// keep the colour they were drawn with. Inset cells, the current book's
-    /// preview and the best-price lines are left out: the held book shows
-    /// only what the lane recorded.
+    /// keep the colour they were drawn with. Inset cells and the current
+    /// book's preview are left out.
     /// `None` for a frame with no lane clock or price window.
     #[must_use]
     pub fn from_live_lane(projection: &HeatmapProjection, slot_count: usize) -> Option<Self> {
@@ -111,6 +113,15 @@ impl PastHeat {
                 x1: unit(gap.x1),
                 ..gap.clone()
             })
+            .collect();
+        // Back in market time and price, as a read past book holds them.
+        let step = |&[x, y]: &[f64; 2]| {
+            let time_ms = from_ms + (unit(x) * (until_ms - from_ms) as f64).round() as i64;
+            let below_high = Decimal::from_f64(y)? * (prices.high - prices.low);
+            Some((time_ms, prices.high - below_high))
+        };
+        heat.bbo_lines = (projection.bbo_lines.iter())
+            .filter_map(|line| line.map(step))
             .collect();
         Some(heat)
     }
