@@ -103,6 +103,7 @@ fn arm_steady(window: &mut Window, pane_id: u64) {
         side: Side::Buy,
         place: ScriptPlacement::Anywhere,
         action: SignalAction::Alarm,
+        repeat: quantick_session::script_strategies::RepeatPolicy::OncePerBar,
     };
     let armed = window.strategies.arm_script(request, |_| Vec::new());
     armed.expect("the fixture arms");

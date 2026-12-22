@@ -16,7 +16,7 @@ use quantick_strategy::runner::StrategyPort;
 pub use quantick_strategy::script::ScriptPlacement;
 use quantick_strategy::script::{Script, ScriptInstance, ScriptState, WARMUP_BARS};
 pub use quantick_strategy::script_runtime::ScriptRuntime;
-pub use quantick_strategy::{OrderQuantity, SignalAction, SignalOrder};
+pub use quantick_strategy::{OrderQuantity, RepeatPolicy, SignalAction, SignalOrder};
 use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
 
@@ -36,6 +36,8 @@ pub struct ScriptArm<'a, D> {
     pub side: Side,
     pub place: ScriptPlacement<D>,
     pub action: SignalAction,
+    /// How often it may ring.
+    pub repeat: RepeatPolicy,
 }
 
 /// One armed script as a caller reads it.
@@ -48,6 +50,7 @@ pub struct ScriptReading<D> {
     pub side: Side,
     pub place: ScriptPlacement<D>,
     pub action: SignalAction,
+    pub repeat: RepeatPolicy,
     /// Why it stopped — `line N: <CODE> <message>` for a script that failed,
     /// else the disarm reason; `None` while it watches.
     pub disarm_reason: Option<String>,
@@ -64,6 +67,7 @@ impl<D: Copy> ScriptReading<D> {
             side: instance.side(),
             place: instance.placement,
             action: instance.action(),
+            repeat: instance.repeat(),
             disarm_reason: match instance.state() {
                 ScriptState::Watching => None,
                 ScriptState::Disarmed { reason } => Some(reason),
@@ -115,7 +119,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
             request.place,
             &warm,
             request.action,
-        );
+        )
+        .with_repeat(request.repeat);
         Ok(self.publish_script(request.pane_id, instance, script))
     }
 

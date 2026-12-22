@@ -1,5 +1,5 @@
-use crate::error::ModelError;
 use super::*;
+use crate::error::ModelError;
 use crate::strategy_describe::{Phase, Turn};
 use quantick_engine::Bar;
 use quantick_session::{script_strategies::ScriptPlacement, strategies::LiveClose};
@@ -116,7 +116,9 @@ impl Chart for FakeChart {
         self.opened += 1;
     }
     fn check_region(&self, _: &Context, _: DrawingId) -> Result<(), ModelError> {
-        self.region_fault.clone().map_or(Ok(()), |fault| Err(fault.into()))
+        self.region_fault
+            .clone()
+            .map_or(Ok(()), |fault| Err(fault.into()))
     }
     fn warm_history(&self, _: &Context) -> Result<Vec<HistoricalClose>, ModelError> {
         Ok(self.warm.clone())

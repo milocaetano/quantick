@@ -68,6 +68,7 @@ plot(open)
 ",
     )
     .unwrap();
+    std::fs::write(dir.join("beta.js"), "indicator('beta');\n").unwrap();
     // Not a script: neither belongs in the menu.
     std::fs::write(dir.join("notes.txt"), "hello").unwrap();
     std::fs::create_dir_all(dir.join("folder.pine")).unwrap();
@@ -76,12 +77,12 @@ plot(open)
     let names: Vec<&str> = library.entries().iter().map(|e| e.name.as_str()).collect();
     let files: Vec<&&str> = names
         .iter()
-        .filter(|n| **n == "alpha.pine" || **n == "zeta.pine")
+        .filter(|n| ["alpha.pine", "zeta.pine", "beta.js"].contains(*n))
         .collect();
     assert_eq!(
         files,
-        vec![&"alpha.pine", &"zeta.pine"],
-        "sorted, {names:?}"
+        vec![&"beta.js", &"alpha.pine", &"zeta.pine"],
+        "JavaScript first, each sorted, {names:?}"
     );
     assert!(!names.contains(&"notes.txt"), "only .pine files: {names:?}");
     assert!(
