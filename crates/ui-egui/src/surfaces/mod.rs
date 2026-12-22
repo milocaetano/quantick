@@ -279,8 +279,7 @@ impl<M: quantick_ui_model::Model, V: View<M>> Surface for Adapter<M, V> {
     }
 }
 
-// Filter explicit host opt-ins before expanding enum variants and match arms.
-// Local views and hooks still use the same typed adapter and model session.
+// Filter host opt-ins before expanding; local views keep the same adapter and session.
 macro_rules! register_host_routes {
     ([$($rows:tt)*] ; Local [$($attr:meta),*] $tag:ident $model:ident $field:ident; $($rest:tt)*) => {
         register_host_routes! { [$($rows)*] ; $($rest)* }
@@ -289,8 +288,7 @@ macro_rules! register_host_routes {
         register_host_routes! { [$($rows)* ([$($attr),*] $tag $model $field)] ; $($rest)* }
     };
     ([$(([$($attr:meta),*] $tag:ident $model:ident $field:ident))*] ;) => {
-        /// Only catalog entries with an external host route have a variant.
-        /// One variant per `catalog.rs` row ending `, Host;`.
+        /// One variant per `catalog.rs` row ending `, Host;` (an external host route).
         pub(crate) enum HostIntent {
             $($(#[$attr])* $tag(Box<<quantick_ui_model::$model::Model as quantick_ui_model::Model>::Intent>),)*
         }
