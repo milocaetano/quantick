@@ -5,9 +5,9 @@
 //!
 //! A `.js` script fires when its body raises an alert naming its side on a
 //! closed bar whose body meets the placement, and runs on the engine the
-//! shell lends ([`ScriptTab::runtime`]). It rings, or — once `strategy.script.action.set` says so — places a paper
-//! order of a set quantity and protection. Instances live for the session
-//! only.
+//! shell lends ([`ScriptTab::runtime`]). It rings, or — once
+//! `strategy.script.action.set` says so — places a paper order of a set
+//! quantity and protection. Instances live for the session only.
 //!
 //! The tab's strategies decide (`quantick_session::script_strategies`):
 //! whether a script arms, what each instance is doing. What
