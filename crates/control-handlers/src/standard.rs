@@ -48,7 +48,7 @@ use crate::{
     journal_sessions::Ledger,
     layout::Layouts,
     lend::Lend,
-    market_switch::SwitchHost,
+    market_palette::MarketPalette,
     market_tab::MarketTabHost,
     market_windows::NativeWindowHost,
     notify::{Notify, NotifyAccess},
@@ -67,6 +67,7 @@ use crate::{
     widgets::Widgets,
     window_act::Surfaces,
     workspace::{WorkspaceScopePort, WorkspaceScopeTab},
+    workspace_book::Workspaces,
 };
 
 /// The trait and its blanket from one bound list, so the two cannot drift.
@@ -112,6 +113,7 @@ standard_host! {
     + Lend<Indicators>
     + Lend<Layouts>
     + Lend<Ledger>
+    + Lend<MarketPalette>
     + MarketTabHost
     + NativeWindowHost
     + Lend<OrderflowSettings>
@@ -121,7 +123,7 @@ standard_host! {
     + ScriptStrategyHost
     + Lend<StrategyDescribe>
     + StrategyDeskHost
-    + SwitchHost
+    + Lend<Workspaces>
     + TabDirectory
     + Lend<Widgets>
     + Lend<Surfaces>
