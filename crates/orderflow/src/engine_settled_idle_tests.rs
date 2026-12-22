@@ -125,7 +125,10 @@ fn settled_marks_follow_what_changes_them() {
         let ask = trail_request(&session, 0, 2);
         let (settled, cold) = settled_against_cold(&mut session, &ask);
         assert_eq!(settled, cold, "{name}: a late print");
-        assert_ne!(settled.aggressions, drawn, "{name}: the late print is drawn");
+        assert_ne!(
+            settled.aggressions, drawn,
+            "{name}: the late print is drawn"
+        );
 
         for (step, from) in [(3, 1), (4, 2), (5, 0)] {
             let ask = trail_request(&session, from, step);
@@ -160,12 +163,18 @@ fn nothing_is_settled_while_no_layer_draws_it() {
     let mut session = session_with(4, config);
     inside_open_bar(&mut session);
     let ask = trail_request(&session, 0, 0);
-    session.engine.project(&ask, SettledAge::Due).expect("a frame");
+    session
+        .engine
+        .project(&ask, SettledAge::Due)
+        .expect("a frame");
     let builds = session.engine.projection_builds;
     for step in 1..=20 {
         session.delta();
         let ask = trail_request(&session, 0, step);
-        let frame = session.engine.project(&ask, SettledAge::Due).expect("a frame");
+        let frame = session
+            .engine
+            .project(&ask, SettledAge::Due)
+            .expect("a frame");
         let newest = session.latest_ms;
         assert!(
             (frame.projection.aggressions.iter()).any(|mark| mark.last_timestamp_ms == newest),
@@ -209,7 +218,11 @@ fn a_million_prints_settled_cost() {
                 timestamp_ms: session.latest_ms,
                 price: Decimal::from(price),
                 quantity: Decimal::from(1 + session.random.below(20)),
-                side: if session.random.below(2) == 0 { Side::Buy } else { Side::Sell },
+                side: if session.random.below(2) == 0 {
+                    Side::Buy
+                } else {
+                    Side::Sell
+                },
             };
             session.agg_id += 1;
             session.engine.record_trade(&trade);

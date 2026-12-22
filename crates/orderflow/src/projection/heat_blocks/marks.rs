@@ -27,8 +27,8 @@ use rust_decimal::Decimal;
 
 use super::{BarKey, HeatAsk, HeatBlock, HeatBlocks, drop_foreign, sweep};
 use crate::HeatmapConfig;
-use crate::history::CoverageSegment;
 use crate::grouping::EffectiveGrouping;
+use crate::history::CoverageSegment;
 use crate::interaction::{LiquidityEvent, cluster_aggressions};
 use crate::projection::dots::{DotHorizon, VolumeDots};
 use crate::projection::heat_cells::PriceRows;
