@@ -249,26 +249,31 @@ fn nothing_moves_under_the_trader_nor_right_after_him() {
     }
 }
 
-type Gesture = fn(&mut PriceView);
+type Gesture = fn(&mut Pane);
 
 /// Every way a hand or a call frames the price quiets the view, keeps the
 /// price followed and, but for a zoom, says where it may stay.
 #[test]
 fn the_view_follows_on_from_wherever_a_gesture_leaves_it() {
     let gestures: [(&str, Gesture); 6] = [
-        ("set", |v| _ = v.set_manual_range(400.0, 1_800.0)),
-        ("vertical drag", |v| v.pan_drag(150.0, 600.0, FRAME, true)),
-        ("sideways pan", |v| v.pan_drag(12.0, 600.0, FRAME, false)),
-        ("zoom in past the price", |v| {
-            v.pan(350.0, FRAME);
-            v.zoom(0.4, FRAME);
+        ("set", |p| _ = p.view.set_manual_range(400.0, 1_800.0)),
+        ("vertical drag", |p| {
+            p.view.pan_drag(150.0, 600.0, FRAME, true)
         }),
-        ("zoom out", |v| v.zoom(3.0, FRAME)),
-        ("double click", |v| _ = v.centre_on(1_000.0, FRAME)),
+        ("sideways pan", |p| {
+            p.view.pan_drag(12.0, 600.0, FRAME, false)
+        }),
+        ("zoom in past the price", |p| {
+            p.view.pan(350.0, FRAME);
+            p.live(1_000.0);
+            p.view.zoom(0.4, FRAME);
+        }),
+        ("zoom out", |p| p.view.zoom(3.0, FRAME)),
+        ("double click", |p| _ = p.view.centre_on(1_000.0, FRAME)),
     ];
     for (name, act) in gestures {
         let mut pane = Pane::placed(true);
-        act(&mut pane.view);
+        act(&mut pane);
         let left = pane.range();
         assert!(!pane.live(1_000.0), "{name}: left where it was put");
         assert!(pane.view.follows_last_price(), "{name}");
