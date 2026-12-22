@@ -521,28 +521,36 @@ fn a_coarse_tick_keeps_the_line_painted_and_the_leg_on_its_side() {
     order.drive(held(Point::new(400.0, 2_000.0)), coarse);
     assert_eq!(order.said(), Decimal::from(187_599));
 
-    let dir = ScratchDir::new("still-hand-off-tick");
-    let mut entry = line(&dir, false, "target pulled from the entry");
-    let mark = Decimal::from(MARK + 1);
-    let env = entry.desk.account_env(&entry.account, Side::Buy, mark);
-    let bare = quantick_trading::Bracket::whole(None, None);
-    entry.account.on_trade(&print(2, MARK + 1));
-    assert!(entry.account.market(Side::Buy, mark, bare, &env));
-    entry.account.on_trade(&print(3, MARK + 1));
-    let average = entry.account.venue().position().expect("long").avg_price;
-    assert!(!average.fract().is_zero(), "{average} is off the tick");
-    entry.press.y = PRESSED.y(average.to_f64().expect("a price"));
-    entry.drive(pressed(entry.press), PRESSED);
-    for step in 1_u8..=8 {
-        let hand = Point::new(400.0, entry.press.y - f32::from(step));
-        entry.drive(held(hand), PRESSED);
-        if let PaperDrag::CreateLeg { leg, .. } = entry.desk.gesture.drag {
-            assert_eq!(leg, Leg::TakeProfit);
-            assert!(entry.said() > average, "above the entry");
+    // Averages of 187,700.5 and 187,701.5: one snaps down, one up.
+    for (second, pull, born) in [
+        (MARK + 1, -1.0, Leg::TakeProfit),
+        (MARK + 1, 1.0, Leg::StopLoss),
+        (MARK + 3, -1.0, Leg::TakeProfit),
+        (MARK + 3, 1.0, Leg::StopLoss),
+    ] {
+        let dir = ScratchDir::new("still-hand-off-tick");
+        let mut entry = line(&dir, false, "target pulled from the entry");
+        let mark = Decimal::from(second);
+        let env = entry.desk.account_env(&entry.account, Side::Buy, mark);
+        let bare = quantick_trading::Bracket::whole(None, None);
+        entry.account.on_trade(&print(2, second));
+        assert!(entry.account.market(Side::Buy, mark, bare, &env));
+        entry.account.on_trade(&print(3, second));
+        let average = entry.account.venue().position().expect("long").avg_price;
+        assert!(!average.fract().is_zero(), "{average} is off the tick");
+        entry.press.y = PRESSED.y(average.to_f64().expect("a price")).round();
+        entry.drive(pressed(entry.press), PRESSED);
+        for step in 1_u8..=8 {
+            let hand = Point::new(400.0, entry.press.y + pull * f32::from(step));
+            entry.drive(held(hand), PRESSED);
+            if let PaperDrag::CreateLeg { leg, .. } = entry.desk.gesture.drag {
+                assert_eq!(leg, born, "{average} pulled {pull} at step {step}");
+                assert_eq!(entry.said() > average, born == Leg::TakeProfit);
+            }
         }
+        assert!(matches!(
+            entry.desk.gesture.drag,
+            PaperDrag::CreateLeg { .. }
+        ));
     }
-    assert!(matches!(
-        entry.desk.gesture.drag,
-        PaperDrag::CreateLeg { .. }
-    ));
 }

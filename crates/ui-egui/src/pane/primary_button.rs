@@ -30,6 +30,7 @@ use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 /// are picked through, the drawings under the pointer, and whether the paper
 /// layer is drawn at all this frame.
 pub(super) struct PaperArbitration<'a> {
+    pub(super) pane: u64,
     pub(super) projection: &'a DrawingProjection<'a>,
     pub(super) drawings: &'a Drawings,
     pub(super) layer_visible: bool,
@@ -126,7 +127,7 @@ impl PaperArbitration<'_> {
             });
         let paper_gesture = if chrome.paper_takes_input && !tool_armed {
             chrome.paper.handle_chart_input(&ChartInput {
-                pane: self.core.id,
+                pane: self.pane,
                 chart: drawing_area,
                 aim_area,
                 scale: drawing_scale.as_ref(),

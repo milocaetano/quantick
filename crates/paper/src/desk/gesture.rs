@@ -567,9 +567,13 @@ impl Gesture {
         // The leg is chosen by *price*, not screen direction: on an inverted
         // chart up is the loss side for a long. The price it would say has to
         // be on that side too: a leg on the entry itself is no leg.
-        let above_entry = price > position.avg_price.to_f64().unwrap_or_default();
+        let entry = position.avg_price.to_f64().unwrap_or_default();
+        let above_entry = price > entry;
         let said = account.snap(price);
-        if said == position.avg_price || (said > position.avg_price) != above_entry {
+        if price == entry
+            || said == position.avg_price
+            || (said > position.avg_price) != above_entry
+        {
             return;
         }
         let profit_side = match position.side {
