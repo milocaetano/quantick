@@ -4,22 +4,13 @@ use quantick_paper::route::{AccountRoute, RouteFacts};
 use serde_json::json;
 
 use super::*;
+use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow, NoDesk};
 use crate::trade::{CAPABILITY_VERSION, PaperOwner, TradeDesk};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
 use quantick_session::paper::SharedChange;
-
-/// Run call `C` on `window` exactly as the docked capability runs it.
-fn call<C: crate::call::Call<H>, H>(
-    window: &mut H,
-    access: &mut FakeAccess,
-    actor: &quantick_control::envelope::ActorContext,
-    input: &serde_json::Value,
-) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-    crate::call::handler::<C, H, FakeAccess>()(window, access, actor, input)
-}
 
 /// A window whose route the calls drive, with a terminal logged into a demo
 /// account and no chart: every rule is the route's, so no desk is needed.
@@ -126,7 +117,7 @@ fn the_account_calls_register_read_and_write() {
 fn an_agent_is_refused_arming_with_a_code_and_the_refusal_is_journaled() {
     let mut window = RouteWindow::demo();
     let mut access = FakeAccess::with_budget(0);
-    let refused = call::<AccountSelectInput, _>(
+    let refused = run_call::<AccountSelectInput, _>(
         &mut window,
         &mut access,
         &FakeWindow::assistant(),
@@ -143,7 +134,7 @@ fn an_agent_is_refused_arming_with_a_code_and_the_refusal_is_journaled() {
 fn real_is_refused_to_every_named_call_and_demo_reaches_the_trader() {
     let mut window = RouteWindow::demo();
     let mut access = FakeAccess::with_budget(0);
-    let refused = call::<AccountSelectInput, _>(
+    let refused = run_call::<AccountSelectInput, _>(
         &mut window,
         &mut access,
         &FakeWindow::trader(),
@@ -151,7 +142,7 @@ fn real_is_refused_to_every_named_call_and_demo_reaches_the_trader() {
     )
     .expect_err("REAL needs the hold");
     assert_eq!(route_code(&refused), Some("route.real_needs_hold"));
-    let armed = call::<AccountSelectInput, _>(
+    let armed = run_call::<AccountSelectInput, _>(
         &mut window,
         &mut access,
         &FakeWindow::trader(),
@@ -166,7 +157,7 @@ fn an_agent_may_disarm_and_its_broker_orders_are_refused_before_the_desk() {
     let mut window = RouteWindow::demo();
     let mut access = FakeAccess::with_budget(0);
     let trader = FakeWindow::trader();
-    call::<AccountSelectInput, _>(
+    run_call::<AccountSelectInput, _>(
         &mut window,
         &mut access,
         &trader,
@@ -187,7 +178,7 @@ fn an_agent_may_disarm_and_its_broker_orders_are_refused_before_the_desk() {
     .expect_err("allow_agent_orders is off");
     assert_eq!(route_code(&refused), Some("route.agent_orders_off"));
 
-    let disarmed = call::<AccountDisarmInput, _>(
+    let disarmed = run_call::<AccountDisarmInput, _>(
         &mut window,
         &mut access,
         &FakeWindow::assistant(),
@@ -201,7 +192,7 @@ fn an_agent_may_disarm_and_its_broker_orders_are_refused_before_the_desk() {
 fn an_unknown_route_is_an_invalid_request() {
     let mut window = RouteWindow::demo();
     let mut access = FakeAccess::with_budget(0);
-    let refused = call::<AccountSelectInput, _>(
+    let refused = run_call::<AccountSelectInput, _>(
         &mut window,
         &mut access,
         &FakeWindow::trader(),
@@ -282,11 +273,11 @@ fn the_calls_reach_the_route_session_through_its_call() {
     let mut window = SessionWindow(quantick_paper::route::BrokerSession::default());
     let mut access = FakeAccess::with_budget(0);
     let trader = FakeWindow::trader();
-    let now = call::<AccountReadInput, _>(&mut window, &mut access, &trader, &json!({}))
+    let now = run_call::<AccountReadInput, _>(&mut window, &mut access, &trader, &json!({}))
         .expect("the read answers");
     assert_eq!(now["route"], "sim");
     assert_eq!(now["broker_enabled"], false);
-    let refused = call::<AccountSelectInput, _>(
+    let refused = run_call::<AccountSelectInput, _>(
         &mut window,
         &mut access,
         &trader,
@@ -306,7 +297,7 @@ fn a_reconnecting_route_refuses_every_broker_order() {
     let mut window = RouteWindow::demo();
     window.allow_agent_orders = true;
     let mut access = FakeAccess::with_budget(0);
-    call::<AccountSelectInput, _>(
+    run_call::<AccountSelectInput, _>(
         &mut window,
         &mut access,
         &FakeWindow::trader(),
@@ -343,16 +334,17 @@ fn an_agent_trips_the_kill_switch_but_only_the_trader_clears_it() {
     let mut window = SessionWindow(quantick_paper::route::BrokerSession::default());
     let mut access = FakeAccess::with_budget(0);
     let (agent, trader) = (FakeWindow::assistant(), FakeWindow::trader());
-    let tripped = call::<Kill<true>, _>(&mut window, &mut access, &agent, &json!({}))
+    let tripped = run_call::<Kill<true>, _>(&mut window, &mut access, &agent, &json!({}))
         .expect("an agent may trip it");
     assert_eq!(tripped["tripped"], true);
-    let refused = call::<Kill<false>, _>(&mut window, &mut access, &agent, &json!({}))
+    let refused = run_call::<Kill<false>, _>(&mut window, &mut access, &agent, &json!({}))
         .expect_err("an agent never clears it");
     assert_eq!(route_code(&refused), Some("route.agent_cannot_clear_kill"));
     assert_eq!(refused.code.as_str(), codes::PERMISSION_DENIED);
-    let read = call::<AccountReadInput, _>(&mut window, &mut access, &agent, &json!({})).unwrap();
+    let read =
+        run_call::<AccountReadInput, _>(&mut window, &mut access, &agent, &json!({})).unwrap();
     assert_eq!(read["kill"]["tripped"], true, "still tripped");
-    let cleared = call::<Kill<false>, _>(&mut window, &mut access, &trader, &json!({}))
+    let cleared = run_call::<Kill<false>, _>(&mut window, &mut access, &trader, &json!({}))
         .expect("the trader clears it");
     assert_eq!(cleared["tripped"], false);
     assert_eq!(cleared["broker"], serde_json::Value::Null);
@@ -364,14 +356,15 @@ fn only_the_trader_acknowledges_a_broker_mismatch_and_the_read_reports_it() {
     let mut window = SessionWindow(quantick_paper::route::BrokerSession::default());
     let mut access = FakeAccess::with_budget(0);
     let agent = FakeWindow::assistant();
-    let refused = call::<Ack, _>(&mut window, &mut access, &agent, &json!({"revision": 0}))
+    let refused = run_call::<Ack, _>(&mut window, &mut access, &agent, &json!({"revision": 0}))
         .expect_err("an agent never acknowledges");
     assert_eq!(
         route_code(&refused),
         Some("route.agent_cannot_ack_reconcile")
     );
     assert_eq!(refused.code.as_str(), codes::PERMISSION_DENIED);
-    let read = call::<AccountReadInput, _>(&mut window, &mut access, &agent, &json!({})).unwrap();
+    let read =
+        run_call::<AccountReadInput, _>(&mut window, &mut access, &agent, &json!({})).unwrap();
     let reconcile = &read["reconcile"];
     assert_eq!(reconcile["mismatches"], json!([]));
     assert_eq!(reconcile["account_unread"], false);
@@ -507,10 +500,10 @@ fn the_traders_ack_through_the_call_names_the_revision_it_read() {
     script.borrow_mut().reconcile.revision = 4;
     let mut access = FakeAccess::with_budget(0);
     let trader = FakeWindow::trader();
-    let stale = call::<Ack, _>(&mut window, &mut access, &trader, &json!({"revision": 3}))
+    let stale = run_call::<Ack, _>(&mut window, &mut access, &trader, &json!({"revision": 3}))
         .expect_err("a stale revision");
     assert_eq!(route_code(&stale), Some("route.reconcile_refused"));
-    let acked = call::<Ack, _>(&mut window, &mut access, &trader, &json!({"revision": 4}))
+    let acked = run_call::<Ack, _>(&mut window, &mut access, &trader, &json!({"revision": 4}))
         .expect("the trader acks what was read");
     assert_eq!(acked["revision"], 4);
     assert_eq!(acked["acked"][0]["ticket"], 9);

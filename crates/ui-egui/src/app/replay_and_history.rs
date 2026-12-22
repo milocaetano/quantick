@@ -17,14 +17,16 @@ use crate::harness::Harness;
 use crate::loading::LoadingTask;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::pane::ChartPane;
-use crate::replay_view::ReplayAction;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::scene_painter::EguiRect;
+#[cfg(any(feature = "scenario-harness", test))]
 use crate::shell::Tab;
+#[cfg(any(feature = "scenario-harness", test))]
 use quantick_stores::config::AppConfig;
 
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_replay::clock::ReplayControl;
+#[cfg(any(feature = "scenario-harness", test))]
 use quantick_replay::clock::ReplayTransport as _;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_sources::history_reach::ReachOutcome;
@@ -38,24 +40,6 @@ use quantick_ui_model::harness::{
 use super::arrangement_host::ArrangementHost;
 
 pub(super) use quantick_alerts::delivery::AlertState;
-
-/// Carry out what the replay interface asked for, on the tab it addresses.
-/// Whether the action reached its destination. Only a transport control
-/// can fail to — its queue may be full — and the one caller that gets a
-/// single shot at it (the scripted seek) reads this before spending it.
-pub(super) fn apply_replay_action(tab: &mut Tab, config: &AppConfig, action: ReplayAction) -> bool {
-    match action {
-        ReplayAction::Open(request) => {
-            tab.open_replay(config, *request);
-            true
-        }
-        ReplayAction::Close => {
-            tab.close_replay(config);
-            true
-        }
-        ReplayAction::Control(control) => tab.port.send_control(control),
-    }
-}
 
 /// Where a scripted right-click should land to reach `pane`'s menu on
 /// `flow`, the active tab's flow pane: `quantick_ui_model`'s rule over the
@@ -361,7 +345,7 @@ impl Harness {
     ///
     /// Consumed once, whether or not the trades ever arrived — an env var
     /// is a request for this run, not a standing rule.
-    pub(crate) fn apply_replay_restart(&mut self, tabs: &mut ArrangementHost, config: &AppConfig) {
+    pub(crate) fn apply_replay_restart(&mut self, tabs: &mut ArrangementHost) {
         let Some(after) = self.replay_restart_after() else {
             return;
         };
@@ -373,7 +357,7 @@ impl Harness {
         // on a dropped command would leave the capture photographing an
         // un-seeked timeline while the harness believed otherwise; the next
         // frame simply tries again.
-        if apply_replay_action(tab, config, ReplayAction::Control(ReplayControl::Restart)) {
+        if tab.port.send_control(ReplayControl::Restart) {
             self.replay_restart_taken();
         }
     }

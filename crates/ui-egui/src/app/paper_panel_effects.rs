@@ -1,8 +1,7 @@
 //! The window's side of the paper panel's effects: the two ports
 //! `quantick_ui_model::dock::PaperPanelEffects` drives in its order, over the
 //! arrangement, the replay browser, the config and the workspace store.
-use crate::app::{arrangement_host::ArrangementHost, replay_and_history};
-use crate::replay_view::ReplayAction;
+use crate::app::arrangement_host::ArrangementHost;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use quantick_paper::report::session_edit::JournalEdit;
 use quantick_shell_runtime::paper_account::apply_journal_edit_across;
@@ -21,16 +20,16 @@ pub(in crate::app) fn begin_paper_panel_effects(
     Ok(paper)
 }
 
+/// Whether the panel asked to close the replay, which the caller runs as the
+/// window's `replay.close` once its borrows end.
 pub(in crate::app) fn finish_paper_panel_effects(
     tabs: &mut ArrangementHost,
-    config: &quantick_stores::config::AppConfig,
     workspace: &mut quantick_shell_runtime::workspace_store::WorkspaceStore,
     response: crate::surfaces::PaperPanelEffects,
-) {
-    response.finish(&mut Settle(
-        PaperSettingsAdapter { tabs, workspace },
-        config,
-    ));
+) -> bool {
+    let mut settle = Settle(PaperSettingsAdapter { tabs, workspace }, false);
+    response.finish(&mut settle);
+    settle.1
 }
 
 struct Open<'a>(&'a mut ArrangementHost, &'a mut ReplayBrowser);
@@ -46,10 +45,7 @@ impl PaperPanelOpen for Open<'_> {
     }
 }
 
-struct Settle<'a>(
-    PaperSettingsAdapter<'a, crate::shell::EguiShell>,
-    &'a quantick_stores::config::AppConfig,
-);
+struct Settle<'a>(PaperSettingsAdapter<'a, crate::shell::EguiShell>, bool);
 
 impl Settle<'_> {
     fn active(&mut self) -> &mut crate::shell::Tab {
@@ -61,10 +57,7 @@ impl Settle<'_> {
 impl PaperPanelSettle for Settle<'_> {
     fn close_replay(&mut self) {
         step("close-replay");
-        let config = self.1;
-        // A click that lost its slot has the trader's next click behind
-        // it; only the one-shot hook cares about the answer.
-        let _ = replay_and_history::apply_replay_action(self.active(), config, ReplayAction::Close);
+        self.1 = true;
     }
     fn navigate_to_trade(&mut self, opened: i64, closed: i64, loud: bool) {
         step("navigation");

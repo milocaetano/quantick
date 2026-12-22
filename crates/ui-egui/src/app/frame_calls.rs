@@ -94,7 +94,10 @@ pub(super) trait FrameCalls: GatewayPort {
         );
     }
     /// The tail's leftover responses; its popup Reload, journaled as the trader's hand.
-    fn settle_tail(&mut self, (unsupported, reload): TailOutcome) -> Vec<SurfaceResponse> {
+    fn settle_tail(&mut self, (unsupported, reload, close): TailOutcome) -> Vec<SurfaceResponse> {
+        if close {
+            _ = hand_calls::window_act(self.as_window(), WindowAct::CloseReplay);
+        }
         if let Some(reloaded) = reload {
             let mut calls = self.workspace_calls();
             (calls.owners_mut())
@@ -260,9 +263,12 @@ pub(super) trait FrameCalls: GatewayPort {
         runtime.active_tab_mut().paper.draw_strategy_editor(ctx);
         #[cfg(test)]
         paper_panel_steps::record("strategy-editor-settled");
-        let calls = self.workspace_calls();
-        let (runtime, config) = (calls.runtime, &*calls.config);
-        finish_paper_panel_effects(&mut runtime.tabs, config, &mut runtime.workspace, response);
+        let runtime = self.workspace_calls().runtime;
+        let close = finish_paper_panel_effects(&mut runtime.tabs, &mut runtime.workspace, response);
+        if close {
+            _ = hand_calls::window_act(self.as_window(), WindowAct::CloseReplay);
+        }
+        let runtime = self.workspace_calls().runtime;
         #[cfg(test)]
         paper_panel_steps::record("trades-picker-poll");
         runtime.paper_settings().poll_trades_dir_picker();
@@ -341,7 +347,10 @@ pub(super) trait FrameCalls: GatewayPort {
         let owners = self.workspace_calls();
         let tabs = &mut owners.runtime.tabs;
         let paper = begin_paper_panel_effects(tabs, &mut owners.surfaces.replay_browser, response)?;
-        finish_paper_panel_effects(tabs, owners.config, &mut owners.runtime.workspace, paper);
+        let close = finish_paper_panel_effects(tabs, &mut owners.runtime.workspace, paper);
+        if close {
+            _ = hand_calls::window_act(self.as_window(), WindowAct::CloseReplay);
+        }
         Ok(())
     }
 }

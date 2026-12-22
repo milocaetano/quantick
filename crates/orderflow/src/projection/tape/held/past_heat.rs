@@ -170,6 +170,88 @@ impl PastHeat {
         projection
     }
 
+    /// These bands with `older`'s beside them where `older` was read and these
+    /// were not, up to one span of these a side: the book a held tape drew
+    /// stays drawn while the reply read for another stretch arrives. `None`
+    /// when `older` adds nothing: another grouping or rows, a stretch apart
+    /// from these, or nothing outside them; never past a right edge these
+    /// mark not current.
+    fn beside(&self, older: &Self) -> Option<Self> {
+        let same_rows =
+            older.effective_grouping == self.effective_grouping && older.prices == self.prices;
+        if !same_rows || older.from_ms > self.until_ms || older.until_ms < self.from_ms {
+            return None;
+        }
+        let span = (self.until_ms - self.from_ms).max(1);
+        let from_ms = older.from_ms.max(self.from_ms - span).min(self.from_ms);
+        let current = self.recorded_until_ms >= self.until_ms;
+        let until_ms = (older.until_ms.min(self.until_ms + span))
+            .max(self.until_ms)
+            .min(if current { i64::MAX } else { self.until_ms });
+        if (from_ms, until_ms) == (self.from_ms, self.until_ms) {
+            return None;
+        }
+        let total = (until_ms - from_ms) as f64;
+        let onto = |time_ms: f64| (time_ms - from_ms as f64) / total;
+        let at =
+            |heat: &Self, x: f64| heat.from_ms as f64 + x * (heat.until_ms - heat.from_ms) as f64;
+        let own = |x0: f64, x1: f64| [(onto(at(self, x0)), onto(at(self, x1)))];
+        let outside = [(from_ms, self.from_ms), (self.until_ms, until_ms)];
+        let kept = |x0: f64, x1: f64| {
+            let (t0, t1) = (at(older, x0), at(older, x1));
+            outside.into_iter().filter_map(move |(from, to)| {
+                let (t0, t1) = (t0.max(from as f64), t1.min(to as f64));
+                (t1 > t0).then(|| (onto(t0), onto(t1)))
+            })
+        };
+        let cells = (self.cells.iter())
+            .flat_map(|cell| own(cell.x0, cell.x1).map(|span| (cell, span)))
+            .chain(
+                (older.cells.iter())
+                    .flat_map(|cell| kept(cell.x0, cell.x1).map(move |span| (cell, span))),
+            )
+            .map(|(cell, (x0, x1))| HeatmapCell {
+                x0,
+                x1,
+                ..cell.clone()
+            })
+            .collect();
+        let gaps = (self.gaps.iter())
+            .flat_map(|gap| own(gap.x0, gap.x1).map(|span| (gap, span)))
+            .chain(
+                (older.gaps.iter())
+                    .flat_map(|gap| kept(gap.x0, gap.x1).map(move |span| (gap, span))),
+            )
+            .map(|(gap, (x0, x1))| GapPrimitive {
+                x0,
+                x1,
+                ..gap.clone()
+            })
+            .collect();
+        let older_lines = (older.bbo_lines.iter()).flat_map(|line| {
+            outside
+                .into_iter()
+                .filter_map(|(from, to)| line.clipped(from, to))
+        });
+        Some(Self {
+            from_ms,
+            until_ms,
+            lead_ms: self.lead_ms,
+            lead_capped: self.lead_capped,
+            // Past these, the trail is as current as `older` read it.
+            recorded_until_ms: if until_ms > self.until_ms {
+                older.recorded_until_ms.max(self.until_ms)
+            } else {
+                self.recorded_until_ms
+            },
+            prices: self.prices,
+            effective_grouping: self.effective_grouping,
+            cells,
+            gaps,
+            bbo_lines: self.bbo_lines.iter().cloned().chain(older_lines).collect(),
+        })
+    }
+
     /// The clock these bands are placed on once, for a window of
     /// `window_ms`: lane fractions from [`from_ms`](Self::from_ms), the
     /// oldest instant read, so every band reads at or right of the opening.
@@ -318,8 +400,11 @@ pub struct HeldHeat {
 pub struct PlacedPastHeat {
     cells: Option<ReferenceCells>,
     held: Option<(PlacedKey, HeldHeat)>,
-    /// The newest book placed, carried onto a clock no book was read for yet.
+    /// The newest book placed, with the bands of the books before it beside
+    /// it ([`PastHeat::beside`]), carried onto a clock no book was read for yet.
     last: Option<Arc<PastHeat>>,
+    /// The book [`Self::last`] was last widened for, so a book is joined once.
+    joined: Option<Arc<PastHeat>>,
     /// Bands placed since the pane opened: a drag adds none.
     placed_cells: u64,
 }
@@ -333,9 +418,11 @@ type ReferenceCells = (Arc<PastHeat>, (i64, usize), Arc<Vec<HeatmapCell>>);
 impl PlacedPastHeat {
     /// `heat` on `clock` (`(end_ms, window_ms, slot_count)`), its bands
     /// placed again only for another book, window or frame, its gaps and
-    /// lines for another clock. With no book for this clock the last one on
-    /// `grouping` is carried onto it, its unread part [`BOOK_PENDING`]; with
-    /// none ever, the whole held window is.
+    /// lines for another clock. A new book keeps the bands the last one drew
+    /// beside it ([`PastHeat::beside`]): a reply read for another stretch
+    /// never turns drawn bands back to pending. With no book for this clock
+    /// the last one on `grouping` is carried onto it, its unread part
+    /// [`BOOK_PENDING`]; with none ever, the whole held window is.
     pub fn place(
         &mut self,
         heat: Option<&Arc<PastHeat>>,
@@ -353,14 +440,21 @@ impl PlacedPastHeat {
             return placed.clone();
         }
         let (end_ms, window_ms, slot_count) = clock;
-        if heat.is_some() {
-            self.last = heat.cloned();
+        if let Some(heat) = heat
+            && !self
+                .joined
+                .as_ref()
+                .is_some_and(|joined| Arc::ptr_eq(joined, heat))
+        {
+            let beside = (self.last.as_deref()).and_then(|last| heat.beside(last));
+            self.last = Some(beside.map_or_else(|| Arc::clone(heat), Arc::new));
+            self.joined = Some(Arc::clone(heat));
         }
         let carried = self
             .last
             .clone()
-            .filter(|last| last.effective_grouping == grouping);
-        let placed = match heat.or(carried.as_ref()) {
+            .filter(|last| heat.is_some() || last.effective_grouping == grouping);
+        let placed = match carried.as_ref() {
             Some(heat) => self.held_at(heat, clock),
             None => {
                 let mut unread = HeatmapProjection::empty(true, grouping);
@@ -385,6 +479,7 @@ impl PlacedPastHeat {
     /// keeps the bands it showed instead of a blank lane.
     pub fn seed(&mut self, heat: PastHeat) {
         self.last = Some(Arc::new(heat));
+        self.joined = None;
         self.held = None;
     }
 
