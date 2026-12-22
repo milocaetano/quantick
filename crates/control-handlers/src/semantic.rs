@@ -381,7 +381,7 @@ impl SemanticBaseline {
                 None => {
                     let key = tab_key(tab);
                     record_observed(
-journal,
+                        journal,
                         "workspace",
                         "workspace.tab.opened",
                         json!({ "tab_id": key.tab_id.to_string(), "feed_id": key.feed_id, "symbol": key.symbol }),
@@ -396,7 +396,7 @@ journal,
                         old.symbol.clear();
                         old.symbol.push_str(tab.symbol());
                         record_observed(
-journal,
+                            journal,
                             "feed",
                             "feed.market.changed",
                             json!({ "tab_id": tab_id.to_string(), "feed_id": old.feed_id, "symbol": old.symbol }),
@@ -407,7 +407,7 @@ journal,
                     if old.connection != connection {
                         old.connection = connection;
                         record_observed(
-journal,
+                            journal,
                             "feed",
                             "feed.connection.changed",
                             json!({ "tab_id": tab_id.to_string(), "state": connection }),
@@ -418,7 +418,7 @@ journal,
                     if old.replay != replay {
                         old.replay = replay;
                         record_observed(
-journal,
+                            journal,
                             "replay",
                             "replay.state.changed",
                             json!({

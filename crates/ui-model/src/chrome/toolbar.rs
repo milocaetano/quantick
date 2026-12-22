@@ -1,5 +1,6 @@
 //! Toolbar state and availability, independent of painting and host effects.
-use quantick_control_wire::{command::Invoke, history, market_palette, workspace};
+use quantick_control_handlers::window_surface;
+use quantick_control_wire::{command::Invoke, history, market_palette, windows, workspace};
 use quantick_engine::Side;
 use quantick_session::paper::TradeCommand;
 use quantick_session::window_act::WindowAct;
@@ -108,29 +109,18 @@ impl ToolbarAction {
         }
     }
 
-    /// The window act a button stands for: the window runs it through the
-    /// same owner the menu row and the pane ask reach.
-    #[must_use]
-    pub fn window_act(self) -> Option<WindowAct> {
-        match self {
-            Self::ToggleDock => Some(WindowAct::ToggleDock),
-            Self::OpenIndicatorSettings(slot) => Some(WindowAct::OpenIndicatorSettings(slot)),
-            Self::OpenDiscipline => {
-                Some(WindowAct::Open(quantick_control_wire::windows::DISCIPLINE))
-            }
-            Self::LoadOlderCandles => Some(WindowAct::LoadOlderCandles),
-            _ => None,
-        }
-    }
-
     /// The named call a button stands for, run as the trader's hand.
     #[must_use]
     pub fn invoke(self) -> Option<Invoke> {
+        let window = |act| window_surface::by_hand(act).ok();
         match self {
             Self::SetLayout(preset) => Some(workspace::apply_preset(preset.id)),
             Self::LoadHistory(reach) => Some(history::load(reach.token())),
             Self::CancelHistory => Some(history::cancel()),
             Self::SwitchMarket => Some(market_palette::show_palette(true)),
+            Self::ToggleDock => window(WindowAct::ToggleDock),
+            Self::OpenIndicatorSettings(slot) => window(WindowAct::OpenIndicatorSettings(slot)),
+            Self::OpenDiscipline => window(WindowAct::Open(windows::DISCIPLINE)),
             _ => None,
         }
     }

@@ -176,7 +176,7 @@ impl BookEngine {
     ///
     /// The settled half is rebuilt when the view asks for another one, each
     /// sealed bar's heat shared from its tile, and for new book or trade
-    /// history only at [`SettledAge::Due`]:
+    /// history only at [`SettledAge::Due`], while a layer draws it:
     /// the caller, which owns the clock, coalesces a burst of history into
     /// one rebuild. The live half is rebuilt whenever anything it reads
     /// changed, because an accepted print must not wait.
@@ -241,6 +241,7 @@ impl BookEngine {
                     && cache.dot_rungs == dot_rungs
                     && cache.seam_ms == timeline.live_boundary_ms()
                     && (age != SettledAge::Due
+                        || !self.config.settled_half_drawn()
                         || (cache.settled_revision == self.settled_revision
                             && cache.timeline_revision == request.timeline_revision)) =>
             {

@@ -69,9 +69,7 @@ mod style;
 mod trading;
 mod window;
 pub use desk::DeskChrome;
-pub use indicators::{
-    ScriptEditorHost, add_library_script, apply_indicator_edit, apply_settings_change,
-};
+pub use indicators::{ScriptEditorHost, apply_indicator_edit, apply_settings_change};
 pub use style::{ThemeChrome, sync_appearance};
 pub use trading::TradingChrome;
 pub use window::WindowChrome;
