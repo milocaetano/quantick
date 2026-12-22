@@ -7,17 +7,7 @@ use crate::arrangement::{
 use crate::invariant::Invariant;
 
 impl<R> Arrangement<R> {
-    /// Flatten native strips without losing any background runtime. Documents
-    /// keep all markets even though their legacy format restores one strip.
-    pub fn iter_presented(&self) -> impl Iterator<Item = &R> {
-        self.windows
-            .windows()
-            .iter()
-            .flat_map(|window| self.window_indices(window.id))
-            .map(|index| &self.runtimes[index].runtime)
-    }
-
-    /// The ids [`Self::iter_presented`] walks, in the same order.
+    /// The ids of every presented runtime, the strip's first.
     pub fn iter_presented_ids(&self) -> impl Iterator<Item = u64> + '_ {
         self.windows
             .windows()

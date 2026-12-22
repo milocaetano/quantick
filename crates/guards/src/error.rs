@@ -86,14 +86,6 @@ impl GuardError {
         }
     }
 
-    /// `subject` could not be read during a walk.
-    pub fn could_not_read(subject: impl fmt::Display, source: std::io::Error) -> Self {
-        Self::CouldNotRead {
-            subject: subject.to_string(),
-            source,
-        }
-    }
-
     /// `subject` could not be written.
     pub fn unwritable(subject: impl fmt::Display, source: std::io::Error) -> Self {
         Self::Unwritable {

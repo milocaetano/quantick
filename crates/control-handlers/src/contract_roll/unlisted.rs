@@ -73,14 +73,8 @@ pub fn waiting_toast(from: &str, reason: &str) -> String {
     format!("{from} is no longer listed; the roll waits: {reason}")
 }
 
-/// What the trader reads when the switch a roll ran did not land.
-#[must_use]
-pub fn switch_failed_toast(to: &str) -> String {
-    MarketError::SwitchFailed { to: to.to_owned() }.to_string()
-}
-
 /// What the trader reads when the tab's source owner refused the switch to
-/// `to`: [`switch_failed_toast`] and the owner's reason.
+/// `to`, with the owner's reason.
 #[must_use]
 pub fn refused_switch_toast(to: &str, refusal: SourceSwitchRefusal) -> String {
     MarketError::SwitchRefused {

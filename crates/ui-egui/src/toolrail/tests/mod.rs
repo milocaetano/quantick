@@ -1,6 +1,6 @@
 use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
-// The `toolrail.rs` unit tests, moved out of the file so a session opening
+// The `toolrail/mod.rs` unit tests, moved out of the file so a session opening
 // the rail no longer reads 1,323 lines of tests it did not ask for. The
 // rail's own `#[cfg(test)]` instrumentation -- its recorders, probe fields
 // and initialisers -- stays in the host, where the production code that

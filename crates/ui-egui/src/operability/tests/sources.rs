@@ -54,7 +54,7 @@ fn read(relative: &str) -> String {
 /// production half of the file ends.
 ///
 /// The `mod` is part of the marker on purpose: `#[cfg(test)]` also sits on
-/// individual items — `toolrail.rs` puts one on a constant two hundred lines
+/// individual items — `toolrail/mod.rs` puts one on a constant two hundred lines
 /// above the enum this scan needs — and cutting there would throw away most of
 /// the file and report the registry as gone.
 const TEST_MODULE_MARKER: &str = "\n#[cfg(test)]\nmod ";
