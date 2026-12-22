@@ -587,53 +587,6 @@ impl LayoutSession {
             "one workspace held two copies of a layout; the fuller one stays"
         );
     }
-    /// Before a recipe lands on one tab's panes, given as `(pane, set)` in
-    /// pane order: the set each pane shows. The panes on one copy show one
-    /// set: the fullest they are given, see [`fullness`], a tie going to the
-    /// first of them. A recipe never parts a copy; where its sets for one
-    /// copy differ, what is not shown is logged. Call after
-    /// [`Self::own_copies`], once per landing.
-    #[must_use]
-    pub fn shared_sets<'a>(
-        &self,
-        wanted: impl IntoIterator<Item = (u64, &'a [SavedIndicator])>,
-    ) -> Vec<(u64, &'a [SavedIndicator])> {
-        let wanted: Vec<_> = wanted
-            .into_iter()
-            .map(|(pane, set)| (pane, self.held(pane), set))
-            .collect();
-        let mut best: Vec<(LayoutId, &'a [_])> = Vec::new();
-        for &(_, copy, set) in &wanted {
-            let Some(copy) = copy else {
-                continue;
-            };
-            match best.iter_mut().find(|(held, _)| *held == copy) {
-                Some((_, winner)) if fullness(set) > fullness(winner) => *winner = set,
-                Some(_) => {}
-                None => best.push((copy, set)),
-            }
-        }
-        let tab = wanted
-            .first()
-            .and_then(|(pane, _, _)| self.tab_of.get(pane));
-        for &(copy, shown) in &best {
-            let given = wanted
-                .iter()
-                .filter(|(_, held, _)| *held == Some(copy))
-                .map(|&(_, _, set)| set);
-            self.log_joined(tab.copied(), copy, shown, given, "fullest_set_shown");
-        }
-        let shown = |copy: Option<LayoutId>| {
-            let copy = copy?;
-            best.iter()
-                .find(|(held, _)| *held == copy)
-                .map(|(_, set)| *set)
-        };
-        wanted
-            .iter()
-            .map(|&(pane, copy, set)| (pane, shown(copy).unwrap_or(set)))
-            .collect()
-    }
     /// Tell which workspace each open tab is on, as `(tab, workspace,
     /// settled)`: a tab missing is on none yet. `settled`: its panes stand on
     /// what its workspace showed it, so a tab landing there takes their sets.
@@ -727,7 +680,7 @@ impl LayoutSession {
     /// and the set the other tabs on the copy show, see [`fullness`], a tie
     /// going to the first tab in strip order, then the first pane: a restore
     /// lands the fullest whatever order the tabs land in. Otherwise the
-    /// fullest the recipe gives, as [`Self::shared_sets`]. Every set not
+    /// fullest the recipe gives, a tie going to the first given. Every set not
     /// shown is logged. Any pane of another tab on a copy whose set changes
     /// is listed too, so no pane shows a set its copy no longer holds. Call
     /// after [`Self::own_copies`], once per landing; sets are cloned only here.

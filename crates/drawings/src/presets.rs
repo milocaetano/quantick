@@ -240,7 +240,7 @@ impl PresetStore {
         };
         match toml::to_string_pretty(&file) {
             Ok(text) => {
-                if let Err(error) = std::fs::write(&self.path, text) {
+                if let Err(error) = quantick_workspace::durable_file::replace(&self.path, text) {
                     tracing::warn!(
                         path = %self.path.display(),
                         %error,

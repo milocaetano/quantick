@@ -93,9 +93,7 @@ pub fn check<D: Copy>(input: DraftInput<'_, D>) -> Result<Checked, Vec<Diagnosti
         vec![Diagnostic {
             line: None,
             code: "JS_ONLY".into(),
-            message:
-                "script.check runs JavaScript; Pine is only for importing TradingView indicators"
-                    .into(),
+            message: "script.check runs JavaScript only, and this window runs none".into(),
         }]
     })?;
     let mut script = JsScript::load(runtime, input.source).map_err(|error| vec![error.into()])?;

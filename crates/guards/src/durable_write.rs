@@ -37,6 +37,7 @@ pub const SCANNED_CRATES: &[&str] = &[
     "paper",
     "strategy",
     "workspace",
+    "drawings",
     "ui-egui",
     "shell-runtime",
 ];
