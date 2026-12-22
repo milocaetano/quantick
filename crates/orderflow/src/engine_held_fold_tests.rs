@@ -8,7 +8,7 @@
 //! once in release; [`HELD_FOLD_PIECES_PER_PASS`] pieces of market time a
 //! pass bound it.
 use super::*;
-use crate::projection::{FoldStep, HELD_FOLD_PIECES_PER_PASS, PastTape};
+use crate::projection::{HELD_FOLD_PIECES_PER_PASS, PastTape, bubble_chunk_ms, past_block_ms};
 
 const WINDOW_MS: i64 = 600_000;
 const BACK_MS: i64 = 5_000;
@@ -173,7 +173,7 @@ fn folded_at_once(
 /// bands and marks, and its book reaches over it: nothing there reads as
 /// book still loading.
 fn draws_its_edge(tape: &PastTape, row: &str) {
-    let until = tape.fold_anchor_ms();
+    let until = past_block_ms(tape.end_ms + 1, 100);
     let from = until - 60_000;
     let heat = &tape.heat;
     assert!(
@@ -188,7 +188,7 @@ fn draws_its_edge(tape: &PastTape, row: &str) {
         "row {row}: no book band in the last minute"
     );
     assert!(
-        (tape.projection.aggressions.iter())
+        (tape.marks().iter())
             .any(|mark| mark.last_timestamp_ms >= from && mark.first_timestamp_ms <= until),
         "row {row}: no mark in the last minute"
     );
@@ -199,12 +199,11 @@ fn draws_its_edge(tape: &PastTape, row: &str) {
 /// first is a piece of the whole one, and the whole one recolours none of
 /// its bands.
 fn is_a_piece_of(partial: &PastTape, whole: &PastTape, row: &str) {
-    let until = partial.fold_anchor_ms();
+    let until = past_block_ms(partial.end_ms + 1, 100);
     let from = until - 60_000;
     let marks = |tape: &PastTape| {
-        (tape.projection.aggressions.iter())
+        (tape.marks().into_iter())
             .filter(|mark| (from..until).contains(&mark.first_timestamp_ms))
-            .cloned()
             .collect::<Vec<_>>()
     };
     assert_eq!(marks(partial), marks(whole), "row {row}: the marks differ");
@@ -350,19 +349,19 @@ fn a_pan_across_a_block_boundary_folds_only_the_new_block() {
     let ask = |session: &Session| request(session, 0, session.bars.len(), 2);
     let held_ms = session.latest_ms - BACK_MS;
     let (block_ms, from_ms, _) = crate::projection::past_span(held_ms, SHORT_WINDOW_MS, 100);
-    let block_pieces = (block_ms / FoldStep::piece_ms((100, 1))) as u64;
+    let block_pieces = (block_ms / bubble_chunk_ms(100)) as u64;
     session.engine.project(&ask(&session), SettledAge::Due);
     session.engine.set_tape_end(Some(held_ms));
     let first = until_whole(&mut session, ask, "first hold");
     assert!(
-        first.folded > block_pieces,
-        "a first hold folds both blocks, up to the newest print: {} pieces",
+        (1..=block_pieces).contains(&first.folded),
+        "a first hold folds what the live tape did not seal: {} chunks",
         first.folded
     );
 
-    for (row, end_ms) in [
-        ("back", from_ms + SHORT_WINDOW_MS - 1_000),
-        ("forward", held_ms),
+    for (row, end_ms, folds) in [
+        ("back", from_ms + SHORT_WINDOW_MS - 1_000, 1..=block_pieces),
+        ("forward", held_ms, 0..=0),
     ] {
         session.engine.set_tape_end(Some(end_ms));
         let pan = until_whole(&mut session, ask, row);
@@ -371,7 +370,7 @@ fn a_pan_across_a_block_boundary_folds_only_the_new_block() {
             "row {row}: the whole tape stays drawn while the pan folds"
         );
         assert!(
-            (1..=block_pieces).contains(&pan.folded),
+            folds.contains(&pan.folded),
             "row {row}: the pan folded {} pieces in {} passes, more than the new block",
             pan.folded,
             pan.count

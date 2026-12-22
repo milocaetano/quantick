@@ -171,15 +171,15 @@ fn a_pan_step_after_new_prints_continues_the_held_fold() {
         work_meter::tally().since(before).alloc_bytes
     };
     let hold_bytes = hold(&mut session);
-    let only_the_hold_refolded = BTreeMap::from([(TapeRefold::Unsealed, 1)]);
+    let none_refolded = BTreeMap::new();
     assert_eq!(
         session.engine.published().rebuilds.held_tape_refolded,
-        only_the_hold_refolded,
-        "the hold folds the window once"
+        none_refolded,
+        "the hold reads the chunks the live tape sealed"
     );
     assert!(
-        hold_bytes > 3 * NEW_DATA_STEP_BYTES,
-        "the hold folds the window: {hold_bytes} bytes"
+        hold_bytes > 2 * NEW_DATA_STEP_BYTES,
+        "the hold reads the window: {hold_bytes} bytes"
     );
 
     for step in 2..=PANS + 1 {
@@ -191,7 +191,7 @@ fn a_pan_step_after_new_prints_continues_the_held_fold() {
         println!("new-data tape pan step {step}: {bytes} bytes");
         let rebuilds = session.engine.published().rebuilds;
         assert_eq!(
-            rebuilds.held_tape_refolded, only_the_hold_refolded,
+            rebuilds.held_tape_refolded, none_refolded,
             "pan step {step} continues the held fold"
         );
         assert!(
@@ -304,7 +304,6 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         .engine
         .set_tape_end(Some(session.latest_ms - PAN_MS));
     let hold_bytes = step(session);
-    let only_the_hold_read = BTreeMap::from([(TapeRefold::Unsealed, 1)]);
     let hold_tiles = session.engine.published().rebuilds.tape_tiles_built;
     let hold_book_ms = session.engine.history.latest_book_ms().unwrap();
     let mut settled = session.engine.published().rebuilds.settled.clone();
@@ -338,7 +337,7 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
                 rebuilds.held_tape_refolded.clone(),
                 rebuilds.tape_refolded.get(&TapeRefold::Coverage)
             ),
-            (only_the_hold_read.clone(), None),
+            (BTreeMap::new(), None),
             "{case}: pan step {pan} goes on from the tapes' last folds"
         );
     }
@@ -347,28 +346,20 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         "{case}: some pan step left the settled half standing"
     );
     assert!(
-        hold_bytes > 3 * NEW_DATA_BOOK_STEP_BYTES,
+        hold_bytes > 2 * NEW_DATA_BOOK_STEP_BYTES,
         "{case}: the hold reads the whole book: {hold_bytes} bytes"
     );
 
     // The tape the drag ends on is the one folded and read from scratch at
-    // its end, over the same history: releasing the hold drops every fold.
+    // its end, over the same history.
     let continued = session.engine.published().past_tape.expect("still held");
-    let refolds = |session: &Session| {
-        let rebuilds = session.engine.published().rebuilds;
-        rebuilds
-            .held_tape_refolded
-            .get(&TapeRefold::Unsealed)
-            .copied()
-    };
-    let before = refolds(session).unwrap_or(0);
     session.engine.set_tape_end(None);
     step(session);
+    session.engine.view.bubbles = Default::default();
     session.engine.set_tape_end(Some(continued.end_ms));
     step(session);
-    assert_eq!(
-        refolds(session),
-        Some(before + 1),
+    assert!(
+        session.engine.view.bubbles.folded() > 0,
         "{case}: the tape was folded from scratch"
     );
     assert_eq!(

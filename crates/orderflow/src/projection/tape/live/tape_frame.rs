@@ -7,9 +7,9 @@ use std::sync::atomic::AtomicBool;
 use crate::LiveEdge;
 use crate::config::theme::OrderflowRenderStyle;
 use crate::projection::{
-    AggressionPrimitive, HeatmapProjection, PastTape, PastTapeMemory, PriceWindow, TapeDotFrame,
-    TapeDotGeometry, TapeDotMemory, TapeDotView, TapeFacts, TapeOverlay, TapeSource, TapeWork,
-    draws_bubble, merge_tape_dots, position_tape_at,
+    AggressionPrimitive, HeatmapProjection, PastTape, PriceWindow, TapeDotFrame, TapeDotGeometry,
+    TapeDotMemory, TapeDotView, TapeFacts, TapeOverlay, TapeSource, TapeWork, draws_bubble,
+    merge_tape_dots, position_tape_at,
 };
 
 /// Merge a frame's tape into the dots a painter draws.
@@ -101,23 +101,31 @@ pub fn project_tape_frame_with_overlay<'a>(
     })
 }
 
-/// The past counterpart of [`project_tape_frame`]: the same frame, drawn at a
-/// past instant from `memory`'s frozen blocks of `tape`.
+/// The past counterpart of [`project_tape_frame`]: the frame of a tape held
+/// at a past instant, from the groups `memory` keeps and the cells the worker
+/// read for `tape`, when it has any there.
 #[must_use]
 pub fn project_past_tape_frame(
-    marks: &[AggressionPrimitive],
-    memory: &mut PastTapeMemory,
-    tape: &PastTape,
+    memory: &mut TapeDotMemory,
+    tape: Option<&PastTape>,
     style: &OrderflowRenderStyle,
     geometry: TapeDotGeometry,
     time: Option<(LiveEdge, i64)>,
     prices: Option<PriceWindow>,
 ) -> Option<TapeDotFrame> {
-    let facts = tape.projection.tape_facts.as_deref();
-    Some(memory.project(
-        marks,
-        tape,
-        tape_view(time?, prices?, geometry, facts),
+    let time = time?;
+    // Cells of another zoom level are not this one's to group.
+    let facts = tape
+        .filter(|tape| tape.rungs.0 == time.1)
+        .and_then(|tape| tape.projection.tape_facts.as_deref());
+    let source = facts.map(|facts| TapeSource {
+        facts,
+        overlay: None,
+        style,
+    });
+    Some(memory.project_held(
+        source,
+        tape_view(time, prices?, geometry, facts),
         style.dot_sizing?,
         &style.bubbles,
         &style.live_lane,

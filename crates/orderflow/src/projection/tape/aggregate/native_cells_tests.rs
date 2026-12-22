@@ -8,7 +8,7 @@ use crate::history::{Aggression, AggressorSide};
 use crate::interaction::{AggressionCluster, cluster_aggressions};
 
 /// One cell a second, at the price `100 + index`, in window order.
-fn cells(count: i64) -> Vec<AggressionCluster> {
+pub(in crate::projection) fn cells(count: i64) -> Vec<AggressionCluster> {
     let prints: Vec<Aggression> = (0..count)
         .map(|index| Aggression {
             agg_id: index as u64,

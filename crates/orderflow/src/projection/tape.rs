@@ -30,7 +30,6 @@ pub(in crate::projection) mod live {
 pub(in crate::projection) mod held {
     pub(in crate::projection) mod carried;
     pub(in crate::projection) mod past_book;
-    pub(in crate::projection) mod past_fold;
     pub(in crate::projection) mod past_heat;
     pub(in crate::projection) mod past_tape;
 }
@@ -45,6 +44,7 @@ pub(in crate::projection) mod aggregate {
 
 /// What a pass may keep of the tape, and the rebuilds run beside the frame.
 pub(in crate::projection) mod seal {
+    pub(in crate::projection) mod bubble_chunks;
     pub(in crate::projection) mod tape_rebuild;
     pub(in crate::projection) mod tape_rebuild_thread;
     pub(in crate::projection) mod tape_reuse;

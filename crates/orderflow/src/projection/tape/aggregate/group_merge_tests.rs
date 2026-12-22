@@ -689,6 +689,7 @@ fn merging_groups_keeps_every_mark_the_refolding_merge_drew() {
         );
         let actual = merge_groups(
             current,
+            0,
             case.view,
             case.sizing,
             &case.bubbles,

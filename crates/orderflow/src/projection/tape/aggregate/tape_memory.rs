@@ -26,16 +26,14 @@ use crate::projection::{
 #[path = "native_fact_tests.rs"]
 mod native_fact_tests;
 
-mod past;
+mod sealed;
 
 mod work;
 pub use work::TapeWork;
 
-pub use past::PastTapeMemory;
-
 /// Drawing inputs. Window, pixel geometry and price axis transform the
-/// retained groups and never regroup them; only another native dot window
-/// starts a new epoch. The pane decides which settings clear the memory
+/// retained groups and never regroup them; only another native dot window,
+/// a zoom level of its own, does. The pane decides which settings clear the memory
 /// ([`HeatmapConfig::same_tape_grouping`](crate::HeatmapConfig::same_tape_grouping)).
 #[derive(Debug, Clone, Copy)]
 pub struct TapeDotView {
@@ -58,21 +56,22 @@ pub struct TapeDotFrame {
     pub full_quantity: Decimal,
 }
 
-/// Per-pane display history. Only newly closed native windows are merged;
-/// each settled group retains its source facts until its whole centroid exits.
+/// Per-pane display history, live and held. Only newly closed native windows
+/// are merged; each settled group whose whole centroid left the window is
+/// sealed with its source facts (`tape_memory/sealed.rs`).
 #[derive(Debug, Default, Clone)]
 pub struct TapeDotMemory {
     epoch: Option<TapeDotView>,
     /// The longest window this epoch has drawn; groups are retained over it.
     retained_ms: i64,
-    /// Once navigation transfers stable groups, distance from live cannot
-    /// expire them before the bounded offscreen cache does.
-    retained_bucket_ms: Option<i64>,
-    retained_trim_at: Option<(i64, i64)>,
     settled: Vec<Group>,
     frontier: Vec<Group>,
-    /// A frozen past has no forming window to pin at its right edge.
-    frozen: bool,
+    /// The groups that left the live window, or that a held tape grouped.
+    sealed: sealed::SealedGroups,
+    /// The zoom levels drawn before this one, newest first.
+    levels: Vec<sealed::KeptLevel>,
+    /// Native windows grouped, ever.
+    grouped: u64,
     /// What the last sealed frame left reconciled; `None` rereads every cell.
     ingested: Option<Ingested>,
     reconciled: usize,
@@ -328,6 +327,12 @@ impl TapeDotMemory {
         opening_bursts: &[i64],
     ) -> TapeDotFrame {
         self.reconciled = incoming.len();
+        if below.is_none() {
+            self.recall(view, bubbles.max_radius);
+        }
+        if let Some(horizon) = view.evicted_through_ms {
+            self.sealed.evict_through(horizon, view.dot_window_ms);
+        }
         let mut changed = self.replace_facts(
             &mut incoming,
             view.evicted_through_ms,
@@ -363,6 +368,7 @@ impl TapeDotMemory {
             // Settled groups a later window drops are let go once, after the last.
             self.seal_frontier_at(closed_at, view, bubbles.max_radius);
             last_closed = Some(closed_at);
+            self.grouped += 1;
             self.merged_through = Some(self.merged_through.map_or(window, |at| at.max(window)));
             let mut candidates = std::mem::take(&mut self.frontier);
             candidates.extend(groups);
@@ -377,21 +383,16 @@ impl TapeDotMemory {
                 ),
                 quantities: &quantities,
             };
-            self.frontier = merge_groups(candidates, view, sizing, bubbles, lane, reference);
+            self.frontier = merge_groups(candidates, 0, view, sizing, bubbles, lane, reference);
             changed = true;
         }
-        if let Some(closed_at) = last_closed
-            && self.retained_bucket_ms.is_none()
-        {
-            let retained_ms = self.retained_ms;
-            self.settled
-                .retain(|group| group.retained_at(closed_at, retained_ms));
+        if let Some(closed_at) = last_closed {
+            self.seal_expired(closed_at, view, true);
         }
         if changed {
             self.coalesce_coincident();
         }
         self.seal_at(view.now_ms, view, bubbles.max_radius);
-        self.trim_history(view, changed);
         let has_forming = !forming.is_empty();
         let active: Vec<&Group> = self.frontier.iter().chain(&forming).collect();
         let quantities = reference_quantities(active.iter().copied(), opening_bursts);
@@ -435,10 +436,19 @@ impl TapeDotMemory {
             .map(|group| group.mark.clone())
             .chain(active.into_iter().map(|dot: PreviewDot| dot.mark))
             .collect();
-        self.draw(shown, reference_quantities, marks, view, sizing, bubbles)
+        self.draw(
+            shown,
+            reference_quantities,
+            marks,
+            view,
+            sizing,
+            bubbles,
+            false,
+        )
     }
 
     /// Place and size `shown`, and pass the candle marks of `marks` through.
+    /// A `frozen` past has no forming window to pin at its right edge.
     #[allow(clippy::too_many_arguments)]
     fn draw(
         &self,
@@ -448,13 +458,14 @@ impl TapeDotMemory {
         view: TapeDotView,
         sizing: DotSizing,
         bubbles: &BubbleStyle,
+        frozen: bool,
     ) -> TapeDotFrame {
         position_tape_with(
             &mut shown,
             view.now_ms,
             view.window_ms,
             view.geometry.left_x,
-            (!self.frozen).then_some(view.dot_window_ms),
+            (!frozen).then_some(view.dot_window_ms),
         );
         for mark in &mut shown {
             mark.y = view.prices.y_unclamped(mark.price).unwrap_or(mark.y);
@@ -501,7 +512,7 @@ impl TapeDotMemory {
 
     fn prepare_epoch(&mut self, view: TapeDotView) {
         if self.starts_over(view) {
-            self.clear();
+            self.switch_level(view.dot_window_ms);
         }
         self.epoch = Some(view);
         self.retained_ms = self.retained_ms.max(view.window_ms);
@@ -514,16 +525,6 @@ impl TapeDotMemory {
         below: Option<i64>,
         keep_newer: bool,
     ) -> bool {
-        // A worker publication may predate facts the pane already drew;
-        // cells only grow, except by the explicit eviction below.
-        let replaces = |held: &AggressionPrimitive, next: &AggressionPrimitive| {
-            (!keep_newer
-                || (next.trade_count >= held.trade_count
-                    && next.quantity >= held.quantity
-                    && next.buy_quantity >= held.buy_quantity
-                    && next.quantity - next.buy_quantity >= held.quantity - held.buy_quantity))
-                && !same_native_fact(held, next)
-        };
         // Cells before `below` arrive only from the overlay or as keys that
         // left it; a group wholly before it is visited for those keys alone.
         let early: Vec<NativeKey> = below.map_or_else(Vec::new, |below| {
@@ -536,10 +537,7 @@ impl TapeDotMemory {
         for group in self.settled.iter_mut().chain(&mut self.frontier) {
             let before = group.sources.len();
             if let Some(horizon) = evicted
-                && group
-                    .sources
-                    .first_key_value()
-                    .is_some_and(|(key, _)| key.0 <= horizon)
+                && group.first_key().0 <= horizon
             {
                 group.sources.retain(|key, _| key.0 > horizon);
             }
@@ -553,7 +551,7 @@ impl TapeDotMemory {
             if reaches {
                 for (key, source) in &mut group.sources {
                     if let Some(next) = incoming.remove(key)
-                        && replaces(source, next)
+                        && updates(source, next, keep_newer)
                     {
                         *source = normalized_native_fact(next);
                         changed = true;
@@ -563,7 +561,7 @@ impl TapeDotMemory {
                 for key in &early {
                     if let Some(source) = group.sources.get_mut(key)
                         && let Some(next) = incoming.remove(key)
-                        && replaces(source, next)
+                        && updates(source, next, keep_newer)
                     {
                         *source = normalized_native_fact(next);
                         changed = true;
@@ -619,21 +617,13 @@ impl TapeDotMemory {
 
     fn seal_at(&mut self, now_ms: i64, view: TapeDotView, radius: f32) {
         self.seal_frontier_at(now_ms, view, radius);
-        if self.retained_bucket_ms.is_none() {
-            let retained_ms = self.retained_ms;
-            self.settled
-                .retain(|group| group.retained_at(now_ms, retained_ms));
-        }
+        self.seal_expired(now_ms, view, true);
     }
 
     /// Settle the frontier groups no dot at `now_ms` can reach any more, and
-    /// let go of the frontier groups `now_ms` no longer keeps.
+    /// seal the frontier groups `now_ms` no longer keeps.
     fn seal_frontier_at(&mut self, now_ms: i64, view: TapeDotView, radius: f32) {
-        let frontier_ms = (2.0 * f64::from(radius) * view.window_ms as f64
-            / f64::from(view.geometry.width_px.max(f32::MIN_POSITIVE)))
-        .ceil()
-        .min(view.window_ms as f64) as i64;
-        let cutoff = now_ms.saturating_sub(frontier_ms.max(view.dot_window_ms));
+        let cutoff = now_ms.saturating_sub(frontier_ms(view, radius).max(view.dot_window_ms));
         for group in std::mem::take(&mut self.frontier) {
             if group.mark.last_timestamp_ms <= cutoff {
                 self.settled.push(group);
@@ -641,11 +631,7 @@ impl TapeDotMemory {
                 self.frontier.push(group);
             }
         }
-        if self.retained_bucket_ms.is_none() {
-            let retained_ms = self.retained_ms.max(view.window_ms);
-            self.frontier
-                .retain(|group| group.retained_at(now_ms, retained_ms));
-        }
+        self.seal_expired(now_ms, view, false);
     }
 
     fn reference(
@@ -684,6 +670,29 @@ impl TapeDotMemory {
             factual
         }
     }
+}
+
+/// The market time two dots of `radius` pixels can meet across.
+fn frontier_ms(view: TapeDotView, radius: f32) -> i64 {
+    (2.0 * f64::from(radius) * view.window_ms as f64
+        / f64::from(view.geometry.width_px.max(f32::MIN_POSITIVE)))
+    .ceil()
+    .min(view.window_ms as f64) as i64
+}
+
+/// Whether `next` takes the place of `held`, the same cell. With
+/// `keep_newer`, a publication that predates what the pane drew, or that was
+/// folded without the depth evidence the pane drew, changes nothing: cells
+/// only grow, but for eviction.
+fn updates(held: &AggressionPrimitive, next: &AggressionPrimitive, keep_newer: bool) -> bool {
+    let grown = next.trade_count > held.trade_count;
+    (!keep_newer
+        || (next.trade_count >= held.trade_count
+            && next.quantity >= held.quantity
+            && next.buy_quantity >= held.buy_quantity
+            && next.quantity - next.buy_quantity >= held.quantity - held.buy_quantity
+            && (grown || next.matched_quantity >= held.matched_quantity)))
+        && !same_native_fact(held, next)
 }
 
 fn keys_native_cells(sizing: DotSizing, view: TapeDotView) -> bool {

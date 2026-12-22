@@ -15,7 +15,7 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
 use quantick_orderflow::projection::{
-    CarriedTape, HeldHeat, PastTape, PastTapeMemory, TapeDotMemory, held_marks_at,
+    CarriedTape, HeldHeat, PastTape, TapeDotMemory, held_marks_at,
 };
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
@@ -180,7 +180,6 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
 pub struct TapeMemory<'a> {
     pub dots: &'a RefCell<TapeDotMemory>,
     pub rebuilds: &'a dyn TapeProjector,
-    pub past: &'a RefCell<PastTapeMemory>,
 }
 
 /// What the bubble pass draws from.
@@ -203,7 +202,7 @@ pub struct BubblePass<'a> {
     pub native_tape: bool,
     /// The tape's right edge is live.
     pub tape_live: bool,
-    /// The frozen past of a held tape, once the pane has one.
+    /// What the worker read of a held tape, once the pane has it.
     pub past_tape: Option<&'a PastTape>,
     /// The tape's last dots, carried onto this frame in place of a
     /// projection: a held tape moving, or one with no past tape yet, and any
@@ -228,7 +227,7 @@ pub fn painted_bubbles(pass: &BubblePass<'_>) -> PaintedBubbles {
 }
 
 /// Factual aggressive prints over the candles, then a held tape's edge. A held
-/// native tape draws its own frozen past, and nothing until it has one.
+/// native tape draws the groups its pane keeps there.
 /// `painted` is this frame's [`painted_bubbles`] of `pass`.
 #[must_use]
 pub fn bubble_layers(
@@ -250,9 +249,9 @@ pub fn bubble_layers(
 }
 
 /// `paint` over the bubble pass's context. A held tape without volume dots
-/// draws the marks it has at the held end until the worker projects that end.
-/// `None` for a held tape of volume dots with neither a frozen past nor
-/// carried dots yet, which draws nothing.
+/// draws the marks it has at the held end until the worker projects that end;
+/// one with them draws the groups the pane keeps there. `None` for a held
+/// tape with no clock.
 fn with_bubble_context<R>(
     pass: &BubblePass<'_>,
     painted: Option<&PaintedBubbles>,
@@ -275,13 +274,10 @@ fn with_bubble_context<R>(
     let held = !pass.tape_live && pass.native_tape;
     // A held tape moving, or a live one whose projection landed no dot.
     let carried = pass.carried.as_deref();
-    let past = match pass.past_tape {
-        _ if !held => None,
-        Some(past) => Some(past),
-        None if carried.is_some() => None,
-        None if frame.volume_dots.is_none() && pass.tape_edge.is_some() => None,
-        None => return None,
-    };
+    let past = pass.past_tape.filter(|_| held);
+    if held && past.is_none() && carried.is_none() && pass.tape_edge.is_none() {
+        return None;
+    }
     let projection = past.map_or(&*frame.projection, |past| &*past.projection);
     let moved = pass.tape_edge.filter(|edge| {
         let end = (edge.now_ms, edge.window_ms);
@@ -293,17 +289,14 @@ fn with_bubble_context<R>(
         held_marks_at(projection, edge.now_ms, edge.window_ms, lane_start_x)
     });
     let projection = moved.as_ref().unwrap_or(projection);
+    let grouped = held && frame.volume_dots.is_some();
     let context = RenderContext::new(projection, *layout, &style)
         .with_tape_price_range(pass.price_range)
-        .with_tape_memory(
-            memory.dots,
-            frame.tape_overlay.as_ref().filter(|_| past.is_none()),
-        )
+        .with_tape_memory(memory.dots, frame.tape_overlay.as_ref().filter(|_| !held))
         .with_tape_rebuilds(
-            past.is_none()
-                .then_some((memory.rebuilds, &frame.projection)),
+            (past.is_none() && !grouped).then_some((memory.rebuilds, &frame.projection)),
         )
-        .with_past_tape(past.map(|past| (memory.past, past)))
+        .with_past_tape(grouped.then_some(past))
         .with_carried(carried)
         .with_painted(painted)
         .with_feed_gaps(pass.feed_gaps);

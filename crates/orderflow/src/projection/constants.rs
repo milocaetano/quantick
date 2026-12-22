@@ -83,33 +83,26 @@ pub(crate) const MAX_DECORATED_INSET_SHARE: f32 = 0.45;
 /// largest radius as a share of the pane's height.
 pub(crate) const MAX_VERTICAL_RADIUS_SHARE: f32 = 0.4;
 
-// Held tape fold (`past_fold.rs`).
+// Sealed bubble chunks (`tape/seal/bubble_chunks.rs`, `tape_memory/sealed.rs`).
 
-/// Market time one piece of a held tape's fold covers, rounded up to whole
-/// native windows: the unit [`HELD_FOLD_PIECES_PER_PASS`] counts. A 15 s
-/// window's two blocks fold in one pass.
-pub(crate) const HELD_FOLD_PIECE_MS: i64 = 30_000;
+/// Market time one sealed chunk of the tape's cells and groups covers,
+/// rounded up to whole native windows.
+pub(crate) const BUBBLE_CHUNK_MS: i64 = 30_000;
 
-/// Pieces of a held tape's marks a worker pass folds at most: a count of
-/// market time, never a clock, so the same history folds the same pieces on
-/// every machine. Until whole, the marks so far are published nearest the
-/// tape's edge first (`engine/past_tape.rs`). On the full-depth book,
-/// 5 s behind the newest print at 600 s, a hold folds in 11 passes and a
-/// pan to the blocks before in 10 and back in 6, none over 36 ms with the
-/// live half; at once, a hold or a pan cost about 190 ms (release,
-/// `held_pan_pass_cost`).
+/// Sealed chunks a held tape folds in one worker pass at most: a count of
+/// market time, never a clock, so the same history folds the same chunks on
+/// every machine. Until whole, the chunks so far are published, nearest the
+/// tape's edge first (`engine/past_tape.rs`).
 pub(crate) const HELD_FOLD_PIECES_PER_PASS: usize = 2;
 
-// Past tape memory (`tape/aggregate/tape_memory/past.rs`).
+/// How far past a chunk's end, in the order prints were recorded, its fold
+/// looks for prints delivered late. One that arrives later still is found
+/// when it arrives, and folds its chunk again.
+pub(crate) const LATE_PRINT_REACH_MS: i64 = 300_000;
 
-/// Most frozen blocks held at once; the farthest from the window go first.
-pub const MAX_PAST_BLOCKS: usize = 64;
-
-/// How far the drawn price span may drift from the span the blocks were
-/// merged at, as a factor either way, before they are merged again. Inside
-/// it an axis change never regroups the past; outside it the old merges
-/// would overlap or scatter on the new axis.
-pub const PAST_PRICE_SPAN_BAND: f64 = 2.0;
+/// Native cells a pane keeps in the sealed groups of one zoom level, besides
+/// those its window shows: about 10 MB. The farthest from the window go first.
+pub(crate) const MAX_SEALED_CELLS: usize = 20_000;
 
 // Tape work pricing (`tape/aggregate/tape_memory/work.rs`).
 

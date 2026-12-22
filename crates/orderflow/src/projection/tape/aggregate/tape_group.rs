@@ -170,11 +170,11 @@ impl Group {
         })
     }
 
-    fn first_key(&self) -> NativeKey {
+    pub(in crate::projection) fn first_key(&self) -> NativeKey {
         populated(self.sources.keys().next().copied())
     }
 
-    fn last_key(&self) -> NativeKey {
+    pub(in crate::projection) fn last_key(&self) -> NativeKey {
         populated(self.sources.keys().next_back().copied())
     }
 
@@ -275,6 +275,9 @@ struct GroupDisc {
     /// A lone group's radius from the last merge, used only against the very
     /// same full size, digit for digit.
     seed: Option<(Decimal, f32)>,
+    /// The sides of a seam its groups stand on, a bit each: a merge there
+    /// joins one group of either side, no two of one. None away from a seam.
+    sides: u8,
     members: Members,
 }
 
@@ -356,6 +359,10 @@ impl MergeDisc for GroupDisc {
         radius
     }
 
+    fn permits_merge(&self, other: &Self) -> bool {
+        self.sides & other.sides == 0
+    }
+
     fn absorb(&mut self, other: Self, right_x: f64) {
         let x_quantity = self.x_quantity() + other.x_quantity();
         let y_quantity = self.y_quantity() + other.y_quantity();
@@ -363,6 +370,7 @@ impl MergeDisc for GroupDisc {
         self.seed = None;
         self.reference_quantity += other.reference_quantity;
         self.at_now |= other.at_now;
+        self.sides |= other.sides;
         self.quantity += other.quantity;
         self.first_timestamp_ms = self.first_timestamp_ms.min(other.first_timestamp_ms);
         self.agg_id = self.agg_id.min(other.agg_id);
@@ -381,8 +389,11 @@ impl MergeDisc for GroupDisc {
 /// Which of `groups` merge, as the output's members in output order; `None`
 /// where all pass through. Each group is placed in a frame spanning just these
 /// groups and identified by a temporary local ID, never a venue's reused IDs.
+/// The first `before` stand before a seam ([`merge_groups`]).
+#[allow(clippy::too_many_arguments)]
 fn merge_plan(
     groups: &[&Group],
+    before: usize,
     view: TapeDotView,
     sizing: DotSizing,
     bubbles: &BubbleStyle,
@@ -466,6 +477,11 @@ fn merge_plan(
                 first_timestamp_ms: mark.first_timestamp_ms,
                 radius_cache: None,
                 seed: group.placed.radius,
+                sides: match before {
+                    0 => 0,
+                    _ if index < before => 1,
+                    _ => 2,
+                },
                 members: Members::One(index),
             };
             (mark.live, disc)
@@ -505,9 +521,12 @@ fn merge_plan(
     ))
 }
 
-/// Merge `groups` into the retained groups the frontier holds next.
+/// Merge `groups` into the retained groups the frontier holds next. With
+/// `before`, the first that many stand before a seam and the rest after it:
+/// a merge joins one group of either side, no two of one.
 pub(in crate::projection) fn merge_groups(
     groups: Vec<Group>,
+    before: usize,
     view: TapeDotView,
     sizing: DotSizing,
     bubbles: &BubbleStyle,
@@ -516,6 +535,7 @@ pub(in crate::projection) fn merge_groups(
 ) -> Vec<Group> {
     let Some((plan, placed)) = merge_plan(
         &groups.iter().collect::<Vec<_>>(),
+        before,
         view,
         sizing,
         bubbles,
@@ -566,7 +586,7 @@ pub(in crate::projection) fn preview_groups(
         reference_quantity: group.reference_quantity(opening_bursts),
     };
     let Some((plan, _)) = now_ms
-        .and_then(|now| merge_plan(groups, view, sizing, bubbles, lane, reference, Some(now)))
+        .and_then(|now| merge_plan(groups, 0, view, sizing, bubbles, lane, reference, Some(now)))
     else {
         return groups.iter().map(|group| whole(group)).collect();
     };
