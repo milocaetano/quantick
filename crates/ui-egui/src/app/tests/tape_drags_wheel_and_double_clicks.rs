@@ -155,7 +155,6 @@ fn a_drag_far_into_the_past_stops_at_the_retained_tape() {
 
 /// Tape only is the tape across the whole canvas, so a sideways drag there
 /// pans its time as beside the candles (trader 2026-09-30: it moved nothing).
-/// Up and down is `double_click_then_vertical_pan_works_on_both_sides_and_orientations`'s.
 #[test]
 fn a_sideways_drag_in_tape_only_pans_the_tapes_time() {
     let (mut h, tape, _) = tape_split();
@@ -181,14 +180,11 @@ fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live() {
         (h.state_mut().active_tab_mut().tape_mut())
             .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, tape_only);
         h.run_steps(2);
-        let config = h.state().active_tab().tape().cached_config();
-        assert_eq!(config.tape_only(), tape_only);
+        assert_eq!(h.state().active_tab().flow_pane.tape_modes().0, tape_only);
         let before = candles_view(h.state());
         let ends = jittery_vertical_drag(&mut h, tape);
-        assert!(
-            ends.iter().all(|end| end.is_live()),
-            "tape only {tape_only}: the wobble moved the tape off live: {ends:?}"
-        );
+        let live = ends.iter().all(|end| end.is_live());
+        assert!(live, "tape only {tape_only}: the wobble moved it: {ends:?}");
         // The drag panned the price axis, and never the candles.
         assert!(!h.state().active_tab().flow_pane.price_view.is_auto());
         assert_eq!(candles_view(h.state()), before);

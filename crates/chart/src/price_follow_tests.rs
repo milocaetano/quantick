@@ -17,7 +17,7 @@ const LIVE: LiveFrame = LiveFrame {
     height: HEIGHT,
     view: 0,
     bars: 500,
-    history: 0,
+    oldest: None,
 };
 const BUSY: LiveFrame = LiveFrame { busy: true, ..LIVE };
 
@@ -168,7 +168,7 @@ fn a_price_away_from_the_edges_moves_nothing_whatever_the_bars_do() {
             );
             let edge = LiveFrame {
                 bars: 500 + step as usize / 7,
-                history: step as usize / 100,
+                oldest: Some(i64::from(step) / 100),
                 ..LIVE
             };
             assert!(!pane.frame(1_000.0 + 449.0 * noise(step), fit, edge));
@@ -396,7 +396,7 @@ fn history_filling_a_past_view_is_fitted() {
     let mut pane = Pane::placed(true);
     let past = LiveFrame {
         live: false,
-        history: 200,
+        oldest: Some(-200),
         ..LIVE
     };
     for _ in 0..200 {

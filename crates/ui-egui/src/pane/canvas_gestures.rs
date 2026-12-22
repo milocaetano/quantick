@@ -23,33 +23,48 @@ pub(super) struct CanvasInput<'r> {
 }
 
 impl ChartPane {
-    /// Tell the pane what the trader's hand does on it.
+    /// Tell the pane what the trader's hand does on it. A chart or a widget
+    /// that floats over the pane is a place of its own, not a dialog on it.
     pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect, aiming: bool) {
         let ctx = ui.ctx();
-        let hovered = ui.rect_contains_pointer(area);
-        let mut hand = ui.input(|i| {
+        let mark = |layer: egui::Id| layer.with("chart");
+        let here = ui.layer_id().id;
+        ctx.data_mut(|data| data.insert_temp(mark(here), true));
+        let elsewhere = |id: egui::Id| {
+            let chart = ctx.data(|data| data.get_temp::<bool>(mark(id)).is_some());
+            id != here && (chart || crate::widget_surfaces::is_window(id))
+        };
+        let on_pane = |at: Option<egui::Pos2>| {
+            let at = at.filter(|at| area.contains(*at))?;
+            let layer = ctx.layer_id_at(at)?.id;
+            (!elsewhere(layer)).then_some(layer)
+        };
+        let (press, now, wheel) = ui.input(|i| {
             // Any release clears the press origin, even with another button down.
-            let here = i.pointer.press_origin().is_none_or(|at| area.contains(at));
+            let press = i.pointer.press_origin().or(i.pointer.latest_pos());
             let wheel = crate::widgets::raw_scroll_delta(i) != egui::Vec2::ZERO;
-            PaneHand {
-                held: aiming || (i.pointer.any_down() && here),
-                busy: (wheel || i.zoom_delta() != 1.0) && hovered,
-                now: i.time,
-            }
+            let press = press.filter(|_| i.pointer.any_down());
+            (press, i.time, wheel || i.zoom_delta() != 1.0)
         });
-        let at = ctx.pointer_latest_pos().filter(|at| area.contains(*at));
-        // Cards the pane itself lays over its canvas; any other layer there is a dialog.
+        // Cards the pane itself lays over its canvas; any other layer is a dialog.
         let legend = egui::Id::unique(("indicator_legend", self.id));
-        let own = [
-            ui.layer_id().id,
-            legend,
-            egui::Id::unique("paper_position_hud"),
-        ];
-        let over = at.and_then(|at| ctx.layer_id_at(at));
-        hand.busy |= over.is_some_and(|layer| !own.contains(&layer.id));
+        let own = |id| id == here || id == legend || id == egui::Id::unique("paper_position_hud");
+        let dialog = on_pane(ctx.pointer_latest_pos()).is_some_and(|layer| !own(layer));
         let focus = ctx.memory(egui::Memory::focused);
-        hand.busy |= focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
-        hand.busy |= egui::Popup::is_any_open(ctx);
+        let field = focus.filter(|id| egui::TextEdit::load_state(ctx, *id).is_some());
+        let typing = (field.and_then(|id| ctx.read_response(id)))
+            .is_some_and(|field| area.intersects(field.rect) && !elsewhere(field.layer_id.id));
+        let menu = egui::Popup::is_any_open(ctx)
+            && ctx.memory(|memory| {
+                let layers = memory.areas().visible_layer_ids();
+                let mut menus = layers.iter().filter(|l| l.order == egui::Order::Foreground);
+                menus.any(|l| memory.area_rect(l.id).is_some_and(|r| r.intersects(area)))
+            });
+        let hand = PaneHand {
+            held: aiming || on_pane(press).is_some(),
+            busy: (wheel && ui.rect_contains_pointer(area)) || dialog || typing || menu,
+            now,
+        };
         if self.core.take_hand(hand) {
             ctx.request_repaint();
         }

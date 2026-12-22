@@ -111,6 +111,9 @@ pub struct Viewport {
     /// Bars the live edge stands behind the newest one: those that opened
     /// while the trader's hand held the chart ([`Self::hold_live_edge`]).
     behind: f32,
+    /// Counts the times the trader moved the right edge; history that shifts
+    /// it does not count.
+    edge_moves: u32,
 }
 
 impl Default for Viewport {
@@ -120,6 +123,7 @@ impl Default for Viewport {
             right_bar: None,
             opening_px_per_bar: DEFAULT_PX_PER_BAR,
             behind: 0.0,
+            edge_moves: 0,
         }
     }
 }
@@ -180,11 +184,18 @@ impl Viewport {
     }
 
     /// One number that changes when the trader moves the view and stays put
-    /// while new bars carry a live edge along: the zoom and the taken edge.
+    /// while bars come at either end: the zoom and the moves of the edge.
     #[must_use]
     pub fn gesture_fingerprint(&self) -> u64 {
-        let edge = self.right_bar.map_or(u32::MAX, f32::to_bits);
-        (u64::from(self.px_per_bar.to_bits()) << 32) | u64::from(edge)
+        (u64::from(self.px_per_bar.to_bits()) << 32) | u64::from(self.edge_moves)
+    }
+
+    /// The trader's own move of the right edge.
+    fn take_edge(&mut self, right_bar: Option<f32>) {
+        if self.right_bar != right_bar {
+            self.right_bar = right_bar;
+            self.edge_moves = self.edge_moves.wrapping_add(1);
+        }
     }
 
     /// Zoom by a multiplicative factor: `> 1` widens the candles (zoom in),
@@ -247,7 +258,7 @@ impl Viewport {
         let next = (current - dx / self.px_per_bar).max(0.0);
         // Walking back to the live edge from the past hands control back;
         // pushing *past* it is the projection gesture, and keeps its margin.
-        self.right_bar = (dx >= 0.0 || current >= newest || next < newest).then_some(next);
+        self.take_edge((dx >= 0.0 || current >= newest || next < newest).then_some(next));
     }
 
     /// How far past the newest bar the right edge may sit, in bar slots, for a
@@ -291,7 +302,7 @@ impl Viewport {
 
     /// Pin the right edge back to the newest bar.
     pub fn snap_to_live(&mut self) {
-        self.right_bar = None;
+        self.take_edge(None);
         self.behind = 0.0;
     }
 
@@ -368,7 +379,7 @@ impl Viewport {
         // newest bar, and that *is* following — anything short of it is a
         // place the trader asked to look at, whatever the zoom makes of the
         // remaining distance.
-        self.right_bar = (placed < newest).then_some(placed);
+        self.take_edge((placed < newest).then_some(placed));
     }
 
     /// Account for bars appearing at — or leaving — the front of the series:

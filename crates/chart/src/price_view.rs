@@ -37,8 +37,8 @@ pub struct LiveFrame {
     pub view: u64,
     /// The bars the series holds.
     pub bars: usize,
-    /// The bars of it that came as history before the pane's own.
-    pub history: usize,
+    /// When its oldest bar opened: history that arrives makes it older.
+    pub oldest: Option<i64>,
 }
 
 /// The auto-fit as it was last made, and where it slid since.
@@ -46,10 +46,12 @@ pub struct LiveFrame {
 struct Fit {
     range: (f64, f64),
     view: u64,
-    history: usize,
+    oldest: Option<i64>,
     /// Still growing to its bars: the chart opened on few, or history came
     /// to a view held in the past.
     growing: bool,
+    /// Part way through that growth.
+    easing: bool,
 }
 
 /// The vertical price view: auto-fit or a manual price range, either way up.
@@ -185,14 +187,16 @@ impl PriceView {
             self.fit = Some(Fit {
                 range: auto,
                 view: frame.view,
-                history: frame.history,
+                oldest: frame.oldest,
                 growing: opening,
+                easing: false,
             });
             self.follow.left(auto, price);
             return;
         };
-        fit.growing |= !frame.live && fit.history != frame.history;
-        fit.history = frame.history;
+        fit.growing |= !frame.live && fit.oldest != frame.oldest;
+        fit.oldest = frame.oldest;
+        fit.easing = false;
         if !fit.growing || frame.busy || (frame.live && self.follow.is_waiting()) {
             return;
         }
@@ -202,6 +206,7 @@ impl PriceView {
         if (high - low) * (1.0 - part) > (target.1 - target.0) * FIT_GROWN {
             fit.range.0 += low * part;
             fit.range.1 += high * part;
+            fit.easing = true;
         } else {
             fit.range = target;
             fit.growing = opening;
@@ -220,8 +225,8 @@ impl PriceView {
     /// slide, `None` while nothing is due.
     #[must_use]
     pub fn moves_in(&self) -> Option<f64> {
-        let growing = self.manual.is_none() && self.fit.is_some_and(|fit| fit.growing);
-        self.follow.moves_in().or(growing.then_some(0.0))
+        let easing = self.manual.is_none() && self.fit.is_some_and(|fit| fit.easing);
+        self.follow.moves_in().or(easing.then_some(0.0))
     }
 
     #[must_use]

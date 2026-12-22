@@ -74,13 +74,7 @@ where
     /// What this frame tells `PriceView::follow`, on a plot `height` tall.
     pub fn live_frame(&self, centre: bool, height: f32) -> LiveFrame {
         let mut view = std::hash::DefaultHasher::new();
-        let history = self.seam_slot();
-        let shown = self.shown_viewport();
-        // Counted from the pane's own first bar: history that comes before it
-        // moves no view.
-        let edge = (!shown.follows_live()).then(|| shown.right_edge_bar(self.slots()));
-        let edge = edge.map(|edge| (edge - history as f32).to_bits());
-        (shown.px_per_bar().to_bits(), edge).hash(&mut view);
+        self.shown_viewport().gesture_fingerprint().hash(&mut view);
         if let Some(flow) = &self.orderflow {
             let window = match flow.live_lane_window() {
                 LaneWindow::Auto { zoom } => (None, zoom.to_bits()),
@@ -96,7 +90,7 @@ where
             height,
             view: view.finish(),
             bars: self.slots(),
-            history,
+            oldest: self.closed_bar(0).map(|bar| bar.open_time),
         }
     }
 }

@@ -4,7 +4,7 @@ use quantick_drawings::DrawingBand;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderflow::tape_view::TapeEnd;
 use quantick_session::pane_stack::{StackPane, TabPane};
-use quantick_session::tab::test_support::TestPane;
+use quantick_session::tab::test_support::{TestPane, trade};
 
 use crate::analysis::AnalysisPane;
 use crate::annotate::AnnotatedPane;
@@ -85,4 +85,25 @@ fn the_live_centre_takes_the_tape_where_there_is_one() {
     }
     let mut time = TestPane::time(7, 60_000);
     assert!(!time.centre_live(true, false) && !time.core_mut().model.take_live_centre());
+}
+
+/// Older trades that arrive before a view held in the past move its edge, not
+/// the trader's framing: only his own pan or zoom changes what the frame
+/// tells the price view.
+#[test]
+fn history_that_arrives_is_not_the_traders_move() {
+    let spec = quantick_chart::state::BarSpec::Tick(1);
+    let mut pane = TestPane::flow(3, spec, "BTC".into());
+    let core = pane.core_mut();
+    let trades: Vec<_> = (1..=9_000).map(trade).collect();
+    core.prepend_history(&trades[8_000..]);
+    core.model.viewport.pan_pixels(333.3, core.slots());
+    let before = core.live_frame(false, 600.0);
+    assert!(!before.live, "held in the past");
+    assert!(core.prepend_history(&trades[..8_000]) > 0);
+    let after = core.live_frame(false, 600.0);
+    assert_eq!(after.view, before.view);
+    assert!(after.oldest < before.oldest);
+    core.model.viewport.pan_pixels(1.0, core.slots());
+    assert_ne!(core.live_frame(false, 600.0).view, before.view);
 }

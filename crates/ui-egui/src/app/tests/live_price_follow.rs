@@ -1,12 +1,10 @@
-//! The last price on the real pane while it follows live, and the double
-//! click that centres it, at every layout of the trail and the tape. The rule
-//! is `quantick_chart::price_view`'s; these hold the frame that feeds it.
+//! The last price on the real pane while live, and the double click that
+//! centres it. The rule is `quantick_chart::price_view`'s; this is its frame.
 use super::*;
 use egui::Pos2;
 use rust_decimal::prelude::ToPrimitive as _;
 
-/// Native tape, tape only: the trail beside its tape, beside an ordinary
-/// lane, and the tape alone.
+/// Native tape, tape only: the trail by its tape, by a plain lane; no trail.
 const LAYOUTS: [(bool, bool); 3] = [(true, false), (false, false), (true, true)];
 
 /// The split at a layout and in a manual frame, a point on its tape and one off it.
@@ -18,8 +16,10 @@ fn framed((native, only): (bool, bool), (lo, hi): (f64, f64)) -> (AppHarness, Po
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     assert!(pane.price_view.set_manual_range(lo, hi));
     h.run_steps(2);
-    let config = h.state().active_tab().tape().cached_config();
-    assert_eq!((config.native_tape(), config.tape_only()), (native, only));
+    assert_eq!(
+        h.state().active_tab().flow_pane.tape_modes(),
+        (only, native)
+    );
     (h, tape, candles)
 }
 
@@ -93,8 +93,10 @@ fn nothing_moves_under_the_traders_hand() {
             click_at(h, at);
         }),
         ("menu", |h, at| {
-            let press = |down| vec![secondary_button(at, down)];
-            step_with(h, [press(true), press(false), vec![]]);
+            step_with(
+                h,
+                [true, false].map(|down| vec![secondary_button(at, down)]),
+            );
             assert!(egui::Popup::is_any_open(&h.ctx));
         }),
     ];
@@ -103,17 +105,29 @@ fn nothing_moves_under_the_traders_hand() {
         rest(&mut h);
         act(&mut h, at);
         let (held, view) = (range(&h), candles_view(h.state()));
-        run_price(&mut h, 105, Decimal::ONE, |h| {
-            assert_eq!(range(h), held, "{name}")
-        });
+        let still = |h: &AppHarness| assert_eq!(range(h), held, "{name}");
+        run_price(&mut h, 105, Decimal::ONE, still);
         if matches!(name, "button" | "drawing") {
             assert_eq!(candles_view(h.state()), view, "{name}: the bars");
         }
     }
 }
 
-/// Live, centred or not: the tape's double click ends with the last price at
-/// mid-height, as the candles' does. A held tape's is
+/// A press on a chart that floats over the pane, or typing off it, is no hand on it.
+#[test]
+fn work_elsewhere_leaves_the_price_followed() {
+    let (mut h, _, _) = framed(LAYOUTS[0], (95.0, 107.0));
+    let slot = floating_pane_tests::add_chart(&mut h);
+    let field = egui::Id::unique("a field elsewhere");
+    egui::TextEdit::store_state(&h.ctx, field, Default::default());
+    h.ctx.memory_mut(|memory| memory.request_focus(field));
+    let at = floating_pane_tests::grip(h.state(), slot);
+    step_with(&mut h, [press_at(at, true)]);
+    rest(&mut h);
+    run_price(&mut h, 101, Decimal::ONE, |h| assert_shown(h, "elsewhere"));
+}
+
+/// The live tape's double click centres the price as the candles'. A held tape's is
 /// `double_click_then_vertical_pan_works_on_both_sides_and_orientations`.
 #[test]
 fn a_double_click_on_a_live_tape_centres_the_price_at_every_layout() {
