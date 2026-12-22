@@ -8,12 +8,14 @@
 use std::ops::DerefMut;
 
 use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart_interaction::viewport::TRIPLE_CLICK_ZOOM;
 use quantick_control::error::ControlError;
 use quantick_control_wire::bubble_scale::BubbleScaleTarget;
 use quantick_control_wire::chart::ViewportSnapshot;
 use quantick_control_wire::opening_scale::OpeningScaleTarget;
 use quantick_drawings::{ChartPoint, DrawingBand, DrawingTool, Drawings};
 use quantick_engine::bar_registry::BarConfiguration;
+use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::pane_layers::FlowLayers;
@@ -161,11 +163,23 @@ where
         self.core_mut().model.live_overview()
     }
     /// Back to live with the last price centred, as the canvas's double and
-    /// triple click do; `false`, and nothing moves, in tape only, where those
-    /// clicks land on the tape.
-    fn centre_live(&mut self, zoom_in: bool) -> bool {
+    /// triple click do on the candles or on the `tape`; `false`, and nothing
+    /// moves, when the pane does not show that side.
+    fn centre_live(&mut self, tape: bool, zoom_in: bool) -> bool {
         let core = self.core_mut();
-        !core.tape_modes().0 && core.model.live_centre(zoom_in)
+        if !tape {
+            return !core.tape_modes().0 && core.model.live_centre(zoom_in);
+        }
+        let lane = core.orderflow.as_deref_mut();
+        let Some(lane) = lane.filter(|lane| lane.cached_config().lane_enabled()) else {
+            return false;
+        };
+        lane.set_tape_end(TapeEnd::Live);
+        if zoom_in {
+            lane.zoom_live_lane(TRIPLE_CLICK_ZOOM);
+        }
+        core.model.live_centre = true;
+        true
     }
     fn framing(&self) -> ViewportSnapshot {
         crate::chart::tab_pane::viewport_snapshot(self)

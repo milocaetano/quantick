@@ -61,6 +61,7 @@ impl IdValidationError {
 /// When the literal is not a valid identifier: a programming error, caught
 /// by the first test or startup that builds the registry, never an input.
 #[must_use]
+#[track_caller]
 #[allow(
     clippy::expect_used,
     reason = "a literal compiled into the binary is validated by every build and test"

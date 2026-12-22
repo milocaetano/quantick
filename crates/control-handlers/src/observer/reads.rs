@@ -31,7 +31,6 @@ use super::{
     SnapshotReadInput, UiReadExecution, UiReadPort, WorkerReadPort,
 };
 use quantick_control_host::{
-    admission::known_error,
     events::{EventsReadInput, EventsWaitInput, complete_wait_page},
     journal::EventPage,
     projection::{SerializedSnapshotCapture, SnapshotCapture},
@@ -46,7 +45,7 @@ use quantick_control_wire::{
 };
 
 fn serialization_failed(what: &str) -> ControlError {
-    known_error(
+    ControlError::known(
         codes::CAPABILITY_UNAVAILABLE,
         format!("{what} could not be serialized"),
         false,
@@ -72,7 +71,7 @@ impl PreparedWorkerRead for DescribeInvocation {
             effective_limits.clone(),
         ))
         .map_err(|_| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "observer worker result serialization failed",
                 false,
@@ -350,7 +349,7 @@ pub(super) fn prepare_events_read(
 ) -> Result<PreparedCapability, ControlError> {
     let input: EventsReadInput = crate::call::parse(payload)?;
     if input.cursor.is_some() == input.start.is_some() {
-        return Err(known_error(
+        return Err(ControlError::known(
             codes::CURSOR_INVALID,
             "event read must supply either one cursor or one explicit start",
             false,
@@ -372,7 +371,7 @@ pub(super) fn prepare_events_wait(
 ) -> Result<PreparedCapability, ControlError> {
     let input: EventsWaitInput = crate::call::parse(payload)?;
     if input.cursor.is_some() == input.start.is_some() {
-        return Err(known_error(
+        return Err(ControlError::known(
             codes::CURSOR_INVALID,
             "event wait must supply either one cursor or one explicit start",
             false,
@@ -399,9 +398,9 @@ pub(super) fn prepare_diagnostics(
     let _: EmptyInput = crate::call::parse(payload)?;
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Ui(Box::new(SnapshotInvocation {
-            scopes: vec![quantick_control_wire::held::static_id(
-                SnapshotScopeId::new("health.summary"),
-            )],
+            scopes: vec![quantick_control::id::static_id(SnapshotScopeId::new(
+                "health.summary",
+            ))],
             window_id: None,
         })),
         dynamic_permissions: BTreeSet::new(),
@@ -418,9 +417,9 @@ pub(super) fn prepare_scene(
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Ui(Box::new(SnapshotInvocation {
             window_id: input.window_id,
-            scopes: vec![quantick_control_wire::held::static_id(
-                SnapshotScopeId::new(SCENE_CONTROLS_SCOPE_ID),
-            )],
+            scopes: vec![quantick_control::id::static_id(SnapshotScopeId::new(
+                SCENE_CONTROLS_SCOPE_ID,
+            ))],
         })),
         dynamic_permissions: BTreeSet::new(),
     })

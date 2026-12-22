@@ -4,7 +4,6 @@
 //! part of this contract.
 use quantick_control::{
     error::{ControlError, codes},
-    id::ErrorCode,
     registry::IdempotencyPolicy,
     schema::schema_document,
     wire::WireU64,
@@ -14,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::command::{CommandId, Invoke};
-use crate::held::static_id;
 use crate::readback::{Readback, journal};
 
 pub const OPEN_CAPABILITY_ID: &str = "strategy.describe.open";
@@ -28,8 +26,11 @@ pub const UNAVAILABLE_NEXT_STEP: &str = "Read strategy.describe.read for convers
 pub const MAX_TEXT_BYTES: usize = 4096;
 
 pub fn unavailable_error() -> ControlError {
-    let code = static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
-    let mut error = ControlError::new(code, "Strategy description is unavailable", false);
+    let mut error = ControlError::known(
+        codes::CAPABILITY_UNAVAILABLE,
+        "Strategy description is unavailable",
+        false,
+    );
     error.context.details = Some(json!({"reason_code": UNAVAILABLE_REASON}));
     error.context.next_steps.push(UNAVAILABLE_NEXT_STEP.into());
     error

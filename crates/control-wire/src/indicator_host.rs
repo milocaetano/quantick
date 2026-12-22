@@ -3,7 +3,6 @@
 //! indicator family refuses with, shared by the handlers and the surfaces
 //! that answer for them.
 use quantick_control::error::{ControlError, codes};
-use quantick_control_host::admission::known_error;
 
 /// Why an indicator or script call was refused, so a caller branches on the
 /// reason instead of parsing a message.
@@ -148,7 +147,7 @@ impl From<IndicatorRefusal> for ControlError {
     fn from(refusal: IndicatorRefusal) -> Self {
         match refusal {
             IndicatorRefusal::TradersOwn => {
-                known_error(codes::PERMISSION_DENIED, refusal.reason(), false)
+                ControlError::known(codes::PERMISSION_DENIED, refusal.reason(), false)
             }
             refusal => ControlError::invalid_request(refusal.reason()),
         }

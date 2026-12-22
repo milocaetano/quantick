@@ -5,7 +5,6 @@ use crate::{JournalAccess, chart_settings::ChartLook};
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::{
     chart::MODULE_ID,
     drawing_autosave::{self as wire, Input, Output},
@@ -14,11 +13,11 @@ use serde_json::json;
 
 /// The addressed pane is valid, but its scope or persistence is not ready.
 pub fn unavailable(reason: String) -> ControlError {
-    let code = quantick_control::id::ErrorCode::new(
+    let mut error = ControlError::known(
         quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
-    )
-    .invariant("static error code");
-    let mut error = ControlError::new(code, reason, true);
+        reason,
+        true,
+    );
     error.context.details = Some(json!({ "reason": "drawing_autosave_not_written" }));
     error
 }

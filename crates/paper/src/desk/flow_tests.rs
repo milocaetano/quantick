@@ -2,7 +2,7 @@
 //! asked for carried out through the account, and the order, leg or position
 //! it produced read back.
 //!
-//! Moved here from `app`'s window tests, which drove the same desk through
+//! Moved here from `ui-egui`'s window tests, which drove the same desk through
 //! window-typed input. The geometry is the one `tests` uses: an 800×400
 //! chart over 80..120, so price 100 sits at y 200 and every 10 px is a point.
 
@@ -670,7 +670,7 @@ fn the_entry_line_births_legs_and_a_legs_line_reprices_it() {
 }
 
 /// egui reports the last stretch of a pull only with its release, so a quick
-/// flick has no held frame at all: the leg still lands where it was let go.
+/// flick has no held frame at all: the leg still takes the whole pull.
 #[test]
 fn a_pull_reported_only_with_its_release_still_moves_the_leg() {
     let dir = ScratchDir::new("flow-flick");
@@ -692,7 +692,7 @@ fn a_pull_reported_only_with_its_release_still_moves_the_leg() {
     assert_eq!(
         account.venue().position().expect("long").take_profit,
         Some(Decimal::from(110)),
-        "the take profit moves to where the flick let go"
+        "the take profit moves by the whole flick"
     );
     assert_eq!(
         desk.gesture.drag,

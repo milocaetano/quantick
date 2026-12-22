@@ -7,11 +7,12 @@
 //! agent reach the same handler.
 
 use eframe::egui;
+use quantick_control_handlers::{trade, trade_kill, trade_position};
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::workspace::apply_preset;
 use quantick_session::window_act::WindowAct;
-use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
-use quantick_ui_model::command::UiCommand;
+use quantick_session::workspace_menu::WorkspaceCommand;
 
 use crate::layout_strip::StripAction;
 use quantick_layers::ChartLayer;
@@ -28,8 +29,9 @@ use super::{
 /// as [`MenuCommand::Invoke`]; the others read the window first, or act on it.
 #[derive(Debug)]
 pub(in crate::app) enum MenuCommand {
-    /// A trade, through the port `trade.*` takes.
-    Ui(UiCommand),
+    /// A trade on the chart on screen, as the trader's hand: the desk toasts
+    /// its own refusals, so the answer is dropped.
+    Trade(Invoke),
     Window(WindowAct),
     /// The named call itself, run as the trader's hand.
     Invoke(quantick_control_wire::command::Invoke),
@@ -61,7 +63,6 @@ impl MenuCommand {
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
     /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) fn needs_chart(&self) -> bool {
-        use UiCommand::Trade;
         use WindowAct::{CloseReplay, ToggleContextCharts, ToggleLegend};
         matches!(
             self,
@@ -69,9 +70,8 @@ impl MenuCommand {
                 | Self::SwitchLayoutIndex(_)
                 | Self::Strip(_)
                 | Self::Window(CloseReplay | ToggleContextCharts | ToggleLegend)
-                | Self::Ui(Trade(_))
-        ) && !matches!(self, Self::Ui(Trade(TradeCommand::Kill { .. })))
-            || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID || quantick_control_wire::workspace::REARRANGES.contains(&call.id))
+                | Self::Trade(_)
+        ) || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID || quantick_control_wire::workspace::REARRANGES.contains(&call.id))
     }
 }
 
@@ -158,24 +158,22 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::Workspace(WorkspaceCommand::SaveTo));
     }
     if pressed(&PAPER_KILL_SHORTCUT) {
-        commands.push(MenuCommand::Ui(UiCommand::Trade(TradeCommand::Kill {
-            on: true,
-        })));
+        commands.push(MenuCommand::Invoke(trade_kill::trip()));
     }
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,
     // exactly like the toolbar buttons they twin.
     if chart_on_screen && !ctx.egui_wants_keyboard_input() {
-        let market = |side| TradeCommand::Market { side };
-        for (shortcut, command) in [
+        let market = trade::market_by_ticket;
+        for (shortcut, call) in [
             (PAPER_BUY_SHORTCUT, market(quantick_engine::Side::Buy)),
             (PAPER_SELL_SHORTCUT, market(quantick_engine::Side::Sell)),
-            (PAPER_REVERSE_SHORTCUT, TradeCommand::Reverse),
-            (PAPER_FLATTEN_SHORTCUT, TradeCommand::Flatten),
-            (PAPER_CANCEL_SHORTCUT, TradeCommand::CancelAll),
+            (PAPER_REVERSE_SHORTCUT, trade::reverse()),
+            (PAPER_FLATTEN_SHORTCUT, trade::flatten()),
+            (PAPER_CANCEL_SHORTCUT, trade_position::cancel_all()),
         ] {
             if pressed(&shortcut) {
-                commands.push(MenuCommand::Ui(UiCommand::Trade(command)));
+                commands.push(MenuCommand::Trade(call));
             }
         }
     }

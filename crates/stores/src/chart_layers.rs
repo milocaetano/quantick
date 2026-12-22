@@ -25,6 +25,8 @@
 //! crate knowing who draws it. The log target stays `quantick::app`, where
 //! the harness and the trader's log already look for these event codes.
 
+use crate::StoreError;
+use crate::error::report_unsaved;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -100,33 +102,19 @@ pub fn shipped_default(registry: &LayerRegistry) -> BTreeMap<ChartLayer, bool> {
     LayerDocument::restore(EMBEDDED_DEFAULT, None, registry)
 }
 
-/// Write the current visibility of every layer this file owns. Best effort: a
-/// session that writes no store returns quietly, any other failure is logged.
-pub fn save(path: &Path, states: &BTreeMap<ChartLayer, bool>) {
-    if quantick_workspace::write_refusal::guard_write(path).is_err() {
-        return;
-    }
-    let Ok(text) = LayerDocument::encode(states) else {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "CHART_LAYERS_WRITE_FAILED",
-            action = "layers_not_saved",
-            "could not serialize the chart layer visibility"
-        );
-        return;
-    };
-    if let Err(error) = crate::atomic_write::atomic_write(path, text) {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "CHART_LAYERS_WRITE_FAILED",
-            path = %path.display(),
-            %error,
-            action = "layers_not_saved",
-            "could not save the chart layer visibility"
-        );
-    }
+/// Write the current visibility of every layer this file owns. A session that
+/// writes no store is refused without a log line; any other failure is logged.
+pub fn save(path: &Path, states: &BTreeMap<ChartLayer, bool>) -> Result<(), StoreError> {
+    quantick_workspace::write_refusal::guard_write(path)?;
+    let written = LayerDocument::encode(states)
+        .map_err(StoreError::parse)
+        .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
+    report_unsaved(
+        written,
+        path,
+        "CHART_LAYERS_WRITE_FAILED",
+        "layers_not_saved",
+    )
 }
 
 #[cfg(test)]

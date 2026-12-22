@@ -15,7 +15,6 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::{
     error::{ControlError, codes},
-    id::ErrorCode,
     registry::RegistryError,
     wire::WireU64,
 };
@@ -23,7 +22,6 @@ use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::deal_recording::{
     DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };
-use quantick_control_wire::held::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 
@@ -196,12 +194,7 @@ pub fn recorded_day(
 /// a retry.
 pub fn recording_error(error: DealRefusal) -> ControlError {
     let retryable = matches!(error, DealRefusal::Recorder(DealRecordingError::Storage(_)));
-    ControlError::new(
-        ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)
-            .invariant("the control error code is registered"),
-        error.to_string(),
-        retryable,
-    )
+    ControlError::known(codes::CAPABILITY_UNAVAILABLE, error.to_string(), retryable)
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.

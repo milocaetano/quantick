@@ -43,7 +43,6 @@ use quantick_control_host::{
     evidence::EvidenceStore,
     journal::{EventJournal, NewEvent},
     projection::ProjectionRegistry,
-    wire::known_error,
 };
 use quantick_control_wire::evidence::SCREENSHOT_PERMISSION_ID;
 use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
@@ -326,7 +325,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
         }
         if let PreparedDispatch::Action(action) = &request.prepared.dispatch {
             let Some(actor) = request.actor.clone() else {
-                return Err(known_error(
+                return Err(ControlError::known(
                     codes::CAPABILITY_UNAVAILABLE,
                     "an action reached the application thread without the connection's actor",
                     false,
@@ -344,7 +343,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
         }
 
         let Some(identity) = self.seat.identity() else {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "an admitted request ran without this instance's identity",
                 false,
@@ -454,7 +453,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
                     return;
                 }
                 if request.window_id.is_some() && request.prepared.dispatch.needs_paint() {
-                    let _ = request.response.try_send(Err(known_error(
+                    let _ = request.response.try_send(Err(ControlError::known(
                         codes::BACKPRESSURE,
                         "native capture queue is full",
                         true,

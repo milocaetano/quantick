@@ -14,8 +14,8 @@ use quantick_backtest::fills::LimitFills;
 use quantick_backtest::report::{NOT_AVAILABLE, render_run, render_session};
 use quantick_backtest::run::{RunOutcome, run_session, run_session_with_costs};
 use quantick_backtest::strategies::{EmaCross, ForceRegion, Protection};
-use quantick_backtest::strategy::{BarView, Strategy};
-use quantick_engine::{Side, Trade};
+use quantick_backtest::strategy::{Signals, SimPort, Strategy};
+use quantick_engine::{Bar, Side, Trade};
 use quantick_indicators::{
     Indicator, PlotId, SourceId,
     native::{Cvd, Ema},
@@ -95,14 +95,18 @@ impl Strategy for ScriptedOrders {
         }
     }
 
-    fn on_bar(&mut self, view: &BarView<'_>) -> Vec<Command> {
-        self.seen.push(view.index);
-        self.readings.push(view.signals.latest(0, VALUE));
-        self.steps
-            .iter()
-            .filter(|(at, _)| *at == view.index)
-            .map(|(_, command)| *command)
-            .collect()
+    fn on_closed_bar(
+        &mut self,
+        _: &Bar,
+        index: usize,
+        signals: Signals<'_>,
+        port: &mut dyn SimPort,
+    ) {
+        self.seen.push(index);
+        self.readings.push(signals.latest(0, VALUE));
+        for (_, command) in self.steps.iter().filter(|(at, _)| *at == index) {
+            port.apply(*command);
+        }
     }
 
     fn end_of_session(&mut self) {
@@ -769,14 +773,13 @@ fn the_backtest_cuts_every_golden_the_chart_cuts() {
 }
 
 /// Shows nothing, orders nothing: only keeps every bar it is shown.
-struct Recorder(Vec<quantick_engine::Bar>);
+struct Recorder(Vec<Bar>);
 impl Strategy for Recorder {
     fn name(&self) -> &str {
         "recorder"
     }
-    fn on_bar(&mut self, view: &BarView<'_>) -> Vec<Command> {
-        self.0.push(view.bar.clone());
-        Vec::new()
+    fn on_closed_bar(&mut self, bar: &Bar, _: usize, _: Signals<'_>, _: &mut dyn SimPort) {
+        self.0.push(bar.clone());
     }
 }
 

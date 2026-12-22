@@ -43,7 +43,7 @@
 //! and `emilk/egui#7095`. The jump from the 0.29 we build against is 262
 //! compile errors for a release that still has it.
 //!
-//! So what ships here is the *reading*, which `app` wires into its health
+//! So what ships here is the *reading*, which `ui-egui` wires into its health
 //! summary beside `screen_pt` and `scale`. Those three numbers together are
 //! what turned this from "the buttons are gone" into a measurement, and they
 //! are what the next diagnosis will start from.

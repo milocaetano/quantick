@@ -108,10 +108,53 @@ pub const FLIP_SPAN_FACTOR: f64 = 40.0;
 /// Without this band a hand tremor at the threshold would strobe the orientation.
 pub const FLIP_REARM_FRACTION: f64 = 0.95;
 
-/// How far inside the top or bottom edge, as a fraction of the price span,
-/// a manual view that follows live keeps its last price
-/// ([`crate::price_view::PriceView::keep_in_view`]).
-pub const LIVE_EDGE_FRACTION: f64 = 0.1;
+// Live price follow (`price_follow.rs`). Fractions are of the half span.
+
+/// The strip along the top and bottom edge, 5% of the height, the last price
+/// is slid out of; anywhere else it moves nothing.
+pub(crate) const FOLLOW_EDGE: f64 = 0.1;
+
+/// The strip's least height in points: the price tag and the newest bubble
+/// fit in it uncut.
+pub(crate) const FOLLOW_EDGE_MIN_PT: f64 = 24.0;
+
+/// The strip's most, on a pane too short for [`FOLLOW_EDGE_MIN_PT`].
+pub(crate) const FOLLOW_EDGE_MAX: f64 = 0.5;
+
+/// How deep in the strip the price starts a slide: a price that trembles on
+/// the strip's own edge does not.
+pub(crate) const FOLLOW_START: f64 = 0.01;
+
+/// The speed, in half spans a second, at which a slide is over.
+pub(crate) const FOLLOW_SETTLED: f64 = 0.02;
+
+/// The slide's pull, per second: soft at both ends, 90% of the way in 0.55 s.
+pub(crate) const FOLLOW_PULL: f64 = 7.0;
+
+/// How many times harder it pulls as the price reaches the pane's edge.
+pub(crate) const FOLLOW_URGENCY: f64 = 10.0;
+
+/// Share of the strip, along the edge itself, a burst never takes the price
+/// into.
+pub(crate) const FOLLOW_GUARD: f64 = 0.15;
+
+/// How long after the trader's last act the view keeps still.
+pub const FOLLOW_QUIET_SECONDS: f64 = 3.0;
+
+/// The most time one frame may move by, so a stalled frame does not leap.
+pub(crate) const FOLLOW_MAX_STEP_SECONDS: f64 = 0.05;
+
+/// The same for the frame that starts a slide: one frame at 60 Hz.
+pub(crate) const FOLLOW_FIRST_STEP_SECONDS: f64 = 1.0 / 60.0;
+
+// The held auto-fit (`price_view.rs`).
+
+/// A chart with fewer bars is still opening: its fit grows with them.
+pub(crate) const FIT_OPENING_BARS: usize = 30;
+
+/// Time constant of that growth, and the share of the span that ends it.
+pub(crate) const FIT_GROW_SECONDS: f64 = 0.2;
+pub(crate) const FIT_GROWN: f64 = 0.001;
 
 // Footprint projection (`footprint_projection.rs`).
 

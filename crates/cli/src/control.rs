@@ -147,6 +147,7 @@ impl ChartPaneSource for Host {
             price_axis_inverted: false,
             price_axis_flip_on_drag: None,
             trades: None,
+            price_follows_live: None,
             price_range: None,
             chart_width_px: None,
             tape: None,

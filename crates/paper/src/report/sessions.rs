@@ -4,7 +4,7 @@
 //! `<stamp>.rerun-N.csv` when the same tape was traded again), so three replays of one
 //! recording are three sessions. This module names a session ([`SessionKey`]), reads
 //! its file ([`SessionInfo`]), filters rows ([`LedgerFilter`]) and groups them by day
-//! and session ([`group_by_day_and_session`]); the painting stays in `app`.
+//! and session ([`group_by_day_and_session`]); the painting stays in `ui-egui`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
