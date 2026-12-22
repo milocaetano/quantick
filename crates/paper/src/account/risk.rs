@@ -344,32 +344,20 @@ impl PaperAccount {
         }
     }
 
-    /// Round a pointer price to the mark's precision, so a dragged line lands on
-    /// a price the instrument can print. A broker route with a known tick snaps to
-    /// that grid instead: B3 refuses an off-grid stop or target (10016).
+    /// Round a pointer price to whole [`Self::tick`]s, so a dragged line lands on
+    /// a price the instrument can print: B3 refuses an off-grid stop or target
+    /// (10016).
     pub fn snap(&self, price: f64) -> Decimal {
-        if let Some(tick) = self.broker_tick()
-            && let Some(steps) =
-                Decimal::from_f64_retain(price).and_then(|price| price.checked_div(tick))
-        {
-            return steps
-                .round()
-                .saturating_mul(tick)
-                .round_dp(tick.scale())
-                .normalize();
-        }
-        // The instrument's own precision learned from the tape, not the raw
-        // scale of the last print (`79172.37000000` would put eight decimals
-        // on every level). The ruler and ladders step in the same tick.
-        let places = if self.venue.mark_price().is_some() {
-            self.tick_scale
-        } else {
-            SNAP_FALLBACK_DECIMALS
-        };
+        let tick = self.tick();
         Decimal::from_f64_retain(price)
-            .unwrap_or_default()
-            .round_dp(places)
-            .normalize()
+            .and_then(|price| price.checked_div(tick))
+            .map_or(Decimal::ZERO, |steps| {
+                steps
+                    .round()
+                    .saturating_mul(tick)
+                    .round_dp(tick.scale())
+                    .normalize()
+            })
     }
 
     /// One tick of the instrument, the grid [`Self::snap`] lands on: the
@@ -380,6 +368,9 @@ impl PaperAccount {
         if let Some(tick) = self.broker_tick() {
             return tick;
         }
+        // The instrument's own precision learned from the tape, not the raw
+        // scale of the last print (`79172.37000000` would put eight decimals
+        // on every level).
         let places = if self.venue.mark_price().is_some() {
             self.tick_scale
         } else {
