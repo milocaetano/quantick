@@ -152,7 +152,7 @@ impl super::View<Model> for View {
                                     )
                                 ));
                             }
-                            ui.collapsing("Generated Pine source", |ui| {
+                            ui.collapsing("Generated JavaScript source", |ui| {
                                 ui.monospace(&draft.source);
                             });
                         }

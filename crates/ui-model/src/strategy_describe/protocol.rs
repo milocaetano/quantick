@@ -50,9 +50,7 @@ pub fn body(model: &str, request: &Request) -> Result<String, ModelError> {
     }
     let body = json!({"model":model,"messages":messages}).to_string();
     if body.len() > MAX_REQUEST {
-        return Err(ModelError::protocol(
-            "Chart context exceeds the provider request limit",
-        ));
+        return Err(ModelError::protocol("Chart context exceeds the provider request limit"));
     }
     Ok(body)
 }
@@ -76,8 +74,8 @@ struct Candidate {
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Reply, ModelError> {
-    let response: Value = serde_json::from_slice(bytes)
-        .map_err(|_| ModelError::protocol("Malformed provider response"))?;
+    let response: Value =
+        serde_json::from_slice(bytes).map_err(|_| ModelError::protocol("Malformed provider response"))?;
     let choice = response["choices"]
         .get(0)
         .ok_or_else(|| ModelError::protocol("Provider returned no choices"))?;
