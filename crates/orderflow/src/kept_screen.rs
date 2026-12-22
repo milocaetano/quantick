@@ -264,21 +264,17 @@ impl BarPicture {
         let Some(side) = self.carry else {
             return self.held_bands();
         };
-        let whole = |cell: &HeatmapCell| HeatmapCell {
-            x0: 0.0,
-            x1: 1.0,
-            current_book: false,
-            ..cell.clone()
-        };
-        // Past a live frame's newest bar the pane shows the book standing
-        // now, at its own strength.
-        let live = side == Side::Newer && self.forming && self.frame.current_book_live;
-        if live {
-            let cells = self.frame.projection.cells.iter();
-            let standing: Vec<_> = cells.filter(|cell| cell.current_book).map(whole).collect();
-            if !standing.is_empty() {
-                return standing.into();
-            }
+        // Past a live frame's newest bar the pane shows the book standing now.
+        if side == Side::Newer && self.forming && self.frame.current_book_live {
+            let standing = self.frame.newest_book_cells();
+            return (standing.map(|cell| HeatmapCell {
+                x0: 0.0,
+                x1: 1.0,
+                current_book: false,
+                ..cell.into_owned()
+            }))
+            .collect::<Vec<_>>()
+            .into();
         }
         let held = self.held_bands();
         let newest = self.newest_x(&held);
@@ -287,13 +283,7 @@ impl BarPicture {
                 Side::Newer => cell.x1 >= newest - EDGE_EPSILON,
                 Side::Older => cell.x0 <= EDGE_EPSILON,
             })
-            .map(|cell| {
-                if live {
-                    whole(cell)
-                } else {
-                    cell.carried_over((0.0, 1.0))
-                }
-            })
+            .map(|cell| cell.carried_over((0.0, 1.0)))
             .collect::<Vec<_>>()
             .into()
     }

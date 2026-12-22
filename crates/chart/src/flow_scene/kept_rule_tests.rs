@@ -1,7 +1,7 @@
 //! The rule of [`KeptScreen`], held for every layer it keeps
 //! ([`FlowLayer::kept_by`]): through every gesture and event a trader makes on
-//! the trail, in every look its prints and its book have, on every surface, with a tape beside it or none, its right edge
-//! live or held, and a worker answering frames late, no bar already drawn is
+//! the trail, in every look its prints and its book have, on every surface, with
+//! a tape beside it or none, its right edge live or held, and a worker answering frames late, no bar already drawn is
 //! left blank, none flashes brighter than it settles, and each settles on the
 //! exact picture a pane that never moved draws.
 
@@ -643,8 +643,6 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
 
 #[test]
 fn nothing_drawn_on_the_trail_is_ever_cleared() {
-    let mut faults = Vec::new();
-    let (mut judged, mut broken) = (0, 0);
     let panes = [
         (btc(), LATE, (200.0, true), DARK),
         (btc(), 2, (200.0, true), LIT),
@@ -655,17 +653,30 @@ fn nothing_drawn_on_the_trail_is_ever_cleared() {
     let looks = panes.iter().enumerate().flat_map(|(at, pane)| {
         [0, 1, 2, 3].map(|look| (*pane, Look::ALL[look], HEATS[(at + look) % HEATS.len()]))
     });
-    for (case, look, heat) in looks {
-        let (_, late, tape, _) = case;
-        for (name, steps) in events() {
-            let (paints, bad, first) = run(Pane::open(case, look, heat), name, &steps);
-            judged += paints;
-            broken += bad;
-            faults.extend(
-                first.map(|f| format!("{bad} broken: {look:?}, tape {tape:?}, {late} late: {f}")),
-            );
-        }
-    }
+    // One thread a pane: thousands of paints, each built by a real engine.
+    let runs = std::thread::scope(|scope| {
+        let running: Vec<_> = looks
+            .map(|(case, look, heat)| {
+                scope.spawn(move || {
+                    let (_, late, tape, _) = case;
+                    let named = events().into_iter().map(|(name, steps)| {
+                        let (judged, bad, first) = run(Pane::open(case, look, heat), name, &steps);
+                        let first = first.map(|fault| {
+                            format!("{bad} broken: {look:?}, tape {tape:?}, {late} late: {fault}")
+                        });
+                        (judged, bad, first)
+                    });
+                    named.collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let done = running.into_iter();
+        done.flat_map(|pane| pane.join().expect("a pane"))
+            .collect::<Vec<_>>()
+    });
+    let judged: usize = runs.iter().map(|(judged, ..)| judged).sum();
+    let broken: usize = runs.iter().map(|(_, broken, _)| broken).sum();
+    let faults: Vec<_> = runs.into_iter().filter_map(|(.., fault)| fault).collect();
     let list = faults.join("\n");
     assert!(
         faults.is_empty(),

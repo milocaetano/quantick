@@ -11,12 +11,10 @@
 //! and where no book exists — venue bars before capture, a gap open at the
 //! edge, a book no longer current — the band says why.
 
-use std::borrow::Cow;
 use std::ops::Range;
 
 use quantick_appearance::color::{PremultipliedRgba, with_opacity};
 use quantick_appearance::scene::{Align, Quads, ScenePrim};
-use quantick_orderflow::HeatmapCell;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::kept_screen::{KeptScreen, Shows};
@@ -233,25 +231,6 @@ fn newest_book(frame: &VisibleOrderflow) -> Uncovered {
     Uncovered::CarriedBook
 }
 
-/// The frame's newest book image: its exact current rows when it read them,
-/// otherwise every row standing at the newest instant any cell reaches.
-pub fn newest_book_cells(frame: &VisibleOrderflow) -> impl Iterator<Item = Cow<'_, HeatmapCell>> {
-    let cells = &frame.projection;
-    let current = cells.cells.iter().any(|cell| cell.current_book);
-    let latest = cells
-        .heat_cells()
-        .filter(|cell| cell.lead_span.is_none())
-        .map(|cell| cell.x1)
-        .fold(f64::NEG_INFINITY, f64::max);
-    cells.heat_cells().filter(move |cell| {
-        if current {
-            cell.current_book
-        } else {
-            cell.lead_span.is_none() && cell.x1 >= latest - NEWEST_EPSILON
-        }
-    })
-}
-
 /// The uncovered stretches as a layer of the depth pass: the carried book's
 /// rows, and a filled, captioned band for every stretch with none. `None`
 /// when the candles draw no depth or the frame covers the pane.
@@ -289,7 +268,7 @@ pub fn uncovered_depth(
                 ) => {}
             Uncovered::CarriedBook if previewed => {}
             Uncovered::CarriedBook => {
-                for cell in newest_book_cells(frame) {
+                for cell in frame.newest_book_cells() {
                     let Some((rgb, alpha)) =
                         heat_fill_parts(&style, cell.side, cell.intensity, cell.alpha)
                     else {

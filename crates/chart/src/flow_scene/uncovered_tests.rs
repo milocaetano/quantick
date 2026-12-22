@@ -17,7 +17,7 @@ use rust_decimal::Decimal;
 use super::bubble_support::rect;
 use super::pane::{DepthPass, KeptFlow, depth_layers};
 use super::uncovered::{
-    KeptHeat, PENDING_DEPTH_LABEL, Uncovered, newest_book_cells, uncovered_bands, uncovered_depth,
+    KeptHeat, PENDING_DEPTH_LABEL, Uncovered, uncovered_bands, uncovered_depth,
 };
 use crate::flow_geometry::{ProjectedLayout, overscan, overscan_reach};
 use crate::viewport::Viewport;
@@ -346,7 +346,7 @@ fn the_forward_space_carries_the_current_book() {
             ScenePrim::Quads(quads) => quads.0.len(),
             other => panic!("the carried book is one mesh, got {other:?}"),
         };
-        let newest = newest_book_cells(&frame).count();
+        let newest = frame.newest_book_cells().count();
         assert!(
             rows >= 2 && rows == newest,
             "{rows} carried rows of {newest}"

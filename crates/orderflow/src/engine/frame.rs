@@ -1,11 +1,16 @@
 //! The projection request a chart frame sends, its cache layout key and the visible frame it gets back.
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use quantick_engine::Bar;
 
 use super::price_rows::PriceRows;
 use crate::rebuild_cause::{LayoutPart, RequestPart};
-use crate::{DotScale, DotZoom, HeatmapProjection, LiveEdge, reserved_span_ms};
+use crate::{DotScale, DotZoom, HeatmapCell, HeatmapProjection, LiveEdge, reserved_span_ms};
+
+/// How close to the newest instant, in normalized x, a cell must end to be
+/// part of the newest book.
+const NEWEST_EPSILON: f64 = 1e-6;
 
 /// One visible, already-projected order-flow frame.
 #[derive(Clone)]
@@ -49,6 +54,26 @@ impl VisibleOrderflow {
 }
 
 impl VisibleOrderflow {
+    /// The frame's newest book image: its exact current rows when it read
+    /// them, otherwise every row standing at the newest instant any cell
+    /// reaches.
+    pub fn newest_book_cells(&self) -> impl Iterator<Item = Cow<'_, HeatmapCell>> {
+        let cells = &self.projection;
+        let current = cells.cells.iter().any(|cell| cell.current_book);
+        let latest = cells
+            .heat_cells()
+            .filter(|cell| cell.lead_span.is_none())
+            .map(|cell| cell.x1)
+            .fold(f64::NEG_INFINITY, f64::max);
+        cells.heat_cells().filter(move |cell| {
+            if current {
+                cell.current_book
+            } else {
+                cell.lead_span.is_none() && cell.x1 >= latest - NEWEST_EPSILON
+            }
+        })
+    }
+
     /// This frame on the tape's clock `edge`, where its dots are placed, so
     /// the painter moves the lane's book there too
     /// ([`MarketTransform`](crate::projection::MarketTransform)); itself when the frame
