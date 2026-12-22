@@ -17,7 +17,7 @@ pub fn register(registry: &mut Registry) {
     registry.register(descriptor(), handler);
     register_typed::<Input, Output, _, _>(registry, &SPEC, run);
     registry
-        .register_outside_replay(descriptor(), handler);
+        .register_resolved(descriptor(), handler);
     let text = \".register(\";
 }
 #[cfg(test)]
@@ -306,9 +306,7 @@ fn every_registration_door_is_refused_in_a_handler_file() {
     let handler = "crates/control-handlers/src/lib.rs";
     for door in [
         "registry.register(",
-        "registry.register_outside_replay(",
         "registry.register_resolved(",
-        "registry.register_resolved_outside_replay(",
         "register_typed::<Input, Output>(",
         "register_typed_outside_replay(",
     ] {
