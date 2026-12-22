@@ -16,7 +16,8 @@ A new family also needs:
 - an owner port, the trait its calls act through;
 - a marker with `impl Family`, whose `Lent<'a>` is `Box<dyn Port + 'a>`, or an `Option` of it where a window may have none;
 - the port's impl on what the shell lends, and its conversion into `Lent`;
-- one row in `control_families!` (`crates/control-wire/src/manifest.rs`).
+- one row in `control_families!` (`crates/control-wire/src/manifest.rs`);
+- one `+ Lend<MyFamily>` line in `StandardHost` (`crates/control-handlers/src/standard.rs`), the list of what the whole registry needs.
 
 It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs` lends every family from any window that lends its calls. `alerts.rs` is a whole family to copy; `script_alarms.rs` is one call.
 
