@@ -210,7 +210,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// projected: a held tape paints them with the dots it carried beside.
     /// A projection that lands no dot while the dots carried still show on
     /// this clock, a regroup or a read still running, paints those instead
-    /// and keeps them: the tape never drops the dots it drew.
+    /// and keeps them: the tape never drops the dots it drew. A past tape
+    /// folded over the whole window is believed when it holds none.
     fn project_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
         let painted = pane::painted_bubbles(pass);
         let landed = |painted: &PaintedBubbles| {
@@ -218,10 +219,17 @@ impl<T: WorkerThreads> OrderflowPane<T> {
                 .tape()
                 .is_some_and(|tape| tape.marks.iter().any(|mark| mark.live))
         };
+        let folded = |window: (i64, i64)| {
+            !pass.tape_live
+                && (self.published.past_tape.as_ref())
+                    .is_some_and(|past| past.from_ms <= window.0 && window.1 <= past.until_ms)
+        };
         if pass.carried.is_none()
-            && pass.tape_edge.is_some()
+            && let Some(edge) = pass.tape_edge
+            && let window = (edge.now_ms.saturating_sub(edge.window_ms), edge.now_ms)
+            && !folded(window)
             && !landed(&painted)
-            && let Some(carried) = self.tape_motion.borrow().last_carried()
+            && let Some(carried) = self.tape_motion.borrow().last_carried(window)
         {
             let kept = pane::painted_bubbles(&BubblePass {
                 carried: Some(carried),

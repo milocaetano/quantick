@@ -240,10 +240,16 @@ impl MovingTape {
     }
 
     /// The dots carried last, whatever the zoom or prices they were drawn
-    /// on: a projection that lands none paints these in its place.
+    /// on, when any stands in `[from_ms, until_ms]`: a projection that lands
+    /// none paints these in its place.
     #[must_use]
-    pub fn last_carried(&self) -> Option<Arc<CarriedTape>> {
-        self.carried.clone()
+    pub fn last_carried(&self, (from_ms, until_ms): (i64, i64)) -> Option<Arc<CarriedTape>> {
+        let shown = |mark: &AggressionPrimitive| {
+            mark.live && (from_ms..=until_ms).contains(&centroid_ms(mark))
+        };
+        (self.carried.as_ref())
+            .filter(|carried| carried.frame.marks.iter().any(shown))
+            .cloned()
     }
 
     /// Keep `frame`, projected over `covered` on `prices`, as the dots to

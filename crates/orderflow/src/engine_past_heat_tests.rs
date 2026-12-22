@@ -371,6 +371,18 @@ fn a_drag_past_the_published_book_carries_its_edges() {
         "carried, faint, to the window's end"
     );
 
+    // A hole in the record or a row cap leaves no band at an edge to carry:
+    // the stretch past it is captioned, never bare.
+    let mut holed = (*past.heat).clone();
+    holed.cells.retain(|cell| cell.x0 > 0.01 && cell.x1 < 0.99);
+    for (row, end_ms) in [
+        ("after", ahead),
+        ("before", past.heat.from_ms + WINDOW_MS / 2),
+    ] {
+        let beyond = holed.placed(end_ms, past.window_ms, slots);
+        assert_eq!(pending(&beyond).len(), 1, "{row}: {:?}", beyond.gaps);
+    }
+
     let mut placed = PlacedPastHeat::default();
     let unread = placed.place(
         None,

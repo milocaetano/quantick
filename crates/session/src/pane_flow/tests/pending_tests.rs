@@ -1026,11 +1026,18 @@ fn leaving_live_and_dragging_never_paints_the_tape_bare() {
 }
 
 /// A tape over an hour of `prints` and their recorded book, both published
-/// by the worker, which is then stalled; held five minutes back when `held`.
-fn recorded_tape(prints: &[Trade], held: bool) -> (OrderflowPane<TestThreads>, Hold, i64) {
+/// by the worker, which is then stalled; held five minutes back when `held`,
+/// its book time-averaged, with insets beside the dots, when `averaged`.
+fn recorded_tape(
+    prints: &[Trade],
+    (held, averaged): (bool, bool),
+) -> (OrderflowPane<TestThreads>, Hold, i64) {
     use quantick_orderbook::{BookDelta, BookLevel};
     let (mut view, gate, hold) = held_view(true);
     view.set_enabled(true, 7);
+    let before = view.config.clone();
+    view.config.live_lane.depth_time_averaging = averaged;
+    view.commit_config_changes(before);
     view.set_live_lane_window(LaneWindow::Fixed { ms: TAPE_MS });
     view.handle_depth_event(book_snapshot(7, 999));
     hold.release();
@@ -1070,7 +1077,10 @@ fn recorded_tape(prints: &[Trade], held: bool) -> (OrderflowPane<TestThreads>, H
         let (dots, _, bare) = painted_tape(&view, &frame);
         dots > 0 && bare < 1.0
     });
-    assert!(whole, "held {held}: the settled tape is whole");
+    assert!(
+        whole,
+        "held {held}, averaged {averaged}: the settled tape is whole"
+    );
     let stall = gate.hold(Phase::Applying);
     let _ = tape_frame(&mut view, prints, now);
     stall.reached();
@@ -1107,8 +1117,8 @@ fn zooming_and_flinging_never_paints_the_tape_grey_nor_drops_its_dots() {
         ("live axis zoom", false, axis),
         ("live fling", false, fling),
     ] {
-        for replying in [false, true] {
-            let (mut view, stall, now) = recorded_tape(&prints, held);
+        for (replying, averaged) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (mut view, stall, now) = recorded_tape(&prints, (held, averaged));
             let mut stall = Some(stall);
             let shown = |view: &OrderflowPane<TestThreads>, frame: &VisibleOrderflow| {
                 let edge = view.tape_edge(frame).expect("the tape's clock");
@@ -1138,7 +1148,7 @@ fn zooming_and_flinging_never_paints_the_tape_grey_nor_drops_its_dots() {
                 });
                 if (dots == 0 && has_dots) || bands == 0 || bare >= 1.0 {
                     broken.push(format!(
-                        "{name}, replying {replying}, frame {step}: {dots} dots, {bands} bands, {bare} px bare"
+                        "{name}, averaged {averaged}, replying {replying}, frame {step}: {dots} dots, {bands} bands, {bare} px bare"
                     ));
                 }
             }

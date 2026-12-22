@@ -204,7 +204,7 @@ impl PastHeat {
     /// past retention, nor past a right edge not current: no book is there.
     fn edge_carry(&self) -> impl Iterator<Item = HeatmapCell> + '_ {
         let left = self.before_read().is_none();
-        let right = self.recorded_until_ms >= self.until_ms;
+        let right = self.current();
         self.cells.iter().flat_map(move |cell| {
             let before = (left && cell.x0 <= EDGE_EPSILON)
                 .then(|| cell.carried_over((-EDGE_CARRY_SPANS, 0.0)));
@@ -212,6 +212,41 @@ impl PastHeat {
                 .then(|| cell.carried_over((1.0, 1.0 + EDGE_CARRY_SPANS)));
             before.into_iter().chain(after)
         })
+    }
+
+    /// Whether these blocks end no later than the newest book recorded.
+    fn current(&self) -> bool {
+        self.recorded_until_ms >= self.until_ms
+    }
+
+    /// Why no band shows before and after these blocks; `None` where one is
+    /// carried ([`Self::edge_carry`]). With none at the edge to carry, a hole
+    /// in the record or a row cap, the stretch is [`BOOK_PENDING`]: bare
+    /// canvas would read as an empty book.
+    fn past_edges(&self) -> (Option<&'static str>, Option<&'static str>) {
+        let carried = |at_edge: fn(&HeatmapCell) -> bool| self.cells.iter().any(at_edge);
+        let unread = |carried: bool| (!carried).then_some(BOOK_PENDING);
+        (
+            self.before_read()
+                .or_else(|| unread(carried(|cell| cell.x0 <= EDGE_EPSILON))),
+            if self.current() {
+                unread(carried(|cell| cell.x1 >= 1.0 - EDGE_EPSILON))
+            } else {
+                Some(BOOK_NOT_CURRENT)
+            },
+        )
+    }
+
+    /// Lane fractions of a window of `window_ms` these bands paint in: past
+    /// the window, both insets to the pane's edge, or as far as the read's
+    /// lead when it stopped at its cap.
+    fn painted_span(&self, window_ms: i64) -> (f64, f64) {
+        let lead = if self.lead_capped {
+            self.lead_ms.max(0) as f64 / window_ms.max(1) as f64
+        } else {
+            f64::INFINITY
+        };
+        (-lead, 1.0 + lead)
     }
 
     /// These bands with `older`'s beside them where `older` was read and these
@@ -376,17 +411,11 @@ impl PastHeat {
             .time_unit(self.recorded_until_ms.max(self.from_ms) as f64)
             .max(1.0)
             .min(read_until);
-        // Past either edge the bands are carried ([`Self::edge_carry`]),
-        // except where no book stands.
-        let current = self.recorded_until_ms >= self.until_ms;
+        let (before, after) = self.past_edges();
         for (from, to, reason) in [
-            (f64::NEG_INFINITY, read_from, self.before_read()),
+            (f64::NEG_INFINITY, read_from, before),
             (recorded, read_until, Some(BOOK_NOT_CURRENT)),
-            (
-                read_until,
-                f64::INFINITY,
-                (!current).then_some(BOOK_NOT_CURRENT),
-            ),
+            (read_until, f64::INFINITY, after),
         ] {
             let Some(reason) = reason else {
                 continue;
@@ -489,7 +518,8 @@ pub struct PlacedPastHeat {
     /// The book [`Self::last`] was last widened for, so a book is joined once.
     joined: Option<Arc<PastHeat>>,
     fading: Option<Fade>,
-    /// Bands placed since the pane opened: a drag adds none.
+    /// Bands read and placed since the pane opened, the carried edges not
+    /// counted: a drag adds none.
     placed_cells: u64,
 }
 
@@ -629,14 +659,13 @@ impl PlacedPastHeat {
                 placed
             }
         };
-        let lead = book.lead_ms.max(0) as f64 / window_ms.max(1) as f64;
         let heat = HeldHeat {
             projection,
             transform: MarketTransform::held(
                 reference,
                 (end_ms, window_ms),
                 slot_count,
-                (-lead, 1.0 + lead),
+                book.painted_span(window_ms),
             ),
             fading: None,
         };
@@ -652,7 +681,7 @@ impl PlacedPastHeat {
         }))
     }
 
-    /// Bands placed since the pane opened ([`Self::place`]).
+    /// Bands read and placed since the pane opened ([`Self::place`]).
     #[must_use]
     pub fn placed_cells(&self) -> u64 {
         self.placed_cells
@@ -677,25 +706,24 @@ impl PlacedPastHeat {
         let mut projection = HeatmapProjection::empty(true, heat.effective_grouping);
         projection.lane_ms = Some(reference);
         projection.price_window = Some(heat.prices);
+        let painted = heat.painted_span(window_ms);
         let place = Placement::new(
             (heat.from_ms, heat.until_ms),
             (end_ms, window_ms),
             (heat.lead_ms, Some(reference.0)),
             slot_count,
-        );
+        )
+        .map(|place| Placement {
+            lead: -painted.0,
+            ..place
+        });
         if let Some(place) = &place {
             projection.cells = cells;
             heat.lines_and_gaps(&mut projection, place, (end_ms, window_ms));
         }
-        let lead = place.as_ref().map_or(0.0, |place| place.lead);
         HeldHeat {
             projection: Arc::new(projection),
-            transform: MarketTransform::held(
-                reference,
-                (end_ms, window_ms),
-                slot_count,
-                (-lead, 1.0 + lead),
-            ),
+            transform: MarketTransform::held(reference, (end_ms, window_ms), slot_count, painted),
             fading: None,
         }
     }

@@ -23,7 +23,7 @@ use super::backdrop::HeatBackdrop;
 use super::bbo_lines::bbo_lines;
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
-use super::heatmap::{heatmap_background, pending_depth};
+use super::heatmap::{fading_bands, heatmap_background, pending_depth};
 use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
@@ -135,12 +135,7 @@ pub fn depth_layers(pass: &DepthPass<'_>, marks: &mut dyn StageMarks) -> Vec<Sce
             };
             let on = layout.on_held(&fading.heat, Some(pass.price_range));
             let frame = RenderContext::new(&fading.heat.projection, on, &faded).heat_frame();
-            layers.mark(
-                marks,
-                FrameStage::HeatCells,
-                heatmap_background(frame, None),
-                None,
-            );
+            layers.mark(marks, FrameStage::HeatCells, fading_bands(frame), None);
         }
         layers.mark(
             marks,
