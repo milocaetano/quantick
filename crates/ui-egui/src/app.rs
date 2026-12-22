@@ -408,19 +408,16 @@ impl QuantickApp {
             #[cfg(any(feature = "drawing-harness", test))]
             launch.toolrail,
         );
-        if let Some(notice) = quantick_shell_runtime::store_home::rescue_notice() {
-            app.runtime.tabs.runtime_mut(0).paper.show_toast(notice);
-        }
-        if let Some(notice) = set_aside_notices() {
+        // The toast keeps the last note posted: least important first. A
+        // silent rescue would look like the app moved files on its own.
+        let rescued = consolidated.filter(|summary| summary.imported() > 0);
+        let notices = [
+            set_aside_notices(),
+            quantick_shell_runtime::store_home::rescue_notice(),
+            rescued.map(|summary| quantick_paper::home::import_toast(&summary)),
+        ];
+        for notice in notices.into_iter().flatten() {
             crate::surfaces::toast::note(&mut app.surfaces.toast, notice, instant_now());
-        }
-        if let Some(summary) = consolidated
-            && summary.imported() > 0
-        {
-            // A silent rescue would look like the app moved files on its
-            // own; the toast says what happened and that copies were made.
-            let toast = quantick_paper::home::import_toast(&summary);
-            app.runtime.tabs.runtime_mut(0).paper.show_toast(toast);
         }
         app
     }

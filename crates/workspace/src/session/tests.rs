@@ -276,8 +276,8 @@ fn the_fullest_set_counts_kinds_not_entries() {
     }
     session.own_copies([(10, 1), (10, 2)]);
     assert_eq!([session.layout(1), session.layout(2)], [copies[1]; 2]);
-    let shown = session.shared_sets([(1, three.as_slice()), (2, two.as_slice())]);
-    assert_eq!(shown, [(1, two.as_slice()), (2, two.as_slice())]);
+    let shown = session.landing_sets([(1, three.as_slice()), (2, two.as_slice())]);
+    assert_eq!(shown, [(1, two.clone()), (2, two.clone())]);
 }
 
 /// What a merge or a landing leaves out is named: a kind the shown set lacks,

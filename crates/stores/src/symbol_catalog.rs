@@ -174,8 +174,8 @@ impl SymbolCatalog<'_> {
                 "{symbol} is unchanged: the added-symbols file cannot be written ({error})"
             );
             match error {
-                symbols_file::SaveError::Refused(_) => CatalogRefusal::WritesRefused(reason),
-                symbols_file::SaveError::Failed(_) => CatalogRefusal::WriteFailed(reason),
+                StoreError::Refused(_) => CatalogRefusal::WritesRefused(reason),
+                _ => CatalogRefusal::WriteFailed(reason),
             }
         })
     }

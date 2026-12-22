@@ -31,7 +31,14 @@ use crate::{Finding, headless};
 /// owners, and every crate of the shell layer ([`crate::graph::SHELL_LAYER`]),
 /// so a raw write that moves out of `ui-egui` into the shell's runtime does
 /// not leave the scan. A test holds the two lists together.
-pub const SCANNED_CRATES: &[&str] = &["stores", "paper", "workspace", "ui-egui", "shell-runtime"];
+pub const SCANNED_CRATES: &[&str] = &[
+    "stores",
+    "paper",
+    "workspace",
+    "drawings",
+    "ui-egui",
+    "shell-runtime",
+];
 
 /// One raw write call: how a finding names it, the identifier sequence that
 /// finds it, and what it gets wrong.
