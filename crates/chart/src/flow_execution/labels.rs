@@ -52,21 +52,7 @@ impl FlowPresentation {
     }
 }
 
-/// The labels, in the order given (largest sphere first), that fit their
-/// sphere — a text `measure` sizes no wider and no taller than `fit` times
-/// the radius — inside `history` and clear of every one placed before, each
-/// with the top-left corner its text starts at.
-#[must_use]
-pub fn place_quantity_labels(
-    labels: Vec<FlowQuantityLabel>,
-    history: FlowBounds,
-    fit: [f32; 2],
-    measure: impl FnMut(&FlowQuantityLabel) -> [f32; 2],
-) -> Vec<([f32; 2], FlowQuantityLabel)> {
-    place_quantity_labels_until_miss(labels, history, fit, measure, false)
-}
-
-/// [`place_quantity_labels`]; when `stop_at_miss`, the first sphere too small for its
+/// Places each sphere's quantity text, largest first; when `stop_at_miss`, the first sphere too small for its
 /// text ends the placement so no larger sphere goes unlabelled. A label off screen or
 /// covering a placed label is skipped alone. Peak spheres place their labels so.
 #[must_use]

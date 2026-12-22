@@ -709,10 +709,6 @@ a hard limit requires a reviewed contract change and threat-model check.
 | `CONTROL_EVENT_JOURNAL_CAPACITY` | 8,192 | default | Bound semantic event memory |
 | `CONTROL_EVENT_MAX_BYTES` | 64 KiB | hard | Force large event data into a resource |
 | `CONTROL_EVENT_JOURNAL_MAX_BYTES` | 32 MiB | hard | Bound the journal even when events vary in size |
-| `CONTROL_AUDIT_MAX_ENTRIES` | 4,096 | default | Bound the separate in-memory control audit view |
-| `CONTROL_AUDIT_RECORD_MAX_BYTES` | 16 KiB | hard | Keep one structured audit record compact |
-| `CONTROL_AUDIT_MAX_BYTES` | 16 MiB | hard | Bound the audit view independently of entry count |
-| `CONTROL_AUDIT_RETENTION_MS` | 86,400,000 | default | Retain control audit records for at most 24 hours |
 | `CONTROL_EVIDENCE_MAX_BUNDLES` | 8 | default | Bound retained captures |
 | `CONTROL_EVIDENCE_MAX_TOTAL_BYTES` | 64 MiB | hard | Bound total in-memory evidence |
 | `CONTROL_EVIDENCE_RETENTION_MS` | 900,000 | default | Retain evidence for 15 minutes |
@@ -749,8 +745,6 @@ bytes. A semantic event larger than `CONTROL_EVENT_MAX_BYTES` contains a
 bounded summary and resource ID instead of inline data. The gateway applies
 backpressure before queued and buffered responses exceed their global byte
 budget; a slow client cannot reserve one maximum response per allowed request.
-The separate audit view evicts by the earliest of entry count, encoded bytes,
-or retention time.
 
 `wait_for_change` parks outside the UI request queue and does not count as an
 in-flight UI request while it waits. When its cursor advances, only the bounded

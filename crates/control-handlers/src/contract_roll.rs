@@ -30,8 +30,8 @@ pub(crate) use error::UNAVAILABLE;
 mod unlisted;
 pub use unlisted::{
     AUTOMATIC_TRIGGER, AutoRoll, CAPABILITY_TRIGGER, PRESSED_TRIGGER, RollOffer, Settled,
-    notice_roll, refused_switch_toast, roll_from_notice, settle_auto_rolls, switch_failed_toast,
-    unlisted_roll, unlisted_toast, waiting_toast,
+    notice_roll, refused_switch_toast, roll_from_notice, settle_auto_rolls, unlisted_roll,
+    unlisted_toast, waiting_toast,
 };
 
 /// Why a tab cannot roll right now.

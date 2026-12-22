@@ -22,7 +22,7 @@ use constants::{
 mod geometry;
 mod labels;
 pub use geometry::FlowExecutionGeometry;
-pub use labels::{FlowQuantityLabel, place_quantity_labels, place_quantity_labels_until_miss};
+pub use labels::{FlowQuantityLabel, place_quantity_labels_until_miss};
 mod disc;
 pub use disc::{FlowBounds, FlowDisc};
 mod presentation;

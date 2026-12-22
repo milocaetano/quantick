@@ -4,7 +4,7 @@ use super::*;
 /// only for a body with a fill.
 type Row = (f32, i32, i32, i32, bool);
 
-/// The zoom spec's matrix (`zoom-spec.md` section 5), with the fixed band
+/// The zoom spec's matrix, with the fixed band
 /// starting at 2.5 as Lightweight Charts has it: pitches 2.5 and 2.6 are
 /// inside it.
 const AT_1_0: [Row; 14] = [
@@ -149,7 +149,7 @@ fn a_body_no_wider_than_two_contours_is_solid_at_every_line_width() {
 #[test]
 fn the_trader_s_tradingview_zoom_sweep_replays_at_scale_two() {
     // (pitch, body, solid) for zoom/image1..13, then the reference and the
-    // spacing captures (`zoom-spec.md` section 1).
+    // spacing captures.
     let sweep = [
         (4.34, 8, false),
         (3.92, 6, false),

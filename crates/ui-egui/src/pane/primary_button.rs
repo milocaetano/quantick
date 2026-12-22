@@ -1,5 +1,5 @@
 //! Who has the primary button this frame, decided in the order the frame
-//! hands it out: an armed drawing tool first (in `drawing_gestures.rs`), then
+//! hands it out: an armed drawing tool first, then
 //! the paper simulator's lines and aim, then the pointer tool over the
 //! drawings and the mirrored marks, and only then the pan.
 //!

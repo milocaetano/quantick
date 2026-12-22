@@ -713,26 +713,6 @@ impl CanvasState {
             .collect()
     }
 
-    /// The scene's name for the rail of one side of the flow pane, the flow
-    /// pane's own (`flow`) or the charts beside it, while it is folded.
-    /// Walks the tree without allocating: only the name is built.
-    #[must_use]
-    pub fn side_rail_id(&self, flow: bool) -> Option<String> {
-        fn first(node: &PaneTree, railed: &dyn Fn(PaneSlot) -> bool) -> Option<PaneSlot> {
-            match node {
-                PaneTree::Pane { slot, .. } => railed(*slot).then_some(*slot),
-                PaneTree::Split { children, .. } => {
-                    children.iter().find_map(|child| first(child, railed))
-                }
-            }
-        }
-        let (children, index) = self.flow_split()?;
-        let railed = |slot: PaneSlot| self.railed().contains(&slot);
-        let mut side = (children.iter().enumerate()).filter(|(at, _)| (*at == index) == flow);
-        let slot = side.find_map(|(_, child)| first(child, &railed))?;
-        Some(format!("pane_menu.{slot}.rail"))
-    }
-
     /// This canvas with the column painter's two flags folded in: what a
     /// save keeping only a preset, a split and the flags rebuilds, and what a
     /// save from before rails holds beside a canvas (the flags outlived a

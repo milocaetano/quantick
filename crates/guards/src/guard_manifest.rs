@@ -3,7 +3,7 @@
 //! All ratchet ceilings (`[app-lines]`, `[context]`, ...) and signed exception
 //! lists (`[durable-write]`, `[headless]`, `[single-consumer]`) live in
 //! [`MANIFEST_FILE`] under `[section]` headers. Branch-local ratchet deltas
-//! live in [`RAISES_DIR`] as flat `<policy>--<branch>.txt` files.
+//! live in `crates/guards/raises` as flat `<policy>--<branch>.txt` files.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,10 +13,6 @@ use crate::error::GuardError;
 
 /// The single manifest holding every guard baseline and allowlist.
 pub const MANIFEST_FILE: &str = "crates/guards/manifest.txt";
-
-/// The single directory holding branch-local ratchet raise/cut files,
-/// named `<policy>--<branch>.txt`.
-pub const RAISES_DIR: &str = "crates/guards/raises";
 
 /// One line inside a manifest section, carrying its 0-based line index in the
 /// manifest file so diagnostics report exact file:line locations.
