@@ -62,8 +62,9 @@ pub fn consolidate_once(
     stores: &[CockpitStore],
     captured: impl Fn(&str) -> Option<OsString>,
 ) {
+    // A data root reads nothing from the launch directory either.
     HOME.consolidate_once(
-        has_scratch,
+        has_scratch || crate::paper_home::data_root().is_some(),
         crate::paper_home::shelf_dir,
         stores,
         captured,
