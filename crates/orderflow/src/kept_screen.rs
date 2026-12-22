@@ -132,6 +132,11 @@ pub struct BarPicture {
     carry: Option<Side>,
     /// Which bubbles the frame drew on it ([`marks_drawn`]).
     marks: u64,
+    /// The bar was forming in its frame.
+    forming: bool,
+    /// The bar went on after its frame: the book past the frame's newest is
+    /// not in it.
+    cut_short: bool,
 }
 
 /// The marks of a run of bars, as the frame kept for them drew them.
@@ -259,9 +264,11 @@ impl BarPicture {
         let Some(side) = self.carry else {
             return self.held_bands();
         };
-        (self.held_bands().iter())
+        let held = self.held_bands();
+        let newest = self.newest_x(&held);
+        (held.iter())
             .filter(|cell| match side {
-                Side::Newer => cell.x1 >= 1.0 - EDGE_EPSILON,
+                Side::Newer => cell.x1 >= newest - EDGE_EPSILON,
                 Side::Older => cell.x0 <= EDGE_EPSILON,
             })
             .map(|cell| cell.carried_over((0.0, 1.0)))
@@ -319,9 +326,40 @@ impl BarPicture {
         above || below
     }
 
-    /// The outermost rows carried to where `axis` runs past the frame's.
+    /// Where in the bar's slot its newest book stands: its end, once sealed.
+    fn newest_x(&self, held: &[HeatmapCell]) -> f64 {
+        if self.tile.is_some() {
+            return 1.0;
+        }
+        held.iter().map(|cell| cell.x1).fold(0.0, f64::max)
+    }
+
+    /// The book carried to where the frame has none of this bar's: past its
+    /// newest book in a bar that went on since, and the outermost rows where
+    /// `axis` runs past the frame's.
     #[must_use]
-    pub fn outer_rows(&self, axis: (f64, f64)) -> Vec<HeatmapCell> {
+    pub fn carried_bands(&self, axis: (f64, f64)) -> Vec<HeatmapCell> {
+        let mut carried = self.outer_rows(axis);
+        if self.cut_short && self.carry.is_none() && !self.has_gap() {
+            let held = self.held_bands();
+            let newest = self.newest_x(&held);
+            if newest < 1.0 - EDGE_EPSILON {
+                let edge = held.iter().filter(|cell| cell.x1 >= newest - EDGE_EPSILON);
+                carried.extend(edge.map(|cell| cell.carried_over((newest, 1.0))));
+            }
+        }
+        carried
+    }
+
+    /// Whether the book was lost for part of this bar.
+    fn has_gap(&self) -> bool {
+        let count = self.frame.slot_count as f64;
+        let (x0, x1) = (self.index as f64 / count, (self.index + 1) as f64 / count);
+        let mut gaps = self.frame.projection.gaps.iter();
+        gaps.any(|gap| gap.lead_span.is_none() && gap.x0 < x1 && gap.x1 > x0)
+    }
+
+    fn outer_rows(&self, axis: (f64, f64)) -> Vec<HeatmapCell> {
         let (above, below) = self.exposed(axis);
         if !above && !below {
             return Vec::new();
@@ -629,16 +667,19 @@ impl KeptScreen {
             if !changed.heat && !changed.marks {
                 continue;
             }
-            if let Some(mid) = self.fades.get_mut(bar)
-                && mid.left > STILL_THE_OLD
-            {
-                mid.changed.heat |= changed.heat;
-                mid.changed.marks |= changed.marks;
-                continue;
+            let mut left = HELD_CROSSFADE_FRAMES;
+            if let Some(mid) = self.fades.get_mut(bar) {
+                if mid.left > STILL_THE_OLD {
+                    mid.changed.heat |= changed.heat;
+                    mid.changed.marks |= changed.marks;
+                    continue;
+                }
+                // The picture half faded in goes from the share it had.
+                left = left.min(HELD_CROSSFADE_FRAMES + 1 - mid.left);
             }
             let fade = Fade {
                 old: was.clone(),
-                left: HELD_CROSSFADE_FRAMES,
+                left,
                 changed,
             };
             self.fades.insert(*bar, fade);
@@ -735,6 +776,8 @@ impl KeptScreen {
                 tile,
                 carry: None,
                 marks: kept.marks.get(index).copied().unwrap_or(0),
+                forming: frame.on_newest_bar && index + 1 == bar_slots(frame),
+                cut_short: tile.is_none() && bar.1.is_some(),
             })
         })
     }
@@ -845,7 +888,6 @@ impl KeptScreen {
 /// What `now` paints of a bar otherwise than `was` did on `axis`. `restyled`
 /// when this paint changed a sealed bar's own bands.
 fn replaced(was: &BarPicture, now: &BarPicture, axis: (f64, f64), restyled: bool) -> Changed {
-    let sealed = was.tile.and(now.tile).is_some();
     let nothing = Changed {
         heat: false,
         marks: false,
@@ -875,7 +917,7 @@ fn replaced(was: &BarPicture, now: &BarPicture, axis: (f64, f64), restyled: bool
                         (None, None) => restyled,
                         _ => !was.same_bands(now),
                     },
-                marks: sealed && was.marks != now.marks,
+                marks: !was.forming && !now.forming && was.marks != now.marks,
             }
         }
     }

@@ -19,7 +19,7 @@ use crate::indicator_scene::SceneLayer;
 pub(super) type On<'a> = (ProjectedLayout<'a>, (f64, f64));
 
 /// `picture` onto `mesh` over `slots`: a bar's own, or the run of bars it is
-/// carried over. `rows_only` paints just the rows carried past its own.
+/// carried over. `rows_only` paints just the book carried past its own.
 fn paint(
     mesh: &mut Quads,
     picture: &BarPicture,
@@ -35,7 +35,7 @@ fn paint(
             push_heat_cell(mesh, cell, run, style, (false, false));
         }
     }
-    for row in picture.outer_rows(axis) {
+    for row in picture.carried_bands(axis) {
         push_heat_cell(mesh, &row, run, style, (false, false));
     }
 }
@@ -73,8 +73,8 @@ pub(super) fn paint_bars(
     whole
 }
 
-/// Over the frame's own heat: on the bars in `framed`, the price rows it was
-/// not built over; on those in `shown`, the picture each replaced as it fades.
+/// Over the frame's own heat: on the bars in `framed`, the book carried
+/// where it has none; on those in `shown`, the picture each replaced as it fades.
 /// Under that one the canvas returns as far as it still shows, so neither
 /// picture shows through the other brighter than it settles.
 pub(super) fn hand_over(

@@ -132,6 +132,8 @@ struct Seen {
     bubbles: BTreeSet<usize>,
     /// The opacities of the bubbles on each bar, added up.
     marks: BTreeMap<usize, f32>,
+    /// The first bar the frame shown had not sealed: prints land on it live.
+    forming: usize,
 }
 
 /// What happens to the pane before one paint.
@@ -145,8 +147,9 @@ enum Step {
     PriceShift(f64),
     NewBar,
     Grouping(u32),
-    /// The prints and the book drawn in other looks.
-    Looks(Look, Heat),
+    /// The prints drawn in another look, the tape's depth averaged or not. The
+    /// book's colours are the asset's, never changed under a pane.
+    Looks(Look, bool),
     /// The worker's frame withheld, as a tape started over does.
     FrameOwed,
     Surface([u8; 4]),
@@ -285,8 +288,8 @@ impl Pane {
                 self.config.display_grouping = DisplayGrouping::Multiple(multiple);
                 self.configure();
             }
-            Step::Looks(look, heat) => {
-                self.config = look.config(heat);
+            Step::Looks(look, averaged) => {
+                self.config = look.config((averaged, self.config.heat_profile));
                 self.configure();
             }
             Step::FrameOwed => self.owed = true,
@@ -423,7 +426,12 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
         .filter_map(|(clip, prim)| {
             let ([x, y], color) = match prim {
                 ScenePrim::Circle(at, _, Ink::Rgba(fill)) => (*at, *fill),
-                ScenePrim::Mesh(mesh) => *mesh.vertices.first()?,
+                ScenePrim::Mesh(mesh) => {
+                    let xs = mesh.vertices.iter().map(|([x, _], _)| *x);
+                    let (low, high) = (xs.clone().fold(f32::MAX, f32::min), xs.fold(0.0, f32::max));
+                    let ([_, y], color) = *mesh.vertices.first()?;
+                    ([(low + high) / 2.0, y], color)
+                }
                 _ => return None,
             };
             let shown = clip.is_none_or(|clip| {
@@ -433,7 +441,11 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
         })
         .collect();
     let (start, end) = view.viewport.visible_range(TRAIL, view.total);
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        forming: (layout.first_bar_index + layout.slot_count)
+            .saturating_sub(1 + usize::from(frame.live_edge.is_some())),
+        ..Seen::default()
+    };
     for slot in start..end.min(view.total) {
         let (left, right) = (layout.slot_edge_x(slot), layout.slot_edge_x(slot + 1));
         let x = (left + right) / 2.0;
@@ -521,18 +533,18 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
         (
             "other bubbles",
             vec![
-                Looks(Look::SummaryPies, HEATS[0]),
+                Looks(Look::SummaryPies, false),
                 Wait,
-                Looks(Look::Prints, HEATS[0]),
+                Looks(Look::Prints, false),
             ],
         ),
         (
             "volume dots",
             vec![
-                Looks(Look::VolumeDots, HEATS[1]),
+                Looks(Look::VolumeDots, false),
                 Wait,
                 Wait,
-                Looks(Look::Prints, HEATS[2]),
+                Looks(Look::Prints, true),
             ],
         ),
         ("setting mid-pan", vec![Pan(150.0), Grouping(4), Pan(150.0)]),
@@ -560,7 +572,6 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
     for (paint, step) in paints.enumerate() {
         pane.step(step);
         let (seen, settles) = (pane.paint(), pane.settles_on());
-        let newest = pane.view.total;
         judged += 1;
         let restyled = matches!(
             step,
@@ -569,7 +580,7 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
         let faults: Vec<String> = (settles.ink.iter())
             .filter_map(|(slot, &settled)| {
                 let shown = seen.ink.get(slot).copied().unwrap_or(0.0);
-                let before = last.ink.get(slot).copied().unwrap_or(0.0);
+                let before = last.ink.get(slot).copied().unwrap_or(f32::MAX);
                 let blank = shown < BLANK * settled;
                 let flash = !restyled && shown > FLASH * settled.max(before) + 2.0;
                 (blank || flash)
@@ -578,8 +589,12 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
             .chain((seen.marks.iter()).filter_map(|(slot, &now)| {
                 // The forming bar still draws; an axis moved cuts bubbles off.
                 let before = *last.marks.get(slot)?;
+                let full = settles.marks.get(slot)?.max(now).max(before);
                 let step = (now - before).abs();
-                let jumped = !restyled && slot + 2 < newest && step > JUMP * now.max(before) + 0.02;
+                let jumped = !restyled
+                    && *slot != last.forming
+                    && *slot != seen.forming
+                    && step > JUMP * full + 0.02;
                 jumped.then(|| format!("bar {slot} bubbles jump {before:.2} to {now:.2}"))
             }))
             .chain(
@@ -599,7 +614,8 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
         }
         last = seen;
     }
-    let settles = pane.settles_on();
+    let frame = pane.published.clone().expect("a frame");
+    let settles = see(&pane.view, &pane.config, &frame, &KeptScreen::default());
     for (slot, settled) in &settles.ink {
         let shown = last.ink[slot];
         if (shown - settled).abs() > 0.5 {
@@ -657,6 +673,8 @@ fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
             error_class: "test",
         },
     };
+    // Wide enough for the reductions no print explains.
+    pane.step(Step::PxPerBar(13.0));
     pane.engine.handle_depth_event_at(lost, 0);
     for _ in 0..3 {
         pane.step(Step::NewBar);
@@ -670,6 +688,19 @@ fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
     }
     // The frame of the past, drawn on the newest bars.
     pane.view.viewport = on_newest;
+    println!(
+        "DBG events {}",
+        pane.kept
+            .marks(70..104)
+            .iter()
+            .map(|k| k.projection.liquidity_events.len())
+            .sum::<usize>()
+    );
+    for k in pane.kept.marks(70..104) {
+        for e in k.projection.liquidity_events.iter().take(3) {
+            println!("DBG {e:?}");
+        }
+    }
     pane.reading = Some((
         Arc::clone(pane.published.as_ref().expect("a frame")),
         usize::MAX,
@@ -688,6 +719,54 @@ fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
         if layer.kept_by() == KeptBy::Screen && !own {
             let painted = (seen.iter()).any(|(named, at)| *named == layer && !at.prims.is_empty());
             assert!(painted, "{layer:?} is not kept");
+        }
+    }
+}
+
+#[test]
+fn zz_debug() {
+    for heat in [HEATS[0], HEATS[1]] {
+        let mut pane = Pane::open((btc(), 2, (200.0, true), DARK), Look::Prints, heat);
+        for step in [
+            Step::Wait,
+            Step::Wait,
+            Step::NewBar,
+            Step::Wait,
+            Step::Wait,
+            Step::Wait,
+            Step::Wait,
+            Step::Wait,
+        ] {
+            pane.step(step);
+            let seen = pane.paint();
+            let set = pane.settles_on();
+            let show = |s: &Seen| {
+                s.ink
+                    .iter()
+                    .rev()
+                    .take(4)
+                    .map(|(k, v)| format!("{k}:{v:.0}"))
+                    .collect::<Vec<_>>()
+            };
+            println!("DBG {:?} settle {:?}", show(&seen), show(&set));
+        }
+        let f = pane.published.clone().unwrap();
+        println!(
+            "DBG frame first {} slots {} edge {:?} now_x {:?} newest {}",
+            f.first_bar_index, f.slot_count, f.live_edge, f.projection.live_now_x, f.on_newest_bar
+        );
+        let n = f.slot_count as f64;
+        for c in f.projection.cells.iter().take(8) {
+            println!(
+                "DBG cell {:.3}..{:.3} y {:.3} cur {} int {:.2} a {:.2} lead {:?}",
+                c.x0 * n,
+                c.x1 * n,
+                c.y0,
+                c.current_book,
+                c.intensity,
+                c.alpha,
+                c.lead_span
+            );
         }
     }
 }

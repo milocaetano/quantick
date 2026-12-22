@@ -35,7 +35,7 @@ in. `kept_screen::KeptScreen` owns that for the candles' side and is the only
 way any of it goes (`Cleared`, two reasons). A new layer names itself in
 `quantick-chart`'s `FlowLayer` and says who keeps it (`kept_by`); the painters
 take the screen by reference, so a pane cannot paint without one. The tape
-still keeps its own (`PlacedPastHeat`, `MovingTape`) and moves in next.
+still keeps its own (`PlacedPastHeat`, `MovingTape`).
 
 Drawn heat never changes colour. A band is coloured on the book's heat
 scale (the core's `history/heat_scale.rs`) in force when it began: a step function of
