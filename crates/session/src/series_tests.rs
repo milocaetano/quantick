@@ -1,13 +1,16 @@
 //! The pane series' changes — a venue prefix, older history, the indicator
 //! rows drifting — and the view effects each hands the window, in order.
 
+use quantick_chart::indicator_session::{IndicatorEvent, SlotId};
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::state::ChartState;
 use quantick_chart_interaction::pane_history::{HistoryState, PrefixInstallEffect};
 use quantick_engine::time_bucket::DAY_MS;
 use quantick_engine::{Bar, BarSpec, Side, Trade};
+use quantick_indicators::IndicatorDescriptor;
 use rust_decimal::Decimal;
 
-use crate::series::{IndicatorRows, PaneSeries, PrefixInstall, SeriesEffect, seam_lead_action};
+use crate::series::{PaneSeries, PrefixInstall, SeriesEffect, seam_lead_action};
 
 const HOUR: i64 = 3_600_000;
 /// 06:14:03 on day 9 after the epoch.
@@ -261,23 +264,32 @@ fn history_prepend_returns_its_reanchor() {
     );
 }
 
-/// Indicator rows standing in for the window's views: `rows` committed, a
-/// disagreement answered once, and forgotten when the rows catch up.
-struct Rows {
-    rows: usize,
-    answered: bool,
+/// The worker's whole answer for `slot`: `rows` committed, nothing drawn.
+fn rebuilt(slot: SlotId, rows: usize) -> IndicatorEvent {
+    IndicatorEvent::Rebuilt {
+        slot,
+        descriptor: IndicatorDescriptor {
+            title: "test".to_owned(),
+            short_title: None,
+            overlay: true,
+            plots: Vec::new(),
+            inputs: Vec::new(),
+            fills: Vec::new(),
+        },
+        columns: Vec::new(),
+        bar_paint: Vec::new(),
+        rows,
+        inputs: Vec::new(),
+        stale: None,
+    }
 }
 
-impl IndicatorRows for Rows {
-    fn row_drift(&mut self, bars: usize) -> Option<usize> {
-        self.answered &= self.rows != bars;
-        (self.rows != bars && !self.answered).then_some(self.rows)
-    }
-    fn answer_row_drift(&mut self, bars: usize) -> Option<usize> {
-        let rows = self.row_drift(bars)?;
-        self.answered = true;
-        Some(rows)
-    }
+/// One indicator with `rows` committed.
+fn views_with(rows: usize) -> (IndicatorViews, SlotId) {
+    let mut views = IndicatorViews::new();
+    let slot = views.allocate_slot("test.indicator");
+    views.apply(rebuilt(slot, rows));
+    (views, slot)
 }
 
 /// Indicator rows behind the series' closed bars are normal while the
@@ -294,42 +306,51 @@ fn indicator_row_drift_returns_its_answer() {
     let asked = std::cell::Cell::new(0);
     let settle = |idle: bool| {
         let asked = &asked;
-        move |_: &mut Rows| {
+        move |_: &mut IndicatorViews| {
             asked.set(asked.get() + 1);
             idle
         }
     };
-    let mut views = Rows {
-        rows: 4,
-        answered: false,
-    };
+    let (mut views, slot) = views_with(4);
     // In step: the worker is never asked.
-    assert_eq!(series.row_drift_effect(1, &mut views, settle(true)), None);
+    assert_eq!(
+        series.indicator_row_drift(1, &mut views, settle(true)),
+        None
+    );
     assert_eq!(asked.get(), 0);
 
-    views.rows = 3;
+    views.apply(rebuilt(slot, 3));
     // Behind while the worker has work.
-    assert_eq!(series.row_drift_effect(1, &mut views, settle(false)), None);
+    assert_eq!(
+        series.indicator_row_drift(1, &mut views, settle(false)),
+        None
+    );
     // Settled and still behind: one rebuild.
     let rebuild = Some(SeriesEffect::Prefix(PrefixInstallEffect::RebuildIndicators));
     assert_eq!(
-        series.row_drift_effect(1, &mut views, settle(true)),
+        series.indicator_row_drift(1, &mut views, settle(true)),
         rebuild
     );
     // Said once per disagreement.
-    assert_eq!(series.row_drift_effect(1, &mut views, settle(true)), None);
+    assert_eq!(
+        series.indicator_row_drift(1, &mut views, settle(true)),
+        None
+    );
     assert_eq!(asked.get(), 2);
 
     // The settle takes in what the worker had published: caught up, no rebuild.
-    let mut views = Rows {
-        rows: 2,
-        answered: false,
-    };
-    let caught_up = series.row_drift_effect(1, &mut views, |views| {
-        views.rows = 4;
+    let (mut views, slot) = views_with(2);
+    let caught_up = series.indicator_row_drift(1, &mut views, |views| {
+        views.apply(rebuilt(slot, 4));
         true
     });
-    assert_eq!((caught_up, views.answered), (None, false));
+    assert_eq!(caught_up, None);
+    // Nothing was answered, so the next disagreement still owes one.
+    views.apply(rebuilt(slot, 3));
+    assert_eq!(
+        series.indicator_row_drift(1, &mut views, settle(true)),
+        rebuild
+    );
 }
 
 /// A ladder refold or drop asks for the indicators' replay — their `poc`

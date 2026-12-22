@@ -36,20 +36,8 @@ pub struct CaptureContext {
     pub captured_at_unix_ms: i64,
 }
 
-trait ProjectionPayload: Send {
-    fn into_json(self: Box<Self>) -> Result<Value, serde_json::Error>;
-}
-
-struct TypedProjectionPayload<T>(T);
-
-impl<T> ProjectionPayload for TypedProjectionPayload<T>
-where
-    T: Serialize + Send + 'static,
-{
-    fn into_json(self: Box<Self>) -> Result<Value, serde_json::Error> {
-        serde_json::to_value(self.0)
-    }
-}
+/// One scope's owned DTO, serialized when the call is made: off the UI thread.
+type ProjectionPayload = Box<dyn FnOnce() -> Result<Value, serde_json::Error> + Send>;
 
 trait RevisionKey: Send {
     fn as_any(&self) -> &dyn Any;
@@ -74,7 +62,7 @@ where
     }
 }
 
-type Projector<H> = Box<dyn Fn(&H, CaptureContext) -> Box<dyn ProjectionPayload> + Send>;
+type Projector<H> = Box<dyn Fn(&H, CaptureContext) -> ProjectionPayload + Send>;
 type RevisionProjector<H> = Box<dyn Fn(&H) -> Box<dyn RevisionKey> + Send>;
 
 struct RegisteredModule<H: ?Sized> {
@@ -232,7 +220,8 @@ impl<H: ?Sized + 'static> ProjectionRegistry<H> {
                 required_permissions,
                 schema,
                 projector: Box::new(move |app, context| {
-                    Box::new(TypedProjectionPayload(project(app, context)))
+                    let payload = project(app, context);
+                    Box::new(move || serde_json::to_value(payload))
                 }),
             },
         );
@@ -363,7 +352,7 @@ impl<H: ?Sized + 'static> ProjectionRegistry<H> {
 struct OwnedScope {
     module_id: ModuleId,
     schema_version: u32,
-    payload: Box<dyn ProjectionPayload>,
+    payload: ProjectionPayload,
 }
 
 /// Owned result of the UI-thread projection pass. Moving this value to a
@@ -388,7 +377,7 @@ impl SnapshotCapture {
                 SerializedScope {
                     module_id: scope.module_id,
                     schema_version: scope.schema_version,
-                    value: scope.payload.into_json()?,
+                    value: (scope.payload)()?,
                 },
             );
         }

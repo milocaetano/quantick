@@ -18,7 +18,6 @@ use quantick_control_handlers::scene::{
     DockLend, DrawnRow, FeedDrawn, FeedLend, HeaderRow, PaneRow, QuickRangeRow, SceneLens,
     SceneSource, ScreenRect, StripRow, TitleBar,
 };
-use quantick_control_wire::scene::SceneControlSource;
 use quantick_control_wire::settings_sections::SettingsSection;
 
 use super::types::visible_panes;
@@ -202,9 +201,9 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         }
     }
 
-    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&dyn SceneControlSource, ScreenRect)) {
+    fn visit_cell_menu(&self, visit: &mut dyn FnMut(SceneParts<'_>, ScreenRect)) {
         for (row, rect) in self.0.chrome_reads().cell_menu() {
-            visit(row, screen(*rect));
+            visit(row.scene_parts(), screen(*rect));
         }
     }
 

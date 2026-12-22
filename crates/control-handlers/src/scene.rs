@@ -25,8 +25,8 @@ use quantick_control_host::projection::{ProjectionRegistry, ProjectionRegistryEr
 use quantick_control_wire::scene::SceneRow;
 use quantick_control_wire::scene::{
     ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
-    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneControlSource,
-    SceneOwnerKindDto, SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID,
+    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto,
+    SceneOwnerSnapshot, SceneParts, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID,
     TOOL_RAIL_OWNER_ID, pane_canvas_control_id, pane_header_controls, tab_control_id,
 };
 use quantick_control_wire::settings_sections::SettingsSection;
@@ -172,7 +172,7 @@ pub trait SceneSource {
     /// The toolbar's list door, capsule and open layout popover.
     fn visit_toolbar(&self, visit: &mut dyn FnMut(DrawnRow<'_>));
     /// The workspace cell menu's rows in view.
-    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&dyn SceneControlSource, ScreenRect));
+    fn visit_cell_menu(&self, visit: &mut dyn FnMut(SceneParts<'_>, ScreenRect));
     /// What the drawing rail painted; nothing while it is folded.
     fn visit_rail(&self, visit: &mut dyn FnMut(&RailControl));
     /// The magnet's state, where the rail paints its button.
@@ -403,8 +403,8 @@ fn push_toolbar<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot
             owner(SceneOwnerKindDto::Toolbar, TOOLBAR_OWNER_ID),
         ));
     });
-    source.visit_cell_menu(&mut |row, rect| {
-        controls.push(row.scene_control(TOOLBAR_OWNER_ID, rect_bounds(rect).into_snapshot()));
+    source.visit_cell_menu(&mut |parts, rect| {
+        controls.push(parts.control(TOOLBAR_OWNER_ID, rect_bounds(rect).into_snapshot()));
     });
 }
 
