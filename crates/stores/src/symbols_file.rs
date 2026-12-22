@@ -9,7 +9,7 @@
 use crate::StoreError;
 use std::collections::BTreeMap;
 
-use quantick_workspace::write_refusal::{WritesRefused, guard_write};
+use quantick_workspace::write_refusal::guard_write;
 use serde::{Deserialize, Serialize};
 
 use crate::versioned_store;
@@ -101,41 +101,23 @@ pub fn load(path: &std::path::Path) -> AddedSymbols {
         .unwrap_or_default()
 }
 
-/// Why [`save`] wrote nothing: the session refuses every store write, or
-/// this write failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SaveError {
-    /// The session writes no store; retrying never lands.
-    Refused(WritesRefused),
-    /// The write itself failed, in the error's words.
-    Failed(String),
-}
-
-impl std::fmt::Display for SaveError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Refused(refused) => refused.fmt(f),
-            Self::Failed(reason) => f.write_str(reason),
-        }
-    }
-}
-
 /// Write the added symbols, header and all.
 ///
 /// # Errors
 ///
-/// The session's refusal, or what went wrong, for the caller to surface with
-/// the path.
-pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), SaveError> {
-    guard_write(path).map_err(SaveError::Refused)?;
+/// [`StoreError::Refused`] when the session writes no store (retrying never
+/// lands), otherwise what went wrong, for the caller to surface with the path.
+pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), StoreError> {
+    guard_write(path)?;
     let file = AddedSymbols {
         version: FORMAT_VERSION,
         feeds: added.feeds.clone(),
     };
-    let failed = |error: &dyn std::fmt::Display| SaveError::Failed(error.to_string());
-    let body = toml::to_string_pretty(&file).map_err(|error| failed(&error))?;
-    crate::atomic_write::atomic_write(path, format!("{HEADER}\n{body}"))
-        .map_err(|error| failed(&error))
+    let body = toml::to_string_pretty(&file).map_err(StoreError::parse)?;
+    Ok(crate::atomic_write::atomic_write(
+        path,
+        format!("{HEADER}\n{body}"),
+    )?)
 }
 
 /// Leave no file at `path`, through the store write gate: a missing file
