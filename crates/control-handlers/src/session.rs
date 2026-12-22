@@ -306,6 +306,7 @@ fn tab_paper_snapshot(tab_id: u64, tab: &dyn SessionTab) -> TabPaperSnapshot {
             .map(closed_trade_snapshot)
             .collect(),
         closed_trade_count: wire_usize(trades.len()),
+        closed_position_count: Some(wire_usize(account.session_position_count())),
         closed_trades_truncated: trade_page_start > 0,
         closed_trades_page_start: wire_usize(trade_page_start),
         selected_trade_row: desk.selected_trade_index().map(wire_usize),

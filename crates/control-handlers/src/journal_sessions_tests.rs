@@ -411,6 +411,35 @@ fn the_ledger_view_is_set_and_read_by_name() {
     );
 }
 
+/// A trade with several exits is opened and closed by its position, and the
+/// answer reads it back.
+#[test]
+fn an_opened_trade_is_set_and_read_by_name() {
+    let mut window = FakeJournal::answering(Err(SessionEditError::Io("unreached".to_owned())));
+    let mut events = events();
+    let mut ask = |expanded: bool| {
+        let input = json!({
+            "session": session().to_string(), "opened_unix_ms": 1_000,
+            "long": false, "expanded": expanded,
+        });
+        run_call::<JournalExpandInput, _>(
+            &mut window,
+            &mut events,
+            &FakeWindow::assistant(),
+            &input,
+        )
+    };
+    let opened = ask(true).expect("opened");
+    assert_eq!(opened["changed"], true);
+    assert_eq!(
+        opened["view"]["expanded_trades"],
+        json!([{ "session": session().to_string(), "opened_unix_ms": 1_000, "long": false }])
+    );
+    assert_eq!(ask(true).expect("again")["changed"], false);
+    let closed = ask(false).expect("closed");
+    assert!(closed["view"].get("expanded_trades").is_none());
+}
+
 /// Every journal call acts on the trader's own trades journal, which no tape
 /// owns: a replay's control trace never records them, and a trace that holds
 /// one (written by a build from before the rule) never runs it.

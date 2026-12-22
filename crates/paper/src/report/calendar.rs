@@ -1,6 +1,6 @@
 //! Calendar statistics, selection and date labels shared by report surfaces.
 use quantick_engine::civil::{CivilDate, DateRange, TzOffset, parse_iso_date};
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet};
 /// `January`…`December`, for the calendar's own header.
@@ -66,11 +66,16 @@ pub struct DayIndex {
 }
 
 impl DayIndex {
-    /// Index every trade by the civil day it *closed* on, as the ledger, equity curve and
-    /// period filter do; `tz` is the caller's cache key (`report_days_key`), not kept.
-    pub fn build<'a>(trades: impl Iterator<Item = &'a ClosedTrade>, tz: TzOffset) -> Self {
+    /// Index every position by the civil day of its last exit, as the ledger and
+    /// period filter do; each exit comes in closing order with its journal.
+    /// `tz` is the caller's cache key (`report_days_key`), not kept.
+    pub fn build<'a, J: Ord>(
+        exits: impl Iterator<Item = (J, &'a ClosedTrade)>,
+        tz: TzOffset,
+    ) -> Self {
         let mut days: BTreeMap<i64, DayStat> = BTreeMap::new();
-        for trade in trades {
+        for position in Positions::group(exits).all() {
+            let trade = &position.total;
             let day = CivilDate::from_ms(trade.closed_ms, tz).day_number();
             let stat = days.entry(day).or_default();
             stat.trades += 1;

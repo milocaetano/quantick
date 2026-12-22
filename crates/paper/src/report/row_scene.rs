@@ -24,13 +24,16 @@ use rust_decimal::Decimal;
 
 use super::fit::{FittedPieces, fit_trade_row};
 use super::layout::TRADE_LIST_COLUMNS;
-use super::ledger_rows::TradeWords;
+use super::ledger_rows::{ExitWords, TradeWords};
 use super::{CellInk, ReportView, SessionSource};
 use crate::format::{fmt_decimal, fmt_points, signed_figure};
 
 /// The size the group caption, the "show older" row and the trade list are
 /// set in, in reference points.
 const SMALL_PX: f32 = 10.0;
+
+/// How far an exit line stands in from its trade's row.
+const EXIT_INDENT_PX: f32 = 18.0;
 
 /// Left padding inside a trade-list cell.
 const LIST_CELL_PAD_PX: f32 = 4.0;
@@ -398,12 +401,13 @@ pub struct TradeRow {
 
 impl TradeRow {
     /// The row `available` points wide. `play` is the glyph a replayed
-    /// trade's source mark wears.
+    /// trade's source mark wears, `carets` the closed and open exit list's.
     #[must_use]
     pub fn lay(
         words: &TradeWords<'_>,
         selected: bool,
         play: &str,
+        carets: [&str; 2],
         available: f32,
         theme: &ResolvedTheme,
         measure: &dyn TextMeasure,
@@ -419,7 +423,12 @@ impl TradeRow {
         let words_ink = ink(theme, look.ink);
         let detail = ink(theme, look.detail_at(selected));
         let (mark, mark_token) = source_mark(words.source, &look, play);
-        let text = words.row_text(mark);
+        let mut reason = words.detail[2].clone();
+        if let Some(open) = words.caret {
+            let caret = carets[usize::from(open)];
+            reason = reason.replacen("exits", &format!("exits {caret}"), 1);
+        }
+        let text = words.row_text(mark, &reason);
         let title = |ink| (ink, FontRole::Monospace, TITLE_PX);
         let small = |ink| (ink, FontRole::Monospace, DETAIL_PX);
         let head = [title(words_ink), title(detail)];
@@ -475,19 +484,70 @@ impl TradeRow {
     }
 }
 
-/// The mark a trade's detail line leads with, and its ink: a broker
-/// account's label, `play` for a replay, `Sim` for the live simulator.
+/// The mark a trade's detail line leads with, and its ink: nothing for a
+/// broker row, `play` for a replay, `Sim` for the live simulator.
 fn source_mark<'a>(
     source: Option<SessionSource>,
     look: &RowLook,
     play: &'a str,
 ) -> (&'a str, Token) {
     match source {
-        Some(source @ SessionSource::Broker(_)) => (source.account_label(), Token::Warn),
+        // The account mode is the row's hover ([`TradeWords::hover`]).
+        Some(SessionSource::Broker(_)) => ("", Token::Warn),
         Some(SessionSource::Replay) => (play, look.mark.unwrap_or(Token::Amber)),
         Some(SessionSource::Live) => ("Sim", look.detail),
         None => ("?", look.detail),
     }
+}
+
+/// One exit line under an opened trade, `rect` wide: its words indented from
+/// the left, its result flush right, on the hover or selection fill.
+#[must_use]
+pub fn exit_line_scene(
+    rect @ [left, top, right, bottom]: [f32; 4],
+    words: &ExitWords,
+    hovered: bool,
+    selected: bool,
+    theme: &ResolvedTheme,
+    measure: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
+    let long = words.outcome != Ordering::Less;
+    let look = ledger_row(
+        theme.dark,
+        RowKind::Trade {
+            long,
+            result: Some(words.outcome),
+        },
+    );
+    let fill = look.fill_at(hovered, selected);
+    let mut prims: Vec<ScenePrim> = fill
+        .map(|fill| ScenePrim::Rect(rect, look.radius, ink(theme, fill)))
+        .into_iter()
+        .collect();
+    let detail = ink(theme, look.detail_at(selected));
+    let figures = Figures::of_look(DETAIL_PX, detail, &look, theme);
+    let [width, height] = figures.measure(measure, &words.result);
+    let y = (top + bottom - height) / 2.0;
+    let text = [Span::plain(
+        words.text.clone(),
+        detail,
+        FontRole::Monospace,
+        DETAIL_PX,
+    )];
+    for (x, runs) in [
+        (left + EXIT_INDENT_PX, text.to_vec()),
+        (
+            right - TRADE_PAD.right - width,
+            figures.spans(&words.result),
+        ),
+    ] {
+        prims.push(ScenePrim::Spans(Spans {
+            at: [x, y],
+            runs,
+            centred: false,
+        }));
+    }
+    prims
 }
 
 /// One headline tile's words: caption, value with its unit, its ink, and

@@ -185,7 +185,12 @@ fn a_session_is_named_one_way_everywhere_and_its_newest_close_stretches_it() {
         search: text.to_owned(),
         ..LedgerFilter::default()
     };
-    assert_eq!(kept_rows(&loaded, &file, &search("13:02"), UTC).len(), 1);
+    assert_eq!(
+        kept_positions(&loaded, &file, &search("13:02"), UTC)
+            .0
+            .len(),
+        1
+    );
 
     // A close journaled after the read: the label stretches to it, and a
     // session the read never saw is named from its closes alone.
@@ -374,11 +379,13 @@ fn a_listing_keeps_sessions_with_a_kept_trade_newest_first() {
 
     // The ledger's own cut agrees with the listing, row for row.
     let labels = session_labels(Some(&loaded), std::iter::empty(), UTC);
-    let kept = kept_rows(&loaded, &labels, &msc, UTC);
+    let (kept, _) = kept_positions(&loaded, &labels, &msc, UTC);
     assert_eq!(kept.len(), 1);
-    assert_eq!(loaded.rows[kept[0]].tags, vec!["msc"]);
+    assert_eq!(loaded.rows[kept[0][0]].tags, vec!["msc"]);
     assert_eq!(
-        kept_rows(&loaded, &labels, &LedgerFilter::default(), UTC).len(),
+        kept_positions(&loaded, &labels, &LedgerFilter::default(), UTC)
+            .0
+            .len(),
         3
     );
     assert_eq!(tag_counts(&loaded), vec![("msc".to_owned(), 1)]);

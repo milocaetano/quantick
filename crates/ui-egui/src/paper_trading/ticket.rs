@@ -411,7 +411,7 @@ impl PaperTrading {
             ui.label(
                 egui::RichText::new(format!(
                     "realized · {} trades",
-                    self.paper.account().venue().closed_trades().len()
+                    self.paper.account().session_position_count()
                 ))
                 .color(palette.text_muted()),
             );
@@ -499,8 +499,18 @@ impl PaperTrading {
         live: &[std::path::PathBuf],
     ) -> Option<LedgerAction> {
         let (report, env) = self.paper.account_mut().report_parts();
-        self.report_window
-            .draw_trades_tab(report, ui, tz, &env, live)
+        let asked = self
+            .report_window
+            .draw_trades_tab(report, ui, tz, &env, live);
+        self.take_pnl_pick(asked.pnl_pick);
+        asked.ledger
+    }
+
+    fn take_pnl_pick(&mut self, pick: Option<quantick_paper::pnl::PnlPick>) {
+        if let Some(pick) = pick {
+            self.paper.account_mut().pick_pnl(pick);
+            self.paper.desk.note_pnl_pick();
+        }
     }
 
     /// The performance report window, computed from what is on disk.
@@ -519,10 +529,7 @@ impl PaperTrading {
         if let Some(message) = asked.toast {
             self.show_toast(message);
         }
-        if let Some(pick) = asked.pnl_pick {
-            self.paper.account_mut().pick_pnl(pick);
-            self.paper.desk.note_pnl_pick();
-        }
+        self.take_pnl_pick(asked.pnl_pick);
     }
 
     // ------------------------------------------------------------------

@@ -208,6 +208,10 @@ pub struct TabPaperSnapshot {
     #[schemars(length(max = CONTROL_SNAPSHOT_MAX_CLOSED_TRADES))]
     pub closed_trades: Vec<PaperClosedTradeSnapshot>,
     pub closed_trade_count: WireU64,
+    /// The trades those rows are exits of: closes of one position count once,
+    /// as the report and the Trades ledger count them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_position_count: Option<WireU64>,
     /// True when `closed_trades` was cut at its page limit. The newest rows
     /// are kept: a ledger is read from its end.
     pub closed_trades_truncated: bool,
