@@ -125,7 +125,7 @@ fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChrome
     };
     let operation = request.conversion.request();
     let action = operation.action;
-    let Some(call) = annotate::by_hand(operation, annotate::annotated_side(request.side)) else {
+    let Some(call) = annotate::by_hand(operation, request.side) else {
         host.parts()
             .state
             .quick_range

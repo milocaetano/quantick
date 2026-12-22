@@ -1,6 +1,5 @@
 use super::FAKE_NOW_UNIX_MS;
 use crate::JournalAccess;
-use crate::notify::NotifyAccess;
 use quantick_control::envelope::{ActorContext, ActorKind};
 use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
@@ -52,11 +51,5 @@ impl JournalAccess for FakeAccess {
         }
         self.budget -= 1;
         Ok(())
-    }
-}
-
-impl NotifyAccess for FakeAccess {
-    fn record_event(&mut self, event: NewEvent) {
-        self.events.push(event);
     }
 }

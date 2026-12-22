@@ -1,5 +1,5 @@
 use super::*;
-use color::{RgbaExt, WHITE};
+use color::WHITE;
 
 #[test]
 fn light_profile_source_reproduces_reference_fill_without_reapplying_its_alpha() {
@@ -795,11 +795,6 @@ fn every_bundled_drawing_colour_is_painted_as_authored_on_its_own_theme() {
         for color in tokens.map(|token| theme.color(token)) {
             assert_eq!(theme.legible_drawing(color), color);
         }
-    }
-    let dark = ResolvedTheme::default();
-    for swatch in palette::DRAWING_SWATCHES {
-        assert_eq!(dark.legible_drawing(swatch), swatch);
-        assert_eq!(dark.legible_readout(swatch), swatch);
     }
 }
 

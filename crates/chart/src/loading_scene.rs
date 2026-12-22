@@ -4,7 +4,6 @@
 //! that puts them under a menu, the hover, the press and the motion clock.
 use crate::connection_state::{Dot, DotLook, OverlayWords};
 use crate::flow_geometry::FlowRect;
-use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{BOLD_STRIKE_PX, FontRole, PremultipliedRgba, ResolvedTheme, Token};
 

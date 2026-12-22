@@ -60,7 +60,7 @@ pub(super) fn unpainted_scene<W: GatewayWindow + ?Sized>(
         active_tab_id: WireU64::new(tabs.active_id()),
         active_surface: Default::default(),
         focused_pane_id: None,
-        focused_pane_side: quantick_control_handlers::tab_doors::pane_side_dto(
+        focused_pane_side: quantick_control_handlers::pane_side_dto(
             tabs[tabs.active_index()].focused_side(),
         ),
         controls: Vec::new(),

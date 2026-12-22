@@ -633,19 +633,24 @@ fn the_pine_allowlist_refuses_new_consumers_and_stale_entries() {
         &[
             ("pine", ""),
             ("chart", &edge("pine")),
-            ("control-wire", &edge("pine")),
+            ("control-wire", ""),
+            ("strategy", &edge("pine")),
             ("backtest", &edge("pine")),
-            ("session", &edge("pine")),
-            ("strategy", ""),
         ],
     );
     let findings = only_the_allowlist_links_pine(&crate_manifests(root.path()));
     let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
-    assert_eq!(lines.len(), 2, "session and strategy offend: {lines:#?}");
+    assert_eq!(
+        lines.len(),
+        3,
+        "backtest, control-wire and strategy offend: {lines:#?}"
+    );
+    let pine = "depends on `pine`, which only `chart`, `control-wire` may link";
     assert!(
-        lines[0].starts_with("crates/session/Cargo.toml: depends on `pine`, which only `chart`")
-            && lines[1].starts_with(
-                "crates/strategy/Cargo.toml: listed in `PINE_CONSUMERS` but no longer links `pine`"
+        lines[0].starts_with(&format!("crates/backtest/Cargo.toml: {pine}"))
+            && lines[1].starts_with(&format!("crates/strategy/Cargo.toml: {pine}"))
+            && lines[2].starts_with(
+                "crates/control-wire/Cargo.toml: listed in `PINE_CONSUMERS` but no longer links `pine`"
             )
             && lines.iter().all(|line| line.ends_with(RULE_PINE))
             && findings.iter().all(|f| f.remedy == REMEDY_PINE),

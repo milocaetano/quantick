@@ -234,7 +234,7 @@ Every rejection is a load-time error naming its reason:
 |---|---|
 | `request.*` | `PINE_NO_SECURITY` — activity-sampled charts have no timeframes |
 | `timeframe.*` | `PINE_NO_TIMEFRAME` |
-| `strategy.*` | `PINE_NO_STRATEGY` — backtesting consumes plots through the host |
+| `strategy.*` | `PINE_NO_STRATEGY` — strategies are JavaScript (ADR 0005) |
 | unsupported `array.*`/`map.*`, all `matrix.* table.*` | `PINE_NO_COLLECTIONS` |
 | `xloc.bar_time`, `max_bars_back()` | `PINE_UNSUPPORTED` |
 

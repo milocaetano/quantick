@@ -49,6 +49,7 @@ use crate::owner_fault::OwnerFault;
 use crate::script_strategy::ScriptTab;
 use crate::semantic::SelectionIdentity;
 use crate::session::{ReplayReading, SessionTab};
+use crate::tabs::pane_side_dto;
 use crate::trade::TradeDesk;
 use crate::workspace::{WorkspacePaneRead, WorkspaceScopeTab, WorkspaceTabReading};
 use quantick_control::wire::{WireU64, unavailable};
@@ -66,15 +67,6 @@ pub trait TabHooks: TabShell + Sized {
     /// one refuses `.js` scripts with that reason.
     fn script_runtime() -> Option<&'static dyn ScriptRuntime> {
         None
-    }
-}
-
-/// The wire's word for `side`.
-#[must_use]
-pub fn pane_side_dto(side: PaneSide) -> PaneSideDto {
-    match side {
-        PaneSide::Flow => PaneSideDto::Flow,
-        PaneSide::Time(_) => PaneSideDto::Time,
     }
 }
 

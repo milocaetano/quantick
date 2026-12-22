@@ -5,7 +5,7 @@
 //! draw through, which is what keeps the preview honest. Every crown
 //! calculation is shared with the headless order-flow configuration.
 
-use quantick_appearance::color::{PremultipliedRgba, RgbaExt as _};
+use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Ink, Mesh, ScenePrim, Stroke};
 use quantick_engine::Side;
 pub use quantick_orderflow::bubble_radius;

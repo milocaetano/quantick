@@ -88,8 +88,8 @@ caps predate this page and are listed so the inventory is whole:
 | The indicator lane's forming run | the forming bar's own prints plus one checkpoint bar per `CHECKPOINT_SPACING` = 64 prints; freed when the bar closes; the ladder walks at most `MAX_LANE_RUNGS` = 64 rungs, and a walk folds at most 63 prints per rung whatever the run's length | `crates/engine/src/forming_run.rs`, held by `crates/chart/src/indicator_session/worker.rs` |
 | Indicator draw objects | `MAX_OBJECTS_PER_KIND` = 500 per kind; the oldest goes, as in Pine | `crates/indicators/src/objects.rs` |
 | Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/session/src/trade_scene.rs` |
-| Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/ui-egui/src/drawings/store.rs` |
-| Footprint ladders | one per closed bar while the footprint is on: part of the pane's retained history above, measured below | `crates/ui-egui/src/state.rs` (`FootprintSeries`) |
+| Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/drawings/src/collection.rs` |
+| Footprint ladders | one per closed bar while the footprint is on: part of the pane's retained history above, measured below | `crates/chart/src/footprint_series.rs` (`FootprintSeries`) |
 | Control plane queues, pages and journals | `crates/control/src/limits.rs` and the gateway capacities (`GATEWAY_COMMAND_CAPACITY` = 64, `GATEWAY_STATUS_CAPACITY` = 256, `CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME` = 32) | `crates/shell-runtime/src/control_hosting/gateway.rs`; tested in `crates/ui-egui/src/app/tests/control_plane_tests.rs` |
 
 No in-memory journal sits on the market-data path itself.
@@ -140,7 +140,7 @@ which evicts nothing and divides the memory by the pane count.
 
 ## Burst test
 
-`crates/ui-egui/src/tests/live_envelope/burst.rs`, a plain `cargo test` (about 8
+`crates/chart/src/tests/live_envelope/burst.rs`, a plain `cargo test` (about 8
 s), drives one pane's live path — `ChartState`, the lane cursor, the real
 `IndicatorWorker` hosting `native.cvd`, the real `BookWorker` recording
 aggressions and depth — frame by frame at 60 fps of wall time, exactly as the

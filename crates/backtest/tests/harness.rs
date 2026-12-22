@@ -1,7 +1,7 @@
 //! The harness end to end, driven by a strategy the crate has never heard of.
 //!
 //! `ScriptedOrders` lives here, outside the crate, and implements the same
-//! port `EmaCross` and `PlotSignal` do. That is the point: if a test double
+//! port `EmaCross` and `ForceRegion` do. That is the point: if a test double
 //! written against nothing but the public trait can dock, drive the loop and
 //! read indicator columns, so can WP-03's operational rules — the port is a
 //! port and not a shape the built-in strategies happen to have.
@@ -13,7 +13,7 @@ use quantick_backtest::bars::BarSpec;
 use quantick_backtest::fills::LimitFills;
 use quantick_backtest::report::{NOT_AVAILABLE, render_run, render_session};
 use quantick_backtest::run::{RunOutcome, run_session, run_session_with_costs};
-use quantick_backtest::strategies::{EmaCross, ForceRegion, PlotSignal, Protection};
+use quantick_backtest::strategies::{EmaCross, ForceRegion, Protection};
 use quantick_backtest::strategy::{BarView, Strategy};
 use quantick_engine::{Side, Trade};
 use quantick_indicators::{
@@ -640,72 +640,6 @@ fn the_aggregate_keeps_the_spread_the_average_hides() {
 }
 
 #[test]
-fn a_pine_script_supplies_the_signal_and_rust_places_the_orders() {
-    // The division of labour the dialect enforces: `strategy.*` is rejected
-    // by the compiler, so a script can only plot a number. `PlotSignal`
-    // reads that column and Rust decides size, protection and reversals.
-    // On a tape that only rises, a "close above its own EMA" script is long
-    // from warmup onwards — one entry, held to the end, never reversed.
-    let source = "//@version=5\n\
-                  indicator(\"Signal\", overlay=false)\n\
-                  plot(close > ta.ema(close, 5) ? 1 : -1, title=\"signal\")\n";
-    let mut strategy =
-        PlotSignal::compile("rising", source, 0, Decimal::ONE, Protection::default())
-            .expect("the script compiles");
-
-    let session = synthetic(&rising_tape(100, 200));
-    let run = run_session(&session, BarSpec::Tick(10), &mut strategy);
-
-    assert_eq!(run.bars, 20);
-    assert_eq!(
-        run.open_at_end.map(|(side, _)| side),
-        Some(Side::Buy),
-        "a rising tape leaves the script long"
-    );
-    // The script plots `-1` while `ta.ema` is still `na`: a comparison
-    // against na is false, so the ternary takes its else branch. The run
-    // therefore opens short on warmup and reverses once the EMA exists —
-    // one closed round trip, and a standing reminder that handling na is
-    // the script author's job, not the harness's.
-    assert_eq!(run.report.trades, 1, "{:?}", run.trades);
-    assert_eq!(run.trades[0].side, Side::Sell, "the warmup short");
-    assert!(run.anomalies.is_clean(), "{:?}", run.anomalies);
-
-    // The mirror: a falling tape puts the same script short. Same code, and
-    // the only thing that changed is what the script plotted.
-    let mut falling = String::new();
-    falling.push_str(&format::write_header(&WriteHeader {
-        symbol: "WINQ26".to_string(),
-        timezone: UtcOffset::UTC,
-        side_source: "flags".to_string(),
-        source: Some("synthetic".to_string()),
-    }));
-    for step in 0..200i64 {
-        format::write_trade(
-            &mut falling,
-            &Trade {
-                agg_id: (step + 1) as u64,
-                timestamp_ms: 1_786_233_600_000 + step * 1_000,
-                price: Decimal::from(400 - step),
-                quantity: Decimal::ONE,
-                side: Side::Sell,
-            },
-            None,
-            UtcOffset::UTC,
-        );
-    }
-    let mut strategy =
-        PlotSignal::compile("falling", source, 0, Decimal::ONE, Protection::default())
-            .expect("the script compiles");
-    let run = run_session(&synthetic(&falling), BarSpec::Tick(10), &mut strategy);
-    assert_eq!(
-        run.open_at_end.map(|(side, _)| side),
-        Some(Side::Sell),
-        "a falling tape leaves the same script short"
-    );
-}
-
-#[test]
 fn an_ema_cross_turns_a_crossing_into_an_order() {
     // A tape that rises then falls crosses the fast EMA back under the slow
     // one, and the harness has to turn that into a round trip. Without this
@@ -781,7 +715,7 @@ fn a_strategy_that_declares_no_indicator_reads_na_instead_of_panicking() {
 /// The backtest's half of the one-vocabulary proof: given the spec string a
 /// trader would type and the engine's hand-computed golden tape, the bars a
 /// strategy is shown are exactly the engine's committed bars. The chart asserts
-/// its half against the same files (`crates/ui-egui/src/state/bar_spec_parity_tests.rs`),
+/// its half against the same files (`crates/chart/src/state/bar_spec_parity_tests.rs`),
 /// and the engine pins `BarSpec::build` to them (`crates/engine/tests/bar_spec.rs`).
 #[test]
 fn the_backtest_cuts_every_golden_the_chart_cuts() {

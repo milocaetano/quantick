@@ -47,7 +47,7 @@ pub mod ui_behaviour_matrix;
 pub mod window_act;
 
 pub(crate) use tabs::per_open_tab;
-pub use tabs::{JournalAccess, OpenTabs, TabDirectory, tab_index};
+pub use tabs::{JournalAccess, OpenTabs, TabDirectory, pane_side_dto, tab_index};
 
 /// A malformed input or an unencodable answer, as every family refuses it.
 pub(crate) fn invalid(error: impl ToString) -> quantick_control::error::ControlError {

@@ -14,12 +14,10 @@
 use std::sync::mpsc::Receiver;
 
 use quantick_chart::state::BarConfiguration;
-use quantick_chart_interaction::pane::PaneSide as ChartSide;
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::annotate::{
-    AnnotateOwner, AnnotatedPane, PaneSide, annotated_side, pane_side,
-};
+use quantick_control_handlers::annotate::{AnnotateOwner, AnnotatedPane};
 use quantick_control_handlers::home_tab::HomeTab;
 use quantick_control_handlers::layout::LayoutOwner;
 use quantick_control_handlers::market_tab::{LentTab, MarketTabOwner};
@@ -404,22 +402,21 @@ where
         self.runtime.tabs.len()
     }
     fn drawing_side(&self, index: usize) -> PaneSide {
-        annotated_side(self.runtime.tabs[index].drawing_side())
+        self.runtime.tabs[index].drawing_side()
     }
     fn time_pane_count(&self, index: usize) -> usize {
         self.runtime.tabs[index].time_panes.len()
     }
     fn sides(&self, index: usize) -> Vec<PaneSide> {
-        let tab = &self.runtime.tabs[index];
-        tab.sides().map(annotated_side).collect()
+        self.runtime.tabs[index].sides().collect()
     }
     fn new_drawing(&self, index: usize, side: PaneSide, tool: DrawingTool) -> NewDrawing {
-        let pane = &self.runtime.tabs[index].pane(pane_side(side)).drawings;
+        let pane = &self.runtime.tabs[index].pane(side).drawings;
         pane.preset_context(&*self.presets).new_drawing(tool)
     }
     fn pane_mut(&mut self, index: usize, side: PaneSide) -> &mut dyn AnnotatedPane {
         let tab = self.runtime.tabs.runtime_mut(index);
-        tab.pane_mut(pane_side(side))
+        tab.pane_mut(side)
     }
 }
 
@@ -499,7 +496,7 @@ where
     }
     fn recipe_tab_layout(&self, id: u64) -> Option<String> {
         let layouts = self.runtime.layout_state();
-        let shown = layouts.pane_layout(id, ChartSide::Flow);
+        let shown = layouts.pane_layout(id, PaneSide::Flow);
         Some(layouts.layouts().get(shown)?.name.clone())
     }
     fn new_tab_recipe(&self, id: u64) -> WorkspaceRecipe {

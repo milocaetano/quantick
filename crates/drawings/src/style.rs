@@ -70,7 +70,6 @@ pub fn drawing_stroke(style: DrawingStyle) -> crate::Stroke {
 
 #[must_use]
 pub fn drawing_fill(style: DrawingStyle) -> PremultipliedRgba {
-    use crate::RgbaExt as _;
     let color = style.color;
     crate::color::rgba_unmultiplied(color.r(), color.g(), color.b(), style.fill_alpha)
 }
@@ -79,7 +78,6 @@ pub fn drawing_fill(style: DrawingStyle) -> PremultipliedRgba {
 /// not back it (off this series, or drawn on another market).
 #[must_use]
 pub fn painted_color<T>(drawing: &crate::Drawing<T>) -> PremultipliedRgba {
-    use crate::RgbaExt as _;
     if drawing.off_series || drawing.foreign_market {
         drawing.style.color.gamma_multiply(CLAMPED_OPACITY)
     } else {
@@ -92,7 +90,6 @@ pub fn painted_color<T>(drawing: &crate::Drawing<T>) -> PremultipliedRgba {
 /// its fill.
 #[must_use]
 pub fn faded_style(style: DrawingStyle) -> DrawingStyle {
-    use crate::RgbaExt as _;
     DrawingStyle {
         color: style.color.gamma_multiply(CLAMPED_OPACITY),
         ..style

@@ -30,7 +30,7 @@ use quantick_control::{
     registry::{CapabilityDescriptor, ControlRegistry, RegistryError, RevisionPolicy},
     schema::CompiledSchema,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Compiled schemas by capability ID and version.
 pub type CompiledCapabilitySchemas = BTreeMap<CapabilityId, BTreeMap<u32, CompiledSchema>>;
@@ -44,7 +44,7 @@ pub fn known_error(code: &str, message: impl AsRef<str>, retryable: bool) -> Con
 
 /// Register one capability, its handler and its compiled schemas together, so
 /// a capability can never be registered without the validators
-/// [`CapabilityAdmitted::admit_payload`] and [`output_is_valid`] need. `P` is whatever the host dispatches to.
+/// [`CapabilityAdmitted::admit_payload`] needs. `P` is whatever the host dispatches to.
 pub fn register_capability<P>(
     registry: &mut ControlRegistry,
     handlers: &mut BTreeMap<(CapabilityId, u32), P>,
@@ -247,18 +247,4 @@ impl<'a, A> PayloadAdmitted<'a, A> {
             vec!["Enable the required read scopes in Quantick, then reconnect.".to_owned()];
         Err(error)
     }
-}
-
-/// Whether `result` matches the compiled output schema of a registered
-/// capability. An unregistered capability or version is never valid.
-pub fn output_is_valid(
-    output_validators: &CompiledCapabilitySchemas,
-    capability_id: &CapabilityId,
-    capability_version: u32,
-    result: &Value,
-) -> bool {
-    output_validators
-        .get(capability_id)
-        .and_then(|versions| versions.get(&capability_version))
-        .is_some_and(|validator| validator.validate(result).is_ok())
 }

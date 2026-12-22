@@ -21,9 +21,7 @@ use quantick_control::{
         canonical_f32, unavailable,
     },
 };
-use quantick_control_host::projection::{
-    CaptureContext, ProjectionRegistry, ProjectionRegistryError,
-};
+use quantick_control_host::projection::{ProjectionRegistry, ProjectionRegistryError};
 use quantick_control_wire::scene::SceneRow;
 use quantick_control_wire::scene::{
     ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
@@ -230,12 +228,8 @@ pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
             "observe.workspace",
             "observe.market",
         ],
-        project::<H, L>,
+        |host, _| L::scene(host),
     )
-}
-
-fn project<H: ?Sized, L: SceneLens<H>>(host: &H, _context: CaptureContext) -> SceneSnapshot {
-    L::scene(host)
 }
 
 /// The identifier of one button on the drawing rail.

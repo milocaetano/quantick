@@ -82,7 +82,4 @@ pub enum ResetReason {
     Reconnect,
     ReplaySeek,
     SourceChanged,
-    AggregationChanged,
-    GeometryChanged,
-    WorkspaceChanged,
 }

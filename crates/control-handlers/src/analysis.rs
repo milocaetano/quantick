@@ -42,7 +42,7 @@ use quantick_control::{
     registry::ModuleDescriptor,
     wire::{WireU64, wire_usize},
 };
-use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
+use quantick_control_host::projection::ProjectionRegistryError;
 use quantick_drawings::{Drawing, DrawingBand, DrawingTool, Drawings};
 
 use crate::OpenTabs;
@@ -125,7 +125,7 @@ where
         // defaults, so this scope answers only once the trader grants it
         // rather than leaking script prose to a default observer.
         &["observe", "observe.indicators", "observe.user_text"],
-        project_indicators::<H>,
+        |app, _| indicators_snapshot(app),
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(DRAWINGS_SCOPE_ID))?,
@@ -134,7 +134,7 @@ where
         "Drawings",
         "Reports each pane's drawings with tool, band, scope, lock and visibility state, and the author of anything the trader did not place by hand.",
         &["observe", "observe.drawings"],
-        project_drawings::<H>,
+        |app, _| drawings_snapshot(app),
     )
 }
 
@@ -284,20 +284,6 @@ struct IndicatorAnalysisRevisionKey {
     stale: bool,
     inputs: String,
     declaration: String,
-}
-
-fn project_indicators<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(
-    app: &P,
-    _context: CaptureContext,
-) -> IndicatorsSnapshot {
-    indicators_snapshot(app)
-}
-
-fn project_drawings<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(
-    app: &P,
-    _context: CaptureContext,
-) -> DrawingsSnapshot {
-    drawings_snapshot(app)
 }
 
 fn indicators_snapshot<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(app: &P) -> IndicatorsSnapshot {
