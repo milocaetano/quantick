@@ -5,8 +5,8 @@
 //! A row gives the tool its call, its line in the UI behaviour matrix and the
 //! readback that settles a lost answer.
 //!
-//! A tool one row cannot describe writes those three by hand, after the
-//! table, and `by_hand` keeps its place in the matrix.
+//! A tool one row cannot describe writes those three out itself, after the
+//! table, and `separate` keeps its place in the matrix.
 
 use quantick_control::annotation::{
     CAPABILITY_VERSION, HORIZONTAL_LEVELS_CAPABILITY_ID, PROFILE_CAPABILITY_ID,
@@ -44,7 +44,7 @@ macro_rules! drawing_tools {
             sample: $sample:expr,
             proof: $proof:expr,
         }
-        $(by_hand $behaviour:ident;)*
+        $(separate $behaviour:ident;)*
     )+) => {
         $(pub const $call: &str = $id;)+
 
@@ -114,7 +114,7 @@ drawing_tools! {
         sample: ONE,
         proof: LATER,
     }
-    by_hand BRUSH;
+    separate BRUSH;
     "date-range": Chart {
         arm: "Arm the date range",
         pub const DATE_RANGE_CAPABILITY_ID: &str = "annotate.date_range.create";
@@ -155,8 +155,8 @@ drawing_tools! {
         sample: CHART,
         proof: SHAPE,
     }
-    by_hand FIXED_RANGE_PROFILE;
-    by_hand HORIZONTAL_LINE;
+    separate FIXED_RANGE_PROFILE;
+    separate HORIZONTAL_LINE;
     "horizontal-ray": Place {
         arm: "Arm the horizontal ray",
         pub const HORIZONTAL_RAY_CAPABILITY_ID: &str = "annotate.horizontal_ray.create";
@@ -205,7 +205,7 @@ drawing_tools! {
         sample: CHART,
         proof: LATER,
     }
-    by_hand RECTANGLE;
+    separate RECTANGLE;
     "short-position": Chart {
         arm: "Arm the short position",
         pub const SHORT_POSITION_CAPABILITY_ID: &str = "annotate.short_position.create";
