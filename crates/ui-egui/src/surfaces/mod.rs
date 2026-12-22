@@ -290,6 +290,7 @@ macro_rules! register_host_routes {
     };
     ([$(([$($attr:meta),*] $tag:ident $model:ident $field:ident))*] ;) => {
         /// Only catalog entries with an external host route have a variant.
+        /// One variant per `catalog.rs` row ending `, Host;`.
         pub(crate) enum HostIntent {
             $($(#[$attr])* $tag(Box<<quantick_ui_model::$model::Model as quantick_ui_model::Model>::Intent>),)*
         }
@@ -314,6 +315,7 @@ macro_rules! register_surfaces {
         )* }
         $(pub(crate) mod $module;)*
         $($(#[$view_attr])* #[path = $view_file] pub(crate) mod $view;)*
+        /// One field per row of `catalog.rs` (`field: Tag => ...`), plus `widgets`.
         pub(crate) struct Surfaces {
             $($(#[$view_attr])* pub $field: Adapter<quantick_ui_model::$model::Model, $view::View>,)*
             pub widgets: crate::widget_surfaces::WidgetSurfaces,
