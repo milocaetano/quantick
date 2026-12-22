@@ -6,7 +6,7 @@ use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{Declaration, JsScript, ScriptKind};
 
 use super::js::fault_of;
-use crate::script_runtime::{ScriptLanguage, ScriptRuntime};
+use crate::script_runtime::{ScriptRuntime, is_javascript};
 
 /// A script failure as the trader reads it: `<CODE> line N: <message>`, or
 /// `<CODE>: <message>` when the engine names no line.
@@ -77,7 +77,7 @@ impl Script {
         source: &str,
         runtime: Option<&'static dyn ScriptRuntime>,
     ) -> Result<Self, ArmRefusal> {
-        if ScriptLanguage::of(name) != Some(ScriptLanguage::JavaScript) {
+        if !is_javascript(name) {
             return Err(ArmRefusal::NotJavaScript);
         }
         let runtime = runtime.ok_or(ArmRefusal::NoRuntime)?;

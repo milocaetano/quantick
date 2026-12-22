@@ -158,7 +158,8 @@ pub(crate) fn action_refusal(action: SignalAction) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Why `script` cannot do `action`: an alarm returns no order intent, so it is never armed to place orders.
+/// Why `script` cannot do `action`: an alarm returns no order intent, so it
+/// is never armed to place orders.
 pub(crate) fn alarm_refusal(script: &Script, action: SignalAction) -> Result<(), SessionError> {
     if script.rings_only() && matches!(action, SignalAction::Order(_)) {
         return Err(SessionError::arm(format!(

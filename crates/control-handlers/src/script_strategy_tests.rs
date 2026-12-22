@@ -158,7 +158,10 @@ fn arm_list_and_disarm_a_script_strategy() {
     .expect("lists");
     assert_eq!(listed["library"]["folder"], BUNDLED);
     let scripts = listed["library"]["scripts"].as_array().expect("names");
-    assert!(scripts.contains(&json!("renko_poc_flip.js")), "{scripts:?}");
+    assert!(
+        scripts.contains(&json!("renko_poc_flip.js")) && !scripts.contains(&json!("rsi.pine")),
+        "only scripts that arm are listed: {scripts:?}"
+    );
     let ids: Vec<_> = (listed["armed"].as_array().expect("armed").iter())
         .map(|strategy| strategy["id"].clone())
         .collect();

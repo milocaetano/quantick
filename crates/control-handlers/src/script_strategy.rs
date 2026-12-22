@@ -4,8 +4,8 @@
 //! (`crate::strategy_desk`) and parses here.
 //!
 //! A `.js` script fires when its body raises an alert naming its side on a
-//! closed bar whose body meets the placement, and runs on the engine the shell lends ([`ScriptTab::runtime`]). It
-//! rings, or — once `strategy.script.action.set` says so — places a paper
+//! closed bar whose body meets the placement, and runs on the engine the
+//! shell lends ([`ScriptTab::runtime`]). It rings, or — once `strategy.script.action.set` says so — places a paper
 //! order of a set quantity and protection. Instances live for the session
 //! only.
 //!

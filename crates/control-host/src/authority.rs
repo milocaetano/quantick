@@ -151,7 +151,7 @@ pub const TRADE_PERMISSION_ID: &str = "trade";
 pub const STRATEGY_PROVIDER_EFFECT_ID: &str = "strategy.provider";
 pub const STRATEGY_PROVIDER_RISK: &str = "external_chart_context";
 pub const STRATEGY_DESCRIBE_PERMISSION_ID: &str = "annotate.strategy_describe";
-/// Strategies armed on a chart: Pine scripts that ring alarm-only.
+/// Strategies armed on a chart: JavaScript scripts that ring alarm-only.
 pub const STRATEGY_MODULE_ID: &str = "strategy";
 
 /// Notifications: a popup, a toast, a sound.
@@ -676,7 +676,7 @@ pub fn modules() -> Vec<ModuleDescriptor> {
         ModuleDescriptor {
             id: module(STRATEGY_MODULE_ID),
             title: "Strategy".to_owned(),
-            description: "Strategies armed on charts: Pine scripts that ring an alarm or, once the trade tier sets it, place paper orders, and the strategy desk that lists, pauses and resumes them beside the drawn ones."
+            description: "Strategies armed on charts: JavaScript scripts that ring an alarm or, once the trade tier sets it, place paper orders, and the strategy desk that lists, pauses and resumes them beside the drawn ones."
                 .to_owned(),
         },
         ModuleDescriptor {

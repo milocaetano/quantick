@@ -63,8 +63,9 @@ impl Protection {
 
 /// Turn "I want to be long / short / flat" into simulator commands.
 ///
-/// Reversals close first and enter after — two commands, applied in order on the next print — so the exit is
-/// recorded as what it was rather than folded into a netting entry.
+/// Reversals close first and enter after — two commands, applied in order on
+/// the next print — so the exit is recorded as what it was rather than folded
+/// into a netting entry.
 #[must_use]
 pub fn follow(
     target: Option<Side>,

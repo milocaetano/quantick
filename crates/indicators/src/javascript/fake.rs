@@ -1,7 +1,6 @@
 //! A stand-in [`ScriptRuntime`] for tests of crates that may not link the
 //! engine (only the shell does). Each script it knows is a real JavaScript
-//! source paired with a rule written in Rust that does what the source says;
-//! the shell's tests run the same sources on the real engine.
+//! source paired with a rule written in Rust that does what the source says.
 
 use quantick_engine::Side;
 use serde_json::{Value, json};

@@ -8,7 +8,7 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
 
 **What holds it.** The `graph` guard allowlists the crates that may link `pine` (`PINE_CONSUMERS` in `crates/guards/src/graph.rs`): `chart` and `control-wire`, which run imported indicators. The list only shrinks: a new consumer fails, and so does an entry whose crate no longer links `pine`.
 
-**Pine alarms and strategies are gone (2026-12-22).** Arming a `.pine` file, or any file not `.js`, is refused. Pine stays a fallback for indicators: importing, writing, editing and running them, and their `alertcondition` alarms. The backtest's Pine modes (`--script`, `--alerts`) went with it; a JavaScript backtest is a follow-up.
+**Pine alarms and strategies are gone (2026-12-22).** Arming a `.pine` file, or any file not `.js`, is refused. Pine stays a fallback for indicators: importing, writing, editing and running them, and their `alertcondition` alarms. The backtest's Pine modes (`--script`, `--plot`, `--alerts`) went with it; a JavaScript backtest is a follow-up.
 
 ## Addendum, 2026-12-21: the runtime
 
