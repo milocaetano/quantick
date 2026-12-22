@@ -9,6 +9,7 @@
 //! through [`crate::atomic_write::atomic_write`].
 
 use crate::StoreError;
+use crate::versioned_store::{self, Format, parse_versioned};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ pub const PLUGIN_MANIFEST_FILE: &str = "plugin.toml";
 
 /// Filename of the enabled/disabled state map at the plugins root.
 pub const PLUGINS_STATE_FILE: &str = "plugins-state.toml";
+/// The state file carries no `version` key yet, so every file reads as this one.
+const PLUGINS_STATE_VERSION: u32 = 1;
 
 /// One validated plugin installed under the plugins root directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,28 +297,19 @@ fn load_state_file(
     diagnostics: &mut Vec<PluginDiagnostic>,
 ) -> PluginsStateFile {
     let state_path = plugins_root.join(PLUGINS_STATE_FILE);
-    if !state_path.exists() {
-        return PluginsStateFile::default();
-    }
-    match fs::read_to_string(&state_path) {
-        Ok(raw) => match toml::from_str::<PluginsStateFile>(&raw) {
-            Ok(state) => state,
-            Err(error) => {
-                diagnostics.push(PluginDiagnostic {
-                    path: state_path,
-                    error: format!("invalid TOML in plugins state file: {error}"),
-                });
-                PluginsStateFile::default()
-            }
-        },
-        Err(error) => {
+    let format = Format::only(PLUGINS_STATE_VERSION);
+    let opened = versioned_store::open(&state_path, "plugin switches", |text| {
+        parse_versioned::<PluginsStateFile>(text, &format)
+    });
+    opened.loaded().unwrap_or_else(|| {
+        if let Some(error) = versioned_store::notice(&state_path) {
             diagnostics.push(PluginDiagnostic {
                 path: state_path,
-                error: format!("could not read plugins state file: {error}"),
+                error,
             });
-            PluginsStateFile::default()
         }
-    }
+        PluginsStateFile::default()
+    })
 }
 
 fn save_state_file(plugins_root: &Path, state: &PluginsStateFile) -> Result<(), StoreError> {

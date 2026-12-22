@@ -204,3 +204,17 @@ default_symbols = ["WINFUT", "WINZ26"]
         "disabled plugin must not appear in market catalog"
     );
 }
+
+#[test]
+fn a_broken_state_file_is_kept_and_reported() {
+    let root = ScratchDir::new("plugins-state-kept");
+    crate::versioned_store::fixture::assert_kept_through_a_save(
+        &root.join(PLUGINS_STATE_FILE),
+        |_| {
+            let registry = PluginRegistry::discover(&root);
+            assert!(registry.installed().is_empty());
+            assert_eq!(registry.diagnostics().len(), 1, "the trader is told");
+        },
+        |_| super::save_state_file(&root, &super::PluginsStateFile::default()).unwrap(),
+    );
+}
