@@ -10,11 +10,12 @@ use crate::LiquidityHistory;
 use crate::config::DisplayFloor;
 use crate::grouping::EffectiveGrouping;
 use crate::interaction::AggressionCluster;
-use crate::projection::constants::{HELD_BOOK_PIECES_PER_FOLD_PIECE, HELD_FOLD_PIECE_MS};
+use crate::projection::constants::HELD_FOLD_PIECE_MS;
 use crate::projection::dots::window_start;
 use crate::projection::fold::{FoldOrder, fold_to_budget, pane_budgets};
+use crate::projection::lane_heat::chunk_tiles::ChunkTiles;
 use crate::projection::model::price_span;
-use crate::projection::past_book::BookRead;
+use crate::projection::past_book::read_book;
 use crate::projection::past_fold::{self, FoldRead, HeldFold, Kept, PastFold};
 use crate::projection::past_heat::PastHeat;
 use crate::projection::tiers::{
@@ -92,7 +93,7 @@ impl PastTape {
     /// same history and request it read last time, and a book that still
     /// fits ([`PastHeat::fits`]). A book whose price axis, grouping or lead
     /// moved, or whose trail can now read a book recorded since, is read
-    /// again by [`continue_past_tape`], in pieces when it is given a step.
+    /// again out of the sealed chunks (`past_book.rs`).
     /// The same `Arc` when only a retention start before `from_ms` moved, so
     /// eviction of prints the tape never held republishes nothing.
     #[must_use]
@@ -176,8 +177,7 @@ impl PastTape {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FoldStep<'a> {
     /// Pieces of marks this pass may fold
-    /// ([`HELD_FOLD_PIECES_PER_PASS`](crate::projection::constants::HELD_FOLD_PIECES_PER_PASS));
-    /// the book reads [`HELD_BOOK_PIECES_PER_FOLD_PIECE`] times as many.
+    /// ([`HELD_FOLD_PIECES_PER_PASS`](crate::projection::constants::HELD_FOLD_PIECES_PER_PASS)).
     pub(crate) pieces: usize,
     /// The last whole held tape and what its marks were folded from, while
     /// the newest fold is still partial: what the two share is copied, so a
@@ -188,10 +188,9 @@ pub(crate) struct FoldStep<'a> {
 /// What one pass of a held tape's fold did, in pieces.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct FoldPass {
-    /// Pieces of marks this pass folded; what it copied is not counted,
-    /// and the book reads at most [`FoldStep::book_pieces`] a pass.
+    /// Pieces of marks this pass folded; what it copied is not counted.
     pub(crate) folded: usize,
-    /// Pieces left before the span is whole, marks or book.
+    /// Pieces left before the marks cover the span.
     pub(crate) pending: usize,
 }
 
@@ -203,22 +202,9 @@ impl FoldStep<'_> {
         past_block_ms(HELD_FOLD_PIECE_MS, rungs.0)
     }
 
-    /// Pieces of book a pass that may fold `pieces` of marks reads.
-    pub(crate) fn book_pieces(pieces: usize) -> usize {
-        pieces
-            .max(1)
-            .saturating_mul(HELD_BOOK_PIECES_PER_FOLD_PIECE)
-    }
-
     /// Market time the marks may fold this pass.
     pub(crate) fn marks_ms(self, rungs: (i64, i64)) -> i64 {
         Self::piece_ms(rungs).saturating_mul(i64::try_from(self.pieces.max(1)).unwrap_or(i64::MAX))
-    }
-
-    /// Market time the book may read this pass.
-    pub(crate) fn book_ms(self, rungs: (i64, i64)) -> i64 {
-        let pieces = Self::book_pieces(self.pieces);
-        Self::piece_ms(rungs).saturating_mul(i64::try_from(pieces).unwrap_or(i64::MAX))
     }
 }
 
@@ -354,16 +340,26 @@ pub fn project_past_tape(
     dots: Option<&VolumeDots>,
     lead: (i64, bool),
 ) -> Option<PastTape> {
+    let end = (end_ms, window_ms, reference_ms);
     continue_past_tape(
         history,
         bars,
-        (end_ms, window_ms, reference_ms),
+        end,
         (prices, prices),
         settled,
         dots,
         lead,
         None,
-        &mut BookRead::new(None, &mut || None),
+        |blocks| {
+            Arc::new(read_book(
+                history,
+                &mut ChunkTiles::default(),
+                blocks,
+                lead,
+                window_ms,
+                (prices, settled.effective_grouping),
+            ))
+        },
         None,
     )
     .map(|(tape, ..)| tape)
@@ -371,13 +367,12 @@ pub fn project_past_tape(
 
 /// [`project_past_tape`], copying from `previous`, the held tape and what
 /// its marks were folded from, every cell and mark a fold would give the
-/// same (`past_fold.rs`), its book read through `reads` (`past_book.rs`).
-/// With volume dots, also what this fold read and did. The marks are
+/// same (`past_fold.rs`), beside the book `heat` reads over the blocks it is
+/// handed. With volume dots, also what this fold read and did. The marks are
 /// folded on `prices.0`, the book read on `prices.1`. With a `step`, the
-/// marks and book stop where its pieces run out, counted from where what
-/// they copy or go on from ends: the marks nearest the tape's edge first,
-/// the book from the blocks' start. A tape that stopped short is the next
-/// step's to go on from; drawn, only beside the book nearest its edge.
+/// marks stop where its pieces run out, counted from where what they copy
+/// ends, those nearest the tape's edge first: a tape that stopped short is
+/// the next step's to go on from.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn continue_past_tape(
     history: &LiquidityHistory,
@@ -388,7 +383,7 @@ pub(crate) fn continue_past_tape(
     dots: Option<&VolumeDots>,
     lead: (i64, bool),
     previous: Option<(&PastTape, &PastFold)>,
-    reads: &mut BookRead<'_>,
+    heat: impl FnOnce((i64, i64)) -> Arc<PastHeat>,
     step: Option<FoldStep<'_>>,
 ) -> Option<(PastTape, Option<HeldFold>, FoldPass)> {
     let latest = history.latest_ms()?;
@@ -396,8 +391,7 @@ pub(crate) fn continue_past_tape(
     let window_ms = window_ms.max(1);
     let rungs = rungs_of(dots);
     let (block_ms, from_ms, until_ms) = past_span(end_ms, window_ms, rungs.0);
-    let piece_ms = FoldStep::piece_ms(rungs);
-    let (projection, held, marks) = match dots {
+    let (projection, held, pass) = match dots {
         Some(dots) => {
             let (projection, read, outcome, marks) = past_marks(
                 history,
@@ -427,29 +421,6 @@ pub(crate) fn continue_past_tape(
             FoldPass::default(),
         ),
     };
-    // The book is read on every fold: its trail, lines and gaps move with
-    // the book wherever the blocks reach it ([`PastTape::reused_at`] keeps
-    // it while they cannot), going on from its last read where it can.
-    let (heat, (_, read_through)) = reads.read(
-        history,
-        (from_ms, until_ms),
-        lead,
-        book_prices,
-        settled.effective_grouping,
-        step.map(|step| step.book_ms(rungs)),
-    );
-    let read_until = read_through.unwrap_or(until_ms);
-    let recorded_until = history
-        .latest_book_ms()
-        .map_or(from_ms, |latest| latest.min(until_ms));
-    // The marks' pieces are the pass's measure; the book only keeps the
-    // tape from being whole until it is read too.
-    let pass = FoldPass {
-        folded: marks.folded,
-        pending: marks
-            .pending
-            .max(pieces(recorded_until - read_until, piece_ms)),
-    };
     Some((
         PastTape {
             end_ms,
@@ -461,7 +432,7 @@ pub(crate) fn continue_past_tape(
             retained_from_ms: history.tape_retained_from_ms(),
             rungs,
             projection,
-            heat,
+            heat: heat((from_ms, until_ms)),
         },
         held,
         pass,

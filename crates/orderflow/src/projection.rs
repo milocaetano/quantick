@@ -71,7 +71,7 @@ pub use model::{
     SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size,
 };
 pub use native_cells::{CellRun, NativeCells};
-pub(crate) use past_book::{BookRead, HeldBook, PastBook, read_near_end};
+pub(crate) use past_book::read_book;
 pub(crate) use past_fold::{HeldFold, PastFold};
 pub use past_heat::{
     FadingHeat, HELD_CROSSFADE_FRAMES, HeldHeat, PastHeat, PlacedPastHeat, project_past_heat,

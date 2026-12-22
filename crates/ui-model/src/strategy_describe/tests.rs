@@ -1,7 +1,7 @@
 use super::*;
 use quantick_session::script_strategies::ScriptPlacement;
 
-fn context() -> Arc<Context> {
+pub(super) fn context() -> Arc<Context> {
     Arc::new(Context {
         workspace: quantick_workspace::lifetime::WorkspaceId(7),
         tab: 11,
@@ -183,7 +183,7 @@ fn only_current_valid_drafts_are_saveable() {
     assert!(!matches(&live));
     let save = Command::Save {
         revision: second.revision,
-        id: "mine.pine".into(),
+        id: "mine.js".into(),
     };
     assert!(matches!(
         update(&mut state, Intent::Command(save.clone())),
@@ -197,11 +197,11 @@ fn only_current_valid_drafts_are_saveable() {
         &mut state,
         Intent::Saved {
             revision: second.revision,
-            result: Ok("mine.pine".into()),
+            result: Ok("mine.js".into()),
         },
     );
     assert_eq!(update(&mut state, Intent::Command(save)), Effects::None);
-    assert_eq!(state.status.saved_id.as_deref(), Some("mine.pine"));
+    assert_eq!(state.status.saved_id.as_deref(), Some("mine.js"));
     update(&mut state, Intent::Opened(context()));
     let third = submit(&mut state, "cancel");
     update(

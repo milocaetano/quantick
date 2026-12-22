@@ -259,9 +259,9 @@ fn a_pan_step_after_new_prints_over_the_book_continues_the_held_fold() {
     );
 }
 
-/// With the tape's book drawn, a pan step after a delta reads only what the
-/// book recorded since its last read: the held book goes on from there
-/// (`projection/tape/held/past_book.rs`) at a fraction of what reading it costs. So it
+/// With the tape's book drawn, a pan step after a delta builds only chunks
+/// the book sealed since: the held book is placed from the ones already read
+/// (`projection/tape/held/past_book.rs`). So it
 /// does in a session past retention, every delta truncating the history
 /// behind the held window, a bid in the window resting since before the
 /// cutoff: the tapes' folds go on across the cut too, as it lies before what
@@ -305,8 +305,8 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         .set_tape_end(Some(session.latest_ms - PAN_MS));
     let hold_bytes = step(session);
     let only_the_hold_read = BTreeMap::from([(TapeRefold::Unsealed, 1)]);
-    // The hold reads its book in pieces, each going on from the last.
-    let hold_reads = session.engine.published().rebuilds.held_book_continued;
+    let hold_tiles = session.engine.published().rebuilds.tape_tiles_built;
+    let hold_book_ms = session.engine.history.latest_book_ms().unwrap();
     let mut settled = session.engine.published().rebuilds.settled.clone();
     let mut budgeted = 0;
     for pan in 2..=PANS + 1 {
@@ -317,16 +317,12 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         let bytes = step(session);
         let rebuilds = session.engine.published().rebuilds;
         println!("{case}: new-book tape pan step {pan}: {bytes} bytes (hold {hold_bytes})");
-        assert_eq!(
-            (
-                rebuilds.held_book_reread.clone(),
-                rebuilds.held_book_continued
-            ),
-            (
-                only_the_hold_read.clone(),
-                hold_reads + u64::try_from(pan - 1).unwrap()
-            ),
-            "{case}: pan step {pan} goes on from the book's last read"
+        let book_ms = session.engine.history.latest_book_ms().unwrap();
+        let passed = book_ms.div_euclid(30_000) - hold_book_ms.div_euclid(30_000);
+        assert!(
+            rebuilds.tape_tiles_built - hold_tiles <= passed as u64,
+            "{case}: pan step {pan} built {} tiles, {passed} chunks passed",
+            rebuilds.tape_tiles_built - hold_tiles
         );
         // A bar closing rebuilds the settled half, whatever the tape does.
         let stood = rebuilds.settled == settled;
@@ -380,4 +376,41 @@ fn goes_on_reading_the_held_book(case: &str, session: &mut Session, truncated: b
         Some(&*continued),
         "{case}: a continued held tape and book are what a fresh fold draws"
     );
+}
+
+/// A held tape dragged back and forth over time already read builds no tile
+/// while the live lane reads beside it: on the widest window, and once the
+/// price zooms left behind fill the store.
+#[test]
+fn a_drag_over_read_time_beside_the_live_lane_builds_no_tile() {
+    for (case, minutes, window_min, zooms) in [
+        ("the widest window", 75, 30, &[150][..]),
+        ("after two zooms", 50, 15, &[330, 700, 150][..]),
+    ] {
+        let mut session = session(minutes, false, window_min * 60_000);
+        let bars = session.bars.len();
+        let mut step = |end_back_ms: i64, half_height: i64| {
+            session.delta();
+            let mut ask = request(&session, bars - 1, bars, 2);
+            ask.price_range = ((MID - half_height) as f64, (MID + half_height) as f64);
+            let engine = &mut session.engine;
+            let before = engine.published().rebuilds.tape_tiles_built;
+            engine.set_tape_end(Some(session.latest_ms - end_back_ms));
+            engine.project_held(&ask, SettledAge::Recent);
+            engine.published().rebuilds.tape_tiles_built - before
+        };
+        let ends = [2 * 60_000, (window_min + 5) * 60_000];
+        for &zoom in zooms {
+            for end in ends {
+                step(end, zoom);
+            }
+        }
+        let zoom = zooms[zooms.len() - 1];
+        let built: Vec<u64> = (0..6).map(|at| step(ends[at % 2], zoom)).collect();
+        // The book may pass one chunk's end meanwhile.
+        assert!(
+            built.iter().sum::<u64>() <= 1,
+            "{case}: tiles built a step {built:?}"
+        );
+    }
 }
