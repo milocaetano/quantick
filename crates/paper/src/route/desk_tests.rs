@@ -889,3 +889,52 @@ fn a_broker_route_snaps_the_hand_to_the_instrument_tick() {
         "the simulator is unchanged"
     );
 }
+
+/// A broker route with a known tick counts every tick in that tick: a
+/// 10-tick bracket on WIN (tick 5) rests 50 points away, not 10, and the
+/// ruler walks in fives. The simulator keeps the tape's one point.
+#[test]
+fn a_broker_route_counts_ticks_in_the_instrument_tick() {
+    use crate::order_strategies::{OrderStrategy, StrategyRow};
+    let ten_ticks = OrderStrategy {
+        name: "ten".to_owned(),
+        rows: vec![StrategyRow {
+            share_percent: Decimal::ONE_HUNDRED,
+            gain_ticks: Some(10),
+            loss_ticks: Some(10),
+        }],
+    };
+    let (_desk, mut tabs, _script) = armed(TradeMode::Real);
+    for (tab, route, tick, stop, target) in [
+        (1, Route::Real, 5, 172_090, 172_190),
+        (2, Route::Sim, 1, 172_130, 172_150),
+    ] {
+        let account = tabs.accounts.get_mut(&tab).expect("both tabs");
+        assert_eq!(account.route_kind(), route);
+        account.seed(&print(0, 172_140));
+        account.set_price_tick(Some(Decimal::from(5)));
+        account.set_order_strategies(vec![ten_ticks.clone()], Some("ten"));
+        assert_eq!(account.tick(), Decimal::from(tick), "{route:?}: one tick");
+        let bracket = account.aim_bracket(
+            Side::Buy,
+            Decimal::from(172_140),
+            Decimal::ONE,
+            Bracket::none(),
+            &crate::account::AccountEnv::default(),
+        );
+        let leg = bracket.parts().next().copied().expect("one leg");
+        assert_eq!(leg.stop_loss, Some(Decimal::from(stop)), "{route:?}: stop");
+        assert_eq!(
+            leg.take_profit,
+            Some(Decimal::from(target)),
+            "{route:?}: target"
+        );
+        // Half a basis point of 20000 is one point: below a tick, so one tick.
+        account.seed(&print(1, 20_000));
+        assert_eq!(
+            account.derived_ruler_step(),
+            Decimal::from(tick),
+            "{route:?}: ruler step"
+        );
+    }
+}

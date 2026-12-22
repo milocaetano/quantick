@@ -282,7 +282,7 @@ fn tab_paper_snapshot(tab_id: u64, tab: &dyn SessionTab) -> TabPaperSnapshot {
             .and_then(|strategy| strategy.validate().err())
             .map(|error| error.advice().to_owned()),
         ruler_ticks: desk.ruler_ticks(),
-        tick_size: canonical_decimal(account.tick_size()),
+        tick_size: canonical_decimal(account.tick()),
         risk_state: risk_state.code().to_owned(),
         risk_quantity: risk_state.derived_quantity().map(canonical_decimal),
         risk_amount: risk_amount
