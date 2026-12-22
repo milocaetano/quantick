@@ -98,8 +98,9 @@ const HEATS: [Heat; 4] = [
 ];
 
 /// The share of a bar's bubbles one paint may change: a crossfade moves a
-/// tenth of both looks.
-const JUMP: f32 = 0.25;
+/// tenth of both looks, and a third look asked for mid-fade takes over the
+/// second's share at once, half at most.
+const JUMP: f32 = 0.5;
 
 struct NoRebuilds;
 
@@ -477,7 +478,7 @@ fn pixel(layers: &[SceneLayer], canvas: [u8; 4], at: [f32; 2]) -> [f32; 3] {
     let mut blend = |over: [u8; 4]| {
         let left = 1.0 - f32::from(over[3]) / 255.0;
         for (under, over) in under.iter_mut().zip(over) {
-            *under = f32::from(over) + *under * left;
+            *under = (f32::from(over) + *under * left).min(255.0);
         }
     };
     for layer in layers {
@@ -559,7 +560,7 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
 
 /// One event on one pane: `(paints judged, broken paints, the first broken)`.
 fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<String>) {
-    let mut drawn = BTreeSet::new();
+    let (mut drawn, mut went_on) = (BTreeSet::new(), BTreeSet::new());
     let (mut judged, mut broken, mut first) = (0, 0, None);
     let mut last = pane.paint();
     drawn.extend(last.bubbles.iter().copied());
@@ -572,6 +573,10 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
     for (paint, step) in paints.enumerate() {
         pane.step(step);
         let (seen, settles) = (pane.paint(), pane.settles_on());
+        // The worker's frame drawn by itself: an axis the worker walked
+        // through late may leave it on other rows than a fresh pane's.
+        let own = pane.published.clone().expect("a frame");
+        let own = see(&pane.view, &pane.config, &own, &KeptScreen::default());
         judged += 1;
         let restyled = matches!(
             step,
@@ -581,8 +586,16 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
             .filter_map(|(slot, &settled)| {
                 let shown = seen.ink.get(slot).copied().unwrap_or(0.0);
                 let before = last.ink.get(slot).copied().unwrap_or(f32::MAX);
-                let blank = shown < BLANK * settled;
-                let flash = !restyled && shown > FLASH * settled.max(before) + 2.0;
+                let theirs = own.ink.get(slot).copied().unwrap_or(0.0);
+                // The worker's newest bar went on since: it stands as drawn,
+                // then goes from that to what it closed on.
+                if *slot == seen.forming && theirs > 0.0 && shown > 0.9 * theirs {
+                    went_on.insert(*slot);
+                } else if pane.kept.fading_at(*slot).is_none() {
+                    went_on.remove(slot);
+                }
+                let blank = shown < BLANK * settled && !went_on.contains(slot);
+                let flash = !restyled && shown > FLASH * settled.max(before).max(theirs) + 2.0;
                 (blank || flash)
                     .then(|| format!("bar {slot} {shown:.0} of {settled:.0}, {before:.0} before"))
             })
@@ -673,8 +686,29 @@ fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
             error_class: "test",
         },
     };
+    // A whole price level pulled that no print explains.
+    let next = 11 + 2 * OPEN_BARS as u64 - 1;
+    let update = |id: u64, at_ms: i64, quantity: i64| quantick_orderbook::DepthEvent::Update {
+        symbol: "TEST".to_owned(),
+        generation: 1,
+        event_time_ms: BAR_MS * OPEN_BARS as i64 + at_ms,
+        delta: quantick_orderbook::BookDelta::new(
+            id,
+            id,
+            (11..=20)
+                .map(|ticks| btc().level(-ticks, quantity))
+                .collect(),
+            vec![],
+        ),
+    };
+    pane.config.min_unattributed_reduction = 0.0;
+    pane.config.min_unattributed_pull_share = 0.0;
+    pane.configure();
     // Wide enough for the reductions no print explains.
     pane.step(Step::PxPerBar(13.0));
+    for (id, at_ms, quantity) in [(next, 700, 1), (next + 1, 900, 2)] {
+        (pane.engine).handle_depth_event_at(update(id, at_ms, quantity), 0);
+    }
     pane.engine.handle_depth_event_at(lost, 0);
     for _ in 0..3 {
         pane.step(Step::NewBar);
@@ -688,19 +722,6 @@ fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
     }
     // The frame of the past, drawn on the newest bars.
     pane.view.viewport = on_newest;
-    println!(
-        "DBG events {}",
-        pane.kept
-            .marks(70..104)
-            .iter()
-            .map(|k| k.projection.liquidity_events.len())
-            .sum::<usize>()
-    );
-    for k in pane.kept.marks(70..104) {
-        for e in k.projection.liquidity_events.iter().take(3) {
-            println!("DBG {e:?}");
-        }
-    }
     pane.reading = Some((
         Arc::clone(pane.published.as_ref().expect("a frame")),
         usize::MAX,
@@ -719,54 +740,6 @@ fn every_layer_the_screen_keeps_is_painted_on_bars_the_frame_lacks() {
         if layer.kept_by() == KeptBy::Screen && !own {
             let painted = (seen.iter()).any(|(named, at)| *named == layer && !at.prims.is_empty());
             assert!(painted, "{layer:?} is not kept");
-        }
-    }
-}
-
-#[test]
-fn zz_debug() {
-    for heat in [HEATS[0], HEATS[1]] {
-        let mut pane = Pane::open((btc(), 2, (200.0, true), DARK), Look::Prints, heat);
-        for step in [
-            Step::Wait,
-            Step::Wait,
-            Step::NewBar,
-            Step::Wait,
-            Step::Wait,
-            Step::Wait,
-            Step::Wait,
-            Step::Wait,
-        ] {
-            pane.step(step);
-            let seen = pane.paint();
-            let set = pane.settles_on();
-            let show = |s: &Seen| {
-                s.ink
-                    .iter()
-                    .rev()
-                    .take(4)
-                    .map(|(k, v)| format!("{k}:{v:.0}"))
-                    .collect::<Vec<_>>()
-            };
-            println!("DBG {:?} settle {:?}", show(&seen), show(&set));
-        }
-        let f = pane.published.clone().unwrap();
-        println!(
-            "DBG frame first {} slots {} edge {:?} now_x {:?} newest {}",
-            f.first_bar_index, f.slot_count, f.live_edge, f.projection.live_now_x, f.on_newest_bar
-        );
-        let n = f.slot_count as f64;
-        for c in f.projection.cells.iter().take(8) {
-            println!(
-                "DBG cell {:.3}..{:.3} y {:.3} cur {} int {:.2} a {:.2} lead {:?}",
-                c.x0 * n,
-                c.x1 * n,
-                c.y0,
-                c.current_book,
-                c.intensity,
-                c.alpha,
-                c.lead_span
-            );
         }
     }
 }

@@ -4,13 +4,13 @@
 
 use std::ops::Range;
 
+use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::Quads;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::kept_screen::{BarPicture, KeptMarks, KeptScreen, Shows};
 use quantick_orderflow::projection::MarketTransform;
 
 use super::heatmap::push_heat_cell;
-use super::rgba;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 
@@ -94,18 +94,24 @@ pub(super) fn hand_over(
     }
     let (layout, history) = (on.0, on.0.history_rect());
     let [red, green, blue, _] = style.canvas_background;
-    let mut faded = style.clone();
+    let canvas = PremultipliedRgba::from_rgb(red, green, blue);
     for slot in shown {
         let Some(replaced) = kept.fading_at(slot) else {
             continue;
         };
-        let veil = rgba([red, green, blue], replaced.weight);
+        // Scaled as painted: a colour given less alpha before it is
+        // premultiplied adds light, and the bar would flash mid-change.
+        let veil = canvas.gamma_multiply(replaced.weight);
         let left = layout.slot_edge_x(slot).max(history.left);
         let right = layout.slot_edge_x(slot + 1).min(history.right);
         mesh.gradient_rect([left, history.top, right, history.bottom], veil, veil);
         if let Some(old) = replaced.old {
-            faded.heat_opacity = style.heat_opacity * replaced.weight;
-            paint(mesh, old, slot..slot + 1, on, &faded, false);
+            let from = mesh.0.len();
+            paint(mesh, old, slot..slot + 1, on, style, false);
+            for quad in &mut mesh.0[from..] {
+                quad.left = quad.left.gamma_multiply(replaced.weight);
+                quad.right = quad.right.gamma_multiply(replaced.weight);
+            }
         }
     }
 }

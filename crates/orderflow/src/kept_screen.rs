@@ -264,6 +264,22 @@ impl BarPicture {
         let Some(side) = self.carry else {
             return self.held_bands();
         };
+        let whole = |cell: &HeatmapCell| HeatmapCell {
+            x0: 0.0,
+            x1: 1.0,
+            current_book: false,
+            ..cell.clone()
+        };
+        // Past a live frame's newest bar the pane shows the book standing
+        // now, at its own strength.
+        let live = side == Side::Newer && self.forming && self.frame.current_book_live;
+        if live {
+            let cells = self.frame.projection.cells.iter();
+            let standing: Vec<_> = cells.filter(|cell| cell.current_book).map(whole).collect();
+            if !standing.is_empty() {
+                return standing.into();
+            }
+        }
         let held = self.held_bands();
         let newest = self.newest_x(&held);
         (held.iter())
@@ -271,7 +287,13 @@ impl BarPicture {
                 Side::Newer => cell.x1 >= newest - EDGE_EPSILON,
                 Side::Older => cell.x0 <= EDGE_EPSILON,
             })
-            .map(|cell| cell.carried_over((0.0, 1.0)))
+            .map(|cell| {
+                if live {
+                    whole(cell)
+                } else {
+                    cell.carried_over((0.0, 1.0))
+                }
+            })
             .collect::<Vec<_>>()
             .into()
     }
@@ -669,7 +691,11 @@ impl KeptScreen {
             }
             let mut left = HELD_CROSSFADE_FRAMES;
             if let Some(mid) = self.fades.get_mut(bar) {
-                if mid.left > STILL_THE_OLD {
+                // Marks back as they were fade back in instead of standing up.
+                let returned = changed.marks
+                    && mid.changed.marks
+                    && (mid.drew()).is_some_and(|old| old.marks == now.marks);
+                if mid.left > STILL_THE_OLD && !returned {
                     mid.changed.heat |= changed.heat;
                     mid.changed.marks |= changed.marks;
                     continue;
@@ -897,7 +923,7 @@ fn replaced(was: &BarPicture, now: &BarPicture, axis: (f64, f64), restyled: bool
         // The bar that just opened, which the live book was carried onto.
         (Some(Side::Newer), None)
             if was.frame.on_newest_bar
-                && now.tile.is_none()
+                && now.forming
                 && !restyled
                 && was.index + 1 == bar_slots(&was.frame) =>
         {
