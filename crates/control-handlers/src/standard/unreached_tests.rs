@@ -21,14 +21,12 @@ use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
 use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, BubbleTheme, TickSpherePane};
 use crate::bubble_scale::{BubbleScalePane, BubbleScalePort};
 use crate::chart::{ChartPort, ChartTab, ChartTabPane};
-use crate::feed_source::{FeedLens, FeedSnapshot};
+use crate::feed_source::FeedSnapshot;
 use crate::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
-use crate::interaction::InteractionLens;
 use crate::market_tab::{
     DrawingGestures, FeedSelection, LentTab, MarketTab, MarketTabOwner, RecoveredFeed,
 };
 use crate::orderflow::{OrderflowPaneEntry, OrderflowPort, PanelVisit};
-use crate::scene::SceneLens;
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
 use crate::workspace::{
@@ -53,19 +51,13 @@ impl BuiltBy for Unreached {
     };
 }
 
-impl SceneLens<Unreached> for Unreached {
+impl crate::standard::WindowLens<Unreached> for Unreached {
     fn scene(host: &Unreached) -> SceneSnapshot {
         match *host {}
     }
-}
-
-impl FeedLens<Unreached> for Unreached {
     fn feed(host: &Unreached, _: Option<i64>) -> FeedSnapshot {
         match *host {}
     }
-}
-
-impl InteractionLens<Unreached> for Unreached {
     fn cursor(host: &Unreached) -> CursorSnapshot {
         match *host {}
     }

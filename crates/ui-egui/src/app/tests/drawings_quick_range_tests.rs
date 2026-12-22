@@ -259,10 +259,8 @@ fn quick_range_serialization_failure_keeps_range_without_refusal_toast() {
     );
     assert!(app.active_tab().drawing_pane().drawings.items().is_empty());
     assert!(app.surfaces.toast.model_state.message().is_none());
-    let retry = app
-        .surfaces
-        .drawing_chrome
-        .quick_range()
+    let mut quick_range = app.surfaces.drawing_chrome.quick_range();
+    let retry = quick_range
         .convert(QuickRangeAction::Profile)
         .expect("serialization refusal restores the same range to Ready");
     app.surfaces
@@ -283,12 +281,8 @@ fn quick_range_action_refusal_finishes_the_token_and_explains_the_retry() {
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let (_, start, end) = quick_range_ends(&app);
     drag_quick_range(&mut app, &ctx, start, end);
-    let placement = app
-        .surfaces
-        .drawing_chrome
-        .quick_range()
-        .convert(QuickRangeAction::Profile)
-        .unwrap();
+    let mut quick_range = app.surfaces.drawing_chrome.quick_range();
+    let placement = quick_range.convert(QuickRangeAction::Profile).unwrap();
     app.active_tab_mut().flow_pane.rebuild_bars();
     app.surfaces.toast.model_state = Default::default();
     resolve_drawing_response(
@@ -442,10 +436,8 @@ fn drawing_controller_registered_conversion_precedes_ordinary_deletion() {
     run_frame(&mut app, &ctx);
     // The same owner command the real button calls, after a real range drag.
     // Full-frame clicked conversion remains covered by the existing UI cases.
-    let request = app
-        .surfaces
-        .drawing_chrome
-        .quick_range()
+    let mut quick_range = app.surfaces.drawing_chrome.quick_range();
+    let request = quick_range
         .convert(QuickRangeAction::Retracement)
         .expect("the ready range emits a conversion request");
     let mut ask = crate::surfaces::drawing_chrome::DrawingChromeAsk {

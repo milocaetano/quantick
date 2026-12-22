@@ -181,7 +181,8 @@ fn a_double_click_on_a_note_opens_its_editor_again() {
     h.step();
     step_events(&mut h, vec![egui::Event::Text("swing high".to_owned())]);
     let app = h.state_mut();
-    (app.surfaces.drawing_chrome).commit_inline_text(&mut app.runtime.tabs);
+    let chrome = &mut app.surfaces.drawing_chrome;
+    chrome.edit().commit_inline_text(&mut app.runtime.tabs);
     h.step();
     assert_eq!(
         h.state().surfaces.drawing_chrome.inline_text_editing(),
@@ -274,7 +275,7 @@ fn the_text_note_hook_opens_the_editor_without_a_click() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
-    app.surfaces.drawing_chrome.set_pending_text_note(true);
+    edit_chrome(&mut app).set_pending_text_note(true);
     run_frame(&mut app, &ctx);
     let index = app
         .surfaces
