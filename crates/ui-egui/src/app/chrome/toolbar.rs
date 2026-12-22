@@ -8,6 +8,7 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
+use quantick_session::window_act::WindowAct;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
 
@@ -156,11 +157,11 @@ impl QuantickApp {
             }
             return;
         }
-        if let Some(act) = action.window_act() {
-            _ = hand_calls::window_act(self.as_window(), act);
-            return;
-        }
         match action {
+            // No call fetches older candles: this one reaches the tab's owner.
+            ToolbarAction::LoadOlderCandles => {
+                _ = hand_calls::window_act(self.as_window(), WindowAct::LoadOlderCandles);
+            }
             ToolbarAction::DealRecording(action) => deal_recording(self, action),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);
@@ -173,7 +174,9 @@ impl QuantickApp {
             // `ChartPane::add_indicator`, where every restore would unfold it.
             ToolbarAction::AddNative(_)
             | ToolbarAction::ToggleIndicatorHidden(_)
-            | ToolbarAction::RemoveIndicator(_) => match toolbar_act(&mut self.runtime, &action) {
+            | ToolbarAction::RemoveIndicator(_)
+            | ToolbarAction::AddScriptIndicator(_) => match toolbar_act(&mut self.runtime, &action)
+            {
                 Some(Ok(call)) => {
                     let window = self.as_window();
                     let answer = window.invoke(call);
@@ -185,9 +188,6 @@ impl QuantickApp {
                 Some(Err(edit)) => self.indicator_wiring().apply_indicator_edit(edit),
                 None => {}
             },
-            ToolbarAction::AddScriptIndicator(index) => {
-                self.indicator_wiring().add_library_script_at(index);
-            }
             // Ran above, or a menu toggle the toolbar's draw carries out.
             _ => {}
         }

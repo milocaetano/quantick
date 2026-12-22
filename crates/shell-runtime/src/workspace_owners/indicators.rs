@@ -56,18 +56,6 @@ pub fn apply_settings_change<S: TabShell + 'static, C: LayoutChrome<S>>(
     }
 }
 
-/// Attach library script `index` to the focused pane, its legend open: the
-/// toolbar's pick and `indicator.script_editor.set`'s add share it.
-pub fn add_library_script<S: TabShell + 'static, C: LayoutChrome<S>>(
-    runtime: &mut WorkspaceRuntime<S>,
-    chrome: C,
-    index: usize,
-) {
-    if let Some(edit) = ops::add_library_script_at(runtime, index) {
-        apply_indicator_edit(runtime, chrome, edit);
-    }
-}
-
 /// The script editor's host: its state and validation, the library and
 /// registry, the panes a saved script reloads.
 pub struct ScriptEditorHost<'a, S: TabShell + 'static> {
@@ -161,8 +149,10 @@ where
         Ok(())
     }
     fn add_library_script(&mut self, id: &str) -> Result<(), IndicatorRefusal> {
-        if let Some(index) = ops::library_script_to_add(self.runtime, id)? {
-            add_library_script(self.runtime, &mut self.chrome, index);
+        if let Some(index) = ops::library_script_to_add(self.runtime, id)?
+            && let Some(edit) = ops::add_library_script_at(self.runtime, index)
+        {
+            apply_indicator_edit(self.runtime, &mut self.chrome, edit);
         }
         Ok(())
     }

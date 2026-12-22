@@ -3257,6 +3257,7 @@ dependencies = [
  "quantick-sources",
  "quantick-test-support",
  "quantick-trading",
+ "quantick-workspace",
  "rust_decimal",
  "serde",
  "serde_json",

@@ -79,14 +79,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ReportInput {
                         "at most five source selectors are allowed",
                     ));
                 }
-                let sources = sources.map(|sources| {
-                    sources.into_iter().fold(
-                        quantick_paper::report::SourceSelection::default(),
-                        |selection, source| {
-                            selection.union(crate::journal_sessions::source_filter(source))
-                        },
-                    )
-                });
+                let sources = sources.map(crate::journal_sessions::union_of);
                 report(desk, "sources", sources.map(ReportChange::Sources), tz)?
             }
             ReportInput::Inspect {} => report(desk, "inspect", None, tz)?,

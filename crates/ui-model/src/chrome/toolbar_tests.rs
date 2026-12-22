@@ -39,7 +39,7 @@ fn each_capsule_button_names_its_workspace_command_and_no_other_action_does() {
 }
 
 #[test]
-fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
+fn each_trade_and_window_button_names_its_command_or_call_and_no_other_action_does() {
     use ToolbarAction as A;
     use serde_json::json;
     let call = |id: &'static str, input| Some((id, input));
@@ -50,37 +50,35 @@ fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
         )
     };
     let rows = [
-        (A::PaperBuy, market("buy"), None),
-        (A::PaperSell, market("sell"), None),
-        (A::PaperClose, call("trade.position.close", json!({})), None),
-        (
-            A::PaperReverse,
-            call("trade.position.reverse", json!({})),
-            None,
-        ),
-        (A::LockNow, call("trade.lock.lock_now", json!({})), None),
-        (A::ToggleDock, None, Some(WindowAct::ToggleDock)),
+        (A::PaperBuy, market("buy")),
+        (A::PaperSell, market("sell")),
+        (A::PaperClose, call("trade.position.close", json!({}))),
+        (A::PaperReverse, call("trade.position.reverse", json!({}))),
+        (A::LockNow, call("trade.lock.lock_now", json!({}))),
+        (A::ToggleDock, call("dock.toggle", json!({}))),
         (
             A::OpenIndicatorSettings(7),
-            None,
-            Some(WindowAct::OpenIndicatorSettings(7)),
+            call("indicator.settings.open", json!({ "slot": "7" })),
         ),
-        (A::OpenDiscipline, None, Some(WindowAct::Open("discipline"))),
+        (
+            A::OpenDiscipline,
+            call("window.open", json!({ "id": "discipline" })),
+        ),
         // Opens the Trading tab and presses the route list: its own arm.
-        (A::OpenAccountList, None, None),
-        (A::SaveWorkspace, None, None),
-        (A::AddNative("native.ema"), None, None),
-        (A::LoadOlderCandles, None, Some(WindowAct::LoadOlderCandles)),
+        (A::OpenAccountList, None),
+        (A::SaveWorkspace, None),
+        (A::AddNative("native.ema"), None),
+        // No call fetches them: the window hands the act to its owner.
+        (A::LoadOlderCandles, None),
     ];
-    for (action, trade, act) in rows {
-        let invoked = action.invoke().map(|call| (call.id, call.input));
-        assert_eq!(invoked, trade, "{action:?} call");
-        assert_eq!(action.window_act(), act, "{action:?} window act");
+    for (action, call) in rows {
+        let named = action.invoke().map(|call| (call.id, call.input));
+        assert_eq!(named, call, "{action:?} call");
     }
 }
 
 #[test]
-fn the_history_button_invokes_its_calls_and_older_candles_stay_a_window_act() {
+fn the_history_button_invokes_its_calls() {
     use quantick_control_wire::history::{CANCEL_COMMAND, LOAD_COMMAND};
     use serde_json::json;
     let reach = HistoryReach::Hours(2);
@@ -90,8 +88,6 @@ fn the_history_button_invokes_its_calls_and_older_candles_stay_a_window_act() {
         (press.id, press.input),
         (LOAD_COMMAND.id, json!({ "reach": "hours:2" }))
     );
-    let older = Some(WindowAct::LoadOlderCandles);
-    assert_eq!(ToolbarAction::LoadOlderCandles.window_act(), older);
     let cancel = ToolbarAction::CancelHistory
         .invoke()
         .expect("a cancel is a call");

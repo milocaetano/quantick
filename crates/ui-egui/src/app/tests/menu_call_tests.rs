@@ -127,11 +127,14 @@ fn refused(act: impl FnOnce(&mut QuantickApp)) -> Option<String> {
 fn acts_that_never_toast_a_refusal_stay_silent() {
     use crate::app::{control_host::close_widget, drawing_magnet::flip_rail_magnet};
     use crate::replay_view::ReplayAction::{Close, Control};
-    use ToolbarAction::{CancelHistory, LoadHistory, SetLayout, SwitchMarket, ToggleDock};
+    use ToolbarAction::{CancelHistory, LoadHistory, OpenDiscipline, OpenIndicatorSettings};
+    use ToolbarAction::{SetLayout, SwitchMarket, ToggleDock};
     use quantick_sources::history_reach::HistoryReach::Hours;
     let preset = SetLayout(&LAYOUT_PRESETS[2]);
     let load = LoadHistory(Hours(2));
-    for action in [preset, load, CancelHistory, SwitchMarket, ToggleDock] {
+    let calls = [preset, load, CancelHistory, SwitchMarket];
+    let windows = [ToggleDock, OpenIndicatorSettings(7), OpenDiscipline];
+    for action in calls.into_iter().chain(windows) {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast, None, "{action:?}");
     }

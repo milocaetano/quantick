@@ -11,8 +11,9 @@
 //! the bar's own time, and placed by the painter, so a drag along the bars
 //! places none. The coverage gaps are never cached. A reduction
 //! id collision (a 64-bit hash) is stepped within one stretch only, where
-//! one sweep stepped it across the window. On a native tape each bar's
-//! reductions are kept beside its heat ([`marks`]). Owner: the
+//! one sweep stepped it across the window. Each bar's bubbles and
+//! reductions are kept beside its heat where bars are independent, else the
+//! window's whole ([`marks`]). Owner: the
 //! settled half's build ([`super::project_settled_grouped`]).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -127,6 +128,8 @@ pub struct HeatBlockStats {
     /// instead of reading them from a block.
     pub closed_mark_bars: u64,
     pub mark_blocks_built: u64,
+    /// Prints the builds read to settle closed bars' bubbles.
+    pub settled_prints_walked: u64,
     /// Bands a build placed: the window's swept bands, and those of each
     /// tile it built. A drag over bars whose tiles stand places none.
     pub cells_placed: u64,
@@ -148,6 +151,9 @@ impl HeatBlockStats {
             mark_blocks_built: self
                 .mark_blocks_built
                 .saturating_sub(earlier.mark_blocks_built),
+            settled_prints_walked: self
+                .settled_prints_walked
+                .saturating_sub(earlier.settled_prints_walked),
             cells_placed: self.cells_placed.saturating_sub(earlier.cells_placed),
             tiles_built: self.tiles_built.saturating_sub(earlier.tiles_built),
         }

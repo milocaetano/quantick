@@ -25,6 +25,8 @@ mod price_pan_tests;
 mod reduction_hold_tests;
 #[path = "engine_settled_blocks_tests.rs"]
 mod settled_blocks_tests;
+#[path = "engine_settled_idle_tests.rs"]
+mod settled_idle_tests;
 #[path = "engine_settled_tiles_tests.rs"]
 mod settled_tiles_tests;
 

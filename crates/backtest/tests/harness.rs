@@ -748,8 +748,8 @@ fn the_backtest_cuts_every_golden_the_chart_cuts() {
             include_str!("../../engine/tests/fixtures/imbalance_t8_expected.csv"),
         ),
     ] {
-        let spec =
-            quantick_backtest::bars::parse_runnable(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let spec = quantick_backtest::bars::parse_configuration(text)
+            .unwrap_or_else(|e| panic!("{text}: {e}"));
         let expected = fixture::parse_bars(expected_csv).expect("expected fixture parses");
         let mut session = synthetic(&tape_of(&["100"]));
         session.trades = fixture::parse_trades(trades_csv).expect("trade fixture parses");
@@ -891,7 +891,7 @@ fn a_renko_session_that_never_shows_its_step_reports_every_print_uncut() {
 /// no bar and reports an empty session as if it had traded nothing.
 #[test]
 #[should_panic(
-    expected = "trades:10 needs the venue's deal counter, which a recorded session does not carry; bars::parse_runnable refuses it before a run"
+    expected = "trades:10 needs the venue's deal counter, which a recorded session does not carry; bars::parse_configuration refuses it before a run"
 )]
 fn a_deal_count_spec_is_refused_by_the_run_itself() {
     let session = synthetic(&tape_of(&["100", "101", "102"]));

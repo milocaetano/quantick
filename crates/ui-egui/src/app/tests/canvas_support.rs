@@ -551,6 +551,14 @@ pub(in crate::app) fn split_state(count: u64) -> (QuantickApp, mpsc::Receiver<Fe
     (h.into_state(), commands)
 }
 
+/// The kinds of the rows the window's journal holds, oldest first.
+pub(super) fn journal_kinds(app: &QuantickApp) -> Vec<String> {
+    let access = app.control.control_access.as_ref().unwrap();
+    let events = access.journal().read(1, 256, 1 << 20).events;
+    let kinds = events.iter().map(|event| event.kind.as_str().to_owned());
+    kinds.collect()
+}
+
 /// `open_second_tab` under kittest: the `+`'s bookkeeping, then one frame.
 pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
     let ends = adopt_second_tab(h.state_mut(), symbol);

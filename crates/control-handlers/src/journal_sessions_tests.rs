@@ -370,7 +370,8 @@ fn the_ledger_view_is_set_and_read_by_name() {
     assert_eq!(
         result["view"],
         json!({
-            "source": "replay", "from": "2026-03-16", "to": "2026-03-17", "search": "#msc",
+            "source": "replay", "sources": ["replay"], "from": "2026-03-16",
+            "to": "2026-03-17", "search": "#msc",
             "folded_sessions": [session().to_string()],
         })
     );
@@ -578,4 +579,43 @@ fn a_pick_on_a_host_that_keeps_no_ledger_is_refused_as_unavailable() {
     .expect_err("no ledger to pick in");
     assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
     assert_eq!(error.context.details.expect("details")["code"], "no_ledger");
+}
+
+#[test]
+fn the_ledger_sources_are_set_as_a_union_by_name() {
+    let mut window = FakeJournal::answering(Err(SessionEditError::Io("unreached".to_owned())));
+    let mut events = events();
+    let mut set = |sources: Value| {
+        run_call::<JournalSourcesInput, _>(
+            &mut window,
+            &mut events,
+            &FakeWindow::assistant(),
+            &json!({ "sources": sources }),
+        )
+        .map(|result| result["view"].clone())
+    };
+    for (row, sources, word, listed) in [
+        (
+            "broker + sim live",
+            json!(["broker", "real"]),
+            "both",
+            json!(["broker", "real"]),
+        ),
+        (
+            "simulator",
+            json!(["simulator"]),
+            "simulator",
+            json!(["real", "replay"]),
+        ),
+        ("none", json!([]), "both", json!([])),
+    ] {
+        let view = set(sources).expect(row);
+        assert_eq!(view["source"], word, "{row}");
+        assert_eq!(view["sources"], listed, "{row}");
+    }
+    let error = set(json!(vec!["real"; 6])).expect_err("too many");
+    assert_eq!(
+        error.context.details,
+        Some(json!({ "code": "invalid_sources" }))
+    );
 }

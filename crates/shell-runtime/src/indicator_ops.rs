@@ -47,11 +47,13 @@ pub fn add_library_script_at<S: TabShell>(
 
 /// The call an agent reaches for an act by hand, or the layout edit no call
 /// expresses, applied by its owner: a hide on a slot that is not saved or not
-/// loaded, a removal of one neither saved nor an operator's overlay.
+/// loaded, a removal of one neither saved nor an operator's overlay, a script
+/// the picker added.
 type CallOrEdit = Result<Invoke, IndicatorEdit>;
 
 /// What toolbar indicator act `action` runs, on the active tab's focused
-/// pane; `None` for any other act. A hide flips what the pane shows now.
+/// pane; `None` when nothing is left to run. A hide flips what the pane shows
+/// now; a script add attaches here, and its edit saves the layout.
 pub fn toolbar_act<S: TabShell>(
     runtime: &mut WorkspaceRuntime<S>,
     action: &ToolbarAction,
@@ -70,6 +72,7 @@ pub fn toolbar_act<S: TabShell>(
             pane_act(runtime, at, LegendAction::ToggleHidden(slot(s)))
         }
         ToolbarAction::RemoveIndicator(s) => pane_act(runtime, at, LegendAction::Remove(slot(s))),
+        ToolbarAction::AddScriptIndicator(i) => add_library_script_at(runtime, i).map(Err),
         _ => None,
     }
 }

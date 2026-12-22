@@ -396,7 +396,7 @@ fn the_aim_is_echoed_in_the_other_pane_of_the_split() {
             // Within half a tick: the aim snaps, the hand does not.
             let echoed = price_at_y(app, other, ys[0]);
             let aimed_price = price_at_y(app, aimed, hand.y);
-            let tick = f64::try_from(app.active_tab().paper.account().tick_size()).unwrap();
+            let tick = f64::try_from(app.active_tab().paper.account().tick()).unwrap();
             assert!(
                 (echoed - aimed_price).abs() <= tick / 2.0 + 1e-6,
                 "{other:?} echoes {echoed}, the hand aims {aimed_price} in {aimed:?} (tick {tick})"

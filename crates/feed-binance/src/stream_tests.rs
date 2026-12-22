@@ -49,7 +49,7 @@ where
     let (connected, _status) = tokio::sync::watch::channel(false);
     let result = tokio::time::timeout(
         Duration::from_secs(5),
-        run_agg_trade_stream(&url, &tx, &mut ContinuityTracker::new(), &connected, IDLE),
+        run_agg_trade_stream(&url, &tx, &connected, IDLE),
     )
     .await
     .expect("the stream neither timed out nor ended");
@@ -99,15 +99,7 @@ async fn live_stream_forwards_a_few_trades() {
     let (connected_tx, _connected_rx) = tokio::sync::watch::channel(false);
     let url = agg_trade_url(BINANCE_WS_BASE, "BTCUSDT");
     let handle = tokio::spawn(async move {
-        let mut tracker = ContinuityTracker::new();
-        run_agg_trade_stream(
-            &url,
-            &tx,
-            &mut tracker,
-            &connected_tx,
-            Duration::from_secs(30),
-        )
-        .await
+        run_agg_trade_stream(&url, &tx, &connected_tx, Duration::from_secs(30)).await
     });
 
     let mut seen = 0;

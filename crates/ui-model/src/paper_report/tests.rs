@@ -1021,7 +1021,7 @@ fn paper_ledger_folds_selection_and_session_edits_delegate_to_domain() {
     Model::update(
         &mut state,
         Intent::Ledger(LedgerIntent::View(LedgerViewChange {
-            source: Some(SourceFilter::Replay),
+            source: Some(SourceFilter::Replay.into()),
             ..Default::default()
         })),
     );
