@@ -310,6 +310,18 @@ impl<'a> Item<'a> {
         })
     }
 
+    /// This session's positions, as [`Self::live`] makes each.
+    #[must_use]
+    pub fn live_all(
+        positions: Vec<Vec<LiveTrade<'a>>>,
+        symbol: &'a str,
+        pnl: SymbolPnl<'a>,
+    ) -> Vec<Self> {
+        (positions.into_iter())
+            .filter_map(|exits| Self::live(exits, symbol, pnl))
+            .collect()
+    }
+
     /// This session's position as a list item on the chart's `symbol`.
     #[must_use]
     pub fn live(exits: Vec<LiveTrade<'a>>, symbol: &'a str, pnl: SymbolPnl<'a>) -> Option<Self> {
@@ -616,6 +628,15 @@ impl LedgerScope {
             "all" => Some(Self::All),
             "" => None,
             symbol => Some(Self::Symbol(symbol.to_owned())),
+        }
+    }
+
+    /// What an empty list says.
+    #[must_use]
+    pub fn empty_headline(&self, chart: &str) -> String {
+        match self.folder(chart) {
+            Some(symbol) if !symbol.is_empty() => format!("No trades for {symbol}."),
+            _ => "No trades in this view yet.".to_owned(),
         }
     }
 

@@ -141,6 +141,18 @@ impl PnlReader<'_> {
         PnlPrimary::ALL.map(|primary| (primary, primary.label(currency)))
     }
 
+    /// The result column's heading for `symbol`: the unit in force and its
+    /// label, and the switch's choices.
+    #[must_use]
+    pub fn heading(&self, symbol: &str) -> (PnlPrimary, String, [(PnlPrimary, String); 3]) {
+        let current = self.primary(symbol);
+        let modes = self.modes(symbol);
+        let label = (modes.iter())
+            .find(|(primary, _)| *primary == current)
+            .map_or_else(|| "P&L".to_owned(), |(_, label)| label.clone());
+        (current, label, modes)
+    }
+
     /// One stored figure of `symbol` (move × quantity) as a row reads it:
     /// the primary figure, then the one that keeps it honest.
     #[must_use]

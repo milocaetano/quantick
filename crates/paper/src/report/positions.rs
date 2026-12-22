@@ -20,3 +20,9 @@ pub fn journal_of(row: &HistoryRow) -> Journal<'_> {
 pub fn of_rows<'a>(rows: impl IntoIterator<Item = &'a HistoryRow>) -> Positions {
     Positions::group(rows.into_iter().map(|row| (journal_of(row), &row.trade)))
 }
+
+/// How many positions one journal's closes are.
+#[must_use]
+pub fn count(trades: &[quantick_trading::ClosedTrade]) -> usize {
+    Positions::group(trades.iter().map(|trade| ((), trade))).len()
+}

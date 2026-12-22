@@ -6,6 +6,7 @@
 //! mode switch never re-reads the folder. A walk never crosses currencies or money a
 //! trade cannot express: it falls back to grouped points, or plots nothing, and says why.
 
+use crate::report::ledger_rows::Item;
 use quantick_engine::Side;
 use quantick_engine::civil::CivilDate;
 use quantick_trading::{ClosedTrade, Positions};
@@ -604,6 +605,38 @@ pub enum LedgerScopeTotals<'a, 't> {
         kept: &'a [Vec<usize>],
         live: Vec<(SymbolPnl<'a>, Option<&'a SessionKey>, &'t ClosedTrade)>,
     },
+}
+
+impl<'a, 't> LedgerScopeTotals<'a, 't>
+where
+    't: 'a,
+{
+    /// The strip's scope: every close of this session, or, once a filter has
+    /// cut the list, the positions it `kept` and the `live` rows it let in.
+    #[must_use]
+    pub fn over(
+        filtered: bool,
+        symbol: &'t str,
+        own: &'t [ClosedTrade],
+        at: &'t [Option<JournaledTrade>],
+        kept: &'a [Vec<usize>],
+        live: &[Item<'t>],
+    ) -> Self
+    where
+        'a: 't,
+    {
+        if !filtered {
+            return Self::Whole { symbol, own, at };
+        }
+        let live = live
+            .iter()
+            .flat_map(|item| &item.exits)
+            .map(|exit| (exit.meta.pnl, exit.meta.session, exit.trade));
+        Self::Cut {
+            kept,
+            live: live.collect(),
+        }
+    }
 }
 
 #[cfg(test)]

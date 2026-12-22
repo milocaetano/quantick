@@ -28,6 +28,8 @@ use quantick_trading::Positions;
 /// History generation, sources, timezone and whether the grid reads the scope's journal rows.
 type ReportDaysKey = (u64, SourceSelection, TzOffset, bool);
 pub mod io;
+mod press;
+pub use press::{Picks, RowPick};
 
 struct ReportFilter {
     days: DayPick,

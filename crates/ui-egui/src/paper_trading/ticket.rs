@@ -10,7 +10,6 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::Side;
 use quantick_paper::EntryKind;
-use quantick_paper::Positions;
 use quantick_session::paper::{SharedChange, TradeCommand};
 use rust_decimal::Decimal;
 
@@ -412,11 +411,9 @@ impl PaperTrading {
             ui.label(
                 egui::RichText::new(format!(
                     "realized · {} trades",
-                    Positions::group(
-                        (self.paper.account().venue().closed_trades().iter())
-                            .map(|trade| ((), trade))
+                    quantick_paper::report::positions::count(
+                        self.paper.account().venue().closed_trades()
                     )
-                    .len()
                 ))
                 .color(palette.text_muted()),
             );
