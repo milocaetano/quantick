@@ -489,4 +489,26 @@ fn a_held_tape_without_volume_dots_moves_its_marks_with_the_held_end() {
     let fresh = held_at(&mut engine_with(&trades, false), end - 1_000);
     assert_eq!(after.projection, fresh.projection);
     assert_ne!(after.projection, before.projection);
+
+    // Until the worker answers, the marks at hand stand where it will put them.
+    let slots = request(&trades).closed.len() + 2;
+    let start = 1.0 - 1.0 / slots as f64;
+    let carried =
+        crate::projection::held_marks_at(&before.projection, end - 1_000, WINDOW_MS, start);
+    let mut met = 0;
+    for mark in &carried.aggressions {
+        assert!((start..=1.0).contains(&mark.x), "off the tape: {}", mark.x);
+        let same = |other: &&AggressionPrimitive| membership(other) == membership(mark);
+        if let Some(folded) = after.projection.aggressions.iter().find(same) {
+            met += 1;
+            assert!(
+                (folded.x - mark.x).abs() < 1e-5,
+                "{} vs {}",
+                folded.x,
+                mark.x
+            );
+            assert_eq!(folded.y, mark.y);
+        }
+    }
+    assert!(met > 10, "{met} marks met");
 }
