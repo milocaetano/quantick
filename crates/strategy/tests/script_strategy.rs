@@ -1,9 +1,11 @@
-//! A Pine script armed as an alarm-only strategy: its `alertcondition`s are
-//! the trigger, the title's first word is the side, and any placement the
-//! kernel knows decides where the alarm may ring.
+//! A script armed as an alarm-only strategy: its alerts are the trigger,
+//! each naming its side, and any placement the kernel knows decides where
+//! the alarm may ring. The fake engine stands in for QuickJS, which only the
+//! shell links.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{Bar, Side};
+use quantick_indicators::javascript::fake::{BREAKS, FAKE_RUNTIME, FakeScript, POC_FLIP, STEADY};
 use quantick_strategy::runner::StrategyPort;
 use quantick_strategy::script::{
     ArmRefusal, ArmSpec, ResolvedPlacement, Script, ScriptInstance, ScriptPlacement, ScriptState,
@@ -11,8 +13,6 @@ use quantick_strategy::script::{
 use quantick_strategy::{DisarmReason, Region, SignalAction};
 use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
-
-const RENKO_POC_FLIP: &str = include_str!("../../pine/tests/fixtures/alarms/renko_poc_flip.pine");
 
 /// The drawing key a region rides; a test needs only to tell two apart.
 type Drawing = u32;
@@ -46,8 +46,16 @@ fn bull_flip() -> [(Bar, Option<Decimal>); 2] {
     ]
 }
 
-fn arm(source: &str, side: Side, placement: ScriptPlacement<Drawing>) -> ScriptInstance<Drawing> {
-    let script = Script::load("test.pine", source).expect("the script arms");
+fn load(fake: &FakeScript) -> Script {
+    Script::open("test.js", fake.source, Some(&FAKE_RUNTIME)).expect("the script arms")
+}
+
+fn arm(
+    fake: &FakeScript,
+    side: Side,
+    placement: ScriptPlacement<Drawing>,
+) -> ScriptInstance<Drawing> {
+    let script = load(fake);
     let spec = ArmSpec {
         placement,
         ..ArmSpec::alarm(side)
@@ -87,7 +95,7 @@ impl StrategyPort for Account {
 
 #[test]
 fn script_instance_defaults_to_alarm_only() {
-    let script = Script::load("steady.pine", ALWAYS_RINGS).expect("the script arms");
+    let script = load(&STEADY);
     let mut instance: ScriptInstance<Drawing> = ScriptInstance::arm(
         1,
         &script,
@@ -118,8 +126,8 @@ fn script_instance_defaults_to_alarm_only() {
 #[test]
 fn the_fixture_rings_on_a_region_and_anywhere_on_its_flip() {
     let around_the_close = Region::new(dec("100.9"), dec("101.2"));
-    let mut on_region = arm(RENKO_POC_FLIP, Side::Buy, ScriptPlacement::Region(7));
-    let mut anywhere = arm(RENKO_POC_FLIP, Side::Buy, ScriptPlacement::Anywhere);
+    let mut on_region = arm(&POC_FLIP, Side::Buy, ScriptPlacement::Region(7));
+    let mut anywhere = arm(&POC_FLIP, Side::Buy, ScriptPlacement::Anywhere);
     let [down, up] = bull_flip();
 
     assert!(
@@ -140,7 +148,7 @@ fn the_fixture_rings_on_a_region_and_anywhere_on_its_flip() {
 #[test]
 fn a_region_the_flip_closed_outside_holds_the_alarm() {
     let far_below = Region::new(dec("90"), dec("95"));
-    let mut instance = arm(RENKO_POC_FLIP, Side::Buy, ScriptPlacement::Region(7));
+    let mut instance = arm(&POC_FLIP, Side::Buy, ScriptPlacement::Region(7));
     let [down, up] = bull_flip();
     assert!(!ring(&mut instance, &down, far_below));
     assert!(
@@ -152,7 +160,7 @@ fn a_region_the_flip_closed_outside_holds_the_alarm() {
 
 #[test]
 fn a_flip_without_footprints_never_rings() {
-    let mut instance = arm(RENKO_POC_FLIP, Side::Buy, ScriptPlacement::Anywhere);
+    let mut instance = arm(&POC_FLIP, Side::Buy, ScriptPlacement::Anywhere);
     let anywhere = Region::new(Decimal::ZERO, Decimal::ONE);
     for (bar, _) in bull_flip() {
         assert!(
@@ -164,7 +172,7 @@ fn a_flip_without_footprints_never_rings() {
 
 #[test]
 fn an_instance_hunting_the_other_side_stays_quiet() {
-    let mut sell = arm(RENKO_POC_FLIP, Side::Sell, ScriptPlacement::Anywhere);
+    let mut sell = arm(&POC_FLIP, Side::Sell, ScriptPlacement::Anywhere);
     let anywhere = Region::new(Decimal::ZERO, Decimal::ONE);
     let [down, up] = bull_flip();
     assert!(!ring(&mut sell, &down, anywhere));
@@ -176,7 +184,7 @@ fn a_fixed_range_and_a_line_cross_gate_the_same_flip() {
     let unused = Region::new(Decimal::ZERO, Decimal::ONE);
     let [down, up] = bull_flip();
     let mut in_range = arm(
-        RENKO_POC_FLIP,
+        &POC_FLIP,
         Side::Buy,
         ScriptPlacement::Range {
             a: dec("100.5"),
@@ -184,7 +192,7 @@ fn a_fixed_range_and_a_line_cross_gate_the_same_flip() {
         },
     );
     let mut crossing = arm(
-        RENKO_POC_FLIP,
+        &POC_FLIP,
         Side::Buy,
         ScriptPlacement::Line {
             level: dec("100.5"),
@@ -192,7 +200,7 @@ fn a_fixed_range_and_a_line_cross_gate_the_same_flip() {
         },
     );
     let mut wrong_way = arm(
-        RENKO_POC_FLIP,
+        &POC_FLIP,
         Side::Buy,
         ScriptPlacement::Line {
             level: dec("100.5"),
@@ -208,84 +216,36 @@ fn a_fixed_range_and_a_line_cross_gate_the_same_flip() {
 }
 
 #[test]
-fn a_title_without_a_side_refuses_arming_and_names_it() {
-    let source = "//@version=5\n\
-        indicator(\"t\")\n\
-        alertcondition(close > open, title=\"Bull flip\")\n\
-        alertcondition(close < open, title=\"Momentum fade\")\n\
-        plot(close)\n";
-    let refusal = Script::load("t.pine", source).expect_err("one title has no side");
-    assert_eq!(
-        refusal,
-        ArmRefusal::UnsidedTitle("Momentum fade".to_owned())
-    );
-    assert!(refusal.to_string().contains("`Momentum fade`"), "{refusal}");
-}
-
-#[test]
-fn a_script_with_no_alertcondition_or_a_computed_title_refuses_arming() {
-    let silent = "//@version=5\nindicator(\"t\")\nplot(close)\n";
-    assert_eq!(
-        Script::load("t.pine", silent).expect_err("nothing to ring on"),
-        ArmRefusal::NoAlerts
-    );
-    let untitled = "//@version=5\nindicator(\"t\")\nalertcondition(close > open)\nplot(close)\n";
-    assert_eq!(
-        Script::load("t.pine", untitled).expect_err("no title, no side"),
-        ArmRefusal::DefaultTitle
-    );
-    let computed = "//@version=5\n\
-        indicator(\"t\")\n\
-        name = close > open ? \"buy\" : \"sell\"\n\
-        alertcondition(close != open, name)\n\
-        plot(close)\n";
-    assert_eq!(
-        Script::load("t.pine", computed).expect_err("a title known only per bar"),
-        ArmRefusal::ComputedTitle { line: 4 }
+fn only_a_javascript_file_arms() {
+    for name in ["flip.pine", "flip.txt", "flip"] {
+        assert_eq!(
+            Script::open(name, POC_FLIP.source, Some(&FAKE_RUNTIME)).expect_err(name),
+            ArmRefusal::NotJavaScript,
+            "{name}"
+        );
+    }
+    assert!(
+        ArmRefusal::NotJavaScript
+            .to_string()
+            .contains("Pine is for indicators")
     );
 }
 
 #[test]
-fn a_script_that_does_not_compile_refuses_with_line_and_code() {
-    let source = "//@version=5\nindicator(\"t\")\nplot(nonsense_name)\n";
-    let refusal = Script::load("t.pine", source).expect_err("an unknown name");
+fn a_script_that_does_not_load_refuses_with_line_and_code() {
+    let refusal =
+        Script::open("t.js", "const = ;", Some(&FAKE_RUNTIME)).expect_err("no such source");
     let ArmRefusal::Compile(fault) = &refusal else {
         panic!("a compile refusal, got {refusal:?}");
     };
-    assert_eq!(fault.line, Some(3));
-    assert_eq!(fault.code, "PINE_UNKNOWN_NAME");
-    assert!(
-        fault.to_string().starts_with("PINE_UNKNOWN_NAME line 3: "),
-        "{fault}"
-    );
+    assert_eq!((fault.line, fault.code), (Some(1), "JS_SYNTAX"));
 }
-
-/// Rings `Buy now` on every up bar, and spends the loop budget on the third
-/// bar it closes.
-const BREAKS_ON_THE_THIRD_BAR: &str = "//@version=5\n\
-    indicator(\"breaks\")\n\
-    alertcondition(close > open, title=\"Buy now\")\n\
-    x = 0.0\n\
-    if bar_index == 2\n\
-    \x20   while x >= 0\n\
-    \x20       x := x + 1\n\
-    plot(x)\n";
-
-/// Rings `Long up` on every up bar, forever.
-const ALWAYS_RINGS: &str = "//@version=5\n\
-    indicator(\"steady\")\n\
-    alertcondition(close > open, title=\"Long up\")\n\
-    plot(close)\n";
 
 #[test]
 fn a_runtime_error_disarms_that_instance_only_with_line_and_code() {
     let unused = Region::new(Decimal::ZERO, Decimal::ONE);
-    let mut broken = arm(
-        BREAKS_ON_THE_THIRD_BAR,
-        Side::Buy,
-        ScriptPlacement::Anywhere,
-    );
-    let mut sibling = arm(ALWAYS_RINGS, Side::Buy, ScriptPlacement::Anywhere);
+    let mut broken = arm(&BREAKS, Side::Buy, ScriptPlacement::Anywhere);
+    let mut sibling = arm(&STEADY, Side::Buy, ScriptPlacement::Anywhere);
     let up = |index| (brick(index, "100", "101"), None);
 
     for index in 0..2 {
@@ -308,7 +268,7 @@ fn a_runtime_error_disarms_that_instance_only_with_line_and_code() {
         panic!("the error disarms: {:?}", broken.state());
     };
     assert!(
-        reason.starts_with("PINE_LOOP_BUDGET line 6: "),
+        reason.starts_with("JS_THROWN line 4: "),
         "the reason names line and code: {reason}"
     );
     for index in 3..5 {
@@ -326,14 +286,14 @@ fn a_runtime_error_disarms_that_instance_only_with_line_and_code() {
 
 #[test]
 fn an_error_during_warmup_disarms_at_arm_time() {
-    let script = Script::load("breaks.pine", BREAKS_ON_THE_THIRD_BAR).expect("arms");
+    let script = load(&BREAKS);
     let history: Vec<_> = (0..4)
         .map(|index| (brick(index, "100", "101"), None))
         .collect();
     let instance: ScriptInstance<Drawing> =
         ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), &history);
     assert!(
-        matches!(instance.state(), ScriptState::Disarmed { reason } if reason.starts_with("PINE_LOOP_BUDGET line 6:")),
+        matches!(instance.state(), ScriptState::Disarmed { reason } if reason.starts_with("JS_THROWN line 4:")),
         "{:?}",
         instance.state()
     );
@@ -341,7 +301,7 @@ fn an_error_during_warmup_disarms_at_arm_time() {
 
 #[test]
 fn warmup_feeds_the_script_without_ringing_for_history() {
-    let script = Script::load("steady.pine", ALWAYS_RINGS).expect("arms");
+    let script = load(&STEADY);
     let history: Vec<_> = (0..3)
         .map(|index| (brick(index, "100", "101"), None))
         .collect();
@@ -353,7 +313,7 @@ fn warmup_feeds_the_script_without_ringing_for_history() {
 
 #[test]
 fn a_user_disarm_silences_the_instance_and_says_so() {
-    let mut instance = arm(ALWAYS_RINGS, Side::Buy, ScriptPlacement::Anywhere);
+    let mut instance = arm(&STEADY, Side::Buy, ScriptPlacement::Anywhere);
     let _ = instance.disarm(DisarmReason::User);
     let unused = Region::new(Decimal::ZERO, Decimal::ONE);
     assert!(!ring(
@@ -384,7 +344,7 @@ fn a_region_placement_names_its_drawing_and_the_others_resolve_alone() {
 
 #[test]
 fn a_warmup_with_footprints_lets_the_first_live_brick_flip() {
-    let script = Script::load("renko_poc_flip.pine", RENKO_POC_FLIP).expect("arms");
+    let script = load(&POC_FLIP);
     let [down, up] = bull_flip();
     let unused = Region::new(Decimal::ZERO, Decimal::ONE);
     let mut warmed: ScriptInstance<Drawing> = ScriptInstance::arm(
@@ -417,7 +377,7 @@ fn a_warmup_with_footprints_lets_the_first_live_brick_flip() {
 
 #[test]
 fn a_flip_during_warmup_is_not_the_status() {
-    let script = Script::load("renko_poc_flip.pine", RENKO_POC_FLIP).expect("arms");
+    let script = load(&POC_FLIP);
     let instance: ScriptInstance<Drawing> =
         ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), &bull_flip());
     let status = instance.armed().status_line();
@@ -426,7 +386,7 @@ fn a_flip_during_warmup_is_not_the_status() {
 
 #[test]
 fn a_halted_instance_names_its_reason_and_stays_quiet() {
-    let mut instance = arm(ALWAYS_RINGS, Side::Buy, ScriptPlacement::Anywhere);
+    let mut instance = arm(&STEADY, Side::Buy, ScriptPlacement::Anywhere);
     let _ = instance.halt("its region drawing was removed");
     let _ = instance.halt("a later reason");
     let unused = Region::new(Decimal::ZERO, Decimal::ONE);

@@ -13,10 +13,9 @@ publish.workspace = true
 [dependencies]
 quantick-engine = { path = "../engine" }
 quantick-indicators = { path = "../indicators" }
-quantick-pine = { path = "../pine" }
 quantick-replay = { path = "../replay" }
 quantick-sim = { path = "../sim" }
-# The kernel and the chart's script instance, run over a recorded session.
+# The armed-rectangle kernel, run over a recorded session.
 quantick-strategy = { path = "../strategy" }
 quantick-trading = { path = "../trading" }
 rust_decimal = { workspace = true }

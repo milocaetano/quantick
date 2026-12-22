@@ -22,11 +22,7 @@ const TAB: u64 = 31;
 const FLOW: u64 = 5;
 const CONTEXT: u64 = 6;
 
-const STEADY: &str = "//@version=5\n\
-    indicator(\"Steady rise\")\n\
-    len = input.int(14, title=\"Length\")\n\
-    alertcondition(close > open, title=\"Long up\")\n\
-    plot(ta.sma(close, len))\n";
+const STEADY: &str = quantick_indicators::javascript::fake::STEADY.source;
 
 struct Pane {
     id: u64,
@@ -67,7 +63,7 @@ impl TabDirectory for Window {
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
         (index == 0).then(|| ScriptTab {
-            runtime: None,
+            runtime: Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
             library: Some(self.library.as_str()),
             strategies: &mut self.strategies,
             panes: (self.panes.iter())
@@ -97,9 +93,9 @@ impl StrategyDeskHost for Window {
 fn arm_steady(window: &mut Window, pane_id: u64) {
     let request = ScriptArm {
         pane_id,
-        script: "steady.pine",
+        script: "steady.js",
         source: STEADY,
-        runtime: None,
+        runtime: Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
         spec: ArmSpec::alarm(Side::Buy),
     };
     let armed = window.strategies.arm_script(request, |_| Vec::new());
@@ -200,10 +196,10 @@ fn every_desk_action_has_a_call() {
 
     let copy = run(DUPLICATE_CAPABILITY_ID, one.clone()).expect(DUPLICATE_CAPABILITY_ID);
     assert_eq!(copy["created"], script("3"));
-    let save = json!({"tab_id": "31", "instance": script("1"), "name": "steady_copy.pine"});
+    let save = json!({"tab_id": "31", "instance": script("1"), "name": "steady_copy.js"});
     let saved = run(SAVE_AS_CAPABILITY_ID, save.clone()).expect(SAVE_AS_CAPABILITY_ID);
-    assert_eq!(saved["saved_as"], "steady_copy.pine");
-    let written = std::fs::read_to_string(scratch.path().join("steady_copy.pine"));
+    assert_eq!(saved["saved_as"], "steady_copy.js");
+    let written = std::fs::read_to_string(scratch.path().join("steady_copy.js"));
     assert_eq!(written.ok().as_deref(), Some(STEADY));
     let refused = run(SAVE_AS_CAPABILITY_ID, save);
     assert!(refused.is_err(), "the name is taken");
@@ -243,8 +239,7 @@ fn every_desk_action_has_a_call() {
     // The calls left, each with a field only its own handler answers.
     let _ = window.strategies.pane_mut(CONTEXT).scripts[0]
         .halt(quantick_session::strategies::DRAWING_REMOVED);
-    let arm =
-        json!({"script": "steady_copy.pine", "side": "buy", "placement": {"kind": "anywhere"}});
+    let arm = json!({"script": "steady_copy.js", "side": "buy", "placement": {"kind": "anywhere"}});
     for (id, input, answers) in [
         (
             ARM_CAPABILITY_ID,
@@ -421,8 +416,8 @@ fn script_order_controls_map_to_named_calls() {
 fn a_hand_save_toasts_its_file_and_a_refusal_its_reason() {
     let result = |saved_as: Option<&str>| saved_as.map(str::to_owned);
     assert_eq!(
-        hand_toast(Ok(result(Some("flip copy.pine")))),
-        Some("saved to the library as flip copy.pine".to_owned())
+        hand_toast(Ok(result(Some("flip copy.js")))),
+        Some("saved to the library as flip copy.js".to_owned())
     );
     assert_eq!(hand_toast(Ok(result(None))), None);
     let refused = ControlError::invalid_request("the strategy has ended");

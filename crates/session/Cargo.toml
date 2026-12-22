@@ -67,6 +67,8 @@ drawing-harness = []
 [dev-dependencies]
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
+# The fake script engine (`javascript::fake`).
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # The pane core tests' worker threads, probes and placement shorthands.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
 quantick-chart = { path = "../chart", features = ["test-support"] }

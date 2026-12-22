@@ -1,7 +1,6 @@
-//! The scripts a tab arms on its panes, Pine or JavaScript — ringing, or
-//! placing paper orders — in plain words and numbers. A `.js` library file
-//! runs on the engine the shell lends ([`ScriptRuntime`]); any other runs as
-//! Pine.
+//! The JavaScript scripts a tab arms on its panes — ringing, or placing
+//! paper orders — in plain words and numbers. A `.js` library file runs on
+//! the engine the shell lends ([`ScriptRuntime`]); any other is refused.
 //!
 //! The kernel types live in `quantick-strategy`, including its `script`
 //! module; this module owns the instances a tab arms, so a call
@@ -14,7 +13,7 @@ use crate::error::SessionError;
 use quantick_engine::{Bar, Side};
 use quantick_strategy::runner::StrategyPort;
 pub use quantick_strategy::script::ArmSpec;
-pub use quantick_strategy::script::ScriptPlacement;
+pub use quantick_strategy::script::{NOT_JAVASCRIPT, ScriptPlacement};
 use quantick_strategy::script::{Script, ScriptInstance, ScriptState, WARMUP_BARS};
 pub use quantick_strategy::script_runtime::ScriptRuntime;
 pub use quantick_strategy::{OrderQuantity, RepeatPolicy, SignalAction, SignalOrder};
@@ -28,11 +27,10 @@ use crate::strategies::TabStrategies;
 #[derive(Clone, Copy)]
 pub struct ScriptArm<'a, D> {
     pub pane_id: u64,
-    /// The script's file name in the library: its extension picks the
-    /// language.
+    /// The script's file name in the library: only a `.js` one arms.
     pub script: &'a str,
     pub source: &'a str,
-    /// The engine a `.js` script runs on; `None` refuses one.
+    /// The engine the script runs on; `None` refuses it.
     pub runtime: Option<&'static dyn ScriptRuntime>,
     pub spec: ArmSpec<D>,
 }
@@ -84,9 +82,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     /// # Errors
     ///
     /// The sentence the caller reads: an order with no size or a negative
-    /// distance, a script that does not compile or load, an alert title that
-    /// names no side, none naming the side asked, or a JavaScript alarm asked
-    /// to place orders.
+    /// distance, a file that is not `.js`, a script that does not load, or
+    /// an alarm asked to place orders.
     pub fn arm_script(
         &mut self,
         request: ScriptArm<'_, D>,
@@ -98,16 +95,6 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         let script = Script::open(name, request.source, request.runtime)
             .map_err(|refusal| SessionError::arm(format!("`{name}` cannot be armed: {refusal}")))?;
         alarm_refusal(&script, spec.action)?;
-        if !script.can_fire(spec.side) {
-            let titles: Vec<_> = (script.sides().iter())
-                .map(|(title, _)| format!("`{title}`"))
-                .collect();
-            return Err(SessionError::arm(format!(
-                "`{name}` cannot be armed to {}: none of its alert titles ({}) names that side",
-                side_word(spec.side),
-                titles.join(", ")
-            )));
-        }
         let warm = warmup(WARMUP_BARS);
         let instance = ScriptInstance::arm(self.next_script_id, &script, spec, &warm);
         Ok(self.publish_script(request.pane_id, instance, script))
@@ -171,8 +158,8 @@ pub(crate) fn action_refusal(action: SignalAction) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Why `script` cannot do `action`: a JavaScript alarm returns no order
-/// intent, so it is never armed to place orders.
+/// Why `script` cannot do `action`: an alarm returns no order intent, so it
+/// is never armed to place orders.
 pub(crate) fn alarm_refusal(script: &Script, action: SignalAction) -> Result<(), SessionError> {
     if script.rings_only() && matches!(action, SignalAction::Order(_)) {
         return Err(SessionError::arm(format!(
@@ -195,12 +182,5 @@ impl StrategyPort for NoAccount {
 
     fn is_flat(&self) -> bool {
         true
-    }
-}
-
-fn side_word(side: Side) -> &'static str {
-    match side {
-        Side::Buy => "buy",
-        Side::Sell => "sell",
     }
 }

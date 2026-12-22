@@ -11,13 +11,8 @@ fuzz_target!(|data: &[u8]| {
         let _ = quantick_pine::parser::parse(&lexed.tokens);
     }
 
-    match quantick_pine::compile(source, "fuzz") {
-        Ok(compiled) => {
-            let _ = quantick_pine::alert_titles(&compiled, source);
-        }
-        Err(errors) => {
-            let _ = quantick_pine::render_errors(&errors, "fuzz.pine", source);
-        }
+    if let Err(errors) = quantick_pine::compile(source, "fuzz") {
+        let _ = quantick_pine::render_errors(&errors, "fuzz.pine", source);
     }
 
     let _ = quantick_pine::validate(source, "fuzz");
