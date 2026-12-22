@@ -5,6 +5,7 @@
 //! which symbol and which trades the account holds. The report's borrowed view
 //! of the session ([`ReportEnv`]) is gathered here too, from the same getters.
 
+use crate::report::sessions::SessionKey;
 use quantick_trading::ClosedTrade;
 use quantick_trading::Positions;
 use rust_decimal::Decimal;
@@ -69,10 +70,9 @@ impl PaperAccount {
         self.pnl_reader().of(&self.symbol)
     }
 
-    /// This session's closes as positions, each file session its own: a
-    /// rewound tape repeats opening times without repeating a position.
-    #[must_use]
-    pub fn session_positions(&self) -> Positions {
+    /// The shown venue's closes, each with the file session it is journaled
+    /// in: a rewound tape repeats opening times without repeating a position.
+    fn session_exits(&self) -> impl Iterator<Item = (Option<&SessionKey>, &ClosedTrade)> {
         // The file slots follow the simulator's closes, not the broker's.
         let slots: &[_] = if self.broker_shown() {
             &[]
@@ -80,16 +80,22 @@ impl PaperAccount {
             &self.session_trade_at
         };
         let closed = self.venue.closed_trades().iter().enumerate();
-        Positions::group(closed.map(|(index, trade)| {
+        closed.map(|(index, trade)| {
             let at = slots.get(index).and_then(Option::as_ref);
             (at.map(|at| &at.session), trade)
-        }))
+        })
+    }
+
+    /// How many positions this session's closes hold.
+    #[must_use]
+    pub fn session_position_count(&self) -> usize {
+        Positions::count_in_book(self.session_exits())
     }
 
     fn realized_total(&self) -> PnlTotal {
         let symbol = self.symbol.as_str();
         // One figure a position, as the ledger sums them.
-        let positions = self.session_positions();
+        let positions = Positions::group(self.session_exits());
         self.pnl_reader().sum(
             positions
                 .all()

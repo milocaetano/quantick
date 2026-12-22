@@ -411,7 +411,7 @@ impl PaperTrading {
             ui.label(
                 egui::RichText::new(format!(
                     "realized · {} trades",
-                    self.paper.account().session_positions().len()
+                    self.paper.account().session_position_count()
                 ))
                 .color(palette.text_muted()),
             );

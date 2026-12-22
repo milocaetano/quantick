@@ -558,7 +558,7 @@ fn three_runs_of_one_tape_are_three_session_files() {
         "one trade per file"
     );
     assert_eq!(
-        account.session_positions().len(),
+        account.session_position_count(),
         3,
         "a rewound tape never merges two runs' positions"
     );
@@ -830,7 +830,7 @@ fn a_brokers_partial_exits_are_one_position_after_a_simulator_close() {
     account.on_trade(&print(1, 100));
     let _ = account.close_position();
     account.on_trade(&print(2, 103));
-    assert_eq!(account.session_positions().len(), 1);
+    assert_eq!(account.session_position_count(), 1);
 
     let (venue, _script) = crate::fake_broker::broker(quantick_trading::TradeMode::Demo);
     account.attach_broker(venue);
@@ -848,5 +848,5 @@ fn a_brokers_partial_exits_are_one_position_after_a_simulator_close() {
     account.on_trade(&print(6, 102));
 
     assert_eq!(account.session_trades().len(), 2, "the broker's two exits");
-    assert_eq!(account.session_positions().len(), 1);
+    assert_eq!(account.session_position_count(), 1);
 }

@@ -41,7 +41,7 @@ impl Positions {
         let mut groups: Vec<Vec<(usize, &ClosedTrade)>> = Vec::new();
         let mut count = 0;
         for (index, (journal, trade)) in exits.into_iter().enumerate() {
-            let key = (journal, trade.opened_ms, trade.side == Side::Buy);
+            let key = key(journal, trade);
             let at = *seen.entry(key).or_insert_with(|| {
                 groups.push(Vec::new());
                 groups.len() - 1
@@ -65,6 +65,22 @@ impl Positions {
             })
             .collect();
         Self { all, of_exit }
+    }
+
+    /// [`Self::len`] over one book's closes, without allocating: a book holds
+    /// one position at a time, so a position's exits are consecutive.
+    #[must_use]
+    pub fn count_in_book<'a, J: PartialEq>(
+        exits: impl IntoIterator<Item = (J, &'a ClosedTrade)>,
+    ) -> usize {
+        let mut last = None;
+        let mut count = 0;
+        for (journal, trade) in exits {
+            let next = Some(key(journal, trade));
+            count += usize::from(next != last);
+            last = next;
+        }
+        count
     }
 
     /// Every position, oldest last exit first.
@@ -98,6 +114,11 @@ impl Positions {
     pub fn is_empty(&self) -> bool {
         self.all.is_empty()
     }
+}
+
+/// What two closes share when they belong to one position.
+fn key<J>(journal: J, trade: &ClosedTrade) -> (J, i64, bool) {
+    (journal, trade.opened_ms, trade.side == Side::Buy)
 }
 
 /// The exits of one position, in closing order, summed into one trade.
