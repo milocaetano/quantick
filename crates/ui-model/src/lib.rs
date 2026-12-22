@@ -256,6 +256,8 @@ macro_rules! models {
             /// What the dock's borrowed paper pass asked for while painting;
             /// dock intents themselves ask the host nothing.
             PaperPanel(dock::PaperPanelEffects),
+            /// A call the trader's hand made, run as the window's own.
+            Hand(quantick_control_wire::command::Invoke),
         }
 
 

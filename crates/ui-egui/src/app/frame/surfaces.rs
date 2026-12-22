@@ -120,6 +120,7 @@ pub(super) fn draw_surfaces(
             display_offset_minutes,
         )
     });
+    super::super::strategy_describe_wiring::prepare(registry, tabs);
     let asks = registry.draw_all(
         ctx,
         &SurfaceEnv {
@@ -147,7 +148,7 @@ pub(super) fn draw_surfaces(
     settings::complete(settings, pinned, tabs.active_id(), editor_pane);
     let mut late = LateEffects::fold(asks.model_effects);
     settings::persist(settings, std::mem::take(&mut late.persistence));
-    super::super::strategy_describe_wiring::frame(registry, tabs, late.strategy_describe.take());
+    super::super::strategy_describe_wiring::frame(registry, tabs);
     super::super::script_editor_wiring::frame(
         registry,
         indicators,
@@ -156,26 +157,7 @@ pub(super) fn draw_surfaces(
         std::mem::take(&mut late.script_editor_actions),
         now,
     );
-    if let Some(request) = late.bar_switch.take() {
-        apply_bar_switch(tabs, &mut registry.toast, request, now);
-    }
     late
-}
-
-/// Apply the quick bar switch's choice to the pane it opened over, through
-/// the path `layout.pane.set_bar_spec` takes. A rule this feed cannot build
-/// (volume bars on a venue without volume) is refused in the toast.
-fn apply_bar_switch(
-    tabs: &mut ArrangementHost,
-    toast: &mut crate::surfaces::ToastSurface,
-    request: crate::surfaces::BarSwitchRequest,
-    now: Instant,
-) {
-    if let Some(tab) = tabs.by_id_mut(request.tab)
-        && let Err(error) = tab.set_pane_bar_spec(request.side.index(), request.config)
-    {
-        crate::surfaces::toast::note(toast, format!("Bars not changed: {error}"), now);
-    }
 }
 
 /// The chart rectangle a settings dialog is previewing an unapplied draft on,
@@ -197,6 +179,3 @@ fn indicator_preview_area(tabs: &ArrangementHost, settings: &SettingsState) -> O
         .and_then(|pane| pane.frame.chart_area)
         .map(EguiRect::egui)
 }
-
-#[cfg(test)]
-mod bar_switch_tests;

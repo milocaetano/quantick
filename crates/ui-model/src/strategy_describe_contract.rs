@@ -73,6 +73,8 @@ pub use quantick_control_wire::strategy_describe::Command;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
     Command(Command),
+    /// The window's hand sent `command`; the host runs it as its call.
+    Send(Command),
     Opened(Arc<Context>),
     Replied {
         revision: u64,

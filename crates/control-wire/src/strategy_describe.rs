@@ -45,19 +45,19 @@ pub fn open() -> Invoke {
     Invoke::new(CommandId::<Empty>::new(OPEN_CAPABILITY_ID), &Empty {})
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Revision {
     pub revision: WireU64,
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Submit {
     pub revision: WireU64,
     #[schemars(length(min = 1, max = 4096))]
     pub text: String,
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Save {
     pub revision: WireU64,
@@ -112,6 +112,39 @@ pub enum Command {
     Submit { revision: u64, text: String },
     Cancel { revision: u64 },
     Save { revision: u64, id: String },
+}
+
+impl Command {
+    /// The `strategy.describe.*` call that sends this command, as the
+    /// window's buttons send it.
+    #[must_use]
+    pub fn call(self) -> Invoke {
+        let (empty, at) = (CommandId::<Empty>::new, WireU64::new);
+        match self {
+            Self::Open => open(),
+            Self::Read => Invoke::new(empty(READ_CAPABILITY_ID), &Empty {}),
+            Self::Submit { revision, text } => {
+                let input = Submit {
+                    revision: at(revision),
+                    text,
+                };
+                Invoke::new(CommandId::new(SUBMIT_CAPABILITY_ID), &input)
+            }
+            Self::Cancel { revision } => {
+                let input = Revision {
+                    revision: at(revision),
+                };
+                Invoke::new(CommandId::new(CANCEL_CAPABILITY_ID), &input)
+            }
+            Self::Save { revision, id } => {
+                let input = Save {
+                    revision: at(revision),
+                    id,
+                };
+                Invoke::new(CommandId::new(SAVE_CAPABILITY_ID), &input)
+            }
+        }
+    }
 }
 
 const fn readback(capability: &'static str) -> Readback {
