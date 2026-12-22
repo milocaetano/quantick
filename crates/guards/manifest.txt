@@ -5,7 +5,7 @@
 [app-lines]
 # Ceiling for the production lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/app_lines.rs.
-crates/ui-egui 51435
+crates/ui-egui 51174
 
 [extension-boundary]
 # Implementation-line caps for the ChartState and QuantickApp root types, and the
@@ -19,19 +19,17 @@ crates/ui-egui 51435
 # #526 V3 (5708762825/5709474928): ArrangementHost owns order; core owns selection and IDs.
 !shape QuantickApp	pub|struct |runtime : workspace_runtime :: WorkspaceRuntime|presentation : workspace_runtime :: WindowPresentation|chrome : chrome :: ChromeState|pane_ids : PaneIdAllocator|added_symbols : AddedSymbols|config : AppConfig|control : control_host :: ControlState|surfaces : crate :: surfaces :: Surfaces|drawings : drawing_controller :: DrawingController|audio : replay_and_history :: AlertState|health : health :: HealthCounters
 # #526 G5: DrawingController owns chrome/editor state and presets; pane stores stay distinct.
-!budget 1394
+!budget 1383
 ChartState 543
-QuantickApp 851
+QuantickApp 840
 
 [docking]
 # The old ways a capability docks, counted over production code: one `<token> <count>` entry each
 # and a `!budget` over their sum. Counts only fall; `--tighten` writes the cut. The tokens, their
 # trees and the converted families that must hold none are in crates/guards/src/docking.rs.
-!budget 18
+!budget 15
 host_effect_arm 10
-host_trait 6
-lent_host 1
-ui_command_variant 1
+host_trait 5
 
 [ui-test-lines]
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and
