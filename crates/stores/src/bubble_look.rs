@@ -558,16 +558,17 @@ fn unbound_look(presets: &BubblePresetFile) -> BubblePreset {
 /// Dress `config` in a whole-preset pick. What is the trader's and not the
 /// style's stays as worn: the Trail's own style
 /// (`orderflow.bubbles.tick.set`), whether it shows
-/// (`orderflow.tape.view.set`), the Tape's window and width, and the heat's
-/// model, which is the L2 settings' choice.
+/// (`orderflow.tape.view.set`), the bubble sizes on both, the Tape's window
+/// and width, and the heat's model, which is the L2 settings' choice.
 fn dress(
     preset: &BubblePreset,
     config: &mut HeatmapConfig,
     appearance: &quantick_appearance::orderflow::OrderflowAppearance,
 ) {
     let (worn, model) = (config.volume_dots.tick_bubbles, config.heat_model());
-    let lane = config.live_lane.clone();
+    let (lane, sizes) = (config.live_lane.clone(), config.bubbles.display_scale);
     preset.apply_to(config);
+    config.bubbles.display_scale = sizes;
     config.set_heat_model(model);
     config.live_lane.tape_only = lane.tape_only;
     config.live_lane.window = lane.window;

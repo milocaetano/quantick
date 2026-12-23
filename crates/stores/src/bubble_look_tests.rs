@@ -584,6 +584,25 @@ fn no_look_is_saved_under_the_retired_name() {
     assert!(screen.look.status().unwrap().contains("was removed"));
 }
 
+/// The trader's report: the first pick put the sizes they had set, Trail 0.85
+/// and Tape 1.42, back to the look's.
+#[test]
+fn a_pick_keeps_the_traders_bubble_sizes() {
+    let theirs = quantick_orderflow::BubbleDisplayScale {
+        tape: 1.42,
+        candle: 0.85,
+    };
+    for name in ["Crypto default", "dense tape"] {
+        let mut screen = Screen::open(embedded());
+        screen.config.bubbles.display_scale = theirs;
+
+        assert!(screen.look.apply_preset(name, &mut screen.config), "{name}");
+
+        assert_eq!(screen.config.bubbles.display_scale, theirs, "{name}");
+        assert_eq!(screen.look.look_name(), name);
+    }
+}
+
 /// Reloading the presets keeps the look an asset made its own: nothing is
 /// worn over the screen, the asset stays filed, and the status says so.
 #[test]
