@@ -29,6 +29,30 @@ pub fn depth_caption(cells: &[super::HeatmapCell], preview_visible: bool) -> Opt
     }
 }
 
+/// The age from which a drawn book says how old it is.
+pub const BOOK_AGE_CAPTION_MS: i64 = 5_000;
+
+/// What a pane says of a `book` that has had no update for a while at
+/// `now_ms`, its clock: "Book 8 s old", then minutes, then hours; `None`
+/// under [`BOOK_AGE_CAPTION_MS`] or without a book or a clock. It counts from
+/// the book's own last stamp, never from a feed's status, so it is as true of
+/// a feed that says nothing about its link as of a quiet market, and claims
+/// nothing about either.
+#[must_use]
+pub fn book_age_caption(book: Option<super::BookSource>, now_ms: Option<i64>) -> Option<String> {
+    let age_ms = now_ms?.checked_sub(book?.event_ms)?;
+    let seconds = age_ms / 1_000;
+    (age_ms >= BOOK_AGE_CAPTION_MS).then(|| {
+        if seconds < 120 {
+            format!("Book {seconds} s old")
+        } else if seconds < 7_200 {
+            format!("Book {} min old", seconds / 60)
+        } else {
+            format!("Book {} h old", seconds / 3_600)
+        }
+    })
+}
+
 /// Closed-bar membership of a normalized depth cell, excluding the live lane.
 pub fn depth_cell_slots(x0: f64, x1: f64, regions: usize, has_lane: bool) -> (usize, usize, bool) {
     let regions = regions.max(1);

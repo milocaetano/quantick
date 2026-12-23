@@ -99,6 +99,11 @@ pub(super) fn named_depth_layers(
         pass.style,
     )
     .with_current_book_live(pass.frame.current_book_live)
+    .with_clock(
+        (pass.frame.live_edge)
+            .filter(|_| pass.tape_live)
+            .map(|edge| edge.now_ms),
+    )
     .heat_frame();
     let bbo = (pass.kept.bbo_fade)
         .unwrap_or(&BboFade::default())
