@@ -248,9 +248,18 @@ pub struct BubblePass<'a> {
     /// `(from_ms, to_ms)` of each stretch the feed confirmed it never
     /// delivered, which the tape marks rather than leaves bare.
     pub feed_gaps: &'a [(i64, i64)],
-    /// The tape this one replaces and the share of the change left to show:
-    /// one until this one is whole.
-    pub outgoing: Option<(&'a OutgoingTape, f32)>,
+    /// The tape this one replaces.
+    pub outgoing: Option<Outgoing<'a>>,
+}
+
+/// A replaced tape on its way out.
+#[derive(Clone, Copy)]
+pub struct Outgoing<'a> {
+    pub tape: &'a OutgoingTape,
+    /// The share of the change left to show: one until the new tape is whole.
+    pub weight: f32,
+    /// The candles' bubbles still are its own: the new look owes them.
+    pub candles: bool,
 }
 
 /// A tape as the pane last painted it, before another look.
@@ -278,6 +287,11 @@ fn outgoing_tape(
         // It drew no dot.
         return vec![];
     }
+    // A look with no tape of its own leaves the past: the old tape stays there.
+    let past = outgoing.past.as_deref().filter(|_| pass.tape_live);
+    let tape_edge = (past.map(|past| LiveEdge::new(past.end_ms, past.window_ms)))
+        .or(pass.tape_edge)
+        .or(pass.frame.live_edge);
     let old = BubblePass {
         frame: &outgoing.frame,
         layout: ProjectedLayout {
@@ -291,7 +305,7 @@ fn outgoing_tape(
         tape_live: !outgoing.native,
         past_tape: outgoing.past.as_deref(),
         carried: outgoing.carried.clone(),
-        tape_edge: pass.tape_edge.or(pass.frame.live_edge),
+        tape_edge,
         outgoing: None,
         ..pass.clone()
     };
@@ -398,16 +412,20 @@ pub fn bubble_layers(
             ..*context
         };
         let mut layers = aggression_bubbles(&now, measure, fold_glyph);
-        if let Some((outgoing, weight)) = pass.outgoing
-            && pass.layout.lane_left_x().is_some()
-            && context.style.lane_aggression_layer
+        if let Some(Outgoing {
+            tape: outgoing,
+            weight,
+            candles,
+        }) = pass.outgoing
+            && (candles
+                || (pass.layout.lane_left_x().is_some() && context.style.lane_aggression_layer))
         {
             let lane = pass.layout.lane_rect();
             let newer = newer_than(pass, outgoing.until_ms, &mut layers);
-            fade_tape(&mut layers, lane, 1.0 - weight, false);
+            fade_tape(&mut layers, lane, 1.0 - weight, candles);
             layers.extend(newer);
             let mut old = outgoing_tape(pass, outgoing, measure, fold_glyph);
-            fade_tape(&mut old, lane, weight, true);
+            fade_tape(&mut old, lane, weight, !candles);
             layers.extend(old);
         }
         let sizes = painted.sizes_only();

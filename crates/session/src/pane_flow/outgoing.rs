@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use quantick_backpressure::worker::WorkerThreads;
-use quantick_chart::flow_scene::pane::OutgoingTape;
+use quantick_chart::flow_scene::pane::{Outgoing, OutgoingTape};
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::engine::VisibleOrderflow;
@@ -15,7 +15,7 @@ use quantick_orderflow::projection::{HELD_CROSSFADE_FRAMES, PastTape};
 use super::OrderflowPane;
 
 /// The replaced tape and how far it has gone.
-pub(crate) struct Outgoing {
+pub(crate) struct Replaced {
     tape: OutgoingTape,
     /// The settings FLOW drew the candles' executions by, when it did.
     flow: Option<Box<HeatmapConfig>>,
@@ -23,13 +23,14 @@ pub(crate) struct Outgoing {
     left: u32,
     /// The last paint had the replacement whole.
     replaced: bool,
+    /// FLOW draws the candles' executions: it did before, or has them all now.
+    flow_in: bool,
 }
 
-impl Outgoing {
-    /// It, and the share of the change left to show: one while it waits.
-    pub(super) fn shown(&self) -> (&OutgoingTape, f32) {
-        let weight = self.left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32;
-        (&self.tape, weight)
+impl Replaced {
+    /// The share of the change left to show: one while it waits.
+    fn weight(&self) -> f32 {
+        self.left as f32 / (HELD_CROSSFADE_FRAMES + 1) as f32
     }
 }
 
@@ -51,6 +52,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         {
             outgoing.left = HELD_CROSSFADE_FRAMES + 1;
             outgoing.replaced = false;
+            outgoing.flow_in = outgoing.flow.is_some();
             return;
         }
         let (Some(frame), Some(style)) = (
@@ -66,7 +68,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             .get_mut()
             .last_carried((i64::MIN, i64::MAX));
         let flow = (self.flow_execution.replaces_history(before)).then(|| Box::new(before.clone()));
-        self.outgoing = Some(Outgoing {
+        self.outgoing = Some(Replaced {
             tape: OutgoingTape {
                 frame,
                 style,
@@ -75,6 +77,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
                 past,
                 carried,
             },
+            flow_in: flow.is_some(),
             flow,
             left: HELD_CROSSFADE_FRAMES + 1,
             replaced: false,
@@ -92,7 +95,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// One paint opened: the outgoing tape fades a step once a whole paint of
-    /// its replacement was made, its dots grouped and its past read.
+    /// its replacement was made, its dots grouped, its past read and FLOW's
+    /// part of it drawn.
     pub(super) fn advance_outgoing(&mut self, lane: bool) {
         let Some(outgoing) = &mut self.outgoing else {
             return;
@@ -100,8 +104,13 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let read = !lane
             || self.tape_end.is_live()
             || (self.published.past_tape.as_ref()).is_some_and(|past| !past.is_partial());
-        let whole =
-            read && self.published.frame.is_some() && !self.tape_rebuilds.get_mut().is_running();
+        outgoing.flow_in |= (self.flow_execution.frame())
+            .is_some_and(|flow| flow.omitted_executions == 0 || flow.cache_limit_reached);
+        let owed = !outgoing.flow_in && self.flow_execution.replaces_history(&self.config);
+        let whole = read
+            && !owed
+            && self.published.frame.is_some()
+            && !self.tape_rebuilds.get_mut().is_running();
         if std::mem::replace(&mut outgoing.replaced, whole) && whole {
             outgoing.left -= 1;
             if outgoing.left == 0 {
@@ -122,11 +131,25 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// Whether FLOW draws the candles' executions in the pane's place. Coming
-    /// in after another look, it does once it has some to draw.
+    /// in after another look, it does once it has all of them.
     #[must_use]
     pub fn flow_execution_replaces_history(&self) -> bool {
-        self.flow_execution.replaces_history(self.flow_config())
-            && (self.outgoing.is_none() || self.flow_execution.frame().is_some())
+        self.flow_execution.replaces_history(self.flow_config()) && !self.flow_owes_candles()
+    }
+
+    /// FLOW comes in after a look without it and has not every execution yet.
+    fn flow_owes_candles(&self) -> bool {
+        self.flow_execution.replaces_history(&self.config)
+            && (self.outgoing.as_ref()).is_some_and(|outgoing| !outgoing.flow_in)
+    }
+
+    /// The outgoing tape as the bubble pass takes it.
+    pub(super) fn shown_outgoing(&self) -> Option<Outgoing<'_>> {
+        self.outgoing.as_ref().map(|outgoing| Outgoing {
+            tape: &outgoing.tape,
+            weight: outgoing.weight(),
+            candles: self.flow_owes_candles(),
+        })
     }
 
     /// The tape's last frame, the outgoing one's while the worker owes it.

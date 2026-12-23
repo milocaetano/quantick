@@ -20,8 +20,8 @@ use super::bubble_support::{
 use super::context::RenderContext;
 use super::context::TapeProjector;
 use super::pane::{
-    BubblePass, DepthPass, KeptFlow, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
-    painted_bubbles,
+    BubblePass, DepthPass, KeptFlow, KeyPass, Outgoing, OutgoingTape, TapeMemory, bubble_layers,
+    depth_layers, flow_key, painted_bubbles,
 };
 use super::uncovered::PENDING_DEPTH_LABEL;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -371,6 +371,62 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
     assert!(pass(true, false) > 0, "the live frame's print draws");
     assert_eq!(pass(false, false), 0, "a held tape waits for its past");
     assert_eq!(pass(true, true), 0, "FLOW owns the history's executions");
+}
+
+/// A look whose candles' bubbles FLOW still owes has none in its own frame:
+/// the replaced look's stay, with a tape beside them or without.
+#[test]
+fn the_candles_keep_the_replaced_bubbles_while_flow_owes_them() {
+    let viewport = Viewport::new();
+    let style = OrderflowRenderStyle {
+        bubbles: cheap_dots(2.0, 10.0),
+        ..OrderflowRenderStyle::default()
+    };
+    let mut projection = empty_projection();
+    projection.aggressions.push(mark(1, false, 1, 0.2, 0.5));
+    let tape = OutgoingTape {
+        frame: Arc::new(VisibleOrderflow::fixture(Arc::new(projection), 4)),
+        style: style.clone(),
+        native: false,
+        until_ms: None,
+        past: None,
+        carried: None,
+    };
+    let bare = frame();
+    let (dots, rungs) = (RefCell::default(), DotRungMemory::default());
+    for lane_px in [0.0, 100.0] {
+        let drawn = |candles| {
+            let pass = BubblePass {
+                frame: &bare,
+                layout: ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, lane_px),
+                style: style.clone(),
+                price_range: (90.0, 110.0),
+                tick_chart: true,
+                flow_replaces_history: false,
+                dot_rungs: &rungs,
+                memory: TapeMemory {
+                    dots: &dots,
+                    rebuilds: &NoRebuilds,
+                },
+                native_tape: true,
+                tape_live: true,
+                past_tape: None,
+                screen: &KeptScreen::default(),
+                carried: None,
+                tape_edge: None,
+                feed_gaps: &[],
+                outgoing: Some(Outgoing {
+                    tape: &tape,
+                    weight: 1.0,
+                    candles,
+                }),
+            };
+            let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
+            layers.iter().map(|layer| layer.prims.len()).sum::<usize>()
+        };
+        assert!(drawn(true) > 0, "lane {lane_px}: the candles went bare");
+        assert_eq!(drawn(false), 0, "lane {lane_px}: the new look has them");
+    }
 }
 
 /// Without volume dots a tape held before its past is projected draws the

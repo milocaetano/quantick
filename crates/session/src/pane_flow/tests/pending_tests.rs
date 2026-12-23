@@ -1284,3 +1284,73 @@ fn a_dragged_setting_never_restarts_the_tape() {
     assert_eq!(view.pane_tape.pending().epoch(), epoch);
     assert!(view.outgoing.is_none());
 }
+
+/// A look with no tape of its own cannot stay in the past. The held tape shows
+/// where it was until the worker answers for the live one.
+#[test]
+fn a_look_that_leaves_the_past_keeps_the_held_tape_until_it_is_replaced() {
+    let prints = hour_of_prints();
+    let (mut view, _stall, now) = recorded_tape(&prints, (true, false));
+    view.edit_config(|config| {
+        config.live_lane.native_tape = false;
+        config.live_lane.tape_only = false;
+        config.volume_dots.enabled = false;
+    });
+    for paint in 0..8 {
+        let frame = tape_frame(&mut view, &prints, now);
+        assert!(lane_marks(&view, &frame) > 0, "paint {paint}");
+    }
+    assert!(view.tape_end().is_live());
+}
+
+/// Trader 2026-12-22: the candles' bubbles went for a paint when a look FLOW
+/// draws came back. The replaced ones stay until FLOW has every execution.
+#[test]
+fn flow_takes_the_candles_over_only_once_it_has_them_all() {
+    let prints = hour_of_prints();
+    let (mut view, stall, now) = recorded_tape(&prints, (false, false));
+    let mut state = quantick_chart::state::ChartState::new(quantick_engine::BarSpec::Tick(2));
+    prints.iter().for_each(|print| state.ingest_live(print));
+    let project = |view: &mut OrderflowPane<TestThreads>| {
+        view.project_flow_executions(&state, 0..360, (640.0, 400.0), (90.0, 210.0), (0.0, 1.0));
+    };
+    view.edit_config(|config| {
+        config.live_lane.tape_only = false;
+        config.live_lane.native_tape = true;
+        config.show_aggressions = true;
+        config.volume_dots.enabled = false;
+    });
+    stall.release();
+    let settled = (0..500).any(|_| {
+        view.flush_for_test();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let frame = tape_frame(&mut view, &prints, now);
+        // The paint notes the style drawn.
+        let _ = lane_marks(&view, &frame);
+        view.outgoing.is_none()
+    });
+    assert!(settled, "the look without FLOW settles");
+    view.edit_config(|config| config.volume_dots.enabled = true);
+    let owes = |view: &OrderflowPane<TestThreads>| {
+        view.shown_outgoing()
+            .is_some_and(|outgoing| outgoing.candles)
+    };
+    assert!(view.outgoing.is_some());
+    project(&mut view);
+    assert!(view.flow_execution_active());
+    for paint in 0..8 {
+        let _ = tape_frame(&mut view, &prints, now);
+        assert!(owes(&view), "paint {paint}: the replaced bubbles went");
+        assert!(!view.flow_execution_replaces_history(), "paint {paint}");
+    }
+    let taken_over = (0..2_000).any(|_| {
+        project(&mut view);
+        let _ = tape_frame(&mut view, &prints, now);
+        assert_ne!(owes(&view), view.flow_execution_replaces_history());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        view.flow_execution_replaces_history()
+    });
+    assert!(taken_over);
+    let flow = view.flow_execution_frame().unwrap();
+    assert_eq!(flow.omitted_executions, 0);
+}

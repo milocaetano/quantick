@@ -257,6 +257,7 @@ impl<'a> FlowFrame<'a> {
         backing: Option<egui::Color32>,
     ) {
         if let Some(owner) = owner
+            && owner.flow_execution_replaces_history()
             && let Some(frame) = owner.flow_execution_handle()
             && let Some(geometry) = self.execution_geometry()
         {

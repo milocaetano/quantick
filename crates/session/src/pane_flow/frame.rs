@@ -173,7 +173,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             carried: self.carried_dots(self.tape_edge(frame), price_range),
             tape_edge: self.tape_edge(frame),
             feed_gaps: &self.feed_gaps,
-            outgoing: self.outgoing.as_ref().map(super::outgoing::Outgoing::shown),
+            outgoing: self.shown_outgoing(),
         }
     }
 

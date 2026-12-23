@@ -151,7 +151,7 @@ macro_rules! orderflow_pane {
             /// The tape's last dots, carried while a held tape moves.
             pub(crate) tape_motion: RefCell<quantick_orderflow::projection::MovingTape>,
             /// The tape a change of look replaced, until the new one is there.
-            pub(crate) outgoing: Option<outgoing::Outgoing>,
+            pub(crate) outgoing: Option<outgoing::Replaced>,
             /// The style the tape was last painted in.
             pub(crate) tape_style: RefCell<Option<quantick_orderflow::config::theme::OrderflowRenderStyle>>,
             /// This frame's bubbles as the depth pass placed them, kept for its
