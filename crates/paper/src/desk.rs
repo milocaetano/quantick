@@ -322,8 +322,9 @@ impl Desk {
     }
 
     /// Carry the held key's aim to this frame's pointer. The axis is read
-    /// afresh only when the aim starts: a key newly held, or a pointer newly
-    /// over this side of this pane, whose price axis is its own.
+    /// afresh only when the aim starts: a key newly held, a pointer newly
+    /// over this side of this pane, whose price axis is its own, or a drag let
+    /// go, which panned the axis along with the hand.
     ///
     /// A docked pane and a floating chart each run a pass in one frame, so a
     /// pass starts an aim only where one may show, and a pane that does not
@@ -335,7 +336,12 @@ impl Desk {
         axis: Option<&dyn PriceAxis>,
     ) {
         let own = self.gesture.aim_hold.filter(|held| held.pane == frame.pane);
-        let held = own.filter(|held| held.tape == frame.tape);
+        let held = own.filter(|held| {
+            let dragged =
+                |hand: Point| (hand.y - held.pressed_y).abs() >= CREATE_DECIDE_THRESHOLD_PX;
+            let let_go = frame.primary_released && !self.gesture.active();
+            held.tape == frame.tape && !(let_go && frame.pointer.is_some_and(dragged))
+        });
         let aiming = self.cmd_trading.enabled
             && self.cmd_trading.aimed_side(frame.keys).is_some()
             && !frame.on_chrome
@@ -352,10 +358,12 @@ impl Desk {
                     carried(held.price, rows, frame.aim_area, account.tick(), axis)
                 },
             );
+            let pressed_y = held.filter(|_| !frame.primary_pressed);
             self.gesture.aim_hold = Some(AimHold {
                 pane: frame.pane,
                 tape: frame.tape,
                 hand,
+                pressed_y: pressed_y.map_or(hand.y, |held| held.pressed_y),
                 price,
             });
         } else if own.is_some() {

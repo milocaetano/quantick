@@ -129,6 +129,34 @@ fn tape_only_aims_across_the_whole_plot() {
     assert_eq!(the_order(h.state()), (quantick_engine::Side::Buy, price));
 }
 
+/// A drag with the buy key down pans the pane under the aim: once it is let
+/// go, the next click rests at the pointer's price, not where the pan took the
+/// aim.
+#[test]
+fn a_click_after_a_shift_drag_rests_at_the_pointer_price() {
+    for mode in [TapeMode::Chart, TapeMode::Only, TapeMode::Native] {
+        for travel in [60.0, -60.0] {
+            let mut h = tape_app(mode);
+            let start = on_the_tape(h.state());
+            let end = start + egui::vec2(0.0, travel);
+            let before = pointer_price(h.state(), end);
+            move_with(&mut h, start, egui::Modifiers::SHIFT);
+            drag_with(&mut h, start, end, egui::Modifiers::SHIFT);
+            let after = pointer_price(h.state(), end);
+            assert_ne!(after, before, "{mode:?} {travel}: the drag pans");
+            // Off the order the drag's own press rested.
+            let at = end + egui::vec2(0.0, travel / 2.0);
+            move_with(&mut h, at, egui::Modifiers::SHIFT);
+            let price = pointer_price(h.state(), at);
+            click_with(&mut h, at, egui::Modifiers::SHIFT);
+            let orders = h.state().active_tab().paper.working_orders();
+            let last = orders.last().and_then(|order| order.price);
+            assert_eq!(orders.len(), 2, "{mode:?} {travel}: {orders:?}");
+            assert_eq!(last, Some(price), "{mode:?} {travel}");
+        }
+    }
+}
+
 /// The header's side switch is chrome, not a price: with the buy key down or a
 /// ticket armed, a press on it moves the view, raises no aim and rests nothing.
 #[test]
