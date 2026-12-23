@@ -8,7 +8,7 @@ use std::fs;
 use std::process::Command;
 
 use quantick_guards::{
-    GUARDS, app_lines, docking, extension_boundary as boundary, graph, ui_tests,
+    GUARDS, app_lines, docking, extension_boundary as boundary, graph, ui_test_lines,
 };
 use scratch_dir::ScratchDir;
 
@@ -85,9 +85,9 @@ fn fixture() -> ScratchDir {
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
     // The UI test total: the same ceiling-equals-slack trick.
-    let ceiling = ui_tests::SLACK;
+    let ceiling = ui_test_lines::SLACK;
     write_sec(
-        ui_tests::LINES_POLICY.section,
+        ui_test_lines::LINES_POLICY.section,
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
     write_sec(graph::EXEMPTIONS_SECTION, "");

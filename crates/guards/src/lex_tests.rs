@@ -16,6 +16,21 @@ fn test_files_are_tests_directories_and_sidecars() {
     assert!(!is_test_file("crates/ui-egui/src/testsuite.rs"));
 }
 
+/// A guard module named like a test sidecar would be skipped by every guard,
+/// this crate's own included.
+#[test]
+fn no_shipped_guard_module_is_named_like_a_test_file() {
+    let source = include_str!("lib.rs");
+    let modules: Vec<String> = production_lines(source)
+        .into_iter()
+        .filter_map(|(_, line)| line.strip_suffix(';')?.split_once("mod "))
+        .map(|(_, name)| format!("crates/guards/src/{name}.rs"))
+        .collect();
+    assert!(modules.contains(&"crates/guards/src/size.rs".to_owned()));
+    let skipped: Vec<&String> = modules.iter().filter(|path| is_test_file(path)).collect();
+    assert!(skipped.is_empty(), "{skipped:?}");
+}
+
 #[test]
 fn a_test_field_or_argument_does_not_hide_what_follows_it() {
     let source = "\
