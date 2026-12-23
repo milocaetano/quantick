@@ -239,6 +239,12 @@ increasing within it, and a new session may start again at 1. The plugin sends
   with `complete: true`, requested after the previous flatten, shows the position
   still open and nothing closing it.
 
+### Conformance
+
+`crates/plugin-conformance` checks these rules against a running plugin, one
+scenario per rule. A plugin's own tests implement its `Broker` trait over a fake
+broker and run every scenario; `fake-exec-plugin` in that crate passes them all.
+
 ### Examples
 
 One session in order, one line per message; repetitive reports are left out.

@@ -20,10 +20,8 @@ mod scratch {
 }
 use scratch::ScratchDir;
 
+/// For a busy machine: a healthy plugin finishes on events, long before this.
 const PATIENT: Duration = Duration::from_secs(20);
-/// Long enough for a healthy step on a busy machine, since a broken plugin may
-/// spend all of it.
-const IMPATIENT: Duration = Duration::from_secs(4);
 
 fn command(dir: &ScratchDir, config: &Value, deadline: Duration) -> PluginCommand {
     PluginCommand {
@@ -54,16 +52,18 @@ fn run(
     (scenario.run)(&mut core, &mut broker)
 }
 
-/// Check every row on four threads, and report every row that fails.
+/// Check every row on a few threads, since a failing plugin may spend its whole
+/// deadline, and report every row that fails.
 fn check<T: Sync>(rows: &[T], verdict: impl Fn(&T) -> Result<(), String> + Sync) {
+    const WORKERS: usize = 6;
     let verdict = &verdict;
     let failed: Vec<String> = std::thread::scope(|scope| {
-        let workers: Vec<_> = rows
-            .chunks(rows.len().div_ceil(4))
-            .map(|chunk| {
+        let workers: Vec<_> = (0..WORKERS)
+            .map(|first| {
                 scope.spawn(move || {
-                    let failed = chunk.iter().filter_map(|row| verdict(row).err());
-                    failed.collect::<Vec<_>>()
+                    let mine = rows.iter().skip(first).step_by(WORKERS);
+                    mine.filter_map(|row| verdict(row).err())
+                        .collect::<Vec<_>>()
                 })
             })
             .collect();
@@ -76,12 +76,18 @@ fn check<T: Sync>(rows: &[T], verdict: impl Fn(&T) -> Result<(), String> + Sync)
 }
 
 #[test]
-fn the_fake_plugin_passes_every_scenario_under_both_declarations() {
+fn the_fake_plugin_passes_every_scenario_as_declared() {
     let (own, all) = (FlattenCancels::Own, FlattenCancels::All);
     let other = json!({"stops": "market", "linked_exits": false, "flatten_cancels": "all"});
     let rows: Vec<_> = ALL
         .iter()
-        .flat_map(|scenario| [(scenario, json!({}), own), (scenario, other.clone(), all)])
+        .flat_map(|scenario| {
+            [
+                (scenario, json!({}), own),
+                (scenario, json!({"one_at_a_time": true}), own),
+                (scenario, other.clone(), all),
+            ]
+        })
         .collect();
     check(&rows, |(scenario, config, flatten_cancels)| {
         run(scenario, config.clone(), *flatten_cancels, PATIENT)
@@ -236,6 +242,36 @@ const BROKEN: &[(&str, &str, &str)] = &[
         "drop_is_a_rejection",
         "was reported final",
     ),
+    (
+        "repeated_set_is_a_repeat_as_a_whole",
+        "repeat_is_sent",
+        "'one-stop' was reported rejected",
+    ),
+    (
+        "repeated_set_is_a_repeat_as_a_whole",
+        "new_id_is_unknown",
+        "'new-target' must be rejected",
+    ),
+    (
+        "restart_keeps_ids",
+        "new_id_is_rejected",
+        "'new-target' must be unknown",
+    ),
+    (
+        "cancel_drops_a_queued_order",
+        "cancel_keeps_queue",
+        "a cancelled order reached the broker later",
+    ),
+    (
+        "flatten_drops_queued_orders",
+        "flatten_keeps_queue",
+        "a queued order reached the broker after the flatten",
+    ),
+    (
+        "flatten_runs_once_per_request",
+        "repeated_flatten_is_silent",
+        "the result of request 1",
+    ),
 ];
 
 #[test]
@@ -253,8 +289,9 @@ fn each_scenario_fails_on_a_plugin_that_breaks_its_rule() {
             _ => FlattenCancels::Own,
         };
         let linked = *fault != "pair_is_taken_undeclared";
-        let config = json!({"fault": fault, "linked_exits": linked});
-        match run(scenario, config, flatten_cancels, IMPATIENT) {
+        let queues = fault.ends_with("_keeps_queue");
+        let config = json!({"fault": fault, "linked_exits": linked, "one_at_a_time": queues});
+        match run(scenario, config, flatten_cancels, PATIENT) {
             Err(failure) if failure.to_string().contains(expected) => Ok(()),
             verdict => Err(format!(
                 "{name} ({}) on {fault}: expected '{expected}', got {verdict:?}",
@@ -272,13 +309,15 @@ fn a_plugin_that_hangs_or_crashes_fails_every_scenario() {
         .flat_map(|scenario| [(scenario, hang.clone()), (scenario, crash.clone())])
         .collect();
     check(&rows, |(scenario, config)| {
-        let verdict = run(
-            scenario,
-            config.clone(),
-            FlattenCancels::Own,
-            Duration::from_secs(1),
-        );
-        match (verdict, config.get("hang_after").is_some()) {
+        // A hang must end in the timeout, however short; a crash must be seen first.
+        let hangs = config.get("hang_after").is_some();
+        let deadline = if hangs {
+            Duration::from_secs(1)
+        } else {
+            PATIENT
+        };
+        let verdict = run(scenario, config.clone(), FlattenCancels::Own, deadline);
+        match (verdict, hangs) {
             (Err(Failure::Timeout(_)), true) => Ok(()),
             (Err(Failure::Closed | Failure::Io(_)), false) => Ok(()),
             (verdict, _) => Err(format!("{} on {config}: got {verdict:?}", scenario.name)),

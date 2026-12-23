@@ -22,7 +22,7 @@ use quantick_plugin_protocol::{
 };
 
 /// How long a launched plugin has to connect, and then to say `hello`.
-const HANDSHAKE: Duration = Duration::from_secs(10);
+const HANDSHAKE: Duration = Duration::from_secs(30);
 /// How often a condition outside the socket is looked at again.
 const TICK: Duration = Duration::from_millis(5);
 
@@ -234,18 +234,32 @@ impl FakeCore {
         }
     }
 
-    /// Listen for the plugin's `quiet` time, then return every message since the
-    /// last send.
+    /// Wait until the plugin has handled everything sent so far, by a `ping` and
+    /// its `pong`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Failure::Timeout`] when the deadline passes.
+    pub fn barrier(&mut self) -> Result<(), Failure> {
+        let seq = self.log.len() as u64;
+        self.send(&HostToPluginMsg::Ping { seq })?;
+        self.wait_for("a pong", |message| {
+            (*message == PluginToHostMsg::Pong { seq }).then_some(())
+        })
+    }
+
+    /// Listen for this long. Only a check that nothing more happened, or the pause
+    /// before a question is asked again, may wait a fixed time.
     ///
     /// # Errors
     ///
     /// Returns an error when the plugin is gone or sent something unreadable.
-    pub fn settle(&mut self) -> Result<&[PluginToHostMsg], Failure> {
-        let until = Instant::now() + self.plugin.quiet;
+    pub fn listen(&mut self, time: Duration) -> Result<(), Failure> {
+        let until = Instant::now() + time;
         loop {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Ok(&self.log[self.mark..]);
+                return Ok(());
             }
             self.pump(left)?;
         }

@@ -8,6 +8,7 @@
 //!   or `"blocked"`. They set up the broker this process starts for itself.
 //! - `broker`: the port of a [`FakeBroker`] the caller owns, used instead.
 //! - `stops`, `linked_exits`, `flatten_cancels`, `execution_version`: the `hello`.
+//! - `one_at_a_time`: queue an order while the broker has not answered the last.
 //! - `crash_after`, `hang_after`: a count of messages from the core.
 //! - `fault`: break one rule on purpose, by the names `tests/conformance.rs` lists.
 
@@ -25,16 +26,17 @@ use std::time::Duration;
 use quantick_plugin_conformance::fake_broker::{queued, queued_set};
 use quantick_plugin_conformance::{Answer, BrokerSetup, FakeBroker};
 use quantick_plugin_protocol::{
-    Decimal, EntryGate, FlattenCancels, HostToPluginMsg, OrderKind, OrderReport, OrderRole,
-    OrderStatus, PLUGIN_EXECUTION_VERSION_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginCapabilitiesWire,
-    PluginDataMode, PluginExecution, PluginToHostMsg, PositionReport, ProtectPlace, StopStyle,
+    Decimal, EntryGate, FlattenCancels, HostToPluginMsg, OrderKind, OrderPlace, OrderReport,
+    OrderRole, OrderStatus, PLUGIN_EXECUTION_VERSION_V1, PLUGIN_PROTOCOL_VERSION_V1,
+    PluginCapabilitiesWire, PluginDataMode, PluginExecution, PluginToHostMsg, PositionReport,
+    ProtectPlace, StopStyle,
 };
 use serde_json::Value;
 
 type AnyError = Box<dyn Error>;
 
 /// A process nobody ends still ends by itself.
-const LONGEST_HANG: Duration = Duration::from_secs(30);
+const LONGEST_HANG: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
     match run() {
@@ -157,6 +159,7 @@ struct Config {
     broker: Option<u16>,
     setup: BrokerSetup,
     execution: PluginExecution,
+    one_at_a_time: bool,
     crash_after: Option<u64>,
     hang_after: Option<u64>,
     fault: String,
@@ -174,6 +177,7 @@ impl Config {
                 linked_exits: true,
                 flatten_cancels: FlattenCancels::Own,
             },
+            one_at_a_time: false,
             crash_after: None,
             hang_after: None,
             fault: String::new(),
@@ -203,6 +207,7 @@ impl Config {
                     config.setup.flatten_cancels = config.execution.flatten_cancels;
                 }
                 "execution_version" => config.execution.version = serde_json::from_value(value)?,
+                "one_at_a_time" => config.one_at_a_time = serde_json::from_value(value)?,
                 "crash_after" => config.crash_after = Some(serde_json::from_value(value)?),
                 "hang_after" => config.hang_after = Some(serde_json::from_value(value)?),
                 "fault" => config.fault = serde_json::from_value(value)?,
@@ -226,7 +231,10 @@ struct Plugin {
     net: BTreeMap<String, Decimal>,
     linked: bool,
     blocked: bool,
-    last_flatten: u64,
+    /// The flattens of this session, with the result each was given.
+    flattens: BTreeMap<u64, Option<PluginToHostMsg>>,
+    /// Orders not sent yet, under `one_at_a_time`.
+    queue: VecDeque<OrderPlace>,
     /// Used by the fault that waits for answers only.
     waiting: VecDeque<HostToPluginMsg>,
     /// Used by the fault that keeps request numbers across sessions only.
@@ -243,10 +251,9 @@ impl Plugin {
         let request_file = config_file
             .filter(|_| config.fault == "requests_outlive_the_session")
             .map(|file| file.with_extension("requests"));
-        let last_flatten = request_file
+        let flattened = request_file
             .as_ref()
-            .and_then(|file| fs::read_to_string(file).ok()?.parse().ok())
-            .unwrap_or_default();
+            .and_then(|file| fs::read_to_string(file).ok()?.parse::<u64>().ok());
         Self {
             config,
             core,
@@ -256,7 +263,11 @@ impl Plugin {
             net: BTreeMap::new(),
             linked: true,
             blocked: false,
-            last_flatten,
+            flattens: flattened
+                .map(|request| (request, None))
+                .into_iter()
+                .collect(),
+            queue: VecDeque::new(),
             waiting: VecDeque::new(),
             request_file,
         }
@@ -293,6 +304,11 @@ impl Plugin {
 
     /// A core that is gone is noticed by the reader, not here.
     fn tell(&mut self, message: &PluginToHostMsg) {
+        if let PluginToHostMsg::RequestResult { request, .. } = message
+            && let Some(result) = self.flattens.get_mut(request)
+        {
+            *result = Some(message.clone());
+        }
         if let Ok(line) = serde_json::to_string(message) {
             let _ = self.core.write_all(format!("{line}\n").as_bytes());
         }
@@ -327,10 +343,34 @@ impl Plugin {
         }
     }
 
+    /// Whether the broker still owes an answer to an order.
     fn unanswered(&self) -> bool {
-        self.orders
-            .iter()
-            .any(|order| order.own && order.status == OrderStatus::Queued)
+        self.orders.iter().any(|order| {
+            order.own
+                && order.status == OrderStatus::Queued
+                && !self
+                    .queue
+                    .iter()
+                    .any(|queued| order.id.as_ref() == Some(&queued.id))
+        })
+    }
+
+    /// Cancel the queued orders that `drops` picks; `false` when there are none.
+    fn drop_queued(&mut self, drops: impl Fn(&OrderPlace) -> bool) -> bool {
+        let queue = std::mem::take(&mut self.queue);
+        let (dropped, kept): (Vec<_>, Vec<_>) = queue.into_iter().partition(drops);
+        self.queue.extend(kept);
+        for order in &dropped {
+            let mut report = queued(order);
+            report.status = OrderStatus::Cancelled;
+            self.remember(report.clone());
+            self.tell(&PluginToHostMsg::OrderReport(report));
+        }
+        let any = !dropped.is_empty();
+        if self.fault("cancel_keeps_queue") {
+            self.queue.extend(dropped);
+        }
+        any
     }
 
     fn on_core(&mut self, message: HostToPluginMsg) {
@@ -379,14 +419,34 @@ impl Plugin {
                 self.request(request, &message, refusal);
             }
             HostToPluginMsg::OrderCancel { request, ref id } => {
+                if shut.is_none() && self.drop_queued(|order| order.id == *id) {
+                    self.tell(&PluginToHostMsg::RequestResult {
+                        request,
+                        ok: true,
+                        text: None,
+                    });
+                    return;
+                }
                 let refusal = shut.or_else(|| self.not_working(id));
                 self.request(request, &message, refusal);
             }
-            HostToPluginMsg::Flatten { request, .. } => {
-                if request <= self.last_flatten && !self.fault("flatten_runs_again") {
+            HostToPluginMsg::Flatten {
+                request,
+                ref symbol,
+            } => {
+                let seen = self.flattens.get(&request).cloned();
+                if let Some(result) = seen.filter(|_| !self.fault("flatten_runs_again")) {
+                    if let Some(result) = result
+                        && !self.fault("repeated_flatten_is_silent")
+                    {
+                        self.tell(&result);
+                    }
                     return;
                 }
-                self.last_flatten = request;
+                self.flattens.insert(request, None);
+                if !self.fault("flatten_keeps_queue") {
+                    self.drop_queued(|order| order.symbol == *symbol);
+                }
                 if let Some(file) = &self.request_file {
                     let _ = fs::write(file, request.to_string());
                 }
@@ -430,12 +490,24 @@ impl Plugin {
             repeat = false;
         }
         if repeat {
+            let restored = |report: &OrderReport| {
+                let mut before = self.orders.iter().take(self.restored);
+                before.any(|order| order.id == report.id)
+            };
+            // An id that came with one of an earlier session may be from there too.
+            let unsure = self.fault("new_id_is_unknown")
+                || (reports.iter().any(restored) && !self.fault("new_id_is_rejected"));
             for report in reports {
                 let known = self.known(report.id.as_deref()).cloned();
-                let mut current = known.unwrap_or(OrderReport {
-                    status: OrderStatus::Unknown,
-                    ..report
-                });
+                let new = known.is_none();
+                let mut current = known.unwrap_or(report);
+                if new && unsure {
+                    current.status = OrderStatus::Unknown;
+                } else if new {
+                    current.status = OrderStatus::Rejected;
+                    current.text = Some("Its set repeats an id, so it was not sent.".to_string());
+                    self.remember(current.clone());
+                }
                 if self.fault("repeat_is_rejected") {
                     current.status = OrderStatus::Rejected;
                 }
@@ -444,6 +516,7 @@ impl Plugin {
             return;
         }
         let refusal = invalid.or_else(|| self.refusal(&reports));
+        let busy = self.config.one_at_a_time && self.unanswered();
         for mut report in reports {
             if let Some(reason) = &refusal {
                 report.status = OrderStatus::Rejected;
@@ -456,6 +529,10 @@ impl Plugin {
             return;
         }
         match message {
+            HostToPluginMsg::OrderPlace(order) if busy => {
+                self.queue.push_back(order.clone());
+                self.tell(&PluginToHostMsg::OrderReport(queued(order)));
+            }
             HostToPluginMsg::ProtectPlace(set) if self.fault("pair_is_not_linked") => {
                 for part in unlinked(set) {
                     self.forward(&HostToPluginMsg::ProtectPlace(part));
@@ -557,6 +634,11 @@ impl Plugin {
             _ => {}
         }
         self.tell(&message);
+        if !self.unanswered()
+            && let Some(order) = self.queue.pop_front()
+        {
+            self.forward(&HostToPluginMsg::OrderPlace(order));
+        }
         while !self.unanswered() {
             let Some(next) = self.waiting.pop_front() else {
                 break;
@@ -573,6 +655,7 @@ impl Plugin {
             up: false,
             sentence: Some("The broker closed the connection.".to_string()),
         });
+        self.drop_queued(|_| true);
         let status = if self.fault("drop_is_a_rejection") {
             OrderStatus::Rejected
         } else {
