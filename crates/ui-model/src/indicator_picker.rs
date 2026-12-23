@@ -38,6 +38,9 @@ pub struct State {
     pub entries: Vec<Entry>,
     pub active: Vec<ActiveEntry>,
     pub focus_requested: bool,
+    /// The library row Enter adds and Ctrl+Enter opens; back to the first
+    /// row whenever the rows are listed again.
+    pub selected: usize,
     scripts: Vec<ScriptEntry>,
     indicators: Vec<ActiveEntry>,
     projected: Option<Picker>,
@@ -83,6 +86,11 @@ pub enum Intent {
     FocusHandled,
     SelectEntry(Choice),
     ViewSource(usize),
+    /// Move the selected library row by this many rows, kept on the list.
+    MoveSelection(isize),
+    AddSelected,
+    /// Open the selected row's source; a row with none does nothing.
+    EditSelected,
     ActiveAction(u64, ActiveAction),
     Control {
         target: (u64, u64),
@@ -101,6 +109,20 @@ pub enum Effect {
 fn edit(picker: &mut Picker, request: Request) {
     if let Some(target) = picker.target {
         picker.apply(target, request);
+    }
+}
+fn add(state: &mut State, choice: Choice, effects: &mut Vec<Effect>) {
+    if state.picker.target.is_some() && state.entries.iter().any(|entry| entry.choice == choice) {
+        effects.push(Effect::Add(choice));
+        state.picker.close();
+    }
+}
+fn view_source(state: &mut State, index: usize, effects: &mut Vec<Effect>) {
+    if state.picker.target.is_some()
+        && (state.entries.iter()).any(|entry| entry.choice == Choice::Script(index))
+    {
+        effects.push(Effect::ViewSource(state.scripts[index].name.clone()));
+        state.picker.close();
     }
 }
 pub struct Model;
@@ -169,23 +191,22 @@ impl crate::Model for Model {
                 }
                 state.picker.apply(target, request);
             }
-            Intent::SelectEntry(choice) => {
-                if state.picker.target.is_some()
-                    && state.entries.iter().any(|entry| entry.choice == choice)
-                {
-                    effects.push(Effect::Add(choice));
-                    state.picker.close();
+            Intent::SelectEntry(choice) => add(state, choice, &mut effects),
+            Intent::ViewSource(index) => view_source(state, index, &mut effects),
+            Intent::MoveSelection(step) => {
+                let last = state.entries.len().saturating_sub(1);
+                state.selected = state.selected.saturating_add_signed(step).min(last);
+            }
+            Intent::AddSelected => {
+                if let Some(entry) = state.entries.get(state.selected) {
+                    add(state, entry.choice.clone(), &mut effects);
                 }
             }
-            Intent::ViewSource(index) => {
-                if state.picker.target.is_some()
-                    && state
-                        .entries
-                        .iter()
-                        .any(|entry| entry.choice == Choice::Script(index))
+            Intent::EditSelected => {
+                if let Some(Choice::Script(index)) =
+                    state.entries.get(state.selected).map(|entry| &entry.choice)
                 {
-                    effects.push(Effect::ViewSource(state.scripts[index].name.clone()));
-                    state.picker.close();
+                    view_source(state, *index, &mut effects);
                 }
             }
             Intent::ActiveAction(slot, action) => {
@@ -212,6 +233,7 @@ impl crate::Model for Model {
                 .cloned()
                 .collect();
             state.projected = Some(state.picker.clone());
+            state.selected = 0;
         }
         effects
     }

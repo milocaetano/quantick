@@ -123,6 +123,8 @@ pub(super) fn test_config() -> AppConfig {
                 max_connecting_ms: i64::MAX,
                 ..Default::default()
             },
+            // No native tape until a test turns one on.
+            bubble_preset: Some("dense tape".to_owned()),
             ..FeedConfig::new(
                 "binance",
                 "Binance",
@@ -199,27 +201,17 @@ pub(super) fn test_app_with_workspace_and_launch(
     // restore each other's arrangement — the isolation the per-call
     // counters used to give, kept even under `--test-threads=1`.
     quantick_stores::home::next_test_home();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    let (feed, ends) = stub_feed();
     let app = QuantickApp::new_with_workspace(
         test_config(),
         "binance",
         "TESTUSDT",
         BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
+        feed,
         workspace,
         with_control(launch),
     );
-    (app, evt_tx, cmd_rx, book_tx)
+    (app, ends.events, ends.commands, ends.book)
 }
 
 pub(super) fn test_app_with_notices() -> (
@@ -350,27 +342,17 @@ pub(super) fn app_with_history_and_launch(
 /// An app whose source quotes prices and nothing else: no book, no traded
 /// volume — what a live CFD bridge publishes.
 pub(super) fn app_without_depth() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
-    let (evt_tx, evt_rx) = mpsc::channel(64);
+    let (feed, ends) = stub_feed_with(FeedCapabilities::none());
     // A quiet feed that is still alive: a dropped sender is a feed that ended.
-    let _ = std::mem::ManuallyDrop::new(evt_tx);
-    let (_book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    let _ = std::mem::ManuallyDrop::new(ends.events);
     let app = QuantickApp::new(
         test_config(),
         "binance",
         "TESTUSDT",
         BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(FeedCapabilities::none()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
+        feed,
     );
-    (app, cmd_rx)
+    (app, ends.commands)
 }
 
 /// A one-print recording on disk, read back through the replay crate's
@@ -449,6 +431,11 @@ pub(super) fn scratch_ui_state(name: &str) -> std::path::PathBuf {
 /// A feed handle wired to channels nothing sends on, for a tab a test
 /// opens but does not drive.
 pub(super) fn stub_feed() -> (FeedHandle, TabEnds) {
+    stub_feed_with(ProviderKind::Binance.capabilities())
+}
+
+/// [`stub_feed`] for a source that publishes `capabilities`.
+pub(super) fn stub_feed_with(capabilities: FeedCapabilities) -> (FeedHandle, TabEnds) {
     let (evt_tx, evt_rx) = mpsc::channel(64);
     let (book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
@@ -457,7 +444,7 @@ pub(super) fn stub_feed() -> (FeedHandle, TabEnds) {
             events: evt_rx,
             book_events: book_rx,
             notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+            capabilities: feed::fixed_capabilities(capabilities),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,
             replay: None,
@@ -474,9 +461,7 @@ pub(super) fn stub_feed() -> (FeedHandle, TabEnds) {
 /// open exactly as a running feed thread would keep them.
 pub(super) struct TabEnds {
     pub(super) events: mpsc::Sender<FeedEvent>,
-    #[expect(dead_code, reason = "held open so the tab's channel is not closed")]
     pub(super) book: mpsc::Sender<DepthEvent>,
-    #[expect(dead_code, reason = "held open so the tab's channel is not closed")]
     pub(super) commands: mpsc::Receiver<FeedCommand>,
 }
 
@@ -499,28 +484,10 @@ pub(super) fn adopt_second_tab(app: &mut QuantickApp, symbol: &str) -> TabEnds {
         .market_palette
         .update(quantick_ui_model::market_palette::Intent::Close);
 
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
-    app.arrangement_adapter().adopt_tab(
-        "binance".to_owned(),
-        symbol.to_owned(),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-        None,
-    );
-    TabEnds {
-        events: evt_tx,
-        book: book_tx,
-        commands: cmd_rx,
-    }
+    let (feed, ends) = stub_feed();
+    app.arrangement_adapter()
+        .adopt_tab("binance".to_owned(), symbol.to_owned(), feed, None);
+    ends
 }
 
 /// A scratch sidecar path, so a test never touches the real one. Handed to

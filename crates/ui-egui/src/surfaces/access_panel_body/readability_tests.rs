@@ -1,5 +1,6 @@
 use super::*;
 use crate::control::ControlAccess;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use eframe::egui;
@@ -57,17 +58,7 @@ fn native_pointer(
     at: egui::Pos2,
     facts: Option<Facts>,
 ) -> egui::FullOutput {
-    let events = |pressed| {
-        vec![
-            egui::Event::PointerMoved(at),
-            egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            },
-        ]
-    };
+    let events = |pressed| vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)];
     native_frame(access, panel, ctx, events(true), facts);
     native_frame(access, panel, ctx, events(false), facts)
 }

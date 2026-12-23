@@ -1,24 +1,10 @@
 use super::*;
-use rust_decimal::Decimal;
+use quantick_engine::test_support::flat_bar;
 
 /// The live edge as the chart supplies it while the newest bar is on
 /// screen: the lane shows the recent bars' typical duration, unzoomed.
 fn live(now_ms: i64, closed: &[Bar]) -> Option<LiveEdge> {
     Some(LiveEdge::new(now_ms, reserved_span_ms(closed)))
-}
-
-fn bar(open_ms: i64, close_ms: i64) -> Bar {
-    Bar {
-        open_time: open_ms,
-        close_time: close_ms,
-        open: Decimal::ONE,
-        high: Decimal::ONE,
-        low: Decimal::ONE,
-        close: Decimal::ONE,
-        buy_volume: Decimal::ONE,
-        sell_volume: Decimal::ZERO,
-        trade_count: 1,
-    }
 }
 
 #[test]
@@ -31,7 +17,11 @@ fn empty_timeline_has_no_positions() {
 
 #[test]
 fn maps_irregular_wall_time_into_equal_bar_slots() {
-    let bars = [bar(100, 110), bar(200, 900), bar(1_000, 1_001)];
+    let bars = [
+        flat_bar(100, 110),
+        flat_bar(200, 900),
+        flat_bar(1_000, 1_001),
+    ];
     let timeline = BarTimeline::from_bars(10, &bars, None, None);
 
     let first_mid = timeline.locate(150).unwrap();
@@ -45,7 +35,7 @@ fn maps_irregular_wall_time_into_equal_bar_slots() {
 
 #[test]
 fn exact_next_open_selects_next_bar_without_an_x_jump() {
-    let bars = [bar(100, 120), bar(200, 220)];
+    let bars = [flat_bar(100, 120), flat_bar(200, 220)];
     let timeline = BarTimeline::from_bars(0, &bars, None, None);
     let boundary = timeline.locate(200).unwrap();
     assert_eq!(boundary.bar_index, 1);
@@ -55,8 +45,8 @@ fn exact_next_open_selects_next_bar_without_an_x_jump() {
 
 #[test]
 fn partial_uses_live_book_time_as_its_right_edge() {
-    let closed = [bar(100, 150)];
-    let partial = bar(200, 225);
+    let closed = [flat_bar(100, 150)];
+    let partial = flat_bar(200, 225);
     let timeline = BarTimeline::from_bars(0, &closed, Some(&partial), live(400, &closed));
     let end = timeline.locate(400).unwrap();
     assert_eq!(end.bar_index, 1);
@@ -71,15 +61,15 @@ fn partial_uses_live_book_time_as_its_right_edge() {
 fn the_lane_is_a_window_ending_at_the_live_edge() {
     // Four closed bars of ten seconds, then a bar that just opened.
     let closed = [
-        bar(0, 10_000),
-        bar(10_000, 20_000),
-        bar(20_000, 30_000),
-        bar(30_000, 40_000),
+        flat_bar(0, 10_000),
+        flat_bar(10_000, 20_000),
+        flat_bar(20_000, 30_000),
+        flat_bar(30_000, 40_000),
     ];
     let timeline = BarTimeline::from_bars(
         0,
         &closed,
-        Some(&bar(40_000, 40_000)),
+        Some(&flat_bar(40_000, 40_000)),
         live(40_000, &closed),
     );
 
@@ -105,18 +95,22 @@ fn the_lane_is_a_window_ending_at_the_live_edge() {
 /// same distance from the live edge across a bar close.
 #[test]
 fn a_bar_closing_does_not_move_what_is_already_on_the_tape() {
-    let closed = [bar(0, 10_000), bar(10_000, 20_000)];
+    let closed = [flat_bar(0, 10_000), flat_bar(10_000, 20_000)];
     // Same instant, same live edge, but one more bar has closed.
     let forming = BarTimeline::from_bars(
         0,
         &closed,
-        Some(&bar(20_000, 25_000)),
+        Some(&flat_bar(20_000, 25_000)),
         live(25_000, &closed),
     );
     let after_close = BarTimeline::from_bars(
         0,
-        &[bar(0, 10_000), bar(10_000, 20_000), bar(20_000, 25_000)],
-        Some(&bar(25_000, 25_000)),
+        &[
+            flat_bar(0, 10_000),
+            flat_bar(10_000, 20_000),
+            flat_bar(20_000, 25_000),
+        ],
+        Some(&flat_bar(25_000, 25_000)),
         live(25_000, &closed),
     );
 
@@ -137,11 +131,11 @@ fn a_bar_closing_does_not_move_what_is_already_on_the_tape() {
 /// bar closing. It lands in the slot of the bar it happened in.
 #[test]
 fn a_print_leaves_the_lane_into_the_slot_of_its_own_bar() {
-    let closed = [bar(0, 10_000), bar(10_000, 20_000)];
+    let closed = [flat_bar(0, 10_000), flat_bar(10_000, 20_000)];
     let timeline = BarTimeline::from_bars(
         0,
         &closed,
-        Some(&bar(20_000, 40_000)),
+        Some(&flat_bar(20_000, 40_000)),
         live(40_000, &closed),
     );
     // A ten-second window ending at 40 s: everything before 30 s has left.
@@ -163,7 +157,7 @@ fn a_print_leaves_the_lane_into_the_slot_of_its_own_bar() {
 #[test]
 fn a_slice_panned_into_history_keeps_the_lane_and_drops_the_gap() {
     // Two visible bars ending at 20 s, while the live edge is at 100 s.
-    let visible = [bar(0, 10_000), bar(10_000, 20_000)];
+    let visible = [flat_bar(0, 10_000), flat_bar(10_000, 20_000)];
     let timeline = BarTimeline::from_bars(
         0,
         &visible,
@@ -194,12 +188,12 @@ fn a_slice_panned_into_history_keeps_the_lane_and_drops_the_gap() {
 /// timeline draws exactly the window it was handed.
 #[test]
 fn the_lane_shows_the_window_it_was_given() {
-    let closed = [bar(0, 10_000), bar(10_000, 20_000)];
+    let closed = [flat_bar(0, 10_000), flat_bar(10_000, 20_000)];
     for window_ms in [1_000, 5_000, 40_000] {
         let timeline = BarTimeline::from_bars(
             0,
             &closed,
-            Some(&bar(20_000, 25_000)),
+            Some(&flat_bar(20_000, 25_000)),
             Some(LiveEdge::new(25_000, window_ms)),
         );
         assert_eq!(timeline.lane_start_ms(), Some(25_000 - window_ms));
@@ -211,17 +205,22 @@ fn neither_an_outlier_nor_a_burst_can_wreck_the_window() {
     // A session break stretches one bar far beyond the instrument's rhythm:
     // the median ignores it.
     let broken = [
-        bar(0, 10_000),
-        bar(10_000, 20_000),
-        bar(20_000, 300_000),
-        bar(300_000, 310_000),
+        flat_bar(0, 10_000),
+        flat_bar(10_000, 20_000),
+        flat_bar(20_000, 300_000),
+        flat_bar(300_000, 310_000),
     ];
     assert_eq!(reserved_span_ms(&broken), 10_000);
 
     // A burst closes tick bars in milliseconds. Following the median down
     // there would leave the tape holding an instant and reading as empty,
     // which is what the floor is for.
-    let burst = [bar(0, 5), bar(5, 9), bar(9, 20), bar(20, 26)];
+    let burst = [
+        flat_bar(0, 5),
+        flat_bar(5, 9),
+        flat_bar(9, 20),
+        flat_bar(20, 26),
+    ];
     assert_eq!(reserved_span_ms(&burst), MIN_LANE_SPAN_MS);
     assert_eq!(
         reserved_span_ms(&[]),
@@ -231,8 +230,8 @@ fn neither_an_outlier_nor_a_burst_can_wreck_the_window() {
 
 #[test]
 fn a_timeline_without_a_live_edge_has_no_lane() {
-    let closed = [bar(0, 100), bar(100, 200)];
-    let timeline = BarTimeline::from_bars(0, &closed, Some(&bar(200, 200)), None);
+    let closed = [flat_bar(0, 100), flat_bar(100, 200)];
+    let timeline = BarTimeline::from_bars(0, &closed, Some(&flat_bar(200, 200)), None);
     assert_eq!(timeline.region_count(), 3, "three bars, no lane");
     assert_eq!(timeline.timestamp_range(), Some((0, 201)));
     assert_eq!(timeline.lane_start_ms(), None);
@@ -241,7 +240,7 @@ fn a_timeline_without_a_live_edge_has_no_lane() {
 
 #[test]
 fn locate_rejects_and_locate_clamped_clips_outside_values() {
-    let bars = [bar(100, 200)];
+    let bars = [flat_bar(100, 200)];
     let timeline = BarTimeline::from_bars(7, &bars, None, None);
     assert_eq!(timeline.locate(99), None);
     assert_eq!(timeline.locate(201), None);
@@ -251,7 +250,7 @@ fn locate_rejects_and_locate_clamped_clips_outside_values() {
 
 #[test]
 fn degenerate_bar_timestamps_still_have_a_finite_slot() {
-    let bars = [bar(100, 100)];
+    let bars = [flat_bar(100, 100)];
     let timeline = BarTimeline::from_bars(0, &bars, None, None);
     assert_eq!(timeline.timestamp_range(), Some((100, 101)));
     let position = timeline.locate(101).unwrap();
@@ -268,7 +267,7 @@ fn degenerate_bar_timestamps_still_have_a_finite_slot() {
 fn a_native_tape_seam_stays_at_the_tape_however_far_the_candles_pan() {
     // One-second bars from 0 to 100 s; the tape shows the last 10 s.
     let bars: Vec<Bar> = (0..100)
-        .map(|second| bar(second * 1_000, second * 1_000 + 900))
+        .map(|second| flat_bar(second * 1_000, second * 1_000 + 900))
         .collect();
     let edge = |on_newest_bar| LiveEdge {
         reference_ms: 1_000,

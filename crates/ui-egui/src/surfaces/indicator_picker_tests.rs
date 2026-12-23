@@ -1,7 +1,9 @@
-use crate::panel_test_support::TestPass as _;
 use super::*;
+use crate::event_test_support::{key_press, key_press_with, pointer_button};
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surface;
 use crate::toolbar::ToolbarAction;
+use quantick_stores::script_library::{ScriptEditorAction, ScriptEntry, ScriptOrigin};
 use std::time::Instant;
 fn frame(
     surface: &mut IndicatorPickerSurface,
@@ -9,7 +11,7 @@ fn frame(
     events: Vec<egui::Event>,
     size: egui::Vec2,
 ) -> (egui::FullOutput, SurfaceResponse) {
-    frame_with_entries(surface, ctx, events, size, &[])
+    frame_with_entries(surface, ctx, events, size, &[], &[])
 }
 fn frame_with_entries(
     surface: &mut IndicatorPickerSurface,
@@ -17,6 +19,7 @@ fn frame_with_entries(
     events: Vec<egui::Event>,
     size: egui::Vec2,
     entries: &[ActiveEntry],
+    scripts: &[ScriptEntry],
 ) -> (egui::FullOutput, SurfaceResponse) {
     let mut response = SurfaceResponse::default();
     let output = ctx.test_pass(
@@ -29,7 +32,7 @@ fn frame_with_entries(
             let env = SurfaceEnv::quiet(Instant::now());
             surface.update(Intent::Refresh {
                 target: (0, 0),
-                scripts: vec![],
+                scripts: scripts.to_vec(),
                 active: entries.to_vec(),
             });
             response = surface.draw(ctx, &env);
@@ -118,18 +121,7 @@ fn picker_focuses_search_filters_and_escape_dismisses_at_compact_size() {
     );
     let (output, _) = frame(&mut surface, &ctx, vec![], size);
     assert!(text_rect(&output, "No indicators match your search.").is_some());
-    frame(
-        &mut surface,
-        &ctx,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        size,
-    );
+    frame(&mut surface, &ctx, vec![key_press(egui::Key::Escape)], size);
     assert!(surface.model_state.picker.target.is_none());
 }
 /// A held Shift or Ctrl, as egui-winit sends it (the modifier state plus the
@@ -156,15 +148,34 @@ fn picker_stays_open_and_searchable_under_held_shift_and_ctrl() {
             modifiers,
         };
         for _ in 0..4 {
-            let events = vec![egui::Event::ModifiersChanged(modifiers), event(true, modifiers)];
+            let events = vec![
+                egui::Event::ModifiersChanged(modifiers),
+                event(true, modifiers),
+            ];
             frame(&mut surface, &ctx, events, size);
-            assert!(surface.model_state.picker.target.is_some(), "{key:?} closed it");
+            assert!(
+                surface.model_state.picker.target.is_some(),
+                "{key:?} closed it"
+            );
         }
         let none = egui::Modifiers::NONE;
-        frame(&mut surface, &ctx, vec![egui::Event::ModifiersChanged(none), event(false, none)], size);
+        frame(
+            &mut surface,
+            &ctx,
+            vec![egui::Event::ModifiersChanged(none), event(false, none)],
+            size,
+        );
     }
-    frame(&mut surface, &ctx, vec![egui::Event::Text("ema".into())], size);
-    assert_eq!(surface.model_state.picker.query, "ema", "search kept the keys");
+    frame(
+        &mut surface,
+        &ctx,
+        vec![egui::Event::Text("ema".into())],
+        size,
+    );
+    assert_eq!(
+        surface.model_state.picker.query, "ema",
+        "search kept the keys"
+    );
 }
 #[test]
 fn filtered_native_click_returns_original_toolbar_action() {
@@ -181,12 +192,7 @@ fn filtered_native_click_returns_original_toolbar_action() {
     let at = text_rect(&output, "CVD pane")
         .expect("filtered row visible")
         .center();
-    let pointer = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let pointer = |pressed| pointer_button(at, pressed);
     frame(
         &mut surface,
         &ctx,
@@ -274,15 +280,7 @@ fn a_drag_on_the_scrim_leaves_the_window_reachable() {
     );
 }
 fn click(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(at),
-        egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        },
-    ]
+    vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
 }
 #[test]
 fn picker_active_controls_preserve_slot_actions_and_error_stale_status() {
@@ -312,16 +310,76 @@ fn picker_active_controls_preserve_slot_actions_and_error_stale_status() {
             },
         ];
         let size = egui::vec2(1000.0, 700.0);
-        let mut output = frame_with_entries(&mut surface, &ctx, vec![], size, &entries).0;
+        let mut output = frame_with_entries(&mut surface, &ctx, vec![], size, &entries, &[]).0;
         for _ in 0..3 {
-            output = frame_with_entries(&mut surface, &ctx, vec![], size, &entries).0;
+            output = frame_with_entries(&mut surface, &ctx, vec![], size, &entries, &[]).0;
         }
         assert!(text_rect(&output, icons::WARNING_CIRCLE).is_some());
         assert!(text_rect(&output, icons::WARNING).is_some());
         let at = text_rect(&output, icon).unwrap().center();
-        frame_with_entries(&mut surface, &ctx, click(at, true), size, &entries);
+        frame_with_entries(&mut surface, &ctx, click(at, true), size, &entries, &[]);
         let (_, response) =
-            frame_with_entries(&mut surface, &ctx, click(at, false), size, &entries);
+            frame_with_entries(&mut surface, &ctx, click(at, false), size, &entries, &[]);
         assert_eq!(response.late().indicator_actions, vec![expected]);
+    }
+}
+/// The code icon shows on the hovered script row and only opens the source;
+/// Enter and Ctrl+Enter reach the same two asks from the keyboard.
+#[test]
+fn script_row_code_icon_opens_source_and_keys_add_or_open() {
+    let scripts = [ScriptEntry {
+        name: "zz-probe.pine".into(),
+        origin: ScriptOrigin::Embedded("plot(close)"),
+    }];
+    let size = egui::vec2(1000.0, 700.0);
+    let open = |surface: &mut IndicatorPickerSurface, ctx: &egui::Context| {
+        surface.model_state.picker.open((0, 0));
+        surface.model_state.picker.query = "zz-probe".into();
+        let mut output = None;
+        for _ in 0..4 {
+            output = Some(frame_with_entries(surface, ctx, vec![], size, &[], &scripts).0);
+        }
+        output.unwrap()
+    };
+    let ctx = egui::Context::default();
+    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
+    let output = open(&mut surface, &ctx);
+    let at = text_rect(&output, icons::BRACKETS_CURLY)
+        .expect("selected row shows the icon")
+        .center();
+    frame_with_entries(&mut surface, &ctx, click(at, true), size, &[], &scripts);
+    let (_, response) =
+        frame_with_entries(&mut surface, &ctx, click(at, false), size, &[], &scripts);
+    let late = response.late();
+    assert!(late.indicator_actions.is_empty(), "the icon adds nothing");
+    assert_eq!(
+        late.script_editor_actions,
+        vec![ScriptEditorAction::Open {
+            id: "zz-probe.pine".into()
+        }]
+    );
+    for (modifiers, adds) in [
+        (egui::Modifiers::NONE, true),
+        (
+            egui::Modifiers {
+                ctrl: true,
+                command: true,
+                ..Default::default()
+            },
+            false,
+        ),
+    ] {
+        let mut surface = IndicatorPickerSurface::new(View::default(), effects);
+        open(&mut surface, &ctx);
+        let enter = key_press_with(egui::Key::Enter, modifiers);
+        let (_, response) =
+            frame_with_entries(&mut surface, &ctx, vec![enter], size, &[], &scripts);
+        let late = response.late();
+        assert_eq!(
+            late.indicator_actions == vec![ToolbarAction::AddScriptIndicator(0)],
+            adds,
+            "{modifiers:?}"
+        );
+        assert_eq!(late.script_editor_actions.is_empty(), adds, "{modifiers:?}");
     }
 }

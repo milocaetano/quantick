@@ -19,34 +19,11 @@
 # preset written before the crown existed simply does not carry the key and
 # opens wearing the crown.
 
-active = "default"
+active = "mini index regions"
 
-# The shipped default, and deliberately identical to `BubbleStyle::default()`
-# in code — a test asserts it, so the file a new user reads and the behaviour a
-# fresh install gets can never drift apart.
-#
-# Three decisions define it:
-#   * consumption is a crown — an open arc just outside the rim, on the side of
-#     the book the print ate, whose length carries how much of it matched. It
-#     never crosses the disc, whose area is the quantity reading.
-#   * no trail. It fired on nearly every print, so it carried almost no
-#     information, and it painted over the strip of heat map that answers the
-#     question it raised: did the level refill?
-#   * small prints are solid discs. Side is carried by the buy/sell luminance
-#     gap and by `side_offset`, not by hollowing out the mark.
-#
-# Aggregation is the fourth decision, and it is not a detail: the marks above
-# only read as calm if there are few enough of them. Three windows do that
-# work, and all three are set here rather than left to the bare code defaults,
-# which are tuned for a slow tape:
-#   * cluster_ms — compatible prints inside this window become one bubble.
-#   * dust_merge_ms — prints too small to read on their own fold into one
-#     bubble per price range. The threshold is whatever quantity lands on
-#     `readable_min_radius`, so it moves with the radius range.
-#   * candle_summary — once a bar closes, its prints become one bubble per
-#     price range, drawn as a pie of the buy and sell shares. The pie is the
-#     only mark that shows both sides of one price at once, and it is what
-#     keeps history reading as a summary instead of as a wall of specks.
+# "mini index regions" opens every asset nothing is declared for: its sizes
+# follow the largest volume on screen, so they need no quantity tuned to one
+# market.
 # The mini index regions preset enables overlap_merge and native_tape: a
 # volume-dot tape built from each print's own time and price, beside the tick
 # candles behind the draggable divider. Its time window and the one price axis
@@ -54,41 +31,6 @@ active = "default"
 # default. tape_only = true shows that tape alone, full width.
 # Other presets keep their existing candle and live-lane presentation.
 # overlap_merge replaces dust_merge, region_rows and candle_summary when enabled.
-[[presets]]
-name = "default"
-# Automatic startup follows application appearance; a manual pick captures it.
-palette = { source = "inherited" }
-cluster_ms = 500
-dust_merge_ms = 1500
-candle_summary = true
-
-[presets.bubbles]
-min_radius = 2.1885
-max_radius = 15.0
-opacity = 0.9
-outline_width = 0.0
-halo_strength = 0.1
-detail_min_radius = 3.541
-readable_min_radius = 5.7295
-hollow_small_buys = false
-render_mode = "sphere"
-sphere_shading = 0.34
-sphere_highlight = 0.18
-size_reference = "visible_p99"
-size_reference_quantity = 100.0
-min_quantity = 0.0
-side_offset = 3.0
-consumption_mark = "crown"
-front_width = 1.6
-front_length_scale = 0.618
-show_impact_ring = false
-impact_ring_width = 1.4
-trail_length = 0.0
-trail_opacity = 0.45
-show_quantity_labels = true
-show_trade_count = true
-label_min_radius = 13.5
-
 [[presets]]
 name = "dense tape"
 cluster_ms = 500

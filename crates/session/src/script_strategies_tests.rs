@@ -2,6 +2,7 @@
 //! through the same sweep as the drawn instances.
 
 use crate::error::SessionError;
+use quantick_engine::test_support::dec;
 use quantick_engine::{Bar, Side};
 use quantick_indicators::javascript::fake::{BREAKS, FAKE_RUNTIME, POC_FLIP, STEADY};
 use quantick_strategy::Region;
@@ -16,10 +17,6 @@ use crate::strategies::{DRAWING_REMOVED, LiveClose, Print, TabStrategies};
 use crate::strategies_tests::{DrawingId, RecordingPort};
 
 const PANE: u64 = 4;
-
-fn dec(text: &str) -> Decimal {
-    text.parse().expect("fixture decimal")
-}
 
 fn close(index: i64, open: &str, close: &str, poc: Option<&str>) -> LiveClose {
     let (open, close) = (dec(open), dec(close));

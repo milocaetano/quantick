@@ -3746,6 +3746,7 @@ dependencies = [
 name = "quantick-workspace"
 version = "0.1.0"
 dependencies = [
+ "quantick-engine",
  "quantick-test-support",
  "serde",
  "thiserror 2.0.19",

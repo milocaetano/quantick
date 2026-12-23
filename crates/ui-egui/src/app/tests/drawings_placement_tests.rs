@@ -1,4 +1,4 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::drawings::StyleColor32;
 use crate::panel_test_support::ShowInRoot as _;
@@ -278,7 +278,7 @@ fn a_channel_being_shaped_previews_as_a_corridor() {
 /// light theme it is dark, so the light chart's saved look stays off it.
 #[test]
 fn a_click_on_the_flow_pane_opens_with_the_dark_ground_s_default() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let presets = crate::scratch::ScratchFile::new("ground-default", "presets.toml");
     app.drawings.presets =
         quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
@@ -311,7 +311,7 @@ fn a_click_on_the_flow_pane_opens_with_the_dark_ground_s_default() {
 /// reaches a mark already on the chart.
 #[test]
 fn a_theme_switch_reaches_the_marks_through_the_painted_canvas() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let presets = crate::scratch::ScratchFile::new("ground-follow", "presets.toml");
     app.drawings.presets =
         quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
@@ -395,7 +395,7 @@ fn every_toolbox_drawing_can_be_plotted_on_the_chart() {
 /// stroke is already that colour.
 #[test]
 fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let presets = crate::scratch::ScratchFile::new("pencil-last-style", "presets.toml");
     app.drawings.presets =
         quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());

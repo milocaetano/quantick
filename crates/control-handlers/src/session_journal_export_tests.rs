@@ -1,5 +1,6 @@
 use super::*;
-use crate::test_support::{FakeAccess, FakeWindow, NoDesk};
+use crate::test_support::call_as_assistant;
+use crate::test_support::{FakeAccess, NoDesk};
 use crate::trade::{PaperOwner, TradeDesk};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
@@ -40,12 +41,7 @@ impl PaperOwner for ExportWindow {
 }
 
 fn export(window: &mut ExportWindow) -> Result<serde_json::Value, ControlError> {
-    crate::call::handler::<JournalExportInput, _, FakeAccess>()(
-        window,
-        &mut FakeAccess::with_budget(0),
-        &FakeWindow::assistant(),
-        &serde_json::json!({}),
-    )
+    call_as_assistant::<JournalExportInput, _>(window, &serde_json::json!({}))
 }
 
 fn code(error: &ControlError) -> Option<&str> {

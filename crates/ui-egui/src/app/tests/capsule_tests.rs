@@ -7,19 +7,9 @@ use crate::canvas_layout::{LAYOUT_PRESETS, preset};
 
 /// The centre of the first painted text starting with `wanted`.
 fn painted_starting(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
-    fn walk(shape: &egui::Shape, wanted: &str) -> Option<egui::Pos2> {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text().starts_with(wanted) => {
-                Some(text.visual_bounding_rect().center())
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, wanted)),
-            _ => None,
-        }
-    }
-    output
-        .shapes
-        .iter()
-        .find_map(|clipped| walk(&clipped.shape, wanted))
+    (painted_texts_at(output).into_iter())
+        .find(|(text, _)| text.starts_with(wanted))
+        .map(|(_, center)| center)
 }
 
 fn control<'a>(app: &'a QuantickApp, id: &str) -> Option<&'a crate::toolbar::DrawnControl> {

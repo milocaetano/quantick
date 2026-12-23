@@ -37,7 +37,6 @@ use quantick_control::{
 };
 use quantick_control_host::{
     actions::{ActionRegistry, RegisteredAction},
-    admission::known_error,
     trace::{
         ControlTrace, NoTrace, ReplayTraceFile, TRACE_VERSION, TraceEntry, TraceError,
         result_digest,
@@ -127,7 +126,7 @@ where
     let action = registry
         .lookup(capability_id, capability_version)
         .ok_or_else(|| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNKNOWN,
                 "capability ID or version is not a registered action",
                 false,
@@ -160,7 +159,7 @@ where
             .map_err(|error| ControlError::invalid_request(error.to_string()))?;
         let resolved = (action.resolve)(host, &actor, input)?;
         action.canonical.validate(&resolved).map_err(|error| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 format!("the action resolved an input it cannot record: {error}"),
                 false,
@@ -177,7 +176,7 @@ where
     let mut trace: Box<dyn ControlTrace> = match &replaying {
         Some((session_path, _)) if !origin.is_trace_replay() => {
             Box::new(ReplayTraceFile::open(session_path).map_err(|error| {
-                known_error(
+                ControlError::known(
                     codes::CAPABILITY_UNAVAILABLE,
                     format!("the replay's control trace cannot be written: {error}"),
                     true,
@@ -203,7 +202,7 @@ where
         result_digest: None,
     };
     trace.append_intent(&entry).map_err(|error| {
-        known_error(
+        ControlError::known(
             codes::CAPABILITY_UNAVAILABLE,
             format!("the action could not be recorded before it ran: {error}"),
             true,
@@ -223,7 +222,7 @@ where
 /// The refusal of a local action when the window has no process identity.
 #[must_use]
 pub fn no_identity() -> ControlError {
-    known_error(
+    ControlError::known(
         codes::CAPABILITY_UNAVAILABLE,
         "local actions need a process identity, which failed to generate",
         false,

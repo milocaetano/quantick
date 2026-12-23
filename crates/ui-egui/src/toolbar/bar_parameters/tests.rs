@@ -1,5 +1,6 @@
 use super::*;
 use crate::bar_extension_fixture as seventh_bar;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarRegistry};
@@ -42,12 +43,7 @@ fn paint(selection: &mut BarSelection, ctx: &egui::Context, clicks: &[&str]) -> 
                 .center();
             input.events.push(egui::Event::PointerMoved(at));
             for pressed in [true, false] {
-                input.events.push(egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                });
+                input.events.push(pointer_button(at, pressed));
             }
         }
         let output = ctx.test_pass(input, |ctx| {
