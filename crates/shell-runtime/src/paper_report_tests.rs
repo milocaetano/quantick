@@ -82,6 +82,8 @@ fn what_is_shown_stays_until_the_journal_was_read_again() {
     );
     let line = state.scope_line().expect("the old report is still there");
     assert!(line.ends_with(" - updating"), "and says so: {line}");
+    state.event(Intent::Ledger(LedgerIntent::EnsureLoaded), &env);
+    assert_eq!(state.ledger_caption(), "TRADE - updating");
     frames_until(&mut state, &env, 2);
     let line = state.scope_line().expect("the new report");
     assert!(!line.ends_with(" - updating"), "{line}");
@@ -98,6 +100,7 @@ fn only_the_last_read_asked_for_is_shown() {
     let env = env(&dir);
     let mut state = ReportState::default();
     state.open(&env);
+    state.finish_reads(&env);
     for symbol in ["Y", "X", "Y"] {
         let symbols = BTreeSet::from([symbol.to_owned()]);
         state.event(Intent::Symbols(symbols), &env);
@@ -107,8 +110,8 @@ fn only_the_last_read_asked_for_is_shown() {
         assert!(Instant::now() < deadline, "the read never landed");
         std::thread::yield_now();
         state.event(Intent::DrainToast, &env);
-        assert!(matches!(rows(&state).0, None | Some(3)), "never X's report");
     }
+    assert_eq!(rows(&state).0, Some(3), "Y's, the last one asked for");
 }
 
 /// A read asked for before the folder or the market changed is not shown.

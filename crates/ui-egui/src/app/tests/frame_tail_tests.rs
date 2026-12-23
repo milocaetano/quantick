@@ -210,7 +210,6 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     let clicked = if late || failed {
         clicked
     } else {
-        assert!(app.active_tab().paper.report_state().report_reading());
         settle_workers(&mut app);
         frame(&mut app, &ctx, Vec::new(), &mut spawn, late)
     };

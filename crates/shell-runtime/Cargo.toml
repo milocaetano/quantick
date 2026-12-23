@@ -81,6 +81,8 @@ quantick-indicators = { path = "../indicators", features = ["test-support"] }
 quantick-platform = { path = "../platform", features = ["test-support"] }
 # The test tab shell the strategy-describe chart and layout adapter tests open their tabs on.
 quantick-session = { path = "../session", features = ["test-support"] }
+# The journal header the report tests write their files with.
+quantick-sim = { path = "../sim" }
 # The feed events and connection state the alert host tests drain a tab through.
 quantick-sources = { path = "../sources" }
 # Scratch folders the tests own and remove.

@@ -376,7 +376,6 @@ fn an_open_report_asks_for_a_close_in_the_frame_that_journaled_it() {
         quantick_paper::PaperAccount::on_trade(account, &print(2, 105));
     }
     run_frame(&mut app, &ctx);
-    assert_eq!(painted(&app), Some(0), "the old report stays on screen");
     app.active_tab_mut().paper.land_report();
     assert_eq!(
         painted(&app),

@@ -99,14 +99,14 @@ impl JournalRead {
     }
 
     #[must_use]
-    pub fn run(self) -> JournalAnswer {
+    pub fn run(&self) -> JournalAnswer {
         let dir = &self.dir;
-        match self.load {
+        match &self.load {
             Load::Scoped(request, tz) => {
-                JournalAnswer::Scoped(scope::prepare(dir, request, tz).map(Box::new))
+                JournalAnswer::Scoped(scope::prepare(dir, request.clone(), *tz).map(Box::new))
             }
             Load::Report(symbols) => JournalAnswer::Report(LoadedReport {
-                history: journals::load_symbols(dir, &symbols),
+                history: journals::load_symbols(dir, symbols),
                 symbols: journals::symbols(dir),
                 rates: rates::read_store(&rates::store_path(dir)),
             }),

@@ -96,6 +96,8 @@ pub struct State {
     history_cache: Option<LoadedHistory>,
     /// The journal moved since the ledger was last read.
     ledger_due: bool,
+    /// A read of the ledger was asked for and has not landed.
+    ledger_reading: bool,
     saved_totals: LedgerTotals,
     selected_trade: Option<usize>,
     sessions: LedgerState,
@@ -138,6 +140,7 @@ impl Default for State {
             ledger_pages: 1,
             history_cache: None,
             ledger_due: true,
+            ledger_reading: false,
             saved_totals: LedgerTotals::default(),
             selected_trade: None,
             sessions: LedgerState::default(),
@@ -532,10 +535,7 @@ impl State {
     pub fn report_view(&self) -> &Option<ReportView> {
         &self.report_view
     }
-    /// Why an empty report lists nothing, and the way back: the picked
-    /// dates are the trader's own and are named; trades held back by the
-    /// source or a report scope are counted; else the period over the symbol.
-    #[must_use]
+    /// What the report window says over an empty list.
     pub fn empty_headline(&self) -> &'static str {
         if self.report_reading && self.report.is_none() {
             return "Reading the saved trades...";
@@ -544,10 +544,18 @@ impl State {
     }
     /// What the ledger says over an empty list.
     pub fn ledger_headline(&self, chart: &str) -> String {
-        if self.history_cache.is_none() && !self.ledger_due {
+        if self.history_cache.is_none() && self.ledger_reading {
             return "Reading the saved trades...".to_owned();
         }
         self.ledger_scope.empty_headline(chart)
+    }
+    /// The heading over the ledger's trades: saved ones may still be missing.
+    pub fn ledger_caption(&self) -> &'static str {
+        if self.ledger_reading {
+            "TRADE - updating"
+        } else {
+            "TRADE"
+        }
     }
     /// What the shown report covers, and whether a newer one is on its way.
     pub fn scope_line(&self) -> Option<String> {
@@ -559,6 +567,10 @@ impl State {
         };
         Some(format!("{line}{reading}"))
     }
+    /// Why an empty report lists nothing, and the way back: the picked
+    /// dates are the trader's own and are named; trades held back by the
+    /// source or a report scope are counted; else the period over the symbol.
+    #[must_use]
     pub fn empty_hint(&self) -> String {
         if self.filter.source == SourceSelection::default() {
             return "Select one or more sources to see their saved trades.".to_owned();
@@ -873,6 +885,7 @@ impl State {
     }
     fn ledger_load(&mut self) -> Effects {
         self.ledger_due = false;
+        self.ledger_reading = true;
         Effects {
             load: Some(Load::Ledger(self.ledger_scope.clone())),
             ..Default::default()
@@ -959,6 +972,7 @@ impl crate::Model for Model {
                 state.sessions.reloaded(&loaded.history);
                 state.ledger_days = None;
                 state.history_cache = Some(loaded.history);
+                state.ledger_reading = false;
                 state.ledger_symbols = loaded.symbols;
                 state.saved_totals = loaded.totals;
                 state.ledger_pnl = Some(loaded.pnl);

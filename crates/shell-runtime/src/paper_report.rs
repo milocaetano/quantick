@@ -7,8 +7,6 @@
 //! Everything else the report does - opening, re-reading when the journal
 //! changes, the ledger view, the saved rows an export lists - is plain model
 //! updates and lives here, so the account that holds the state can too.
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-
 use quantick_engine::civil::TzOffset;
 use quantick_paper::pnl::PnlReader;
 use quantick_paper::report::HistoryRow;
@@ -17,70 +15,19 @@ use quantick_ui_model::paper_report::io::{JournalAnswer, JournalRead, local_effe
 use quantick_ui_model::paper_report::{Effects, Intent, LedgerIntent, Model, State};
 use quantick_ui_model::{Adapter, UpdateSession};
 
+use crate::latest_read::{LatestRead, Read};
+
 /// The model state of one account's report and what its updates delivered.
 pub struct ReportState {
     adapter: Adapter<Model, (), Effects>,
-    report_read: Reading,
-    ledger_read: Reading,
+    report_read: LatestRead<JournalRead>,
+    ledger_read: LatestRead<JournalRead>,
 }
 
-/// One journal read under way beside the frame, and the one asked for since:
-/// its answer is the only one still wanted.
-#[derive(Default)]
-struct Reading {
-    under_way: Option<Receiver<JournalAnswer>>,
-    next: Option<JournalRead>,
-}
-
-impl Reading {
-    fn ask(&mut self, read: JournalRead) {
-        self.next = Some(read);
-        if self.under_way.is_none() {
-            self.start_next();
-        }
-    }
-
-    fn start_next(&mut self) {
-        let Some(read) = self.next.take() else {
-            return;
-        };
-        let (answer, answers) = channel();
-        let work = move || {
-            let _ = answer.send(read.run());
-        };
-        match crate::threads::spawn_detached("quantick-journal-read", work) {
-            Ok(()) => self.under_way = Some(answers),
-            Err(error) => tracing::error!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "JOURNAL_READ_REFUSED",
-                %error,
-                "no thread for the journal read"
-            ),
-        }
-    }
-
-    /// The answer, once it is there and nothing newer was asked for.
-    fn poll(&mut self) -> Option<JournalAnswer> {
-        let answer = match self.under_way.as_ref()?.try_recv() {
-            Err(TryRecvError::Empty) => return None,
-            answer => answer.ok(),
-        };
-        self.under_way = None;
-        if self.next.is_some() {
-            self.start_next();
-            return None;
-        }
-        answer
-    }
-
-    /// The last answer asked for, waited for.
-    fn finish(&mut self) -> Option<JournalAnswer> {
-        let under_way = self.under_way.take();
-        match self.next.take() {
-            Some(read) => Some(read.run()),
-            None => under_way?.recv().ok(),
-        }
+impl Read for JournalRead {
+    type Found = JournalAnswer;
+    fn run(&self) -> JournalAnswer {
+        Self::run(self)
     }
 }
 
@@ -88,8 +35,8 @@ impl Default for ReportState {
     fn default() -> Self {
         Self {
             adapter: Adapter::new((), std::convert::identity),
-            report_read: Reading::default(),
-            ledger_read: Reading::default(),
+            report_read: LatestRead::default(),
+            ledger_read: LatestRead::default(),
         }
     }
 }
@@ -130,6 +77,12 @@ impl ReportState {
             |(), session| session.with_local_effects(&mut read_beside, paint),
         );
         (result, output)
+    }
+
+    /// A ledger read asked for before a change may hold the live file a new
+    /// close opened, whose trades the session lists itself: never show it.
+    fn drop_ledger_read(&mut self) {
+        self.ledger_read = LatestRead::default();
     }
 
     /// Show the journal reads that finished since the last call.
@@ -187,7 +140,7 @@ impl ReportState {
 
     pub fn update(&mut self, intent: Intent) -> Effects {
         if matches!(intent, Intent::Scoped(_)) {
-            self.report_read = Reading::default();
+            self.report_read = LatestRead::default();
         }
         self.adapter.update(intent)
     }
@@ -213,25 +166,28 @@ impl ReportState {
     }
 
     pub fn trades_dir_changed(&mut self, env: &ReportEnv<'_>) {
-        self.report_read = Reading::default();
-        self.ledger_read = Reading::default();
+        self.report_read = LatestRead::default();
+        self.drop_ledger_read();
         self.event(Intent::DirectoryChanged, env);
     }
 
     pub fn symbol_changed(&mut self) {
-        self.ledger_read = Reading::default();
+        self.drop_ledger_read();
         self.update(Intent::SymbolChanged);
     }
 
     pub fn journal_changed(&mut self, env: &ReportEnv<'_>) {
+        self.drop_ledger_read();
         self.event(Intent::JournalChanged, env);
     }
 
     pub fn history_imported(&mut self, env: &ReportEnv<'_>) {
+        self.drop_ledger_read();
         self.event(Intent::HistoryImported, env);
     }
 
     pub fn journal_edited(&mut self, env: &ReportEnv<'_>) {
+        self.drop_ledger_read();
         self.event(Intent::JournalEdited, env);
     }
 

@@ -57,7 +57,7 @@ impl Paint<'_, '_> {
             self.update(Intent::InstallLedger(receipt));
         }
         ui.horizontal(|ui| {
-            ui.label(caption(&palette, "TRADE"));
+            ui.label(caption(&palette, self.ledger_caption()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.draw_unit_menu(ui, env);
             });
