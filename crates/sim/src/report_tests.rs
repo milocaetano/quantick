@@ -382,3 +382,26 @@ fn grouping_changes_no_total_and_no_drawdown() {
     assert_eq!(joined.net_points, apart.net_points);
     assert_eq!(joined.max_drawdown_points, apart.max_drawdown_points);
 }
+
+/// The drawdown's tie rules: equity back at its high does not move the
+/// peak, and an equally deep later fall does not replace the first.
+#[test]
+fn drawdown_ties_keep_the_first_peak_and_the_first_trough() {
+    let cases: [(&[i64], i64, Option<(u64, u64)>); 5] = [
+        (&[10, -5, 5, -5], 5, Some((1, 2))),
+        (&[10, -5, 5, -6], 6, Some((1, 4))),
+        (&[-3, -4], 7, Some((0, 2))),
+        (&[5, 0, 5], 0, None),
+        (&[], 0, None),
+    ];
+    for (points, depth, span) in cases {
+        let trades: Vec<ClosedTrade> = points.iter().map(|&p| trade(Side::Buy, p)).collect();
+        let report = PerformanceReport::from_trades(&trades);
+        assert_eq!(
+            report.max_drawdown_points,
+            Decimal::from(depth),
+            "{points:?}"
+        );
+        assert_eq!(report.max_drawdown_span, span, "{points:?}");
+    }
+}

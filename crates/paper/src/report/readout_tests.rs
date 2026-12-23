@@ -612,3 +612,25 @@ fn a_filter_keeps_every_exit_of_a_position_it_admits_one_of() {
     let closed: Vec<i64> = kept.iter().map(|row| row.trade.closed_ms).collect();
     assert_eq!(closed, [1_000, 2_000]);
 }
+
+/// The walk's drawdown, pinned over its tie rules, an all-losing run and an
+/// empty one, in money and in points.
+#[test]
+fn the_walk_drawdown_holds_its_ties_in_money_and_points() {
+    type Case = (&'static [i64], Option<(usize, usize, i64)>);
+    let cases: [Case; 5] = [
+        (&[10, -5, 5, -5], Some((1, 2, 5))),
+        (&[10, -5, 5, -6], Some((1, 4, 6))),
+        (&[-3, -4], Some((0, 2, 7))),
+        (&[5, 0, 5], None),
+        (&[], None),
+    ];
+    for primary in [PnlPrimary::Money, PnlPrimary::PointsTimesQty] {
+        for (values, drawdown) in cases {
+            let values = values.iter().map(|&value| Decimal::from(value));
+            let walk = EquityWalk::walk(values, primary, "u".to_owned());
+            let drawdown = drawdown.map(|(peak, trough, depth)| (peak, trough, depth.into()));
+            assert_eq!(walk.drawdown, drawdown, "{primary:?} {:?}", walk.points);
+        }
+    }
+}

@@ -12,7 +12,7 @@ use quantick_engine::Side;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 
-use quantick_trading::{ClosedTrade, ExitReason, Positions};
+use quantick_trading::{ClosedTrade, ExitReason, Positions, deepest_drawdown};
 
 /// Every exit reason, in the fixed order the report presents them.
 const EXIT_REASONS: [ExitReason; 6] = [
@@ -218,11 +218,9 @@ impl PerformanceReport {
         let mut largest_loss = Decimal::ZERO;
 
         let mut equity = Decimal::ZERO;
-        let mut peak = Decimal::ZERO;
-        let mut peak_index = 0u64;
+        // The equity curve E_0..E_n, one point per exit.
+        let mut curve = vec![equity];
         let mut trough = Decimal::ZERO;
-        let mut max_drawdown = Decimal::ZERO;
-        let mut max_drawdown_span = None;
         let mut max_runup = Decimal::ZERO;
 
         let mut consecutive_wins = 0u64;
@@ -285,20 +283,10 @@ impl PerformanceReport {
             }
         }
 
-        for (index, trade) in trades.iter().enumerate() {
+        for trade in trades {
             let points = trade.net_points();
-            // The equity curve E_0..E_n, where this exit lands at k.
-            let k = u64::try_from(index).unwrap_or(u64::MAX).saturating_add(1);
             equity = equity.saturating_add(points);
-            if equity > peak {
-                peak = equity;
-                peak_index = k;
-            }
-            let drawdown = peak.saturating_sub(equity);
-            if drawdown > max_drawdown {
-                max_drawdown = drawdown;
-                max_drawdown_span = Some((peak_index, k));
-            }
+            curve.push(equity);
             trough = trough.min(equity);
             max_runup = max_runup.max(equity.saturating_sub(trough));
 
@@ -311,6 +299,8 @@ impl PerformanceReport {
             }
         }
 
+        let drawdown = deepest_drawdown(&curve);
+        let max_drawdown = drawdown.map_or(Decimal::ZERO, |(_, _, depth)| depth);
         let total = Decimal::from(all.trades);
         let avg_win = ratio(all.gross_profit, Decimal::from(all.wins));
         let avg_loss = ratio(all.gross_loss, Decimal::from(all.losses));
@@ -359,7 +349,7 @@ impl PerformanceReport {
             },
             expectancy_points: ratio(all.net, total),
             max_drawdown_points: max_drawdown,
-            max_drawdown_span,
+            max_drawdown_span: drawdown.map(|(peak, trough, _)| (peak as u64, trough as u64)),
             max_runup_points: max_runup,
             recovery_factor: ratio(all.net, max_drawdown),
             max_consecutive_wins,
