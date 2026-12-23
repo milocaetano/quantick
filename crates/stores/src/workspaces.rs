@@ -2,6 +2,7 @@
 //! layouts file. The book itself is [`quantick_workspace::workspace_book`].
 use crate::StoreError;
 use crate::pane_setting;
+use crate::store_writer::StoreWriter;
 use quantick_workspace::book_upkeep::UpkeepSave;
 use quantick_workspace::write_refusal::guard_write;
 use std::cell::Cell;
@@ -98,6 +99,8 @@ pub struct WorkspaceBookStore {
     blocked: bool,
     sync: TabRecipeSync,
     drawing_reservation: Cell<(u64, Option<Instant>)>,
+    /// Writes the frame's drawing and layout saves; without one they run in it.
+    writer: Option<StoreWriter>,
 }
 
 impl WorkspaceBookStore {
@@ -115,7 +118,15 @@ impl WorkspaceBookStore {
             blocked,
             sync: TabRecipeSync::default(),
             drawing_reservation: Cell::new((0, None)),
+            writer: None,
         }
+    }
+
+    /// Hand the frame's drawing and layout saves to `writer`.
+    #[must_use]
+    pub fn with_writer(mut self, writer: Option<StoreWriter>) -> Self {
+        self.writer = writer;
+        self
     }
 
     #[must_use]
@@ -211,6 +222,12 @@ impl WorkspaceBookStore {
         now: Instant,
         immediate: bool,
     ) {
+        // Before any way out: an exit waits even when it then writes nothing.
+        if immediate {
+            layouts.finish_writes();
+        } else {
+            layouts.poll_writes(now);
+        }
         self.sync_layout_policy(layouts, now);
         let retry_waits = self.drawing_reservation.get().1.is_some_and(|failed| {
             now.saturating_duration_since(failed)
@@ -227,7 +244,7 @@ impl WorkspaceBookStore {
         if immediate {
             crate::market_settings::flush(layouts, now);
         } else {
-            crate::market_settings::save_settled(layouts, now);
+            crate::market_settings::save_settled(layouts, self.writer.as_ref(), now);
         }
     }
 
