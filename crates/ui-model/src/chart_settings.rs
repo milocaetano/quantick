@@ -192,7 +192,10 @@ impl crate::Model for Model {
                 state.deleting_candle = None;
                 state.project();
             }
-            Intent::SelectTab(tab) => state.session.tab = tab,
+            Intent::SelectTab(tab) => {
+                state.session.tab = tab;
+                state.deleting_candle = None;
+            }
             Intent::Refresh {
                 style,
                 footprint,

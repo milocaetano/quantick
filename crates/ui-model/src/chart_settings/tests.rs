@@ -266,6 +266,9 @@ fn a_saved_look_is_deleted_only_after_the_answer() {
     Model::update(&mut state, Intent::Close);
     assert_eq!(state.deleting_candle, None, "closing keeps the look");
     Model::update(&mut state, Intent::AskDeleteCandle(Some("mine".into())));
+    Model::update(&mut state, Intent::SelectTab(ChartSettingsTab::Candles));
+    assert_eq!(state.deleting_candle, None, "a tab press drops the question");
+    Model::update(&mut state, Intent::AskDeleteCandle(Some("mine".into())));
     let effects = Model::update(&mut state, Intent::DeleteCandle("mine".into()));
     assert_eq!(effects.persistence, [Persistence::DeleteCandle("mine".into())]);
     assert_eq!(state.deleting_candle, None);
