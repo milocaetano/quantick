@@ -6,6 +6,10 @@ mod cases {
     use quantick_chart_interaction::pane::PaneSide;
     use quantick_workspace::lifetime::WorkspaceId;
 
+    /// A case: its name, the new version's inputs, what the chart then runs, and
+    /// the edited values the window holds.
+    type Row<'a> = (&'a str, &'a [&'a str], &'a [i64], &'a [i64]);
+
     fn target() -> TabSlot {
         TabSlot {
             workspace: WorkspaceId(42),
@@ -89,7 +93,7 @@ mod cases {
     /// an input new there keeps what the chart runs it with.
     #[test]
     fn a_new_declaration_rebinds_the_open_window_by_name() {
-        let rows: [(&str, &[&str], &[i64], &[i64]); 3] = [
+        let rows: [Row<'_>; 3] = [
             ("added", &["Length", "Shift", "Scale"], &[5, 1200, 2], &[7, 1200, 2]),
             ("removed", &["Scale"], &[2], &[2]),
             ("reordered", &["Scale", "Length"], &[2, 5], &[2, 7]),
@@ -183,7 +187,7 @@ mod cases {
     fn a_chart_that_binds_by_position_keeps_the_window_by_position() {
         let ints = |values: &[i64]| -> Vec<_> { values.iter().copied().map(InputValue::Int).collect() };
         let old = ["Length", "Length"];
-        let rows: [(&str, &[&str], &[i64], &[i64]); 3] = [
+        let rows: [Row<'_>; 3] = [
             ("added", &["Length", "Length", "Shift"], &[5, 3, 1], &[7, 3, 1]),
             ("renamed", &["Scale", "Length"], &[5, 3], &[7, 3]),
             ("removed", &["Length"], &[5], &[7]),

@@ -805,27 +805,3 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         Some(readback)
     );
 }
-
-#[test]
-fn a_replaced_script_rebinds_its_open_settings_window() {
-    let (mut app, _commands) = app_with_history(40);
-    let directory = crate::scratch::ScratchDir::new("settings-replaced");
-    app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
-    let save = |app: &mut QuantickApp, source| {
-        let saved = (app.indicator_owners()).write_library_script("line.js", source, true);
-        saved.unwrap();
-        settle_indicators(app);
-    };
-    let source = "indicator('a'); plot(input.int('Length', 5), 'p');";
-    save(&mut app, source);
-    (app.indicator_owners().add_library_script("line.js")).unwrap();
-    settle_indicators(&mut app);
-    let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
-    app.apply_toolbar_action(ToolbarAction::OpenIndicatorSettings(slot.0));
-    let source = "indicator('b'); input.int('Shift', 9); input.int('Length', 5); plot(1, 'p');";
-    save(&mut app, source);
-    run_frame(&mut app, &egui::Context::default());
-    let dialog = app.surfaces.indicator_settings.model_state.dialog();
-    let expected = [9, 5].map(quantick_indicators::InputValue::Int);
-    assert_eq!(dialog.expect("still open").draft, expected);
-}

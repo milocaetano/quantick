@@ -147,13 +147,7 @@ pub(crate) fn draw(
                         ui.label("");
                         ui.end_row();
                     }
-                    let Some(dialog) = session.state().dialog() else {
-                        break;
-                    };
-                    // The host rebinds the draft before this draw; an input
-                    // it holds no value for is left out, never indexed.
-                    let held = dialog.draft.get(index).zip(dialog.committed.get(index));
-                    let Some((draft, committed)) = held else {
+                    let Some((draft, committed)) = session.state().values_at(index) else {
                         continue;
                     };
                     let mut value = draft.clone();

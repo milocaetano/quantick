@@ -53,8 +53,7 @@ pub struct SettingsDialog {
 
 impl SettingsDialog {
     /// Whether `view` still runs what it did when last read.
-    #[must_use]
-    pub fn follows(&self, view: &IndicatorView) -> bool {
+    fn follows(&self, view: &IndicatorView) -> bool {
         self.declared == view.descriptor.inputs && self.running == view.input_values
     }
 }
@@ -75,6 +74,37 @@ impl State {
 
     pub fn previewed(&self) -> bool {
         self.dialog().is_some_and(|dialog| dialog.previewed)
+    }
+
+    /// The draft and the applied value of input `index`; `None` for one the
+    /// dialog holds no value for.
+    pub fn values_at(&self, index: usize) -> Option<(&InputValue, &InputValue)> {
+        let dialog = self.dialog()?;
+        dialog.draft.get(index).zip(dialog.committed.get(index))
+    }
+
+    /// What a frame tells the dialog of the `view` the host resolved at `at`:
+    /// whether its target still stands, and what its chart runs when that
+    /// changed. `by_name` is how that chart's reload binds its inputs.
+    #[must_use]
+    pub fn observe(
+        &self,
+        at: Option<TabSlot>,
+        view: Option<&IndicatorView>,
+        by_name: bool,
+    ) -> [Option<Intent>; 2] {
+        let target = Intent::ObserveTarget {
+            valid: at == self.target() && view.is_some(),
+            label: view.map_or_else(String::new, |view| view.label().to_owned()),
+            has_style: view.is_some_and(|view| !view.descriptor.plots.is_empty()),
+        };
+        let changed = (self.dialog().zip(view)).filter(|(dialog, view)| !dialog.follows(view));
+        let running = changed.map(|(_, view)| Intent::Running {
+            declared: view.descriptor.inputs.clone(),
+            values: view.input_values.clone(),
+            by_name,
+        });
+        [Some(target), running]
     }
 
     /// The slot whose unapplied draft the pane `side` of tab `tab` is showing,
@@ -170,16 +200,6 @@ impl Intent {
             title: view.label().to_owned(),
             declared: view.descriptor.inputs.clone(),
             values: view.input_values.clone(),
-        }
-    }
-
-    /// What `view` runs now; see [`Intent::Running`].
-    #[must_use]
-    pub fn running(view: &IndicatorView, by_name: bool) -> Self {
-        Self::Running {
-            declared: view.descriptor.inputs.clone(),
-            values: view.input_values.clone(),
-            by_name,
         }
     }
 }

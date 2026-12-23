@@ -8,7 +8,8 @@ use quantick_control_wire::script_editor::NumericValue;
 use quantick_indicators::InputValue;
 use quantick_stores::script_editor::ScriptEditor;
 use quantick_stores::script_library::{ScriptEditorAction, ScriptLibrary};
-use quantick_ui_model::indicator_settings::Change;
+use quantick_ui_model::Model as _;
+use quantick_ui_model::indicator_settings::{Change, Effects, Intent, Model, State};
 use quantick_workspace::indicator_document::SavedIndicator;
 
 use super::*;
@@ -362,6 +363,47 @@ fn a_numeric_edit_that_overtakes_the_reload_keeps_the_other_inputs() {
     assert_eq!(view(&mut desk, 0, FLOW).input_values, expected);
     assert_eq!(view(&mut desk, 0, CONTEXT).input_values, expected);
     assert_eq!(reopened(&mut desk), expected);
+}
+
+/// The settings window is open with `Length` 9 only previewed when an agent
+/// replaces the script: it follows its chart to the new inputs, keeps each
+/// value under its name and previews the draft on the new version.
+#[test]
+fn an_open_settings_window_follows_a_replaced_script() {
+    let mut desk = desk_running();
+    commit_on(&mut desk, FLOW, &[7, 3]);
+    let mut owners = desk.runtime.indicators.registry.script_slots("line.js");
+    let target = owners.find(|owner| owner.side == FLOW).expect("running");
+    drop(owners);
+    let mut window = State::default();
+    let open = Intent::open_on(target, view(&mut desk, 0, FLOW));
+    Model::update(&mut window, open);
+    let (index, value) = (0, InputValue::Int(9));
+    Model::update(&mut window, Intent::EditInput { index, value });
+    let preview = |desk: &mut Desk, effects: Effects| {
+        for change in effects.changes {
+            assert!(apply_settings_change(&desk.runtime, change).is_none());
+        }
+    };
+    preview(&mut desk, Model::update(&mut window, Intent::Preview));
+    assert_eq!(drawn(&mut desk, FLOW), [39.0, 69.0, 99.0]);
+
+    save(&mut desk, REORDERED);
+    let by_name = desk.runtime.indicators.reloads_by_name(target);
+    let shown = view(&mut desk, 0, FLOW);
+    let observed = window.observe(Some(target), Some(shown), by_name);
+    for intent in observed.into_iter().flatten() {
+        preview(&mut desk, Model::update(&mut window, intent));
+    }
+    let dialog = window.dialog().expect("still open");
+    assert_eq!(dialog.draft, [3, 1000, 9].map(InputValue::Int));
+    assert_eq!(dialog.committed, [3, 1000, 7].map(InputValue::Int));
+    assert_eq!(drawn(&mut desk, FLOW), [1039.0, 1069.0, 1099.0]);
+    let shown = view(&mut desk, 0, FLOW);
+    let settled = window.observe(Some(target), Some(shown), by_name);
+    for intent in settled.into_iter().flatten() {
+        assert_eq!(Model::update(&mut window, intent), Effects::default());
+    }
 }
 
 /// Take the script off every chart of the tab, leaving `set` saved.
