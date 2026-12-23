@@ -73,6 +73,8 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# The fake MetaTrader bridge the stall test sends a flatten to.
+quantick-broker-mt5 = { path = "../broker-mt5" }
 # The indicator worker's flush the worker tests wait on.
 quantick-chart = { path = "../chart", features = ["test-support"] }
 # The library golden the JavaScript twins answer to.

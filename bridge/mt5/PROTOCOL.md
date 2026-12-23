@@ -745,6 +745,9 @@ with an `error` when the file could not be removed.
 {"type":"reply","id":"a1b2-7","retcode":null,"error":"position 77 is not open: nothing to close","cached":false}
 ```
 
+A reply with `"code":"order.no_answer"` says `order_send` gave no result: the
+order may have gone out, so quantick reads the position before it closes again.
+
 `retcode` and `comment` are the terminal's, verbatim; quantick decides which
 codes mean success (10008 placed, 10009 done, 10010 partial, 10025 no
 changes) and shows any other comment to the trader as written. `retcode`

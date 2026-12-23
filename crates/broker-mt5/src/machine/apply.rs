@@ -105,7 +105,10 @@ impl BrokerCore {
     /// or never. Each one is dropped and reported as of unknown outcome; the
     /// next state shows what happened.
     pub(super) fn abandon_unanswered(&mut self, events: &mut Vec<VenueEvent>) {
-        for (_, request) in std::mem::take(&mut self.requests) {
+        for (number, request) in std::mem::take(&mut self.requests) {
+            if let Pending::Close { volume } = request.pending {
+                self.closes.doubt(number, volume, self.silence.clock);
+            }
             self.abandon(request.pending, events);
         }
     }
@@ -156,8 +159,15 @@ impl BrokerCore {
         // A reply nobody is waiting for — a repeat of one already handled —
         // changes nothing. That is the other half of the bridge's memory.
         let Some(request) = self.requests.remove(&number) else {
+            // But a close given up on is still told how it ended.
+            if let Some(volume) = self.closes.settle_doubt(number) {
+                self.close_answered(number, volume, reply);
+            }
             return Vec::new();
         };
+        if let Pending::Close { volume } = request.pending {
+            self.close_answered(number, volume, reply);
+        }
         if reply.unknown {
             let mut events = Vec::new();
             self.abandon(request.pending, &mut events);
@@ -244,12 +254,7 @@ impl BrokerCore {
                     });
                 }
             }
-            Pending::Close { volume } if ok => {
-                if reply.order != 0 {
-                    self.closing.insert(reply.order, volume);
-                    self.close_tickets.insert(reply.order);
-                }
-            }
+            Pending::Close { .. } if ok => {}
             Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
                 events.push(VenueEvent::Rejected(refusal));
             }
@@ -294,6 +299,8 @@ impl BrokerCore {
             let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
             events.extend((!net.is_zero() || orders > 0).then_some(adopted));
         }
+        self.closes
+            .position_read(self.position_ticket.is_some(), self.silence.clock);
         self.apply_closed_orders(&state.closed_orders, &mut events);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
         let before = std::mem::take(&mut self.recon.elsewhere);
@@ -565,6 +572,14 @@ impl BrokerCore {
                 _ => {}
             }
             if let Some(unfilled) = self.closing.remove(&line.ticket) {
+                if line.state == "unknown" {
+                    // History never said how it ended.
+                    self.closes
+                        .doubt(self.next_request, unfilled, self.silence.clock);
+                    self.next_request = self.next_request.saturating_add(1);
+                } else {
+                    self.closes.fail(self.silence.clock);
+                }
                 // A close the broker accepted and then dropped, in whole or
                 // in part: that much of the position is still open, and the
                 // trader has to know.

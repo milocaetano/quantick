@@ -113,6 +113,9 @@ MAX_UNRESOLVED_PASSES = 200
 #: a quiet account from a dead bridge.
 STATE_HEARTBEAT_S = 2.0
 
+#: The reply code of an order the terminal gave no result for: it may have gone out.
+NO_ANSWER = "order.no_answer"
+
 #: The request types this channel answers.
 REQUEST_TYPES = ("watch", "submit", "cancel", "modify", "sltp", "close", "halt", "resume")
 
@@ -400,6 +403,7 @@ class ExecSession(TransportMixin):
                 "type": "reply",
                 "id": request_id,
                 "retcode": None,
+                "code": NO_ANSWER,
                 "error": f"order_send returned nothing ({code}): {message}",
             }
         if int(result.order):

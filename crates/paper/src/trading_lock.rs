@@ -538,8 +538,9 @@ pub struct TradingLock {
     /// when: what the accounts on them still have to flatten. Never saved,
     /// so a restart sends nothing again.
     due: BTreeMap<String, i64>,
-    /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]).
-    sent: BTreeSet<String>,
+    /// Broker routes whose due flatten was sent, with how many closes had
+    /// failed there by then ([`Self::claim_flatten`]).
+    sent: BTreeMap<String, u64>,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -564,7 +565,7 @@ impl TradingLock {
             open: BTreeMap::new(),
             seats: 0,
             due: BTreeMap::new(),
-            sent: BTreeSet::new(),
+            sent: BTreeMap::new(),
             live: BTreeSet::new(),
             told: BTreeMap::new(),
             rules_file: LockRulesState::Read,
@@ -752,12 +753,19 @@ impl TradingLock {
     }
 
     /// Claim `route`'s due flatten for the broker venue that holds the
-    /// route: `true` once per firing. The venue moves between accounts as
-    /// the trader switches tabs, so the claim is the route's, not an
-    /// account's; each simulator is its own account's and keeps its own.
-    pub fn claim_flatten<'a>(&mut self, at: impl Into<RouteAsset<'a>>) -> bool {
+    /// route: `true` once per firing, and once more each time a close there
+    /// failed since, by `failed`, the venue's own count of them. The venue
+    /// moves between accounts as the trader switches tabs, so the claim is
+    /// the route's, not an account's; each simulator is its own account's
+    /// and keeps its own.
+    pub fn claim_flatten<'a>(&mut self, at: impl Into<RouteAsset<'a>>, failed: u64) -> bool {
         let key = at.into().key();
-        self.due.contains_key(&key) && self.sent.insert(key)
+        let claimed =
+            self.due.contains_key(&key) && self.sent.get(&key).is_none_or(|sent| failed > *sent);
+        if claimed {
+            self.sent.insert(key, failed);
+        }
+        claimed
     }
 
     /// The trader's "lock now": no entries on `at` for the rest of the
@@ -1113,8 +1121,8 @@ impl LockHandle {
     }
 
     /// [`TradingLock::claim_flatten`].
-    pub fn claim_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
-        self.0.borrow_mut().claim_flatten(at)
+    pub fn claim_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>, failed: u64) -> bool {
+        self.0.borrow_mut().claim_flatten(at, failed)
     }
 
     /// Whether `other` is this same lock.

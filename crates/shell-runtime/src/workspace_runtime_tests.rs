@@ -51,6 +51,8 @@ use crate::workspace_owners::WorkspaceOwners;
 
 #[path = "workspace_runtime_tests/script_replace_tests.rs"]
 mod script_replace_tests;
+#[path = "workspace_runtime_tests/stall_tests.rs"]
+mod stall_tests;
 
 quantick_test_support::scratch!();
 

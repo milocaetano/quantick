@@ -139,7 +139,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         let mut trades = 0_u64;
         let now = wall_clock_ms();
         let (lock, date) = (
-            &self.lock.handle,
+            self.lock.handle.clone(),
             quantick_engine::civil::CivilDate::from_ms(now, self.tz),
         );
         lock.tell(
@@ -147,6 +147,9 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             date,
             quantick_paper::trading_lock::ClockTime::from_ms(now, self.tz),
         );
+        // Before the prints: after a stall they may order a flatten, and it
+        // must expire by the time now and answer the position as it is now.
+        self.route(config).frame();
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
             let (venue, symbol) = quantick_ui_model::tab_layout::market_of(tab);
             let asset = config.market_asset(venue, symbol);
@@ -167,7 +170,6 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         }
         self.alerts.end_frame();
         self.paper_settings().share_pending();
-        self.route(config).frame();
         self.lock.save();
         trades
     }

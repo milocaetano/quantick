@@ -7,11 +7,12 @@
 //! per route and date. While the route is due, an account holding a
 //! position or orders there cancels its in-flight entries and calls its own
 //! [`PaperAccount::flatten`] — the path every flatten button takes — once
-//! for that firing, never again while it is in flight or after: a flatten
-//! the venue refused is said, not resent. A broker route's flatten is
-//! claimed at the lock, since its one venue moves between tabs; a
-//! simulator's is marked on its own account. A broker shown with no link or
-//! reconnecting gets it once it can take a write, since nothing reached it.
+//! for that firing, never again while it is in flight or after it filled. A
+//! broker route's flatten is claimed at the lock, since its one venue moves
+//! between tabs; a simulator's is marked on its own account. A broker that
+//! cannot take a write gets it once it can, since nothing reached it, and
+//! one the broker refused or let expire is claimed and sent again, when
+//! [`BrokerVenue::close_ready`] says no other close can be live.
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
 //! control-plane call can fire it.
 
@@ -46,13 +47,19 @@ impl PaperAccount {
         let Some(fired) = lock.flatten_due(at) else {
             return;
         };
-        if self.flattened_for == Some(fired) || self.is_flat() || self.cannot_write() {
+        if self.is_flat() || self.cannot_write() {
             return;
         }
-        if route.is_broker() && !lock.claim_flatten(at) {
+        if route.is_broker() {
+            let failed = (self.broker())
+                .filter(|broker| broker.close_ready())
+                .map(BrokerVenue::closes_failed);
+            if !failed.is_some_and(|failed| lock.claim_flatten(at, failed)) {
+                return;
+            }
+        } else if self.flattened_for.replace(fired) == Some(fired) {
             return;
         }
-        self.flattened_for = Some(fired);
         // The venue's flatten cancels what is working; an entry still in
         // flight is cancelled first so it cannot open after the close.
         let mut entries: Vec<OrderId> = Vec::new();

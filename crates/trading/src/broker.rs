@@ -127,11 +127,29 @@ pub trait BrokerVenue: TradingVenue {
     /// with no print to hand calls this once per frame.
     fn poll(&mut self) -> Vec<VenueEvent>;
 
+    /// The time, before what the broker said is drained: a request sent from
+    /// here on expires by it, however long the caller was away. Judges
+    /// nothing; [`Self::tick`] does, after the drain.
+    fn clock(&mut self, _now_ms: i64) {}
+
     /// The time, in Unix milliseconds, handed in by a caller that owns a
     /// clock, once a frame: a venue whose link has a heartbeat declares a
     /// silent one lost here. The default has no heartbeat to miss.
     fn tick(&mut self, _now_ms: i64) -> Vec<VenueEvent> {
         Vec::new()
+    }
+
+    /// Whether a close sent now would be the only live one: none is on its
+    /// way, how each earlier one ended is known, and the position was read
+    /// again since. The default fills at once.
+    fn close_ready(&self) -> bool {
+        true
+    }
+
+    /// How many closes ended without taking off what they asked: refused,
+    /// expired, or dropped with part unfilled. Never decreases.
+    fn closes_failed(&self) -> u64 {
+        0
     }
 
     /// Trade and read another symbol. Nothing at the broker is touched.

@@ -199,6 +199,9 @@ fn optional(value: Option<Decimal>) -> Value {
 
 /// The reply code of a request the kill switch refused.
 pub const KILL_HALTED: &str = "kill.halted";
+/// The reply code of an order the terminal gave no result for: it may have
+/// gone out.
+pub const NO_ANSWER: &str = "order.no_answer";
 
 /// What every request carries for the terminal to stamp it with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

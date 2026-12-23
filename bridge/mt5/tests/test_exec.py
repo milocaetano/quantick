@@ -244,6 +244,7 @@ def test_order_send_returning_nothing_reports_last_error():
     reply = session(broker).answer(submit("market"))
     check("no retcode", reply["retcode"] is None, reply)
     check("the terminal's own error", "Terminal: generic fail" in reply["error"], reply)
+    check("told apart from a refusal: it may have gone out", reply["code"] == exe.NO_ANSWER, reply)
 
 
 def test_a_repeated_request_id_is_answered_from_memory_and_never_resent():

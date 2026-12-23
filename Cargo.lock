@@ -3438,6 +3438,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "quantick-appearance",
+ "quantick-broker-mt5",
  "quantick-engine",
  "quantick-sim",
  "quantick-test-support",
@@ -3536,6 +3537,7 @@ dependencies = [
  "getrandom 0.3.4",
  "quantick-alerts",
  "quantick-appearance",
+ "quantick-broker-mt5",
  "quantick-chart",
  "quantick-chart-interaction",
  "quantick-control",

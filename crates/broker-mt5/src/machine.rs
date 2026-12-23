@@ -17,6 +17,7 @@
 //! rather than as fact.
 
 mod apply;
+pub mod closes;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -239,6 +240,8 @@ pub struct BrokerCore {
     /// Every close order the terminal accepted: a deal of one of these is
     /// the close's, whenever it arrives.
     close_tickets: BTreeSet<u64>,
+    /// How the closes that did not fill ended.
+    pub(crate) closes: closes::Closes,
     deals: DealCursor,
     malformed_lines: usize,
     silence: Silence,
@@ -370,6 +373,7 @@ impl BrokerCore {
             outbox: Vec::new(),
             closing: BTreeMap::new(),
             close_tickets: BTreeSet::new(),
+            closes: closes::Closes::default(),
             deals: DealCursor::default(),
             malformed_lines: 0,
             silence: Silence::default(),
@@ -766,6 +770,7 @@ impl BrokerCore {
         self.stops_pending = false;
         self.closing.clear();
         self.close_tickets.clear();
+        self.closes.forget_symbol();
         self.deals = DealCursor::default();
         self.has_state = false;
         // `booked` restarts at the next first state; `elsewhere` is account-wide.
@@ -781,7 +786,8 @@ impl BrokerCore {
     /// the silent socket may still wake, but it refuses each of them as
     /// expired (see [`Self::expiry`]).
     pub fn on_clock(&mut self, now_ms: i64) -> Vec<VenueEvent> {
-        self.silence.clock = Some(now_ms);
+        self.tell_time(now_ms);
+        self.closes.ripen(now_ms);
         if self.link != LinkState::Up {
             self.silence.alive_at = None;
             return Vec::new();
@@ -807,6 +813,11 @@ impl BrokerCore {
         let mut events = vec![VenueEvent::Notice(VenueNotice::LinkLost)];
         self.abandon_unanswered(&mut events);
         events
+    }
+
+    /// The time alone, judging nothing: what a request sent next expires by.
+    pub fn tell_time(&mut self, now_ms: i64) {
+        self.silence.clock = Some(now_ms);
     }
 
     /// When a request sent now stops being waited for: the earliest moment

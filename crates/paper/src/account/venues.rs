@@ -524,6 +524,7 @@ impl PaperAccount {
         // What another drain took off first, in the order it was said.
         let mut notices = std::mem::take(&mut guarded.for_route);
         let broker = guarded.venue.as_mut();
+        broker.clock(now_ms);
         let mut events = broker.poll();
         events.extend(broker.tick(now_ms));
         notices.extend(notices_of(&events));
