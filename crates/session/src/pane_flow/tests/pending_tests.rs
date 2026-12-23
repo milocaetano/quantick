@@ -1330,6 +1330,28 @@ fn a_setting_changed_in_the_past_keeps_the_dots_while_the_window_folds_again() {
     }
 }
 
+/// Bubbles the trader hides leave a live tape: no dot drawn before stands in
+/// for a projection that rightly holds none.
+#[test]
+fn hiding_both_sides_empties_a_live_tape() {
+    let prints = hour_of_prints();
+    let (mut view, stall, now) = recorded_tape(&prints, (false, false));
+    let frame = tape_frame(&mut view, &prints, now);
+    assert!(dots_painted(&view, &frame) > 0);
+    stall.release();
+    view.edit_config(|config| {
+        config.show_buy_aggressions = false;
+        config.show_sell_aggressions = false;
+    });
+    let emptied = (0..100).any(|_| {
+        view.flush_for_test();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let frame = tape_frame(&mut view, &prints, now);
+        dots_painted(&view, &frame) == 0
+    });
+    assert!(emptied, "the dots hidden are still drawn");
+}
+
 /// A drag into the past right after a change of look still carries the live
 /// lane's book: the frame of the look going out has it.
 #[test]
