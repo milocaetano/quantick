@@ -13,7 +13,25 @@ use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
 
 use crate::panel_chrome;
 
-/// Colour theme, display grouping, brightness and quiet-liquidity gamma.
+/// A named picker of one of `choices`, showing `shown` while closed.
+fn choice<T: PartialEq, L: Into<egui::WidgetText>>(
+    ui: &mut egui::Ui,
+    name: &str,
+    shown: impl Into<egui::WidgetText>,
+    value: &mut T,
+    choices: impl IntoIterator<Item = (T, L)>,
+) {
+    ui.label(name);
+    egui::ComboBox::from_id_salt(("l2", name))
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (choice, label) in choices {
+                ui.selectable_value(value, choice, label);
+            }
+        });
+}
+
+/// Colours, colour theme, display grouping, brightness and quiet-liquidity gamma.
 pub(super) struct LiquidityRangesSection<'a> {
     pub(super) config: &'a mut HeatmapConfig,
 }
@@ -23,69 +41,23 @@ impl LiquidityRangesSection<'_> {
         let config = self.config;
         panel_chrome::caption(ui, "liquidity ranges");
         ui.horizontal(|ui| {
-            ui.label("colours");
-            egui::ComboBox::from_id_salt("heat_colours")
-                .selected_text(config.heat_colours_label())
-                .show_ui(ui, |ui| {
-                    for colours in HeatColours::ALL.iter().copied() {
-                        ui.selectable_value(
-                            &mut config.heat_colours,
-                            Some(colours),
-                            colours.label(),
-                        );
-                    }
-                });
-            ui.label("model");
+            let shown = config.heat_colours_label();
+            let colours = HeatColours::ALL.iter().map(|&it| (Some(it), it.label()));
+            choice(ui, "colours", shown, &mut config.heat_colours, colours);
             let mut model = config.heat_model();
-            egui::ComboBox::from_id_salt("heat_model")
-                .selected_text(model.label())
-                .show_ui(ui, |ui| {
-                    for choice in HeatModel::ALL {
-                        ui.selectable_value(&mut model, choice, choice.label());
-                    }
-                });
+            let models = HeatModel::ALL.map(|it| (it, it.label()));
+            choice(ui, "model", model.label(), &mut model, models);
             config.set_heat_model(model);
         });
         ui.small(config.heat_model().words());
         ui.horizontal(|ui| {
-            ui.label("theme");
-            egui::ComboBox::from_id_salt("heatmap_theme")
-                .selected_text(config.palette.label())
-                .show_ui(ui, |ui| {
-                    for choice in PaletteChoice::SELECTABLE {
-                        ui.selectable_value(&mut config.palette, choice, choice.label());
-                    }
-                });
+            let (shown, themes) = (config.palette.label(), PaletteChoice::SELECTABLE);
+            let themes = themes.into_iter().map(|it| (it, it.label()));
+            choice(ui, "theme", shown, &mut config.palette, themes);
         });
-
         ui.horizontal(|ui| {
-            ui.label("display range");
-            egui::ComboBox::from_id_salt("heatmap_display_grouping")
-                .selected_text(config.display_grouping.label())
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut config.display_grouping,
-                        DisplayGrouping::Adaptive { target_rows: 160 },
-                        "Auto · follows zoom",
-                    );
-                    ui.selectable_value(
-                        &mut config.display_grouping,
-                        DisplayGrouping::Native,
-                        "Native · 1×",
-                    );
-                    for multiple in [2, 5, 10, 25, 50] {
-                        ui.selectable_value(
-                            &mut config.display_grouping,
-                            DisplayGrouping::Multiple(multiple),
-                            format!("Range · {multiple}×"),
-                        );
-                    }
-                    ui.selectable_value(
-                        &mut config.display_grouping,
-                        DisplayGrouping::Multiple(3),
-                        "Custom…",
-                    );
-                });
+            let (value, choices) = (&mut config.display_grouping, DisplayGrouping::choices());
+            choice(ui, "display range", value.label(), value, choices);
         });
         match &mut config.display_grouping {
             DisplayGrouping::Adaptive { target_rows } => {
@@ -98,7 +70,9 @@ impl LiquidityRangesSection<'_> {
                     "automatically widens price ranges as you zoom out; history stays intact",
                 );
             }
-            DisplayGrouping::Multiple(multiple) if ![2_u32, 5, 10, 25, 50].contains(multiple) => {
+            DisplayGrouping::Multiple(multiple)
+                if !DisplayGrouping::MULTIPLES.contains(multiple) =>
+            {
                 ui.add(
                     egui::DragValue::new(multiple)
                         .range(1..=1_000_000)

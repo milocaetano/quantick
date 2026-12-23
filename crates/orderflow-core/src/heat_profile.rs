@@ -176,11 +176,23 @@ impl From<HeatColours> for &'static str {
     }
 }
 
-impl TryFrom<String> for HeatColours {
-    type Error = String;
+/// The name asked for is none of the [`HeatColours`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownHeatColours(pub String);
 
-    fn try_from(name: String) -> Result<Self, String> {
-        Self::named(&name).ok_or_else(|| format!("no heat colours are called '{name}'"))
+impl std::fmt::Display for UnknownHeatColours {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "no heat colours are called '{}'", self.0)
+    }
+}
+
+impl std::error::Error for UnknownHeatColours {}
+
+impl TryFrom<String> for HeatColours {
+    type Error = UnknownHeatColours;
+
+    fn try_from(name: String) -> Result<Self, UnknownHeatColours> {
+        Self::named(&name).ok_or(UnknownHeatColours(name))
     }
 }
 
