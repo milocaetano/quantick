@@ -387,7 +387,8 @@ fn grouping_changes_no_total_and_no_drawdown() {
 /// peak, and an equally deep later fall does not replace the first.
 #[test]
 fn drawdown_ties_keep_the_first_peak_and_the_first_trough() {
-    let cases: [(&[i64], i64, Option<(u64, u64)>); 5] = [
+    type Case = (&'static [i64], i64, Option<(u64, u64)>);
+    let cases: [Case; 5] = [
         (&[10, -5, 5, -5], 5, Some((1, 2))),
         (&[10, -5, 5, -6], 6, Some((1, 4))),
         (&[-3, -4], 7, Some((0, 2))),

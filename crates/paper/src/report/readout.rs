@@ -531,10 +531,12 @@ impl LedgerTotals {
         }
     }
 
-    /// Whole-percent win rate; `None` when there is nothing to divide by.
+    /// Whole-percent win rate, rounded as the headline tile rounds it;
+    /// `None` when there is nothing to divide by.
     #[must_use]
     pub fn win_rate(&self) -> Option<usize> {
-        (self.wins * 100).checked_div(self.trades)
+        let percent = Decimal::from(self.wins * 100).checked_div(Decimal::from(self.trades))?;
+        percent.round_dp(0).to_usize()
     }
 
     /// The strip's count line: trades and win rate over everything in
