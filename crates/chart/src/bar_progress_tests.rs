@@ -1,21 +1,8 @@
 use super::*;
 use crate::state::{BarSpec, ChartState};
+use quantick_engine::test_support::dec;
+use quantick_engine::test_support::trade;
 use quantick_engine::{ImbalanceUnit, Side, Trade};
-use std::str::FromStr as _;
-
-fn dec(text: &str) -> Decimal {
-    Decimal::from_str(text).unwrap()
-}
-
-fn trade(agg_id: u64, timestamp_ms: i64, price: &str, quantity: &str, side: Side) -> Trade {
-    Trade {
-        agg_id,
-        timestamp_ms,
-        price: dec(price),
-        quantity: dec(quantity),
-        side,
-    }
-}
 
 fn chart_after(spec: BarSpec, trades: &[Trade]) -> ChartState {
     let mut chart = ChartState::new(spec);

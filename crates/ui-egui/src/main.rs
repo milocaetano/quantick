@@ -53,6 +53,9 @@ mod eframe_features_tests;
 #[path = "event_test_support_tests.rs"]
 mod event_test_support;
 mod menus;
+#[cfg(test)]
+#[path = "paint_test_support_tests.rs"]
+mod paint_test_support;
 mod pane_menu;
 mod panel_chrome;
 #[cfg(test)]

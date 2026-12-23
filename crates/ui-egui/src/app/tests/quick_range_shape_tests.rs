@@ -1,7 +1,7 @@
 //! The quick-range bar turns the ruler into a shape: the leg's anchors carry
 //! over exactly, and the channel waits for the trader's width click.
 
-use super::bare_canvas::app_with_history as bare_app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::surfaces::drawing_chrome::QuickRangeAction as Action;
 

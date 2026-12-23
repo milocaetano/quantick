@@ -125,7 +125,7 @@ fn the_quote_driven_disclosure_is_really_painted() {
             show_perf: false,
             saves_off: None,
         };
-    let painted = painted_text(&ctx, &model);
+    let painted = bar_text(&ctx, &model);
     assert!(
         painted.contains("prints: quote-derived"),
         "the honesty label never reached the screen; painted: {painted}"
@@ -135,19 +135,13 @@ fn the_quote_driven_disclosure_is_really_painted() {
 
 /// Every text the bar paints, after egui settles its layout on the
 /// second pass.
-fn painted_text(ctx: &egui::Context, model: &StatusModel) -> String {
+fn bar_text(ctx: &egui::Context, model: &StatusModel) -> String {
     let mut painted = String::new();
     for _ in 0..2 {
         let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let _ = ctx.root_ui(|ui| draw(ui, model, TzOffset::default(), &StatusLead::default()));
         });
-        painted.clear();
-        for shape in output.shapes {
-            if let egui::epaint::Shape::Text(text) = shape.shape {
-                painted.push_str(text.galley.text());
-                painted.push(' ');
-            }
-        }
+        painted = crate::paint_test_support::painted_text(&output).join(" ");
     }
     painted
 }
@@ -164,7 +158,7 @@ fn the_trimmed_segments_are_gone_and_the_rest_stays() {
         price_auto: false,
         ..model
     };
-    let painted = painted_text(&ctx, &model);
+    let painted = bar_text(&ctx, &model);
     for gone in [
         "tick(50)",
         "37/50",

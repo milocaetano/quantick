@@ -102,19 +102,9 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
         assert_eq!(provider, ProviderKind::Binance);
         assert_eq!(symbol, "TESTUSDT");
         calls.set(calls.get() + 1);
-        let (events, event_rx) = mpsc::channel(64);
-        let (book, book_rx) = mpsc::channel(64);
-        let (commands, command_rx) = mpsc::channel(16);
-        endpoints.push((events, book, command_rx));
-        FeedHandle {
-            events: event_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands,
-            replay: None,
-        }
+        let (feed, ends) = stub_feed();
+        endpoints.push(ends);
+        feed
     };
     let _ = frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
     let drawing;
@@ -328,19 +318,9 @@ fn frame_tail_recoveries_read_the_tab_facts_and_spawn_through_the_injected_spawn
     let mut endpoints = Vec::new();
     let mut spawn = |_, _: &str, _: &quantick_sources::config::MetaTraderSettings, _| {
         calls.set(calls.get() + 1);
-        let (tx, rx) = mpsc::channel(64);
-        let (book, books) = mpsc::channel(64);
-        let (commands, command_rx) = mpsc::channel(16);
-        endpoints.push((tx, book, command_rx));
-        FeedHandle {
-            events: rx,
-            book_events: books,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands,
-            replay: None,
-        }
+        let (feed, ends) = stub_feed();
+        endpoints.push(ends);
+        feed
     };
     let (tab, config) = app.active_with_config();
     assert!(!tab.reload_feed_with_spawn(config, &mut spawn));

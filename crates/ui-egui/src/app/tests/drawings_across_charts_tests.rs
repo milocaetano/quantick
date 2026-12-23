@@ -1,4 +1,4 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use quantick_control_handlers::layout::LayoutOwner as _;
 
@@ -8,7 +8,7 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 /// its chart, it paints there alone.
 #[test]
 fn a_shared_drawing_is_painted_on_the_other_pane_of_the_tab() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     // One frame builds the time pane, the next lets both panes draw and
@@ -199,7 +199,7 @@ fn a_source_reset_keeps_the_marks_and_re_anchors_them_by_market_time() {
 #[test]
 fn a_selection_on_a_twin_does_not_cost_the_other_chart_its_drawing() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame(&mut app, &ctx);
     let home = app.runtime.tabs.active_id();
     place_level(&mut app, PaneSide::Flow, 100.0);
@@ -606,7 +606,7 @@ fn drawings_follow_the_market_the_tab_shows() {
 #[test]
 fn moving_a_context_chart_moves_its_drawings_and_slots_with_it() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame(&mut app, &ctx);
     app.active_tab_mut()
         .set_layout(CanvasLayout::TimeTimeAndFlow);

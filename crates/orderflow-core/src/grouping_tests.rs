@@ -1,10 +1,6 @@
 use super::*;
+use quantick_engine::test_support::dec;
 use quantick_orderbook::BookSide;
-use std::str::FromStr as _;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 fn run(
     side: RestingSide,

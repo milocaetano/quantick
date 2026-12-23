@@ -12,20 +12,7 @@ fn payload_with_rows(rows: &[(i64, i64)]) -> FrvpPayload {
 }
 
 fn context<'a>(payload: &'a FrvpPayload, scale: &'a PriceScale) -> DrawContext<'a> {
-    DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload,
-        anchors: &[],
-        scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
-    }
+    DrawContext::base(payload, &[], scale)
 }
 
 fn hit(payload: &FrvpPayload, scale: &PriceScale, x: f32, price: f64) -> bool {
@@ -88,7 +75,8 @@ fn precise_profile_hit_tracks_visible_poc_and_value_area_lines() {
         .cache
         .as_ref()
         .unwrap()
-        .output().profile
+        .output()
+        .profile
         .as_ref()
         .unwrap()
         .1
@@ -120,12 +108,10 @@ fn precise_profile_outline_interior_passes_through_but_its_staircase_hits() {
     for inverted in [false, true] {
         let scale = PriceScale::from_range(99.0, 106.0, 0.0, 490.0).with_inverted(inverted);
         let ctxt = DrawContext {
-            appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
             anchors: &anchors,
             ..context(&payload, &scale)
         };
-        let hit =
-            |x, price| TOOL.hit_test(chart, &points, pos2(x, scale.y(price)), 10.0, &ctxt);
+        let hit = |x, price| TOOL.hit_test(chart, &points, pos2(x, scale.y(price)), 10.0, &ctxt);
         assert!(hit(150.0, 100.5), "filled part left of the map cut");
         assert!(!hit(250.0, 100.5), "transparent interior right of the cut");
         assert!(hit(300.0, 100.5), "long row outline");
@@ -171,40 +157,15 @@ fn precise_profile_reversed_anchors_developing_edge_and_clip_agree() {
     let anchors = [ChartPoint::at(30.0, 104.0), ChartPoint::at(10.0, 100.0)];
     let points = [pos2(500.0, 0.0), pos2(100.0, 400.0)];
     let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         anchors: &anchors,
         ..context(&payload, &scale)
     };
     let chart = PxRect::from_min_max(Px::ZERO, pos2(800.0, 500.0));
-    assert!(TOOL.hit_test(
-        chart,
-        &points,
-        pos2(710.0, scale.y(102.0)),
-        10.0,
-        &ctxt
-    ));
-    assert!(!TOOL.hit_test(
-        chart,
-        &points,
-        pos2(500.0, scale.y(102.0)),
-        10.0,
-        &ctxt
-    ));
+    assert!(TOOL.hit_test(chart, &points, pos2(710.0, scale.y(102.0)), 10.0, &ctxt));
+    assert!(!TOOL.hit_test(chart, &points, pos2(500.0, scale.y(102.0)), 10.0, &ctxt));
     let clipped = PxRect::from_min_max(pos2(120.0, 50.0), pos2(700.0, 450.0));
-    assert!(!TOOL.hit_test(
-        clipped,
-        &points,
-        pos2(100.0, scale.y(102.0)),
-        10.0,
-        &ctxt
-    ));
-    assert!(!TOOL.hit_test(
-        clipped,
-        &points,
-        pos2(710.0, scale.y(102.0)),
-        10.0,
-        &ctxt
-    ));
+    assert!(!TOOL.hit_test(clipped, &points, pos2(100.0, scale.y(102.0)), 10.0, &ctxt));
+    assert!(!TOOL.hit_test(clipped, &points, pos2(710.0, scale.y(102.0)), 10.0, &ctxt));
 }
 
 /// Identical fixture is run on main's paint/hit implementation and the repair.

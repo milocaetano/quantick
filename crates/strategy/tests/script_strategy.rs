@@ -4,6 +4,7 @@
 //! shell links.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use quantick_engine::test_support::dec;
 use quantick_engine::{Bar, Side};
 use quantick_indicators::javascript::fake::{BREAKS, FAKE_RUNTIME, FakeScript, POC_FLIP, STEADY};
 use quantick_strategy::runner::StrategyPort;
@@ -16,10 +17,6 @@ use rust_decimal::Decimal;
 
 /// The drawing key a region rides; a test needs only to tell two apart.
 type Drawing = u32;
-
-fn dec(text: &str) -> Decimal {
-    text.parse().expect("fixture decimal")
-}
 
 fn brick(index: i64, open: &str, close: &str) -> Bar {
     let (open, close) = (dec(open), dec(close));

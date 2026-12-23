@@ -1,8 +1,5 @@
-use std::str::FromStr as _;
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 use super::*;
+use quantick_engine::test_support::dec;
 /// The other half of the same rule: a range that does *not* reach the live
 /// edge is untouched by a close, and a range whose left edge moved is a
 /// different range and does start again.
