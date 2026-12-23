@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 pub mod execution;
 
 pub use execution::{
-    EntryGate, FlattenCancels, MarginMode, OrderKind, OrderPlace, OrderReport, OrderRole,
-    OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1, PluginExecution, PositionReport,
-    ProtectPlace, StopStyle, TradeMode,
+    EntryGate, ExecutionQuote, FlattenCancels, MarginMode, OrderKind, OrderPlace, OrderReport,
+    OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1, PluginExecution,
+    PositionReport, ProtectPlace, StopStyle, TradeMode,
 };
 
 /// A manifest, plugin id or order that breaks a rule of the protocol. Display is
@@ -385,7 +385,7 @@ pub enum HostToPluginMsg {
 }
 
 impl HostToPluginMsg {
-    /// Check an order message against its rules at a plugin that declared
+    /// Check an execution message against its rules at a plugin that declared
     /// `execution`. Every other message passes.
     ///
     /// # Errors
@@ -404,6 +404,16 @@ impl HostToPluginMsg {
             } => Err(ProtocolError::new(format!(
                 "order_amend '{id}' carries no price"
             ))),
+            Self::OrderAmend {
+                id,
+                price,
+                stop_price,
+                stop_limit,
+                ..
+            } => execution::validate_prices(id, [*price, *stop_price, *stop_limit]),
+            Self::ExecWatch { symbol }
+            | Self::Flatten { symbol, .. }
+            | Self::ExecSnapshotRequest { symbol, .. } => execution::validate_symbol(symbol),
             _ => Ok(()),
         }
     }

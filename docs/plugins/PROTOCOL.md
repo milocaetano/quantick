@@ -141,13 +141,18 @@ The protocol version stays `1`. In this section, the core is the Quantick host.
   receives or sends an execution message. `order_routing` keeps its market-data
   meaning and grants nothing here.
 - An `execution` the core cannot read refuses the whole `hello`. The core also
-  refuses a session whose `execution.version` it does not support.
+  refuses a session whose `execution.version` it does not support. `null` is the
+  same as no `execution`.
 - `stops` says what a triggered stop becomes at the venue: a market or a limit order.
 - `flatten_cancels: "all"` says the venue's flatten also cancels orders the core
   did not send, so the core can tell the trader.
 - In the messages this section adds, a `Decimal` is a JSON string, never a number:
-  a number may pass through a float. The older `quote_reference` accepts both; an
-  execution plugin sends strings.
+  a number may pass through a float. It has at most 28 decimal places and no `_`
+  separator, and is refused rather than rounded. The older `quote_reference`
+  accepts both; an execution plugin sends strings, and an execution session holds
+  its `last` to this rule. A market-data session still accepts a number and rounds
+  a longer string.
+- Every price and quantity the core sends is above zero, and its `symbol` is not blank.
 
 An execution session is started by the core's connector with the usual arguments
 and secret. A session is one connection. `request` numbers are unique and

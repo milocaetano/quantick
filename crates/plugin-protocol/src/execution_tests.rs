@@ -113,6 +113,7 @@ fn execution_decimals_are_exact_strings() {
         ("too many digits", json!("2"), json!(format!("{exact}9"))),
         ("empty text", json!("2"), json!("")),
         ("scientific notation", json!("2"), json!("1e3")),
+        ("digit separator", json!("1_000"), json!("1")),
     ] {
         assert!(place(quantity, price).is_err(), "{case}");
     }
@@ -256,4 +257,91 @@ fn an_execution_the_core_cannot_read_refuses_the_whole_hello() {
     };
     assert!(hello("limit").is_ok());
     assert!(hello("trailing").is_err());
+
+    let null = PluginToHostMsg::deserialize(json!({
+        "type": "hello", "protocol": 1, "plugin_id": "a", "version": "1", "secret": "s",
+        "execution": null,
+    }));
+    assert!(
+        matches!(
+            null,
+            Ok(PluginToHostMsg::Hello {
+                execution: None,
+                ..
+            })
+        ),
+        "null declares no execution: {null:?}"
+    );
+}
+
+/// Each row changes one field of a message that passes.
+#[test]
+fn a_price_that_is_not_above_zero_and_a_blank_symbol_are_refused() {
+    let stop = json!({"type": "order_place", "id": "a", "symbol": "X", "side": "buy",
+        "kind": "stop", "role": "entry", "quantity": "1", "stop_price": "2", "stop_limit": "3"});
+    let limit = json!({"type": "order_place", "id": "a", "symbol": "X", "side": "buy",
+        "kind": "limit", "role": "entry", "quantity": "1", "price": "2"});
+    let set = json!({"type": "protect_place", "stop_id": "s", "target_id": "t", "symbol": "X",
+        "side": "sell", "quantity": "1", "stop_price": "2", "stop_limit": "1",
+        "target_price": "3"});
+    let amend = json!({"type": "order_amend", "request": 1, "id": "a", "price": "1",
+        "stop_price": "2", "stop_limit": "3"});
+    let watch = json!({"type": "exec_watch", "symbol": "X"});
+    let flatten = json!({"type": "flatten", "request": 1, "symbol": "X"});
+    let snapshot = json!({"type": "exec_snapshot_request", "request": 1, "symbol": "X"});
+
+    let verdict = |message: &Value| {
+        HostToPluginMsg::deserialize(message)
+            .expect("a core message")
+            .validate(&declared(StopStyle::Limit, true))
+    };
+    let (symbol, no_prices): (&[&str], &[&str]) = (&["symbol"], &[]);
+    let (none, all): (&[&str], &[&str]) = (&[], &["price", "stop_price", "stop_limit"]);
+    let set_prices: &[&str] = &["stop_price", "stop_limit", "target_price"];
+    for (message, prices, symbols) in [
+        (stop, &all[1..], symbol),
+        (limit, &all[..1], symbol),
+        (set, set_prices, symbol),
+        (amend, all, none),
+        (watch, no_prices, symbol),
+        (flatten, no_prices, symbol),
+        (snapshot, no_prices, symbol),
+    ] {
+        assert_eq!(verdict(&message), Ok(()), "{message}");
+        let prices = prices.iter().map(|field| (field, ["0", "0.00", "-1"]));
+        let symbols = symbols.iter().map(|field| (field, ["", " ", "\t"]));
+        for (field, values) in prices.chain(symbols) {
+            for value in values {
+                let mut broken = message.clone();
+                broken[*field] = json!(value);
+                assert!(verdict(&broken).is_err(), "{field} '{value}' in {message}");
+            }
+        }
+    }
+}
+
+/// The same line, read for market data and read to trade by.
+#[test]
+fn an_execution_session_never_rounds_the_last_price() {
+    let exact = "0.1234567890123456789012345678";
+    for (last, market_data, execution) in [
+        (json!(exact), true, true),
+        (json!(format!("{exact}9")), true, false),
+        (json!(168_050), true, false),
+        (json!("1_000"), true, false),
+        (Value::Null, true, true),
+        (json!("abc"), false, false),
+    ] {
+        let line = json!({"type": "quote_reference", "symbol": "X", "last": last});
+        let read = PluginToHostMsg::deserialize(&line);
+        assert_eq!(read.is_ok(), market_data, "market data {last}: {read:?}");
+        let read = ExecutionQuote::deserialize(&line);
+        assert_eq!(read.is_ok(), execution, "execution {last}: {read:?}");
+        if let (Ok(quote), Some(text)) = (read, last.as_str()) {
+            assert_eq!(
+                quote.last.map(|last| last.to_string()).as_deref(),
+                Some(text)
+            );
+        }
+    }
 }
