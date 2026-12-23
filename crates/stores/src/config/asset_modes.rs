@@ -6,8 +6,9 @@ use serde::Deserialize;
 
 use super::{AppConfig, BubbleAsset, FeedConfig, ProviderKind, declared};
 
-/// What an asset gets only because the config switches it on: tick-chart
-/// spheres sized in its own quantity unit, under a saved-look key of its feed.
+/// What an asset gets only because the config switches it on, for it or for
+/// every symbol its feed declares: tick-chart spheres sized in its own
+/// quantity unit, under a saved-look key of its feed.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetMode {
@@ -34,6 +35,29 @@ impl FeedConfig {
                 .and_then(|asset| asset.preset)
                 .or_else(|| self.bubble_preset.clone()),
             mode: Some(mode.clone()),
+        })
+    }
+
+    /// The asset of a symbol this feed offers and declares nothing for, when
+    /// it names no feed-wide look but opens every symbol it does declare on
+    /// one look, with a mode: that look, in the asset's own units, under its
+    /// own name. A family key declares its family alone, so it says nothing
+    /// of others.
+    pub(super) fn like_the_declared(&self, symbol: &str) -> Option<BubbleAsset> {
+        let look = self.symbol_bubble_presets.values().next()?;
+        let offered = self.symbols.iter().any(|offered| offered == symbol);
+        let alike = self.symbol_bubble_presets.iter().all(|(key, other)| {
+            other == look
+                && !key.ends_with(super::SYMBOL_FAMILY_WILDCARD)
+                && self.symbol_asset_modes.contains_key(key)
+        });
+        (offered && alike && self.bubble_preset.is_none()).then(|| BubbleAsset {
+            key: symbol.to_owned(),
+            preset: Some(look.clone()),
+            mode: Some(AssetMode {
+                quantity_unit: "units".to_owned(),
+                look_key: Some(symbol.to_owned()),
+            }),
         })
     }
 
@@ -73,8 +97,8 @@ impl FeedConfig {
 
 impl AppConfig {
     /// `symbol`'s asset in a tab on `feed_id` when a mode is switched on for
-    /// it: decided by the feed that offers the symbol (the tab's when it
-    /// does, else the first that does). An unstyled plugin shares an offering
+    /// it, or for every symbol its feed declares: decided by the feed that
+    /// offers the symbol (the tab's when it does, else the first that does). An unstyled plugin shares an offering
     /// feed's mode for the same contract.
     pub(super) fn mode_asset(&self, feed_id: &str, symbol: &str) -> Option<BubbleAsset> {
         let tab_feed = self.feed(feed_id);
@@ -83,7 +107,8 @@ impl AppConfig {
             .filter(offers)
             .or_else(|| self.feeds.iter().find(offers))
             .or(tab_feed)?;
-        feed.mode_asset(symbol).or_else(|| {
+        let alike = || feed.like_the_declared(symbol);
+        feed.mode_asset(symbol).or_else(alike).or_else(|| {
             if feed.provider != ProviderKind::Plugin
                 || feed.declared_asset(symbol).is_some()
                 || feed.bubble_preset.is_some()
@@ -94,6 +119,27 @@ impl AppConfig {
                 .iter()
                 .filter(|other| other.id != feed.id && other.symbols.iter().any(|s| s == symbol))
                 .find_map(|other| other.mode_asset(symbol))
+        })
+    }
+
+    /// The asset whose saved look lives under `key`: an offered symbol's when
+    /// one is filed there, mode included; else what the key's own symbol
+    /// declares, with no mode, for a key no offered symbol reads any more.
+    pub(crate) fn asset_saved_under(&self, key: &str) -> BubbleAsset {
+        let offered = self.feeds.iter().find_map(|feed| {
+            let assets = feed
+                .symbols
+                .iter()
+                .map(|symbol| self.bubble_asset(&feed.id, symbol));
+            assets.into_iter().find(|asset| asset.key == key)
+        });
+        offered.unwrap_or_else(|| {
+            let (feed, symbol) = key.split_once(':').unwrap_or(("", key));
+            let named = self.bubble_asset(feed, symbol);
+            BubbleAsset {
+                mode: named.mode.filter(|_| named.key == key),
+                ..named
+            }
         })
     }
 

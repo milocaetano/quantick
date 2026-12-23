@@ -1,3 +1,4 @@
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
 // The `paper_report.rs` unit tests, moved out of the file so a session
 // opening the report no longer reads 1,305 lines of tests it did not ask
@@ -167,12 +168,7 @@ fn paper_report_filter_input_recuts_before_dependent_paint() {
                 &mut report,
                 vec![
                     egui::Event::PointerMoved(pick),
-                    egui::Event::PointerButton {
-                        pos: pick,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    pointer_button(pick, pressed),
                 ],
             );
         }

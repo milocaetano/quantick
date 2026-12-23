@@ -1,6 +1,6 @@
 use super::*;
+use crate::NoPayload;
 use crate::chart::PriceScale;
-use crate::{NoPayload, ValueUnit};
 
 fn with_fill<R>(fill_alpha: u8, body: impl FnOnce(&DrawContext<'_>) -> R) -> R {
     let payload = NoPayload;
@@ -10,18 +10,8 @@ fn with_fill<R>(fill_alpha: u8, body: impl FnOnce(&DrawContext<'_>) -> R) -> R {
         ..DrawingStyle::default()
     };
     let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: &payload,
-        anchors: &[],
-        scale: &scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
         style,
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
+        ..DrawContext::base(&payload, &[], &scale)
     };
     body(&ctxt)
 }

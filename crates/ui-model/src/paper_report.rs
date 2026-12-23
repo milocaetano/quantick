@@ -1,8 +1,8 @@
 //! Per-account report and ledger presentation, composed by the Paper surface.
 //! IO returns moved terminal receipts; projections borrow the real account facts.
-use crate::invariant::Invariant;
 use std::collections::BTreeSet;
 
+use quantick_control_wire::held::Invariant as _;
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_paper::pnl::{PnlKey, PnlPick, PnlPrimary, PnlReader};
 use quantick_paper::rates::{Currency, RateStore, StoredRates, USD};

@@ -294,14 +294,15 @@ pub(super) fn handle_axis_gestures(
 
     // Right price gutter: the candles' own axis gesture. It spans their
     // height only — the bands below belong to the panes.
+    let gutter_view = pane.price_view_of(pane.axis_side());
     let (price_gutter, intent) = axis_zoom_gesture(
         ui,
         pane.interaction_id("price_nav"),
         areas.price_gutter,
         ScaleTarget::Price,
         auto,
-        pane.price_view.is_inverted(),
-        pane.price_view.drag_flip_span(auto, pane.frame.flip_span),
+        gutter_view.is_inverted(),
+        gutter_view.drag_flip_span(auto, pane.frame.flip_span),
     );
     pane.core.navigate(intent);
     // The axis's own menu: about the scale and what is written on it, not the canvas (the layer
@@ -314,7 +315,7 @@ pub(super) fn handle_axis_gestures(
             chrome.capabilities,
             chrome.style,
             chrome.price_tag.on,
-            &pane.price_view,
+            pane.price_view_of(pane.axis_side()),
             chrome.paper.lock_mark_menu(),
         );
         axis_menu(pane, ui, &entries, chrome);

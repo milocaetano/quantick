@@ -30,6 +30,7 @@ use quantick_drawings::gesture::{
 use quantick_drawings::{DrawingTool, TextSpacing};
 use quantick_engine::{Bar, Trade};
 use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerState};
+use quantick_orderflow::LaneSide;
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_workspace::layout_document::LayoutId;
@@ -181,6 +182,8 @@ pub struct PaneCore<T: WorkerThreads, F> {
     pub(crate) hand: PaneHand,
     /// It has an order in it ([`Self::keep_hand`]).
     pub(crate) hand_keeps: bool,
+    /// The side the held primary button went down on ([`Self::order_side`]).
+    pub(crate) order_press: Option<LaneSide>,
     /// The pane's own bars at the last hand, and the time of the first.
     pub(crate) hand_bars: (usize, Option<i64>),
 }
@@ -245,6 +248,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             price_view,
             hand: PaneHand::default(),
             hand_keeps: false,
+            order_press: None,
             hand_bars: (0, None),
         }
     }
@@ -819,6 +823,38 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
             let config = view.config();
             (config.shows_tape_alone(), config.native_tape())
         })
+    }
+
+    /// The price view of `side`; both share one for now. A pointer reads the side
+    /// `quantick_chart::pane_split::side_at` answers, a drawing always the trail.
+    #[must_use]
+    pub fn price_view_of(&self, side: LaneSide) -> &PriceView {
+        match side {
+            LaneSide::Trail | LaneSide::Tape => &self.price_view,
+        }
+    }
+
+    /// The side the pane's price axis is of where no pointer names one: the
+    /// trail while it is shown, else the tape.
+    #[must_use]
+    pub fn axis_side(&self) -> LaneSide {
+        if self.tape_modes().0 {
+            LaneSide::Tape
+        } else {
+            LaneSide::Trail
+        }
+    }
+
+    /// The side this frame's order gestures price on: the one the primary
+    /// button went down on until its release is read, `held` on that frame
+    /// too, else the one `under` the pointer.
+    pub fn order_side(&mut self, under: Option<LaneSide>, pressed: bool, held: bool) -> LaneSide {
+        if pressed {
+            self.order_press = under;
+        } else if !held {
+            self.order_press = None;
+        }
+        (self.order_press.or(under)).unwrap_or_else(|| self.axis_side())
     }
 
     /// The candle view on screen: the stored one, or on a tape-only pane the

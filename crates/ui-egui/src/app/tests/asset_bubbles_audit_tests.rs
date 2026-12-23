@@ -339,7 +339,7 @@ const EDITS: &[Edit] = &[
         apply: |app, _| {
             panel_value(app);
             let tape = app.active_tab_mut().tape_mut();
-            for name in ["default", "mini index regions", "live lane pie"] {
+            for name in ["Crypto default", "mini index regions", "live lane pie"] {
                 tape.set_preset_name_draft_for_test(name);
                 tape.press_save_preset_for_test(refused(name));
                 tape.press_delete_preset_for_test(refused(name));
@@ -561,10 +561,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
         maintain(&mut app);
         let at = edit.name;
         let shipped = embedded();
-        assert!(
-            btc(&mut app, &shipped) == btc_declared(&shipped),
-            "{at}: BTC opens declared"
-        );
+        assert!(btc(&mut app, &shipped) == btc_declared(&shipped), "{at}");
         app.commit_desk(DeskWrite::Save("audit"));
         let read = |path: &Path| std::fs::read(path).unwrap_or_default();
         let (layers, cockpit) = (
@@ -592,11 +589,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
             Presets::HandEdited => parsed(dir.join(HAND_EDITED), at),
         };
         if written {
-            assert_eq!(
-                in_force.active,
-                embedded().active,
-                "{at}: the default moved"
-            );
+            assert_eq!(in_force.active, embedded().active, "{at}: active");
         }
         let after = btc(&mut app, &in_force);
         assert!(after == btc_declared(&in_force), "{at}: BTC moved");

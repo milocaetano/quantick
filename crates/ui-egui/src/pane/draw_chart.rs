@@ -43,7 +43,7 @@ use quantick_chart::price_tag::TimeChip;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
-use quantick_orderflow::{LaneView, reserved_span_ms};
+use quantick_orderflow::{LaneSide, LaneView, reserved_span_ms};
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::trade_scene;
 use quantick_stores::config::FeedCapabilities;
@@ -131,7 +131,9 @@ impl ChartPane {
         if view.follow(newest, auto_range, edge) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
         }
-        if let Some(wait) = view.moves_in() {
+        let pointed = self.price_view_of(self.pointed_side());
+        let pointer_scale = pointed.scale(auto_range, chart_rect.top(), chart_rect.bottom());
+        if let Some(wait) = self.price_view.moves_in() {
             let wait = std::time::Duration::from_secs_f64(wait);
             painter.ctx().request_repaint_after(wait);
         }
@@ -183,7 +185,7 @@ impl ChartPane {
             compass,
             price: price_claims,
             time: time_chip,
-        } = self.axis_claims(&frame, chrome);
+        } = self.axis_claims(&frame, &pointer_scale, chrome);
         // Share the levels between grid claims and gutter marks; retain the allocation.
         let mut levels = std::mem::take(&mut self.price_axis_levels);
         self.fill_price_axis_levels(&frame, chrome, &mut levels);
@@ -328,7 +330,8 @@ impl ChartPane {
             self.frame.lane_reference_ms = Some(reference_ms);
         }
         let nothing_in_view = nothing_in_view(&frame);
-        self.paint_canvas_chrome(&frame, axis_x, nothing_in_view, compass.as_ref(), chrome);
+        let pointer = (&pointer_scale, compass.as_ref());
+        self.paint_canvas_chrome(&frame, axis_x, nothing_in_view, pointer, chrome);
 
         self.price_axis_levels = levels;
 
@@ -599,7 +602,7 @@ impl ChartPane {
     fn carve_bands(&self, layout: &FrameLayout, out: &mut Bands) {
         crate::bands::BandGeometry {
             auto_range: self.frame.auto_range,
-            price_view: &self.price_view,
+            price_view: self.price_view_of(LaneSide::Trail),
             candles_right: self.frame.candles_right,
             indicators: &self.indicators,
             price_label: &self.price_band_label,
@@ -793,8 +796,13 @@ impl ChartPane {
     /// price chips (compass, armed crosshair, last price) and the time tag.
     ///
     /// Decided once, before either axis labels itself, so the two surfaces
-    /// cannot disagree about where a chip lands.
-    pub(super) fn axis_claims(&self, frame: &DrawFrame<'_>, chrome: &PaneChrome<'_>) -> AxisChips {
+    /// cannot disagree about where a chip lands. `pointer_scale` is the price scale of the side under the pointer.
+    pub(super) fn axis_claims(
+        &self,
+        frame: &DrawFrame<'_>,
+        pointer_scale: &PriceScale,
+        chrome: &PaneChrome<'_>,
+    ) -> AxisChips {
         let &DrawFrame {
             painter,
             areas,
@@ -826,7 +834,7 @@ impl ChartPane {
             super::PointerCompass::resolve(
                 self.hover_pos.map(|at| [at.x, at.y]),
                 flow_rect(chart_rect),
-                &scale,
+                pointer_scale,
                 bar,
                 [price_on, time_on],
                 chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair || chrome.paper.aiming(),
@@ -1086,7 +1094,7 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         axis_x: f32,
         nothing_in_view: bool,
-        compass: Option<&PointerCompass>,
+        (pointer_scale, compass): (&PriceScale, Option<&PointerCompass>),
         chrome: &PaneChrome<'_>,
     ) {
         let palette = theme::get(frame.painter.ctx());
@@ -1095,7 +1103,6 @@ impl ChartPane {
             areas,
             chart_rect,
             history_rect,
-            scale,
             ..
         } = frame;
         // The way back from history (audit F6), painted over the strip's
@@ -1117,7 +1124,7 @@ impl ChartPane {
                     painter,
                     chart_rect,
                     axis_x,
-                    scale: &scale,
+                    scale: pointer_scale,
                     pointer: self.hover_pos.map(pos),
                     armed: chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair,
                 });

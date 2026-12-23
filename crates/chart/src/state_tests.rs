@@ -1,10 +1,6 @@
 use super::*;
 use quantick_engine::Side;
-use std::str::FromStr as _;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 fn trade(agg_id: u64) -> Trade {
     Trade {

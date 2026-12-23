@@ -164,15 +164,9 @@ fn flat_shapes(output: &egui::FullOutput) -> Vec<egui::Shape> {
 }
 
 fn count_painted(output: &egui::FullOutput, wanted: &str) -> usize {
-    fn walk(shape: &egui::Shape, wanted: &str) -> usize {
-        match shape {
-            egui::Shape::Text(text) => usize::from(text.galley.text() == wanted),
-            egui::Shape::Vec(shapes) => shapes.iter().map(|shape| walk(shape, wanted)).sum(),
-            _ => 0,
-        }
-    }
-    let shapes = output.shapes.iter();
-    shapes.map(|clipped| walk(&clipped.shape, wanted)).sum()
+    (painted_texts_at(output).into_iter())
+        .filter(|(text, _)| text == wanted)
+        .count()
 }
 
 /// The Home strip under `source` at `ppp`: the logo mesh's bounds, the

@@ -61,6 +61,16 @@ pub(crate) fn run_call<C: crate::call::Call<H>, H: ?Sized>(
     crate::call::handler::<C, H, FakeAccess>()(host, access, actor, input)
 }
 
+/// [`run_call`] as the fake assistant, over an access nobody reads afterwards.
+#[cfg(test)]
+pub(crate) fn call_as_assistant<C: crate::call::Call<H>, H: ?Sized>(
+    host: &mut H,
+    input: &serde_json::Value,
+) -> Result<serde_json::Value, quantick_control::error::ControlError> {
+    let actor = FakeWindow::assistant();
+    run_call::<C, H>(host, &mut FakeAccess::default(), &actor, input)
+}
+
 /// A config over `feeds`.
 pub(crate) fn fake_config(feeds: &[FakeFeed<'_>]) -> AppConfig {
     let feeds: Vec<serde_json::Value> = feeds

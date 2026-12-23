@@ -88,7 +88,7 @@ impl<H: ?Sized, A> RegisteredAction<H, A> {
         match self.replay_trace {
             ReplayTrace::Recorded => Ok(true),
             ReplayTrace::AgentsOnly => Ok(!by_hand),
-            ReplayTrace::Excluded if from_trace => Err(crate::admission::known_error(
+            ReplayTrace::Excluded if from_trace => Err(ControlError::known(
                 quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
                 "this action acts outside every replay and is never run from a control trace",
                 false,

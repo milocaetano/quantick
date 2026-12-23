@@ -3,7 +3,7 @@
 //! Different market windows calibrate each source; they do not compare liquidity.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::str::FromStr as _;
+use quantick_engine::test_support::dec;
 
 use quantick_engine::{Bar, Side, Trade};
 use quantick_orderflow::projection::{
@@ -17,10 +17,6 @@ use quantick_stores::bubble_presets;
 use rust_decimal::Decimal;
 #[path = "btc_tick_calibration/mod.rs"]
 mod tick;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 fn recordings() -> [(&'static str, &'static str, &'static str); 4] {
     [
@@ -74,7 +70,7 @@ fn config(native: bool, reference: f64) -> HeatmapConfig {
         ..HeatmapConfig::default()
     };
     bubble_presets::embedded()
-        .get("default")
+        .get("3d spheres")
         .unwrap()
         .apply_to(&mut config);
     config.live_lane.enabled = true;

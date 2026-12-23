@@ -1,4 +1,4 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
@@ -11,7 +11,7 @@ use crate::panel_test_support::TestPass as _;
 /// by every pane on screen.
 #[test]
 fn an_armed_tool_leaves_the_chart_navigable() {
-    let (mut app, _cmd_rx) = app_with_history(200);
+    let (mut app, _cmd_rx) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     let flow = add_pane_indicator(&mut app, "cvd", (0..200).map(f64::from).collect());
     run_frame(&mut app, &ctx);
@@ -79,7 +79,7 @@ fn an_armed_tool_leaves_the_chart_navigable() {
 /// itself or arming a tool silently kills the control.
 #[test]
 fn the_pane_chevron_still_wins_its_pixels_with_a_tool_armed() {
-    let (mut app, _cmd_rx) = app_with_history(200);
+    let (mut app, _cmd_rx) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     let flow = add_pane_indicator(&mut app, "cvd", (0..200).map(f64::from).collect());
     run_frame(&mut app, &ctx);
@@ -154,12 +154,7 @@ fn manager_rows_reach_the_marks_they_name_through_the_headless_router() {
             .unwrap_or_else(|| panic!("the {label} button is painted on row {row}"))
             .1
             .center();
-        let press = |pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
+        let press = |pressed| pointer_button(pos, pressed);
         frame(vec![egui::Event::PointerMoved(pos)]);
         frame(vec![press(true)]);
         let action = frame(vec![press(false)])[row].0.clone();
@@ -214,7 +209,7 @@ fn no_drawing_shortcut_shares_a_chord_with_an_order() {
 
 #[test]
 fn the_repeat_pin_keeps_the_drawing_tool_armed() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
 

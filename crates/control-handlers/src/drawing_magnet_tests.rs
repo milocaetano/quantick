@@ -1,26 +1,15 @@
 //! The magnet calls docked through the fake window: the rail's switch, and
 //! the addressed pane's marks for one drawing's own switch and its scope.
 use super::*;
-use crate::test_support::{FakeAccess, FakePane, FakeTab, FakeWindow};
+use crate::test_support::{FakeAccess, FakePane, FakeTab, FakeWindow, run_call};
 use quantick_control::error::codes;
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
 use serde_json::{Value, json};
 
-use crate::call::handler;
 use crate::drawing_scope;
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::envelope::ActorContext;
 use quantick_drawings::DrawingTool;
-
-/// One call of the family, run as the registry runs it.
-fn run<C: Call<FakeWindow>>(
-    window: &mut FakeWindow,
-    access: &mut FakeAccess,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    handler::<C, FakeWindow, FakeAccess>()(window, access, actor, input)
-}
 
 fn rail(
     window: &mut FakeWindow,
@@ -28,7 +17,7 @@ fn rail(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    run::<Rail>(window, access, actor, input)
+    run_call::<Rail, _>(window, access, actor, input)
 }
 
 fn object(
@@ -37,7 +26,7 @@ fn object(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    run::<Object>(window, access, actor, input)
+    run_call::<Object, _>(window, access, actor, input)
 }
 
 fn scope(
@@ -46,7 +35,7 @@ fn scope(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    run::<Scope>(window, access, actor, input)
+    run_call::<Scope, _>(window, access, actor, input)
 }
 
 /// One tab (id 1) whose pane (id 2) holds one horizontal line.
