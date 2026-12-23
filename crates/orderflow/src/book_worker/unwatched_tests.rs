@@ -118,7 +118,7 @@ impl Pane {
         if matches!(draws, Draws::Tape) {
             // A lane of ten minutes: most of the hidden hour lies before it.
             let mut tape = test_support::native_tape_config(false, 600_000);
-            tape.price_grouping = Decimal::ONE;
+            tape.show_depth = true;
             pane.send(BookCommand::ApplyVisualConfig(Box::new(tape)));
         }
         pane.send(BookCommand::Depth {
@@ -221,9 +221,9 @@ fn drawn(published: &BookPublished) -> Vec<((Decimal, Decimal), i64)> {
             .entry((cell.price_bucket, cell.quantity))
             .or_insert(0.0) += cell.x1 - cell.x0;
     }
-    // To a thousandth of a slot: pieces add up in another order.
+    // To a millionth of the picture: pieces add up in another order.
     (widths.into_iter())
-        .map(|(row, width): (_, f64)| (row, (width * 1_000.0).round() as i64))
+        .map(|(row, width): (_, f64)| (row, (width * 1_000_000.0).round() as i64))
         .collect()
 }
 
