@@ -134,19 +134,19 @@ fn a_folded_legend_still_states_a_broken_indicator() {
     let views = views_with(|views, slot| {
         views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
-            descriptor("zigzag.pine"),
+            descriptor("zigzag.js"),
             vec![vec![1.0]],
         ));
         views.apply(IndicatorEvent::Error {
             slot,
             error: EvalError {
                 bar_index: 7,
-                message: "PINE_NO_SECURITY: security() is not supported".to_owned(),
+                message: "JS_THROWN line 3: security is not defined".to_owned(),
             },
         });
     });
     let text = painted_folded(&ctx, &views, true);
-    assert!(text.contains("zigzag.pine"), "folded: {text}");
+    assert!(text.contains("zigzag.js"), "folded: {text}");
     assert!(text.contains("error"), "folded: {text}");
 }
 
@@ -159,7 +159,7 @@ fn a_folded_legend_still_states_a_stale_indicator() {
     let views = views_with(|views, slot| {
         views.apply(IndicatorEvent::Rebuilt {
             slot,
-            descriptor: descriptor("cvd.pine"),
+            descriptor: descriptor("cvd.js"),
             columns: vec![vec![2.0]],
             bar_paint: Vec::new(),
             rows: 1,
@@ -168,7 +168,7 @@ fn a_folded_legend_still_states_a_stale_indicator() {
         });
     });
     let text = painted_folded(&ctx, &views, true);
-    assert!(text.contains("cvd.pine"), "folded: {text}");
+    assert!(text.contains("cvd.js"), "folded: {text}");
     assert!(text.contains("stale"), "folded: {text}");
 }
 
@@ -192,7 +192,7 @@ fn folding_hides_healthy_rows_and_counts_them() {
     let broken = views.allocate_slot("test.indicator");
     views.apply(crate::indicator_event_fixture::rebuilt(
         broken,
-        descriptor("zigzag.pine"),
+        descriptor("zigzag.js"),
         vec![vec![1.0]],
     ));
     views.apply(IndicatorEvent::Error {
@@ -209,7 +209,7 @@ fn folding_hides_healthy_rows_and_counts_them() {
         "the healthy rows fold away: {folded}"
     );
     assert!(
-        folded.contains("zigzag.pine") && folded.contains("error"),
+        folded.contains("zigzag.js") && folded.contains("error"),
         "the broken one stays, and still says why: {folded}"
     );
 
@@ -447,19 +447,19 @@ fn an_errored_indicator_states_its_error_on_the_chart() {
     let views = views_with(|views, slot| {
         views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
-            descriptor("zigzag.pine"),
+            descriptor("zigzag.js"),
             vec![vec![1.0]],
         ));
         views.apply(IndicatorEvent::Error {
             slot,
             error: EvalError {
                 bar_index: 7,
-                message: "PINE_NO_SECURITY: security() is not supported".to_owned(),
+                message: "JS_THROWN line 3: security is not defined".to_owned(),
             },
         });
     });
     let text = painted(&ctx, &views);
-    assert!(text.contains("zigzag.pine"), "painted: {text}");
+    assert!(text.contains("zigzag.js"), "painted: {text}");
     assert!(text.contains("error"), "painted: {text}");
 }
 
@@ -470,7 +470,7 @@ fn stale_rows_say_stale_and_an_empty_list_paints_nothing() {
     let views = views_with(|views, slot| {
         views.apply(IndicatorEvent::Rebuilt {
             slot,
-            descriptor: descriptor("cvd.pine"),
+            descriptor: descriptor("cvd.js"),
             columns: vec![vec![2.0]],
             bar_paint: Vec::new(),
             rows: 1,

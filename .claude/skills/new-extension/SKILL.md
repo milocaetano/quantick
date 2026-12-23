@@ -21,7 +21,7 @@ Design so `CLAUDE.md`'s docking rule (a new file plus one registration line) hol
 | Look / preset | config (`bubbles.toml`, drawing presets) | data only |
 | Sim/backtest behaviour | `sim` fill model + metrics | `sim`, consumed by chart and runner alike |
 
-Scripts are JavaScript; Pine is only a fallback for indicators ([ADR 0005](../../../docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)). Write one with `script.api`, check it with `script.check`, keep it with `script.save` and arm an alarm or strategy with `script.enable`.
+Scripts are JavaScript only ([ADR 0005](../../../docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)). Write one with `script.api`, check it with `script.check`, keep it with `script.save` and arm an alarm or strategy with `script.enable`.
 An id no build ships becomes an error slot naming it, never a substitute.
 
 **The shape to copy** — a surface: a model in `crates/ui-model/src/` owns `State`, `Intent`, `Effects` and a pure `update` (no egui, no clock); a dumb `View` in `crates/ui-egui/src/surfaces/` paints state and emits intents; one entry in `crates/ui-model/src/catalog.rs` declares both, the slot and the effect conversion ([references/headless-ui.md](references/headless-ui.md)); a port: `TradingVenue` in `crates/trading/src/venue.rs`; a decision: the pure plan in `crates/feed/src/ohlcv_plan.rs` (inputs handed in, no clock or socket).

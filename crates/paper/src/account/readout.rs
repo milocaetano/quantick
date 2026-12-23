@@ -6,12 +6,13 @@
 //! of the session ([`ReportEnv`]) is gathered here too, from the same getters.
 
 use crate::report::sessions::SessionKey;
+use quantick_engine::display::display_decimal;
 use quantick_trading::ClosedTrade;
 use quantick_trading::Positions;
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::format::{fmt_decimal, position_word};
+use crate::format::position_word;
 use crate::pnl::{PnlPrimary, PnlReader, PnlTotal, SymbolPnl};
 use crate::report::snapshot::{OpenRow, ReportEnv};
 
@@ -178,7 +179,7 @@ impl PaperAccount {
                     "{} {} {}{account} · {text}",
                     self.route_kind().word(),
                     position_word(position.side),
-                    fmt_decimal(position.quantity),
+                    display_decimal(position.quantity),
                 ),
                 open.cmp(&Decimal::ZERO),
             ));

@@ -35,9 +35,9 @@
 //!
 //! # Identifiers, not substrings
 //!
-//! The first version of this scan matched text, and `pine` — a crate whose
-//! whole job is refusing `timeframe.*` — lit up on every error message it
-//! writes about clocks it does not have. So the scan tokenises: a hit is a
+//! The first version of this scan matched text, and a crate that
+//! refused `timeframe.*` lit up on every error message it wrote about clocks
+//! it did not have. So the scan tokenises: a hit is a
 //! *sequence of identifiers*, so `Instant :: now` and `Instant::now` are the
 //! same hit and `timeframe` is not one at all.
 //!
@@ -115,7 +115,6 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "control-wire",
     "operability",
     "indicators",
-    "pine",
     "replay",
     "session",
     "sim",
@@ -577,7 +576,7 @@ pub(crate) fn without_comments(line: &str) -> &str {
             // string it never entered, so a `//` after it on the same line
             // stops being stripped and the comment is scanned as code. Eight
             // lines in the headless crates carry one today, `control`'s
-            // canonical JSON writer and `pine`'s lexer among them; the scan
+            // canonical JSON writer among them; the scan
             // was clean only because none of them also held a comment naming
             // a forbidden identifier.
             //
