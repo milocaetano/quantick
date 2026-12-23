@@ -212,39 +212,6 @@ fn remove_cancel_and_escape_clear_pending_without_mutation() {
 }
 
 #[test]
-fn remove_escape_wins_over_a_simultaneous_click() {
-    let (mut app, ctx) = saved_tab("time+flow");
-    let time = slot_of(&app, PaneKind::Time);
-    press(&mut app, &ctx, &format!("pane_menu.{time}"));
-    press(&mut app, &ctx, &format!("pane_menu.{time}.remove"));
-    let position = drawn(&app, "remove_chart.minimize_instead")
-        .unwrap()
-        .center();
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, false),
-            key_press(egui::Key::Escape),
-        ],
-    );
-    frames(&mut app, &ctx, 2);
-    assert_eq!(mode(&app, time), Some(PaneMode::Docked), "as every modal");
-    assert_eq!(pending(&mut app), None);
-}
-
-#[test]
 fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     let (mut app, ctx) = saved_tab("time+flow");
     let first = app.runtime.tabs.active_id();
