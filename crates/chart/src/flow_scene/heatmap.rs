@@ -62,7 +62,7 @@ pub fn palette_of(style: &OrderflowRenderStyle) -> Palette<PremultipliedRgba> {
 /// a gap answers with its reason.
 #[must_use]
 pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Option<SceneLayer> {
-    let style = frame.style.sanitized();
+    let style = frame.style.sanitized().painting(frame.projection);
     let palette = palette_of(&style);
     let layout = frame.layout;
     let previews = quantick_orderflow::projection::forward_book_preview(
@@ -108,7 +108,7 @@ pub(super) fn gap_layer(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Opti
 /// replacing book's.
 #[must_use]
 pub(super) fn fading_bands(frame: FlowFrame<'_>) -> Option<SceneLayer> {
-    let style = frame.style.sanitized();
+    let style = frame.style.sanitized().painting(frame.projection);
     let clip = (frame.layout).layer_clip(style.depth_layer, style.lane_depth_layer)?;
     let mesh = heat_mesh(frame, &style);
     (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))

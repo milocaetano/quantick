@@ -1335,23 +1335,31 @@ fn the_bubble_and_book_switches_leave_capture_and_each_other_alone() {
     assert!(view.enabled(), "and hiding it never stops its recorder");
 }
 
-/// The heat profile is the tab's to state, not a setting: a panel edit, a
-/// draft or a worn look carrying another profile leaves the stated one on
-/// screen, so the book never flips to other cuts and back between frames.
+/// The heat reads in the colours the trader chose, else in the profile the
+/// tab states, whatever profile a panel edit, a draft or a worn look carries:
+/// the book never flips to other cuts and back between frames.
 #[test]
-fn a_settings_edit_keeps_the_heat_profile_the_tab_stated() {
-    use quantick_orderflow::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE};
+fn the_chosen_colours_outrank_the_profile_the_tab_states() {
+    use quantick_orderflow::HeatColours;
+    use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE};
     let mut view = pane_on("BTCUSDT");
-    view.set_heat_profile(CALM_HEAT_PROFILE);
-    assert_eq!(view.config.heat_profile, CALM_HEAT_PROFILE);
-
+    assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE, "the default");
+    view.set_heat_profile(COLOURFUL_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
     view.edit_config_for_test(|config| {
         config.show_depth = !config.show_depth;
-        config.heat_profile = DEFAULT_HEAT_PROFILE;
+        config.heat_profile = BLUISH_HEAT_PROFILE;
     });
-    assert_eq!(view.config.heat_profile, CALM_HEAT_PROFILE);
-    assert!(view.edit_config(|config| config.show_depth = !config.show_depth));
-    assert_eq!(view.config.heat_profile, CALM_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
+
+    assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::Bluish)));
+    assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE);
+    view.set_heat_profile(COLOURFUL_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE, "his choice");
+
+    view.edit_panel(|panel| panel.reset_l2_visuals());
+    assert_eq!(view.config.heat_colours, None);
+    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
 }
 
 /// A new market keeps no heat of the last one: bars of the same timeframe

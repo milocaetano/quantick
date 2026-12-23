@@ -57,6 +57,25 @@ impl Default for DisplayGrouping {
 }
 
 impl DisplayGrouping {
+    /// The multiples the settings picker offers by name.
+    pub const MULTIPLES: [u32; 5] = [2, 5, 10, 25, 50];
+
+    /// What the settings picker offers, in its order and words.
+    pub fn choices() -> impl Iterator<Item = (Self, String)> {
+        let auto = Self::Adaptive { target_rows: 160 };
+        let multiples = Self::MULTIPLES.map(|multiple| {
+            let grouping = Self::Multiple(multiple);
+            (grouping, grouping.label())
+        });
+        [
+            (auto, "Auto \u{b7} follows zoom".to_owned()),
+            (Self::Native, Self::Native.label()),
+        ]
+        .into_iter()
+        .chain(multiples)
+        .chain([(Self::Multiple(3), "Custom\u{2026}".to_owned())])
+    }
+
     /// The words the settings picker names this grouping by.
     #[must_use]
     pub fn label(self) -> String {
