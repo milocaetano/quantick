@@ -17,7 +17,7 @@ pub const SET_VISIBILITY: Spec = Spec {
     id: SET_VISIBILITY_CAPABILITY_ID,
     module: MODULE_ID,
     title: "Set chart layer visibility",
-    description: "Sets an existing registered display switch on a stable pane ID through the same operation as the menu; grid affects only the addressed pane. A switch whose persistence is orderflow_preset belongs to the asset the pane shows and is saved only while that asset's save switch is on (orderflow.bubbles asset.save_changes); a chart_layers switch made on the Default workspace is what every chart opens with, and on any other workspace is that workspace's edit, except the drawings and grid switches, saved for every chart.",
+    description: "Sets an existing registered display switch on a stable pane ID through the same operation as the menu; grid affects only the addressed pane. A switch whose persistence is orderflow_preset belongs to the asset the pane shows and is saved only while that asset's save switch is on (orderflow.bubbles asset.save_changes); a chart_layers switch made on the Default workspace is what every chart opens with, and on any other workspace is that workspace's edit, except the drawings switch, saved for every chart.",
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(
         "Stable tab and pane IDs are resolved before mutation; a stale requested visibility affects display only, and the result names its actual scope.",

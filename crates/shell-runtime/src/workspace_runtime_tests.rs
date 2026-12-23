@@ -6,6 +6,7 @@
 //! and each tab's drain is told the time it begins.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner as _;
 use quantick_control_handlers::workspace_book::WorkspaceOwner as _;
 use quantick_drawings::presets::PresetStore;
-use quantick_layers::LayerRegistry;
+use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
 use quantick_session::pane_stack::TabPane as _;
@@ -357,6 +358,39 @@ fn a_recipe_put_on_a_tab_reads_back_from_it() {
     let shown = owners.live_recipe(tab).expect("an open tab");
     assert!(shown.context_collapsed, "the fold reached the canvas");
     assert_eq!(owners.live_recipe(tab + 1), None, "a tab not open");
+}
+
+/// The switches a landing recipe moves are no hand's flip, so they are not
+/// filed for every chart; one flipped by hand just before still is.
+#[test]
+fn a_landing_recipe_files_no_layer_as_the_traders_choice() {
+    let mut desk = Desk::new();
+    let (tab, mut lent) = (desk.runtime.tabs.active_id(), Lent::new(&desk));
+    let recipe = (desk.owners(&mut lent).live_recipe(tab)).expect("an open tab");
+    let runtime = &mut desk.runtime;
+    let pane = &mut runtime.tabs.by_id_mut(tab).unwrap().flow_pane;
+    let was = pane.layer_read().states(&runtime.style)[&ChartLayer::Crosshair];
+    let flip = |layer, on| BTreeMap::from([(layer, on)]);
+    apply_states(&mut pane.layer_write(), &flip(ChartLayer::Crosshair, !was));
+    let baseline = pane.layer_read().mask(&runtime.style);
+    runtime
+        .workspace
+        .files
+        .layers_mut()
+        .rebaseline(tab, baseline);
+    apply_states(&mut pane.layer_write(), &flip(ChartLayer::Drawings, false));
+
+    desk.owners(&mut lent).apply_recipe_switches(tab, &recipe);
+
+    let runtime = &mut desk.runtime;
+    let pane = &runtime.tabs.by_id(tab).unwrap().flow_pane;
+    let shown = pane.layer_read().states(&runtime.style);
+    assert_eq!(shown[&ChartLayer::Crosshair], was, "the recipe landed");
+    let mask = pane.layer_read().mask(&runtime.style);
+    let layers = LayerRegistry::default();
+    let slot = (layers.layers().iter()).position(|layer| *layer == ChartLayer::Drawings);
+    let by_hand = runtime.workspace.files.layers_mut().observe(tab, mask);
+    assert_eq!(by_hand, slot.map(|slot| 1_u32 << slot), "only the hand's flip");
 }
 
 /// The book's owner closes a tab only when told to, hands the strip what it
