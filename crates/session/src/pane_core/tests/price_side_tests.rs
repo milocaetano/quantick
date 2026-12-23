@@ -97,3 +97,26 @@ fn a_price_gesture_writes_the_view_of_the_side_it_names() {
         assert!(pane.price_view_of(side).is_auto(), "{side:?}");
     }
 }
+
+#[test]
+fn only_a_hand_that_moved_pans_and_a_press_waits_for_the_next_frame() {
+    for (row, delta, panned) in [
+        ("a button held still", [0.0, 0.0], false),
+        ("up", [0.0, -3.0], true),
+        ("sideways", [3.0, 0.0], true),
+    ] {
+        let mut pane = flow_pane(true);
+        pane.navigate(Intent::Pan {
+            delta,
+            total: 1,
+            tape: true,
+            tape_price: true,
+            span_px: None,
+            height: 500.0,
+            auto: Some((100.0, 200.0)),
+        });
+        assert!(!pane.take_pan(true), "{row}: pressed again");
+        assert_eq!(pane.take_pan(false), panned, "{row}");
+        assert!(!pane.take_pan(false), "{row}: said once");
+    }
+}
