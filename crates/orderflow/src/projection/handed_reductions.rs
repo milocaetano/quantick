@@ -63,10 +63,11 @@ impl Packed {
                 price: event.price_bucket.mantissa(),
             };
             let new_shape = (next.generation, next.scales) != (last.generation, last.scales);
+            let flag = |set: bool, bit: u8| if set { bit } else { 0 };
             bytes.push(
-                u8::from(event.side == RestingSide::Ask) * ASK
-                    | u8::from(emptied) * EMPTIED
-                    | u8::from(new_shape) * NEW_SHAPE,
+                flag(event.side == RestingSide::Ask, ASK)
+                    | flag(emptied, EMPTIED)
+                    | flag(new_shape, NEW_SHAPE),
             );
             if new_shape {
                 put(&mut bytes, next.generation.into());
