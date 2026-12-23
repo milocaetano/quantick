@@ -4,6 +4,7 @@
 // flattens the account once — on SIM and through a broker route alike.
 
 use super::*;
+use crate::route::Route;
 use crate::trading_lock::LockRule;
 
 /// Max size 2 and the daily loss limit at its defaults, in `mode`.
@@ -243,7 +244,7 @@ fn a_refused_close_says_it_is_not_sent_again() {
 fn a_lock_close_that_does_not_go_through_raises_its_notice_until_taken() {
     use quantick_trading::{VenueNotice, VenueRequest, VenueText};
     let dir = ScratchDir::new("account-lock-close-notice");
-    let (mut account, _lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+    let (mut account, lock) = account_under(&dir, budget_rules(LockMode::Refuse));
     let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
     account.attach_broker(venue);
     let refused = |request| {
@@ -276,11 +277,48 @@ fn a_lock_close_that_does_not_go_through_raises_its_notice_until_taken() {
     }
     assert_eq!(account.take_lock_close(), None, "taken once");
 
+    hear(&mut account, refused(VenueRequest::Close));
+    assert_eq!(account.take_lock_close(), None, "once for the lock's close");
+    assert_eq!(script.borrow().flattens, 1, "it sends nothing");
+
+    lock.close_sent(Route::Demo, "LOCKX");
     let lost = VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: None });
     hear(&mut account, lost);
     let notice = account.take_lock_close().expect("no answer is said too");
     assert!(notice.message.contains("was lost with the link"));
-    assert_eq!(script.borrow().flattens, 1, "it sends nothing");
+
+    // The close fills: a refusal after it is not the lock's.
+    lock.close_sent(Route::Demo, "LOCKX");
+    account.on_trade(&print(4, 8900));
+    assert!(account.position_summary().is_none(), "filled");
+    assert_eq!(lock.unsettled_close(Route::Demo), None, "seen through");
+}
+
+#[test]
+fn a_lock_close_answered_at_another_tab_still_names_its_own_symbol() {
+    use quantick_trading::VenueNotice;
+    let dir = ScratchDir::new("account-lock-close-other-tab");
+    let (mut first, lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+    let mut second = PaperAccount::with_trades_dir(dir.path().join("second"));
+    second.set_symbol("OTHER");
+    second.set_trading_lock(lock.clone());
+    let (venue, _script) = crate::fake_broker::broker(TradeMode::Demo);
+    first.attach_broker(venue);
+    first.seed(&print(1, 10_000));
+    assert!(first.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
+    first.on_trade(&print(2, 10_000));
+    first.on_trade(&print(3, 8900));
+    assert_eq!(lock.unsettled_close(Route::Demo).as_deref(), Some("LOCKX"));
+
+    let (elsewhere, script) = crate::fake_broker::broker(TradeMode::Demo);
+    second.attach_broker(elsewhere);
+    script
+        .borrow_mut()
+        .said
+        .push(VenueEvent::Notice(VenueNotice::LinkLost));
+    let _ = second.poll_broker(0);
+    let notice = second.take_lock_close().expect("said where it was heard");
+    assert_eq!(notice.title, "DEMO: LOCKX may still be open");
 }
 
 #[test]

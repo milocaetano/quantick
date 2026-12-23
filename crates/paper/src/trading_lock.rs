@@ -540,6 +540,10 @@ pub struct TradingLock {
     due: BTreeMap<String, i64>,
     /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]).
     sent: BTreeSet<String>,
+    /// Per broker route, the symbol whose close the lock sent and nobody saw
+    /// through yet ([`Self::close_sent`]). The route's, as the venue may be
+    /// at another tab when the answer comes.
+    unsettled: BTreeMap<&'static str, String>,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -565,6 +569,7 @@ impl TradingLock {
             seats: 0,
             due: BTreeMap::new(),
             sent: BTreeSet::new(),
+            unsettled: BTreeMap::new(),
             live: BTreeSet::new(),
             told: BTreeMap::new(),
             rules_file: LockRulesState::Read,
@@ -625,6 +630,7 @@ impl TradingLock {
         });
         self.due.clear();
         self.sent.clear();
+        self.unsettled.clear();
         self.wait = false;
         self.changed = true;
     }
@@ -760,10 +766,20 @@ impl TradingLock {
         self.due.contains_key(&key) && self.sent.insert(key)
     }
 
-    /// Whether `route`'s flatten was claimed in this run.
+    /// The lock sends its close of `symbol` on `route` now.
+    pub fn close_sent(&mut self, route: Route, symbol: &str) {
+        self.unsettled.insert(route.id(), symbol.to_owned());
+    }
+
+    /// The symbol of `route`'s close still to be seen through.
     #[must_use]
-    pub fn flatten_claimed<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
-        self.sent.contains(&at.into().key())
+    pub fn unsettled_close(&self, route: Route) -> Option<String> {
+        self.unsettled.get(route.id()).cloned()
+    }
+
+    /// `route`'s close filled, or its failure was said.
+    pub fn settle_close(&mut self, route: Route) {
+        self.unsettled.remove(route.id());
     }
 
     /// The trader's "lock now": no entries on `at` for the rest of the
@@ -1123,10 +1139,20 @@ impl LockHandle {
         self.0.borrow_mut().claim_flatten(at)
     }
 
-    /// [`TradingLock::flatten_claimed`].
+    /// [`TradingLock::close_sent`].
+    pub fn close_sent(&self, route: Route, symbol: &str) {
+        self.0.borrow_mut().close_sent(route, symbol);
+    }
+
+    /// [`TradingLock::unsettled_close`].
     #[must_use]
-    pub fn flatten_claimed<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
-        self.0.borrow().flatten_claimed(at)
+    pub fn unsettled_close(&self, route: Route) -> Option<String> {
+        self.0.borrow().unsettled_close(route)
+    }
+
+    /// [`TradingLock::settle_close`].
+    pub fn settle_close(&self, route: Route) {
+        self.0.borrow_mut().settle_close(route);
     }
 
     /// Whether `other` is this same lock.

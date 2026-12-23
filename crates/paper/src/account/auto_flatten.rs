@@ -20,7 +20,8 @@ use quantick_trading::{
 };
 
 use super::PaperAccount;
-use crate::trading_lock::RouteAsset;
+use crate::route::Route;
+use crate::trading_lock::{LockHandle, RouteAsset};
 
 /// What the lock's notice adds on a broker route.
 const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the position by hand";
@@ -38,8 +39,9 @@ pub struct LockCloseNotice {
 }
 
 impl PaperAccount {
-    /// Raise [`LockCloseNotice`] when `event` refuses a close, or loses an
-    /// answer, on a route whose flatten the lock already claimed.
+    /// Follow the close the lock sent through `event`: filled, it is done;
+    /// refused, or left without an answer or a link, it raises
+    /// [`LockCloseNotice`], once for each close sent.
     pub(super) fn note_lock_close(&mut self, event: &VenueEvent) {
         let why = match event {
             VenueEvent::Rejected(
@@ -48,23 +50,41 @@ impl PaperAccount {
                     ..
                 },
             ) => reason.to_string(),
-            VenueEvent::Notice(notice @ VenueNotice::OutcomeUnknown { id: None }) => {
-                notice.to_string()
+            VenueEvent::Notice(
+                notice @ (VenueNotice::LinkLost | VenueNotice::OutcomeUnknown { id: None }),
+            ) => notice.to_string(),
+            VenueEvent::Closed { .. } if self.position_summary().is_none() => {
+                if let Some((lock, route, symbol)) = self.unsettled_close()
+                    && symbol == self.symbol
+                {
+                    lock.settle_close(route);
+                }
+                return;
             }
             _ => return,
         };
         self.raise_lock_close(&why);
     }
 
+    /// The close the lock sent on this route and nobody saw through yet.
+    fn unsettled_close(&self) -> Option<(LockHandle, Route, String)> {
+        let route = self.route_kind();
+        let lock = self.trading_lock().filter(|_| route.is_broker())?;
+        let symbol = lock.unsettled_close(route)?;
+        Some((lock.clone(), route, symbol))
+    }
+
     fn raise_lock_close(&mut self, why: &str) {
-        let at = self.lock_at();
-        let claimed = (self.trading_lock()).is_some_and(|lock| lock.flatten_claimed(at));
-        if !at.route.is_broker() || !claimed || self.position_summary().is_none() {
+        let Some((lock, route, symbol)) = self.unsettled_close() else {
+            return;
+        };
+        // On another symbol now, this account cannot say how that one stands.
+        if symbol == self.symbol && self.position_summary().is_none() {
             return;
         }
-        let (word, symbol) = (at.route.word(), &self.symbol);
+        lock.settle_close(route);
         self.outbox.lock_close = Some(LockCloseNotice {
-            title: format!("{word}: {symbol} may still be open"),
+            title: format!("{}: {symbol} may still be open", route.word()),
             message: format!(
                 "The trading lock tried to close {symbol}. {why}. The position may still be open and the lock does not try again: check the terminal and close it by hand there."
             ),
@@ -126,6 +146,9 @@ impl PaperAccount {
             return;
         }
         self.flattened_for = Some(fired);
+        if route.is_broker() {
+            lock.close_sent(route, &self.symbol);
+        }
         // The venue's flatten cancels what is working; an entry still in
         // flight is cancelled first so it cannot open after the close.
         let mut entries: Vec<OrderId> = Vec::new();
@@ -136,7 +159,7 @@ impl PaperAccount {
         }
         // Refused before it left: no answer from the broker will follow.
         let blocked = (self.flatten().into_iter()).find_map(|event| match event {
-            VenueEvent::Rejected(reason @ RejectReason::Blocked(_)) => Some(reason.to_string()),
+            VenueEvent::Rejected(reason) => Some(reason.to_string()),
             _ => None,
         });
         if let Some(why) = blocked {

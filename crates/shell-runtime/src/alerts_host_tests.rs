@@ -18,8 +18,6 @@ use quantick_sources::feed_event::{FeedConnectionState, FeedEvent};
 use quantick_stores::alerts::Observation;
 use rust_decimal::Decimal;
 
-use std::borrow::BorrowMut as _;
-
 use quantick_alerts::delivery::AlertState;
 use quantick_engine::Side;
 use quantick_session::script_strategies::{ArmSpec, ScriptArm};
@@ -255,7 +253,7 @@ fn a_lock_close_that_did_not_go_through_is_delivered_once_as_a_held_popup() {
     let date = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 3);
     lock.tell(0, date, ClockTime::hm(9, 0));
     let (venue, script) = broker(TradeMode::Demo);
-    let account: &mut quantick_paper::PaperAccount = desk.tab.paper.account_mut().borrow_mut();
+    let account: &mut quantick_paper::PaperAccount = desk.tab.paper.account_mut();
     account.attach_broker(venue);
     account.seed(&trade(1));
     let buy = OrderIntent::market(Side::Buy, Decimal::from(100));

@@ -62,8 +62,8 @@ impl Runtime {
     /// Frame delivery docking: the tabs' script alarms (indicators' and armed
     /// scripts') and strategy alarms go to the alert owner, which decides
     /// what sounds and shows. A trading lock's close that did not go through
-    /// joins them. The notices are the window's to show; the script alarms delivered this frame are answered
-    /// for the journal.
+    /// joins them. The notices are the window's to show; the script alarms
+    /// delivered this frame are answered for the journal.
     pub fn deliver<S: TabShell>(
         &mut self,
         tabs: &mut Arrangement<Tab<S>>,
