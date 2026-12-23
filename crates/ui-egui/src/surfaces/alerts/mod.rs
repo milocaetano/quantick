@@ -45,10 +45,8 @@ impl super::View<Model> for View {
             let context = env.alert_context.cloned().map(Box::new);
             session.update(Intent::ConsumePending(context));
         }
-        // Consume Escape only after a nested combo has had an opportunity to close.
-        if !egui::Popup::is_any_open(&ctx)
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
+        let id = egui::Id::unique("alerts_surface");
+        if crate::popup::take_escape(&ctx, id) {
             session.update(Intent::Escape);
             return;
         }

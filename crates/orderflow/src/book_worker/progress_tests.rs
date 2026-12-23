@@ -127,8 +127,8 @@ fn replay(worker: &BookWorker) -> Receiver<()> {
         received_at_ms: 1003,
     });
     worker.send(BookCommand::Trade(print()));
-    worker.send(BookCommand::Project(request(9)));
-    worker.send(BookCommand::Project(request(0)));
+    worker.send(BookCommand::Project(Box::new(request(9).into())));
+    worker.send(BookCommand::Project(Box::new(request(0).into())));
     let (tx, rx) = channel();
     worker.send(BookCommand::Flush(tx));
     rx

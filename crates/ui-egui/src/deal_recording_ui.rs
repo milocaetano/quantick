@@ -79,16 +79,10 @@ pub fn draw_button(
     if button.clicked() {
         egui::Popup::toggle_id(ui.ctx(), id);
     }
-    crate::popup::below_widget(
-        ui,
-        id,
-        &button,
-        egui::PopupCloseBehavior::CloseOnClickOutside,
-        |ui| {
-            ui.set_min_width(POPOVER_WIDTH_PX);
-            draw_popover(ui, view, pane_kind, &mut action);
-        },
-    );
+    crate::popup::below_widget(ui, id, &button, |ui| {
+        ui.set_min_width(POPOVER_WIDTH_PX);
+        draw_popover(ui, view, pane_kind, &mut action);
+    });
     action
 }
 
