@@ -594,6 +594,33 @@ impl AssetBinding {
         }
     }
 
+    /// What the asset's "Save changes" switch does, on and off.
+    #[must_use]
+    pub fn save_switch_words(&self) -> String {
+        format!(
+            "On: a change here is saved for {key} alone and shown in every tab on {key}. \
+             Off: a change stays on this tab for this session only — not saved, not shown \
+             in other tabs; another market and back, or a restart, brings back what is \
+             saved. Back on, what this tab shows is saved for {key} — unless another tab \
+             or an import changed what is saved meanwhile: then this tab shows that.",
+            key = self.key()
+        )
+    }
+
+    /// Whose settings these are and where they came from, with why they are
+    /// not saved when they are not.
+    #[must_use]
+    pub fn kept_words(&self) -> String {
+        let saved = self
+            .unsaved()
+            .map_or_else(String::new, |why| format!(" — not saved: {why}"));
+        format!(
+            "settings kept for asset {} only ({}){saved}",
+            self.key(),
+            self.source().as_str()
+        )
+    }
+
     /// Whether this view shows changes held with saving off (no file, no export).
     #[must_use]
     pub fn holds_unsaved(&self) -> bool {

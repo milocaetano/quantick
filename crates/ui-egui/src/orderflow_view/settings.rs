@@ -90,29 +90,12 @@ fn draw_asset_save(look: &mut quantick_stores::bubble_look::BubbleLook, ui: &mut
         let mut save = asset.saves_changes();
         if ui
             .checkbox(&mut save, "Save changes for this asset")
-            .on_hover_text(format!(
-                "On: a change here is saved for {key} alone and shown in every tab on {key}. \
-                     Off: a change stays on this tab for this session only — not saved, not shown \
-                     in other tabs; another market and back, or a restart, brings back what is \
-                     saved. Back on, what this tab shows is saved for {key} — unless another tab \
-                     or an import changed what is saved meanwhile: then this tab shows that.",
-                key = asset.key()
-            ))
+            .on_hover_text(asset.save_switch_words())
             .changed()
         {
             save_switched = Some(save);
         }
-        let saved = asset
-            .unsaved()
-            .map_or_else(String::new, |why| format!(" — not saved: {why}"));
-        crate::theme::supporting_label(
-            ui,
-            format!(
-                "settings kept for asset {} only ({}){saved}",
-                asset.key(),
-                asset.source().as_str()
-            ),
-        );
+        crate::theme::supporting_label(ui, asset.kept_words());
     }
     if let Some(on) = save_switched {
         look.set_save_changes(on);
@@ -235,11 +218,7 @@ fn draw_bubble_controls(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
         lane: &mut config.live_lane,
     }
     .show(ui);
-    let native_tape = config.native_tape() && config.volume_dots.enabled;
-    let fixed_tape_size = native_tape
-        && config.live_lane.stable_size
-        && !config.volume_dots.auto_full
-        && config.bubbles.size_reference == quantick_orderflow::BubbleSizeReference::Fixed;
+    let (native_tape, fixed_tape_size) = config.native_dots();
     let bubbles = &mut config.bubbles;
     SizePlacementSection {
         bubbles: &mut *bubbles,
