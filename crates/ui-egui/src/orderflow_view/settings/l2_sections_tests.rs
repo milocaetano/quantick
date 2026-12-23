@@ -15,6 +15,8 @@ fn frame(ctx: &egui::Context, config: &mut HeatmapConfig, events: Vec<egui::Even
     };
     let output = ctx.test_pass(input, |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| {
+            // An open window drawn before the panel eats Escape.
+            ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
             let capture_grouping_draft = &mut 1.0;
             ScaleHistorySection {
                 config: &mut *config,

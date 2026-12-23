@@ -193,7 +193,7 @@ impl ScaleHistorySection<'_> {
         let let_go = hand.drag_stopped() || hand.changed(); // A lower one erases recorded book.
         if hand.dragged() {
             ui.data_mut(|data| data.insert_temp(held, minutes));
-        } else if let_go && !ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        } else if let_go && !(hand.drag_stopped() && ui.input(|input| input.pointer.any_down())) {
             config.retention_ms = (minutes * 60_000.0) as i64;
         }
         let mut automatic = matches!(config.intensity_mode, IntensityMode::BookScale);
