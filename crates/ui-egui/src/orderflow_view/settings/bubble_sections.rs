@@ -218,14 +218,6 @@ impl LiveLaneSection<'_> {
         {
             lane.native_tape = native;
         }
-        let mut tape_only = lane.tape_only;
-        let tape_only_box = ui.checkbox(&mut tape_only, "Tape only (hide trail)");
-        if tape_only_box
-            .on_hover_text(ChartLayer::TapeOnly.hint())
-            .changed()
-        {
-            lane.set_tape_only(tape_only);
-        }
         let bbo_box = egui::Checkbox::new(&mut lane.bbo_lines, "Best bid/ask lines");
         ui.add_enabled(bbo_block.is_none(), bbo_box)
             .on_hover_text(ChartLayer::TapeBboLines.hint())
