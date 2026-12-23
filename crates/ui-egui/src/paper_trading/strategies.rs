@@ -136,12 +136,8 @@ pub(super) fn draw_strategy_editor(
                         account.add_order_strategy(fresh);
                         editor.added(account.order_strategies().len());
                     }
-                    // The list can shrink under an open editor.
-                    let open_one = editor.editing.and_then(|index| {
-                        let strategy = account.order_strategies().get(index)?;
-                        Some((index, strategy.name.clone()))
-                    });
-                    if let Some((index, name)) = open_one {
+                    if let Some(index) = editor.editing {
+                        let name = account.order_strategies()[index].name.clone();
                         let asking = egui::Id::unique(("strategy_delete", index));
                         if ui
                             .small_button("Delete")
