@@ -17,8 +17,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use quantick_plugin_protocol::{
-    HostToPluginMsg, OrderReport, OrderStatus, PLUGIN_PROTOCOL_VERSION_V1, PluginExecution,
-    PluginToHostMsg,
+    ExecutionQuote, HostToPluginMsg, OrderReport, OrderStatus, PLUGIN_PROTOCOL_VERSION_V1,
+    PluginExecution, PluginToHostMsg,
 };
 
 /// How long a launched plugin has to connect, and then to say `hello`.
@@ -376,13 +376,22 @@ fn read_lines(stream: TcpStream) -> Receiver<Result<PluginToHostMsg, String>> {
             if line.trim().is_empty() {
                 continue;
             }
-            let message = serde_json::from_str(&line).map_err(|error| error.to_string());
-            if sender.send(message).is_err() {
+            if sender.send(read_message(&line)).is_err() {
                 return;
             }
         }
     });
     inbox
+}
+
+/// One line as an execution session reads it: the last price of a
+/// `quote_reference` is held to the exact reading too.
+fn read_message(line: &str) -> Result<PluginToHostMsg, String> {
+    let message: PluginToHostMsg = serde_json::from_str(line).map_err(|error| error.to_string())?;
+    if matches!(message, PluginToHostMsg::QuoteReference { .. }) {
+        serde_json::from_str::<ExecutionQuote>(line).map_err(|error| error.to_string())?;
+    }
+    Ok(message)
 }
 
 fn accept_hello(
@@ -460,3 +469,7 @@ impl Drop for SecretFile {
         let _ = fs::remove_file(&self.0);
     }
 }
+
+#[cfg(test)]
+#[path = "fake_core_tests.rs"]
+mod fake_core_tests;
