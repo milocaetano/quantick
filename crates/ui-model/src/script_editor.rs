@@ -1,6 +1,9 @@
 //! Source validation orchestration; stores remains the document/revision authority.
-use crate::invariant::Invariant;
 use crate::error::ModelError;
+use crate::invariant::Invariant;
+use quantick_control_handlers::script_editor::run_by_hand;
+use quantick_control_wire::command::Invoke;
+use quantick_control_wire::script_editor::{EditorOperation, by_hand};
 use quantick_indicators::InputSpec;
 use quantick_stores::{
     script_editor::ScriptEditor,
@@ -12,7 +15,8 @@ pub struct State {
     editor: Option<Box<ScriptEditor>>,
     dirty_save: Option<bool>,
     validation: Option<u64>,
-    pub copy_name: String,
+    /// The panel covers the chart's width.
+    pub maximized: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -20,7 +24,7 @@ impl Default for State {
             editor: Some(Box::default()),
             dirty_save: None,
             validation: None,
-            copy_name: String::new(),
+            maximized: false,
         }
     }
 }
@@ -34,11 +38,20 @@ impl State {
 }
 #[derive(Debug)]
 pub enum Intent {
+    /// Typing, sent straight to the editor.
     Requests {
         actions: Vec<ScriptEditorAction>,
-        add_to_chart: Option<usize>,
-        copy_name: String,
     },
+    /// Run, with the draft as the panel holds it.
+    Run {
+        source: String,
+    },
+    /// Make an editable copy of the open built-in named `new_id`.
+    MakeCopy {
+        new_id: String,
+    },
+    Close,
+    ToggleMaximized,
     Action(ScriptEditorAction),
     ActionSettled {
         editor: Box<ScriptEditor>,
@@ -65,8 +78,9 @@ pub enum Intent {
 pub enum Effect {
     Requests {
         actions: Vec<ScriptEditorAction>,
-        add_to_chart: Option<usize>,
     },
+    /// Calls made as the trader's hand, in order.
+    Hand(Vec<Invoke>),
     Dispatch {
         editor: Box<ScriptEditor>,
         action: ScriptEditorAction,
@@ -107,16 +121,22 @@ impl crate::Model for Model {
                     .as_mut()
                     .invariant("settle action before next intent");
                 match intent {
-                    Intent::Requests {
-                        actions,
-                        add_to_chart,
-                        copy_name,
-                    } => {
-                        state.copy_name = copy_name;
-                        vec![Effect::Requests {
-                            actions,
-                            add_to_chart,
-                        }]
+                    Intent::Requests { actions } => vec![Effect::Requests { actions }],
+                    Intent::Run { source } => (editor.document.as_ref())
+                        .map(|document| Effect::Hand(run_by_hand(document, &source)))
+                        .into_iter()
+                        .collect(),
+                    Intent::MakeCopy { new_id } => (editor.document.as_ref())
+                        .map(|document| {
+                            let id = document.id.clone();
+                            Effect::Hand(vec![by_hand(EditorOperation::Copy { id, new_id })])
+                        })
+                        .into_iter()
+                        .collect(),
+                    Intent::Close => vec![Effect::Hand(vec![by_hand(EditorOperation::Close)])],
+                    Intent::ToggleMaximized => {
+                        state.maximized = !state.maximized;
+                        vec![]
                     }
                     Intent::Action(action) => {
                         state.dirty_save =
@@ -175,7 +195,9 @@ impl crate::Model for Model {
                         editor.complete(revision, Some(error.to_string()), vec![]);
                         vec![]
                     }
-                    Intent::ActionSettled { .. } => crate::invariant::broken("ActionSettled is matched in the outer arm before this inner match"),
+                    Intent::ActionSettled { .. } => crate::invariant::broken(
+                        "ActionSettled is matched in the outer arm before this inner match",
+                    ),
                 }
             }
         }

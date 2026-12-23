@@ -110,3 +110,41 @@ fn successful_manual_save_after_idle_save_failure_remains_publishable() {
         "a clean Save never writes an old read snapshot"
     );
 }
+#[test]
+fn a_save_the_file_already_holds_writes_nothing_and_reloads_nothing() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    state.reset(Some(document()));
+    let edit = |source: &str| ScriptEditorAction::ReplaceSource {
+        source: source.into(),
+    };
+    state.dispatch(&mut library, edit("plot(open)")).unwrap();
+    // `script.save` wrote the file the editor still calls unsaved.
+    state.dispatch(&mut library, edit("plot(close)")).unwrap();
+    assert!(state.dirty);
+    state
+        .dispatch(&mut library, ScriptEditorAction::Save)
+        .unwrap();
+    assert_eq!(library.saves, 0);
+    assert!(!state.dirty);
+    assert!(
+        !state.source_edit_pending(),
+        "its completion publishes nothing"
+    );
+    assert!(state.validation_pending(), "the source is still checked");
+}
+#[test]
+fn a_copy_takes_the_first_free_name() {
+    let taken = ["ema-copy.js", "ema-copy-2.js"];
+    for (id, held, expected) in [
+        ("ema.js", &taken[..0], "ema-copy.js"),
+        ("ema.js", &taken[..], "ema-copy-3.js"),
+        ("ema.pine", &taken[..1], "ema-copy-2.js"),
+    ] {
+        let name = copy_id(id, |name| held.contains(&name));
+        assert_eq!(name, expected, "{id} with {held:?} taken");
+    }
+}

@@ -36,7 +36,9 @@ fn action(state: &mut State, library: &mut Library, action: ScriptEditorAction) 
     let Effect::Dispatch { mut editor, action } = effects.pop().unwrap() else {
         panic!("dispatch")
     };
-    let result = editor.dispatch(library, action).map_err(|error| error.to_string().into());
+    let result = editor
+        .dispatch(library, action)
+        .map_err(|error| error.to_string().into());
     let effects = Model::update(state, Intent::ActionSettled { editor, result });
     assert!(
         state.editor.is_some(),
@@ -286,4 +288,37 @@ fn current_disconnect_and_start_failure_are_errors_without_publication() {
         assert_eq!(state.editor().diagnostics.as_deref(), Some(error));
         assert!(!state.editor().validation_pending());
     }
+}
+
+#[test]
+fn the_panel_runs_copies_and_closes_as_the_hand() {
+    let (mut state, mut library) = (State::default(), Library::default());
+    let run = || Intent::Run {
+        source: "plot(open)".into(),
+    };
+    assert!(
+        Model::update(&mut state, run()).is_empty(),
+        "nothing open, nothing runs"
+    );
+    open(&mut state, &mut library);
+    let document = state.editor().document.clone().unwrap();
+    let copy = EditorOperation::Copy {
+        id: "copy".into(),
+        new_id: "copy-copy.js".into(),
+    };
+    let new_id = "copy-copy.js".to_owned();
+    for (intent, calls) in [
+        (run(), run_by_hand(&document, "plot(open)")),
+        (Intent::MakeCopy { new_id }, vec![by_hand(copy)]),
+        (Intent::Close, vec![by_hand(EditorOperation::Close)]),
+    ] {
+        let name = format!("{intent:?}");
+        assert_eq!(
+            Model::update(&mut state, intent),
+            [Effect::Hand(calls)],
+            "{name}"
+        );
+    }
+    assert!(Model::update(&mut state, Intent::ToggleMaximized).is_empty());
+    assert!(state.maximized);
 }

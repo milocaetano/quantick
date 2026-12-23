@@ -1,11 +1,19 @@
-//! Script source window and its app-owned background compiler handle.
-use super::{SurfaceEnv, SurfaceResponse, ViewContext};
+//! The script panel right of the chart, and its app-owned background compiler
+//! handle. It paints after the dock, so the chart keeps what is left.
+use super::SurfaceResponse;
 use eframe::egui;
-use quantick_stores::script_library::ScriptEditorAction;
+use egui_phosphor::regular as icons;
+use quantick_stores::script_editor::{ScriptEditor, copy_id};
+use quantick_stores::script_library::{ScriptEditorAction, ScriptEntry};
+use quantick_ui_model::UpdateSession;
 use quantick_ui_model::script_editor::{Effect, Intent, Model, State};
+use quantick_ui_model::script_editor_host::CompileResult;
 use std::{sync::mpsc::Receiver, time::Instant};
 
-use quantick_ui_model::script_editor_host::CompileResult;
+/// The panel's width when first opened, in points.
+const PANEL_WIDTH: f32 = 520.0;
+/// The narrowest the panel resizes to, in points.
+const PANEL_MIN_WIDTH: f32 = 320.0;
 
 pub(crate) struct View {
     pub compilation: Option<(u64, Receiver<CompileResult>)>,
@@ -46,156 +54,177 @@ impl super::View<Model> for View {
     fn id(&self) -> &'static str {
         "script-editor"
     }
-    fn paint(
+}
+
+impl View {
+    fn panel(
         &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        env: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
-        let ctx = target.context();
-        let env = env?;
+        session: &mut UpdateSession<'_, Model>,
+        ui: &mut egui::Ui,
+        entries: &[ScriptEntry],
+    ) {
+        let ctx = &ui.ctx().clone();
+        let state = session.state();
         let editor = state.editor();
         let Some(document) = editor.document.as_ref() else {
             self.source.clear();
             self.source_revision = None;
-            return None;
+            return;
         };
-        if document.read_only {
-            self.source.clear();
-            self.source_revision = None;
-        } else if self.source_revision != Some(editor.revision) {
+        if self.source_revision != Some(editor.revision) {
             self.source.clone_from(&document.source);
             self.source_revision = Some(editor.revision);
         }
-        let mut copy_name = state.copy_name.clone();
         ctx.input_mut(|input| {
             input.events.append(&mut self.keyboard);
             input.keys_down = std::mem::take(&mut self.keys);
         });
-        let mut open = true;
-        let mut actions = Vec::new();
-        let mut add_to_chart = None;
-        let screen = ctx.content_rect().size();
-        egui::Window::new(format!("{} - {}", document.title, document.id))
-            .id(egui::Id::unique(self.id()))
-            .order(egui::Order::Foreground)
-            .open(&mut open)
-            .default_size(crate::popup::window_size(ctx, egui::vec2(
-                680.0_f32.min(screen.x - 32.0),
-                420.0_f32.min(screen.y - 80.0),
-            )))
-            .min_size(crate::popup::window_size(ctx, egui::vec2(240.0, 180.0)))
-            .max_size(egui::vec2(screen.x - 32.0, screen.y - 64.0))
-            .show(ctx, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(if document.read_only {
-                        "Built-in · Read only"
-                    } else {
-                        "Editable copy · Saves automatically"
-                    });
-                    if !document.read_only && ui.button("Save").clicked() {
-                        actions.push(ScriptEditorAction::Save);
+        let palette = crate::theme::get(ctx);
+        let mut intents = Vec::new();
+        let run_key =
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
+        let panel = egui::Panel::right(id).frame(crate::panel_chrome::line_inside(
+            egui::Frame::NONE
+                .fill(palette.chrome())
+                .inner_margin(egui::Margin::symmetric(10, 8)),
+            |m| m.left = -1,
+        ));
+        let panel = if state.maximized {
+            panel.exact_size(ui.available_width()).resizable(false)
+        } else {
+            let widest = (ui.available_width() - PANEL_MIN_WIDTH).max(PANEL_MIN_WIDTH);
+            (panel.resizable(true))
+                .default_size(PANEL_WIDTH.min(widest))
+                .size_range(PANEL_MIN_WIDTH..=widest)
+        };
+        let shown = panel.show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&document.title).strong());
+                ui.label(egui::RichText::new(&document.id).color(palette.text_muted()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let close = ui.small_button("×").on_hover_text("close the script panel");
+                    if close.clicked() {
+                        intents.push(Intent::Close);
                     }
-                    if ui.button("Add to chart").clicked()
-                        && let Some(index) = env
-                            .picker_scripts
-                            .iter()
-                            .position(|entry| entry.name == document.id)
-                    {
-                        add_to_chart = Some(index);
+                    let (glyph, hover) = if state.maximized {
+                        (icons::CORNERS_IN, "give the chart its width back")
+                    } else {
+                        (icons::CORNERS_OUT, "widen the panel over the chart")
+                    };
+                    if ui.small_button(glyph).on_hover_text(hover).clicked() {
+                        intents.push(Intent::ToggleMaximized);
+                    }
+                    let run = (ui.button(format!("{} Run", icons::PLAY)))
+                        .on_hover_text("save and apply to the chart (Ctrl+Enter)");
+                    if run.clicked() || run_key {
+                        let source = self.source.clone();
+                        intents.push(Intent::Run { source });
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Copy name");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut copy_name)
-                            .hint_text("my-indicator.js")
-                            .desired_width(180.0),
-                    );
-                    if ui.button("Create editable copy").clicked() {
-                        actions.push(ScriptEditorAction::Copy {
-                            id: document.id.clone(),
-                            new_id: copy_name.clone(),
-                        });
-                    }
-                });
-                ui.separator();
-                let footer_height = if editor.diagnostics.is_some() {
-                    128.0
-                } else {
-                    46.0
-                };
-                egui::ScrollArea::both()
-                    .id_salt("script-editor-source")
-                    .max_height((ui.available_height() - footer_height).max(40.0))
-                    .show(ui, |ui| {
-                        let mut readonly = document.source.as_str();
-                        let buffer: &mut dyn egui::TextBuffer = if document.read_only {
-                            &mut readonly
-                        } else {
-                            &mut self.source
-                        };
-                        let response = ui.add(
-                            egui::TextEdit::multiline(buffer)
-                                .code_editor()
-                                .desired_rows(16)
-                                .desired_width(f32::INFINITY),
-                        );
-                        if response.changed() {
-                            self.source_revision = None;
-                            actions.push(ScriptEditorAction::ReplaceSource {
-                                source: self.source.clone(),
-                            });
-                        }
-                    });
-                ui.separator();
-                if let Some(error) = &editor.diagnostics {
-                    egui::ScrollArea::vertical()
-                        .id_salt("script-editor-diagnostics")
-                        .max_height(90.0)
-                        .show(ui, |ui| {
-                            ui.colored_label(crate::theme::get(ctx).sell(), error);
-                        });
-                    ui.label("The chart keeps the last valid version.");
-                } else if editor.validation_pending() && !editor.dirty {
-                    ui.label("Checking source…");
-                } else if editor.dirty {
-                    ui.label("Waiting for typing to stop…");
-                } else {
-                    ui.label(if document.read_only {
-                        "Create a copy to edit this source."
-                    } else {
-                        "Saved"
-                    });
-                }
             });
-        if !open {
-            actions.push(ScriptEditorAction::Close);
-        }
+            ui.separator();
+            if document.read_only {
+                ui.horizontal_wrapped(|ui| {
+                    let note = "Built-in script: read only.";
+                    ui.label(egui::RichText::new(note).color(palette.amber()));
+                    let copy = (ui.button("Make a copy"))
+                        .on_hover_text("an editable copy in your library");
+                    if copy.clicked() {
+                        let taken = |name: &str| entries.iter().any(|entry| entry.name == name);
+                        let new_id = copy_id(&document.id, taken);
+                        intents.push(Intent::MakeCopy { new_id });
+                    }
+                });
+                ui.separator();
+            }
+            let footer = if editor.diagnostics.is_some() {
+                110.0
+            } else {
+                28.0
+            };
+            egui::ScrollArea::both()
+                .id_salt("script-editor-source")
+                .max_height((ui.available_height() - footer).max(40.0))
+                .show(ui, |ui| {
+                    let mut readonly = document.source.as_str();
+                    let buffer: &mut dyn egui::TextBuffer = if document.read_only {
+                        &mut readonly
+                    } else {
+                        &mut self.source
+                    };
+                    let response = ui.add(
+                        egui::TextEdit::multiline(buffer)
+                            .code_editor()
+                            .desired_rows(24)
+                            .desired_width(f32::INFINITY),
+                    );
+                    if response.changed() {
+                        let source = self.source.clone();
+                        let actions = vec![ScriptEditorAction::ReplaceSource { source }];
+                        intents.push(Intent::Requests { actions });
+                    }
+                });
+            ui.separator();
+            if let Some(error) = &editor.diagnostics {
+                egui::ScrollArea::vertical()
+                    .id_salt("script-editor-diagnostics")
+                    .max_height(80.0)
+                    .show(ui, |ui| ui.colored_label(palette.sell(), error));
+                ui.label("The chart keeps the last valid version.");
+            } else {
+                ui.label(status(document.read_only, editor));
+            }
+        });
+        crate::dock::note_panel(ctx, id, shown.response.rect);
         ctx.input_mut(|input| {
-            input.events.retain(|event| !crate::widgets::keyboard_event(event));
+            input
+                .events
+                .retain(|event| !crate::widgets::keyboard_event(event));
             input.keys_down.clear();
         });
         if editor.dirty || editor.validation_pending() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
-        (!actions.is_empty() || add_to_chart.is_some() || copy_name != state.copy_name).then_some(
-            Intent::Requests {
-                actions,
-                add_to_chart,
-                copy_name,
-            },
-        )
+        for intent in intents {
+            session.update(intent);
+        }
     }
 }
 
-pub(crate) fn effects(mut effects: Vec<Effect>) -> SurfaceResponse {
-    // A copy-name edit settles in the model and asks the host nothing.
-    effects.retain(|effect| {
-        !matches!(effect, Effect::Requests { actions, add_to_chart: None } if actions.is_empty())
-    });
+/// The footer's word on a source with no error.
+fn status(read_only: bool, editor: &ScriptEditor) -> &'static str {
+    if editor.validation_pending() && !editor.dirty {
+        "Checking source…"
+    } else if editor.dirty {
+        "Waiting for typing to stop…"
+    } else if read_only {
+        "Make a copy to edit this source."
+    } else {
+        "Saved"
+    }
+}
+
+/// Paint the open script's panel after the dock, before the chart takes the
+/// rest, and answer what it asked for.
+pub(crate) fn draw_panel(
+    surface: &mut ScriptEditorSurface,
+    ui: &mut egui::Ui,
+    entries: &[ScriptEntry],
+) -> SurfaceResponse {
+    let mut response = SurfaceResponse::default();
+    surface.with_updates(
+        |effect| response.merge(effect),
+        |view, session| view.panel(session, ui, entries),
+    );
+    response
+}
+
+pub(crate) fn effects(effects: Vec<Effect>) -> SurfaceResponse {
     SurfaceResponse::effect_if(
         !effects.is_empty(),
         quantick_ui_model::HostEffect::ScriptEditor(effects),
     )
 }
+
+pub(crate) type ScriptEditorSurface = super::Adapter<Model, View>;

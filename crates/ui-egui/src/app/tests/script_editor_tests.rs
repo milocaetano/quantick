@@ -809,3 +809,36 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         Some(readback)
     );
 }
+
+#[test]
+fn an_open_script_takes_the_charts_right_edge_and_closes_back() {
+    let mut h = super::canvas_support::canvas_harness();
+    h.step();
+    let chart = |h: &super::canvas_support::AppHarness| {
+        let area = h.state().active_tab().flow_pane.frame.chart_area;
+        area.expect("the canvas drew").egui()
+    };
+    let wide = chart(&h);
+    let id = h.state().runtime.indicators.script_library.entries()[0]
+        .name
+        .clone();
+    edit(h.state_mut(), Action::Open { id });
+    h.step();
+    h.step();
+    let narrow = chart(&h);
+    let panel_id = egui::Id::unique((h.ctx.viewport_id(), "script_panel"));
+    let panel = crate::dock::panel_rect(&h.ctx, panel_id).expect("the panel drew");
+    assert!(narrow.width() < wide.width(), "{wide:?} -> {narrow:?}");
+    assert!(
+        panel.left() >= narrow.right() - 1.0,
+        "{panel:?} beside {narrow:?}"
+    );
+    edit(h.state_mut(), Action::Close);
+    h.step();
+    h.step();
+    assert_eq!(
+        chart(&h).width(),
+        wide.width(),
+        "closing gives the width back"
+    );
+}

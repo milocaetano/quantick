@@ -3,7 +3,8 @@ use crate::event_test_support::{key_press, key_press_with, pointer_button};
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surface;
 use crate::toolbar::ToolbarAction;
-use quantick_stores::script_library::{ScriptEditorAction, ScriptEntry, ScriptOrigin};
+use quantick_control_wire::script_editor::{EditorOperation, by_hand};
+use quantick_stores::script_library::{ScriptEntry, ScriptOrigin};
 use std::time::Instant;
 fn frame(
     surface: &mut IndicatorPickerSurface,
@@ -352,12 +353,10 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
         frame_with_entries(&mut surface, &ctx, click(at, false), size, &[], &scripts);
     let late = response.late();
     assert!(late.indicator_actions.is_empty(), "the icon adds nothing");
-    assert_eq!(
-        late.script_editor_actions,
-        vec![ScriptEditorAction::Open {
-            id: "zz-probe.pine".into()
-        }]
-    );
+    let open_call = EditorOperation::Open {
+        id: "zz-probe.pine".into(),
+    };
+    assert_eq!(late.hand, vec![by_hand(open_call)]);
     for (modifiers, adds) in [
         (egui::Modifiers::NONE, true),
         (
@@ -380,6 +379,6 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
             adds,
             "{modifiers:?}"
         );
-        assert_eq!(late.script_editor_actions.is_empty(), adds, "{modifiers:?}");
+        assert_eq!(late.hand.is_empty(), adds, "{modifiers:?}");
     }
 }

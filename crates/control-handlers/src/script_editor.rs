@@ -2,13 +2,16 @@
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::indicator_host::{Indicators, ScriptEditorPort};
 use crate::lend::Lend;
+use crate::script_tools::{SAVE_CAPABILITY_ID, SaveInput, ScriptRole};
 use crate::tabs::JournalAccess;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::script_editor::{
     EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
+    ScriptDocument, by_hand,
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
 
@@ -76,16 +79,39 @@ pub fn run(
     Ok(host.script_library_state(input.offset, input.limit))
 }
 
+/// The calls the script panel's Run makes for `document`, its draft now
+/// `source`: a built-in is added to the focused chart as it is; a library
+/// script is saved over itself with `script.save`, which reloads every chart
+/// running it and adds it to the focused one, and the editor is then told
+/// the file holds its draft.
+#[must_use]
+pub fn run_by_hand(document: &ScriptDocument, source: &str) -> Vec<Invoke> {
+    let id = document.id.clone();
+    if document.read_only {
+        return vec![by_hand(EditorOperation::AddToChart { id })];
+    }
+    let save = SaveInput {
+        name: id,
+        source: source.to_owned(),
+        role: ScriptRole::Indicator,
+        replace: true,
+        attach: true,
+        tab_id: None,
+    };
+    let command = CommandId::new(SAVE_CAPABILITY_ID);
+    vec![Invoke::new(command, &save), by_hand(EditorOperation::Save)]
+}
+
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.source.edit",
-    title: "Read, copy and edit Pine source",
-    reach: "the code icon on a script row of the indicator picker (Ctrl+Enter); Pine source window",
+    title: "Read, copy, edit and run script source",
+    reach: "the code icon on a script row of the indicator picker; the script panel right of the chart",
     keys: &[(
         Source::Authored,
-        "Source code icon / Create editable copy / Save / source text editor",
+        "Source code icon / Run (Ctrl+Enter) / Make a copy / Close / source text editor",
     )],
-    mapping: Mapping::Capabilities(&["indicator.library.edit"]),
+    mapping: Mapping::Capabilities(&["indicator.library.edit", "script.save"]),
 }];
 
 #[cfg(test)]

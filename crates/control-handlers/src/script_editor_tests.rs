@@ -33,3 +33,32 @@ fn the_owners_refusal_is_typed() {
     let error = call(&mut window, &input).unwrap_err();
     assert_eq!(error.message, IndicatorRefusal::ScriptNotOpen.reason());
 }
+
+#[test]
+fn run_adds_a_built_in_and_saves_a_library_script_over_itself() {
+    let document = |read_only| ScriptDocument {
+        id: "ema.js".into(),
+        title: "EMA".into(),
+        source: "old".into(),
+        read_only,
+    };
+    let add =
+        json!({"operation": {"action": "add_to_chart", "id": "ema.js"}, "offset": 0, "limit": 1});
+    let save = json!({"name": "ema.js", "source": "new", "role": "indicator",
+        "replace": true, "attach": true, "tab_id": null});
+    let saved = json!({"operation": {"action": "save"}, "offset": 0, "limit": 1});
+    for (read_only, expected) in [
+        (true, vec![("indicator.library.edit", add)]),
+        (
+            false,
+            vec![("script.save", save), ("indicator.library.edit", saved)],
+        ),
+    ] {
+        let calls = run_by_hand(&document(read_only), "new");
+        let calls: Vec<_> = calls
+            .into_iter()
+            .map(|call| (call.id, call.input))
+            .collect();
+        assert_eq!(calls, expected, "read_only {read_only}");
+    }
+}

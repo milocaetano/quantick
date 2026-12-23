@@ -6,6 +6,20 @@ use crate::script_library::{
 
 pub const DEBOUNCE_MS: u64 = 350;
 
+/// The first free name for an editable copy of `id`: `<stem>-copy.js`, then
+/// `<stem>-copy-2.js` and on, skipping every name `taken` answers for.
+#[must_use]
+pub fn copy_id(id: &str, taken: impl Fn(&str) -> bool) -> String {
+    let stem = quantick_indicators::script_runtime::ScriptLanguage::stem(id).unwrap_or(id);
+    (1..)
+        .map(|n| match n {
+            1 => format!("{stem}-copy.js"),
+            n => format!("{stem}-copy-{n}.js"),
+        })
+        .find(|name| !taken(name))
+        .unwrap_or_default()
+}
+
 #[derive(Default, Debug, PartialEq)]
 pub struct ScriptEditor {
     pub document: Option<ScriptDocument>,
@@ -79,7 +93,15 @@ impl ScriptEditor {
                         "built-in scripts are read-only; create an editable copy",
                     ));
                 }
-                if self.dirty {
+                // A file that already holds this source was written and
+                // applied by `script.save`: writing it again would reload
+                // the charts running it a second time.
+                let written = || {
+                    (library.read(&document.id)).is_ok_and(|file| file.source == document.source)
+                };
+                if self.dirty && written() {
+                    self.pending_edit = false;
+                } else if self.dirty {
                     library.save(document)?;
                     self.pending = true;
                     self.pending_edit = true;

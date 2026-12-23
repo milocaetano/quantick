@@ -1,11 +1,13 @@
 # Pine library and source editor
 
 Open **Indicators**; a click on a row adds it. On a script row, the code icon
-(or Ctrl+Enter on the selected row) opens its source. Bundled indicators
-are read-only. Enter a distinct name such as `my-rsi.pine` and choose **Create
-editable copy**. Choose **Add to chart** to attach it through the picker's existing
-path. Copies also appear in the script library and can be added to any chart.
-The name is a stable identity; menus and source windows show readable titles.
+(or Ctrl+Enter on the selected row) opens its source in the script panel right
+of the chart. The panel widens over the chart and closes from its header.
+Bundled indicators are read-only: **Make a copy** creates an editable copy such
+as `rsi-copy.js` in the library and opens it. **Run** (Ctrl+Enter) saves the
+source with `script.save` and applies it: every chart running it reloads, and
+the focused chart gets it if it does not have it yet. On a built-in, Run adds it.
+The name is a stable identity; menus and the script panel show readable titles.
 Existing names, path separators and directory traversal are refused.
 
 Editable source saves after 350 ms without typing. A bounded background validator
