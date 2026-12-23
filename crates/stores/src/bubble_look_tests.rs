@@ -313,7 +313,8 @@ fn deliberate_same_name_btc_preset_selection_replaces_old_saved_lane_flags() {
     assert!(screen.look.apply_preset(name, &mut screen.config, false));
     assert!(screen.config.live_lane.native_tape);
     assert!(screen.config.volume_dots.enabled);
-    assert!(screen.config.live_lane.depth_time_averaging);
+    // The heat's model is the L2 settings' choice, not the preset's.
+    assert!(!screen.config.live_lane.depth_time_averaging);
     assert_eq!(screen.config.volume_dots.tick_bubbles, approved_tick);
 }
 

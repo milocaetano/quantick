@@ -303,6 +303,13 @@ impl MovingTape {
         self.key.map(|(_, window, slots)| (window, slots))
     }
 
+    /// The carried dots are of settings since changed: they stay until a
+    /// projection replaces them, and answer for no `ask` ([`Self::carry`]).
+    pub fn restyle(&mut self) {
+        self.carried_zoom = None;
+        self.projected_for = None;
+    }
+
     /// Drop the carried dots: another symbol, grouping or rows.
     pub fn clear(&mut self) {
         self.carried = None;

@@ -10,7 +10,7 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::kept_screen::{BarPicture, KeptMarks, KeptScreen, Shows};
 use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, MarketTransform};
 
-use super::heatmap::push_heat_cell;
+use super::heatmap::{fill_unread, push_heat_cell, read_layout};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 
 /// Where a kept picture lands: the frame's layout, and the `(low, high)`
@@ -30,14 +30,21 @@ fn paint(
 ) {
     let onto = MarketTransform::IDENTITY.onto_axis_from(picture.price_window(), axis);
     let run = (layout.bars_only(slots.start, slots.len())).with_transform(onto);
-    if !past_newest_only {
-        for cell in picture.bands().iter() {
-            push_heat_cell(mesh, cell, run, style, (false, false));
-        }
+    let style = &picture.painting(style);
+    let own = (!past_newest_only).then(|| picture.bands());
+    let carried = picture.carried_bands();
+    let bands = || own.iter().flat_map(|own| own.iter()).chain(&carried);
+    for cell in bands() {
+        push_heat_cell(mesh, cell, run, style, (false, false));
     }
-    for cell in picture.carried_bands() {
-        push_heat_cell(mesh, &cell, run, style, (false, false));
-    }
+    let on = read_layout(run);
+    let booked = bands().map(|cell| {
+        (
+            on.heat_cell_rect(cell, 0.0, false),
+            (cell.intensity, cell.alpha),
+        )
+    });
+    fill_unread(mesh, run, style, booked);
 }
 
 /// The kept pictures of the bars in `slots` onto `mesh`. The runs of them

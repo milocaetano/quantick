@@ -20,8 +20,6 @@ use std::path::PathBuf;
 
 use crate::Library;
 use crate::deals::grouped;
-pub use crate::format::days_in_month;
-use crate::format::{CivilTime, UtcOffset};
 
 /// Roughly how many bytes one tick costs in the replay format, measured on a
 /// real B3 export (19,139,000 bytes for 389,622 prints). Sizes the estimate
@@ -683,63 +681,6 @@ pub fn parse_day(iso: &str) -> Option<(i64, u32, u32)> {
     let month = parts.next()?.parse().ok()?;
     let day = parts.next()?.parse().ok()?;
     Some((year, month, day))
-}
-
-#[must_use]
-pub fn previous_month(year: i64, month: u32) -> (i64, u32) {
-    if month == 1 {
-        (year - 1, 12)
-    } else {
-        (year, month - 1)
-    }
-}
-
-#[must_use]
-pub fn next_month(year: i64, month: u32) -> (i64, u32) {
-    if month == 12 {
-        (year + 1, 1)
-    } else {
-        (year, month + 1)
-    }
-}
-
-/// `8` → `August`.
-#[must_use]
-pub fn month_name(month: u32) -> &'static str {
-    const NAMES: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    NAMES.get((month as usize).wrapping_sub(1)).unwrap_or(&"—")
-}
-
-/// Which column a date falls in, with Monday at 0, from this crate's own
-/// civil-date arithmetic.
-#[must_use]
-pub fn weekday_monday_first(year: i64, month: u32, day: u32) -> usize {
-    let ms = CivilTime {
-        year,
-        month,
-        day,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        milli: 0,
-    }
-    .epoch_millis(UtcOffset::UTC);
-    let days = ms.div_euclid(86_400_000);
-    // 1970-01-01 was a Thursday, which is column 3 when Monday is 0.
-    usize::try_from((days + 3).rem_euclid(7)).unwrap_or(0)
 }
 
 #[must_use]

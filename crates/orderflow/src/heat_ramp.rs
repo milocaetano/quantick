@@ -10,20 +10,15 @@ const STOP_UNIT: f32 = 1_000.0;
 
 /// How a heat profile's own ramp paints.
 pub trait HeatRamp {
-    /// Whether the profile paints its own ramp rather than the palette's.
-    fn owns_ramp(&self) -> bool;
-    /// The colour at `intensity` on the profile's own ramp, laid on the
-    /// legacy ramp stops; `None` when it paints the palette's.
-    fn ramp_rgb(&self, intensity: f32) -> Option<[u8; 3]>;
+    /// The colour at `intensity` on the profile's own ramp for a dark ground
+    /// or, `lit`, a white one, laid on the legacy ramp stops; `None` when it
+    /// paints the palette's.
+    fn ramp_rgb(&self, intensity: f32, lit: bool) -> Option<[u8; 3]>;
 }
 
 impl HeatRamp for HeatProfile {
-    fn owns_ramp(&self) -> bool {
-        self.ramp.is_some()
-    }
-
-    fn ramp_rgb(&self, intensity: f32) -> Option<[u8; 3]> {
-        let ramp = self.ramp?;
+    fn ramp_rgb(&self, intensity: f32, lit: bool) -> Option<[u8; 3]> {
+        let ramp = if lit { self.lit_ramp } else { self.ramp }?;
         let t = if intensity.is_finite() {
             intensity.clamp(0.0, 1.0)
         } else {
