@@ -62,11 +62,11 @@ pub struct ScriptAlarm {
     /// `1m`. A script runs on every chart showing its
     /// layout, so the same alarm title can come from several charts.
     pub chart: String,
-    /// The script's name.
+    /// The indicator's title, as its legend shows it.
     pub indicator: String,
-    /// The script's `alert` text, or `fired` when it gave none.
+    /// The `alertcondition` title.
     pub title: String,
-    /// The same text as `title`.
+    /// The `alertcondition` message; the title when the script gave none.
     pub message: String,
     /// Close time of the bar that raised it, exchange milliseconds.
     pub bar_close_ms: i64,
