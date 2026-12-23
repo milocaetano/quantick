@@ -386,8 +386,8 @@ fn a_drag_from_the_corner_button_scales_no_axis_and_sends_no_order() {
     let from = drawn(&app, &format!("pane_corner.{flow}"))
         .expect("under the pointer")
         .center();
-    // Up the price gutter, where a drag begun on the axis would scale it.
-    let to = from - egui::vec2(0.0, 200.0);
+    // Into the plot, where a release could order and a drag could pan the price.
+    let to = middle;
     for events in [
         vec![egui::Event::PointerMoved(from)],
         press_at(from, true),

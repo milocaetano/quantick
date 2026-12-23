@@ -199,21 +199,12 @@ pub(crate) fn corner_button(
     let prims = pane_menu_scene::menu_button(
         boxed(cell),
         response.hovered(),
-        if item == Item::Restore {
-            icons::CORNERS_IN
-        } else {
-            icons::CORNERS_OUT
-        },
+        glyph(item),
         premultiplied(palette.text_muted()).into(),
     );
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-    let capability = Some(item_capability(item));
-    menus.publish(
-        format!("pane_corner.{slot}"),
-        item.label(),
-        cell,
-        capability,
-    );
+    let (id, cap) = (format!("pane_corner.{slot}"), item_capability(item));
+    menus.publish(id, item.label(), cell, Some(cap));
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(item.label());
@@ -337,17 +328,9 @@ fn popup(
     }
 }
 
-/// One row: a hover patch, its icon and words, red for removal.
-fn row(
-    ui: &mut egui::Ui,
-    item: Item,
-    (slot, menus): (PaneSlot, &mut PaneMenus),
-    session: &mut UpdateSession<'_, Model>,
-) {
-    let palette = theme::get(ui.ctx());
-    let size = vec2(MENU_PX, ROW_PX);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let icon = match item {
+/// The icon a menu item wears, on its row and on the corner button.
+fn glyph(item: Item) -> &'static str {
+    match item {
         Item::Minimize => icons::MINUS,
         Item::Maximize => icons::CORNERS_OUT,
         Item::Restore => icons::CORNERS_IN,
@@ -359,7 +342,20 @@ fn row(
         Item::OpenInNewWindow => icons::ARROW_SQUARE_OUT,
         Item::ReturnToCanvas => icons::ARROW_SQUARE_IN,
         Item::Remove => icons::X,
-    };
+    }
+}
+
+/// One row: a hover patch, its icon and words, red for removal.
+fn row(
+    ui: &mut egui::Ui,
+    item: Item,
+    (slot, menus): (PaneSlot, &mut PaneMenus),
+    session: &mut UpdateSession<'_, Model>,
+) {
+    let palette = theme::get(ui.ctx());
+    let size = vec2(MENU_PX, ROW_PX);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let icon = glyph(item);
     let prims = pane_menu_scene::menu_row(
         boxed(rect),
         response.hovered(),
