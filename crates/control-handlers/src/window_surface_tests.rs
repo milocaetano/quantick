@@ -133,23 +133,48 @@ fn a_stranger_is_refused_before_the_window_moves() {
     for (name, refused) in [
         (
             "an unknown panel",
-            run_call::<DockTabInput, FakeSurfaces>(&mut host, &mut access, &actor, &json!({ "panel": "l2" })),
+            run_call::<DockTabInput, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "panel": "l2" }),
+            ),
         ),
         (
             "the right edge",
-            run_call::<ToolboxDockInput, FakeSurfaces>(&mut host, &mut access, &actor, &json!({ "edge": "right" })),
+            run_call::<ToolboxDockInput, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "edge": "right" }),
+            ),
         ),
         (
             "a slot that is not a string number",
-            run_call::<IndicatorSettingsInput, FakeSurfaces>(&mut host, &mut access, &actor, &json!({ "slot": -1 })),
+            run_call::<IndicatorSettingsInput, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "slot": -1 }),
+            ),
         ),
         (
             "a window the table does not hold",
-            run_call::<WindowOpenInput, FakeSurfaces>(&mut host, &mut access, &actor, &json!({ "id": "nowhere" })),
+            run_call::<WindowOpenInput, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "id": "nowhere" }),
+            ),
         ),
         (
             "a field on a plain call",
-            run_call::<Plain<0>, FakeSurfaces>(&mut host, &mut access, &actor, &json!({ "extra": 1 })),
+            run_call::<Plain<0>, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "extra": 1 }),
+            ),
         ),
     ] {
         assert!(refused.is_err(), "{name} is refused");
@@ -179,7 +204,8 @@ fn an_act_that_changed_nothing_says_so_and_journals_nothing() {
     };
     let mut access = FakeAccess::default();
     let actor = FakeWindow::assistant();
-    let answer = run_call::<Plain<4>, FakeSurfaces>(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer =
+        run_call::<Plain<4>, FakeSurfaces>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer, json!({ "changed": false }));
     assert_eq!(host.acts, [WindowAct::CloseReplay]);
     assert!(access.events.is_empty());

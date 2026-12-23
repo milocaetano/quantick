@@ -64,9 +64,8 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: false,
         asset_mode: true,
     });
-    let refused = call_as_assistant::<Tick, _>(&mut volume_chart,
-        &input(json!("Binance BTC Spot spheres")),
-    );
+    let refused =
+        call_as_assistant::<Tick, _>(&mut volume_chart, &input(json!("Binance BTC Spot spheres")));
     let violated = |error: ControlError| {
         assert_eq!(error.context.next_steps.len(), 1, "{error:?}");
         error
@@ -83,9 +82,8 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: true,
         asset_mode: false,
     });
-    let refused = call_as_assistant::<Tick, _>(&mut no_mode,
-        &input(json!("Binance BTC Spot spheres")),
-    );
+    let refused =
+        call_as_assistant::<Tick, _>(&mut no_mode, &input(json!("Binance BTC Spot spheres")));
     assert_eq!(
         violated(refused.unwrap_err()).as_deref(),
         Some(quantick_control_wire::tick_bubbles::ASSET_MODE_PRECONDITION)
@@ -123,7 +121,8 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         }
         request
     };
-    call_as_assistant::<Tick, _>(&mut btc,
+    call_as_assistant::<Tick, _>(
+        &mut btc,
         &tuned(json!({"peak_spheres": false, "opacity": "0.6"})),
     )
     .unwrap();

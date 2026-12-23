@@ -1,12 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::unreachable)]
-use crate::test_support::call_as_assistant;
 use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
+use crate::test_support::call_as_assistant;
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::PersistError;
 use quantick_control::envelope::ActorContext;

@@ -1,7 +1,7 @@
 //! `indicator.script_editor.set` through the fake window.
-use crate::test_support::call_as_assistant;
 use super::*;
-use crate::test_support::{FakeWindow};
+use crate::test_support::FakeWindow;
+use crate::test_support::call_as_assistant;
 use serde_json::{Value, json};
 
 fn call(window: &mut FakeWindow, input: &Value) -> Result<Value, ControlError> {

@@ -1,6 +1,6 @@
-use quantick_engine::test_support::trade;
 use quantick_chart::widgets::depth::DEPTH_EMPTY;
-use quantick_engine::{Side, };
+use quantick_engine::Side;
+use quantick_engine::test_support::trade;
 
 use super::*;
 
