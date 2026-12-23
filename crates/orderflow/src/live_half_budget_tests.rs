@@ -12,13 +12,13 @@ const WINDOW_MS: i64 = 600_000;
 const WARMUP_DELTAS: usize = 5;
 /// Deltas counted.
 const DELTAS: u64 = 30;
-/// What one delta's live half may allocate. Calibrated at 16,141,519 bytes
-/// in 2,785 allocations a delta, declared about 2% over: the 16,590,738
-/// bytes in 26,715 allocations a delta took while every pass cloned the
-/// sealed native cells instead of sharing them are over it. The counts are
-/// the same in debug and release.
-const DELTA_BYTES: u64 = 16_460_000;
-const DELTA_ALLOCS: u64 = 2_840;
+/// What one delta's live half may allocate. Calibrated at 16,560,857 bytes
+/// in 2,211 allocations a delta over four screens of rows, declared about 2%
+/// over. Three screens took 16,141,519 bytes. The 26,715 allocations a delta
+/// took while every pass cloned the sealed native cells instead of sharing
+/// them are over it. The counts are the same in debug and release.
+const DELTA_BYTES: u64 = 16_890_000;
+const DELTA_ALLOCS: u64 = 2_260;
 
 #[test]
 fn a_depth_delta_rebuilds_the_live_half_within_its_budget() {

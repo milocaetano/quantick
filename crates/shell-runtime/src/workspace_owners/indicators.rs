@@ -134,6 +134,8 @@ where
         name: &str,
         value: NumericValue,
     ) -> Result<(), IndicatorRefusal> {
+        // A retired built-in's name addresses its twin's slot.
+        let id = quantick_stores::script_library::twin_name(id);
         let editor = self.script_editor.editor();
         let settings_open = self.chrome.indicator_settings_open();
         let focused = ops::focused_editor_pane(self.runtime);

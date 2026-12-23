@@ -322,9 +322,10 @@ fn run(
                     engine.record_trade(&trade);
                     through_ordinal = ordinal;
                 }
+                // The first print of an epoch names it again.
+                BookCommand::TapeEpoch(epoch) if epoch == tape_epoch => {}
                 BookCommand::TapeEpoch(epoch) => {
                     tape_epoch = epoch;
-                    through_ordinal = 0;
                     tape_receipt = None;
                     last_request = None;
                     incoming_request = None;

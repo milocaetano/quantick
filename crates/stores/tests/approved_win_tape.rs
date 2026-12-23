@@ -56,8 +56,8 @@ use quantick_orderflow::projection::{
     draws_bubble, project_tape_frame, project_tape_frame_with_overlay,
 };
 use quantick_orderflow::{
-    DotRungMemory, HeatmapConfig, LiveEdge, PaneGeometry, PriceWindow, lane_bars, lane_time_ticks,
-    reserved_span_ms,
+    DotRungMemory, HeatColours, HeatmapConfig, LiveEdge, PaneGeometry, PriceWindow, lane_bars,
+    lane_time_ticks, reserved_span_ms,
 };
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore};
 use quantick_stores::bubble_assets::{AssetBubbles, AssetSource};
@@ -292,7 +292,6 @@ impl Worker {
                 }
                 Command::TapeEpoch(epoch) => {
                     self.tape_epoch = epoch;
-                    self.through_ordinal = 0;
                     self.tape_receipt = None;
                     self.last_request = None;
                     incoming = None;
@@ -343,7 +342,13 @@ impl View {
     /// A chart opens on the presets file's active preset.
     fn new() -> Self {
         let presets = bubble_presets::embedded();
-        let mut config = HeatmapConfig::default();
+        // The approved depth is the colourful look, which the trader still
+        // has as a choice; what an asset opens on is another test's.
+        let mut config = HeatmapConfig {
+            heat_colours: Some(HeatColours::Colourful),
+            heat_profile: HeatColours::Colourful.profile(),
+            ..HeatmapConfig::default()
+        };
         presets
             .get(&presets.active)
             .expect("the shipped presets name their active preset")

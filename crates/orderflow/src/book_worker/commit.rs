@@ -27,7 +27,8 @@ pub enum GroupingStep {
 pub struct ConfigCommit {
     /// The tape's grouping moved, so its retained memory starts over.
     pub regroups_tape: bool,
-    /// The native tape or the volume dots switched, so the pending tape starts a new epoch.
+    /// Its bubbles hold other prints or draw in another mode, so it starts a new epoch, the one
+    /// drawn staying until the worker answers for it.
     pub restarts_tape: bool,
     pub grouping: GroupingStep,
 }
@@ -53,8 +54,7 @@ impl ConfigCommit {
             // changing book generations, following prices or resizing the lane
             // never clears it.
             regroups_tape: !after.same_tape_grouping(before),
-            restarts_tape: after.native_tape() != before.native_tape()
-                || after.volume_dots.enabled != before.volume_dots.enabled,
+            restarts_tape: !after.same_bubbles(before),
             grouping,
         })
     }

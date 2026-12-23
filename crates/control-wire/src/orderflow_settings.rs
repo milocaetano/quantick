@@ -9,7 +9,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::CommandId;
-use crate::launch_calls::LaunchCall;
 use crate::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 
 /// The panel's state, read off the tab: no paint needed, unlike the scene's controls.
@@ -25,22 +24,13 @@ pub enum SettingsSection {
     Bubbles,
 }
 
-/// A launch's open of the panel on `section`, as the window menu opens it.
-#[must_use]
-pub fn launch_open(tab_id: u64, section: PanelSection) -> Option<LaunchCall> {
-    let input = SettingsOpenInput {
-        tab_id: WireU64::new(tab_id),
-        section: Some(section.into()),
-    };
-    Some((OPEN_CAPABILITY_ID, serde_json::to_value(input).ok()?))
-}
-
 /// `orderflow.settings.open` by name, with the input it decodes.
 pub const OPEN_COMMAND: CommandId<SettingsOpenInput> = CommandId::new(OPEN_CAPABILITY_ID);
 
-/// The window menu's open of the panel on `tab_id`, as the trader's hand.
+/// The open of `tab_id`'s panel on `section`, as the window menu and a launch
+/// send it.
 #[must_use]
-pub fn open_by_hand(tab_id: u64, section: PanelSection) -> crate::command::Invoke {
+pub fn open_section(tab_id: u64, section: PanelSection) -> crate::command::Invoke {
     let input = SettingsOpenInput {
         tab_id: WireU64::new(tab_id),
         section: Some(section.into()),
@@ -177,7 +167,7 @@ crate::define_capability! {
     spec: LIGHTS = {
         module: ORDERFLOW_MODULE_ID,
         title: "Switch the order-flow pane's lights",
-        description: "Sets the bulb beside the order-flow band's gear. On, the flow pane (Trail and Tape) paints on the theme's lit surface: a white plot, liquidity in grey with only the wall in plum, flat rimmed bubbles, and drawings, VWAP and plot inks in the theme's own paper colours. Off, it keeps its dark island. Switching on is refused while the theme authors no lit surface (Dark); off is always taken and clears a choice saved under another theme. lights_on reports what paints now, lights_saved what is kept with the tab and restored on restart. Presentation only: executions, the book and the layers are untouched.",
+        description: "Sets the bulb beside the order-flow band's gear. On, the flow pane (Trail and Tape) paints on the theme's lit surface: a white plot, liquidity in its chosen colours' ramp for white, darker as size grows, flat rimmed bubbles, and drawings, VWAP and plot inks in the theme's own paper colours. Off, it keeps its dark island. Switching on is refused while the theme authors no lit surface (Dark); off is always taken and clears a choice saved under another theme. lights_on reports what paints now, lights_saved what is kept with the tab and restored on restart. Presentation only: executions, the book and the layers are untouched.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "A stable tab ID selects the tab; repeating a value has no further effect, and the result and the orderflow.settings scope report it.",

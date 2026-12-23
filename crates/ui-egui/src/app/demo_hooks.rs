@@ -151,8 +151,8 @@ pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) 
             .slot_open_time(slot)
             .zip(pane.closed_bar(slot).map(|bar| bar.close));
         let anchor = anchor.filter(|_| pane.layout.drawing_scope_ready());
-        if let Some(input) = owners.control.scenarios.annotation_at(anchor) {
-            _ = desk.run_hook_action("annotate.label.create", input, remote);
+        if let Some(call) = owners.control.scenarios.annotation_at(anchor) {
+            _ = desk.run_hook_action(call, remote);
         }
     }
     match desk
@@ -162,8 +162,8 @@ pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) 
         .scenarios
         .notification()
     {
-        Some(super::control_host::NotificationStep::Ready { capability, input }) => {
-            _ = desk.run_hook_action(capability, input, remote);
+        Some(super::control_host::NotificationStep::Ready(call)) => {
+            _ = desk.run_hook_action(call, remote);
         }
         Some(super::control_host::NotificationStep::Refused { channel }) => tracing::warn!(
             target: "quantick::control",

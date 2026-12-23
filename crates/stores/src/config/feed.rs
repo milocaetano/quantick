@@ -159,6 +159,11 @@ pub struct BubbleAsset {
 }
 
 impl FeedConfig {
+    /// Every look this feed declares, for all its symbols or for one.
+    pub fn bubble_presets(&self) -> impl Iterator<Item = &String> {
+        (self.bubble_preset.iter()).chain(self.symbol_bubble_presets.values())
+    }
+
     /// The feed a declaration naming only these four keys reads as: every
     /// other key at its default.
     #[must_use]

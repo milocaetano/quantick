@@ -26,6 +26,7 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
+use crate::config::theme::OrderflowRenderStyle;
 use crate::engine::VisibleOrderflow;
 use crate::projection::{HELD_CROSSFADE_FRAMES, HeatmapProjection, MarketTransform, PriceWindow};
 use crate::{AggressionPrimitive, DotScale, HeatmapCell};
@@ -380,6 +381,12 @@ impl BarPicture {
         self.frame.projection.price_window
     }
 
+    /// `style` in the colours the bands were ranked for.
+    #[must_use]
+    pub fn painting(&self, style: &OrderflowRenderStyle) -> OrderflowRenderStyle {
+        style.clone().painting(&self.frame.projection)
+    }
+
     /// Whether `other` is the same bar's book carried on: one band serves both.
     #[must_use]
     pub fn carried_with(&self, other: &Self) -> bool {
@@ -488,6 +495,10 @@ impl BarPicture {
     /// Whether `other` paints the bar's bands as this does, on the price rows
     /// both frames were built over.
     fn same_bands(&self, other: &Self) -> bool {
+        let colours = |picture: &Self| picture.frame.projection.heat_profile;
+        if colours(self) != colours(other) {
+            return false;
+        }
         let tile = |picture: &Self| {
             (picture.tile).map(|tile| Arc::clone(&picture.frame.projection.tiles[tile].cells))
         };

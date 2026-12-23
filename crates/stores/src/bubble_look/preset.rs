@@ -1,12 +1,13 @@
 //! Validated whole-look application and bounded picker discovery.
 use super::BubbleLook;
 use crate::StoreError;
-use quantick_orderflow::HeatmapConfig;
+use crate::bubble_presets::BubblePreset;
+use quantick_orderflow::{HeatModel, HeatmapConfig};
 
 pub const PRESET_PAGE_MAX: usize = 64;
 
 impl BubbleLook {
-    /// Picker order is preserved; a reload may change it between pages.
+    /// File order is preserved; a reload may change it between pages.
     pub fn preset_page(&self, offset: usize, limit: usize) -> Result<Vec<String>, StoreError> {
         if !(1..=PRESET_PAGE_MAX).contains(&limit) {
             return Err(StoreError::invalid(format!(
@@ -28,19 +29,17 @@ impl BubbleLook {
             .collect())
     }
 
-    /// Uses the UI picker operation, including same-name reapplication, and
-    /// the same `spheres` verdict ([`BubbleLook::apply_preset`]). An
+    /// Uses the UI picker operation, including same-name reapplication
+    /// ([`BubbleLook::apply_preset`]). An
     /// identical configuration and selection have no asset or lane effects.
     pub fn apply_named_preset(
         &mut self,
         name: &str,
         config: &mut HeatmapConfig,
-        spheres: bool,
     ) -> Result<bool, StoreError> {
         self.apply_named_preset_with(
             name,
             config,
-            spheres,
             &quantick_appearance::ResolvedTheme::bundled_dark().orderflow,
         )
     }
@@ -48,23 +47,36 @@ impl BubbleLook {
         &mut self,
         name: &str,
         config: &mut HeatmapConfig,
-        spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, StoreError> {
         let preset = match self.presets.pick(name) {
             Some(preset) if !name.trim().is_empty() => preset.clone(),
             _ => return Err(StoreError::invalid("Unknown or empty bubble preset name")),
         };
-        // Dressed as the pick does, so a look worn without spheres reads as itself.
+        // Dressed as the pick does, so a look worn over another Trail reads as itself.
         let mut desired = config.clone();
-        super::dress(&preset, &mut desired, spheres, appearance);
+        super::dress(&preset, &mut desired, appearance);
         desired.sanitize();
         if desired == *config && self.look_name == preset.name {
             return Ok(false);
         }
-        self.apply_preset_with(name, config, spheres, appearance);
-        self.note_edit();
+        self.apply_preset_with(name, config, appearance);
         Ok(true)
+    }
+
+    /// The heat's model the bound asset opens on, for the L2 reset.
+    #[must_use]
+    pub fn factory_heat_model(&self) -> HeatModel {
+        let mut config = HeatmapConfig::default();
+        self.factory_look().apply_to(&mut config);
+        config.heat_model()
+    }
+
+    fn factory_look(&self) -> BubblePreset {
+        match &self.asset {
+            Some(binding) => binding.factory_look(&self.presets),
+            None => super::unbound_look(&self.presets),
+        }
     }
 
     /// The panel's reset: put the bound asset's factory look
@@ -74,14 +86,13 @@ impl BubbleLook {
     ///
     /// [`AssetBinding::factory_look`]: crate::bubble_asset_store::AssetBinding::factory_look
     pub fn restore_factory(&mut self, config: &mut HeatmapConfig) -> bool {
-        let (look, key) = match self.asset.as_ref() {
-            Some(binding) => (binding.factory_look(&self.presets), binding.key()),
-            None => (super::unbound_look(&self.presets), "this view"),
-        };
+        let look = self.factory_look();
+        let key = (self.asset.as_ref()).map_or("this view", |binding| binding.key());
         let key = key.to_owned();
         let mut desired = config.clone();
         look.apply_to(&mut desired);
         desired.live_lane.tape_only = config.live_lane.tape_only;
+        desired.set_heat_model(config.heat_model());
         desired.sanitize();
         if desired == *config && self.look_name == look.name {
             self.status = Some(format!(

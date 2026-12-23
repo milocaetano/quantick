@@ -281,8 +281,10 @@ pub fn library_script_to_add<S: TabShell + 'static>(
         .script_library
         .index_of(id)
         .ok_or(IndicatorRefusal::UnknownLibraryScript)?;
+    // A retired built-in's name finds the slot its twin holds.
+    let name = &runtime.indicators.script_library.entries()[index].name;
     Ok(focused_editor_pane(runtime)
-        .attached(id)
+        .attached(name)
         .is_none()
         .then_some(index))
 }

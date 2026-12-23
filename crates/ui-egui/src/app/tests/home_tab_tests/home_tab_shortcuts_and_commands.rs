@@ -1,5 +1,5 @@
 use super::*;
-use quantick_control_wire::orderflow_settings::open_by_hand;
+use quantick_control_wire::orderflow_settings::open_section;
 
 #[test]
 fn both_shortcuts_go_home_and_a_preset_does_not() {
@@ -210,7 +210,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     apply_menu_command_on(
         &mut app,
         &ctx,
-        MenuCommand::Invoke(open_by_hand(tab, PanelSection::L2)),
+        MenuCommand::Invoke(open_section(tab, PanelSection::L2)),
     );
     frame(&mut app, &ctx);
     assert!(on_home(&app));

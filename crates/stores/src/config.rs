@@ -239,7 +239,7 @@ pub struct AppConfig {
     pub history: HistorySettings,
     /// Heat profiles this config defines (`[heat_profiles.<name>]`), beside
     /// the built-in ones an asset may also name
-    /// ([`quantick_orderflow::heat_profile::BUILT_IN_HEAT_PROFILES`]).
+    /// ([`quantick_orderflow::HeatColours`]).
     #[serde(default, deserialize_with = "heat_profiles::read_defined")]
     pub heat_profiles: BTreeMap<String, quantick_orderflow::HeatProfile>,
 }
@@ -331,13 +331,18 @@ impl AppConfig {
 
     #[must_use]
     pub fn opening_bubble_presets(&self) -> std::collections::BTreeSet<String> {
-        self.feeds
-            .iter()
-            .flat_map(|feed| {
-                feed.bubble_preset
-                    .iter()
-                    .chain(feed.symbol_bubble_presets.values())
-            })
+        let feeds = self.feeds.iter();
+        feeds
+            .flat_map(FeedConfig::bubble_presets)
+            .cloned()
+            .collect()
+    }
+
+    /// The looks feed `feed_id` declares for its own assets: its venue's.
+    #[must_use]
+    pub fn feed_bubble_presets(&self, feed_id: &str) -> std::collections::BTreeSet<String> {
+        let feed = self.feeds.iter().find(|feed| feed.id == feed_id);
+        (feed.into_iter().flat_map(FeedConfig::bubble_presets))
             .cloned()
             .collect()
     }

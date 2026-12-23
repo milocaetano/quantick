@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::chart::{MODULE_ID, SCOPE_ID, ViewportSnapshot};
+use crate::command::CommandId;
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
 
 crate::define_capability! {
@@ -57,6 +58,9 @@ crate::define_capability! {
         ("chart-price-axis-result-v1.schema.json", PriceAxisResult),
     ],
 }
+
+/// `chart.price_axis.set` by name, with the input it decodes.
+pub const PRICE_AXIS_COMMAND: CommandId<PriceAxisInput> = CommandId::new(PRICE_AXIS_CAPABILITY_ID);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

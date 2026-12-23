@@ -447,7 +447,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         ("chart.tape_view.set", 1, Moves, |app, _| {
             // The call moves a native tape: give the flow pane one.
             let tape = app.active_tab_mut().tape_mut();
-            assert!(tape.apply_preset("mini index regions", false));
+            assert!(tape.apply_preset("mini index regions"));
             json!({
                 "tab_id": app.runtime.tabs.active_id().to_string(),
                 "pane_id": app.active_tab().flow_pane.id.to_string(),
@@ -514,7 +514,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         // Live: each bubble row needs the tape preset or BTC's bound bubbles.
         ("orderflow.bubbles.size.set", 1, Moves, |app, _| {
             let tape = app.active_tab_mut().tape_mut();
-            assert!(tape.apply_preset("mini index regions", false));
+            assert!(tape.apply_preset("mini index regions"));
             tape.switch_layer(OrderflowSwitch::Bubbles, true);
             json!({
                 "tab_id": app.runtime.tabs.active_id().to_string(),
@@ -533,7 +533,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             let ids = btc_bubbles(app);
             // Off the factory look, so the reset moves the readback.
             let tape = app.active_tab_mut().tape_mut();
-            assert!(tape.apply_preset("dense tape", false));
+            assert!(tape.apply_preset("dense tape"));
             ids
         }),
         ("orderflow.bubbles.tick.set", 1, Stays, btc_bubbles_as_worn),

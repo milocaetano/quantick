@@ -5,7 +5,9 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 
 use super::{Cleared, KEPT_FRAMES, KeptScreen, PaintAsk, Shows};
+use crate::config::theme::OrderflowRenderStyle;
 use crate::engine::VisibleOrderflow;
+use crate::heat_profile::HeatColours;
 use crate::projection::{HeatTile, HeatmapProjection};
 use crate::{DisplayGrouping, EffectiveGrouping, GapPrimitive, HeatmapCell, RestingSide};
 
@@ -233,5 +235,43 @@ fn a_book_lost_at_the_edge_is_not_carried_past_it() {
             panic!("{row}: bar 6 was never drawn");
         };
         assert_eq!(!next.bands().is_empty(), carried, "{row}");
+    }
+}
+
+/// A colour switch hands each bar over: the same bands in other colours fade
+/// out in the colours they were drawn in, and no bar goes blank.
+#[test]
+fn a_colour_switch_fades_each_bar_in_its_own_colours() {
+    let dressed = |colours: HeatColours| {
+        let frame = frame(0..4, false);
+        let mut projection = (*frame.projection).clone();
+        projection.heat_profile = Some(colours.profile());
+        Arc::new(VisibleOrderflow {
+            projection: Arc::new(projection),
+            ..(*frame).clone()
+        })
+    };
+    let (was, now) = (
+        dressed(HeatColours::Bluish),
+        dressed(HeatColours::Colourful),
+    );
+    let bars = opens(0..4);
+    let mut screen = KeptScreen::default();
+    paint(&mut screen, (0, &bars), Some(&was));
+    paint(&mut screen, (0, &bars), Some(&now));
+    let style = OrderflowRenderStyle::default();
+    for slot in 0..4 {
+        let old = screen.fading_at(slot).expect("the old colours fade").old;
+        assert_eq!(
+            old.painting(&style).heat_profile,
+            HeatColours::Bluish.profile()
+        );
+        let Shows::Drawn(new) = screen.shows(slot) else {
+            panic!("bar {slot} went blank");
+        };
+        assert_eq!(
+            new.painting(&style).heat_profile,
+            HeatColours::Colourful.profile()
+        );
     }
 }

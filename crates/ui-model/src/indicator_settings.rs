@@ -401,6 +401,20 @@ fn finish(state: &mut State, outcome: SettingsOutcome) -> Effects {
     effects
 }
 
+/// The dialog's closing button and its hover. While a preview is pending the
+/// same button destroys work, and its name must say so (trader-ux review).
+#[must_use]
+pub fn close_words(previewed: bool) -> (&'static str, &'static str) {
+    if previewed {
+        (
+            "Discard",
+            "close and revert the chart to the applied values",
+        )
+    } else {
+        ("Close", "close without applying the current edits")
+    }
+}
+
 pub fn split_section(title: &str) -> (&str, &str) {
     title
         .split_once(": ")

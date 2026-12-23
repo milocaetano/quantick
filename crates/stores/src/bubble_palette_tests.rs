@@ -34,23 +34,13 @@ fn automatic_default_and_legacy_file_have_distinct_ownership_after_real_reload()
         colors(&config, &ResolvedTheme::default())
     );
     assert!(
-        look.apply_named_preset_with(
-            "mini index regions",
-            &mut config,
-            false,
-            &authored.orderflow
-        )
-        .unwrap()
+        look.apply_named_preset_with("mini index regions", &mut config, &authored.orderflow)
+            .unwrap()
     );
     assert_eq!(config.palette, PaletteChoice::Snapshot(authored.orderflow));
     assert!(
         !look
-            .apply_named_preset_with(
-                "mini index regions",
-                &mut config,
-                false,
-                &authored.orderflow
-            )
+            .apply_named_preset_with("mini index regions", &mut config, &authored.orderflow)
             .unwrap()
     );
     look.reload(bubble_presets::load_from(Some(path.clone())), &mut config);
@@ -217,7 +207,7 @@ fn shipped_feed_declared_looks_inherit_authored_and_manual_selection_captures_it
         assert_eq!(config.palette, PaletteChoice::Inherited, "{name}");
         assert_eq!(colors(&config, &authored), [0, 119, 82], "{name}");
         assert!(
-            look.apply_named_preset_with(name, &mut config, true, &authored.orderflow)
+            look.apply_named_preset_with(name, &mut config, &authored.orderflow)
                 .unwrap()
         );
         assert_eq!(
