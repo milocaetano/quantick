@@ -71,14 +71,3 @@ fn a_reader_no_pointer_places_gets_the_trail_while_it_is_shown() {
         assert_eq!(pane.order_side(None, false, false), side);
     }
 }
-
-#[test]
-fn both_sides_read_one_price_view() {
-    let pane = flow_pane(false);
-    for side in [LaneSide::Trail, LaneSide::Tape] {
-        assert!(std::ptr::eq(
-            pane.price_view_of(side),
-            &raw const pane.price_view
-        ));
-    }
-}

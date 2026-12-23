@@ -825,9 +825,8 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         })
     }
 
-    /// The price view `side` is read and drawn on. Both share one for now;
-    /// every price a pointer reads goes through here with the side
-    /// `quantick_chart::pane_split::side_at` answers.
+    /// The price view of `side`; both share one for now. A pointer reads the side
+    /// `quantick_chart::pane_split::side_at` answers, a drawing always the trail.
     #[must_use]
     pub fn price_view_of(&self, side: LaneSide) -> &PriceView {
         match side {

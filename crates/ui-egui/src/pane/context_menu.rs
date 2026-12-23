@@ -145,11 +145,9 @@ pub(super) struct ContextPress {
 }
 
 impl ContextPress {
-    /// Resolve a right-click at `position`: the price under it, the tape
-    /// flag, the drawing, and one placing point per declaring tool. `None`
-    /// when the click is off the candles or they have no scale yet — the
-    /// paper lines and the right-click price live on the candles only: an
-    /// order is a price, not a value on someone's oscillator.
+    /// Resolve a right-click at `position` on the chart: the price under it on
+    /// its side's `scale`, the tape flag, the drawing, and one placing point
+    /// per declaring tool. `None` without a price band.
     pub(super) fn resolve(
         position: egui::Pos2,
         (side, scale): (LaneSide, PriceScale),
