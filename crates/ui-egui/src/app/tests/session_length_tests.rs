@@ -567,10 +567,10 @@ impl AppRig {
         assert!(
             app.active_tab_mut()
                 .tape_mut()
-                .apply_preset("dense tape btc", false),
-            "the dense preset puts a lane on screen"
+                .edit_config(quantick_session::pane_flow::test_support::wear_prints),
+            "print bubbles beside a lane"
         );
-        // A bubble is labelled only past a radius, and the preset sizes radii
+        // A bubble is labelled only past a radius, and this look sizes radii
         // against the session's print scale (`VisibleP99`), so the two
         // sessions would label different shares of the same window's
         // bubbles: work that tracks the picture, not the session's length.
@@ -580,7 +580,7 @@ impl AppRig {
                 config.bubbles.size_reference = BubbleSizeReference::Fixed;
                 config.bubbles.size_reference_quantity = FIXED_BUBBLE_REFERENCE;
             }),
-            "the dense preset sizes bubbles on the session's scale"
+            "this look sizes bubbles on the session's scale"
         );
         app.active_tab_mut()
             .flow_pane

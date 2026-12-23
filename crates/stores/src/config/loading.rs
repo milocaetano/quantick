@@ -137,6 +137,7 @@ pub(super) fn parse(
         source: source.clone(),
         message: message.to_string(),
     })?;
+    crate::removed_looks::redirect_declared_looks(&mut config);
     Ok(config)
 }
 

@@ -10,21 +10,17 @@ fn resolved(bubbles: &BubbleStyle) -> (Palette<Rgba>, BubbleColors<Rgba>) {
     (palette, colors)
 }
 
-/// An untouched side keeps the theme's colour, and the trail follows the
-/// front unless it is overridden itself.
+/// An untouched side keeps the theme's colour.
 #[test]
-fn colours_fall_back_to_the_theme_and_the_trail_follows_the_front() {
+fn colours_fall_back_to_the_theme() {
     let (palette, default) = resolved(&BubbleStyle::default());
     assert_eq!((default.buy, default.sell), (palette.buy, palette.sell));
-    assert_eq!(default.trail, palette.consumption);
     let (palette, overridden) = resolved(&BubbleStyle {
         buy_color: Some([1, 2, 3]),
-        front_color: Some([9, 9, 9]),
         ..BubbleStyle::default()
     });
     assert_eq!(overridden.buy, [1, 2, 3, 255]);
     assert_eq!(overridden.sell, palette.sell);
-    assert_eq!(overridden.trail, [9, 9, 9, 255]);
 }
 
 /// The crown is its own side's colour pushed toward white, never a third

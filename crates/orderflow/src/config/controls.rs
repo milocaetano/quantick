@@ -53,15 +53,5 @@ pub const HALO_STRENGTH_RANGE: RangeInclusive<f32> = 0.0..=0.6;
 pub const DETAIL_MIN_RADIUS_RANGE: RangeInclusive<f32> = 0.0..=20.0;
 /// Radius domain below which a print is unreadable alone, in pixels.
 pub const READABLE_MIN_RADIUS_RANGE: RangeInclusive<f32> = 0.0..=24.0;
-/// Consumption-front width domain, in pixels.
-pub const FRONT_WIDTH_RANGE: RangeInclusive<f32> = 0.5..=10.0;
-/// Consumption-front length domain, in multiples of the bubble radius.
-pub const FRONT_LENGTH_SCALE_RANGE: RangeInclusive<f32> = 0.5..=6.0;
-/// Impact-ring width domain, in pixels.
-pub const IMPACT_RING_WIDTH_RANGE: RangeInclusive<f32> = 0.5..=6.0;
-/// Consumption-trail length domain, in pixels; zero draws no trail.
-pub const TRAIL_LENGTH_RANGE: RangeInclusive<f32> = 0.0..=80.0;
-/// Consumption-trail opacity domain, as alpha.
-pub const TRAIL_OPACITY_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 /// Label-from radius domain, in pixels.
 pub const LABEL_MIN_RADIUS_RANGE: RangeInclusive<f32> = 4.0..=48.0;

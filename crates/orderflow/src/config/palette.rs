@@ -177,7 +177,6 @@ impl PaletteChoice {
         super::theme::ThemeBubbleRgb {
             buy: rgb(p.buy),
             sell: rgb(p.sell),
-            front: rgb(p.consumption),
             text: rgb(p.bubble_text),
         }
     }

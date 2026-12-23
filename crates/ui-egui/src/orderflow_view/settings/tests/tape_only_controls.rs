@@ -444,8 +444,7 @@ fn fixed_native_size_control_edits_the_drawn_reference_and_preserves_grouping() 
         view.config.bubbles.size_reference = BubbleSizeReference::Fixed;
         view.config.bubbles.size_reference_quantity = 8.0;
         let tick = quantick_orderflow::TickBubbleStyle {
-            reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
-            ..quantick_orderflow::TickBubbleStyle::fixed(1.0)
+            ..quantick_orderflow::TickBubbleStyle::at_least(1.0)
         };
         view.config.volume_dots.tick_bubbles = Some(tick);
         let before = view.config.clone();

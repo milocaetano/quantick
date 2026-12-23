@@ -1,7 +1,7 @@
 //! Portable order-flow render choices and theme colour arithmetic.
 
 pub use super::palette::PaletteChoice;
-use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle};
+use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle, finite_clamp};
 use crate::HeatRamp as _;
 pub use crate::constants::{HEAT_LEVELS, PRESENCE_INTENSITY};
 use quantick_orderbook::BookSide;
@@ -213,7 +213,6 @@ impl OrderflowRenderStyle {
 pub struct ThemeBubbleRgb {
     pub buy: [u8; 3],
     pub sell: [u8; 3],
-    pub front: [u8; 3],
     pub text: [u8; 3],
 }
 
@@ -224,7 +223,6 @@ pub fn theme_bubble_rgb(theme: HeatmapTheme) -> ThemeBubbleRgb {
     ThemeBubbleRgb {
         buy: rgb(palette.buy),
         sell: rgb(palette.sell),
-        front: rgb(palette.consumption),
         text: rgb(palette.bubble_text),
     }
 }
@@ -397,14 +395,6 @@ pub fn finite_unit(value: f32) -> f32 {
         value.clamp(0.0, 1.0)
     } else {
         0.0
-    }
-}
-
-fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
-    if value.is_finite() {
-        value.clamp(low, high)
-    } else {
-        fallback.clamp(low, high)
     }
 }
 

@@ -1,24 +1,6 @@
 use super::*;
 use serde_json::json;
 
-/// Test agent D3: peak spheres imply zoom regions, and the readback says so
-/// even for a look whose own zoom switch is off.
-#[test]
-fn peak_spheres_read_back_with_their_zoom_regions() {
-    let style = quantick_orderflow::TickBubbleStyle {
-        peak_spheres: Some(true),
-        ..quantick_orderflow::TickBubbleStyle::fixed(1.0)
-    };
-    assert!(!style.zoom_regions);
-    let snapshot = TickBubblesSnapshot::from(style);
-    assert!(snapshot.peak_spheres && snapshot.zoom_regions);
-    let off = TickBubblesSnapshot::from(quantick_orderflow::TickBubbleStyle {
-        peak_spheres: None,
-        ..style
-    });
-    assert!(!off.zoom_regions);
-}
-
 #[test]
 fn preset_is_required_and_nullable() {
     let base = json!({"tab_id": "1", "pane_id": "2"});
@@ -34,21 +16,19 @@ fn preset_is_required_and_nullable() {
         None
     );
     let mut named = base;
-    named["preset"] = json!("Binance BTC Spot spheres");
+    named["preset"] = json!("Crypto default");
     assert_eq!(
         serde_json::from_value::<TickBubblesInput>(named)
             .unwrap()
             .preset
             .as_deref(),
-        Some("Binance BTC Spot spheres")
+        Some("Crypto default")
     );
     let schema = quantick_control::schema::generated_schema::<TickBubblesInput>();
     assert_eq!(schema["required"], json!(["tab_id", "pane_id", "preset"]));
     let mut tuned = json!({"tab_id": "1", "pane_id": "2", "preset": "p"});
-    tuned["peak_spheres"] = json!(true);
     tuned["opacity"] = json!("0.6");
     let tuned = serde_json::from_value::<TickBubblesInput>(tuned).unwrap();
-    assert_eq!(tuned.peak_spheres, Some(true));
     assert_eq!(
         tuned.opacity.as_ref().map(CanonicalDecimal::as_str),
         Some("0.6")
@@ -57,4 +37,20 @@ fn preset_is_required_and_nullable() {
         schema["properties"]["preset"]["type"],
         json!(["string", "null"])
     );
+}
+
+/// Peak spheres are gone: every value of the switch is refused by name, and
+/// the schema still publishes it as retired.
+#[test]
+fn a_call_that_sends_peak_spheres_is_refused_by_name() {
+    for value in [json!(true), json!(false), json!(null), json!("yes")] {
+        let call = json!({"tab_id": "1", "pane_id": "2", "preset": "p", "peak_spheres": value});
+        let error = serde_json::from_value::<TickBubblesInput>(call).unwrap_err();
+        assert!(
+            error.to_string().contains("unknown field `peak_spheres`"),
+            "{error}"
+        );
+    }
+    let schema = quantick_control::schema::generated_schema::<TickBubblesInput>();
+    assert_eq!(schema["properties"]["peak_spheres"]["x-retired"], json!(true));
 }

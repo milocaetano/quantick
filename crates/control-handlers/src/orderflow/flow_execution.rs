@@ -72,9 +72,8 @@ pub enum FlowExecutionDisplayPolicy {
     /// brighten gradually up to the reference. Display separation never promotes
     /// a small region. Oversized opening regions keep their faint treatment.
     VolumeWeightedWithDimContext,
-    /// Peak spheres: every mass is drawn, its radius by rank among the
-    /// visible masses (`scale_basis` `ranked_visible_masses`), labels on the
-    /// top fifth; no mass is held back as dim context.
+    /// The removed peak spheres' policy, retained for previously captured
+    /// snapshots; no frame reports it.
     RankedPeakMasses,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -85,8 +84,8 @@ pub enum FlowExecutionScaleBasis {
     VisibleOrdinaryRegionMax,
     OpeningOnlyFallback,
     TypedReference,
-    /// Peak spheres: radius by rank among the visible masses; the frame's
-    /// notes name how many and from which quantity labels are drawn.
+    /// The removed peak spheres' scale, retained for previously captured
+    /// snapshots; no frame reports it.
     RankedVisibleMasses,
 }
 impl From<FlowScaleBasis> for FlowExecutionScaleBasis {
@@ -96,9 +95,7 @@ impl From<FlowScaleBasis> for FlowExecutionScaleBasis {
             FlowScaleBasis::VisibleRegionMax => Self::VisibleRegionMax,
             FlowScaleBasis::VisibleOrdinaryRegionMax => Self::VisibleOrdinaryRegionMax,
             FlowScaleBasis::OpeningOnlyFallback => Self::OpeningOnlyFallback,
-            FlowScaleBasis::TypedReference => Self::TypedReference,
             FlowScaleBasis::VisibleRegionMaxWithFloor => Self::VisibleRegionMax,
-            FlowScaleBasis::RankedVisibleMasses { .. } => Self::RankedVisibleMasses,
         }
     }
 }
@@ -106,7 +103,7 @@ impl From<FlowScaleBasis> for FlowExecutionScaleBasis {
 impl FlowExecutionScaleBasis {
     fn for_frame(frame: &FlowTapeFrame) -> Self {
         if frame.scale_basis == FlowScaleBasis::VisibleRegionMaxWithFloor {
-            if frame.effective_reference == frame.view.reference.typed() {
+            if frame.effective_reference == frame.view.reference.floor() {
                 return Self::TypedReference;
             }
             if frame.opening_exclusion_effective {
@@ -158,8 +155,7 @@ pub struct FlowExecutionMark {
     pub buy_quantity: CanonicalDecimal,
     pub sell_quantity: CanonicalDecimal,
     pub trade_count: WireU64,
-    /// Actual painted circle radius: gross quantity determines its area, or
-    /// under `ranked_peak_masses` its rank among the visible masses does.
+    /// Actual painted circle radius: gross quantity determines its area.
     pub radius_px: CanonicalDecimal,
     /// Radius of a disc with the same area as the buy sector; not a separate painted disc.
     pub buy_radius_px: CanonicalDecimal,
@@ -207,19 +203,11 @@ impl From<(&FlowTapeFrame, FlowProgress)> for FlowExecutionSnapshot {
             clip_right: canonical_decimal(frame.view.clip_right),
             first_slot: wire_usize(frame.view.first_slot),
             end_slot: wire_usize(frame.view.end_slot),
-            scale_mode: match frame.view.reference {
-                FlowReference::VisibleRegions => FlowExecutionScaleMode::VisibleRegions,
-                FlowReference::Typed(_) => FlowExecutionScaleMode::Typed,
-                FlowReference::VisibleRegionsAtLeast(_) => FlowExecutionScaleMode::VisibleRegions,
-            },
+            scale_mode: FlowExecutionScaleMode::VisibleRegions,
             scale_basis: FlowExecutionScaleBasis::for_frame(frame),
-            typed_reference: frame.view.reference.typed().map(canonical_decimal),
+            typed_reference: frame.view.reference.floor().map(canonical_decimal),
             effective_reference: frame.effective_reference.map(canonical_decimal),
-            display_policy: if frame.view.region.divides_at_peaks() {
-                FlowExecutionDisplayPolicy::RankedPeakMasses
-            } else {
-                FlowExecutionDisplayPolicy::VolumeWeightedWithDimContext
-            },
+            display_policy: FlowExecutionDisplayPolicy::VolumeWeightedWithDimContext,
             large_region_threshold: frame.large_region_threshold().map(canonical_decimal),
             opening_exclusion_effective: frame.opening_exclusion_effective,
             radius_limit_px: canonical_decimal(

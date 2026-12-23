@@ -190,10 +190,10 @@ default_symbols = ["WINFUT", "WINZ26"]
         .iter_mut()
         .find(|feed| feed.id == "cedro-crystal")
         .expect("registered plugin feed");
-    configured.bubble_preset = Some("dense tape".to_string());
+    configured.bubble_preset = Some("Crypto default".to_string());
     let win = config.bubble_asset("cedro-crystal", "WINZ26");
     assert_eq!(win.key, "WINZ26");
-    assert_eq!(win.preset.as_deref(), Some("dense tape"));
+    assert_eq!(win.preset.as_deref(), Some("Crypto default"));
     assert!(win.mode.is_none());
 
     assert!(

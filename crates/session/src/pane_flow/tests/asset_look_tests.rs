@@ -97,20 +97,13 @@ fn whole_preset_api_commits_the_changed_configuration_to_the_actual_worker() {
         view.published().health.config_revision
     }
     let before = revision(&mut view);
-    assert!(
-        view.apply_named_preset("Binance BTC perpetual spheres", true)
-            .unwrap()
-    );
+    assert!(view.apply_named_preset("Crypto default", true).unwrap());
     assert!(
         revision(&mut view) > before,
         "API commit reaches the worker"
     );
     let after = revision(&mut view);
-    assert!(
-        !view
-            .apply_named_preset("Binance BTC perpetual spheres", true)
-            .unwrap()
-    );
+    assert!(!view.apply_named_preset("Crypto default", true).unwrap());
     assert_eq!(
         revision(&mut view),
         after,

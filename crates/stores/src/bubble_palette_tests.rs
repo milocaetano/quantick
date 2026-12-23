@@ -63,11 +63,11 @@ fn automatic_default_and_legacy_file_have_distinct_ownership_after_real_reload()
         colors(&legacy, &authored),
         colors(&legacy, &ResolvedTheme::default())
     );
-    // Authored shipped RGB is never normalized away.
+    // Authored RGB is never normalized away.
+    let text = "[[presets]]\nname = 'own'\n[presets.bubbles]\nfront_color = [255, 246, 205]\n";
+    let own = bubble_presets::parse(text).unwrap();
     assert_eq!(
-        bubble_presets::embedded()
-            .get("consumption focus")
-            .map(|p| p.bubbles.front_color),
+        own.get("own").map(|p| p.bubbles.front_color),
         Some(Some([255, 246, 205]))
     );
 }
@@ -203,13 +203,7 @@ fn shipped_feed_declared_looks_inherit_authored_and_manual_selection_captures_it
         assert_eq!(settings.look.name, expected);
         assert_eq!(settings.look.palette, PaletteChoice::Inherited);
     }
-    for name in [
-        "Crypto default",
-        "Binance BTC Spot spheres",
-        "Binance BTC perpetual spheres",
-        "live lane pie",
-        "mini index regions",
-    ] {
+    for name in ["Crypto default", "mini index regions"] {
         let mut config = HeatmapConfig::default();
         let mut look =
             BubbleLook::open((presets.clone(), PresetSource::Embedded, None), &mut config);

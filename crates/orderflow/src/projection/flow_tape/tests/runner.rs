@@ -20,7 +20,7 @@ fn request(end: usize) -> FlowRequest {
         opening_windows: Vec::new(),
         opening_ordinals: Vec::new(),
         view: FlowTapeView {
-            reference: FlowReference::Typed(900.into()),
+            reference: FlowReference::VisibleRegionsAtLeast(900.into()),
             radius_limit: 7.0,
             merge_support_radius: 12.0,
             exclude_opening: true,

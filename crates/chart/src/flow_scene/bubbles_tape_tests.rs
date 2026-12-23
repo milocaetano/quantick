@@ -65,7 +65,6 @@ fn stable_native_style(spheres: bool) -> OrderflowRenderStyle {
     style.live_lane.stable_size = true;
     style.bubbles.max_radius = 15.0;
     style.bubbles.outline_width = 0.0;
-    style.bubbles.show_impact_ring = false;
     style.bubbles.size_reference = BubbleSizeReference::Fixed;
     style.bubbles.size_reference_quantity = 8.0;
     if spheres {

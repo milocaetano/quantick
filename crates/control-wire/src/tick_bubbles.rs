@@ -22,9 +22,11 @@ crate::define_capability! {
         #[serde(deserialize_with = "Option::deserialize")]
         #[schemars(schema_with = "nullable_string")]
         pub preset: Option<String>,
-        /// Divide the preset's zoom regions at the peaks of their volume profile
-        /// (true) or not (false); omitted keeps the preset's own. Needs a preset.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Retired with peak spheres: a call that sends it is refused.
+        // Published in version 1, so the schema keeps it, marked, while no
+        // call can carry it (control contract section 2.2).
+        #[serde(default, deserialize_with = "refuse_peak_spheres", skip_serializing_if = "Option::is_none")]
+        #[schemars(extend("deprecated" = true, "x-retired" = true))]
         pub peak_spheres: Option<bool>,
         /// Sphere fill opacity, a canonical decimal from 0.05 to 1; omitted keeps
         /// the preset's own. Needs a preset.
@@ -41,7 +43,7 @@ crate::define_capability! {
     spec: TICK_BUBBLES = {
         module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         title: "Set tick chart sphere preset",
-        description: "Applies only a named tick-chart sphere calibration to a tick pane whose asset the feed config switches an asset mode on for (symbol_asset_modes). Read available names from orderflow.bubbles.tick_presets. A null preset restores regional FLOW on any pane, whatever put the spheres on. Optional peak_spheres and opacity tune the named preset as the settings panel does (omitted keeps what the pane wears of that preset, else the preset's own; refused with a null preset); peak spheres divide zoom regions, so the readback reports zoom_regions true with them. Tape sizing, colors, grouping and source settings are preserved. Changes follow the asset save switch and are read back in orderflow.bubbles.tick_bubbles. The Bubbles layer must be enabled to draw the selected style.",
+        description: "Applies only a named tick-chart sphere calibration to a tick pane whose asset the feed config switches an asset mode on for (symbol_asset_modes). Read available names from orderflow.bubbles.tick_presets. A null preset restores regional FLOW on any pane, whatever put the spheres on. Optional opacity tunes the named preset as the settings panel does (omitted keeps what the pane wears of that preset, else the preset's own; refused with a null preset). Tape sizing, colors, grouping and source settings are preserved. Changes follow the asset save switch and are read back in orderflow.bubbles.tick_bubbles. The Bubbles layer must be enabled to draw the selected style.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "Stable tab and pane IDs and preset names are validated, and one rule shared with the settings picker (a tick chart and the asset's config mode) is asked, before any edit. Repeating a selection is a no-op.",
@@ -74,6 +76,12 @@ crate::define_capability! {
     documents: [],
 }
 
+/// Refuse the removed switch as a name this call does not know.
+fn refuse_peak_spheres<'de, D: serde::Deserializer<'de>>(_: D) -> Result<Option<bool>, D::Error> {
+    let known = &["tab_id", "pane_id", "preset", "opacity"];
+    Err(serde::de::Error::unknown_field("peak_spheres", known))
+}
+
 /// A string or null that has to be present: `Option<String>` alone reads
 /// as optional to both serde and schemars.
 fn nullable_string(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -90,13 +98,12 @@ pub struct TickBubblesSnapshot {
     #[serde(default)]
     pub viewport_scale: Option<ViewportBubbleScaleSnapshot>,
     /// Spheres merge inside whole candles chosen by the zoom, not one second
-    /// of market time; the frame's `region_candles` says how many. True
-    /// whenever `peak_spheres` is, which divides those same regions.
+    /// of market time; the frame's `region_candles` says how many.
     #[serde(default)]
     pub zoom_regions: bool,
-    /// Each zoom region is divided at the peaks of its volume-by-price
-    /// profile: one sphere per peak, sized by rank among the spheres in view.
+    /// Retired with peak spheres: always false.
     #[serde(default)]
+    #[schemars(extend("deprecated" = true, "x-retired" = true))]
     pub peak_spheres: bool,
     pub max_radius: String,
     pub label_min_radius: String,
@@ -115,15 +122,10 @@ impl From<quantick_orderflow::TickBubbleStyle> for TickBubblesSnapshot {
     fn from(style: quantick_orderflow::TickBubbleStyle) -> Self {
         Self {
             reference_quantity: style.reference_quantity.to_string(),
-            reference_mode: match style.reference_mode {
-                quantick_orderflow::TickReferenceMode::Fixed => TickBubbleReferenceMode::Fixed,
-                quantick_orderflow::TickReferenceMode::VisibleMax => {
-                    TickBubbleReferenceMode::VisibleMax
-                }
-            },
+            reference_mode: TickBubbleReferenceMode::VisibleMax,
             viewport_scale: style.viewport_scale.map(Into::into),
-            zoom_regions: style.zoom_regions || style.peaks(),
-            peak_spheres: style.peaks(),
+            zoom_regions: style.zoom_regions,
+            peak_spheres: false,
             max_radius: style.max_radius.to_string(),
             label_min_radius: style.label_min_radius.to_string(),
             opacity: style.opacity.to_string(),

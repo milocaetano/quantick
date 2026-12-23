@@ -4,13 +4,8 @@ use quantick_orderflow::projection::TapeBubbleDisplay;
 
 fn adaptive_recording(name: &str, csv: &str) -> Recording {
     let mut recording = Recording::new(name, csv);
-    let preset = if name.starts_with("spot") {
-        "Binance BTC Spot spheres"
-    } else {
-        "Binance BTC perpetual spheres"
-    };
     recording.config.bubbles.viewport_scale = bubble_presets::embedded()
-        .get(preset)
+        .get("Crypto default")
         .unwrap()
         .bubbles
         .viewport_scale;

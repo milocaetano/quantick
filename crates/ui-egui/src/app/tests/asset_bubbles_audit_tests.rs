@@ -293,7 +293,7 @@ const EDITS: &[Edit] = &[
             assert!(
                 app.active_tab_mut()
                     .tape_mut()
-                    .apply_preset("dense tape", false)
+                    .apply_preset("Crypto default", false)
             )
         },
         presets: Presets::Untouched,
@@ -313,7 +313,7 @@ const EDITS: &[Edit] = &[
         name: "the presets file edited by hand, reloaded",
         apply: |app, presets| {
             let mut edited = embedded();
-            "dense tape".clone_into(&mut edited.active);
+            "Crypto default".clone_into(&mut edited.active);
             let path = presets.with_file_name(HAND_EDITED);
             quantick_stores::bubble_presets::save_to(path.clone(), &edited).expect("a hand edit");
             app.active_tab_mut()
@@ -339,7 +339,7 @@ const EDITS: &[Edit] = &[
         apply: |app, _| {
             panel_value(app);
             let tape = app.active_tab_mut().tape_mut();
-            for name in ["Crypto default", "mini index regions", "live lane pie"] {
+            for name in ["Crypto default", "mini index regions"] {
                 tape.set_preset_name_draft_for_test(name);
                 tape.press_save_preset_for_test(refused(name));
                 tape.press_delete_preset_for_test(refused(name));
@@ -352,11 +352,12 @@ const EDITS: &[Edit] = &[
         name: "a preset no asset opens on, deleted",
         apply: |app, presets| {
             let tape = app.active_tab_mut().tape_mut();
-            tape.set_preset_name_draft_for_test("3d spheres");
+            tape.set_preset_name_draft_for_test("spare look");
+            tape.press_save_preset_for_test(writer(presets));
             tape.press_delete_preset_for_test(writer(presets));
         },
         presets: Presets::Written,
-        moves_win: false,
+        moves_win: true,
     },
     Edit {
         name: "the tape's opening scale, by control call",

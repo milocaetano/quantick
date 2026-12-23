@@ -41,12 +41,12 @@ fn tick_spheres_need_a_tick_chart_and_the_asset_mode_but_anyone_may_drop_them() 
             };
             assert_eq!(pane.may_choose(), tick_chart && asset_mode);
             assert_eq!(
-                pane.admit(Some("Binance BTC Spot spheres")).is_ok(),
+                pane.admit(Some("Crypto default")).is_ok(),
                 tick_chart && asset_mode,
                 "{pane:?}"
             );
             assert!(pane.admit(None).is_ok(), "{pane:?}");
-            let presets = vec!["Binance BTC Spot spheres".to_owned()];
+            let presets = vec!["Crypto default".to_owned()];
             let offered = pane.offered(presets.clone(), false);
             assert_eq!(offered, pane.may_choose().then(|| presets.clone()));
             let wearing = pane.offered(presets.clone(), true);

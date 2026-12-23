@@ -50,7 +50,7 @@ fn candle_aggression_switched_on_win_stays_with_win() {
     assert_eq!(asset.key(), "WDOX26");
     assert_eq!(
         look(&app).name,
-        "live lane pie",
+        "mini index regions",
         "an unlisted roll wears its tab feed's look"
     );
 }

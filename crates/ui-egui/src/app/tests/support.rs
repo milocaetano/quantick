@@ -109,8 +109,26 @@ pub(super) fn with_config<R>(
     f(tab, config)
 }
 
+/// Both symbols saved on a look without a native tape, in this test's home:
+/// a test turns one on. A home that already holds assets keeps them.
+fn file_prints_look() {
+    use quantick_stores::bubble_assets::{ASSETS_FILE, AssetBubbles, AssetBubblesFile, save_to};
+    let path = crate::store_home::path(ASSETS_FILE);
+    if path.exists() {
+        return;
+    }
+    let look = quantick_session::pane_flow::test_support::prints_look();
+    let mut file = AssetBubblesFile::default();
+    for symbol in ["TESTUSDT", "ETHUSDT"] {
+        file.assets
+            .insert(symbol.to_owned(), AssetBubbles::declared(&look, false));
+    }
+    save_to(&path, &file).expect("the test home takes the assets file");
+}
+
 /// A minimal one-feed, two-symbol config for the app tests.
 pub(super) fn test_config() -> AppConfig {
+    file_prints_look();
     AppConfig::with_feeds(
         "binance",
         "TESTUSDT",
@@ -123,8 +141,6 @@ pub(super) fn test_config() -> AppConfig {
                 max_connecting_ms: i64::MAX,
                 ..Default::default()
             },
-            // No native tape until a test turns one on.
-            bubble_preset: Some("dense tape".to_owned()),
             ..FeedConfig::new(
                 "binance",
                 "Binance",

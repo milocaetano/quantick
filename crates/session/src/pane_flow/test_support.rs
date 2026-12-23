@@ -3,8 +3,9 @@
 //! (`test-support`); nothing shipping builds it.
 use quantick_backpressure::progress::WorkerProgress;
 use quantick_backpressure::worker::test_threads::TestThreads;
+use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookWorker;
-use quantick_stores::bubble_presets::{PresetSource, embedded};
+use quantick_stores::bubble_presets::{BubblePreset, PresetSource, embedded};
 
 use super::OrderflowPane;
 
@@ -19,8 +20,20 @@ pub fn pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
 #[must_use]
 pub fn print_pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
     let mut pane = pane_on(symbol);
-    assert!(pane.apply_preset("dense tape", false));
+    assert!(pane.edit_config(wear_prints));
     pane
+}
+
+/// A look a trader could save himself: print bubbles on the ordinary tape, no
+/// dots and no tape of its own.
+#[must_use]
+pub fn prints_look() -> BubblePreset {
+    BubblePreset::capture("my prints", &HeatmapConfig::default())
+}
+
+/// Put [`prints_look`] on `config`, as a hand edit of its settings.
+pub fn wear_prints(config: &mut HeatmapConfig) {
+    prints_look().apply_to(config);
 }
 
 /// A pane on `BTCUSDT`.

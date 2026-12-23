@@ -216,10 +216,7 @@ fn tick_tuning(input: &TickBubblesInput) -> Result<TickTuning, ControlError> {
                 })
         })
         .transpose()?;
-    let tuning = TickTuning {
-        peak_spheres: input.peak_spheres,
-        opacity,
-    };
+    let tuning = TickTuning { opacity };
     if input.preset.is_none() && tuning != TickTuning::default() {
         return Err(crate::invalid(SphereRefusal::NoNamedPreset.reason()));
     }

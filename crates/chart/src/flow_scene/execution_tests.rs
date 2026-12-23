@@ -52,12 +52,7 @@ const AREA: [[f32; 2]; 2] = [[0.0, 0.0], [400.0, 300.0]];
 
 #[test]
 fn a_placed_label_is_centred_on_its_sphere_in_the_configured_font() {
-    let placed = place_labels(
-        vec![label("123.4", [100.0, 90.0], 60.0)],
-        AREA,
-        &Fixed,
-        false,
-    );
+    let placed = place_labels(vec![label("123.4", [100.0, 90.0], 60.0)], AREA, &Fixed);
     assert_eq!(placed.len(), 1, "a roomy sphere carries its quantity");
     let font = label_font_px(60.0);
     let [w, h] = Fixed.measure("123.4", FontRole::ChartLabel, font);
@@ -70,24 +65,12 @@ fn a_placed_label_is_centred_on_its_sphere_in_the_configured_font() {
 }
 
 #[test]
-fn a_fifteen_pixel_peak_sphere_carries_its_compact_quantity() {
-    let compact = crate::flow_words::labels::format_quantity_compact(86_307.into());
-    let placed = place_labels(
-        vec![label(&compact, [200.0, 150.0], 15.1)],
-        AREA,
-        &Fixed,
-        true,
-    );
-    assert_eq!(placed.len(), 1, "{compact} fits a 15.1 px sphere");
-}
-
-#[test]
 fn colliding_labels_never_overlap_and_off_screen_ones_are_skipped() {
     let labels = (0..12)
         .map(|index| label("12.8K", [200.0 + index as f32 * 9.0, 150.0], 30.0))
         .chain([label("9.9K", [2.0, 150.0], 30.0)])
         .collect();
-    let placed = place_labels(labels, AREA, &Fixed, false);
+    let placed = place_labels(labels, AREA, &Fixed);
     assert!(placed.len() < 12, "the crowd thins out");
     assert!(
         placed.iter().all(|(at, _)| at[0] >= 0.0),
