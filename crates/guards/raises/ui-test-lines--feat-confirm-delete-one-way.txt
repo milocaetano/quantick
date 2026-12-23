@@ -1,0 +1,3 @@
+# The shared inline confirm row is a window widget: its safe default (Enter and Esc keep, only the
+# delete button deletes) can be pinned nowhere but here.
+crates/ui-egui +15
