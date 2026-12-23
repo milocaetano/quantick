@@ -20,6 +20,10 @@ fn request(first_bar_index: usize) -> ProjectionRequest {
     }
 }
 
+fn layout(first_bar_index: usize) -> BookCommand {
+    BookCommand::Project(Box::new(request(first_bar_index).into()))
+}
+
 fn print() -> BookCommand {
     BookCommand::Trade(Trade {
         agg_id: 1,
@@ -32,9 +36,9 @@ fn print() -> BookCommand {
 
 #[test]
 fn the_newest_layout_replaces_a_parked_layout() {
-    let mut older = BookCommand::Project(request(1));
-    assert!(fold_parked(&mut older, BookCommand::Project(request(7))).is_none());
-    assert!(matches!(&older, BookCommand::Project(r) if r.first_bar_index == 7));
+    let mut older = layout(1);
+    assert!(fold_parked(&mut older, layout(7)).is_none());
+    assert!(matches!(&older, BookCommand::Project(r) if r.leading() == Some(&request(7))));
 }
 
 #[test]
@@ -44,8 +48,8 @@ fn prints_depth_and_configuration_keep_their_place() {
         fold_parked(&mut older, print()).is_some(),
         "prints never fold"
     );
-    assert!(fold_parked(&mut older, BookCommand::Project(request(1))).is_some());
-    let mut layout = BookCommand::Project(request(1));
+    assert!(fold_parked(&mut older, layout(1)).is_some());
+    let mut layout = layout(1);
     assert!(
         fold_parked(&mut layout, print()).is_some(),
         "a print after a layout"
