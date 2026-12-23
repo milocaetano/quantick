@@ -7,7 +7,7 @@ use eframe::egui;
 use quantick_chart::flow_words::health_words::{BOOK_NOW_HOVER, BookHealthWords};
 use quantick_orderflow::config::theme::PaletteChoice;
 use quantick_orderflow::engine::BookPublished;
-use quantick_orderflow::{DisplayGrouping, HeatColours, HeatModel, HeatmapConfig, IntensityMode};
+use quantick_orderflow::{DisplayGrouping, HeatmapConfig, IntensityMode};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
 
@@ -31,7 +31,7 @@ fn choice<T: PartialEq, L: Into<egui::WidgetText>>(
         });
 }
 
-/// Colours, colour theme, display grouping, brightness and quiet-liquidity gamma.
+/// The palette, display grouping, brightness and quiet-liquidity gamma.
 pub(super) struct LiquidityRangesSection<'a> {
     pub(super) config: &'a mut HeatmapConfig,
 }
@@ -41,19 +41,9 @@ impl LiquidityRangesSection<'_> {
         let config = self.config;
         panel_chrome::caption(ui, "liquidity ranges");
         ui.horizontal(|ui| {
-            let shown = config.heat_colours_label();
-            let colours = HeatColours::ALL.iter().map(|&it| (Some(it), it.label()));
-            choice(ui, "colours", shown, &mut config.heat_colours, colours);
-            let mut model = config.heat_model();
-            let models = HeatModel::ALL.map(|it| (it, it.label()));
-            choice(ui, "model", model.label(), &mut model, models);
-            config.set_heat_model(model);
-        });
-        ui.small(config.heat_model().words());
-        ui.horizontal(|ui| {
             let (shown, themes) = (config.palette.label(), PaletteChoice::SELECTABLE);
             let themes = themes.into_iter().map(|it| (it, it.label()));
-            choice(ui, "theme", shown, &mut config.palette, themes);
+            choice(ui, "palette", shown, &mut config.palette, themes);
         });
         ui.horizontal(|ui| {
             let (value, choices) = (&mut config.display_grouping, DisplayGrouping::choices());

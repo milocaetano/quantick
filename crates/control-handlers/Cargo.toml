@@ -41,6 +41,8 @@ quantick-orderflow = { path = "../orderflow" }
 quantick-paper = { path = "../paper" }
 # The recorded session the replay scope describes.
 quantick-replay = { path = "../replay" }
+# What `script.check` reads in a source without running it.
+quantick-script-lint = { path = "../script-lint" }
 # The tab session the History press and its cancel are acts of: the handler
 # picks the act and judges the session's answer.
 quantick-session = { path = "../session" }

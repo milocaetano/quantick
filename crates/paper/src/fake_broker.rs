@@ -22,6 +22,9 @@ pub struct Script {
     pub link: Option<LinkState>,
     pub said: Vec<VenueEvent>,
     pub tickets: BTreeMap<OrderId, u64>,
+    /// The time told before a drain, and the one known at each print.
+    pub clock: Option<i64>,
+    pub prints_at: Vec<Option<i64>>,
     /// Every time the desk handed the venue, and what it says then.
     pub ticked: Vec<i64>,
     pub on_tick: Vec<VenueEvent>,
@@ -85,7 +88,9 @@ impl TradingVenue for FakeBroker {
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         // As the MetaTrader venue does: a print drains what the broker said.
         let mut events = self.fill_print(trade);
-        events.append(&mut self.script.borrow_mut().said);
+        let script = &mut *self.script.borrow_mut();
+        script.prints_at.push(script.clock);
+        events.append(&mut script.said);
         events
     }
     fn seed(&mut self, trade: &Trade) {
@@ -123,6 +128,9 @@ impl BrokerVenue for FakeBroker {
         let mut events = print.map_or_else(Vec::new, |print| self.fill_print(&print));
         events.append(&mut self.script.borrow_mut().said);
         events
+    }
+    fn clock(&mut self, now_ms: i64) {
+        self.script.borrow_mut().clock = Some(now_ms);
     }
     fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         let mut script = self.script.borrow_mut();

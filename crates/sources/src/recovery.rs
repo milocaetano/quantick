@@ -12,13 +12,12 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recovery {
     /// Respawn the transport and keep the timeline: the bars, drawings,
-    /// indicators, armed strategies and any open paper position all survive.
-    /// Nothing on screen moves. For a connection that never landed or dropped.
+    /// indicators, recorded L2, armed strategies and any open paper position
+    /// all survive. Nothing on screen moves.
     Reconnect,
     /// Throw the timeline away and rebuild it from zero. Refetches history,
-    /// flattens the paper position and disarms every strategy — so it is what
-    /// the trader is offered only when the cheap act cannot help. For a
-    /// transport that claims to be connected while nothing comes down it.
+    /// erases the recorded L2, which no venue sends again, flattens the paper
+    /// position and disarms every strategy — so it is never offered first.
     Reload,
 }
 
@@ -76,10 +75,10 @@ impl Recovery {
     pub fn cost(self) -> &'static str {
         match self {
             Self::Reconnect => {
-                "Keeps the chart as it is: bars, drawings, strategies and any open paper position."
+                "Keeps the chart as it is: bars, recorded L2, drawings, strategies and any open paper position."
             }
             Self::Reload => {
-                "Rebuilds the chart from scratch: closes any open paper position and disarms every strategy."
+                "Rebuilds the chart from scratch: erases the recorded L2, closes any open paper position and disarms every strategy."
             }
         }
     }

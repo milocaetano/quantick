@@ -211,6 +211,10 @@ impl BrokerVenue for Mt5Venue {
         Mt5Venue::poll(self)
     }
 
+    fn clock(&mut self, now_ms: i64) {
+        self.core.tell_time(now_ms);
+    }
+
     fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         Mt5Venue::tick(self, now_ms)
     }

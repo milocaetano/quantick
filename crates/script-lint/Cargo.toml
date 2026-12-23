@@ -1,0 +1,27 @@
+[package]
+name = "quantick-script-lint"
+description = "Error checking for a JavaScript script as it is typed: syntax errors and unknown names, without running it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The script model's own files, which name what a script may use.
+quantick-indicators = { path = "../indicators" }
+oxc_allocator = { workspace = true }
+oxc_ast = { workspace = true }
+oxc_ast_visit = { workspace = true }
+oxc_diagnostics = { workspace = true }
+oxc_parser = { workspace = true }
+oxc_semantic = { workspace = true }
+oxc_span = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "check"
+harness = false

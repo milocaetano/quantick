@@ -566,9 +566,6 @@ fn the_divider_drags_from_its_header_part_and_a_header_never_pans() {
         view_of(h.state()),
         quantick_orderflow::LaneView::CandlesOnly
     );
-    let footprint = header_rect(h.state(), HeaderControl::Layer(LayerToggle::Footprint));
-    assert!(
-        footprint.right() > divider,
-        "one header runs the full width"
-    );
+    let l2 = header_rect(h.state(), HeaderControl::Layer(LayerToggle::Heatmap));
+    assert!(l2.right() > divider, "one header runs the full width");
 }

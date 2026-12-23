@@ -81,8 +81,7 @@ fn a_narrow_tapes_header_spans_the_price_axis() {
     let divider = frame.lane_divider_x.expect("a tape beside the candles");
     let slots = (frame.header_controls.iter())
         .filter(|(painted, rect)| {
-            matches!(painted, HeaderControl::Layer(_) | HeaderControl::Sample(_))
-                && rect.left() > divider
+            matches!(painted, HeaderControl::Layer(_)) && rect.left() > divider
         })
         .fold(egui::Rect::NOTHING, |all, (_, rect)| all.union(*rect))
         .width();
@@ -154,13 +153,9 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
     );
     for (control, tape) in [
         (layer(LayerToggle::Bubbles), false),
-        (HeaderControl::Sample(BubbleSample::Candle), false),
         (layer(LayerToggle::Heatmap), false),
-        (layer(LayerToggle::Footprint), false),
-        (layer(LayerToggle::LiveStrip), false),
         (HeaderControl::TapeWindow, true),
         (layer(LayerToggle::TapeBubbles), true),
-        (HeaderControl::Sample(BubbleSample::Tape), true),
         (layer(LayerToggle::TapeHeatmap), true),
     ] {
         let rect = flow_control(app, control);
@@ -208,8 +203,8 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
         .unwrap();
     assert!(moved < split, "{moved} from {split}");
     let selector = flow_control(h.state(), HeaderControl::TapeWindow);
-    let footprint = flow_control(h.state(), layer(LayerToggle::Footprint));
-    assert!(selector.left() > moved && footprint.right() < moved);
+    let l2 = flow_control(h.state(), layer(LayerToggle::Heatmap));
+    assert!(selector.left() > moved && l2.right() < moved);
 }
 
 /// The band reads left to right, the mark, its rule, Trail, Tape, and ends on
@@ -307,12 +302,7 @@ fn the_header_band_paints_bare_glyphs_in_both_themes() {
         });
         assert_eq!(mark_ink, Some(ink), "the mark's ink");
 
-        let trail_glyphs = [
-            LayerToggle::Bubbles,
-            LayerToggle::Heatmap,
-            LayerToggle::Footprint,
-            LayerToggle::LiveStrip,
-        ];
+        let trail_glyphs = [LayerToggle::Bubbles, LayerToggle::Heatmap];
         let tape_glyphs = [LayerToggle::TapeBubbles, LayerToggle::TapeHeatmap];
         let capsules: [(PaneSide, &[LayerToggle]); 3] = [
             (PaneSide::Flow, &trail_glyphs),
@@ -513,8 +503,8 @@ fn the_scene_names_what_the_header_paints() {
             assert_eq!(control["capability_id"], capability);
         }
     }
-    let strip = scene_control(&scene, &id("layer.live_strip"));
-    assert_eq!(strip["availability"]["available"], true);
+    let l2 = scene_control(&scene, &id("layer.heatmap"));
+    assert_eq!(l2["availability"]["available"], true);
     let at_rest = scene_control(&scene, &id("layer.tape_heatmap")).clone();
     let tape_heatmap = flow_control(h.state(), layer(LayerToggle::TapeHeatmap)).center();
     step_events(&mut h, vec![egui::Event::PointerMoved(tape_heatmap)]);
@@ -565,11 +555,11 @@ fn the_scene_names_what_the_header_paints() {
     assert_eq!(view["capability_id"], "orderflow.tape.view.set");
     assert_eq!(view["label"], "Tape");
     assert_eq!(view["owner"]["kind"], "tab");
-    assert!(scene_control(&scene, &id("sample.tape"))["bounds"]["x_pt"].is_string());
+    assert!(scene_control(&scene, &id("layer.tape_bubbles"))["bounds"]["x_pt"].is_string());
     let ids = scene_control_ids(&scene);
     assert!(
-        !ids.contains(&id("layer.live_strip")),
-        "the strip goes with the trail"
+        !ids.contains(&id("layer.heatmap")),
+        "the trail's glyphs go with the trail"
     );
     assert!(
         !ids.iter().any(|id| id.starts_with("toolbar.layers")),
