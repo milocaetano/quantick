@@ -37,7 +37,7 @@ fn whole_preset_api_matches_picker_navigation_visibility_and_save_scope() {
     let name = "mini index regions";
     for view in [&mut api, &mut ui] {
         view.edit_config(|config| {
-            config.live_lane.width_share = 0.4;
+            // No lane navigation here: a pick never files it (the stores tests own that).
             config.show_aggressions = false;
             config.live_lane.stable_size = false;
         });

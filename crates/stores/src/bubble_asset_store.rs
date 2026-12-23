@@ -519,11 +519,13 @@ impl AssetBinding {
         &self.asset.key
     }
 
-    /// Whether the look `name` is this asset's venue's to pick: its own feed
-    /// declares it, or no feed does. A feed declaring none offers every look.
+    /// Whether the look `name` is this asset's venue's to pick: the asset
+    /// opens on it, its own feed declares it, or no feed does. A feed
+    /// declaring none offers every look.
     #[must_use]
     pub fn offers(&self, name: &str) -> bool {
-        self.feed_presets.is_empty()
+        self.asset.preset.as_deref() == Some(name)
+            || self.feed_presets.is_empty()
             || self.feed_presets.contains(name)
             || !self.opening_presets.contains(name)
     }

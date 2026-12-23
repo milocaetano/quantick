@@ -391,7 +391,8 @@ impl BubbleLook {
         self.look_name = preset.name.clone();
         self.name_draft = preset.name.clone();
         self.status = Some(format!("'{}' applied", preset.name));
-        self.note_lane_set(config);
+        // The lane on screen may be navigation: a pick files the look alone.
+        self.note_edit();
         true
     }
 
