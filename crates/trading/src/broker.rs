@@ -148,6 +148,11 @@ pub trait BrokerVenue: TradingVenue {
     /// Whether the link is up.
     fn link_state(&self) -> LinkState;
 
+    /// Why nothing can be sent right now, a close included, if nothing can:
+    /// no link, no state read since it came back, or an account Quantick does
+    /// not trade.
+    fn write_block(&self) -> Option<&'static str>;
+
     /// Why a new entry would be refused right now, if it would.
     fn entry_block(&self) -> Option<&'static str>;
 

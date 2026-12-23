@@ -10,8 +10,9 @@
 //! for that firing, never again while it is in flight or after: a flatten
 //! the venue refused is said, not resent. A broker route's flatten is
 //! claimed at the lock, since its one venue moves between tabs; a
-//! simulator's is marked on its own account. A broker shown with no link or
-//! reconnecting gets it once it can take a write, since nothing reached it.
+//! simulator's is marked on its own account. While a broker shown can take
+//! no close ([`PaperAccount::close_block`]) nothing is claimed and nothing
+//! sent, and the trader is told; once it can, it gets the one flatten.
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
 //! control-plane call can fire it.
 
@@ -34,9 +35,9 @@ const NOT_RESENT: &str =
 /// told: longer than a silent link takes to be declared lost.
 pub(super) const RESULT_WAIT_MS: i64 = 10_000;
 
-/// The most one told time counts towards [`RESULT_WAIT_MS`]. After a stall
-/// the time jumps before the broker's lines are in; the jump is no wait.
-pub(super) const LONGEST_STEP_MS: i64 = 1_000;
+/// How long a venue may take no close over a link that is up before the
+/// trader is told: a link just back reads its first state within that.
+pub(super) const BLOCK_WAIT_MS: i64 = 3_000;
 
 /// The trading lock's close did not go through: what the window keeps in
 /// front of the trader until it is dismissed.
@@ -151,9 +152,7 @@ impl PaperAccount {
             return;
         }
         if close.on_its_way {
-            let step = close.told_ms.map_or(0, |told| now_ms.saturating_sub(told));
-            close.waited_ms += step.clamp(0, LONGEST_STEP_MS);
-            close.told_ms = Some(now_ms);
+            close.wait(now_ms);
             let why = (close.why.as_deref()).unwrap_or("the broker gave no reason");
             if read_since {
                 self.say_lock_close(
@@ -176,6 +175,48 @@ impl PaperAccount {
             }
         }
         lock.follow_close(route, Some(close));
+    }
+
+    /// Once a poll, after [`Self::watch_lock`]: the lock is due and the venue
+    /// takes no close, so nothing was claimed or sent. Said once, with the
+    /// venue's reason: at once for a link that is down, else after
+    /// [`BLOCK_WAIT_MS`].
+    pub(super) fn warn_unsent(&mut self, now_ms: i64) {
+        let route = self.route_kind();
+        let (Some(block), Some(lock)) = (self.close_block(), self.trading_lock().cloned()) else {
+            return;
+        };
+        let asset = self.lock_at().asset.to_owned();
+        let at = RouteAsset {
+            route,
+            asset: &asset,
+        };
+        if !route.is_broker() || self.position_summary().is_none() || !lock.flatten_unclaimed(at) {
+            return;
+        }
+        let mut waits = (lock.followed_close(route))
+            .filter(|close| close.symbol == self.symbol && !close.on_its_way)
+            .unwrap_or_else(|| FollowedClose {
+                symbol: self.symbol.clone(),
+                ..FollowedClose::default()
+            });
+        if waits.said {
+            return;
+        }
+        waits.wait(now_ms);
+        let down = self.broker().map(BrokerVenue::link_state) != Some(LinkState::Up);
+        if down || waits.waited_ms >= BLOCK_WAIT_MS {
+            waits.said = true;
+            let symbol = &waits.symbol;
+            self.say_lock_close(
+                format!("{}: {symbol} is open, nothing was sent", route.word()),
+                format!(
+                    "The trading lock fired on {symbol}, but nothing was sent: {block}. Once the broker takes orders again, the lock closes Quantick's whole position in {symbol} once, contracts added to it by hand included. A position opened only in the terminal is not touched. Close by hand in the terminal if you cannot wait."
+                ),
+                false,
+            );
+        }
+        lock.follow_close(route, Some(waits));
     }
 
     /// The lock's close on `route`, while it is followed.
@@ -241,27 +282,11 @@ impl PaperAccount {
                     ""
                 };
             self.set_toast(format!("{}: {sentence}{sent_once}", route.word()));
-            if held && lock.flatten_due(at).is_some() && self.cannot_write() {
-                let symbol = self.symbol.clone();
-                self.say_lock_close(
-                    format!("{}: {symbol} is open, nothing was sent", route.word()),
-                    format!(
-                        "The trading lock fired on {symbol}, but the broker link is down: nothing was sent. If the link returns, the lock tries the close once. Close by hand in the terminal if you cannot wait."
-                    ),
-                    false,
-                );
-                let waits = FollowedClose {
-                    symbol,
-                    said: true,
-                    ..FollowedClose::default()
-                };
-                lock.follow_close(route, Some(waits));
-            }
         }
         let Some(fired) = lock.flatten_due(at) else {
             return;
         };
-        if self.flattened_for == Some(fired) || self.is_flat() || self.cannot_write() {
+        if self.flattened_for == Some(fired) || self.is_flat() || self.close_block().is_some() {
             return;
         }
         if route.is_broker() && !lock.claim_flatten(at) {
@@ -276,7 +301,7 @@ impl PaperAccount {
                 self.say_lock_close(
                     format!("{}: the lock sent its close of {symbol}", route.word()),
                     format!(
-                        "The broker link is back and the trading lock sent its close of {symbol}. The position is open until it fills: check it in the terminal."
+                        "The broker takes orders again and the trading lock sent its close of {symbol}. The position is open until it fills: check it in the terminal."
                     ),
                     true,
                 );
@@ -314,8 +339,21 @@ impl PaperAccount {
         );
     }
 
-    /// Whether the broker shown would refuse any write now: reconnecting,
-    /// or its link not up.
+    /// Why the broker shown would not take a close now, if it would not: the
+    /// one answer for claiming the lock's flatten and for saying that it
+    /// waits. A flatten sent into it would spend the claim on a refusal.
+    fn close_block(&self) -> Option<&'static str> {
+        if !self.broker_shown() {
+            return None;
+        }
+        let reconnecting = super::venues::RECONNECTING_BLOCK;
+        (self.entry_block())
+            .filter(|block| *block == reconnecting)
+            .or_else(|| self.broker().and_then(BrokerVenue::write_block))
+    }
+
+    /// Whether the broker shown cannot say what is open: reconnecting, or
+    /// its link not up.
     pub(super) fn cannot_write(&self) -> bool {
         self.broker_shown()
             && (self.entry_block() == Some(super::venues::RECONNECTING_BLOCK)

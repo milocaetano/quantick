@@ -3,10 +3,10 @@
 // reversal keeps its close whole, and an open loss 100 past the limit
 // flattens the account once — on SIM and through a broker route alike.
 
-use super::super::auto_flatten::{LONGEST_STEP_MS, LockCloseNotice, RESULT_WAIT_MS};
+use super::super::auto_flatten::{LockCloseNotice, RESULT_WAIT_MS};
 use super::*;
 use crate::route::Route;
-use crate::trading_lock::LockRule;
+use crate::trading_lock::{LONGEST_STEP_MS, LockRule};
 
 /// Max size 2 and the daily loss limit at its defaults, in `mode`.
 fn budget_rules(mode: LockMode) -> LockRules {
@@ -181,9 +181,11 @@ fn a_broker_route_sends_exactly_one_flatten() {
     script.borrow_mut().link = Some(quantick_trading::LinkState::Lost);
     account.on_trade(&print(4, 8900));
     assert_eq!(script.borrow().flattens, 0, "-1100 waits for the link");
+    let _ = account.poll_broker(0);
     let waits = account.take_lock_close().expect("said while it waits");
     assert!(waits.message.contains("nothing was sent"), "{waits:?}");
     account.on_trade(&print(4, 8900));
+    let _ = account.poll_broker(0);
     assert_eq!(account.take_lock_close(), None, "said once");
     script.borrow_mut().link = None;
     let _ = account.poll_broker(0);

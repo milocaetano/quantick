@@ -231,6 +231,10 @@ impl BrokerVenue for Mt5Venue {
         self.core.link_state()
     }
 
+    fn write_block(&self) -> Option<&'static str> {
+        self.core.write_block()
+    }
+
     fn entry_block(&self) -> Option<&'static str> {
         self.core.entry_block()
     }

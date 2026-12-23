@@ -898,3 +898,6 @@ fn a_kill_switch_trip_refuses_every_asset_for_the_rest_of_the_day_and_the_next_a
     );
     assert!(btc.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
 }
+
+#[path = "lock_reconnect_tests.rs"]
+mod lock_reconnect_tests;

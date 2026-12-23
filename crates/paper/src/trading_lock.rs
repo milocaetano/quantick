@@ -509,6 +509,10 @@ impl LockDay {
     }
 }
 
+/// The most one told time counts as waited. After a stall the time jumps
+/// before the broker's lines are in; the jump is no wait.
+pub(crate) const LONGEST_STEP_MS: i64 = 1_000;
+
 /// The lock's own close on a broker route ([`TradingLock::followed_close`]),
 /// and what `account/auto_flatten.rs` saw of it so far.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -528,6 +532,16 @@ pub struct FollowedClose {
     /// The time told last, and how long the result was waited for.
     pub told_ms: Option<i64>,
     pub waited_ms: i64,
+}
+
+impl FollowedClose {
+    /// Count the time from the last told one to `now_ms` as waited, at most
+    /// one step of it.
+    pub(crate) fn wait(&mut self, now_ms: i64) {
+        let step = (self.told_ms).map_or(0, |told| now_ms.saturating_sub(told));
+        self.waited_ms += step.clamp(0, LONGEST_STEP_MS);
+        self.told_ms = Some(now_ms);
+    }
 }
 
 /// The rules wanted, the day in force and the time told. See the module docs.
@@ -784,6 +798,13 @@ impl TradingLock {
     pub fn claim_flatten<'a>(&mut self, at: impl Into<RouteAsset<'a>>) -> bool {
         let key = at.into().key();
         self.due.contains_key(&key) && self.sent.insert(key)
+    }
+
+    /// Whether `route`'s flatten is due and nobody claimed it yet.
+    #[must_use]
+    pub fn flatten_unclaimed<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        let key = at.into().key();
+        self.due.contains_key(&key) && !self.sent.contains(&key)
     }
 
     /// The close of `route` the lock follows, if there is one.
@@ -1155,6 +1176,12 @@ impl LockHandle {
     /// [`TradingLock::claim_flatten`].
     pub fn claim_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
         self.0.borrow_mut().claim_flatten(at)
+    }
+
+    /// [`TradingLock::flatten_unclaimed`].
+    #[must_use]
+    pub fn flatten_unclaimed<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        self.0.borrow().flatten_unclaimed(at)
     }
 
     /// [`TradingLock::followed_close`].

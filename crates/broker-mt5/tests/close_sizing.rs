@@ -286,3 +286,37 @@ fn a_close_is_in_flight_until_it_is_refused_or_filled_and_state_reads_count() {
     venue.poll();
     assert_eq!(venue.state_reads(), reads + 1, "another symbol's state");
 }
+
+/// The trader's close is out when the link drops. Until the first state over
+/// the new link nothing can be written; after it, a flatten adds no close to
+/// the one still out, unanswered or accepted.
+#[test]
+fn a_flatten_after_a_reconnect_adds_nothing_to_a_close_still_out() {
+    use quantick_trading::BrokerVenue;
+    for accepted in [false, true] {
+        let (mut venue, bridge) = holding(2);
+        venue.close(CloseAmount::All);
+        let id = closes(&bridge.take_sent())[0]["id"].clone();
+        if accepted {
+            bridge.push(&reply(id.as_str().unwrap(), 10009, "Request executed", 900));
+            venue.poll();
+        }
+        bridge.disconnect();
+        venue.poll();
+        bridge.connect("bridge-1");
+        venue.poll();
+        assert!(BrokerVenue::write_block(&venue).is_some(), "no state yet");
+        bridge.take_sent();
+        assert!(!venue.flatten().is_empty(), "blocked");
+        bridge.push(
+            &Snapshot::new()
+                .position(position(77, "buy", 2, 125_000, MAGIC))
+                .line(),
+        );
+        venue.poll();
+        assert_eq!(BrokerVenue::write_block(&venue), None);
+        venue.flatten();
+        let sent = closes(&bridge.take_sent());
+        assert!(sent.is_empty(), "accepted {accepted}: {sent:?}");
+    }
+}

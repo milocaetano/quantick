@@ -556,6 +556,7 @@ impl PaperAccount {
             }
         }
         self.watch_lock();
+        self.warn_unsent(now_ms);
         self.check_lock_close(now_ms);
         notices
     }

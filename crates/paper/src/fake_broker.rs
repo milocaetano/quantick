@@ -35,6 +35,10 @@ pub struct Script {
     pub poll_print: Option<Trade>,
     /// Every flatten the account sent.
     pub flattens: u32,
+    /// Why the venue takes no write over a link that is up.
+    pub write_block: Option<&'static str>,
+    /// The states list no position, whatever is open.
+    pub reads_flat: bool,
     /// A flatten is counted and goes no further: the broker will refuse it.
     pub loses_flattens: bool,
     /// Polls bring no state while set; otherwise each brings one.
@@ -120,7 +124,8 @@ impl TradingVenue for FakeBroker {
         self.sim.mark_timestamp_ms()
     }
     fn book(&self) -> &Book {
-        if self.script.borrow().logged_out {
+        let script = self.script.borrow();
+        if script.logged_out || script.reads_flat {
             return &self.nothing;
         }
         self.sim.book()
@@ -175,6 +180,11 @@ impl BrokerVenue for FakeBroker {
     }
     fn link_state(&self) -> LinkState {
         self.script.borrow().link.unwrap_or(LinkState::Up)
+    }
+    fn write_block(&self) -> Option<&'static str> {
+        let down = self.link_state() != LinkState::Up;
+        let block = self.script.borrow().write_block;
+        down.then_some("the link is down").or(block)
     }
     fn entry_block(&self) -> Option<&'static str> {
         None
