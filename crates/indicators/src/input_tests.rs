@@ -192,6 +192,50 @@ fn a_saved_set_longer_than_the_declared_one_binds_what_fits() {
     assert_eq!(bound.kept, 3);
 }
 
+/// A script edit that swaps, adds, removes and retypes inputs: each value
+/// stays with its input's name, never with its place.
+#[test]
+fn a_value_saved_under_a_name_follows_it_through_an_edited_declaration() {
+    let saved_as = specs();
+    let factor = |name: &str| InputSpec::Float {
+        name: name.into(),
+        title: name.into(),
+        default: 1.5,
+        min: None,
+        max: None,
+        step: None,
+        options: Vec::new(),
+    };
+    let edited = vec![
+        InputSpec::Bool {
+            name: "added".into(),
+            title: "Added since".into(),
+            default: false,
+        },
+        factor("new"),
+        // The name of an integer until now.
+        factor(saved_as[0].name()),
+        factor("factor"),
+    ];
+    let saved = [
+        InputValue::Int(50),
+        InputValue::Float(2.5),
+        InputValue::Bool(true),
+    ];
+    let bound = bind_by_name(&saved_as, &saved.map(Some), &edited);
+    assert_eq!(
+        bound.values,
+        [
+            InputValue::Bool(true),
+            InputValue::Float(1.5),
+            InputValue::Float(1.5),
+            InputValue::Float(2.5),
+        ]
+    );
+    assert_eq!(bound.kept, 2, "the retyped and the new input take defaults");
+    assert!(bind_by_name(&saved_as, &[], &[]).values.is_empty());
+}
+
 #[test]
 fn defaults_seed_matching_values() {
     let spec = InputSpec::Int {

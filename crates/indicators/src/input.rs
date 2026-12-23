@@ -268,6 +268,23 @@ pub fn bind_by_position(specs: &[InputSpec], saved: &[Option<InputValue>]) -> Bo
     BoundInputs { values, kept }
 }
 
+/// Bind values saved in the order of the inputs `saved_as` to the inputs
+/// `specs` declares, **by name**: a value follows its input through a new
+/// order or new neighbours. An input that is new, or changed type, takes its
+/// declared default, and a value whose input is gone is dropped.
+#[must_use]
+pub fn bind_by_name(
+    saved_as: &[InputSpec],
+    saved: &[Option<InputValue>],
+    specs: &[InputSpec],
+) -> BoundInputs {
+    let named = specs.iter().map(|spec| {
+        let index = saved_as.iter().position(|old| old.name() == spec.name())?;
+        saved.get(index)?.clone()
+    });
+    bind_by_position(specs, &named.collect::<Vec<_>>())
+}
+
 #[cfg(test)]
 #[path = "input_tests.rs"]
 mod input_tests;

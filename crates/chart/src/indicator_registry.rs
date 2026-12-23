@@ -3,8 +3,9 @@
 use crate::indicator_session::{IndicatorSource, SlotId};
 use crate::indicator_style::StyleOverride;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_indicators::InputSpec;
 use quantick_workspace::{indicator_document::SavedKind, lifetime::WorkspaceId};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::SystemTime;
 
 /// An indicator slot together with the tab and pane that own it.
@@ -50,6 +51,9 @@ pub struct IndicatorRegistry {
     slot_kinds: Vec<(TabSlot, SavedKind)>,
     operator_slots: BTreeSet<TabSlot>,
     script_files: Vec<(TabSlot, usize, SystemTime)>,
+    /// The inputs each script's saved values are ordered by, once a reload
+    /// ordered them; the running view declares them otherwise.
+    input_orders: BTreeMap<String, Vec<InputSpec>>,
     pending_hidden: Vec<TabSlot>,
     pending_styles: Vec<(TabSlot, StyleOverride)>,
     pending_mouse_vertical_lines: Vec<TabSlot>,
@@ -165,6 +169,7 @@ impl IndicatorRegistry {
             slot_kinds: Vec::new(),
             operator_slots: BTreeSet::new(),
             script_files: Vec::new(),
+            input_orders: BTreeMap::new(),
             pending_hidden: Vec::new(),
             pending_styles: Vec::new(),
             pending_mouse_vertical_lines: Vec::new(),
@@ -191,6 +196,19 @@ impl IndicatorRegistry {
     pub fn watching(&self, index: usize) -> impl Iterator<Item = TabSlot> + '_ {
         let files = self.script_files.iter();
         files.filter_map(move |(owner, watched, _)| (*watched == index).then_some(*owner))
+    }
+    /// The inputs the saved values of script `name` are ordered by, if a
+    /// reload ordered them.
+    pub fn input_order(&self, name: &str) -> Option<&[InputSpec]> {
+        self.input_orders.get(name).map(Vec::as_slice)
+    }
+    /// A reload ordered the saved values of script `name` by `inputs`; `None`
+    /// once its file changed outside, which binds them by position.
+    pub fn set_input_order(&mut self, name: &str, inputs: Option<Vec<InputSpec>>) {
+        match inputs {
+            Some(inputs) => _ = self.input_orders.insert(name.to_owned(), inputs),
+            None => _ = self.input_orders.remove(name),
+        }
     }
     pub fn pending_hidden(&self) -> &[TabSlot] {
         &self.pending_hidden

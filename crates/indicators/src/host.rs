@@ -78,33 +78,59 @@ impl IndicatorHost {
 
     /// Add an indicator, replaying the retained history into it; a replay
     /// failure lands in its error state like a live one.
-    pub fn add(&mut self, mut indicator: Box<dyn Indicator>) -> InstanceId {
+    pub fn add(&mut self, indicator: Box<dyn Indicator>) -> InstanceId {
         let id = InstanceId(self.next_id);
         self.next_id += 1;
-        let error = Self::catch_up(indicator.as_mut(), &self.bars, &self.cvd).err();
-        self.instances.push(Instance {
-            id,
-            indicator,
-            error,
-            preview: None,
-        });
-        self.preview_retained(self.instances.len() - 1);
+        let instance = self.replayed(id, indicator);
+        self.instances.push(instance);
         id
     }
 
     /// Swap the implementation behind `id` (input change, script reload) and
     /// replay history into the newcomer. Returns false for an unknown id.
-    pub fn replace(&mut self, id: InstanceId, mut indicator: Box<dyn Indicator>) -> bool {
+    pub fn replace(&mut self, id: InstanceId, indicator: Box<dyn Indicator>) -> bool {
         let Some(index) = self.instances.iter().position(|i| i.id == id) else {
             return false;
         };
-        let error = Self::catch_up(indicator.as_mut(), &self.bars, &self.cvd).err();
-        let instance = &mut self.instances[index];
-        instance.error = error;
-        instance.indicator = indicator;
-        instance.preview = None;
-        self.preview_retained(index);
+        self.instances[index] = self.replayed(id, indicator);
         true
+    }
+
+    /// [`Self::replace`] by a newcomer that replays the history and previews
+    /// the forming bar without failing; one that fails is dropped, and the
+    /// instance behind `id` runs on untouched.
+    ///
+    /// # Errors
+    ///
+    /// The newcomer's failure.
+    pub fn replace_if_sound(
+        &mut self,
+        id: InstanceId,
+        indicator: Box<dyn Indicator>,
+    ) -> Result<bool, EvalError> {
+        let Some(index) = self.instances.iter().position(|i| i.id == id) else {
+            return Ok(false);
+        };
+        let newcomer = self.replayed(id, indicator);
+        if let Some(error) = newcomer.error {
+            return Err(error);
+        }
+        self.instances[index] = newcomer;
+        Ok(true)
+    }
+
+    /// `indicator` behind `id`, caught up over the retained history and
+    /// previewed on the forming bar; the caller installs it.
+    fn replayed(&mut self, id: InstanceId, mut indicator: Box<dyn Indicator>) -> Instance {
+        let error = Self::catch_up(indicator.as_mut(), &self.bars, &self.cvd).err();
+        let mut instance = Instance {
+            id,
+            indicator,
+            error,
+            preview: None,
+        };
+        self.preview_retained(&mut instance);
+        instance
     }
 
     /// Remove an indicator. Returns false for an unknown id.
@@ -192,17 +218,15 @@ impl IndicatorHost {
         self.cvd.pop();
     }
 
-    /// Preview the retained forming bar into one instance (after add/replace).
-    fn preview_retained(&mut self, index: usize) {
+    /// Preview the retained forming bar into one fresh instance.
+    fn preview_retained(&mut self, instance: &mut Instance) {
         let Some(bar) = self.partial else {
             return;
         };
         let bar_index = self.bars.len();
         let staged_cvd = self.cvd.last().copied().unwrap_or(0.0) + bar.delta();
         self.cvd.push(staged_cvd);
-        if let Some(instance) = self.instances.get_mut(index) {
-            Self::preview_instance(instance, &bar, bar_index, &self.cvd);
-        }
+        Self::preview_instance(instance, &bar, bar_index, &self.cvd);
         self.cvd.pop();
     }
 

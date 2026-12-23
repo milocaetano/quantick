@@ -244,6 +244,13 @@ impl LayoutSession {
     ) -> Option<&mut Vec<crate::indicator_document::SavedIndicator>> {
         self.book.get_mut(id).map(|layout| &mut layout.indicators)
     }
+    /// See [`LayoutBook::script_entries_mut`].
+    pub fn script_entries_mut<'a>(
+        &'a mut self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a mut crate::indicator_document::SavedIndicator> + 'a {
+        self.book.script_entries_mut(name)
+    }
     /// [`Self::register`] a pane of `tab`, so a selection knows its tab at once.
     pub fn register_in(&mut self, tab: u64, pane: u64, named: Option<LayoutId>) -> LayoutView {
         self.tab_of.insert(pane, tab);
