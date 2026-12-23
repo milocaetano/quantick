@@ -68,24 +68,29 @@ fn sides_asking_for_different_ranges_in_turn_each_keep_their_own_frame() {
     assert!(trail.bucket_width > tape.bucket_width, "each its own rows");
 }
 
-/// A side hidden and shown again at other prices opens rows there, grouped
-/// for its own span: it answers as an engine that never saw the other side.
+/// A side hidden and shown again at other prices reads its rows there,
+/// whatever the side that stayed was reading.
 #[test]
-fn a_side_shown_again_elsewhere_reads_its_own_rows() {
-    let fresh = || (session(3, false, 15_000), SideCadences::default());
-    let (mut pane, mut alone) = (fresh(), fresh());
+fn a_side_shown_again_elsewhere_reads_its_rows_there() {
+    let (mut pane, mut cadences) = (session(3, false, 15_000), SideCadences::default());
+    // Within the zoom band of the tape's span, so the span alone opens no rows.
+    let trail = (TAPE.0 - 100.0, TAPE.1 + 100.0);
     let elsewhere = (TAPE.0 + 900.0, TAPE.1 + 900.0);
     for asked in [
-        (Some(TRAIL), Some(TAPE)),
-        (Some(TRAIL), None),
-        (Some(TRAIL), Some(elsewhere)),
+        (Some(trail), Some(TAPE)),
+        (Some(trail), None),
+        (Some(trail), Some(elsewhere)),
     ] {
-        paint((&mut pane.0, &mut pane.1), asked);
+        paint((&mut pane, &mut cadences), asked);
     }
-    paint((&mut alone.0, &mut alone.1), (None, Some(elsewhere)));
-    assert!(
-        frame(&pane.0, LaneSide::Tape).projection == frame(&alone.0, LaneSide::Tape).projection,
-        "the tape differs from the one projected alone"
+    let read =
+        |rows: Option<crate::engine::price_rows::PriceRows>| rows.and_then(|rows| rows.window());
+    assert_eq!(
+        read(pane.engine.settled_cache.rows),
+        read(Some(crate::engine::price_rows::PriceRows::next(
+            None, elsewhere
+        ))),
+        "the tape reads around the prices it is shown at"
     );
 }
 

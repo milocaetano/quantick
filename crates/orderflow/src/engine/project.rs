@@ -45,9 +45,6 @@ pub enum SettledAge {
 #[derive(Clone)]
 pub(super) struct ProjectionCache {
     layout: ProjectionLayout,
-    /// The price rows this half was built over, held while the axis pans or
-    /// zooms inside them.
-    pub(super) rows: PriceRows,
     /// Bar-boundary revision represented by this projection.
     timeline_revision: u64,
     /// Settled-history version represented by this projection.
@@ -286,7 +283,6 @@ impl BookEngine {
                 self.projection_builds = self.projection_builds.saturating_add(1);
                 self.settled_cache.half = Some(ProjectionCache {
                     layout,
-                    rows,
                     timeline_revision: request.timeline_revision,
                     settled_revision: self.settled_revision,
                     seam_ms: timeline.live_boundary_ms(),

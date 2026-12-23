@@ -1087,7 +1087,7 @@ fn an_invalidation_keeps_the_rows_and_the_span_they_group_on() {
     engine.project(&dragged, SettledAge::Recent).unwrap();
     assert_eq!(rows(&engine), opened, "the drag stays on the held rows");
 
-    engine.invalidate_projection(Invalidation::Snapshot);
+    engine.invalidate_projection(crate::rebuild_cause::Invalidation::Snapshot);
     engine.project(&dragged, SettledAge::Recent).unwrap();
     assert_eq!(engine.projection_builds, 2, "the settled half is rebuilt");
     assert_eq!(rows(&engine), opened, "on the rows it was built over");
