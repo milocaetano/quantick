@@ -73,6 +73,9 @@ impl AppConfig {
     /// execution plugin is on. An entry's `until` day is
     /// [`SymbolMap::resolve`](quantick_sources::config::SymbolMap::resolve)'s.
     ///
+    /// Only charts of one contract are compared: two contracts of a market
+    /// whose feeds spell its family differently keep a limit each.
+    ///
     /// Read from [`Self::feeds`] as they stand on every call, so no edit of
     /// the list can leave an old answer behind.
     #[must_use]
@@ -80,8 +83,9 @@ impl AppConfig {
         let Some(VenueGrant::Plugin(id)) = self.broker.enabled_venue() else {
             return None;
         };
-        let map = &self.broker.plugins.get(&id)?.symbols;
-        let Some((_, mapped)) = map.iter().find(|(chart, _)| *chart == chart_symbol) else {
+        let map = self.broker.plugins.get(&id).map(|plugin| &plugin.symbols);
+        let entries = || map.into_iter().flat_map(|map| map.iter());
+        let Some((_, mapped)) = entries().find(|(chart, _)| *chart == chart_symbol) else {
             return Some(MapRefusal::Unmapped.sentence().to_owned());
         };
         let table = format!("broker.plugins.{id}.symbols");
@@ -102,7 +106,7 @@ impl AppConfig {
                  matching both to its asset_families, in [[feeds]] or the plugin's plugin.toml"
             ));
         }
-        for (chart, _) in map.iter().filter(|(_, other)| other.symbol == execution) {
+        for (chart, _) in entries().filter(|(_, other)| other.symbol == execution) {
             for feed in self.feeds.iter().filter(|feed| offers(feed, chart)) {
                 let other = self.market_asset(&feed.id, chart);
                 // A chart that reads its own pair as two assets is blocked

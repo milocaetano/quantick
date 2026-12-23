@@ -131,8 +131,8 @@ pub struct PluginManifest {
     pub bridged: bool,
     #[serde(default)]
     pub default_symbols: Vec<String>,
-    /// Families of dated contracts that are one market (`"WIN*"`), for the
-    /// feed Quantick builds from this manifest. Empty, each symbol is its own.
+    /// Families of dated contracts that are one market (`"WIN*"`), for every
+    /// feed of this plugin that declares none. Empty, each symbol is its own.
     #[serde(default)]
     pub asset_families: Vec<String>,
 }
