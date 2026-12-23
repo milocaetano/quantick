@@ -111,7 +111,8 @@ pub struct ClickPass {
     /// Where the button last went down in this frame; the pointer may have
     /// moved on, or already let go.
     pub pressed_at: Option<Point>,
-    /// The window has no focus, or a quick range holds the hand.
+    /// The window has no focus, a quick range holds the hand, or within the
+    /// frame it did what no click does.
     pub lost: bool,
 }
 

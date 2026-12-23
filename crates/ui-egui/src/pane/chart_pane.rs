@@ -424,7 +424,7 @@ impl ChartPane {
             chrome,
         );
         self.handle_context_menu(&chart, &areas, &bands, chrome);
-        let (pointer_position, ..) = ui.input(gesture_input::hand_at);
+        let pointer_position = gesture_input::hand(ui, None).at.map(egui::Pos2::from);
         let modifiers = ui.input(|input| input.modifiers);
         let button = |read: fn(&egui::PointerState) -> bool| ui.input(|input| read(&input.pointer));
         let primary_pressed = button(egui::PointerState::primary_pressed);

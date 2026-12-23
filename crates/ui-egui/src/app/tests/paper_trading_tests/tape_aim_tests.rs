@@ -119,13 +119,10 @@ fn a_drag_pans_and_the_click_after_it_rests_the_only_order() {
     }
 }
 
-/// By place and key at the release, not where that frame left the hand.
 #[test]
 fn a_click_is_read_where_the_button_moved() {
-    assert_eq!(
-        CLICK_TRAVEL_PX,
-        egui::InputOptions::default().max_click_dist
-    );
+    let max = egui::InputOptions::default().max_click_dist;
+    assert_eq!(CLICK_TRAVEL_PX, max);
     for (keys, _) in HANDS {
         let split = || {
             let mut h = hand_app(TapeMode::Chart, keys);

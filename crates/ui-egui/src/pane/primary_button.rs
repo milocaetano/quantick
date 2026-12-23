@@ -18,7 +18,6 @@ use crate::paper_trading::{ChartInput, paint_ctx::point};
 use crate::plot_area::PlotAreas;
 use crate::toolrail::Tool;
 
-use super::gesture_input::hand_at;
 use super::{PaneChrome, SharedPointer};
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
@@ -67,12 +66,12 @@ impl PaperArbitration<'_> {
             ..
         } = pointer;
         let (pointer_position, drawing_area) = (pointer_position.map(pos), egui_rect(drawing_area));
-        // The whole plot, tape lane included; tags anchor in `tag_band`.
-        let aim_area = areas.chart;
+        let aim_area = areas.chart; // Tape lane included; tags anchor in `tag_band`.
         // Order lines take the pointer before the drawings: they sit higher in
         // the draw stack. Not while a drawing tool is armed: a click meant to
         // drop an anchor must not also cancel the order under it.
-        let (_, modifiers, pressed_at) = ui.input(hand_at);
+        let pressed = (chrome.paper.desk.gesture.entry_press).map(|press| [press.at.x, press.at.y]);
+        let hand = super::gesture_input::hand(ui, pressed);
         let press = PanePointer {
             over_floating: over_chrome,
             on_pane_chrome: pointer_position
@@ -107,8 +106,8 @@ impl PaperArbitration<'_> {
             });
         let click = quantick_paper::desk::ClickPass {
             pass: ui.ctx().cumulative_pass_nr(),
-            pressed_at: pressed_at.map(point),
-            lost: range_held || !ui.input(|input| input.focused),
+            pressed_at: hand.pressed_at.map(|at| point(at.into())),
+            lost: hand.broken || range_held || !ui.input(|input| input.focused),
         };
         // The wheel over the plot: with an aim up it belongs to the ruler, and the
         // chart's zoom leaves it alone. Floating controls own their wheel too.
@@ -130,7 +129,7 @@ impl PaperArbitration<'_> {
                 primary_down,
                 primary_released,
                 click,
-                modifiers,
+                modifiers: hand.keys,
                 canvas_claimed: canvas_claimed || range_held,
                 on_chrome,
                 scroll_y: paper_scroll,

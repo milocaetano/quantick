@@ -3,9 +3,11 @@
 //! out. Nothing here decides what a gesture does.
 
 use eframe::egui;
+use quantick_chart_interaction::paper_press::{Hand, HandEvent};
 use quantick_drawings::gesture::{
     self, Band, GestureCursor, PaneGestures, PlacementDefaults, PlacementOptions, PlacementOutcome,
 };
+use quantick_paper::desk::geometry::CLICK_TRAVEL_PX;
 
 use super::primary_button::pane_chrome_hit;
 use crate::drawings::{Drawings, egui_rect, pos, px, to_color32};
@@ -28,37 +30,34 @@ pub(super) fn cursor_icon(cursor: GestureCursor) -> egui::CursorIcon {
     }
 }
 
-/// Whether floating chrome — the inspector, the manager, a flyout — sits over
-/// `position`.
+/// Whether floating chrome, the inspector or a flyout, sits over `position`.
 pub(super) fn over_chrome(ui: &egui::Ui, position: egui::Pos2) -> bool {
     ui.ctx()
         .layer_id_at(position)
         .is_some_and(|layer| layer != ui.layer_id())
 }
 
-/// Where the hand is, the keys it holds and where it last pressed in this pass.
-/// On the pass that lets the button go, place and keys are the release's own.
-pub(crate) fn hand_at(
-    input: &egui::InputState,
-) -> (Option<egui::Pos2>, egui::Modifiers, Option<egui::Pos2>) {
-    let mut hand = (input.pointer.latest_pos(), input.modifiers, None);
-    for event in &input.events {
-        if let egui::Event::PointerButton {
+/// The hand this pass leaves, `from` where a press still held went down.
+pub(crate) fn hand(ui: &egui::Ui, from: Option<[f32; 2]>) -> Hand<egui::Modifiers> {
+    let read = |event: &egui::Event| match *event {
+        egui::Event::PointerMoved(at) => Some(HandEvent::Moved(at.into())),
+        egui::Event::PointerButton {
             pos,
             button,
             pressed,
             modifiers,
-        } = *event
-        {
-            let primary = button == egui::PointerButton::Primary;
-            if primary && pressed {
-                hand.2 = Some(pos);
-            } else if primary && !input.pointer.primary_down() {
-                (hand.0, hand.1) = (Some(pos), modifiers);
-            }
-        }
-    }
-    hand
+        } => (button == egui::PointerButton::Primary)
+            .then(|| HandEvent::Button(pos.into(), pressed, modifiers)),
+        egui::Event::ModifiersChanged(keys) => Some(HandEvent::Keys(keys)),
+        egui::Event::WindowFocused(false) => Some(HandEvent::Blurred),
+        _ => None,
+    };
+    ui.input(|input| {
+        let at = input.pointer.latest_pos().map(Into::into);
+        let end = (at, input.modifiers, input.pointer.primary_down());
+        let events = input.events.iter().filter_map(read);
+        Hand::read(events, end, from, CLICK_TRAVEL_PX)
+    })
 }
 
 /// What the placement surface reads off egui for one frame.
