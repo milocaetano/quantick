@@ -10,9 +10,10 @@ use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
 use quantick_paper::route::{AccountsPort, BrokerDesk, HOLD_TO_ARM_MS, Route, SourceFacts};
 use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
-use quantick_test_support::ScratchDir;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
+
+use crate::scratch::ScratchDir;
 
 const SYMBOL: &str = "WINZ26";
 const MAGIC: u64 = 7_710_001;
