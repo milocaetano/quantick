@@ -4,7 +4,7 @@
 //! are one named call away, and read back.
 use super::*;
 use quantick_control_wire::local_invoke::ActionOrigin;
-use quantick_control_wire::orderflow_settings::open_by_hand;
+use quantick_control_wire::orderflow_settings::open_section;
 use quantick_orderflow::tape_view::TapeEnd;
 
 #[path = "canvas_click_tests.rs"]
@@ -79,12 +79,7 @@ fn wheel(h: &mut AppHarness, at: egui::Pos2) {
 /// A press and release of the middle button at `from` and `to`, moving
 /// between them in one frame.
 fn middle_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
-    let middle = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Middle,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let middle = |position: egui::Pos2, pressed: bool| middle_button(position, pressed);
     let frames = [
         vec![egui::Event::PointerMoved(from), middle(from, true)],
         vec![egui::Event::PointerMoved(to)],
@@ -443,6 +438,6 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
 /// Open the order-flow panel on Bubbles as the window menu's row does.
 fn open_bubbles(app: &mut QuantickApp) {
     let tab = app.runtime.tabs.active_id();
-    let open = open_by_hand(tab, quantick_stores::ui_state::PanelSection::Bubbles);
+    let open = open_section(tab, quantick_stores::ui_state::PanelSection::Bubbles);
     _ = app.control_action(open.id, open.version, ActionOrigin::Human, open.input);
 }

@@ -789,15 +789,27 @@ fn a_tick_or_a_drag_over_read_time_builds_no_tile() {
 /// began on: its chunk is sealed, so it keeps the colour it was drawn with.
 #[test]
 fn a_truncation_before_the_held_window_recolours_nothing_drawn() {
+    // The looks whose cuts read the level above the lowest band.
+    use crate::config::HeatColours;
+    for colours in [HeatColours::Colourful, HeatColours::Classic] {
+        a_truncation_recolours_nothing(colours);
+    }
+}
+
+fn a_truncation_recolours_nothing(colours: crate::config::HeatColours) {
     let level = |price: i64, quantity: i64| {
         BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
     };
     let trades = &tape()[..350];
     let retention_ms = 45_000;
-    let (mut engine, mut clock) = session_with(&[], config(retention_ms));
+    let config = HeatmapConfig {
+        heat_profile: colours.profile(),
+        ..config(retention_ms)
+    };
+    let (mut engine, mut clock) = session_with(&[], config);
     // A level dated on the opening scale, then a wall that moves the scale
     // on, and the level leaving inside the window held below.
-    update(&mut engine, &mut clock, vec![level(94, 30)]);
+    update(&mut engine, &mut clock, vec![level(94, 45)]);
     while clock.book_ms < 20_000 {
         update(&mut engine, &mut clock, Vec::new());
     }
@@ -1057,5 +1069,127 @@ fn a_read_over_other_bands_crossfades_in() {
             "{row}: {weights:?}"
         );
         assert!(!placed.fading(), "{row}: the fade ends");
+    }
+}
+
+/// A colour switch keeps the held tape and the frame published, reads both
+/// again in the new colours, and gives one level the same colour live and
+/// held, in every look.
+#[test]
+fn a_colour_switch_repaints_live_and_held_alike_and_drops_neither() {
+    use crate::config::HeatColours;
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let end_ms = latest(&trades) - WINDOW_MS / 2;
+    let mut seen = Vec::new();
+    for &colours in HeatColours::ALL {
+        let mut look = engine.config.clone();
+        look.heat_colours = Some(colours);
+        look.heat_profile = colours.profile();
+        let held = engine.view.held.is_some();
+        engine.apply_visual_config(look);
+        assert_eq!(engine.view.held.is_some(), held, "the held tape stays");
+        assert_eq!(engine.last_frame.is_some(), held, "and the frame");
+
+        let (past, slots) = panned(&mut engine, &trades, end_ms);
+        let heat = past.heat.placed(end_ms, past.window_ms, slots);
+        let live = engine
+            .last_frame
+            .clone()
+            .expect("a frame")
+            .projection
+            .clone();
+        for drawn in [&heat, &*live] {
+            assert_eq!(drawn.heat_profile, Some(colours.profile()));
+        }
+        for wall in [RestingSide::Bid, RestingSide::Ask] {
+            let ink = |heat: &HeatmapProjection| side(heat, wall)[0].intensity;
+            assert_eq!(ink(&heat), ink(&live), "{colours:?} {wall:?}");
+        }
+        seen.push(past);
+    }
+    for pair in seen.windows(2) {
+        assert!(!Arc::ptr_eq(&pair[0].heat, &pair[1].heat), "read again");
+    }
+}
+
+/// A drag right after a colour switch finds every band the tape drew before
+/// it read again in the new colours, never an edge carried over a stretch
+/// already read.
+#[test]
+fn a_drag_after_a_colour_switch_carries_no_edge() {
+    use crate::config::HeatColours;
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let mut placed = PlacedPastHeat::default();
+    let first = latest(&trades) - 5 * WINDOW_MS;
+    let second = first + WINDOW_MS / 2;
+    let mut drawn = None;
+    for end_ms in [first, second] {
+        let (past, slots) = panned(&mut engine, &trades, end_ms);
+        let clock = (end_ms, past.window_ms, slots);
+        placed.place(Some(&past.heat), clock, past.heat.effective_grouping);
+        drawn = Some(past);
+    }
+    let drawn = drawn.expect("two reads");
+    let mut look = engine.config.clone();
+    look.heat_colours = Some(HeatColours::Colourful);
+    look.heat_profile = HeatColours::Colourful.profile();
+    engine.apply_visual_config(look);
+    let (switched, slots) = panned(&mut engine, &trades, second);
+    assert_ne!(drawn.heat.heat_profile, switched.heat.heat_profile);
+
+    let grouping = switched.heat.effective_grouping;
+    for end_ms in [second, second - WINDOW_MS, second + WINDOW_MS] {
+        let clock = (end_ms, switched.window_ms, slots);
+        let held = placed.place(Some(&switched.heat), clock, grouping);
+        assert_eq!(unread_on_lane(&held, lane_from(slots)), vec![], "{end_ms}");
+        let now = switched.heat.placed(end_ms, switched.window_ms, slots);
+        assert!(!now.cells.is_empty());
+        assert!(
+            now.cells
+                .iter()
+                .all(|cell| !cell.carried || cell.lead_span.is_some()),
+            "{end_ms}: an edge is carried over the window"
+        );
+    }
+    let (next, _) = panned(&mut engine, &trades, second - 3 * WINDOW_MS);
+    let span = |heat: &PastHeat| heat.until_ms - heat.from_ms;
+    assert!(
+        span(&next.heat) < span(&switched.heat),
+        "only the first read"
+    );
+}
+
+/// A held tape read past its blocks after a colour switch ends inside the
+/// recorded book, room beside live included, so the updates that follow read
+/// nothing again and cut no crossfade short.
+#[test]
+fn a_book_read_in_new_colours_stays_while_the_market_goes_on() {
+    use crate::config::HeatColours;
+    let trades = tape();
+    let (mut engine, mut clock) = session(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let mut ask = request(&trades);
+    ask.dot_zoom
+        .as_mut()
+        .expect("a native tape")
+        .tape_lead_share = 0.2;
+    engine.set_tape_end(Some(latest(&trades) - 2 * WINDOW_MS));
+    let read = |engine: &mut BookEngine| {
+        engine.project(&ask, SettledAge::Due).expect("projects");
+        let past = engine.published().past_tape;
+        Arc::clone(&past.expect("a held tape").heat)
+    };
+    let before = read(&mut engine);
+    let mut look = engine.config.clone();
+    look.heat_colours = Some(HeatColours::Colourful);
+    look.heat_profile = HeatColours::Colourful.profile();
+    engine.apply_visual_config(look);
+    let switched = read(&mut engine);
+    assert!(switched.lead_ms > 0, "room beside live");
+    assert!(switched.until_ms > before.until_ms, "read past its blocks");
+    for _ in 0..4 {
+        update(&mut engine, &mut clock, Vec::new());
+        assert!(Arc::ptr_eq(&switched, &read(&mut engine)), "read again");
     }
 }

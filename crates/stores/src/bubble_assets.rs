@@ -12,7 +12,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use quantick_orderflow::{HeatmapConfig, LaneFold};
+use quantick_orderflow::{HeatColours, HeatmapConfig, LaneFold, LiveLaneStyle};
 
 use crate::bubble_presets::BubblePreset;
 use crate::versioned_store::{self, Opened};
@@ -61,12 +61,27 @@ pub struct AssetBubbles {
         skip_serializing_if = "std::clone::Clone::clone"
     )]
     pub fold_market_closed: bool,
+    /// The heat colours the trader chose. Absent follows the app config; a
+    /// value this build does not know reads absent, and the file still loads.
+    #[serde(
+        default,
+        deserialize_with = "known_colours",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub heat_colours: Option<HeatColours>,
     /// Every panel value, named after the preset it started from.
     pub look: BubblePreset,
 }
 
 fn fold_market_closed_default() -> bool {
     true
+}
+
+fn known_colours<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<HeatColours>, D::Error> {
+    let value = toml::Value::deserialize(deserializer)?;
+    Ok(HeatColours::deserialize(value).ok())
 }
 
 impl AssetBubbles {
@@ -81,7 +96,39 @@ impl AssetBubbles {
             flow_ignore_opening: false,
             fold: LaneFold::Open,
             fold_market_closed: true,
+            heat_colours: None,
             look: BubblePreset::capture(&preset.name, &config),
+        }
+    }
+
+    /// These settings on `look`, keeping the trader's own: the layers, the
+    /// heat's model, the tape's view, window and width, the burst rule and the
+    /// display scale.
+    #[must_use]
+    pub fn redressed(&self, mut look: BubblePreset) -> Self {
+        let mine = &self.look;
+        let lane = &mine.live_lane;
+        look.live_lane = LiveLaneStyle {
+            window: lane.window,
+            width_share: lane.width_share,
+            tape_only: lane.tape_only,
+            enabled: lane.enabled,
+            show_depth: lane.show_depth,
+            show_aggressions: lane.show_aggressions,
+            show_marks: lane.show_marks,
+            bbo_lines: lane.bbo_lines,
+            depth_time_averaging: lane.depth_time_averaging,
+            old_tape_fold: lane.old_tape_fold,
+            ..look.live_lane
+        };
+        look.volume_dot_ignore_opening_burst_in_scale =
+            mine.volume_dot_ignore_opening_burst_in_scale;
+        if !mine.bubbles.display_scale.is_identity() {
+            look.bubbles.display_scale = mine.bubbles.display_scale;
+        }
+        Self {
+            look,
+            ..self.clone()
         }
     }
 }

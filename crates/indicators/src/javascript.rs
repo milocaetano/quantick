@@ -33,9 +33,12 @@ use serde_json::{Map, Value, json};
 
 use crate::bar::IndicatorBar;
 use crate::indicator::{Ctx, EvalError, Indicator, IndicatorDescriptor};
-use crate::input::{InputSpec, InputValue};
+use crate::input::{InputSpec, InputValue, SourceId};
 use crate::native::{AVWAP_COLOR, CVD_COLOR, EMA_COLOR, PLOT_WIDTH_PT};
-use crate::output::{PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame, Rgba8};
+use crate::output::{
+    MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame,
+    Rgba8,
+};
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
 #[cfg(any(test, feature = "test-support"))]
@@ -70,7 +73,7 @@ const BODY_OPEN: &str = "function __quantickBody() { \"use strict\";\n";
 const DECLARE: &str = "__quantickDeclare";
 const RUN: &str = "__quantickRun";
 
-/// The plot colours, in declaration order, repeating.
+/// The colours of plots that name none, in declaration order, repeating.
 const PLOT_COLORS: [Rgba8; 3] = [EMA_COLOR, CVD_COLOR, AVWAP_COLOR];
 
 /// What a script declares itself as.
@@ -90,8 +93,8 @@ pub struct Declaration {
     pub overlay: bool,
     /// Each `input.*`, in call order: the edit form.
     pub inputs: Vec<InputSpec>,
-    /// Each `plot` title, in call order.
-    pub plots: Vec<String>,
+    /// Each `plot` and `plotshape`, in call order, with the look it asked for.
+    pub plots: Vec<PlotSpec>,
 }
 
 /// One `alert(message, { side })`.
@@ -107,6 +110,8 @@ pub struct BarOutput {
     /// One value per declared plot; NaN draws nothing.
     pub plots: Vec<f64>,
     pub alerts: Vec<Alert>,
+    /// The candle colour `barcolor()` asked for; `None` leaves the chart's.
+    pub paint: Option<Rgba8>,
 }
 
 /// Why a script does not load or a bar does not run.
@@ -174,6 +179,8 @@ pub struct JsScript {
     state: Option<String>,
     /// Bars per call: [`BATCH_BARS`], or 1 once a batch faulted.
     batch: usize,
+    /// The running sum of every committed bar's delta: the `cvd` series.
+    cvd: f64,
 }
 
 impl JsScript {
@@ -200,6 +207,7 @@ impl JsScript {
             window: VecDeque::new(),
             state: None,
             batch: BATCH_BARS,
+            cvd: 0.0,
         };
         let defaults: Vec<_> = (script.declaration.inputs.iter())
             .map(InputSpec::default_value)
@@ -240,7 +248,13 @@ impl JsScript {
         let mut done = 0;
         while done < bars.len() {
             let take = self.batch.min(bars.len() - done);
-            let rows: Vec<Value> = bars[done..done + take].iter().map(row).collect();
+            let mut cvd = self.cvd;
+            let rows: Vec<Value> = (bars[done..done + take].iter())
+                .map(|bar| {
+                    cvd += bar.delta();
+                    row(bar, cvd)
+                })
+                .collect();
             // Only the call that runs the first bar reads the account's fills.
             let account = if done == 0 { account } else { &later };
             let (outputs, state) = match self.call(&rows, account, false) {
@@ -259,23 +273,25 @@ impl JsScript {
                 each(output);
             }
             self.state = Some(state);
+            self.cvd = cvd;
             done += take;
         }
         Ok(())
     }
 
-    /// The plots the body draws for the forming bar `bar`, which is not kept.
+    /// What the body draws for the forming bar `bar`, which is not kept.
     ///
     /// # Errors
     ///
     /// Why the body did not run.
-    pub fn preview(&mut self, bar: &IndicatorBar) -> Result<Vec<f64>, JsError> {
-        let (outputs, _) = self.call(&[row(bar)], &Value::Null, true)?;
-        Ok(outputs
-            .into_iter()
-            .next()
-            .map(|output| output.plots)
-            .unwrap_or_default())
+    pub fn preview(&mut self, bar: &IndicatorBar) -> Result<BarOutput, JsError> {
+        let staged = row(bar, self.cvd + bar.delta());
+        let (outputs, _) = self.call(&[staged], &Value::Null, true)?;
+        outputs.into_iter().next().ok_or_else(|| JsError {
+            code: "JS_BAD_VALUE",
+            line: None,
+            message: "the host prelude previewed no bar".to_owned(),
+        })
     }
 
     /// The series was rebuilt: no bar is committed.
@@ -284,6 +300,7 @@ impl JsScript {
         self.state = None;
         self.resend = true;
         self.batch = BATCH_BARS;
+        self.cvd = 0.0;
     }
 
     /// One call over `rows` from the committed state; a fresh load first
@@ -362,8 +379,12 @@ fn ran(output: &Value) -> Option<(Vec<BarOutput>, String)> {
     let state = output.get("state")?.as_str()?.to_owned();
     let outputs = (output.get("results")?.as_array()?.iter())
         .map(|result| {
-            let [plots, alerts] = result.as_array()?.as_slice() else {
+            let [plots, alerts, paint] = result.as_array()?.as_slice() else {
                 return None;
+            };
+            let paint = match paint {
+                Value::Null => None,
+                paint => Some(hex_color(paint.as_str()?)?),
             };
             let plots = (plots.as_array()?.iter())
                 .map(|text| {
@@ -385,7 +406,11 @@ fn ran(output: &Value) -> Option<(Vec<BarOutput>, String)> {
                     Some(Alert { message, side })
                 })
                 .collect::<Option<_>>()?;
-            Some(BarOutput { plots, alerts })
+            Some(BarOutput {
+                plots,
+                alerts,
+                paint,
+            })
         })
         .collect::<Option<_>>()?;
     Some((outputs, state))
@@ -423,11 +448,63 @@ fn declaration(declared: &Value) -> Result<Declaration, JsError> {
             .map(input_spec)
             .collect::<Option<_>>()
             .ok_or_else(unread)?,
-        plots: (list("plots")?.iter())
-            .map(|title| title.as_str().map(str::to_owned))
+        plots: (list("plots")?.iter().enumerate())
+            .map(|(index, plot)| plot_spec(index, plot))
             .collect::<Option<_>>()
             .ok_or_else(unread)?,
     })
+}
+
+/// One `plot` or `plotshape` as the chart draws it: the colour, width and
+/// style it named, else the palette's colour and the default width.
+fn plot_spec(index: usize, declared: &Value) -> Option<PlotSpec> {
+    let base_color = match declared.get("color")? {
+        Value::Null => PLOT_COLORS[index % PLOT_COLORS.len()],
+        color => hex_color(color.as_str()?)?,
+    };
+    let width = match declared.get("linewidth")? {
+        Value::Null => PLOT_WIDTH_PT,
+        #[expect(clippy::cast_possible_truncation, reason = "a width of at most 10")]
+        width => width.as_f64()? as f32,
+    };
+    let marker = match declared.get("marker")? {
+        Value::Null => None,
+        marker => Some(MarkerSpec {
+            shape: match marker.get("style")?.as_str()? {
+                "triangleup" => MarkerShape::TriangleUp,
+                "triangledown" => MarkerShape::TriangleDown,
+                _ => return None,
+            },
+            location: match marker.get("location")?.as_str()? {
+                "abovebar" => MarkerLocation::AboveBar,
+                "belowbar" => MarkerLocation::BelowBar,
+                _ => return None,
+            },
+            text: None,
+        }),
+    };
+    let style = match (&marker, declared.get("style")?.as_str()?) {
+        // A marker column draws as Pine's `plotshape` does.
+        (Some(_), _) => PlotStyle::Circles,
+        (None, "line") => PlotStyle::Line,
+        (None, "histogram") => PlotStyle::Histogram,
+        _ => return None,
+    };
+    Some(PlotSpec {
+        id: PlotId::new(index),
+        title: declared.get("title")?.as_str()?.to_owned(),
+        style,
+        base_color,
+        width,
+        offset: 0,
+        marker,
+    })
+}
+
+/// `"#RRGGBBAA"`, as the prelude writes every colour.
+fn hex_color(text: &str) -> Option<Rgba8> {
+    let digits = text.strip_prefix('#').filter(|digits| digits.len() == 8)?;
+    u32::from_str_radix(digits, 16).ok().map(Rgba8::from_u32)
 }
 
 /// One `input.*` call as the edit form's input: the one mapping every
@@ -452,7 +529,7 @@ fn input_spec(declared: &Value) -> Option<InputSpec> {
             default: default.as_str()?.parse().ok()?,
             min: bound(declared, "min")?,
             max: bound(declared, "max")?,
-            step: None,
+            step: bound(declared, "step")?,
             options: Vec::new(),
         },
         "bool" => InputSpec::Bool {
@@ -465,6 +542,18 @@ fn input_spec(declared: &Value) -> Option<InputSpec> {
             title,
             default: default.as_str()?.to_owned(),
             options: Vec::new(),
+        },
+        "source" => InputSpec::Source {
+            name,
+            title,
+            default: *SourceId::ALL
+                .iter()
+                .find(|source| source.as_str() == default.as_str().unwrap_or_default())?,
+        },
+        "color" => InputSpec::Color {
+            name,
+            title,
+            default: hex_color(default.as_str()?)?,
         },
         _ => return None,
     })
@@ -485,13 +574,14 @@ fn input_json(value: &InputValue) -> Value {
         InputValue::Float(value) => json!(value),
         InputValue::Bool(value) => json!(value),
         InputValue::Str(value) => json!(value),
-        // Never declared by a script.
-        InputValue::Color(_) | InputValue::Source(_) => Value::Null,
+        InputValue::Color(color) => json!(format!("#{:08X}", color.to_u32())),
+        InputValue::Source(source) => json!(source.as_str()),
     }
 }
 
-/// A bar as the prelude pushes it, in the series' order; `null` is `NaN`.
-fn row(bar: &IndicatorBar) -> Value {
+/// A bar and its `cvd` as the prelude pushes them, in the series' order;
+/// `null` is `NaN`.
+fn row(bar: &IndicatorBar, cvd: f64) -> Value {
     json!([
         bar.open,
         bar.high,
@@ -503,6 +593,7 @@ fn row(bar: &IndicatorBar) -> Value {
         bar.trade_count,
         bar.open_time,
         bar.poc,
+        cvd,
     ])
 }
 
@@ -523,22 +614,11 @@ impl JsIndicator {
     pub fn load(runtime: &'static dyn ScriptRuntime, source: &str) -> Result<Self, JsError> {
         let script = JsScript::load(runtime, source)?;
         let declared = script.declaration();
-        let plots = (declared.plots.iter().enumerate())
-            .map(|(index, title)| PlotSpec {
-                id: PlotId::new(index),
-                title: title.clone(),
-                style: PlotStyle::Line,
-                base_color: PLOT_COLORS[index % PLOT_COLORS.len()],
-                width: PLOT_WIDTH_PT,
-                offset: 0,
-                marker: None,
-            })
-            .collect::<Vec<_>>();
         let descriptor = IndicatorDescriptor {
             title: declared.title.clone(),
             short_title: None,
             overlay: declared.overlay,
-            plots,
+            plots: declared.plots.clone(),
             inputs: declared.inputs.clone(),
             fills: Vec::new(),
         };
@@ -585,7 +665,9 @@ impl Indicator for JsIndicator {
     ) -> Result<(), EvalError> {
         let plots = &mut self.plots;
         (self.script)
-            .run(bars, &Value::Null, |output| plots.push_row(&output.plots))
+            .run(bars, &Value::Null, |output| {
+                plots.push_row_painted(&output.plots, output.paint);
+            })
             .map_err(|(offset, error)| EvalError {
                 bar_index: first + offset,
                 message: error.to_string(),
@@ -597,11 +679,13 @@ impl Indicator for JsIndicator {
         partial: &IndicatorBar,
         ctx: &mut Ctx<'_>,
     ) -> Result<PreviewFrame, EvalError> {
-        let row = self.script.preview(partial).map_err(|error| EvalError {
+        let output = self.script.preview(partial).map_err(|error| EvalError {
             bar_index: ctx.bar_index,
             message: error.to_string(),
         })?;
-        Ok(PreviewFrame::new(row))
+        let mut frame = PreviewFrame::new(output.plots);
+        frame.paint = output.paint;
+        Ok(frame)
     }
 
     fn reset(&mut self) {

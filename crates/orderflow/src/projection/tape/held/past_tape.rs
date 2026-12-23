@@ -70,6 +70,12 @@ pub struct PastTape {
 }
 
 impl PastTape {
+    /// Whether its book was read past its own blocks, as the reads after a
+    /// colour switch are.
+    pub(crate) fn reads_beside(&self) -> bool {
+        self.heat.from_ms < self.from_ms.saturating_sub(self.heat.lead_ms)
+    }
+
     /// This stretch again for a window ending at `end_ms`, when a fold would
     /// give the same facts and book: same blocks and rungs, either nothing in
     /// them can change (all prints delivered, none evicted) or

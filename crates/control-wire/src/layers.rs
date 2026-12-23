@@ -5,6 +5,7 @@ use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 
 use schemars::JsonSchema;
 
+use crate::command::CommandId;
 use crate::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy::Optional;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,9 @@ pub const SET_VISIBILITY: Spec = Spec {
 };
 
 pub const SET_VISIBILITY_CAPABILITY_ID: &str = "layers.visibility.set";
+/// `layers.visibility.set` by name, with the input it decodes.
+pub const SET_VISIBILITY_COMMAND: CommandId<SetVisibilityInput> =
+    CommandId::new(SET_VISIBILITY_CAPABILITY_ID);
 
 pub const EVENT_KIND: &str = "layers.visibility.set";
 

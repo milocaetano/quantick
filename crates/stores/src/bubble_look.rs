@@ -13,7 +13,9 @@ use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
 
 use crate::bubble_asset_store::{Adoption, AssetBinding, RunHold, SaveSwitch};
 use crate::bubble_assets::AssetBubbles;
-use crate::bubble_presets::{BubblePreset, BubblePresetFile, PresetSource, save_to};
+use crate::bubble_presets::{
+    BubblePreset, BubblePresetFile, PresetSource, RETIRED_LOOK, opening_look, save_to,
+};
 mod preset;
 mod tick;
 pub use preset::PRESET_PAGE_MAX;
@@ -49,8 +51,8 @@ pub struct BubbleLook {
     name_draft: String,
     /// Last preset action (or failure), shown verbatim in the panel.
     status: Option<String>,
-    /// The preset the look on screen started from; empty once the panel's
-    /// defaults replaced it. `presets.active` stays the file's own.
+    /// The preset the look on screen started from. `presets.active` stays the
+    /// file's own.
     look_name: String,
     asset: Option<AssetBinding>,
     old_tape: OldTape,
@@ -69,12 +71,9 @@ impl BubbleLook {
             log_unreadable(&message);
             format!("presets not loaded — {message}")
         });
-        let look_name = presets
-            .get(&presets.active)
-            .map_or_else(String::new, |active| {
-                active.apply_to(config);
-                active.name.clone()
-            });
+        let look = unbound_look(&presets);
+        look.apply_to(config);
+        let look_name = look.name;
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -84,7 +83,7 @@ impl BubbleLook {
             active = presets.active.as_str(),
             "bubble presets resolved"
         );
-        let name_draft = presets.active.clone();
+        let name_draft = look_name.clone();
         Self {
             presets,
             source,
@@ -195,6 +194,7 @@ impl BubbleLook {
             flow_ignore_opening,
             fold: self.old_tape_kept(config),
             fold_market_closed: config.live_lane.fold_market_closed,
+            heat_colours: config.heat_colours,
             look: BubblePreset::capture(&self.look_name, config),
         }
     }
@@ -237,6 +237,7 @@ impl BubbleLook {
             }
         }
         config.live_lane.fold_market_closed = settings.fold_market_closed;
+        config.heat_colours = settings.heat_colours;
         config.show_aggressions = settings.bubbles;
         self.held.wear(config);
         self.look_name.clone_from(&settings.look.name);
@@ -369,11 +370,11 @@ impl BubbleLook {
         spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> bool {
-        let Some(preset) = self.presets.get(name).cloned() else {
+        let Some(preset) = self.presets.pick(name).cloned() else {
             return false;
         };
         dress(&preset, config, spheres, appearance);
-        if self.spend_old_tape_fold(name) {
+        if self.spend_old_tape_fold(&preset.name) {
             config.live_lane.set_view(LaneView::CandlesOnly);
         }
         self.look_name = preset.name.clone();
@@ -470,14 +471,11 @@ impl BubbleLook {
         worn
     }
 
-    /// The panel restored the bubble defaults: no stored preset is on screen.
-    pub fn defaults_restored(&mut self, config: &HeatmapConfig) {
-        self.look_name.clear();
-        self.note_lane_set(config);
-        self.status = Some("bubble defaults restored for the asset on screen".to_owned());
-    }
-
     fn refused_preset_name(&mut self, name: &str) -> bool {
+        if name == RETIRED_LOOK {
+            self.status = Some(format!("'{name}' was removed; pick another name"));
+            return true;
+        }
         let asset = self.asset.as_ref();
         let refusal = asset.and_then(|asset| asset.refuses_preset_name(name, &self.presets));
         refusal.map(|refusal| self.status = Some(refusal)).is_some()
@@ -534,16 +532,27 @@ impl BubbleLook {
     }
 }
 
+/// The look of a view with no asset: the active one, which has no mode to
+/// wear tick spheres by.
+fn unbound_look(presets: &BubblePresetFile) -> BubblePreset {
+    let active = presets.get(&presets.active).cloned();
+    let mut look = active.unwrap_or_else(opening_look);
+    look.tick_bubbles = None;
+    look
+}
+
 /// Dress `config` in a whole-preset pick: its spheres only when `spheres`,
-/// else the look keeps the spheres it wears.
+/// else the look keeps the spheres it wears. The heat's model stays: it is the
+/// L2 settings' choice, not a bubble look's.
 fn dress(
     preset: &BubblePreset,
     config: &mut HeatmapConfig,
     spheres: bool,
     appearance: &quantick_appearance::orderflow::OrderflowAppearance,
 ) {
-    let worn = config.volume_dots.tick_bubbles;
+    let (worn, model) = (config.volume_dots.tick_bubbles, config.heat_model());
     preset.apply_to(config);
+    config.set_heat_model(model);
     // A palette bound to the lit flow pane is that pane's, never a look's.
     if config.palette == quantick_orderflow::config::theme::PaletteChoice::Inherited
         && !appearance.surface_bound

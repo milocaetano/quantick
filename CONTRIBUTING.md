@@ -4,6 +4,8 @@ Quantick is a desktop program for reading order flow: who traded, at what price,
 
 Ideas, questions and design talk go to [Discussions](https://github.com/milocaetano/quantick/discussions). Bugs and scoped features go to [Issues](https://github.com/milocaetano/quantick/issues). A pull request needs no permission, but for anything bigger than a fix, open an issue first so work is not duplicated.
 
+quantick is dual-licensed: [AGPL-3.0-only](LICENSE) and a [commercial license](LICENSE-COMMERCIAL.md). By opening a pull request you license your contribution under the AGPL-3.0-only and grant the maintainer the right to also license it under commercial terms.
+
 ## Check your work with one command
 
 ```sh

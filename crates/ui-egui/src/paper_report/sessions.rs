@@ -7,6 +7,7 @@
 //! into a [`SessionPress`] — an edit leaves as the same [`JournalEdit`] the
 //! `session.journal.set` capability makes.
 
+use crate::widgets::confirm_row;
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_appearance::Token;
@@ -363,7 +364,7 @@ pub(super) fn draw_inline(
                     if std::mem::take(focus) {
                         field.request_focus();
                     }
-                    hold_escape(ui, &field, true);
+                    hold_escape(ui, &field);
                     // Enter ends the field's focus as it commits; nothing
                     // asks for the focus again before this reads it.
                     let enter =
@@ -383,33 +384,16 @@ pub(super) fn draw_inline(
                     label,
                     trades,
                 } => {
-                    ui.label(
-                        egui::RichText::new(format!("Delete \"{label}\"? {trades} trade(s)"))
-                            .monospace()
-                            .small()
-                            .color(palette.warn()),
-                    );
-                    // Keep holds the focus: Enter is the safe answer.
-                    let keep = ui.small_button("Keep");
-                    if std::mem::take(focus) {
-                        keep.request_focus();
-                    }
-                    hold_escape(ui, &keep, false);
-                    let escape = escape_pressed(ui, &keep);
-                    if keep.clicked() || escape {
-                        press = Some(SessionPress::Cancel);
-                    }
-                    if ui
-                        .small_button(egui::RichText::new("Delete session").color(palette.warn()))
-                        .on_hover_text(
-                            "moves the file to .deleted in the trades folder - recoverable by hand",
-                        )
-                        .clicked()
-                    {
-                        press = Some(SessionPress::Apply(JournalEdit::Delete {
+                    let question = format!("Delete \"{label}\"? {trades} trade(s)");
+                    let hover =
+                        "moves the file to .deleted in the trades folder - recoverable by hand";
+                    let answer = confirm_row(ui, &question, "Delete session", hover);
+                    press = answer.map(|delete| match delete {
+                        true => SessionPress::Apply(JournalEdit::Delete {
                             session: session.clone(),
-                        }));
-                    }
+                        }),
+                        false => SessionPress::Cancel,
+                    });
                 }
             }
         },
@@ -417,15 +401,14 @@ pub(super) fn draw_inline(
     press
 }
 
-/// Keep the keyboard on `held` through Esc. egui drops the focus on Esc
-/// before any panel draws, and the chart's Esc would then act on the same
-/// press; held, the inline row answers it alone. `arrows` keeps the arrow
-/// keys a text field's.
-fn hold_escape(ui: &egui::Ui, held: &egui::Response, arrows: bool) {
+/// Keep the keyboard on a text field through Esc, and its arrow keys. egui
+/// drops the focus on Esc before any panel draws, and the chart's Esc would
+/// then act on the same press.
+fn hold_escape(ui: &egui::Ui, held: &egui::Response) {
     let filter = egui::EventFilter {
         escape: true,
-        horizontal_arrows: arrows,
-        vertical_arrows: arrows,
+        horizontal_arrows: true,
+        vertical_arrows: true,
         tab: false,
     };
     ui.memory_mut(|memory| memory.set_focus_lock_filter(held.id, filter));

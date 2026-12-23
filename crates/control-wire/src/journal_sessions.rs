@@ -445,21 +445,5 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             "session-journal-result-v1.schema.json",
             schema::<JournalSessionsResult>(),
         ),
-        (
-            "session-journal-expand-input-v1.schema.json",
-            schema::<JournalExpandInput>(),
-        ),
-        (
-            "session-journal-sources-input-v1.schema.json",
-            schema::<JournalSourcesInput>(),
-        ),
-        (
-            "session-journal-pick-input-v1.schema.json",
-            schema::<JournalPickInput>(),
-        ),
-        (
-            "session-journal-pick-result-v1.schema.json",
-            schema::<JournalPickResult>(),
-        ),
     ]
 }

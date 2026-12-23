@@ -1,12 +1,9 @@
 use super::*;
 use quantick_engine::Side;
+use quantick_engine::test_support::dec;
 use quantick_sources::day_reference::UTC_DAY_MS;
 
 const DAY: i64 = 20_400 * UTC_DAY_MS;
-
-fn dec(text: &str) -> Decimal {
-    text.parse().expect("a decimal")
-}
 
 fn print(id: u64, at_ms: i64, price: &str) -> Trade {
     Trade {

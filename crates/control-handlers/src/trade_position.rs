@@ -18,7 +18,6 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use quantick_control::registry::RegistryError;
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::PaperAccount;
@@ -71,7 +70,7 @@ fn run<E: ToString>(
             // None of these grows exposure, so the desync gate never holds
             // one; answered all the same rather than assumed away.
             TradeRefusal::Paused(gate) => {
-                known_error(codes::CAPABILITY_UNAVAILABLE, gate.sentence(), true)
+                ControlError::known(codes::CAPABILITY_UNAVAILABLE, gate.sentence(), true)
             }
         });
     }

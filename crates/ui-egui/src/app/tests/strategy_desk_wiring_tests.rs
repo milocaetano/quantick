@@ -18,20 +18,10 @@ fn states(app: &mut QuantickApp) -> Vec<DeskState> {
 
 /// Every place `wanted` was painted, in paint order.
 fn painted_at(output: &egui::FullOutput, wanted: &str) -> Vec<egui::Pos2> {
-    fn walk(shape: &egui::Shape, wanted: &str, out: &mut Vec<egui::Pos2>) {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text() == wanted => {
-                out.push(text.visual_bounding_rect().center());
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, wanted, out)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, wanted, &mut out);
-    }
-    out
+    (painted_texts_at(output).into_iter())
+        .filter(|(text, _)| text == wanted)
+        .map(|(_, center)| center)
+        .collect()
 }
 
 #[test]

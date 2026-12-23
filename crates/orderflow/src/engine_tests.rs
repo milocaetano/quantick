@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::unreachable)]
+use quantick_engine::test_support::dec;
 use std::time::Duration;
 
 use super::*;
@@ -156,10 +157,6 @@ fn auto_base_sizes_the_capture_bucket_from_the_first_snapshot() {
     });
     assert_eq!(engine.base_capture_grouping(), Decimal::from(1));
     assert!(engine.history.book().is_initialized());
-}
-
-fn dec(text: &str) -> Decimal {
-    std::str::FromStr::from_str(text).expect("test literal is a decimal")
 }
 
 pub(super) fn snapshot_event(generation: u64) -> DepthEvent {
@@ -1063,9 +1060,9 @@ fn a_price_pan_inside_the_held_rows_reuses_the_settled_half() {
         .project(&request(&bars, (101.0, 105.0)), SettledAge::Recent)
         .unwrap();
     assert_eq!(engine.projection_builds, 1, "a screen-high pan is inside");
-    // A pan past the rows opens new ones and must rebuild.
+    // A pan up to the rows' edge opens new ones and must rebuild.
     engine
-        .project(&request(&bars, (103.0, 107.0)), SettledAge::Recent)
+        .project(&request(&bars, (104.0, 108.0)), SettledAge::Recent)
         .unwrap();
     assert_eq!(engine.projection_builds, 2);
 }

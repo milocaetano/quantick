@@ -6,9 +6,9 @@ use super::{
     Status, update,
 };
 use crate::error::ModelError;
-use crate::invariant::Invariant;
 use quantick_chart_interaction::drawing_model::DrawingId;
 use quantick_control::error::ControlError;
+use quantick_control_wire::held::Invariant as _;
 use quantick_indicators::script_runtime::{ScriptRuntime, is_javascript};
 use quantick_session::{
     script_draft::{self, Diagnostic, DraftInput},

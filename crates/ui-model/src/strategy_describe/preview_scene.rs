@@ -1,9 +1,9 @@
 //! Paint list for the strategy-describe historical close preview plot and its
 //! buy/sell signal markers.
 
-use crate::invariant::Invariant;
 use quantick_appearance::Token;
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
+use quantick_control_wire::held::Invariant as _;
 use quantick_engine::Side;
 use rust_decimal::prelude::ToPrimitive;
 

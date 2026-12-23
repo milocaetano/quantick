@@ -5,7 +5,7 @@
 //! The candles' right edge has two writers, the lane's clearance and the
 //! trail's strip; [`resolve`] applies them in that order, so no caller has to.
 
-use quantick_orderflow::{LaneView, LiveLaneStyle};
+use quantick_orderflow::{LaneSide, LaneView, LiveLaneStyle};
 
 use crate::flow_band::trail_strip;
 use crate::flow_geometry::{FlowRect, lane_divider_x};
@@ -70,6 +70,25 @@ pub fn divider(chart: FlowRect, lane: Option<&LiveLaneStyle>) -> Option<f32> {
     let held = lane.drag_close.is_some() && lane.shown_view() == LaneView::CandlesOnly;
     let width = lane.resolved_width_px(chart.width());
     lane_divider_x(chart, width).or_else(|| held.then_some(chart.right))
+}
+
+/// The side of `chart` a point stands on, `None` outside it: the one rule for
+/// whose price axis a pointer reads. The tape starts on the published
+/// `divider` itself, and `tape_only` is the tape everywhere.
+#[must_use]
+pub fn side_at(
+    chart: FlowRect,
+    tape_only: bool,
+    divider: Option<f32>,
+    [x, y]: [f32; 2],
+) -> Option<LaneSide> {
+    let inside = chart.left <= x && x <= chart.right && chart.top <= y && y <= chart.bottom;
+    let tape = tape_only || divider.is_some_and(|divider| x >= divider);
+    inside.then_some(if tape {
+        LaneSide::Tape
+    } else {
+        LaneSide::Trail
+    })
 }
 
 /// The width the candles' price axis fits: tape only fits the candles the

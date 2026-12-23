@@ -34,13 +34,6 @@ use serde_json::json;
 /// Compiled schemas by capability ID and version.
 pub type CompiledCapabilitySchemas = BTreeMap<CapabilityId, BTreeMap<u32, CompiledSchema>>;
 
-/// [`ControlError::known`] under the name the trade and paper handlers still
-/// call; new code calls that directly.
-#[track_caller]
-pub fn known_error(code: &str, message: impl Into<String>, retryable: bool) -> ControlError {
-    ControlError::known(code, message, retryable)
-}
-
 /// Register one capability, its handler and its compiled schemas together, so
 /// a capability can never be registered without the validators
 /// [`CapabilityAdmitted::admit_payload`] needs. `P` is whatever the host dispatches to.

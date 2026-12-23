@@ -1,3 +1,4 @@
+use crate::event_test_support::key_press_with;
 use super::*;
 use quantick_control_wire::drawing_magnet::RailMagnetPort as _;
 
@@ -8,13 +9,7 @@ fn egui_modifiers_reach_the_shortcut_chord() {
     let ctx = egui::Context::default();
     let mut rail = ToolRail::new_rail();
     let send = |rail: &mut ToolRail, key: egui::Key, modifiers: egui::Modifiers| {
-        let event = egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers,
-        };
+        let event = key_press_with(key, modifiers);
         let input = egui::RawInput {
             events: vec![egui::Event::ModifiersChanged(modifiers), event],
             ..Default::default()

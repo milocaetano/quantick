@@ -10,12 +10,12 @@
 <p align="center">
   Liquidity heatmap, aggression bubbles and footprint on tick, volume and imbalance bars.<br>
   Paper-trade and backtest on the same bars you read live, on one deterministic Rust engine.<br>
-  <sub>Open-source desktop order-flow platform · MIT · local · no account, no API key</sub>
+  <sub>Open-source desktop order-flow platform · AGPL-3.0 · local · no account, no API key</sub>
 </p>
 
 <p align="center">
   <a href="https://github.com/milocaetano/quantick/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/milocaetano/quantick/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-  <img src="https://img.shields.io/badge/license-MIT-12C68C?style=flat-square" alt="MIT license">
+  <img src="https://img.shields.io/badge/license-AGPL--3.0-12C68C?style=flat-square" alt="AGPL-3.0 license">
   <img src="https://img.shields.io/badge/Windows%20%7C%20Linux-30363d?style=flat-square" alt="Windows and Linux">
 </p>
 
@@ -146,6 +146,8 @@ Not yet built: depth replay for the heatmap, routing to other brokers, Python bi
 
 ## License
 
-MIT, provided as is, without warranty. Nothing here is financial advice.
+GNU AGPL-3.0-only, provided as is, without warranty. Nothing here is financial advice.
+
+To ship quantick inside a closed or white-label product without the AGPL's obligations, take a commercial license: see [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md).
 
 Bookmap, ATAS, Sierra Chart, NinjaTrader, Quantower and MetaTrader are trademarks of their owners; quantick is not affiliated with them.

@@ -3,12 +3,16 @@
 //! a filed asset reopens exactly as it was left.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
+use quantick_orderflow::{HeatColours, HeatModel, HeatmapConfig, LaneFold, LaneView, LaneWindow};
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 use quantick_stores::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
 use quantick_stores::bubble_look::BubbleLook;
 use quantick_stores::bubble_presets::{self, BubblePresetFile, PresetSource};
 use quantick_stores::config::{AppConfig, BubbleAsset};
+
+mod scratch {
+    quantick_test_support::scratch!();
+}
 
 const NATIVE_PRESET: &str = "mini index regions";
 /// The look every crypto market opens on.
@@ -729,4 +733,190 @@ fn a_stored_asset_without_a_fold_reopens_open() {
     look.wear(stored, false, &mut screen);
     assert_eq!(screen.live_lane.view(), LaneView::CandlesOnly, "not moved");
     assert_eq!(stored.fold, LaneFold::Open, "no fold reads open");
+}
+
+/// The heat's colours are filed with the asset and worn again; no preset pick
+/// nor bubble reset moves them or the heat's model, which the L2 reset takes
+/// back to the asset's own.
+#[test]
+fn the_heats_look_is_the_assets_and_no_bubble_look_moves_it() {
+    let store = memory();
+    let (binding, declared) = bind(&store, "BTCUSDT");
+    assert_eq!(declared.heat_colours, None);
+    let (mut look, mut config) = btc_screen(&declared);
+    look.bind(binding);
+    let opened = config.heat_model();
+    assert_eq!(opened, HeatModel::Smoothed);
+    assert_eq!(look.factory_heat_model(), opened);
+    config.heat_colours = Some(HeatColours::Colourful);
+    config.set_heat_model(HeatModel::Detailed);
+
+    assert!(look.apply_preset(NATIVE_PRESET, &mut config, true));
+    look.restore_factory(&mut config);
+    assert_eq!(config.heat_colours, Some(HeatColours::Colourful));
+    assert_eq!(config.heat_model(), HeatModel::Detailed);
+
+    let mut file = AssetBubblesFile::default();
+    let settings = look.settings(&config, false, false);
+    assert!(file.record("BTCUSDT", &settings, &declared));
+    let text = bubble_assets::render(&file).expect("the store renders");
+    assert!(text.contains("heat_colours = \"colourful\""), "{text}");
+    let reread = bubble_assets::parse(&text).expect("the store reads");
+    let (_, worn) = btc_screen(reread.get("BTCUSDT").expect("filed"));
+    assert_eq!(worn.heat_colours, Some(HeatColours::Colourful));
+    assert_eq!(worn.heat_model(), HeatModel::Detailed);
+}
+
+/// A file written before the heat's colours, or by a build with colours this
+/// one does not know, loads whole and follows the app config.
+#[test]
+fn a_file_without_known_heat_colours_loads_whole() {
+    let old = old_store_entry("open");
+    assert_eq!(old.heat_colours, None);
+    let (_, declared) = bind(&memory(), "BTCUSDT");
+    let mut file = AssetBubblesFile::default();
+    let colourful = AssetBubbles {
+        bubbles: false,
+        heat_colours: Some(HeatColours::Colourful),
+        ..declared.clone()
+    };
+    assert!(file.record("BTCUSDT", &colourful, &declared));
+    let text = bubble_assets::render(&file).expect("the store renders");
+    for unknown in ["\"infrared\"", "7"] {
+        let newer = text.replace("\"colourful\"", unknown);
+        assert_ne!(newer, text);
+        let read = bubble_assets::parse(&newer).expect("a newer store reads");
+        let entry = read.get("BTCUSDT").expect("its entry");
+        assert_eq!(entry.heat_colours, None);
+        assert!(!entry.bubbles, "the rest of the entry is kept");
+    }
+}
+
+/// A file saved while five assets wore the removed look opens with each on
+/// the look its market gets now, what the trader set kept, every other asset
+/// untouched, once, in the same format version.
+#[test]
+fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
+    let saved = include_str!("fixtures/bubble-assets-retired-look.toml");
+    // The mini index too, filed under its family's key.
+    let mut before = bubble_assets::parse(saved).unwrap();
+    let mut old_look = before.get("binance:ETHUSDT").unwrap().clone();
+    old_look.look.volume_dot_ignore_opening_burst_in_scale ^= true;
+    old_look.look.live_lane.show_marks ^= true;
+    old_look.look.live_lane.bbo_lines ^= true;
+    before.assets.insert("WIN*".to_owned(), old_look);
+    let dir = scratch::ScratchDir::new("retired-look");
+    let path = dir.path().join("bubble-assets.toml");
+    std::fs::write(&path, toml::to_string_pretty(&before).unwrap()).unwrap();
+    // Two crypto symbols the trader added, which nothing is declared for.
+    let mut config = shipped_config();
+    let binance = config.feeds.iter_mut().find(|feed| feed.id == "binance");
+    let added = ["BTCBRL", "cakeusdt"].map(str::to_owned);
+    binance.unwrap().symbols.extend(added);
+    let mut store = AssetBubblesStore::load(path.clone());
+    store.migrate_identities(&config);
+    assert_eq!(store.flush(), Some(Ok(())));
+
+    let after = bubble_assets::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(after.version, before.version);
+    assert!(before.assets.keys().all(|key| after.get(key).is_some()));
+    let moves = [
+        ("BTCBRL", CRYPTO_PRESET, true),
+        ("ETHUSDT", CRYPTO_PRESET, false),
+        ("WIN*", NATIVE_PRESET, true),
+        ("binance:ETHUSDT", CRYPTO_PRESET, true),
+        ("binance-futures:BTCUSDT.p", CRYPTO_PRESET, true),
+        ("cakeusdt", CRYPTO_PRESET, true),
+    ];
+    for (key, old) in &before.assets {
+        let new = after.get(key).unwrap();
+        let Some((_, look, spheres)) = moves.iter().find(|(moved, ..)| moved == key) else {
+            assert_eq!(new, old, "{key} did not wear the removed look");
+            continue;
+        };
+        assert_eq!(new.look.name, *look, "{key}");
+        assert_eq!(new.look.tick_bubbles.is_some(), *spheres, "{key}");
+        assert!(
+            new.look.overlap_merge && new.look.live_lane.native_tape,
+            "{key}"
+        );
+        let mine = |settings: &AssetBubbles| {
+            let lane = &settings.look.live_lane;
+            (
+                (
+                    settings.bubbles,
+                    settings.candle_aggression,
+                    settings.flow_ignore_opening,
+                ),
+                (lane.window, lane.width_share, lane.tape_only),
+                (lane.enabled, lane.show_depth, lane.show_aggressions),
+                (lane.show_marks, lane.bbo_lines),
+                settings.look.volume_dot_ignore_opening_burst_in_scale,
+            )
+        };
+        assert_eq!(mine(new), mine(old), "{key}");
+        if *key != "binance-futures:BTCUSDT.p" {
+            assert_eq!(
+                new.look.bubbles.display_scale, old.look.bubbles.display_scale,
+                "{key}"
+            );
+        }
+    }
+
+    let mut again = AssetBubblesStore::load(path.clone());
+    again.migrate_identities(&config);
+    assert_eq!(again.flush(), None, "nothing is left to move");
+}
+
+/// A symbol added to a crypto venue opens on the look all its declared ones
+/// share, spheres included, and resets to it, though another venue
+/// declares a family its name falls in; a symbol no feed offers, a feed that declares a
+/// family and an unknown one keep their own rule.
+#[test]
+fn an_added_symbol_opens_like_the_ones_its_venue_declares() {
+    let mut config = shipped_config();
+    for (feed, symbol) in [
+        ("binance", "CAKEUSDT"),
+        ("binance", "WINUSDT"),
+        ("binance-futures", "ETHUSDT.p"),
+        ("hyperliquid", "DOGE"),
+        ("metatrader-b3", "PETR4"),
+    ] {
+        config.add_symbol(feed, symbol).unwrap();
+    }
+    let presets = bubble_presets::embedded();
+    for (feed, symbol, look, spheres) in [
+        ("binance", "CAKEUSDT", CRYPTO_PRESET, true),
+        ("binance", "WINUSDT", CRYPTO_PRESET, true),
+        ("binance", "SOLUSDT", NATIVE_PRESET, false),
+        ("metatrader-b3", "PETR4", "live lane pie", false),
+        ("binance-futures", "ETHUSDT.p", CRYPTO_PRESET, true),
+        ("hyperliquid", "DOGE", CRYPTO_PRESET, true),
+        ("metatrader-b3", "WDOX26", "live lane pie", false),
+        ("binance", "WINV26", NATIVE_PRESET, true),
+        ("unknown", "VALE3", NATIVE_PRESET, false),
+    ] {
+        let (binding, settings) =
+            AssetBinding::bind(memory(), &config, (feed, symbol), &presets, false);
+        let at = format!("{symbol} on {feed}");
+        assert_eq!(settings.look.name, look, "{at}");
+        assert_eq!(settings.look.tick_bubbles.is_some(), spheres, "{at}");
+        assert_eq!(binding.factory_look(&presets), settings.look, "{at}");
+    }
+    assert_eq!(config.bubble_asset("binance", "CAKEUSDT").key, "CAKEUSDT");
+}
+
+/// A config that still names the removed look opens the asset on the active
+/// look, as any other asset does.
+#[test]
+fn a_feed_naming_the_removed_look_opens_on_the_active_one() {
+    let mut config = shipped_config();
+    config.feeds[0].bubble_preset = Some("default".to_owned());
+    let mut presets = bubble_presets::embedded();
+    presets.active = "dense tape".to_owned();
+    let at = (config.feeds[0].id.clone(), "NEWUSDT".to_owned());
+    let (binding, settings) =
+        AssetBinding::bind(memory(), &config, (&at.0, &at.1), &presets, false);
+    assert_eq!(settings.look.name, presets.active);
+    assert_eq!(binding.factory_look(&presets).name, presets.active);
 }

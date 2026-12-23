@@ -147,16 +147,7 @@ fn a_held_chart_drag_survives_repeated_history_publications() {
         let start = chart.min + chart.size() * egui::vec2(0.2, 0.2);
         let held = start + egui::vec2(16.0, 0.0);
         let moved = |at| vec![egui::Event::PointerMoved(at)];
-        step_with(
-            &mut h,
-            [
-                vec![
-                    egui::Event::PointerMoved(start),
-                    pointer_button(start, true),
-                ],
-                moved(held),
-            ],
-        );
+        step_with(&mut h, [press_at(start, true), moved(held)]);
         let pane = h.state().active_tab().pane(side);
         assert!(
             !pane.model.viewport.follows_live(),

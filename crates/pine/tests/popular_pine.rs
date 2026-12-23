@@ -7,48 +7,45 @@ use quantick_pine::{ScriptIndicator, compile};
 mod reference;
 
 const SCRIPTS: &[(&str, &str)] = &[
-    ("sma", include_str!("../../ui-egui/scripts/sma.pine")),
-    ("ema", include_str!("../../ui-egui/scripts/ema.pine")),
-    ("wma", include_str!("../../ui-egui/scripts/wma.pine")),
-    ("vwma", include_str!("../../ui-egui/scripts/vwma.pine")),
-    ("hma", include_str!("../../ui-egui/scripts/hma.pine")),
-    ("rma", include_str!("../../ui-egui/scripts/rma.pine")),
-    ("rsi", include_str!("../../ui-egui/scripts/rsi.pine")),
+    ("sma", include_str!("fixtures/library/sma.pine")),
+    ("ema", include_str!("fixtures/library/ema.pine")),
+    ("wma", include_str!("fixtures/library/wma.pine")),
+    ("vwma", include_str!("fixtures/library/vwma.pine")),
+    ("hma", include_str!("fixtures/library/hma.pine")),
+    ("rma", include_str!("fixtures/library/rma.pine")),
+    ("rsi", include_str!("fixtures/library/rsi.pine")),
     (
         "stochastic",
-        include_str!("../../ui-egui/scripts/stochastic.pine"),
+        include_str!("fixtures/library/stochastic.pine"),
     ),
     (
         "stochastic_rsi",
-        include_str!("../../ui-egui/scripts/stochastic_rsi.pine"),
+        include_str!("fixtures/library/stochastic_rsi.pine"),
     ),
-    ("macd", include_str!("../../ui-egui/scripts/macd.pine")),
+    ("macd", include_str!("fixtures/library/macd.pine")),
     (
         "bollinger_bands",
-        include_str!("../../ui-egui/scripts/bollinger_bands.pine"),
+        include_str!("fixtures/library/bollinger_bands.pine"),
     ),
-    ("atr", include_str!("../../ui-egui/scripts/atr.pine")),
-    ("adx", include_str!("../../ui-egui/scripts/adx.pine")),
-    ("cci", include_str!("../../ui-egui/scripts/cci.pine")),
-    ("roc", include_str!("../../ui-egui/scripts/roc.pine")),
-    (
-        "momentum",
-        include_str!("../../ui-egui/scripts/momentum.pine"),
-    ),
+    ("atr", include_str!("fixtures/library/atr.pine")),
+    ("adx", include_str!("fixtures/library/adx.pine")),
+    ("cci", include_str!("fixtures/library/cci.pine")),
+    ("roc", include_str!("fixtures/library/roc.pine")),
+    ("momentum", include_str!("fixtures/library/momentum.pine")),
     (
         "williams_r",
-        include_str!("../../ui-egui/scripts/williams_r.pine"),
+        include_str!("fixtures/library/williams_r.pine"),
     ),
-    ("obv", include_str!("../../ui-egui/scripts/obv.pine")),
-    ("mfi", include_str!("../../ui-egui/scripts/mfi.pine")),
-    ("cmf", include_str!("../../ui-egui/scripts/cmf.pine")),
+    ("obv", include_str!("fixtures/library/obv.pine")),
+    ("mfi", include_str!("fixtures/library/mfi.pine")),
+    ("cmf", include_str!("fixtures/library/cmf.pine")),
     (
         "donchian_channels",
-        include_str!("../../ui-egui/scripts/donchian_channels.pine"),
+        include_str!("fixtures/library/donchian_channels.pine"),
     ),
     (
         "keltner_channels",
-        include_str!("../../ui-egui/scripts/keltner_channels.pine"),
+        include_str!("fixtures/library/keltner_channels.pine"),
     ),
 ];
 
@@ -287,15 +284,15 @@ fn popular_pine_replay_budget() {
     let bars = reference::fixture("mixed", 2000);
     // Nine legacy scripts, then exact 22 market indicators, compiled outside timer.
     let legacy = [
-        include_str!("../../ui-egui/scripts/ema.pine"),
-        include_str!("../../ui-egui/scripts/cvd.pine"),
-        include_str!("../../ui-egui/scripts/delta_histogram.pine"),
-        include_str!("../../ui-egui/scripts/vwap_cumulative.pine"),
-        include_str!("../../ui-egui/scripts/zigzag.pine"),
-        include_str!("../../ui-egui/scripts/range_box.pine"),
-        include_str!("../../ui-egui/scripts/copilot.pine"),
-        include_str!("../../ui-egui/scripts/force_bar.pine"),
-        include_str!("../../ui-egui/scripts/exhaustion_reversal.pine"),
+        include_str!("fixtures/library/ema.pine"),
+        include_str!("fixtures/library/cvd.pine"),
+        include_str!("fixtures/library/delta_histogram.pine"),
+        include_str!("fixtures/library/vwap_cumulative.pine"),
+        include_str!("fixtures/library/zigzag.pine"),
+        include_str!("fixtures/library/range_box.pine"),
+        include_str!("fixtures/library/copilot.pine"),
+        include_str!("fixtures/library/force_bar.pine"),
+        include_str!("fixtures/library/exhaustion_reversal.pine"),
     ];
     for (label, sources) in [
         ("legacy-nine", legacy.to_vec()),

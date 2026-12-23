@@ -49,17 +49,11 @@ fn scene_at(
     };
     let ctxt = DrawContext {
         appearance: theme,
-        payload,
-        anchors: &anchors,
-        scale: &scale,
         px_per_bar: 10.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
         style,
         selected,
-        halo: false,
-        content_editing: false,
         text: &Metrics,
+        ..DrawContext::base(payload, &anchors, &scale)
     };
     let mut result = MarkScene::default();
     tool(id).paint(
@@ -427,17 +421,10 @@ fn ruler_readout(
     let style = DrawingStyle::default();
     let ctxt = DrawContext {
         appearance: theme,
-        payload: &NoPayload,
-        anchors: &anchors,
-        scale: &scale,
         px_per_bar: 10.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
         style,
-        selected: false,
-        halo: false,
-        content_editing: false,
         text: &Metrics,
+        ..DrawContext::base(&NoPayload, &anchors, &scale)
     };
     let mut painted = MarkScene::default();
     tool("measure").paint(

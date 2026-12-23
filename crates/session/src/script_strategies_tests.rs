@@ -2,6 +2,7 @@
 //! through the same sweep as the drawn instances.
 
 use crate::error::SessionError;
+use quantick_engine::test_support::dec;
 use quantick_engine::{Bar, Side};
 use quantick_indicators::javascript::fake::{BREAKS, FAKE_RUNTIME, POC_FLIP, STEADY};
 use quantick_strategy::Region;
@@ -16,10 +17,6 @@ use crate::strategies::{DRAWING_REMOVED, LiveClose, Print, TabStrategies};
 use crate::strategies_tests::{DrawingId, RecordingPort};
 
 const PANE: u64 = 4;
-
-fn dec(text: &str) -> Decimal {
-    text.parse().expect("fixture decimal")
-}
 
 fn close(index: i64, open: &str, close: &str, poc: Option<&str>) -> LiveClose {
     let (open, close) = (dec(open), dec(close));
@@ -173,7 +170,10 @@ fn a_failing_script_disarms_alone_and_its_sibling_keeps_ringing() {
 #[test]
 fn arming_refuses_a_pine_file_and_arms_nothing() {
     let mut strategies = TabStrategies::default();
-    let rsi = ("rsi.pine", include_str!("../../ui-egui/scripts/rsi.pine"));
+    let rsi = (
+        "rsi.pine",
+        include_str!("../../pine/tests/fixtures/library/rsi.pine"),
+    );
     let refused = arm(&mut strategies, rsi, ScriptPlacement::Anywhere);
     assert_eq!(
         refused,

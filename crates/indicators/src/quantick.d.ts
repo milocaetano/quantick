@@ -53,6 +53,16 @@ declare const trades: Series;
 declare const time: Series;
 /** The footprint's point of control; `NaN` without one. */
 declare const poc: Series;
+/** Cumulative volume delta: buy less sell volume, summed from the first bar. */
+declare const cvd: Series;
+
+/** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
+type Color = string;
+
+/** What `input.source` can name; `delta` is buy less sell volume. */
+type SourceName =
+  | "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4"
+  | "volume" | "delta" | "buy_volume" | "sell_volume" | "trade_count" | "cvd";
 
 /**
  * What the script keeps across bars, as Pine's `var`: `{}` on the first bar,
@@ -82,30 +92,68 @@ declare const fills: readonly {
  */
 declare const input: {
   int(title: string, defval: number, options?: { min?: number; max?: number }): number;
-  float(title: string, defval: number, options?: { min?: number; max?: number }): number;
+  /** `step` is how far one drag moves the value. */
+  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
   bool(title: string, defval: boolean): boolean;
   string(title: string, defval: string): string;
+  /** The series the trader picks; `defval` names it. */
+  source(title: string, defval: SourceName): Series;
+  /** Returns the colour as `"#RRGGBBAA"`. */
+  color(title: string, defval: Color): Color;
 };
 
-/** Draws `value` on this bar as the line `title`; `NaN` draws nothing. */
-declare function plot(value: number, title: string): void;
+/**
+ * Draws `value` on this bar as the plot `title`; `NaN` draws nothing. The
+ * options are read on the first run: the colour (else the palette's), the
+ * width in points (1.5 by default) and `"line"` or `"histogram"`.
+ */
+declare function plot(
+  value: number,
+  title: string,
+  options?: { color?: Color; linewidth?: number; style?: "line" | "histogram" },
+): void;
+
+/** Draws a marker above or below each bar where `condition` holds. */
+declare function plotshape(
+  condition: boolean,
+  title: string,
+  options?: {
+    style?: "triangleup" | "triangledown";
+    location?: "abovebar" | "belowbar";
+    color?: Color;
+  },
+): void;
+
+/** Paints this bar's candle; `NaN` leaves the chart's colours. The last call wins. */
+declare function barcolor(color: Color | number): void;
+
+/** `isconfirmed` is false while the forming bar is previewed, true on a closed bar. */
+declare const barstate: { readonly isconfirmed: boolean };
 
 /** Rings with `message` on this bar, naming the side it calls. */
 declare function alert(message: string, options: { side: Side }): void;
 
 /**
- * Pine's helpers, pure over the window: no hidden state, so each is safe
- * inside an `if`. A `length` runs from 1 to 500. A helper is `NaN` while any
- * value it reads is `NaN`.
+ * Pine's helpers. A `length` runs from 1 to 500. A window helper is `NaN`
+ * while any value it reads is `NaN`, and reads only the window, so it is safe
+ * inside an `if`.
+ *
+ * `ema`, `rsi`, `atr` and `macd` are recursive, as in Pine: each carries its
+ * value from the first bar, seeded with the SMA of the first `length`
+ * numbers, and a `NaN` input gives `NaN` and keeps the value. So call each on
+ * every bar, outside any `if`, in the same order: a bar that calls them
+ * otherwise stops the script. Their `source` is a series or a number.
  */
 declare const ta: {
   sma(source: Series, length: number): number;
-  /**
-   * Seeded with the SMA of the oldest `length` values of the window's newest
-   * run of numbers. Pine seeds once, at the first bar of all history; this
-   * equals Pine to display precision when `length` is well under 500.
-   */
-  ema(source: Series, length: number): number;
+  /** Population standard deviation. */
+  stdev(source: Series, length: number): number;
+  ema(source: Series | number, length: number): number;
+  rsi(source: Series | number, length: number): number;
+  /** Wilder-smoothed true range; the first bar's is its high less its low. */
+  atr(length: number): number;
+  /** `[line, signal, histogram]`. */
+  macd(source: Series | number, fast: number, slow: number, signal: number): [number, number, number];
   highest(source: Series, length: number): number;
   lowest(source: Series, length: number): number;
   /**
