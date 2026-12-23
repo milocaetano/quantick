@@ -156,6 +156,13 @@ fn preset_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
     });
 }
 fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
+    let asking = egui::Id::unique("strategy_preset_delete");
+    // Above the row: beside or under it the question runs out of sight.
+    if let Some(chosen) = popup(session).preset_choice.clone()
+        && crate::widgets::asked_delete(ui, asking, &chosen)
+    {
+        session.update(Intent::DeletePreset);
+    }
     ui.horizontal(|ui| {
         let mut name = popup(session).save_name.clone();
         if ui
@@ -175,13 +182,13 @@ fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
         {
             session.update(Intent::SavePreset);
         }
-        if popup(session).preset_choice.is_some()
+        if let Some(chosen) = &popup(session).preset_choice
             && ui
                 .button("Delete preset")
                 .on_hover_text("remove it from the bank; the form keeps its values")
                 .clicked()
         {
-            session.update(Intent::DeletePreset);
+            crate::widgets::ask_delete(ui, asking, chosen);
         }
     });
 }

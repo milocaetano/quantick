@@ -273,19 +273,12 @@ fn draw_slot(
             // Words, here and only here. The bar grows for the length of the
             // question, which is a visible, deliberate transition rather
             // than the silent no-op a locked object would otherwise give.
-            if ui
-                .button(egui::RichText::new("Delete locked drawing?").color(palette.warn()))
-                .clicked()
-            {
-                intent.press = Some(BarPress::ForceDelete);
-            }
-            if IconButton::new(icons::X, TOOLRAIL_ICON)
-                .hover_text("Keep it")
-                .show(ui)
-                .clicked()
-            {
-                intent.press = Some(BarPress::CancelDelete);
-            }
+            let question = "Delete locked drawing?";
+            intent.press = match crate::widgets::confirm_row(ui, question, "Delete anyway", "") {
+                Some(true) => Some(BarPress::ForceDelete),
+                Some(false) => Some(BarPress::CancelDelete),
+                None => intent.press,
+            };
         }
         Slot::Delete => {
             // The glyph earns its place through the tooltip that names the

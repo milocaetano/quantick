@@ -633,7 +633,7 @@ fn plain(
 }
 
 /// The armed row, at the same height: the question naming the tabs that
-/// go back to Default, Delete (the Enter default) and Keep.
+/// go back to Default, Delete and Keep. Enter keeps.
 fn armed(
     view: &mut Sheet,
     line: &Line<'_>,

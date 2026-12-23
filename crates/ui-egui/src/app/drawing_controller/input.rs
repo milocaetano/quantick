@@ -84,7 +84,9 @@ impl DrawingControllerAccess<'_> {
             quantick_chart_interaction::drawing_commands::plan(&keys, drafting, pointer_on_dock)
         {
             match act {
-                KeyAct::CancelLayer => effects.cancel_history |= self.cancel_one_layer(host, tools),
+                KeyAct::CancelLayer => {
+                    effects.cancel_history |= self.cancel_one_layer(ctx, host, tools)
+                }
                 KeyAct::StepBackDraft => drop(host.update(DrawingIntent::StepBackDraft)),
                 KeyAct::DeleteSelected => self.request_delete_selected(host, &mut effects, now),
                 // Undoing a rectangle's placement takes its drawing away from
@@ -111,7 +113,12 @@ impl DrawingControllerAccess<'_> {
     }
 
     /// Cancel one layer; whether it was the history run, which the caller cancels.
-    fn cancel_one_layer(&mut self, host: &mut DrawingAccess<'_>, tools: &mut ToolRail) -> bool {
+    fn cancel_one_layer(
+        &mut self,
+        ctx: &egui::Context,
+        host: &mut DrawingAccess<'_>,
+        tools: &mut ToolRail,
+    ) -> bool {
         use quantick_chart_interaction::drawing_commands::{EscapeLayer, consume_escape};
         consume_escape(|layer| match layer {
             EscapeLayer::Rail => tools.drag_active(),
@@ -121,7 +128,8 @@ impl DrawingControllerAccess<'_> {
                 if pending {
                     self.chrome.edit().set_delete_confirm(false);
                 }
-                pending
+                // Any other question keeps its own Esc: the ladder stops here.
+                pending || crate::widgets::confirm_pending(ctx)
             }
             EscapeLayer::QuickRange => self.chrome.quick_range().dismiss(),
             EscapeLayer::InlineText => {
