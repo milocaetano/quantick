@@ -186,13 +186,20 @@ impl ScaleHistorySection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
         let config = self.config;
         panel_chrome::caption(ui, "scale & history");
-        let mut retention_minutes = config.retention_ms as f64 / 60_000.0;
-        ui.add(
-            egui::Slider::new(&mut retention_minutes, 1.0..=1_440.0)
-                .logarithmic(true)
-                .text("retention min"),
-        );
-        config.retention_ms = (retention_minutes * 60_000.0) as i64;
+        let held = ui.id().with("retention");
+        let set = config.retention_ms as f64 / 60_000.0;
+        let mut minutes = ui.data(|data| data.get_temp(held)).unwrap_or(set);
+        let slider = egui::Slider::new(&mut minutes, 1.0..=1_440.0).logarithmic(true);
+        let hand = ui.add(slider.text("retention min").update_while_editing(false));
+        // A lower retention erases recorded book: only the value let go applies.
+        if hand.dragged() {
+            ui.data_mut(|data| data.insert_temp(held, minutes));
+        } else {
+            ui.data_mut(|data| data.remove::<f64>(held));
+            if hand.drag_stopped() || hand.changed() {
+                config.retention_ms = (minutes * 60_000.0) as i64;
+            }
+        }
         let mut automatic = matches!(config.intensity_mode, IntensityMode::BookScale);
         ui.checkbox(&mut automatic, "auto intensity (book scale)");
         if automatic {
@@ -261,3 +268,7 @@ impl BookHealthSection<'_> {
         ui.label(words.range);
     }
 }
+
+#[cfg(test)]
+#[path = "l2_sections_tests.rs"]
+mod l2_sections_tests;
