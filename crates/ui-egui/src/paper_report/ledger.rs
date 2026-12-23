@@ -319,7 +319,7 @@ impl Paint<'_, '_> {
     fn draw_empty_state(&mut self, ui: &mut egui::Ui, env: &ReportEnv<'_>) {
         let palette = theme::get(ui.ctx());
         ui.add_space(12.0);
-        let headline = self.ledger_scope().empty_headline(env.symbol);
+        let headline = self.ledger_headline(env.symbol);
         ui.label(egui::RichText::new(headline).color(palette.text_primary()));
         ui.label(
             egui::RichText::new(

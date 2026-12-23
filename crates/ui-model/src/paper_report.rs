@@ -81,6 +81,8 @@ pub struct State {
     merge: Option<Currency>,
     report_generation: u64,
     report_view: Option<ReportView>,
+    /// A read of the report was asked for and has not landed.
+    report_reading: bool,
     report_layout_revision: u64,
     calendar: MonthPicker,
     report_days: DayIndex,
@@ -92,6 +94,8 @@ pub struct State {
     ledger_tz: TzOffset,
     ledger_pages: usize,
     history_cache: Option<LoadedHistory>,
+    /// The journal moved since the ledger was last read.
+    ledger_due: bool,
     saved_totals: LedgerTotals,
     selected_trade: Option<usize>,
     sessions: LedgerState,
@@ -121,6 +125,7 @@ impl Default for State {
             merge: None,
             report_generation: 0,
             report_view: None,
+            report_reading: false,
             report_layout_revision: 0,
             calendar: MonthPicker::default(),
             report_days: DayIndex::default(),
@@ -132,6 +137,7 @@ impl Default for State {
             ledger_tz: TzOffset::new(0),
             ledger_pages: 1,
             history_cache: None,
+            ledger_due: true,
             saved_totals: LedgerTotals::default(),
             selected_trade: None,
             sessions: LedgerState::default(),
@@ -391,6 +397,7 @@ impl State {
         self.filter.scope = Some(prepared.receipt);
         self.report = Some(prepared.history);
         self.report_symbols = prepared.symbols;
+        self.report_reading = false;
         self.report_generation = self.report_generation.wrapping_add(1);
         self.report_view = None;
     }
@@ -529,6 +536,29 @@ impl State {
     /// dates are the trader's own and are named; trades held back by the
     /// source or a report scope are counted; else the period over the symbol.
     #[must_use]
+    pub fn empty_headline(&self) -> &'static str {
+        if self.report_reading && self.report.is_none() {
+            return "Reading the saved trades...";
+        }
+        "No saved trades for this filter."
+    }
+    /// What the ledger says over an empty list.
+    pub fn ledger_headline(&self, chart: &str) -> String {
+        if self.history_cache.is_none() && !self.ledger_due {
+            return "Reading the saved trades...".to_owned();
+        }
+        self.ledger_scope.empty_headline(chart)
+    }
+    /// What the shown report covers, and whether a newer one is on its way.
+    pub fn scope_line(&self) -> Option<String> {
+        let line = self.report_view.as_ref()?.scope_line();
+        let reading = if self.report_reading {
+            " - updating"
+        } else {
+            ""
+        };
+        Some(format!("{line}{reading}"))
+    }
     pub fn empty_hint(&self) -> String {
         if self.filter.source == SourceSelection::default() {
             return "Select one or more sources to see their saved trades.".to_owned();
@@ -587,6 +617,10 @@ impl State {
     }
     pub fn ledger_pages(&self) -> usize {
         self.ledger_pages
+    }
+    /// Whether the report window waits for a read of the journal.
+    pub fn report_reading(&self) -> bool {
+        self.report_reading
     }
     pub fn history_cache(&self) -> &Option<LoadedHistory> {
         &self.history_cache
@@ -674,6 +708,10 @@ impl State {
 
     /// No history or account clone on a warm frame; PnlReader compares borrowed data.
     pub fn project_report(&self, tz: TzOffset, pnl: PnlReader<'_>) -> Option<ReportProjection> {
+        // The report shown stays whole until the one being read replaces it.
+        if self.report_reading && self.report_view.is_some() {
+            return None;
+        }
         let days = self.picked_days();
         if self.report_view.as_ref().is_some_and(|view| {
             view.period == self.filter.period
@@ -826,13 +864,15 @@ impl State {
         }
         self.report_load()
     }
-    fn report_load(&self) -> Effects {
+    fn report_load(&mut self) -> Effects {
+        self.report_reading = true;
         Effects {
             load: Some(Load::Report(self.report_symbols_chosen().clone())),
             ..Default::default()
         }
     }
-    fn ledger_load(&self) -> Effects {
+    fn ledger_load(&mut self) -> Effects {
+        self.ledger_due = false;
         Effects {
             load: Some(Load::Ledger(self.ledger_scope.clone())),
             ..Default::default()
@@ -881,7 +921,7 @@ impl crate::Model for Model {
             }
             Intent::ReloadReport => return state.report_load(),
             Intent::JournalChanged | Intent::JournalEdited => {
-                state.history_cache = None;
+                state.ledger_due = true;
                 state.sessions.journal_generation += 1;
                 if state.report_open {
                     return state.report_load();
@@ -889,10 +929,12 @@ impl crate::Model for Model {
             }
             Intent::DirectoryChanged | Intent::HistoryImported => {
                 let directory = matches!(intent, Intent::DirectoryChanged);
-                state.history_cache = None;
+                state.ledger_due = true;
                 state.sessions.journal_generation += 1;
                 state.ledger_pages = 1;
                 if directory {
+                    state.history_cache = None;
+                    state.report_reading = false;
                     state.report = None;
                     state.report_view = None;
                 }
@@ -902,11 +944,13 @@ impl crate::Model for Model {
             }
             Intent::SymbolChanged => {
                 state.history_cache = None;
+                state.ledger_due = true;
                 state.selected_trade = None;
             }
             Intent::LoadedReport(loaded) => {
                 state.report = Some(loaded.history);
                 state.report_symbols = loaded.symbols;
+                state.report_reading = false;
                 state.report_rates = loaded.rates;
                 state.report_generation = state.report_generation.wrapping_add(1);
                 state.report_view = None;
@@ -1055,7 +1099,7 @@ impl crate::Model for Model {
 fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effects {
     let mut effects = Effects::default();
     match intent {
-        LedgerIntent::EnsureLoaded if state.history_cache.is_none() => return state.ledger_load(),
+        LedgerIntent::EnsureLoaded if state.ledger_due => return state.ledger_load(),
         LedgerIntent::EnsureLoaded => {}
         LedgerIntent::Reload => return state.ledger_load(),
         LedgerIntent::Rescope => {
@@ -1065,6 +1109,7 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
         LedgerIntent::Scope(scope) => {
             state.ledger_scope = scope;
             state.history_cache = None;
+            state.ledger_due = true;
         }
         LedgerIntent::Timezone(tz) => state.ledger_tz = tz,
         LedgerIntent::Pages(pages) => state.ledger_pages = pages.max(1),

@@ -296,6 +296,7 @@ fn paper_report_immediate_journal_and_export_paths_use_nested_model() {
     paper.close_position();
     paper.on_trade(&print(2, 107));
     assert!(paper.position_summary().is_none());
+    paper.land_report();
     assert_eq!(
         paper.report_state().report().as_ref().unwrap().rows.len(),
         2,
