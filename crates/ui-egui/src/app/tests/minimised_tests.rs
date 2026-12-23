@@ -89,7 +89,7 @@ fn a_paper_stop_fills_and_the_daily_loss_flattens() {
         assert!(paper.position_summary().is_some());
         if !lock {
             let level = Some(Decimal::from(9_900));
-            paper.send(quantick_session::paper_command::TradeCommand::protect_leg(
+            paper.send(quantick_session::paper::TradeCommand::protect_leg(
                 true, level,
             ));
         }
