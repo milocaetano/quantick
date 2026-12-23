@@ -186,7 +186,7 @@ fn marks_eviction(settled: &SettledProjection) -> bool {
 
 #[test]
 fn an_open_bar_added_up_equals_one_read_of_it() {
-    for seed in 1..=8_u64 {
+    for seed in 1..=40_u64 {
         let mut config = config(false, 15_000);
         config.show_depth = seed % 2 == 0;
         if seed % 4 < 2 {
@@ -290,9 +290,11 @@ fn an_open_run_ends_at_the_newest_book_of_each_build() {
     }
 }
 
-#[test]
-fn a_build_costs_the_same_however_old_the_open_bar_is() {
+/// The runs a build reads for one more second of book, the open bar 10, 60
+/// and 240 minutes old, and the runs stored in the end.
+fn costs_by_age(blocks: HeatBlocks) -> (Vec<u64>, u64) {
     let mut book = Book::new(24 * HOUR_MS, 3, config(false, 15_000));
+    book.session.engine.settled_cache.blocks = blocks;
     let mut costs = Vec::new();
     for minutes in [10, 60, 240] {
         let age_ms = book.session.latest_ms - START_MS;
@@ -306,9 +308,20 @@ fn a_build_costs_the_same_however_old_the_open_bar_is() {
         costs.push(work.runs_swept);
     }
     let stored = book.session.engine.history.archived_run_count() as u64;
+    (costs, stored)
+}
+
+#[test]
+fn a_build_costs_the_same_however_old_the_open_bar_is() {
+    let (costs, stored) = costs_by_age(HeatBlocks::default());
     assert!(
         costs[0] > 0 && costs[2] <= costs[0] * 2 && costs[2] * 10 < stored,
         "runs read at 10, 60 and 240 minutes: {costs:?} of {stored}"
+    );
+    let (whole, stored) = costs_by_age(HeatBlocks::whole_open_bar());
+    assert!(
+        whole[2] * 2 > stored && whole[2] > costs[2] * 10,
+        "a bar read whole each time reads what it holds: {whole:?} of {stored}"
     );
 }
 
