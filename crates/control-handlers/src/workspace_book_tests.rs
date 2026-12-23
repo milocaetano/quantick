@@ -29,17 +29,7 @@ struct FakeHost {
     persisted: Option<WorkspaceBook>,
 }
 
-impl TabDirectory for FakeHost {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        self.tabs.iter().position(|tab| *tab == tab_id)
-    }
-    fn tab_id_at(&self, index: usize) -> u64 {
-        self.tabs[index]
-    }
-}
+crate::test_support::fake_tab_directory!(FakeHost, |host| host.tabs);
 
 impl WorkspaceOwner for FakeHost {
     fn workspace_book(&mut self) -> Option<&mut WorkspaceBook> {

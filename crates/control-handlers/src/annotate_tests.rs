@@ -124,17 +124,7 @@ struct Lent<'a> {
     flow: &'a mut FakePane,
 }
 
-impl TabDirectory for Lent<'_> {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 7).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        7
-    }
-}
+crate::test_support::fake_tab_directory!(Lent<'_>, |_host| [7]);
 
 impl AnnotateOwner for Lent<'_> {
     fn tab_count(&self) -> usize {
