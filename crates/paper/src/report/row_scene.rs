@@ -59,10 +59,12 @@ pub fn frame_scene(frame: &RowFrame, rect: [f32; 4], theme: &ResolvedTheme) -> V
     let mut prims = Vec::new();
     for layer in frame.layers.iter().flatten() {
         let slice @ [left, top, right, bottom] = inset(rect, layer.inset);
-        prims.push(ScenePrim::EndsRect(
+        let [top_radius, bottom_radius] = layer.corners();
+        prims.push(ScenePrim::Plate(
             slice,
-            layer.corners(),
+            [top_radius, top_radius, bottom_radius, bottom_radius],
             ink(theme, layer.fill),
+            None,
         ));
         let [up, down] = layer.reach();
         let outline = [left + 0.5, top - up + 0.5, right - 0.5, bottom + down - 0.5];
@@ -368,10 +370,11 @@ impl Head {
         let mut prims = Vec::new();
         if let Some(fill) = look.fill_at(self.style.lit || hovered, false) {
             let radius = (look.radius - 1.0).max(0.0);
-            let ends = [radius, if *folded { radius } else { 0.0 }];
+            let foot = if *folded { radius } else { 0.0 };
             let [left, top, right, bottom] = rect;
             let plate = [left + 1.0, top + 1.0, right - 1.0, bottom - 1.0];
-            prims.push(ScenePrim::EndsRect(plate, ends, ink(theme, fill)));
+            let corners = [radius, radius, foot, foot];
+            prims.push(ScenePrim::Plate(plate, corners, ink(theme, fill), None));
         }
         let at = [rect[0] + pad.left, rect[1] + pad.top];
         self.line.paint(&mut prims, at, self.width, self.style.bold);

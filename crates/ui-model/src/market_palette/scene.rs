@@ -39,14 +39,14 @@ pub fn row_scene(
     let chip_cx = left + 20.0;
     let half = CHIP_SIZE_PX * 0.5;
     let chip = [chip_cx - half, y - half, chip_cx + half, y + half];
-    prims.push(ScenePrim::OutlinedRect(
+    prims.push(ScenePrim::Plate(
         chip,
-        5.0,
+        [5.0; 4],
         Token::Inset.into(),
-        Stroke {
+        Some(Stroke {
             width: 1.0,
             ink: Token::Border.into(),
-        },
+        }),
     ));
 
     let chip_token = if row.kind == VenueKind::Replay {
