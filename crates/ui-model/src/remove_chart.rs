@@ -1,7 +1,27 @@
 //! Confirmation lifecycle and cached prompts; workspace owns removal policy.
+use quantick_session::prompt::Prompt;
 use quantick_workspace::canvas::{
     self, CanvasCommand, CanvasState, PaneMenuItem, RemoveAnswer, RemovePrompt, remove_prompt,
 };
+
+/// The dialog as the window's one question, its buttons in
+/// [`RemoveAnswer::ALL`]'s order. Enter and Esc both keep the chart.
+#[must_use]
+pub fn question(prompt: &RemovePrompt) -> Prompt {
+    let keep = RemoveAnswer::ALL
+        .iter()
+        .position(|answer| *answer == RemoveAnswer::Cancel)
+        .unwrap_or_default();
+    Prompt {
+        id: "remove_chart_confirm".to_owned(),
+        title: prompt.title.clone(),
+        body: prompt.lines[0].clone(),
+        note: Some(prompt.lines[1..].join("\n")),
+        buttons: RemoveAnswer::ALL.map(|answer| answer.label().to_owned()).to_vec(),
+        enter: keep,
+        escape: keep,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
@@ -75,6 +95,8 @@ pub enum Intent {
         escape: bool,
         snapshot: Box<Snapshot>,
     },
+    /// The dialog's button at `question`'s index, clicked or its key.
+    Chose(usize),
     Answer {
         clicked: Option<RemoveAnswer>,
         escaped: bool,
@@ -141,6 +163,10 @@ impl crate::Model for Model {
                     state.snapshot = Some(*snapshot);
                 }
                 Effects::Act(act)
+            }
+            Intent::Chose(at) => {
+                let clicked = RemoveAnswer::ALL.get(at).copied();
+                Self::update(state, Intent::Answer { clicked, escaped: false })
             }
             Intent::Answer { clicked, escaped } => {
                 let Some(answer) = clicked.or(escaped.then_some(RemoveAnswer::Cancel)) else {

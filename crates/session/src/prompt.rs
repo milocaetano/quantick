@@ -20,7 +20,7 @@ pub struct Prompt {
 }
 
 impl Prompt {
-    /// Deleting a layout `showing` charts show: Enter deletes, Esc cancels.
+    /// Deleting a layout `showing` charts show: Enter and Esc both cancel.
     #[must_use]
     pub fn layout_delete(name: &str, showing: usize) -> Self {
         let mut what =
@@ -36,7 +36,7 @@ impl Prompt {
             body: format!("Delete \"{name}\"?"),
             note: Some(what),
             buttons: vec!["Delete".to_owned(), "Cancel".to_owned()],
-            enter: 0,
+            enter: 1,
             escape: 1,
         }
     }

@@ -3,8 +3,7 @@
 //! the persisted layout and layer changes precede the saved-layer snapshot.
 use crate::remove_chart::Intent as ChartMenu;
 use quantick_control_wire::{
-    launch_calls::{self, LaunchCall},
-    launch_values as values, workspace,
+    command::Invoke, launch_calls, launch_values as values, orderflow_settings, workspace,
 };
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
@@ -35,7 +34,7 @@ pub enum Op {
     Starve(i64),
     Native(&'static str),
     CollapseLegend,
-    Call(LaunchCall),
+    Call(Invoke),
     PaneLayouts(String),
     RenameLayout,
     DeleteLayout,
@@ -333,11 +332,7 @@ impl Scenario<'_> {
             let id = name.trim();
             if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
                 let (tab, _) = desk.flow_address();
-                if let Some(call) =
-                    quantick_control_wire::orderflow_settings::launch_open(tab, section)
-                {
-                    desk.apply(Op::Call(call));
-                }
+                desk.apply(Op::Call(orderflow_settings::open_section(tab, section)));
             } else if let Some(tab) = DockTab::ALL.into_iter().find(|at| at.id() == id) {
                 desk.apply(Op::Dock(tab));
             } else {
@@ -497,9 +492,7 @@ impl Scenario<'_> {
 /// One switch on the active tab's flow pane, through the layer call.
 fn flow_layer(desk: &mut impl Desk, layer: ChartLayer, visible: bool) {
     let (tab, pane) = desk.flow_address();
-    if let Some(call) = launch_calls::layer(layer, visible, tab, pane) {
-        desk.apply(Op::Call(call));
-    }
+    desk.apply(Op::Call(launch_calls::layer(layer, visible, tab, pane)));
 }
 
 quantick_operability::declare_hooks![

@@ -158,8 +158,7 @@ pub(crate) trait GatewayPort {
     #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
     fn run_hook_action(
         &mut self,
-        capability_id: &str,
-        input: serde_json::Value,
+        call: Invoke,
         origin: fn(
             Box<quantick_control::envelope::ActorContext>,
         ) -> quantick_control_wire::local_invoke::ActionOrigin,
@@ -172,12 +171,14 @@ pub(crate) trait GatewayPort {
                 )
             }),
         }
-        .and_then(|actor| self.control_action(capability_id, 1, origin(Box::new(actor)), input));
+        .and_then(|actor| {
+            self.control_action(call.id, call.version, origin(Box::new(actor)), call.input)
+        });
         if let Err(error) = &outcome {
             tracing::warn!(
                 target: "quantick::control",
                 event_code = "CONTROL_HOOK_ACTION_FAILED",
-                capability = capability_id,
+                capability = call.id,
                 error_code = %error.code,
                 error = %error.message,
                 "a hook could not run its action"
