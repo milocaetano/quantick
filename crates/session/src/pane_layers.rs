@@ -20,6 +20,7 @@ use quantick_stores::chart_layers::save;
 use quantick_stores::footprint_presentation::PaneFootprint;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_stores::workspace_files::WorkspaceFiles;
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 use std::collections::BTreeMap;
 
 use quantick_drawings::arming::Tool;
@@ -103,21 +104,30 @@ impl<F: FlowLayers> PaneLayerRead<'_, F> {
             .requested_mask(|layer| self.switched_on(layer, style))
     }
     /// File the requested mask on `tab` when a switch moved since the last
-    /// one filed, logging each flip, and save the states as the trader's.
+    /// one filed, logging each flip, and save the states as the trader's: what
+    /// every chart opens with where its workspace names nothing. On a saved
+    /// workspace a switch is that workspace's, whoever moved it.
     pub fn maintain(&self, files: &mut WorkspaceFiles, tab: u64, style: &ChartStyle) {
         let mask = self.mask(style);
         let Some(flipped) = files.layers_mut().observe(tab, mask) else {
             return;
+        };
+        let own = files.book().book().state_of(tab).0 == DEFAULT_WORKSPACE;
+        let action = if own {
+            "persist_switch"
+        } else {
+            "keep_on_workspace"
         };
         for (slot, layer) in (self.layers.registry().layers().iter().enumerate())
             .filter(|(slot, _)| flipped & (1 << slot) != 0)
         {
             tracing::info!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "CHART_LAYER_SWITCHED", layer = layer.id(),
-                on = mask & (1 << slot) != 0, action = "persist_switch",
-                "a chart layer switch moved; recording it as the trader's choice");
+                on = mask & (1 << slot) != 0, action, "a chart layer switch moved");
         }
-        let _ = save(files.chart_layers_path(), &self.states(style));
+        if own {
+            let _ = save(files.chart_layers_path(), &self.states(style));
+        }
         // Preserve the existing best-effort save contract; retries are a separate policy change.
         files.layers_mut().record(mask);
     }
