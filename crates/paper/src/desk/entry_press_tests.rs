@@ -2,16 +2,18 @@
 //! before the release, the click sends that order or none, and says why.
 
 use quantick_engine::Side;
+use quantick_engine::civil::CivilDate;
 use quantick_trading::{EntryKind, TradeMode};
 use rust_decimal::Decimal;
 
 use super::cmd::{CmdEntryKind, HeldKeys};
 use super::entry_click_tests::{HOLD, IDLE, PRESS, RELEASE, Wrong};
 use super::geometry::{CLICK_TRAVEL_PX, Point, PriceAxis};
-use super::gesture::{ArmedPlacement, ChartCommand, ChartFrame, ClickPass, EntryRefusal};
+use super::gesture::{ArmedPlacement, ChartCommand, ChartFrame, ClickPass, ClickRefusal};
 use super::tests::{LinearAxis, frame, marked_account, print};
 use super::{Desk, PaperAccount};
 use crate::scratch::ScratchDir;
+use crate::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
 
 /// One entry the hand can press, its row on [`LinearAxis`] and its price, with
 /// the market at 100.
@@ -122,7 +124,7 @@ fn run(hand: Hand, desk: &mut Desk, steps: &[Step<'_>]) -> (Vec<ChartCommand>, b
     (sent, label)
 }
 
-fn refusal(sent: &[ChartCommand]) -> Option<EntryRefusal> {
+fn refusal(sent: &[ChartCommand]) -> Option<ClickRefusal> {
     match sent {
         [ChartCommand::Refuse(refusal)] => Some(*refusal),
         _ => None,
@@ -154,9 +156,9 @@ fn a_market_that_reaches_the_price_sends_nothing_and_says_so() {
                 let (sent, label) = run(hand, &mut desk, &steps);
                 let price = Decimal::from(hand.price);
                 let want = match (press == 100, hand.armed, market == hand.price) {
-                    (true, _, _) | (false, false, false) => EntryRefusal::Reached(price),
-                    (false, false, true) => EntryRefusal::AtMarket(price),
-                    (false, true, _) => EntryRefusal::CannotRest(match hand.kind {
+                    (true, _, _) | (false, false, false) => ClickRefusal::Reached(price),
+                    (false, false, true) => ClickRefusal::AtMarket(price),
+                    (false, true, _) => ClickRefusal::CannotRest(match hand.kind {
                         EntryKind::Limit => {
                             quantick_trading::RejectReason::LimitOnWrongSide(hand.side)
                         }
@@ -210,7 +212,7 @@ fn a_click_on_the_markets_own_price_says_why_in_every_kind() {
             ];
             let (sent, _) = run(hand, &mut desk, &steps);
             let row = format!("{kind:?}, {hand:?}");
-            let want = Some(EntryRefusal::AtMarket(Decimal::from(at)));
+            let want = Some(ClickRefusal::AtMarket(Decimal::from(at)));
             wrong.check(&refusal(&sent), &want, &row);
 
             let dir = ScratchDir::new("entry-press-drag");
@@ -316,9 +318,58 @@ fn a_size_that_changes_under_the_press_sends_nothing() {
             let want = if sends {
                 hand.order()
             } else {
-                ChartCommand::Refuse(EntryRefusal::SizeChanged)
+                ChartCommand::Refuse(ClickRefusal::SizeChanged)
             };
             wrong.check(&sent, &vec![want], &format!("{hand:?}: {sizes:?}"));
+        }
+    }
+    wrong.none();
+}
+
+/// The trading lock cuts a ticket of 3: the label shows the cut size and that is
+/// the size that rests. A lock that moves under the press sends nothing.
+#[test]
+fn a_size_the_lock_cuts_is_the_size_shown_and_sent() {
+    let limit = |contracts: i64| {
+        let mut rules = LockRules::default();
+        rules.max_size.enabled = true;
+        rules.max_size.contracts = Decimal::from(contracts);
+        rules
+    };
+    let mut wrong = Wrong::default();
+    for hand in hands() {
+        // (the lock's limit at the press, at the release, the size sent)
+        for (before, after, size) in [(2, 2, Some(2)), (5, 5, Some(3)), (2, 1, None), (2, 5, None)]
+        {
+            let row = format!("{hand:?}: a limit of {before}, then {after}");
+            let dir = ScratchDir::new("entry-press-lock");
+            let mut account = marked_account(&dir);
+            let lock = LockHandle::new(TradingLock::new(limit(before), None));
+            lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
+            account.set_trading_lock(lock.clone());
+            let mut desk = hand.desk();
+            for button in [IDLE, PRESS] {
+                desk.handle_input(&account, &hand.frame(button), Some(&LinearAxis));
+            }
+            let shown = (desk.gesture.cmd_preview).map(|aim| aim.quantity);
+            let cut = Some(Decimal::from(before.min(3)));
+            wrong.check(&shown, &(!hand.armed).then_some(cut), &row);
+            lock.set_rules(limit(after)).expect("rules a lock holds");
+            let outcome = desk.handle_input(&account, &hand.frame(RELEASE), Some(&LinearAxis));
+            let want = match size {
+                Some(_) => hand.order(),
+                None => ChartCommand::Refuse(ClickRefusal::SizeChanged),
+            };
+            wrong.check(&outcome.command, &Some(want), &row);
+            if let Some(command) = outcome.command {
+                let told = desk.carry_out(&mut account, command);
+                wrong.check(&told.is_ok(), &size.is_some(), &row);
+            }
+            let resting: Vec<_> = (account.working_orders().iter())
+                .map(|order| order.quantity)
+                .collect();
+            let want: Vec<_> = size.map(Decimal::from).into_iter().collect();
+            wrong.check(&resting, &want, &row);
         }
     }
     wrong.none();
@@ -390,7 +441,7 @@ fn no_route_gets_an_order_the_market_already_reached() {
                     wrong.check(&toast.starts_with(word), &true, &format!("{row}: {toast}"));
                 }
 
-                let reached = EntryRefusal::Reached(Decimal::from(hand.price));
+                let reached = ClickRefusal::Reached(Decimal::from(hand.price));
                 let told = desk.carry_out(&mut account, ChartCommand::Refuse(reached));
                 let told = told.map_err(|message| message.to_string());
                 let word = if broker { "DEMO" } else { "SIM" };

@@ -203,7 +203,7 @@ pub enum ChartCommand {
         raw_price: f64,
     },
     /// The click sends nothing, and the trader is told why.
-    Refuse(EntryRefusal),
+    Refuse(ClickRefusal),
     /// A click that never became a drag, on the position's line or a protective
     /// leg: flip every readout's leading figure between money and points.
     FlipPnl,
@@ -267,7 +267,7 @@ pub struct EntryPress {
     /// trembles do before the release.
     pub entry: PressedEntry,
     /// The first thing that went against it: its click then sends nothing.
-    pub refusal: Option<EntryRefusal>,
+    pub refusal: Option<ClickRefusal>,
 }
 
 impl EntryPress {
@@ -304,7 +304,7 @@ pub struct PressedEntry {
 
 /// Why a finished click on an entry sends nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryRefusal {
+pub enum ClickRefusal {
     /// The market stood on the price at the press.
     AtMarket(Decimal),
     /// The market reached the price before the release.
@@ -315,7 +315,7 @@ pub enum EntryRefusal {
     SizeChanged,
 }
 
-impl std::fmt::Display for EntryRefusal {
+impl std::fmt::Display for ClickRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::AtMarket(price) => write!(

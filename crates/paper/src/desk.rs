@@ -46,7 +46,7 @@ pub use cmd::{
 };
 pub use geometry::{Bounds, Point, PriceAxis};
 pub use gesture::{
-    ArmedPlacement, ChartCommand, ChartFrame, ClickPass, CursorHint, EntryRefusal, Gesture,
+    ArmedPlacement, ChartCommand, ChartFrame, ClickPass, ClickRefusal, CursorHint, Gesture,
     InputOutcome, OpenTag, PaperControl, PaperDrag, ShownLevel, TagKey, line_at,
 };
 pub use ruler::Ruler;
@@ -504,7 +504,14 @@ impl Desk {
         let kind = resolve_cmd_kind(self.cmd_trading.kind, side, price, mark)?;
         let ticket = self.ticket_bracket(side, price);
         let env = self.account_env(account, side, price);
-        let quantity = self.shown_quantity(account, side, price);
+        let sent = account.entry_as_sent(side, price, ticket, &env);
+        let (quantity, bracket) = match sent {
+            Some((quantity, bracket)) => (Some(quantity), bracket),
+            None => {
+                let bracket = account.aim_bracket(side, price, Decimal::ONE, ticket, &env);
+                (None, bracket)
+            }
+        };
         Some(CmdPreview {
             side,
             kind,
@@ -513,21 +520,13 @@ impl Desk {
             pointer,
             tape: frame.tape,
             forced,
-            bracket: account.aim_bracket(
-                side,
-                price,
-                quantity.unwrap_or(Decimal::ONE),
-                ticket,
-                &env,
-            ),
+            bracket,
             quantity,
             ruler_ticks: self.ruler.notches,
         })
     }
 
-    /// The size a click at `price` sends, read the way the placement reads
-    /// it: the risk per trade at this price first, then the typed field.
-    /// A refused entry sends nothing, so it has no size.
+    /// The size a click at `price` sends; `None` where it would send nothing.
     fn shown_quantity(
         &self,
         account: &PaperAccount,
@@ -536,11 +535,8 @@ impl Desk {
     ) -> Option<Decimal> {
         let ticket = self.ticket_bracket(side, price);
         let env = self.account_env(account, side, price);
-        let (state, _) = account.risk_sized(side, price, ticket, &env);
-        if state.blocks_entry(account.lock_mode()) {
-            return None;
-        }
-        (state.derived_quantity()).or_else(|| self.ticket.quantity_preview())
+        let (quantity, _) = account.entry_as_sent(side, price, ticket, &env)?;
+        Some(quantity)
     }
 
     /// Route one frame's pointer to the simulated lines.
@@ -754,21 +750,21 @@ impl Desk {
         account: &PaperAccount,
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
-    ) -> Option<(PressedEntry, Option<EntryRefusal>)> {
+    ) -> Option<(PressedEntry, Option<ClickRefusal>)> {
         let (armed, side, raw_price) = self.entry_here(account, frame, axis)?;
         let (price, mark) = (account.snap(raw_price), account.mark_price());
         let (kind, refusal) = if let Some(armed) = armed {
             let reason = RejectReason::of_resting(side, armed.kind, price, mark);
-            (Some(armed.kind), reason.map(EntryRefusal::CannotRest))
+            (Some(armed.kind), reason.map(ClickRefusal::CannotRest))
         } else {
             let kind_at = |mark| resolve_cmd_kind(self.cmd_trading.kind, side, price, mark);
             // The hand answers the label on screen, drawn a pass ago.
             let before = self.gesture.aim_hold.map_or(mark, |held| held.marks[0]);
             let (kind, shown) = (mark.and_then(kind_at), before.and_then(kind_at));
             let refusal = if mark == Some(price) {
-                Some(EntryRefusal::AtMarket(price))
+                Some(ClickRefusal::AtMarket(price))
             } else {
-                (kind != shown).then_some(EntryRefusal::Reached(price))
+                (kind != shown).then_some(ClickRefusal::Reached(price))
             };
             if kind.is_none() && refusal.is_none() {
                 return None;
@@ -786,17 +782,17 @@ impl Desk {
     }
 
     /// What this frame holds against the entry pressed earlier.
-    fn against(&self, account: &PaperAccount, entry: &PressedEntry) -> Option<EntryRefusal> {
+    fn against(&self, account: &PaperAccount, entry: &PressedEntry) -> Option<ClickRefusal> {
         let price = account.snap(entry.raw_price);
         let mark = account.mark_price();
         if let Some(reason) = RejectReason::of_resting(entry.side, entry.kind?, price, mark) {
             return Some(match mark {
-                Some(_) => EntryRefusal::Reached(price),
-                None => EntryRefusal::CannotRest(reason),
+                Some(_) => ClickRefusal::Reached(price),
+                None => ClickRefusal::CannotRest(reason),
             });
         }
         let size = self.shown_quantity(account, entry.side, price);
-        (size != entry.quantity).then_some(EntryRefusal::SizeChanged)
+        (size != entry.quantity).then_some(ClickRefusal::SizeChanged)
     }
 
     /// The click that sends an entry. The press fixes its side, kind, price and
