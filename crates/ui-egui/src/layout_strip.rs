@@ -36,8 +36,8 @@ pub fn note_label(ctx: &egui::Context, at: PaneAt, width: f32) {
     ctx.data_mut(|data| data.insert_temp(label_id(at), width));
 }
 
-fn label_id(at: PaneAt) -> egui::Id {
-    egui::Id::unique(("layout_label", at))
+fn label_id((tab, side): PaneAt) -> egui::Id {
+    egui::Id::unique(("layout_label", tab, side.index()))
 }
 
 /// Draw `strip` at its chart's foot, on a layer over the canvas and under every

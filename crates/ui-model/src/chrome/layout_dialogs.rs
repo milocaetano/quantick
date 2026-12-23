@@ -88,8 +88,8 @@ pub struct State {
 pub struct StripFrame {
     /// Seconds on the window's clock.
     pub now: f64,
-    /// Each drawn pane's, and where it opens.
-    pub strips: Vec<(PaneAt, PixelRect)>,
+    /// Each drawn pane's: where it opens, and the layout it lights.
+    pub strips: Vec<(PaneAt, PixelRect, LayoutId)>,
     /// Every pane's price and time axes.
     pub axes: Vec<PixelRect>,
     pub pointer: Option<[f32; 2]>,
@@ -102,9 +102,9 @@ pub struct StripFrame {
 }
 
 impl StripFrame {
-    fn strip(&self, at: PaneAt) -> Option<PixelRect> {
-        let found = self.strips.iter().find(|(pane, _)| *pane == at);
-        found.map(|(_, rect)| *rect)
+    fn strip(&self, at: PaneAt) -> Option<(PixelRect, LayoutId)> {
+        let found = self.strips.iter().find(|(pane, ..)| *pane == at);
+        found.map(|(_, rect, lit)| (*rect, *lit))
     }
 
     /// Whether the button held went down on an axis.
@@ -129,7 +129,10 @@ struct OpenStrip {
     since: f64,
     /// The pointer has been on it: opened by a key, it waits for the hand.
     entered: bool,
+    /// Its pane switched layout: it closes, once no second click can follow.
     picked: bool,
+    /// Its `+` was pressed: the switch that follows is no pick.
+    created: bool,
     closes_at: Option<f64>,
 }
 
@@ -142,16 +145,25 @@ impl Door {
         if self.frame.held || dragged || self.frame.strip(at).is_none() {
             return false;
         }
-        if self.open.as_ref().is_none_or(|open| open.at != at) {
-            self.open = Some(OpenStrip {
-                at,
-                since: now,
-                entered: false,
-                picked: false,
-                closes_at: None,
-            });
+        if !self.stands(at) {
+            self.stand(at, false);
         }
         true
+    }
+
+    fn stands(&self, at: PaneAt) -> bool {
+        self.open.as_ref().is_some_and(|open| open.at == at)
+    }
+
+    fn stand(&mut self, at: PaneAt, entered: bool) {
+        self.open = Some(OpenStrip {
+            at,
+            since: self.frame.now,
+            entered,
+            picked: false,
+            created: false,
+            closes_at: None,
+        });
     }
 
     fn follow(&mut self, frame: StripFrame, renaming: bool) {
@@ -160,8 +172,12 @@ impl Door {
         }
         if let Some(open) = &mut self.open {
             let strip = frame.strip(open.at);
-            let over = (frame.pointer.zip(strip)).is_some_and(|(at, rect)| holds(rect, at));
+            let over = (frame.pointer.zip(strip)).is_some_and(|(at, (rect, _))| holds(rect, at));
             open.entered |= over;
+            let lit = |frame: &StripFrame| frame.strip(open.at).map(|(_, lit)| lit);
+            if lit(&frame) != lit(&self.frame) {
+                open.picked |= !std::mem::take(&mut open.created);
+            }
             open.picked &= !renaming;
             let kept = over || frame.menu || frame.held || renaming || !open.entered;
             if kept && !open.picked {
@@ -182,19 +198,17 @@ impl State {
     #[must_use]
     pub fn strip_open(&self, at: PaneAt) -> bool {
         let renaming = self.rename.as_ref();
-        self.door.open.as_ref().is_some_and(|open| open.at == at)
-            || renaming.is_some_and(|rename| (rename.tab, rename.pane) == at)
+        self.door.stands(at) || renaming.is_some_and(|rename| (rename.tab, rename.pane) == at)
     }
 
-    /// What the open strip's `actions` come to: none just after it opened,
-    /// where the second click of a double click on the label lands on a tab;
-    /// after a switch it closes, once no second click can follow.
+    /// What the open strip's `actions` come to: just after it opened, the
+    /// second click of a double click on the label renames and adds nothing.
     pub fn take_strip(&mut self, mut actions: Vec<StripAction>) -> Vec<StripAction> {
         if let Some(open) = &mut self.door.open {
             if self.door.frame.now - open.since < LINGER_S {
-                actions.clear();
+                actions.retain(|action| matches!(action, StripAction::Switch(_)));
             }
-            open.picked |= matches!(actions[..], [StripAction::Switch(_)]);
+            open.created |= actions.contains(&StripAction::Create);
         }
         actions
     }
@@ -291,6 +305,10 @@ impl crate::Model for Model {
                     layout,
                     draft: name,
                 });
+                // It types on the strip, which outlives it as a visited one.
+                if !state.door.stands((tab, pane)) {
+                    state.door.stand((tab, pane), true);
+                }
             }
             Intent::Edit(text) => {
                 if let Some(rename) = &mut state.rename {

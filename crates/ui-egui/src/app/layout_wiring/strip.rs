@@ -67,7 +67,7 @@ fn pane_strip_actions(
     let menu = egui::Popup::is_any_open(&ctx);
     let frame = ctx.input(|input| StripFrame {
         now: input.time,
-        strips: strips.iter().map(|s| (s.at, s.rect)).collect(),
+        strips: strips.iter().map(|s| (s.at, s.rect, s.active)).collect(),
         axes: axes.flatten().collect(),
         pointer: input.pointer.latest_pos().map(Into::into),
         press: input.pointer.press_origin().map(Into::into),

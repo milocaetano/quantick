@@ -222,7 +222,7 @@ const AXIS: [f32; 2] = [50.0, 310.0];
 fn frame(now: f64, at: [f32; 2], held: bool) -> StripFrame {
     StripFrame {
         now,
-        strips: vec![(PANE, strip_rect(CHART))],
+        strips: vec![(PANE, strip_rect(CHART), LayoutId(1))],
         axes: vec![PixelRect {
             top: 300.0,
             bottom: 326.0,
@@ -342,44 +342,76 @@ fn a_strip_opened_by_a_key_waits_for_the_pointer() {
     assert!(!show(&mut state, frame(9.7, OFF, false)));
 }
 
+/// `frame` once the pane shows layout 2.
+fn switched(now: f64, at: [f32; 2]) -> StripFrame {
+    StripFrame {
+        strips: vec![(PANE, strip_rect(CHART), LayoutId(2))],
+        ..frame(now, at, false)
+    }
+}
+
 /// The first click of a double click on a tab picks it; the second still finds
 /// the strip, and the rename it asks for keeps the strip open.
 #[test]
 fn a_pick_closes_the_strip_unless_a_rename_follows() {
-    let switch = || vec![StripAction::Switch(LayoutId(2))];
     let mut state = opened();
-    show(&mut state, frame(1.2, ON, false));
-    assert!(
-        state.take_strip(switch()).is_empty(),
-        "the label's own click"
-    );
-    show(&mut state, frame(2.0, ON, false));
-    assert_eq!(state.take_strip(vec![StripAction::Create]).len(), 1);
-    assert!(
-        show(&mut state, frame(3.0, ON, false)),
-        "a create stays open"
-    );
-    assert_eq!(state.take_strip(switch()), switch());
-    assert!(show(&mut state, frame(3.1, ON, false)));
-    assert!(!show(&mut state, frame(3.6, ON, false)), "picked");
+    assert!(show(&mut state, switched(3.0, ON)));
+    assert!(show(&mut state, switched(3.3, ON)));
+    assert!(!show(&mut state, switched(3.5, ON)), "picked");
 
     let mut state = opened();
-    show(&mut state, frame(2.0, ON, false));
-    state.take_strip(switch());
-    show(&mut state, frame(2.1, ON, false));
+    show(&mut state, switched(2.0, ON));
     begin(&mut state, 7, PaneSide::Flow, LayoutId(2));
-    assert!(show(&mut state, frame(2.2, OFF, false)));
-    assert!(
-        show(&mut state, frame(9.0, OFF, false)),
-        "a rename holds it"
-    );
+    assert!(show(&mut state, switched(2.1, OFF)));
+    assert!(show(&mut state, switched(9.0, OFF)), "a rename holds it");
 }
 
-/// The window menu's rename types on the strip, so it shows with no click.
+/// A pick by key or by call closes the strip no pointer ever visited.
+#[test]
+fn a_pick_off_the_strip_closes_it_too() {
+    let mut state = State::default();
+    show(&mut state, frame(1.0, OFF, false));
+    assert!(open(&mut state));
+    assert!(show(&mut state, switched(2.0, OFF)));
+    assert!(!show(&mut state, switched(2.5, OFF)));
+}
+
+#[test]
+fn a_new_layout_leaves_the_strip_open_and_the_next_pick_closes_it() {
+    let mut state = opened();
+    show(&mut state, frame(2.0, ON, false));
+    assert_eq!(state.take_strip(vec![StripAction::Create]).len(), 1);
+    show(&mut state, switched(2.1, ON));
+    assert!(show(&mut state, switched(3.0, ON)), "added, not picked");
+    show(&mut state, frame(4.0, ON, false));
+    assert!(!show(&mut state, frame(4.5, ON, false)), "picked");
+}
+
+/// Just after the strip opens, a double click on the label reaches a tab or
+/// the `+`: it renames and adds nothing, while a quick pick counts.
+#[test]
+fn the_labels_double_click_reaches_nothing_on_the_strip() {
+    let mut state = opened();
+    show(&mut state, frame(1.2, ON, false));
+    let begin = StripAction::BeginRename(LayoutId(1));
+    let late = vec![begin.clone(), StripAction::Create];
+    assert!(state.take_strip(late).is_empty());
+    let pick = vec![StripAction::Switch(LayoutId(2))];
+    assert_eq!(state.take_strip(pick.clone()), pick);
+    show(&mut state, frame(1.5, ON, false));
+    assert_eq!(state.take_strip(vec![begin.clone()]), [begin]);
+}
+
+/// The window menu's rename types on the strip, so it shows with no click, and
+/// the strip stays a moment after it for the click that ended it.
 #[test]
 fn a_rename_shows_the_strip_of_its_own_pane() {
     let mut state = State::default();
+    show(&mut state, frame(1.0, OFF, false));
     begin(&mut state, 7, PaneSide::Flow, LayoutId(1));
-    assert!(show(&mut state, frame(1.0, OFF, false)));
+    assert!(show(&mut state, frame(5.0, OFF, false)));
     assert!(!state.strip_open((7, PaneSide::Time(0))));
+    Model::update(&mut state, finish(false, false, true));
+    assert!(show(&mut state, frame(5.1, OFF, false)));
+    assert!(!show(&mut state, frame(5.6, OFF, false)));
 }

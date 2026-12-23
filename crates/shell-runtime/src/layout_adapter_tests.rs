@@ -325,6 +325,7 @@ fn drawing_autosave_refuses_a_pane_it_cannot_scope() {
 #[test]
 fn the_strip_opens_over_the_focused_pane_only_where_a_label_stands() {
     let mut desk = Desk::new(1);
+    let active = desk.on(FLOW);
     assert!(!desk.adapter().open_layout_strip(), "nothing drawn yet");
     let rect = quantick_chart::geometry::PixelRect {
         left: 0.0,
@@ -333,7 +334,7 @@ fn the_strip_opens_over_the_focused_pane_only_where_a_label_stands() {
         bottom: 28.0,
     };
     let frame = layout_dialogs::StripFrame {
-        strips: vec![((TAB, FLOW), rect)],
+        strips: vec![((TAB, FLOW), rect, active)],
         ..Default::default()
     };
     desk.chrome.layout_dialog(Intent::StripFrame(frame));
