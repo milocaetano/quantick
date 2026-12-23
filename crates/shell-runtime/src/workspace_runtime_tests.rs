@@ -390,7 +390,11 @@ fn a_landing_recipe_files_no_layer_as_the_traders_choice() {
     let layers = LayerRegistry::default();
     let slot = (layers.layers().iter()).position(|layer| *layer == ChartLayer::Drawings);
     let by_hand = runtime.workspace.files.layers_mut().observe(tab, mask);
-    assert_eq!(by_hand, slot.map(|slot| 1_u32 << slot), "only the hand's flip");
+    assert_eq!(
+        by_hand,
+        slot.map(|slot| 1_u32 << slot),
+        "only the hand's flip"
+    );
 }
 
 /// The book's owner closes a tab only when told to, hands the strip what it
