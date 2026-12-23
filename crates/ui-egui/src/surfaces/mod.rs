@@ -30,6 +30,7 @@ pub(crate) struct IndicatorPanelEnv<'a> {
     pub target: Option<quantick_chart::indicator_registry::TabSlot>,
     pub view: Option<&'a mut quantick_chart::indicator_views::IndicatorView>,
     pub kind: Option<&'a quantick_workspace::indicator_document::SavedKind>,
+    pub reloads_by_name: bool,
     pub presets: &'a mut quantick_stores::indicator_presets::PresetStore,
     pub presets_path: &'a std::path::Path,
 }
@@ -64,7 +65,6 @@ pub(crate) struct SurfaceEnv<'a> {
     pub alert_context: Option<&'a alerts::Context>,
     #[cfg(any(feature = "scenario-harness", test))]
     pub picker_pane_id: u64,
-    pub picker_scripts: &'a [quantick_stores::script_library::ScriptEntry],
     /// The frame's clock reading, passed in rather than sampled, so a surface
     /// that expires on a deadline stays as testable as the engine is.
     pub now: Instant,
@@ -121,7 +121,6 @@ impl SurfaceEnv<'static> {
             alert_error: None,
             alert_context: None,
             picker_pane_id: 0,
-            picker_scripts: &[],
             now,
             indicator_preview_area: None,
             focused_chart_area: None,

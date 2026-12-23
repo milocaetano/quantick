@@ -71,3 +71,17 @@ fn write_creates_javascript_and_replaces_only_its_own_files_when_asked() {
         "neither .js nor .pine"
     );
 }
+
+#[test]
+fn write_replaces_a_hand_placed_file_whose_name_it_would_not_create() {
+    let directory = crate::scratch::ScratchDir::new("write-hand-placed");
+    std::fs::create_dir_all(&*directory).unwrap();
+    std::fs::write(directory.join("my ema.js"), "a").unwrap();
+    let mut store = ScriptLibrary::open(&directory);
+    store.write("my ema.js", "b", true).unwrap();
+    assert_eq!(
+        std::fs::read(directory.join("my ema.js")).unwrap(),
+        b"b".as_slice()
+    );
+    assert!(store.write("my sma.js", "b", true).is_err(), "a new name");
+}

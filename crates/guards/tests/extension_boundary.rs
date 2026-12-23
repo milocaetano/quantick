@@ -8,7 +8,7 @@ use std::fs;
 use std::process::Command;
 
 use quantick_guards::{
-    GUARDS, app_lines, docking, extension_boundary as boundary, graph, ui_tests,
+    GUARDS, app_lines, docking, extension_boundary as boundary, graph, ui_test_lines,
 };
 use scratch_dir::ScratchDir;
 
@@ -85,9 +85,9 @@ fn fixture() -> ScratchDir {
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
     // The UI test total: the same ceiling-equals-slack trick.
-    let ceiling = ui_tests::SLACK;
+    let ceiling = ui_test_lines::SLACK;
     write_sec(
-        ui_tests::LINES_POLICY.section,
+        ui_test_lines::LINES_POLICY.section,
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
     write_sec(graph::EXEMPTIONS_SECTION, "");
@@ -501,7 +501,7 @@ fn corrupt_or_unreadable_inputs_are_findings() {
     assert!(
         boundary::check(&missing)
             .iter()
-            .any(|f| f.line.contains("unreadable source directory"))
+            .any(|f| f.line.contains("directory could not be listed"))
     );
 }
 
@@ -552,7 +552,7 @@ fn a_failed_scan_is_not_measured_as_zero() {
     let missing = ScratchDir::new("extension-measured-missing-root");
     let failure = boundary::measured(&missing).expect_err("no source is not zero lines");
     assert!(
-        failure.missed[0].contains("unreadable source directory"),
+        failure.missed[0].contains("directory could not be listed"),
         "{failure}"
     );
 }

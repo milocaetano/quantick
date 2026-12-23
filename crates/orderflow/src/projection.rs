@@ -69,8 +69,8 @@ pub use market_transform::MarketTransform;
 pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
     BookSource, CellHitContext, FlowCellHit, FrameEvents, GapPrimitive, HISTORY_EVICTED,
-    HeatmapCell, HeatmapProjection, LiquidityEventPrimitive, LiveMarks, PriceWindow,
-    SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size,
+    HandedReductions, HeatmapCell, HeatmapProjection, LiquidityEventPrimitive, LiveMarks,
+    PriceWindow, SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size,
 };
 pub use native_cells::{CellRun, NativeCells};
 pub(crate) use past_book::read_book;
@@ -293,15 +293,25 @@ pub fn project_settled_grouped(
     } else {
         Vec::new()
     };
-    // In time order (`HeatBlocks::assemble`), so one cut splits them.
+    let reductions = depth_enabled && config.liquidity_events_enabled();
+    let handed_through_ms = open_run_end_ms.min(time_end.saturating_sub(1));
+    // In time order (`HeatBlocks::assemble`), so one cut splits them. Under
+    // a native tape the live half's come from the log, which sweeps only
+    // the book that arrived since the last build.
     let live_events = match live_from_ms {
-        Some(from) => events.split_off(events.partition_point(|event| event.timestamp_ms < from)),
-        None => Vec::new(),
+        Some(from) if reductions && timeline.lane_start_ms().is_some() && config.native_tape() => {
+            events.truncate(events.partition_point(|event| event.timestamp_ms < from));
+            let after_ms = from.saturating_sub(1).max(retained_start);
+            blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms)
+        }
+        Some(from) => events
+            .split_off(events.partition_point(|event| event.timestamp_ms < from))
+            .into(),
+        None => HandedReductions::default(),
     };
     // Bubbles and reductions read the history before the window too, so its
     // left edge settles as its middle does ([`HeatBlocks::assemble_marks`]).
     // With no bubble and no reduction drawn, no print is settled.
-    let reductions = depth_enabled && config.liquidity_events_enabled();
     // Dots are never folded to the budget (which dots a fold joins shifts as prints
     // arrive and the chart pans); the window ladder already bounds their count.
     let (chart_budget, _) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
@@ -381,7 +391,7 @@ pub fn project_settled_grouped(
         dropped_liquidity_events,
         live_from_ms,
         live_events,
-        live_events_through_ms: reductions.then(|| open_run_end_ms.min(time_end.saturating_sub(1))),
+        live_events_through_ms: reductions.then_some(handed_through_ms),
     }
 }
 

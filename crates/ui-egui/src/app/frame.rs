@@ -305,7 +305,7 @@ impl QuantickApp {
                 alerts: &self.runtime.alerts,
                 display_offset_minutes: self.runtime.tz.minutes(),
                 indicators: &mut self.runtime.indicators,
-                store: self.runtime.workspace.files.layouts(),
+                store: self.runtime.workspace.files.layouts_mut(),
                 alert_failure: self.audio.alert_failure.as_deref(),
                 style: &self.runtime.style,
                 footprint_config: &self.runtime.footprint_config,

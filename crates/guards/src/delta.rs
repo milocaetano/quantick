@@ -46,14 +46,6 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     if !applies(guard) {
         return findings;
     }
-    let base = match renamed::view(base) {
-        Ok(view) => view,
-        Err(error) => {
-            findings.push(Finding::new(error.to_string(), REMEDY));
-            return findings;
-        }
-    };
-    let base = base.as_path();
     let mut base_findings = None;
     for ratchet in guard.ratchets.iter().filter(|r| r.delta.is_some()) {
         // Compared first, so the base is a valid separate checkout before it is scanned.
@@ -237,8 +229,6 @@ fn validate_fragments(
     }
     Ok(false)
 }
-
-mod renamed;
 
 #[cfg(test)]
 mod tests;

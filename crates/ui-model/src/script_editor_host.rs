@@ -9,10 +9,10 @@
 //! [`validation`] off the frame and hands its receiver to [`completion`].
 //! What the editor reads off the focused pane is [`FocusedPane`]'s.
 use crate::error::ModelError;
-use crate::indicator_layout::{IndicatorPanes, PaneAt, PaneReads, saved_inputs};
+use crate::indicator_layout::{PaneAt, PaneReads, saved_inputs_for};
+use crate::input_orders::InputOrders;
 use crate::script_editor::{Effect, Intent};
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
-use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_control_wire::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
 use quantick_control_wire::script_editor::{
@@ -201,28 +201,14 @@ pub fn observe_saved(
     }
 }
 
-/// Reload every slot running `document` with its validated source.
-pub fn publish(
-    panes: &mut impl IndicatorPanes,
-    registry: &IndicatorRegistry,
-    store: &LayoutStore,
-    document: &ScriptDocument,
-) {
-    for owner in registry.script_slots(&document.id) {
-        let source = IndicatorSource::Script {
-            name: document.id.clone(),
-            text: document.source.clone(),
-        };
-        crate::script_reload::send_reload(panes, registry, store, owner, source);
-    }
-}
-
 /// The focused pane as the editor reads it: which slot runs which script,
 /// and the durable inputs a numeric edit starts from, never a live preview.
 pub struct FocusedPane<'a, P> {
     pub panes: P,
     pub registry: &'a IndicatorRegistry,
     pub store: &'a LayoutStore,
+    /// What order each script's saved values are in.
+    pub orders: &'a InputOrders,
     pub at: PaneAt,
 }
 
@@ -238,6 +224,12 @@ impl<P: PaneReads> FocusedPane<'_, P> {
     fn view(&self, target: TabSlot) -> Option<&IndicatorView> {
         let views = self.panes.pane(self.at)?.views.all();
         views.iter().find(|view| view.slot == target.slot)
+    }
+
+    /// The saved values of the slot `owner`, one per input its `view` declares.
+    fn saved(&self, owner: TabSlot, view: &IndicatorView) -> Option<Vec<InputValue>> {
+        let (panes, registry) = (&self.panes, self.registry);
+        saved_inputs_for(panes, registry, self.store, self.orders, (owner, view))
     }
 
     /// The slot and values that set script `id`'s input `name` to `value`.
@@ -271,8 +263,7 @@ impl<P: PaneReads> FocusedPane<'_, P> {
             view,
         }
         .admit()?;
-        let saved = saved_inputs(&self.panes, self.registry, self.store, target)
-            .ok_or(IndicatorRefusal::InputsUnavailable)?;
+        let saved = (self.saved(target, view)).ok_or(IndicatorRefusal::InputsUnavailable)?;
         let values = update_numeric_input(&view.descriptor.inputs, &saved, name, value)?;
         Ok((target, values))
     }
@@ -291,7 +282,7 @@ impl<P: PaneReads> FocusedPane<'_, P> {
             && let Some(owner) = self.attached(&document.id)
             && let Some(view) = self.view(owner)
             && editor.inputs_ready(&view.descriptor.inputs)
-            && let Some(saved) = saved_inputs(&self.panes, self.registry, self.store, owner)
+            && let Some(saved) = self.saved(owner, view)
         {
             result.numeric_inputs = capture_numeric_inputs(&view.descriptor.inputs, &saved);
         }

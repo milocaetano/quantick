@@ -19,6 +19,7 @@ use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::WorkspaceId;
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 use rust_decimal::Decimal;
 
 use super::TabLayers;
@@ -324,6 +325,50 @@ fn layer_visibility_survives_a_restart() {
     // have taken a second opinion on them.
     let text = std::fs::read_to_string(&path).expect("state file");
     assert!(!text.contains("lane_marks"), "{text}");
+}
+
+/// What every chart opens with takes the switches flipped on the `Default`
+/// workspace alone: a saved workspace laying its Trail and heat map on the
+/// active tab used to show both on every `Default` tab at the next launch,
+/// where they were hidden. A switch no recipe speaks for is filed anywhere.
+#[test]
+fn a_saved_workspaces_layers_never_become_every_charts() {
+    for (row, workspace, back, hidden_after) in [
+        ("a saved workspace", Some("Scalp"), false, true),
+        ("a saved workspace, then Default", Some("Scalp"), true, true),
+        ("Default", None, false, false),
+    ] {
+        let dir = ScratchDir::new("workspace-layers");
+        let path = dir.join("chart-layers.toml");
+        let hidden = "version = 1\n[layers]\nheatmap = false\ntape_chart = false\n";
+        std::fs::write(&path, hidden).unwrap();
+        let mut window = Window::on_layers_file(path.clone());
+        window.restore();
+        let id = window.tabs.id_at(0);
+        let book = window.files.book_mut().book_mut();
+        book.open_tab(id);
+        if let Some(name) = workspace {
+            book.save_as(id, name).unwrap();
+        }
+
+        window.switch_layer(ChartLayer::Heatmap, true);
+        window.switch_layer(ChartLayer::TapeChart, true);
+        window.maintain();
+        if back {
+            let book = window.files.book_mut().book_mut();
+            book.set(id, DEFAULT_WORKSPACE).unwrap();
+        }
+        window.switch_layer(ChartLayer::Drawings, false);
+        window.maintain();
+
+        assert!(window.layer_on(ChartLayer::TapeChart), "{row}: on screen");
+        let mut next = Window::on_layers_file(path);
+        next.restore();
+        for layer in [ChartLayer::Heatmap, ChartLayer::TapeChart] {
+            assert_eq!(!next.layer_on(layer), hidden_after, "{row}: {}", layer.id());
+        }
+        assert!(!next.layer_on(ChartLayer::Drawings), "{row}: drawings");
+    }
 }
 
 /// The user's complaint made executable: hiding the map is pixels only.
