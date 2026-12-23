@@ -18,6 +18,8 @@ pub enum Intent {
     Show(AgentPopup),
     /// Show over any other popup until the trader dismisses it.
     Hold(AgentPopup),
+    /// Change the held popup; nothing once the trader dismissed it.
+    UpdateHeld(AgentPopup),
     Dismiss,
     WindowClosed,
 }
@@ -34,15 +36,21 @@ impl Intent {
         })
     }
 
-    /// The trading lock's popup, held until it is dismissed.
+    /// The trading lock's popup, held until it is dismissed; an `update` only
+    /// changes the one shown.
     #[must_use]
-    pub fn lock(title: String, message: String) -> Self {
+    pub fn lock(title: String, message: String, update: bool) -> Self {
         let author = "Trading lock".to_owned();
-        Self::Hold(AgentPopup {
+        let popup = AgentPopup {
             title,
             message,
             author,
-        })
+        };
+        if update {
+            Self::UpdateHeld(popup)
+        } else {
+            Self::Hold(popup)
+        }
     }
 }
 
@@ -55,6 +63,11 @@ impl crate::Model for Model {
         match intent {
             Intent::Show(popup) => state.pending = Some(popup),
             Intent::Hold(popup) => state.held = Some(popup),
+            Intent::UpdateHeld(popup) => {
+                if let Some(held) = &mut state.held {
+                    *held = popup;
+                }
+            }
             Intent::Dismiss | Intent::WindowClosed => {
                 if state.held.take().is_none() {
                     state.pending = None;

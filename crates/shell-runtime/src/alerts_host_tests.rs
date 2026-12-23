@@ -255,6 +255,7 @@ fn a_lock_close_that_did_not_go_through_is_delivered_once_as_a_held_popup() {
     let (venue, script) = broker(TradeMode::Demo);
     let account: &mut quantick_paper::PaperAccount = desk.tab.paper.account_mut();
     account.attach_broker(venue);
+    script.borrow_mut().loses_flattens = true;
     account.seed(&trade(1));
     let buy = OrderIntent::market(Side::Buy, Decimal::from(100));
     assert!(account.try_place_intent(buy).is_ok());
@@ -283,7 +284,14 @@ fn a_lock_close_that_did_not_go_through_is_delivered_once_as_a_held_popup() {
         alert_failure: None,
     };
     let held = alerts.deliver(&mut tabs, &mut audio).notices;
-    let [Notice::Held { title, message }] = held.as_slice() else {
+    let [
+        Notice::Held {
+            title,
+            message,
+            update: false,
+        },
+    ] = held.as_slice()
+    else {
         panic!("one held popup: {held:?}");
     };
     assert!(title.ends_with("TESTUSDT may still be open"), "{title}");

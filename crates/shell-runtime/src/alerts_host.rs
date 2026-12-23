@@ -88,6 +88,7 @@ impl Runtime {
         frame.notices.extend(unclosed.map(|close| Notice::Held {
             title: close.title,
             message: close.message,
+            update: close.update,
         }));
         frame
     }

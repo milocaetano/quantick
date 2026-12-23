@@ -35,6 +35,8 @@ pub struct Script {
     pub poll_print: Option<Trade>,
     /// Every flatten the account sent.
     pub flattens: u32,
+    /// A flatten is counted and goes no further: the broker will refuse it.
+    pub loses_flattens: bool,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
@@ -73,7 +75,12 @@ impl TradingVenue for FakeBroker {
         self.sim.close(amount)
     }
     fn flatten(&mut self) -> Vec<VenueEvent> {
-        self.script.borrow_mut().flattens += 1;
+        let mut script = self.script.borrow_mut();
+        script.flattens += 1;
+        if script.loses_flattens {
+            return Vec::new();
+        }
+        drop(script);
         self.sim.flatten()
     }
     fn halt(&mut self) -> Vec<VenueEvent> {

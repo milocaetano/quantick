@@ -818,7 +818,7 @@ impl PaperAccount {
                 broker_log::log_broker_event(&event, word, &self.symbol);
             }
             self.note_broker(&event);
-            self.note_lock_close(&event);
+            self.note_lock_close(&event, route);
             match event {
                 VenueEvent::Rejected(reason) => {
                     let leaves = self.refusal_leaves(&reason);

@@ -15,10 +15,12 @@ pub enum Notice {
         title: String,
         message: String,
     },
-    /// A popup no later one covers until the trader dismisses it.
+    /// A popup no later one covers until the trader dismisses it. An
+    /// `update` only changes the one shown.
     Held {
         title: String,
         message: String,
+        update: bool,
     },
 }
 

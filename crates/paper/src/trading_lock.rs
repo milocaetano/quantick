@@ -509,6 +509,16 @@ impl LockDay {
     }
 }
 
+/// The lock's own close on a broker route ([`TradingLock::followed_close`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FollowedClose {
+    pub symbol: String,
+    /// It was sent, and neither filled nor failed yet.
+    pub on_its_way: bool,
+    /// The trader was told that the position is open.
+    pub said: bool,
+}
+
 /// The rules wanted, the day in force and the time told. See the module docs.
 #[derive(Debug, Default)]
 pub struct TradingLock {
@@ -540,10 +550,9 @@ pub struct TradingLock {
     due: BTreeMap<String, i64>,
     /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]).
     sent: BTreeSet<String>,
-    /// Per broker route, the symbol whose close the lock sent and nobody saw
-    /// through yet ([`Self::close_sent`]). The route's, as the venue may be
-    /// at another tab when the answer comes.
-    unsettled: BTreeMap<&'static str, String>,
+    /// Per broker route, the lock's close until the broker shows it done. The
+    /// route's, as the venue may be at another tab when the answer comes.
+    followed: BTreeMap<&'static str, FollowedClose>,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -569,7 +578,7 @@ impl TradingLock {
             seats: 0,
             due: BTreeMap::new(),
             sent: BTreeSet::new(),
-            unsettled: BTreeMap::new(),
+            followed: BTreeMap::new(),
             live: BTreeSet::new(),
             told: BTreeMap::new(),
             rules_file: LockRulesState::Read,
@@ -630,7 +639,7 @@ impl TradingLock {
         });
         self.due.clear();
         self.sent.clear();
-        self.unsettled.clear();
+        self.followed.clear();
         self.wait = false;
         self.changed = true;
     }
@@ -766,20 +775,18 @@ impl TradingLock {
         self.due.contains_key(&key) && self.sent.insert(key)
     }
 
-    /// The lock sends its close of `symbol` on `route` now.
-    pub fn close_sent(&mut self, route: Route, symbol: &str) {
-        self.unsettled.insert(route.id(), symbol.to_owned());
-    }
-
-    /// The symbol of `route`'s close still to be seen through.
+    /// The close of `route` the lock follows, if there is one.
     #[must_use]
-    pub fn unsettled_close(&self, route: Route) -> Option<String> {
-        self.unsettled.get(route.id()).cloned()
+    pub fn followed_close(&self, route: Route) -> Option<FollowedClose> {
+        self.followed.get(route.id()).cloned()
     }
 
-    /// `route`'s close filled, or its failure was said.
-    pub fn settle_close(&mut self, route: Route) {
-        self.unsettled.remove(route.id());
+    /// Follow `close` on `route` from here on, or no close any more.
+    pub fn follow_close(&mut self, route: Route, close: Option<FollowedClose>) {
+        match close {
+            Some(close) => self.followed.insert(route.id(), close),
+            None => self.followed.remove(route.id()),
+        };
     }
 
     /// The trader's "lock now": no entries on `at` for the rest of the
@@ -1139,20 +1146,15 @@ impl LockHandle {
         self.0.borrow_mut().claim_flatten(at)
     }
 
-    /// [`TradingLock::close_sent`].
-    pub fn close_sent(&self, route: Route, symbol: &str) {
-        self.0.borrow_mut().close_sent(route, symbol);
-    }
-
-    /// [`TradingLock::unsettled_close`].
+    /// [`TradingLock::followed_close`].
     #[must_use]
-    pub fn unsettled_close(&self, route: Route) -> Option<String> {
-        self.0.borrow().unsettled_close(route)
+    pub fn followed_close(&self, route: Route) -> Option<FollowedClose> {
+        self.0.borrow().followed_close(route)
     }
 
-    /// [`TradingLock::settle_close`].
-    pub fn settle_close(&self, route: Route) {
-        self.0.borrow_mut().settle_close(route);
+    /// [`TradingLock::follow_close`].
+    pub fn follow_close(&self, route: Route, close: Option<FollowedClose>) {
+        self.0.borrow_mut().follow_close(route, close);
     }
 
     /// Whether `other` is this same lock.

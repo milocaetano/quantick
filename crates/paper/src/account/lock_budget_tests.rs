@@ -180,9 +180,16 @@ fn a_broker_route_sends_exactly_one_flatten() {
     script.borrow_mut().link = Some(quantick_trading::LinkState::Lost);
     account.on_trade(&print(4, 8900));
     assert_eq!(script.borrow().flattens, 0, "-1100 waits for the link");
+    let waits = account.take_lock_close().expect("said while it waits");
+    assert!(waits.message.contains("nothing was sent"), "{waits:?}");
+    account.on_trade(&print(4, 8900));
+    assert_eq!(account.take_lock_close(), None, "said once");
     script.borrow_mut().link = None;
     let _ = account.poll_broker(0);
     assert_eq!(script.borrow().flattens, 1, "sent once the link is up");
+    let sent = account.take_lock_close().expect("the popup is updated");
+    assert_eq!(sent.title, "DEMO: the lock sent its close of LOCKX");
+    assert!(!waits.update && sent.update, "one popup, its text changed");
     let toast = account.take_toast().unwrap_or_default();
     assert!(
         toast.contains("if it refuses, close the position by hand"),
@@ -195,6 +202,9 @@ fn a_broker_route_sends_exactly_one_flatten() {
         account.on_trade(&print(id, price));
     }
     assert!(account.position_summary().is_none(), "flat at the broker");
+    let closed = account.take_lock_close().expect("it no longer says open");
+    assert_eq!(closed.title, "DEMO: LOCKX is closed");
+    assert!(closed.update, "never a second popup");
     assert_eq!(
         script.borrow().flattens,
         1,
@@ -240,85 +250,120 @@ fn a_refused_close_says_it_is_not_sent_again() {
     assert!(!stops.contains(not_resent), "not a close: {stops}");
 }
 
-#[test]
-fn a_lock_close_that_does_not_go_through_raises_its_notice_until_taken() {
-    use quantick_trading::{VenueNotice, VenueRequest, VenueText};
-    let dir = ScratchDir::new("account-lock-close-notice");
-    let (mut account, lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+/// The broker's refusal of a close, whoever sent it.
+fn close_refused() -> VenueEvent {
+    VenueEvent::Rejected(RejectReason::Venue {
+        code: Some(10_018),
+        message: quantick_trading::VenueText::new("Market closed"),
+        request: Some(quantick_trading::VenueRequest::Close),
+    })
+}
+
+/// The lock's close of LOCKX, sent and not answered.
+fn on_its_way() -> crate::trading_lock::FollowedClose {
+    crate::trading_lock::FollowedClose {
+        symbol: "LOCKX".to_owned(),
+        on_its_way: true,
+        said: false,
+    }
+}
+
+/// Long 1 on DEMO at 10000 under the lock.
+fn long_on_demo(
+    dir: &ScratchDir,
+) -> (
+    PaperAccount,
+    LockHandle,
+    std::rc::Rc<std::cell::RefCell<crate::fake_broker::Script>>,
+) {
+    let (mut account, lock) = account_under(dir, budget_rules(LockMode::Refuse));
     let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
     account.attach_broker(venue);
-    let refused = |request| {
-        VenueEvent::Rejected(RejectReason::Venue {
-            code: Some(10_018),
-            message: VenueText::new("Market closed"),
-            request: Some(request),
-        })
-    };
-    let hear = |account: &mut PaperAccount, event| {
-        script.borrow_mut().said.push(event);
-        let _ = account.poll_broker(0);
-    };
     account.seed(&print(1, 10_000));
     assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
     account.on_trade(&print(2, 10_000));
-    hear(&mut account, refused(VenueRequest::Close));
-    assert_eq!(account.take_lock_close(), None, "the trader's own close");
+    (account, lock, script)
+}
+
+#[test]
+fn a_lock_close_the_broker_refuses_raises_its_notice_once() {
+    let dir = ScratchDir::new("account-lock-close-notice");
+    let (mut account, _lock, script) = long_on_demo(&dir);
+    script.borrow_mut().loses_flattens = true;
+    let hear = |account: &mut PaperAccount, event| {
+        script.borrow_mut().said.push(event);
+        let _ = account.poll_broker(0);
+        account.take_lock_close()
+    };
+    assert_eq!(
+        hear(&mut account, close_refused()),
+        None,
+        "the trader's own"
+    );
 
     account.on_trade(&print(3, 8900));
     assert_eq!(script.borrow().flattens, 1, "the lock sent its close");
-    hear(&mut account, refused(VenueRequest::Cancel));
-    assert_eq!(account.take_lock_close(), None, "not a close");
-    hear(&mut account, refused(VenueRequest::Close));
-    account.set_toast("a later message".to_owned());
-    let notice = account.take_lock_close().expect("raised");
+    assert_eq!(account.take_lock_close(), None, "on its way: no popup");
+    let notice = hear(&mut account, close_refused()).expect("raised");
     assert_eq!(notice.title, "DEMO: LOCKX may still be open");
     for part in ["LOCKX", "Market closed", "close it by hand"] {
         assert!(notice.message.contains(part), "{}", notice.message);
     }
-    assert_eq!(account.take_lock_close(), None, "taken once");
-
-    hear(&mut account, refused(VenueRequest::Close));
-    assert_eq!(account.take_lock_close(), None, "once for the lock's close");
+    assert_eq!(hear(&mut account, close_refused()), None, "once");
     assert_eq!(script.borrow().flattens, 1, "it sends nothing");
-
-    lock.close_sent(Route::Demo, "LOCKX");
-    let lost = VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: None });
-    hear(&mut account, lost);
-    let notice = account.take_lock_close().expect("no answer is said too");
-    assert!(notice.message.contains("was lost with the link"));
-
-    // The close fills: a refusal after it is not the lock's.
-    lock.close_sent(Route::Demo, "LOCKX");
-    account.on_trade(&print(4, 8900));
-    assert!(account.position_summary().is_none(), "filled");
-    assert_eq!(lock.unsettled_close(Route::Demo), None, "seen through");
 }
 
 #[test]
-fn a_lock_close_answered_at_another_tab_still_names_its_own_symbol() {
-    use quantick_trading::VenueNotice;
-    let dir = ScratchDir::new("account-lock-close-other-tab");
-    let (mut first, lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+fn a_close_refused_while_the_locks_is_on_its_way_is_not_the_locks() {
+    let dir = ScratchDir::new("account-lock-close-manual");
+    let (mut account, lock, script) = long_on_demo(&dir);
+    account.on_trade(&print(3, 8900));
+    assert_eq!(account.closes_in_flight(), 1, "the lock's close");
+    script.borrow_mut().said.push(close_refused());
+    let _ = account.poll_broker(0);
+    assert_eq!(account.take_lock_close(), None, "the lock's may still fill");
+    let close = lock.followed_close(Route::Demo).expect("still followed");
+    assert!(close.on_its_way && !close.said, "{close:?}");
+    account.on_trade(&print(4, 8900));
+    assert!(account.position_summary().is_none(), "filled");
+    assert_eq!(lock.followed_close(Route::Demo), None, "seen through");
+    assert_eq!(account.take_lock_close(), None);
+}
+
+#[test]
+fn a_lost_answer_heard_on_another_symbol_names_the_locks_and_only_the_locks() {
+    let dir = ScratchDir::new("account-lock-close-other-symbol");
+    let (first, lock, _script) = long_on_demo(&dir);
     let mut second = PaperAccount::with_trades_dir(dir.path().join("second"));
     second.set_symbol("OTHER");
     second.set_trading_lock(lock.clone());
-    let (venue, _script) = crate::fake_broker::broker(TradeMode::Demo);
-    first.attach_broker(venue);
-    first.seed(&print(1, 10_000));
-    assert!(first.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
-    first.on_trade(&print(2, 10_000));
-    first.on_trade(&print(3, 8900));
-    assert_eq!(lock.unsettled_close(Route::Demo).as_deref(), Some("LOCKX"));
-
-    let (elsewhere, script) = crate::fake_broker::broker(TradeMode::Demo);
-    second.attach_broker(elsewhere);
-    script
-        .borrow_mut()
-        .said
-        .push(VenueEvent::Notice(VenueNotice::LinkLost));
-    let _ = second.poll_broker(0);
-    let notice = second.take_lock_close().expect("said where it was heard");
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    second.attach_broker(venue);
+    let hear = |second: &mut PaperAccount, event| {
+        script.borrow_mut().said.push(event);
+        let _ = second.poll_broker(0);
+        second.take_lock_close()
+    };
+    let unknown = || VenueEvent::Notice(quantick_trading::VenueNotice::OutcomeUnknown { id: None });
+    lock.follow_close(Route::Demo, Some(on_its_way()));
+    let lost = VenueEvent::Notice(quantick_trading::VenueNotice::LinkLost);
+    assert_eq!(
+        hear(&mut second, lost),
+        None,
+        "the link is not one symbol's"
+    );
+    let notice = hear(&mut second, unknown()).expect("nothing is held here: the lock's");
     assert_eq!(notice.title, "DEMO: LOCKX may still be open");
+
+    second.seed(&print(1, 10_000));
+    let buy = OrderIntent::market(Side::Buy, Decimal::ONE);
+    assert!(second.try_place_intent(buy).is_ok());
+    second.on_trade(&print(2, 10_000));
+    assert!(second.position_summary().is_some());
+    lock.follow_close(Route::Demo, Some(on_its_way()));
+    assert_eq!(hear(&mut second, close_refused()), None, "its own close");
+    assert_eq!(hear(&mut second, unknown()), None, "its own request");
+    drop(first);
 }
 
 #[test]

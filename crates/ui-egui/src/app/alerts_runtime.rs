@@ -26,8 +26,12 @@ pub(super) fn notify(
             Notice::Popup { title, message } => {
                 let _ = popup.update(Intent::alert(title, message));
             }
-            Notice::Held { title, message } => {
-                let _ = popup.update(Intent::lock(title, message));
+            Notice::Held {
+                title,
+                message,
+                update,
+            } => {
+                let _ = popup.update(Intent::lock(title, message, update));
             }
         }
     }
