@@ -232,9 +232,9 @@ pub(super) fn draw_flow_band(
     draw_flow_header(tab, tab_id, ui, areas.band.egui(), chrome);
     rects.flow_side_row = Some((areas.side_row.egui(), bar_inputs));
     tab.flow_pane.frame.side_row = Some(scene_painter::pixel_rect(areas.side_row.egui()));
-    let chart = areas.chart.egui();
+    let (chart, page) = (areas.chart.egui(), (chrome.style, chrome.capabilities));
     rects.flow_areas = Some(PaneAreas {
-        body: crate::orderflow_panel::draw(tab, ui, chart, chrome.panel_folds),
+        body: crate::orderflow_panel::draw(tab, ui, chart, chrome.panel_folds, page),
         layout_strip: pane_areas.layout_strip.egui(),
     });
 }

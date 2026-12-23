@@ -59,7 +59,7 @@ fn the_sphere_picker_follows_the_tick_sphere_rule() {
     assert!(texts(&mut btc, true).contains("quantity in BTC"));
     assert!(
         texts(&mut btc, false).contains("Tick chart spheres"),
-        "a volume chart offers no presets (TickSpherePane::offered) but keeps \
+        "a volume chart offers no presets (TickSpherePane::tuning) but keeps \
          the switch-off for spheres the asset wears, as tick.set(null) does"
     );
     // Gold has no mode: every crypto market has one.

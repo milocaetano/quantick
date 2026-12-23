@@ -65,7 +65,8 @@ pub const BATCH_BARS: usize = 64;
 /// How many bars back a series reaches: `close[499]` is the oldest.
 pub const WINDOW_BARS: usize = 500;
 
-const PRELUDE: &str = include_str!("javascript/prelude.js");
+/// The host prelude every script runs on; `script-lint` reads its names.
+pub const PRELUDE: &str = include_str!("javascript/prelude.js");
 
 /// The wrapper's first line, so the trader's line `N` is loaded line `N + 1`.
 const BODY_OPEN: &str = "function __quantickBody() { \"use strict\";\n";

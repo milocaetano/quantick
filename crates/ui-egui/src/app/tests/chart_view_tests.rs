@@ -215,7 +215,7 @@ fn the_overlay_stands_down_while_the_popup_is_open() {
 /// overlay goes down.
 #[test]
 fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
-    const CHROME: [&str; 4] = ["ORDER FLOW", "\u{192}xIndicators", "Layout 1", "TRAIL"];
+    const CHROME: [&str; 4] = ["ORDER FLOW", "\u{192}x", "Layout 1", "TRAIL"];
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     app.active_tab_mut().link.notice =
@@ -317,7 +317,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
 
 /// The word and the state answer the same stall on one frame, and a feed that
 /// is offline offers the one-click Reconnect a script can name too. Quiet does
-/// not: reconnecting an open socket fixes nothing.
+/// not: a closed market is quiet too.
 #[test]
 fn the_status_word_and_the_recovery_on_offer_follow_the_stall() {
     use quantick_sources::stall::ForcedStall;

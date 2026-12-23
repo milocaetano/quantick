@@ -490,7 +490,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             json!({
                 "tab_id": app.runtime.tabs.active_id().to_string(),
                 "section": "l2",
-                "open": false,
+                "open": true,
             })
         }),
         (

@@ -9,7 +9,8 @@
 //! home account and that chart's entries stand by. The home chart itself
 //! ceasing to route disarms. Tabs come as an [`AccountsPort`]; nothing reads a clock.
 
-use quantick_trading::{BrokerVenue, LinkState, VenueEvent, VenueNotice};
+use quantick_trading::broker::{ChartRoute, FEED_CANNOT_ROUTE};
+use quantick_trading::{BrokerConnector, BrokerVenue, LinkState, VenueEvent, VenueNotice};
 
 use super::{
     AccountKey, AccountRoute, Actor, Leave, Refusal, Route, RouteChange, RouteFacts, RouteRequest,
@@ -63,8 +64,16 @@ pub struct SourceFacts {
     pub replay: bool,
 }
 
+/// A connector for a host with no broker: builds nothing.
+struct NoBroker;
+
+impl BrokerConnector for NoBroker {
+    fn connect(&mut self, _symbol: &str) -> Option<Box<dyn BrokerVenue>> {
+        None
+    }
+}
+
 /// The route, the broker venue and where it sits.
-#[derive(Default)]
 pub struct BrokerDesk {
     route: AccountRoute,
     /// Built and attached to no account.
@@ -79,12 +88,35 @@ pub struct BrokerDesk {
     toast: Option<String>,
     /// The held row reported itself still pressed since the last frame.
     hold_seen: bool,
+    /// What builds the venue, names it and judges which charts it takes.
+    pub(super) connector: Box<dyn BrokerConnector>,
+}
+
+impl Default for BrokerDesk {
+    fn default() -> Self {
+        Self::through(Box::new(NoBroker))
+    }
 }
 
 impl BrokerDesk {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A desk whose venue is `connector`'s.
+    #[must_use]
+    pub fn through(connector: Box<dyn BrokerConnector>) -> Self {
+        Self {
+            route: AccountRoute::new(),
+            loose: None,
+            home: None,
+            standby: None,
+            sheet_open: false,
+            toast: None,
+            hold_seen: false,
+            connector,
+        }
     }
 
     #[must_use]
@@ -132,7 +164,34 @@ impl BrokerDesk {
         refused
     }
 
-    /// The route's facts: config, the chart's source, and the broker's own report.
+    /// Why the venue takes no orders from the active chart, if it takes none.
+    fn route_block(&self, port: &dyn AccountsPort, source: SourceFacts) -> Option<&'static str> {
+        let chart = port.account(port.active_tab());
+        self.connector.route_block(ChartRoute {
+            symbol: chart.map_or("", PaperAccount::symbol),
+            feed_routes: source.source_routes,
+            replay: source.replay,
+        })
+    }
+
+    /// `refusal` in the venue's own words, where it has its own for this chart.
+    pub(super) fn in_venue_words(
+        &self,
+        port: &dyn AccountsPort,
+        source: SourceFacts,
+        refusal: Refusal,
+    ) -> Refusal {
+        match self.route_block(port, source) {
+            Some(sentence)
+                if refusal == Refusal::SourceCannotRoute && sentence != FEED_CANNOT_ROUTE =>
+            {
+                Refusal::VenueCannotRoute(sentence)
+            }
+            _ => refusal,
+        }
+    }
+
+    /// The route's facts: config, the venue's word on the chart, and the broker's own report.
     #[must_use]
     pub fn facts(&self, port: &dyn AccountsPort, source: SourceFacts) -> RouteFacts {
         let venue = self.venue(port);
@@ -141,7 +200,7 @@ impl BrokerDesk {
             .filter(|facts| facts.margin_mode.nets());
         RouteFacts {
             broker_enabled: source.broker_enabled,
-            source_routes: source.source_routes,
+            source_routes: self.route_block(port, source).is_none(),
             account: account.map(|facts| Route::of_mode(facts.trade_mode)),
             account_key: account.map(AccountKey::of),
             link_up: venue.is_some_and(|venue| venue.link_state() == LinkState::Up),
@@ -178,7 +237,8 @@ impl BrokerDesk {
         if let Some((reason, _)) = self.route.last_disarm()
             && self.route.last_disarm() != before
         {
-            self.toast = Some(super::sheet::disarm_toast(was, reason));
+            let block = self.route_block(port, source);
+            self.toast = Some(super::sheet::disarm_toast(was, reason, block));
         }
         let reconnecting = self.route.reconnecting_since().is_some();
         if self.route.route().is_broker() && reconnecting != was_reconnecting {
@@ -203,7 +263,8 @@ impl BrokerDesk {
             leave,
         } = request;
         let facts = self.facts(port, source);
-        let change = self.route.request(route, actor, &facts, leave)?;
+        let change = (self.route.request(route, actor, &facts, leave))
+            .map_err(|refusal| self.in_venue_words(port, source, refusal))?;
         self.apply(port, change);
         self.place(port);
         Ok(())
@@ -221,7 +282,8 @@ impl BrokerDesk {
         now_ms: i64,
     ) -> Result<(), Refusal> {
         let facts = self.facts(port, source);
-        self.route.hold_start(now_ms, &facts)?;
+        (self.route.hold_start(now_ms, &facts))
+            .map_err(|refusal| self.in_venue_words(port, source, refusal))?;
         self.hold_seen = true;
         Ok(())
     }

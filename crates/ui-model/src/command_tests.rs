@@ -38,20 +38,20 @@ fn a_pane_ask_maps_to_its_act_only_where_the_act_means_that_pane() {
 fn an_order_flow_panel_ask_maps_to_the_call_that_leaves_the_panel_as_asked() {
     let (open, close) = ("orderflow.settings.open", "orderflow.settings.close");
     let tab = serde_json::json!({ "tab_id": "4" });
-    let on = |section: &str| serde_json::json!({ "tab_id": "4", "section": section });
     let toggle = PaneAsk::ToggleFlowSettings;
     let rows = [
         (toggle, false, Some((open, tab.clone()))),
-        (toggle, true, Some((close, tab))),
+        (toggle, true, Some((close, tab.clone()))),
+        // A layer's menu row lands on the panel's page, whatever the layer.
         (
             PaneAsk::LayerTab(ChartLayer::Heatmap),
             true,
-            Some((open, on("l2"))),
+            Some((open, tab.clone())),
         ),
         (
             PaneAsk::LayerTab(ChartLayer::Bubbles),
             false,
-            Some((open, on("bubbles"))),
+            Some((open, tab)),
         ),
         (PaneAsk::FootprintSettings, false, None),
     ];
