@@ -147,6 +147,30 @@ fn quiet(session: &mut Session, deltas: i64) {
     }
 }
 
+/// A feed may stamp two book changes with one instant: the second, arriving
+/// after a build already read that instant, still reaches the list.
+#[test]
+fn a_change_stamped_with_the_instant_already_read_is_handed_too() {
+    let mut session = session_with(8, config(false, TAPE_MS));
+    for step in 0..20 {
+        session.latest_ms -= DELTA_MS;
+        quiet(&mut session, 1);
+        let ask = view_request(&session, View::Newest, step);
+        let (settled, cold) = settled_against_cold(&mut session, &ask);
+        assert_eq!(
+            settled.live_events, cold.live_events,
+            "step {step}: same instant"
+        );
+        session.advance(200);
+        let ask = view_request(&session, View::Newest, 100 + step);
+        let (settled, cold) = settled_against_cold(&mut session, &ask);
+        assert_eq!(
+            settled.live_events, cold.live_events,
+            "step {step}: after it"
+        );
+    }
+}
+
 /// Random walks over what moves the list: new book, a quiet tape, a zoom,
 /// a price-row change, a drag and a bar closing, under a run cap that
 /// evicts all along, and a snapshot to end with (the fixture's deltas stay

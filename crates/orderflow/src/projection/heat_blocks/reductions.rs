@@ -75,14 +75,25 @@ impl HeatBlocks {
             log.low_ms = after_ms;
             read += runs;
         }
-        if through_ms > log.through_ms {
-            let (fresh, runs) = swept(ask, log.through_ms, through_ms);
+        // The book's newest instant is not kept: a feed may stamp its next
+        // change with it too, so it is swept again at every build.
+        let closed_ms = (ask.history.latest_book_ms()).map_or(after_ms, |latest| {
+            through_ms.min(latest.saturating_sub(1)).max(after_ms)
+        });
+        if closed_ms > log.through_ms {
+            let (fresh, runs) = swept(ask, log.through_ms, closed_ms);
             log.held.extend(fresh);
-            log.through_ms = through_ms;
+            log.through_ms = closed_ms;
+            read += runs;
+        }
+        let mut handed = log.held.between(after_ms, through_ms);
+        if through_ms > log.through_ms {
+            let (open, runs) = swept(ask, log.through_ms, through_ms);
+            handed.extend(open);
             read += runs;
         }
         self.stats.runs_swept = self.stats.runs_swept.saturating_add(read);
-        log.held.between(after_ms, through_ms)
+        handed
     }
 }
 
