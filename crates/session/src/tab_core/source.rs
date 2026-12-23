@@ -135,6 +135,8 @@ pub trait SourceOwners {
     fn disable_book(&mut self);
     /// Keep the book recorder running when the feed can stream depth.
     fn ensure_book_capture(&mut self);
+    /// Tell the new feed that the trader pressed for it.
+    fn send_press(&mut self);
     /// Ask the new feed to refill from where the chart's tape ends.
     fn send_resume_seam(&mut self);
 }
@@ -329,6 +331,7 @@ fn recover<O: SourceOwners>(
         // it survives the attach.
         parts.seams.arm(facts.latest_trade_ms);
         owners.spawn_live(provider, true);
+        owners.send_press();
         owners.send_resume_seam();
     } else {
         tracing::info!(
@@ -343,6 +346,7 @@ fn recover<O: SourceOwners>(
         // A rebuild has no timeline to resume onto: no floor, no seam.
         parts.seams.disarm();
         owners.spawn_live(provider, false);
+        owners.send_press();
         owners.reset_market_state(true);
     }
     // The new session opens with a complete book snapshot; nothing to reset.

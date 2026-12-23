@@ -134,6 +134,6 @@ subscriptions: a `tape_backfill` that reaches back to the last print closes the
 hole, and one that does not leaves a marked gap. The charts keep their history.
 
 A plugin whose login is refused sends an `attention` notice before it exits.
-While that notice stands the host does not start it again; Reconnect does.
-Reconnect also starts a plugin again that has sent no market data for two
-minutes, on every tab it serves.
+While that notice stands the host does not start it again; Reconnect and Reload
+do, also when the plugin is still running. They also start a plugin again that
+has sent no market data for two minutes, on every tab it serves.

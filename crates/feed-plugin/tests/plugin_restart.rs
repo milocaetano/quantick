@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quantick_feed_plugin::{
     HostToPluginMsg, Launch, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
@@ -203,6 +203,12 @@ async fn tape(tab: &mut PluginSubscription) -> String {
     }
 }
 
+async fn press(tab: &PluginSubscription) {
+    let pressed_at = Instant::now();
+    let pressed = SubscriberCommand::Restart { pressed_at };
+    tab.commands.send(pressed).await.unwrap();
+}
+
 /// The next image of the tab's book and the generation it opens.
 async fn book_image(tab: &mut PluginSubscription) -> u64 {
     loop {
@@ -257,16 +263,20 @@ async fn a_plugin_that_ends_is_started_again_and_its_tab_keeps_what_it_holds() {
     let first = book_image(&mut tab).await;
     drop(peer);
 
-    let notice = within(tab.notices.recv()).await.unwrap();
-    assert!(
-        matches!(&notice, PluginNotice::Reconnecting { headline } if headline.contains("again in")),
-        "{notice:?}"
-    );
+    for said in ["disconnected", "again in"] {
+        let notice = within(tab.notices.recv()).await.unwrap();
+        let PluginNotice::Reconnecting { headline } = notice else {
+            panic!("{notice:?}");
+        };
+        assert!(headline.contains(said), "{headline}");
+    }
     book_dropped(&mut tab).await;
 
     // The new session reaches back to what the tab holds: no gap, no repeat.
     let mut peer = starts.peer().await;
     assert_asked_for_all(&mut peer).await;
+    // Sent twice, it is told once.
+    peer.send(&backfill(&[1_000, 2_000, 3_000])).await;
     peer.send(&backfill(&[1_000, 2_000, 3_000])).await;
     peer.send(&snapshot(3_000)).await;
     assert_eq!(tape(&mut tab).await, "refilled [3000]");
@@ -307,7 +317,7 @@ async fn the_tries_end_with_a_word_and_reconnect_starts_it() {
     sleep(Duration::from_millis(100)).await;
     assert_eq!(starts.count(), 4, "one start and three tries");
 
-    tab.commands.send(SubscriberCommand::Restart).await.unwrap();
+    press(&tab).await;
     assert_asked_for_all(&mut starts.peer().await).await;
     assert_eq!(starts.count(), 5);
 }
@@ -327,7 +337,7 @@ async fn a_plugin_that_never_delivered_is_not_started_again() {
     assert_eq!(starts.count(), 1);
 
     // Nor is one the trader started that fails the same way.
-    tab.commands.send(SubscriberCommand::Restart).await.unwrap();
+    press(&tab).await;
     drop(starts.peer().await);
     asks_the_trader(&mut tab).await;
     sleep(Duration::from_millis(100)).await;
@@ -362,7 +372,7 @@ async fn a_login_said_to_be_refused_waits_for_the_trader() {
     sleep(Duration::from_millis(100)).await;
     assert_eq!(starts.count(), 1, "never tried again by itself");
 
-    tab.commands.send(SubscriberCommand::Restart).await.unwrap();
+    press(&tab).await;
     assert_asked_for_all(&mut starts.peer().await).await;
 }
 
@@ -370,7 +380,7 @@ async fn a_login_said_to_be_refused_waits_for_the_trader() {
 async fn reconnect_starts_a_quiet_plugin_again_and_leaves_a_live_one() {
     for (quiet, restarts) in [(Duration::ZERO, true), (LONG, false)] {
         let (_hub, tab, mut peer, mut starts) = opened(policy(3, LONG, quiet)).await;
-        tab.commands.send(SubscriberCommand::Restart).await.unwrap();
+        press(&tab).await;
         if restarts {
             assert_eq!(peer.told().await, HostToPluginMsg::Shutdown);
             assert_asked_for_all(&mut starts.peer().await).await;
@@ -379,6 +389,62 @@ async fn reconnect_starts_a_quiet_plugin_again_and_leaves_a_live_one() {
         }
         assert_eq!(starts.count(), 1 + usize::from(restarts));
     }
+}
+
+/// Every tab hears that the link is down before why it stays so, and one
+/// that joins later hears the same.
+#[tokio::test]
+async fn a_stopped_plugin_reads_as_disconnected_and_a_new_tab_does_not_start_it() {
+    let (hub, tab, peer, starts) = opened(policy(5, Duration::ZERO, LONG)).await;
+    drop(peer);
+    let mut tabs = vec![tab];
+    for _ in 0..2 {
+        let tab = tabs.last_mut().unwrap();
+        let first = within(tab.notices.recv()).await.unwrap();
+        assert!(
+            matches!(first, PluginNotice::Reconnecting { .. }),
+            "{first:?}"
+        );
+        let then = within(tab.notices.recv()).await.unwrap();
+        assert!(matches!(then, PluginNotice::Attention { .. }), "{then:?}");
+        tabs.push(hub.subscribe(SYMBOL, Some(100)).unwrap());
+    }
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.count(), 1);
+}
+
+/// A start may be a login the venue counts: presses it already answered do
+/// not start the plugin again.
+#[tokio::test]
+async fn tabs_pressing_together_start_a_failing_plugin_once() {
+    let (hub, mut tab, peer, starts) = opened(policy(5, Duration::ZERO, LONG)).await;
+    drop(peer);
+    asks_the_trader(&mut tab).await;
+    starts.failing.store(9, Ordering::SeqCst);
+    let pressed_at = Instant::now();
+    let pressed = || SubscriberCommand::Restart { pressed_at };
+    let others = [(); 2].map(|()| hub.subscribe(SYMBOL, Some(100)).unwrap());
+    tab.commands.send(pressed()).await.unwrap();
+    asks_the_trader(&mut tab).await;
+    for other in &others {
+        other.commands.send(pressed()).await.unwrap();
+    }
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.count(), 2);
+}
+
+/// The Cedro plugin stays running after a refused login.
+#[tokio::test]
+async fn a_running_plugin_that_asks_for_the_trader_starts_again_on_a_press() {
+    let (hub, mut tab, mut peer, mut starts) = opened(policy(3, LONG, LONG)).await;
+    peer.send(&refused_login()).await;
+    let word = within(tab.notices.recv()).await.unwrap();
+    let mut late = hub.subscribe(SYMBOL, Some(100)).unwrap();
+    assert_eq!(within(late.notices.recv()).await.unwrap(), word);
+    assert_eq!(starts.count(), 1);
+    press(&late).await;
+    assert_eq!(peer.told().await, HostToPluginMsg::Shutdown);
+    assert_asked_for_all(&mut starts.peer().await).await;
 }
 
 #[tokio::test]

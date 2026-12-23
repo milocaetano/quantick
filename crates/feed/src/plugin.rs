@@ -10,9 +10,11 @@ use crate::invariant::Invariant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use quantick_feed_plugin::{
-    PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription, SubscriberCommand,
+    PluginError, PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription,
+    SubscriberCommand,
 };
 use quantick_sources::feed_event::FeedEvent;
 use tokio::runtime::{Builder, Runtime};
@@ -24,7 +26,14 @@ use crate::{
 use quantick_sources::config::ProviderKind;
 use quantick_sources::feed_event::FeedNotice;
 
-type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
+/// A plugin's hub, or how its last start failed.
+#[derive(Default)]
+struct Slot {
+    hub: Option<PluginSessionHub>,
+    failed: Option<(Instant, String)>,
+}
+
+type HubSlot = Arc<AsyncMutex<Slot>>;
 
 /// Shared tokio runtime hosting supervised provider plugin hubs and their
 /// `FeedHandle` bridge tasks.
@@ -45,10 +54,7 @@ fn hub_slot_for(plugin_id: &str) -> HubSlot {
     static REGISTRY: OnceLock<Mutex<BTreeMap<String, HubSlot>>> = OnceLock::new();
     let map = REGISTRY.get_or_init(|| Mutex::new(BTreeMap::new()));
     let mut guard = map.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
-        .entry(plugin_id.to_string())
-        .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
-        .clone()
+    guard.entry(plugin_id.to_string()).or_default().clone()
 }
 
 /// Process-wide table of installed & enabled plugin manifests keyed by
@@ -116,51 +122,18 @@ pub fn spawn(
     let install_dir_owned = install_dir.to_path_buf();
     let symbol_owned = symbol.to_string();
     let backfill = initial_backfill_target();
+    let asked_at = Instant::now();
 
     plugin_runtime().spawn(async move {
-        let subscription =
-            {
-                let mut guard = slot.lock().await;
-                let existing_sub = guard
-                    .as_ref()
-                    .filter(|h| !h.is_closed())
-                    .and_then(|existing| existing.subscribe(&symbol_owned, Some(backfill)).ok());
-
-                if let Some(sub) = existing_sub {
-                    sub
-                } else {
-                    let fresh =
-                        match PluginSessionHub::spawn_process(&manifest_owned, &install_dir_owned)
-                            .await
-                        {
-                            Ok(fresh) => fresh,
-                            Err(err) => {
-                                let _ = notices_tx
-                                    .send(FeedNotice::attention(
-                                        format!("Plugin '{}' failed to start", manifest_owned.name),
-                                        err.to_string(),
-                                    ))
-                                    .await;
-                                return;
-                            }
-                        };
-                    match fresh.subscribe(&symbol_owned, Some(backfill)) {
-                        Ok(sub) => {
-                            *guard = Some(fresh);
-                            sub
-                        }
-                        Err(err) => {
-                            let _ = notices_tx
-                                .send(FeedNotice::attention(
-                                    format!("Plugin '{}' session closed", manifest_owned.name),
-                                    err.to_string(),
-                                ))
-                                .await;
-                            return;
-                        }
-                    }
-                }
-            };
+        let start = PluginSessionHub::spawn_process(&manifest_owned, &install_dir_owned);
+        let subscription = match join(&slot, asked_at, &symbol_owned, backfill, start).await {
+            Ok(subscription) => subscription,
+            Err(reason) => {
+                let headline = format!("Plugin '{}' failed to start", manifest_owned.name);
+                let _ = (notices_tx.send(FeedNotice::attention(headline, reason))).await;
+                return;
+            }
+        };
 
         bridge_subscription(
             subscription,
@@ -181,6 +154,42 @@ pub fn spawn(
         latency: unsplit_latency(),
         commands,
         replay: None,
+    }
+}
+
+/// Subscribe to the plugin's hub, started by `start` when none runs.
+///
+/// A start may be a login a venue counts, so tabs that asked for the plugin
+/// at `asked_at`, before a start failed, share that failure.
+async fn join(
+    slot: &HubSlot,
+    asked_at: Instant,
+    symbol: &str,
+    backfill: usize,
+    start: impl Future<Output = Result<PluginSessionHub, PluginError>>,
+) -> Result<PluginSubscription, String> {
+    let mut slot = slot.lock().await;
+    let running = slot.hub.as_ref().filter(|hub| !hub.is_closed());
+    if let Some(sub) = running.and_then(|hub| hub.subscribe(symbol, Some(backfill)).ok()) {
+        return Ok(sub);
+    }
+    if let Some((_, reason)) = slot.failed.as_ref().filter(|(at, _)| asked_at <= *at) {
+        return Err(reason.clone());
+    }
+    let started = match start.await {
+        Ok(hub) => hub.subscribe(symbol, Some(backfill)).map(|sub| (hub, sub)),
+        Err(error) => Err(error),
+    };
+    match started {
+        Ok((hub, sub)) => {
+            slot.hub = Some(hub);
+            Ok(sub)
+        }
+        Err(error) => {
+            let reason = error.to_string();
+            slot.failed = Some((Instant::now(), reason.clone()));
+            Err(reason)
+        }
     }
 }
 
@@ -359,9 +368,9 @@ fn map_command(cmd: FeedCommand, earliest_trade_ms: Option<i64>) -> Option<Subsc
             before_ms: earliest_trade_ms.unwrap_or(i64::MAX),
             count,
         }),
-        // Sent by a pressed Reconnect only; the hub keeps the seam itself.
-        FeedCommand::ResumeAfter(_) => Some(SubscriberCommand::Restart),
-        FeedCommand::Replay(_) => None,
+        FeedCommand::Pressed { at } => Some(SubscriberCommand::Restart { pressed_at: at }),
+        // The hub keeps the seam itself.
+        FeedCommand::ResumeAfter(_) | FeedCommand::Replay(_) => None,
     }
 }
 

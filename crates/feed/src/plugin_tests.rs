@@ -197,3 +197,35 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
     // Clean up global table for other tests.
     configure_installed_plugins(std::iter::empty());
 }
+
+/// A workspace restores every tab at once: a plugin that fails its start is
+/// started once for all of them, and again for one that asks later.
+#[tokio::test]
+async fn tabs_that_asked_together_share_a_failed_start() {
+    let (slot, starts) = (&HubSlot::default(), &std::cell::Cell::new(0));
+    let ask = |asked_at| {
+        let start = async move {
+            starts.set(starts.get() + 1);
+            tokio::task::yield_now().await;
+            Err(quantick_feed_plugin::PluginError::ExitedBeforeConnect {
+                plugin_id: "fake".to_owned(),
+                status: "exit code: 1".to_owned(),
+            })
+        };
+        async move { join(slot, asked_at, "WINFUT", 10, start).await.err() }
+    };
+    let together = Instant::now();
+    let (first, second, third) = tokio::join!(ask(together), ask(together), ask(together));
+    assert!(first.is_some_and(|reason| reason.contains("exit code: 1")));
+    assert!(second.is_some() && third.is_some());
+    assert_eq!(starts.get(), 1);
+    assert!(ask(Instant::now() + Duration::from_secs(1)).await.is_some());
+    assert_eq!(starts.get(), 2);
+}
+
+#[test]
+fn a_press_reaches_the_hub_with_its_time() {
+    let at = Instant::now();
+    let command = map_command(FeedCommand::Pressed { at }, None);
+    assert_eq!(command, Some(SubscriberCommand::Restart { pressed_at: at }));
+}

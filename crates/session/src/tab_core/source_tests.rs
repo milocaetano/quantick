@@ -30,6 +30,7 @@ enum Call {
     Bubbles,
     DisableBook,
     EnsureBook,
+    Press,
     ResumeSeam,
 }
 
@@ -123,6 +124,9 @@ impl SourceOwners for Owners {
     }
     fn ensure_book_capture(&mut self) {
         self.calls.push(Call::EnsureBook);
+    }
+    fn send_press(&mut self) {
+        self.calls.push(Call::Press);
     }
     fn send_resume_seam(&mut self) {
         self.calls.push(Call::ResumeSeam);
@@ -286,6 +290,7 @@ fn a_reconnect_arms_the_floor_before_the_spawn_keeps_the_timeline_and_the_paper(
         owners.calls,
         [
             Call::SpawnLive(ProviderKind::Binance, true, Some(5_000)),
+            Call::Press,
             Call::ResumeSeam,
             Call::EnsureBook,
         ],
@@ -305,6 +310,7 @@ fn a_reload_clears_the_floor_before_the_spawn_and_resets_the_timeline() {
         owners.calls,
         [
             Call::SpawnLive(ProviderKind::Binance, false, None),
+            Call::Press,
             Call::Reset(true),
             Call::EnsureBook,
         ],

@@ -19,23 +19,36 @@ use crate::restart::may_pass;
 /// delivered by the session that ended.
 pub(super) struct Outage {
     pub(super) floor_ms: i64,
+    /// The newest print a backfill has refilled since.
+    refilled_ms: i64,
     /// The new prints reach back to the floor, or the gap was told.
     closed: bool,
 }
 
 impl HubActor {
-    /// The trader asked for the plugin: at once when none runs, and in place
-    /// of one that is connected and quiet. One that delivers is left alone.
-    pub(super) async fn restart_asked(&mut self) {
-        if self.launch.is_none() {
+    /// The trader pressed for the plugin: at once when none runs, and in
+    /// place of one that is quiet or asked for the trader. One that delivers
+    /// is left alone, and so is a press older than the last start, which
+    /// answered it: each start may be a login a venue counts.
+    pub(super) async fn restart_asked(&mut self, sub_id: u64, pressed_at: Instant) {
+        let answered = self.tried_at.is_some_and(|tried_at| pressed_at <= tried_at);
+        if self.launch.is_none() || answered {
             return;
         }
         if let Some(link) = &self.link {
-            if link.heard.elapsed() < self.restarts.policy.quiet {
+            if link.heard.elapsed() < self.restarts.policy.quiet && self.asked.is_none() {
+                let sub = self.subscribers.get(&sub_id).filter(|_| !link.delivered);
+                if let Some(sub) = sub {
+                    let _ = sub.notices_tx.try_send(PluginNotice::Working {
+                        headline: format!(
+                            "plugin '{}' is running; waiting for its first market data",
+                            self.plugin_id
+                        ),
+                    });
+                }
                 return;
             }
-            self.lose_session("Reconnect was pressed on a quiet feed")
-                .await;
+            self.lose_session("starting it again was asked").await;
         }
         self.restarts.asked();
         self.asked = None;
@@ -45,17 +58,45 @@ impl HubActor {
         });
     }
 
+    /// Tell a tab that joined what the others heard of the plugin's state.
+    pub(super) fn tell_joined(&mut self, sub_id: u64) {
+        let Some(sub) = self.subscribers.get(&sub_id) else {
+            return;
+        };
+        let say = |notice| {
+            let _ = sub.notices_tx.try_send(notice);
+        };
+        if let Some(down) = &self.down {
+            say(self.dropped("no session is running"));
+            say(down.clone());
+        } else if self.link.is_some() {
+            if let Some((headline, next_step)) = self.asked.clone() {
+                say(PluginNotice::Attention {
+                    headline,
+                    next_step,
+                    unlisted: None,
+                });
+            }
+        } else if self.retry_at.is_none() {
+            // The last tab left, which ended the plugin, and this one came.
+            self.retry_at = Some(Instant::now());
+        }
+    }
+
+    /// The word that takes a tab's link off "connected".
+    fn dropped(&self, reason: &str) -> PluginNotice {
+        PluginNotice::Reconnecting {
+            headline: format!("Plugin '{}' disconnected: {reason}", self.plugin_id),
+        }
+    }
+
     /// The session ended by itself: plan its restart. `false` ends the hub.
     pub(super) async fn session_ended(&mut self, reason: &str) -> bool {
         self.lose_session(reason).await;
-        if self.launch.is_none() {
-            self.say_down(PluginNotice::Reconnecting {
-                headline: format!("Plugin '{}' disconnected: {reason}", self.plugin_id),
-            });
-            return false;
+        if self.launch.is_some() {
+            self.plan_restart(reason, true);
         }
-        self.plan_restart(reason, true);
-        true
+        self.launch.is_some()
     }
 
     /// Wait for the next try, or say that there is none and why.
@@ -107,7 +148,9 @@ impl HubActor {
             return;
         };
         let starting = launch();
-        let (hello, transport, process) = match starting.await {
+        let started = starting.await;
+        self.tried_at = Some(Instant::now());
+        let (hello, transport, process) = match started {
             Ok(launched) => launched,
             Err(error) => {
                 self.restarts.ended(Duration::ZERO, false);
@@ -147,6 +190,27 @@ impl HubActor {
             let _ = sub.notices_tx.try_send(notice.clone());
         }
         self.down = Some(notice);
+    }
+
+    /// The prints of a backfill the tabs do not hold, its gap marked.
+    pub(super) fn refilled_prints(
+        &mut self,
+        symbol: &str,
+        wires: Vec<PluginTradeWire>,
+    ) -> Vec<PluginTradeWire> {
+        let (gap, mut wires) = self.past_outage(symbol, wires);
+        if let Some(gap) = gap {
+            self.mark_gap(symbol, gap);
+        }
+        if let Some(outage) = self.outages.get_mut(symbol) {
+            // The plugin may send its whole window twice before a live print.
+            let known = wires.partition_point(|wire| wire.timestamp_ms <= outage.refilled_ms);
+            wires.drain(..known);
+            if let Some(last) = wires.last() {
+                outage.refilled_ms = last.timestamp_ms;
+            }
+        }
+        wires
     }
 
     /// The prints of `wires` that no earlier session delivered, and the gap
@@ -205,12 +269,19 @@ impl HubActor {
         }
         self.shutdown_session().await;
         debug!(plugin_id = %self.plugin_id, reason, "plugin session is over");
+        let dropped = self.dropped(reason);
+        for sub in self.subscribers.values() {
+            let _ = sub.notices_tx.try_send(dropped.clone());
+        }
         self.tape_cache.connected(None, false);
         for symbol in self.tape_refcounts.keys() {
             if let Some(floor_ms) = self.tape_cache.newest_ms(symbol) {
-                let closed = false;
-                self.outages
-                    .insert(symbol.clone(), Outage { floor_ms, closed });
+                let outage = Outage {
+                    floor_ms,
+                    refilled_ms: floor_ms,
+                    closed: false,
+                };
+                self.outages.insert(symbol.clone(), outage);
             }
         }
         self.cached_books.clear();

@@ -119,6 +119,9 @@ impl<S: TabShell> SourceOwners for TabSource<'_, '_, S> {
     fn ensure_book_capture(&mut self) {
         self.tab.ensure_book_capture(self.config);
     }
+    fn send_press(&mut self) {
+        let _ = self.tab.port.request(LinkRequest::Pressed);
+    }
     fn send_resume_seam(&mut self) {
         let tape = self.tab.flow_pane.series.state.trades();
         if let Some(seam) = ResumeSeam::of_tape(tape) {

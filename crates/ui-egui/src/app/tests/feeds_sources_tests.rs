@@ -1024,6 +1024,7 @@ fn a_respawn_and_its_next_frame_send_feed_commands_in_order() {
     let (_events, mut commands) = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
     let sent = |commands: &mut mpsc::Receiver<FeedCommand>| {
         let words = std::iter::from_fn(|| commands.try_recv().ok()).map(|command| match command {
+            FeedCommand::Pressed { .. } => "pressed".to_owned(),
             FeedCommand::ResumeAfter(seam) => format!("resume_after {}", seam.last_ms),
             FeedCommand::SetBookCapture { enabled, .. } => format!("book_capture {enabled}"),
             FeedCommand::RestartBookCapture { .. } => "restart_book".to_owned(),
@@ -1031,7 +1032,7 @@ fn a_respawn_and_its_next_frame_send_feed_commands_in_order() {
             FeedCommand::LoadOlder { count } => format!("load_older {count}"),
             _ => "other".to_owned(),
         });
-        words.collect::<Vec<_>>()
+        words.collect::<Vec<_>>().join(", ")
     };
     let at_reconnect = sent(&mut commands);
     let (event_tx, mut commands) = respawn_onto_fresh_feed(&mut app, Recovery::Reload);
@@ -1052,13 +1053,10 @@ fn a_respawn_and_its_next_frame_send_feed_commands_in_order() {
     assert_eq!(
         [at_reconnect, at_reload, at_press, sent(&mut commands)],
         [
-            vec![
-                "resume_after 2400".to_owned(),
-                "book_capture true".to_owned()
-            ],
-            vec!["book_capture true".to_owned()],
-            vec![],
-            vec!["load_older 2000".to_owned()],
+            "pressed, resume_after 2400, book_capture true",
+            "pressed, book_capture true",
+            "",
+            "load_older 2000",
         ],
         "the reconnect's commands, the reload's, the press's, then the frame's"
     );

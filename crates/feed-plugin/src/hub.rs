@@ -89,9 +89,11 @@ pub enum SubscriberCommand {
         before_ms: i64,
         count: usize,
     },
-    /// The trader pressed Reconnect: start a plugin that ended, or one that
-    /// is connected and quiet.
-    Restart,
+    /// The trader pressed for the feed: start a plugin that ended, or one
+    /// that is connected and quiet.
+    Restart {
+        pressed_at: Instant,
+    },
 }
 
 /// Per-tab subscription channels returned by [`PluginSessionHub::subscribe`].
@@ -339,6 +341,8 @@ struct HubActor {
     launch: Option<Launch>,
     restarts: Restarts,
     retry_at: Option<Instant>,
+    /// When the last start again ended, well or not.
+    tried_at: Option<Instant>,
     /// Why no session runs, for a tab that joins meanwhile.
     down: Option<PluginNotice>,
     /// What the plugin last asked of the trader, a refused login say.
@@ -422,6 +426,7 @@ impl PluginSessionHub {
             launch,
             restarts: Restarts::new(policy),
             retry_at: None,
+            tried_at: None,
             down: None,
             asked: None,
             outages: BTreeMap::new(),
@@ -652,12 +657,7 @@ impl HubActor {
                         let _ = sub.notices_tx.try_send(PluginNotice::Connected);
                     }
                 }
-                if let (Some(down), Some(sub)) = (&self.down, self.subscribers.get(&sub_id)) {
-                    let _ = sub.notices_tx.try_send(down.clone());
-                }
-                if self.link.is_none() && self.retry_at.is_none() {
-                    self.restart_asked().await;
-                }
+                self.tell_joined(sub_id);
             }
             HubControl::Command { sub_id, command } => {
                 self.handle_subscriber_command(sub_id, command).await;
@@ -675,6 +675,9 @@ impl HubActor {
                 self.decrement_tape_refcount(&sub.symbol).await;
 
                 if self.is_left() {
+                    if self.retry_at.is_some() {
+                        self.down = None;
+                    }
                     self.shutdown_session().await;
                 }
             }
@@ -783,7 +786,9 @@ impl HubActor {
                     }
                 }
             }
-            SubscriberCommand::Restart => self.restart_asked().await,
+            SubscriberCommand::Restart { pressed_at } => {
+                self.restart_asked(sub_id, pressed_at).await;
+            }
             SubscriberCommand::LoadOlder { before_ms, count } => {
                 let Some(symbol) = self.subscribers.get(&sub_id).map(|s| s.symbol.clone()) else {
                     return;
@@ -860,10 +865,7 @@ impl HubActor {
                     return;
                 }
                 let refill = self.outages.contains_key(&symbol);
-                let (gap, trades) = self.past_outage(&symbol, trades);
-                if let Some(gap) = gap {
-                    self.mark_gap(&symbol, gap);
-                }
+                let trades = self.refilled_prints(&symbol, trades);
                 if refill && trades.is_empty() {
                     return;
                 }
@@ -882,9 +884,11 @@ impl HubActor {
                 from_ms,
                 to_ms,
             } => {
-                // A resent backfill repeats the gaps the tabs were told.
+                // A resent backfill repeats the gaps the tabs were told, and
+                // may lack prints they hold.
                 let floor = self.outages.get(&symbol).map(|outage| outage.floor_ms);
-                if floor.is_none_or(|floor| to_ms > floor) {
+                let from_ms = floor.map_or(from_ms, |floor| from_ms.max(floor));
+                if from_ms < to_ms || floor.is_none() {
                     self.mark_gap(&symbol, FeedGap { from_ms, to_ms });
                 }
             }
