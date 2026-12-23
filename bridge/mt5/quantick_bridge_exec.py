@@ -294,6 +294,8 @@ class ExecSession(TransportMixin):
                 reply["code"] = HALTED
         reply["cached"] = False
         self.cache.put(request_id, reply)
+        if reply.get("retcode") == RETCODE_PLACED:
+            self.log_placed(request_id, int(reply["order"]))
         log(
             "EXEC_REQUEST_ANSWERED",
             id=request_id,
@@ -415,16 +417,6 @@ class ExecSession(TransportMixin):
             # Followed until it works or history says how it ended: an order
             # dropped between two pushes would otherwise never be reported.
             self.sent_orders.add(int(result.order))
-        if int(result.retcode) == RETCODE_PLACED:
-            # Accepted and not filled: whether the terminal lists it by now is
-            # what the next close is sized on.
-            listed = self.terminal.orders_get(symbol=trade_request.get("symbol") or self.symbol)
-            log(
-                "EXEC_ORDER_PLACED",
-                id=request_id,
-                order=int(result.order),
-                listed=None if listed is None else [[int(o.ticket), int(o.type)] for o in listed],
-            )
         return {
             "type": "reply",
             "id": request_id,
@@ -435,6 +427,18 @@ class ExecSession(TransportMixin):
             "volume": _volume_text(float(result.volume)),
             "price": self.price(float(result.price)),
         }
+
+    def log_placed(self, request_id: str, order: int) -> None:
+        """Accepted and not filled: whether the terminal lists the order by
+        now is what the next close is sized on. After the reply is
+        remembered, so nothing here can cost a sent order its answer."""
+        listed = self.terminal.orders_get()
+        log(
+            "EXEC_ORDER_PLACED",
+            id=request_id,
+            order=order,
+            listed=None if listed is None else [[int(o.ticket), int(o.type)] for o in listed],
+        )
 
     def build_submit(self, request: dict) -> dict:
         t = self.terminal
@@ -514,8 +518,10 @@ class ExecSession(TransportMixin):
         if left <= 0.0:
             # A close that filled between the two reads counts twice. Read once
             # more: what still works then is what holds this one back.
-            before = working
+            before, side = working, closing_type
             position, closing_buy, closing_type, working = self.read_close(ticket)
+            if closing_type != side:
+                raise RequestError(f"position {ticket} turned to the other side: nothing left to close")
             working = before if working is None else working
             left = self.left_to_close(position, working)
         if left <= 0.0:

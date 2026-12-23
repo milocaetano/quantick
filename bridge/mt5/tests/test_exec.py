@@ -299,6 +299,28 @@ def test_a_second_read_that_fails_does_not_free_a_close_seen_working():
     check("the refusal names the order seen", "501" in reply["error"], reply)
 
 
+def test_a_position_that_turns_between_the_reads_is_not_closed_on_its_other_side():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=1.0)]
+    broker.orders = [working(501, 1, 2.0)]
+    states = [position(side=0, volume=1.0), position(side=1, volume=1.0)]
+    broker.positions_get = lambda **_asked: [states.pop(0)]
+    reply = session(broker).answer(close("x-34", "1"))
+    check("nothing was sent", broker.sent == [], broker.sent)
+    check("the refusal says why", "other side" in reply["error"], reply)
+
+
+def test_an_accepted_unfilled_order_is_answered_whatever_the_terminal_lists():
+    for listed in ([working(501, 1, 1.0)], [], None):
+        broker = FakeBroker()
+        broker.positions = [position(side=0, volume=1.0)]
+        broker.result = ns(retcode=10008, comment="Request placed", order=501, deal=0, volume=1.0, price=0.0)
+        reads = [[], listed]
+        broker.orders_get = lambda **_asked: reads.pop(0)
+        reply = session(broker).answer(close("x-35", "1"))
+        check(f"answered with {listed}", (reply["retcode"], reply["order"]) == (10008, 501), reply)
+
+
 def test_a_close_refused_before_it_left_claims_no_sent_volume():
     broker = FakeBroker()
     broker.positions = [position(side=0, volume=2.0)]
