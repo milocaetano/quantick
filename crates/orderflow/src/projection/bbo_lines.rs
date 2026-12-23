@@ -3,11 +3,11 @@
 //!
 //! A line holds its price until the top moves, then steps; it breaks at a gap,
 //! a new generation or an empty side. The carried stretch is its own line,
-//! flagged [`carried`](BboLine::carried) so the painter dims it.
+//! flagged [`carried`](BboLine::carried), and drawn as strong as the rest.
 
 use rust_decimal::Decimal;
 
-use super::lane_heat::{CARRIED_BOOK_ALPHA, book_carry};
+use super::lane_heat::book_carry;
 use super::model::PriceWindow;
 use crate::LiquidityHistory;
 use crate::config::painting::{BBO_LINE_ALPHA, BBO_LINE_WIDTH_PX, BBO_SHOWN_FROM_PT_PER_S};
@@ -33,18 +33,6 @@ pub struct BboLine<P> {
 pub type BboPath = BboLine<[f64; 2]>;
 
 impl<P> BboLine<P> {
-    /// The share of its side's colour the line is drawn at
-    /// ([`BBO_LINE_ALPHA`]): a carried line as much fainter as a carried
-    /// band ([`CARRIED_BOOK_ALPHA`]).
-    #[must_use]
-    pub fn alpha(&self) -> f32 {
-        if self.carried {
-            BBO_LINE_ALPHA * CARRIED_BOOK_ALPHA
-        } else {
-            BBO_LINE_ALPHA
-        }
-    }
-
     /// The same line on other vertices; `None` when one does not map.
     pub fn map<Q>(&self, point: impl FnMut(&P) -> Option<Q>) -> Option<BboLine<Q>> {
         Some(BboLine {
@@ -154,8 +142,8 @@ pub fn bbo_lines(
 }
 
 /// The lines of the live tape on `timeline`, placed in `prices`: observed up
-/// to the book's last confirmation, carried from there to the lane's live
-/// edge while the book is current. Empty while
+/// to the book's last update, carried from there to the lane's live edge.
+/// Empty while
 /// [`LiveLaneStyle::bbo_lines`](crate::config::LiveLaneStyle::bbo_lines) is
 /// off, or with no lane.
 #[must_use]
@@ -258,7 +246,7 @@ pub fn bbo_strokes(
             };
             BboStroke {
                 side: path.side,
-                alpha: path.alpha(),
+                alpha: BBO_LINE_ALPHA,
                 points: decimate_columns(path.points.iter().map(at)),
             }
         })

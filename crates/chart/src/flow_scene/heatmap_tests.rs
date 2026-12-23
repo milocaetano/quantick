@@ -41,13 +41,11 @@ fn frame<'a>(
     projection: &'a HeatmapProjection,
     layout: ProjectedLayout<'a>,
     style: &'a OrderflowRenderStyle,
-    current_book_live: bool,
 ) -> FlowFrame<'a> {
     FlowFrame {
         projection,
         layout,
         style,
-        current_book_live,
         now_ms: None,
     }
 }
@@ -145,10 +143,10 @@ fn a_gap_draws_the_marks_its_position_calls_for() {
 /// between the last candle and the tape is open: whether the strip filled,
 /// whether anything was painted in the lane, and whether the caption names
 /// the preview.
-fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, bool, bool) {
+fn paint_one_current_row(style: &OrderflowRenderStyle) -> (bool, bool, bool) {
     let mut viewport = Viewport::new();
     viewport.pan_pixels(-160.0, 60);
-    let (scene, layout) = current_row_scene(&viewport, style, live, None);
+    let (scene, layout) = current_row_scene(&viewport, style, None);
     let strip = layout.current_book_preview_rect(0.2, 0.3);
     let rects = quad_rects(&scene);
     let xs = |predicate: &dyn Fn(f32) -> bool| {
@@ -168,7 +166,6 @@ fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, boo
 fn current_row_scene<'a>(
     viewport: &'a Viewport,
     style: &OrderflowRenderStyle,
-    live: bool,
     axis: Option<(f64, f64)>,
 ) -> (SceneLayer, ProjectedLayout<'a>) {
     let chart = rect(0.0, 0.0, 1000.0, 100.0);
@@ -185,8 +182,8 @@ fn current_row_scene<'a>(
     let layout = axis.map_or(layout, |axis| {
         layout.with_transform(MarketTransform::IDENTITY.onto_axis(&projection, axis))
     });
-    let scene = heatmap_background(frame(&projection, layout, style, live), None)
-        .expect("a pane draws a layer");
+    let scene =
+        heatmap_background(frame(&projection, layout, style), None).expect("a pane draws a layer");
     (scene, layout)
 }
 
@@ -202,7 +199,7 @@ fn the_strip_is_never_bare_past_the_rows_read() {
     let mut viewport = Viewport::new();
     viewport.pan_pixels(-160.0, 60);
     for (axis, name) in [((100.0, 500.0), "opened"), ((400.0, 500.0), "moved")] {
-        let (scene, layout) = current_row_scene(&viewport, &style, true, Some(axis));
+        let (scene, layout) = current_row_scene(&viewport, &style, Some(axis));
         let strip = layout.current_book_preview_rect(0.0, 1.0);
         let top = |rect: &[f32; 4]| rect[1] <= 0.0 && rect[2] >= layout.history_rect().right - 1.0;
         assert!(quad_rects(&scene).iter().any(top), "{name}: {strip:?}");
@@ -220,25 +217,23 @@ fn the_strip_previews_the_last_known_book_through_a_lull() {
         };
         style.live_lane.depth_time_averaging = averaging;
         style.live_lane.forward_book_preview = true;
-        for live in [true, false] {
-            let (filled, claims_lane, caption) = paint_one_current_row(&style, live);
-            assert!(filled, "averaging {averaging}, live {live}");
-            assert!(
-                !claims_lane,
-                "averaging {averaging}: a row at the live edge claims no lane time"
-            );
-            assert!(
-                caption,
-                "averaging {averaging}, live {live}: the caption follows the strip"
-            );
-        }
+        let (filled, claims_lane, caption) = paint_one_current_row(&style);
+        assert!(filled, "averaging {averaging}");
+        assert!(
+            !claims_lane,
+            "averaging {averaging}: a row at the live edge claims no lane time"
+        );
+        assert!(
+            caption,
+            "averaging {averaging}: the caption follows the strip"
+        );
     }
 }
 
 /// A strip kept through a long silence says how old its book is, under its
 /// caption; under five seconds it says nothing more than before.
 #[test]
-fn a_kept_strip_says_how_old_its_book_is() {
+fn a_kept_book_says_how_old_it_is_on_the_strip_and_on_the_tape() {
     let mut style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
@@ -261,16 +256,24 @@ fn a_kept_strip_says_how_old_its_book_is() {
         (Some(5_999), None),
         (Some(9_500), Some("Book 8 s old")),
     ];
-    for (now_ms, said) in ages {
-        let asked = FlowFrame {
-            now_ms,
-            ..frame(&projection, layout, &style, false)
-        };
-        let scene = heatmap_background(asked, None).expect("a pane draws a layer");
-        let lines = || texts(&scene.prims).flat_map(str::lines);
-        assert!(lines().any(|line| line.contains("Current book preview")));
-        let age = lines().find(|line| line.starts_with("Book "));
-        assert_eq!(age, said, "clock {now_ms:?}");
+    // The tape holds the same book to its edge, so it says the same with
+    // the strip's preview off.
+    for previews in [true, false] {
+        style.live_lane.forward_book_preview = previews;
+        for (now_ms, said) in ages {
+            let asked = FlowFrame {
+                now_ms,
+                ..frame(&projection, layout, &style)
+            };
+            let scene = heatmap_background(asked, None).expect("a pane draws a layer");
+            let lines = || texts(&scene.prims).flat_map(str::lines);
+            assert_eq!(
+                lines().any(|line| line.contains("Current book preview")),
+                previews
+            );
+            let age = lines().find(|line| line.starts_with("Book "));
+            assert_eq!(age, said, "preview {previews}, clock {now_ms:?}");
+        }
     }
 }
 
@@ -288,7 +291,7 @@ fn a_lane_without_the_forward_preview_keeps_the_strip_empty() {
             ..OrderflowRenderStyle::default()
         };
         style.live_lane.depth_time_averaging = averaging;
-        let (filled, _, caption) = paint_one_current_row(&style, true);
+        let (filled, _, caption) = paint_one_current_row(&style);
         assert!(
             !filled && !caption,
             "averaging {averaging}: the strip previewed a book nobody asked for"
@@ -317,7 +320,7 @@ fn a_held_book_clamped_to_the_lane_opening_is_drawn_from_the_divider() {
     };
     let fill = super::heatmap::palette_of(&style).gap_fill;
     let draw = |layout, pointer| {
-        heatmap_background(frame(&projection, layout, &style, true), pointer)
+        heatmap_background(frame(&projection, layout, &style), pointer)
             .expect("the tape draws a layer")
     };
     for viewport in [&Viewport::new(), &panned] {
@@ -404,7 +407,7 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
         ..OrderflowRenderStyle::default()
     };
     let ink = |style: &OrderflowRenderStyle| {
-        let scene = liquidity_events(frame(&projection, layout, style, true), &[], ZOOMED_IN);
+        let scene = liquidity_events(frame(&projection, layout, style), &[], ZOOMED_IN);
         let vertices: usize = scene
             .prims
             .iter()
@@ -575,7 +578,7 @@ fn a_hidden_side_paints_no_depth_only_pull() {
         let mut projection = projection();
         projection.liquidity_events = vec![event(1, x, evidence)].into();
         let painted = meshes(&liquidity_events(
-            frame(&projection, layout, &style, true),
+            frame(&projection, layout, &style),
             &[],
             marks,
         ));
@@ -610,7 +613,7 @@ fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
         } = layout.heat_cell_rect(&row, style.min_cell_height, false);
         let mut projection = projection();
         projection.cells = Arc::new(vec![row]);
-        let scene = heatmap_background(frame(&projection, layout, &style, false), None)
+        let scene = heatmap_background(frame(&projection, layout, &style), None)
             .expect("a pane draws a layer");
         let quads = quad_rects(&scene);
         if seamed {
@@ -656,7 +659,7 @@ fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
     ]);
     let paint = |projection: &HeatmapProjection| {
         quad_rects(
-            &heatmap_background(frame(projection, layout, &style, true), None)
+            &heatmap_background(frame(projection, layout, &style), None)
                 .expect("a pane draws a layer"),
         )
     };
@@ -714,7 +717,7 @@ fn a_sliding_depth_only_front_keeps_its_pixel_size() {
                     pixels_per_point,
                     ..ZOOMED_IN
                 };
-                let scene = liquidity_events(frame(&projection, layout, &style, true), &[], marks);
+                let scene = liquidity_events(frame(&projection, layout, &style), &[], marks);
                 let front = *quad_rects(&scene).last().expect("a front");
                 sizes.push(covered_pixels(front, pixels_per_point));
             }
@@ -743,7 +746,7 @@ fn a_frame_paints_in_the_colours_it_was_ranked_for() {
             depth_layer: true,
             ..Default::default()
         };
-        let scene = heatmap_background(frame(projection, layout, &style, false), None);
+        let scene = heatmap_background(frame(projection, layout, &style), None);
         format!("{:?}", scene.expect("a band").prims)
     };
     let before = paint(&drawn, HeatColours::Bluish);

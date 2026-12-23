@@ -418,7 +418,7 @@ fn an_inverted_axis_keeps_each_side_outward() {
 }
 
 #[test]
-fn each_line_sits_outward_of_its_price_and_fainter_while_carried() {
+fn each_line_sits_outward_of_its_price_at_one_strength_observed_or_carried() {
     let path = |side, carried| BboPath {
         side,
         carried,
@@ -434,11 +434,7 @@ fn each_line_sits_outward_of_its_price_and_fainter_while_carried() {
         drawn,
         [
             (RestingSide::Ask, 50.0 - half, BBO_LINE_ALPHA),
-            (
-                RestingSide::Bid,
-                50.0 + half,
-                BBO_LINE_ALPHA * CARRIED_BOOK_ALPHA
-            ),
+            (RestingSide::Bid, 50.0 + half, BBO_LINE_ALPHA),
         ]
     );
 }

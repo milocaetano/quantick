@@ -62,9 +62,7 @@ pub use dots::{
 pub use heat_blocks::{HeatBlockStats, HeatBlocks};
 pub use heat_tiles::HeatTile;
 pub(crate) use lane_heat::carry_state;
-pub use lane_heat::{
-    BOOK_CARRY_MAX_MS, BookCarry, CARRIED_BOOK_ALPHA, LaneFold, book_carry, book_is_current,
-};
+pub use lane_heat::{BookCarry, CARRIED_BOOK_ALPHA, LaneFold, book_carry};
 pub use market_transform::MarketTransform;
 pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
@@ -88,8 +86,7 @@ pub use tape_frame::{
     project_tape_frame, project_tape_frame_with_overlay, tape_frame_work,
 };
 pub use tape_geometry::{
-    LEAD_READ_MARGIN, MAX_LEAD_SHARE, TapeHorizontalGeometry, drawn_gaps, finite_unit_f64,
-    stale_book_gap,
+    LEAD_READ_MARGIN, MAX_LEAD_SHARE, TapeHorizontalGeometry, finite_unit_f64,
 };
 pub use tape_memory::{TapeDotFrame, TapeDotMemory, TapeDotView, TapeSource, TapeWork};
 pub use tape_rebuild::{RunnerStopped, TapeRebuildRunner, TapeRebuilds};

@@ -31,16 +31,12 @@ pub struct VisibleOrderflow {
     pub volume_dots: Option<DotScale>,
     /// Accepted prints `projection` does not hold yet, beside it.
     pub tape_overlay: Option<Arc<crate::projection::TapeOverlay>>,
-    /// Whether the projection's current book is still the book at the pane's
-    /// clock: published `true`, answered again by the pane each frame in O(1)
-    /// ([`PaneTape::complete_frame`](crate::pane_tape::PaneTape::complete_frame)).
-    pub current_book_live: bool,
 }
 
 #[cfg(any(test, feature = "test-support"))]
 impl VisibleOrderflow {
     /// A test frame of `slot_count` slots from bar 0 over `projection`: no
-    /// lane, on the newest bar, its book live. Tests vary it with `..`.
+    /// lane, on the newest bar. Tests vary it with `..`.
     #[must_use]
     pub fn fixture(projection: Arc<HeatmapProjection>, slot_count: usize) -> Self {
         Self {
@@ -52,7 +48,6 @@ impl VisibleOrderflow {
             on_newest_bar: true,
             volume_dots: None,
             tape_overlay: None,
-            current_book_live: true,
         }
     }
 }

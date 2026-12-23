@@ -164,7 +164,6 @@ impl VisibleOrderflow {
                     on_newest_bar: frame.on_newest_bar,
                     volume_dots: Some(place.dots.scale(config, request.price_range)),
                     tape_overlay: Some(Arc::new(overlay)),
-                    current_book_live: frame.current_book_live,
                 });
             }
         }
@@ -217,7 +216,6 @@ impl VisibleOrderflow {
             on_newest_bar,
             volume_dots: Some(place.dots.scale(config, request.price_range)),
             tape_overlay: None,
-            current_book_live: published.is_none_or(|frame| frame.current_book_live),
         }
     }
 

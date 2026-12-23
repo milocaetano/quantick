@@ -206,7 +206,8 @@ fn the_cell_cap_drops_no_strip_row() {
 
 /// The whole strip went dark about twice a minute on a live feed: a book
 /// with no update for half a second lost its rows. A lull is no stop: the
-/// last known book keeps every row and its colour, and claims no lane time.
+/// last known book keeps every row and its colour. Averaged, its rows fill
+/// the lane from the last update to the edge; else they claim no lane time.
 #[test]
 fn a_lull_keeps_every_row_of_the_last_known_book() {
     for averaging in [false, true] {
@@ -223,8 +224,8 @@ fn a_lull_keeps_every_row_of_the_last_known_book() {
                 .filter(|cell| cell.current_book)
                 .collect();
             assert!(
-                rows.iter().all(|cell| cell.x0 == cell.x1),
-                "averaging {averaging}, {now_ms}: an unconfirmed book claims no lane time"
+                rows.iter().all(|cell| (cell.x1 > cell.x0) == averaging),
+                "averaging {averaging}, {now_ms}: only an averaged lane is filled by these rows"
             );
             let (strip, _) = frame(&mut engine, now_ms);
             assert_eq!(strip, before, "averaging {averaging}, {now_ms}");

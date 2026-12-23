@@ -177,17 +177,15 @@ impl MarketTransform {
     }
 
     /// The same time half, carrying what reached `projection`'s live edge to
-    /// the edge painted now while its book is `live`: the carried book and
-    /// the current rows run to NOW, wherever the frame was built
+    /// the edge painted now: the carried book and the current rows run to
+    /// NOW, wherever the frame was built
     /// ([`HeatmapProjection::live_now_x`]). A frame the clock alone moved is
     /// then the frame a build at NOW places; the engine answers such a
     /// request with it instead of building again.
     #[must_use]
-    pub fn carrying_to_now(self, projection: &HeatmapProjection, live: bool) -> Self {
+    pub fn carrying_to_now(self, projection: &HeatmapProjection) -> Self {
         let time = self.time.map(|time| TimeMap {
-            now_x: projection
-                .live_now_x
-                .filter(|_| live && time.clip.is_none()),
+            now_x: projection.live_now_x.filter(|_| time.clip.is_none()),
             ..time
         });
         Self { time, ..self }

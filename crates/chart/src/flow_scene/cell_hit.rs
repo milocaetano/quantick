@@ -62,7 +62,7 @@ pub fn flow_cell_at(
     };
     let cell = projection.heat_cells().rev().find(|cell| {
         contains(
-            layout.heat_cell_rect(cell, style.min_cell_height, frame.current_book_live),
+            layout.heat_cell_rect(cell, style.min_cell_height, true),
             position,
         ) || preview(cell)
     })?;

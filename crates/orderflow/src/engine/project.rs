@@ -396,7 +396,6 @@ impl BookEngine {
                 .as_ref()
                 .map(|dots| dots.scale(&self.config, request.price_range)),
             tape_overlay: None,
-            current_book_live: true,
         });
         self.draw_past(
             request,

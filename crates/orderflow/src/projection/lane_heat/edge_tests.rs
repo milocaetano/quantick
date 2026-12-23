@@ -1,6 +1,5 @@
 //! The tape's insets at every bubble size the trader can reach, in every
-//! state the tape is drawn in: live at its edge, live with a book that is no
-//! longer current, and held in the past. Each edge of the lane is covered by
+//! state the tape is drawn in: live at its edge, and held in the past. Each edge of the lane is covered by
 //! recorded depth or by a labelled gap, never left a dark strip.
 
 use super::lead_tests::{
@@ -11,7 +10,7 @@ use super::*;
 use crate::config::{BubbleScaleTarget, MAX_BUBBLE_DISPLAY_SCALE, MAX_BUBBLE_MAX_RADIUS};
 use crate::projection::{
     BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, DotRungMemory, HeatmapProjection, PaneGeometry,
-    TapeHorizontalGeometry, project_past_heat, stale_book_gap,
+    TapeHorizontalGeometry, project_past_heat,
 };
 use crate::{DisplayGrouping, HeatmapConfig};
 
@@ -120,7 +119,7 @@ fn the_live_tape_covers_both_edges_at_every_size() {
             let (lead_ms, capped) = lead_at(&config, width);
             let timeline = timeline(lead_ms).with_lane_lead_capped(capped);
             let regions = timeline.region_count();
-            let (cells, _, source) = project_lane_heat(&history, &timeline, prices(), grouping());
+            let (cells, _, _) = project_lane_heat(&history, &timeline, prices(), grouping());
             let gaps = lead_gaps(&history, &timeline);
             let mut live = book(painted(geometry, &cells, regions, true));
             live.extend(gap_px(geometry, &gaps, regions));
@@ -134,21 +133,6 @@ fn the_live_tape_covers_both_edges_at_every_size() {
             if width >= 310.0 {
                 assert_eq!(left, Some(None), "{case}: the lead reads depth there");
             }
-
-            // The same frame drawn once its book is no longer current.
-            let mut projection = HeatmapProjection::empty(true, grouping());
-            projection.current_book = source;
-            let stale = stale_book_gap(&projection, false);
-            assert!(stale_book_gap(&projection, true).is_none());
-            let mut held_back = book(painted(geometry, &cells, regions, false));
-            held_back.extend(gap_px(geometry, &gaps, regions));
-            held_back.extend(gap_px(geometry, stale.as_slice(), regions));
-            let (_, right) = edges(&held_back, width);
-            assert_eq!(
-                right,
-                Some(Some(BOOK_NOT_CURRENT.to_owned())),
-                "{case}: no stale book is carried past NOW, and the inset says so"
-            );
         }
     }
 }

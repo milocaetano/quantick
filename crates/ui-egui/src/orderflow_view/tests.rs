@@ -454,15 +454,12 @@ fn the_pointer_and_the_paint_keep_the_last_known_book_through_a_lull() {
         };
 
         let live = project(&mut view).expect("published frame");
-        assert!(live.current_book_live);
         assert_eq!(strip(&view, &live), (true, true), "averaging {averaging}");
 
-        let stale_ms = 1_100 + quantick_orderflow::projection::BOOK_CARRY_MAX_MS + 1_000;
-        view.set_replay_clock_at(stale_ms, Some(1_100), None);
-        let stale = project(&mut view).expect("the same publication, drawn stale");
-        assert!(!stale.current_book_live);
+        view.set_replay_clock_at(3_600_000, Some(1_100), None);
+        let quiet = project(&mut view).expect("the same publication, an hour on");
         assert_eq!(
-            strip(&view, &stale),
+            strip(&view, &quiet),
             (true, true),
             "averaging {averaging}: the cursor reads the strip the painter drew"
         );

@@ -67,7 +67,7 @@ fn a_drawn_depth_only_reduction_holds_still_through_live_frames() {
         let frame = session.engine.project(&ask, age).expect("a frame");
         let projection = &frame.projection;
         let map = MarketTransform::on_clock(projection, frame.live_edge, frame.slot_count)
-            .carrying_to_now(projection, true);
+            .carrying_to_now(projection);
         first_bars.push(ask.first_bar_index);
         for event in projection.liquidity_events.iter() {
             if !matches!(event.evidence, LiquidityEvidence::DepthOnly) {

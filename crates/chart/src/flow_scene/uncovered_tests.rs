@@ -11,7 +11,7 @@ use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, Depth
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
 use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk, Shows};
-use quantick_orderflow::projection::{BEFORE_CAPTURE, BOOK_NOT_CURRENT, gap_label};
+use quantick_orderflow::projection::{BEFORE_CAPTURE, gap_label};
 use rust_decimal::Decimal;
 
 use super::bubble_support::{kept_only, rect};
@@ -389,60 +389,6 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
             .flat_map(|layer| texts(&layer.prims))
             .collect();
         assert!(words.contains(&PENDING_DEPTH_LABEL), "{words:?}");
-    }
-}
-
-/// A book that stopped being current is never carried: the forward space
-/// says so instead.
-#[test]
-fn a_book_no_longer_current_is_labelled_not_carried() {
-    for asset in [btc(), win()] {
-        let mut engine = asset.engine();
-        let viewport = pushed_into_the_margin();
-        let frame = VisibleOrderflow {
-            current_book_live: false,
-            ..frame(&mut engine, asset, visible(&viewport, BARS))
-        };
-        let shown = layout(&viewport, BARS, &frame);
-        let not_current = Uncovered::NoBook(gap_label(BOOK_NOT_CURRENT));
-        assert_eq!(kinds(shown, &frame), [not_current]);
-        let layer = uncovered_depth(
-            shown,
-            &frame,
-            &OrderflowRenderStyle::default(),
-            nothing_kept(&KeptScreen::default(), asset),
-        )
-        .unwrap();
-        assert!(texts(&layer.prims).any(|text| text == gap_label(BOOK_NOT_CURRENT)));
-    }
-}
-
-/// A pane that previews its book in the forward space keeps the last known
-/// one there through a lull: no gap is filled or labelled over it.
-#[test]
-fn a_previewed_book_is_not_labelled_over_in_a_lull() {
-    for asset in [btc(), win()] {
-        let mut engine = asset.engine();
-        let viewport = pushed_into_the_margin();
-        let mut frame = VisibleOrderflow {
-            current_book_live: false,
-            ..frame(&mut engine, asset, visible(&viewport, BARS))
-        };
-        let projection = Arc::make_mut(&mut frame.projection);
-        let mut row = (projection.cells.first().cloned()).expect("the fixture's book has rows");
-        row.current_book = true;
-        Arc::make_mut(&mut projection.cells).push(row);
-        let shown = layout(&viewport, BARS, &frame);
-        let mut style = OrderflowRenderStyle::default();
-        style.live_lane.forward_book_preview = true;
-        let labelled = uncovered_depth(
-            shown,
-            &frame,
-            &style,
-            nothing_kept(&KeptScreen::default(), asset),
-        )
-        .is_some_and(|layer| texts(&layer.prims).any(|text| text == gap_label(BOOK_NOT_CURRENT)));
-        assert!(!labelled);
     }
 }
 
